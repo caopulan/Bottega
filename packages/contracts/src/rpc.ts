@@ -587,6 +587,7 @@ export const WS_METHODS = {
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
+  showAiLibrary: "showai.library",
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
   serverUpdateProvider: "server.updateProvider",
@@ -762,6 +763,19 @@ const WsServerProbeRpc = Rpc.make(WS_METHODS.serverProbe, {
     serverTime: Schema.optionalKey(IsoDateTime),
   }),
   error: EnvironmentAuthorizationError,
+});
+
+export class ShowAiLibraryError extends Schema.TaggedError<ShowAiLibraryError>()(
+  "ShowAiLibraryError",
+  { message: Schema.String },
+) {}
+
+const WsShowAiLibraryRpc = Rpc.make(WS_METHODS.showAiLibrary, {
+  payload: Schema.Struct({ projectId: Schema.optionalKey(Schema.String) }),
+  success: Schema.Struct({
+    items: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
+  }),
+  error: Schema.Union([ShowAiLibraryError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetConfigRpc = Rpc.make(WS_METHODS.serverGetConfig, {
@@ -2493,6 +2507,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
+  WsShowAiLibraryRpc,
   WsServerRefreshProvidersRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,

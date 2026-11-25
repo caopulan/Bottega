@@ -1,3 +1,5 @@
+import { ShowAiLibraryError } from "@t3tools/contracts";
+import { readShowAiLibrary } from "./showAiLibrary.ts";
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -2480,6 +2482,14 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
+        [WS_METHODS.showAiLibrary]: (input) =>
+          Effect.tryPromise({
+            try: () => readShowAiLibrary(config.stateDir, input.projectId),
+            catch: () =>
+              new ShowAiLibraryError({
+                message: "The host's local ShowAI library is unavailable.",
+              }),
+          }),
         [WS_METHODS.serverGetConfig]: (_input) =>
           loadServerConfig({
             usageLimitsCommand: false,

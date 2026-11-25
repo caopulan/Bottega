@@ -1,3 +1,6 @@
+import { AuthAccessWriteScope } from "@t3tools/contracts";
+import * as Crypto from "expo-crypto";
+import { ShowAiLibrarySheet } from "./ShowAiLibrarySheet";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -905,6 +908,27 @@ function ThreadRouteContent(
     });
   };
   const startLocalThread = useAtomCommand(threadEnvironment.startTurn, "work locally");
+  const [showAiOpen, setShowAiOpen] = useState(false);
+  const canReadShowAi = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const sendShowAiCard = async (text: string) => {
+    if (!selectedThread) return false;
+    const result = await startLocalThread({
+      environmentId: selectedThread.environmentId,
+      input: {
+        threadId: selectedThread.id,
+        message: {
+          messageId: MessageId.make(Crypto.randomUUID()),
+          role: "user",
+          text,
+          attachments: [],
+        },
+        runtimeMode: selectedThread.runtimeMode,
+        interactionMode: selectedThread.interactionMode,
+        dispatchMode: "queue",
+      },
+    });
+    return result._tag === "Success";
+  };
   const localResendBusy = useRef(false);
   const setupMessage = selectedThreadDetail?.messages.find((message) => message.role === "user");
   const handleWorkLocally = async () => {
@@ -1030,6 +1054,13 @@ function ThreadRouteContent(
   const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
   const renderThreadRouteBody = () => (
     <>
+      {showAiOpen && canReadShowAi ? (
+        <ShowAiLibrarySheet
+          environmentId={selectedThread.environmentId}
+          onClose={() => setShowAiOpen(false)}
+          onSend={sendShowAiCard}
+        />
+      ) : null}
       <GitActionProgressOverlay
         progress={gitActionProgress}
         onDismiss={() => dismissGitActionResult(gitActionThreadRef)}
@@ -1047,6 +1078,9 @@ function ThreadRouteContent(
                 hasThreadCwd={selectedThreadCwd !== null}
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
+                {...(canReadShowAi && canOperateThread
+                  ? { onOpenShowAi: () => setShowAiOpen(true) }
+                  : {})}
                 onReturnToThread={props.onReturnToThread}
               />
             )

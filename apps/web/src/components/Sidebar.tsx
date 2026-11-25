@@ -1,3 +1,4 @@
+import { buildSubtaskTree, subtaskThreadKey } from "../sidebarSubtasks";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
@@ -79,6 +80,7 @@ import {
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -1464,6 +1466,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const orderedThreadKeysRef = useRef(orderedThreadKeys);
   // Read changing maps/sets through refs so streamed events preserve row callbacks.
+  const subtaskTree = useMemo(() => buildSubtaskTree(listedThreads), [listedThreads]);
   const threadByKeyRef = useRef(threadByKey);
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
@@ -3630,6 +3633,65 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           />
                         );
                       };
+                      const renderSubtasks = (parent: EnvironmentThreadShell) => {
+                        const key = subtaskThreadKey(parent);
+                        const children = (subtaskTree.children.get(key) ?? []).filter(
+                          (child) => !child.archivedAt,
+                        );
+                        if (children.length === 0) return null;
+                        const renderChild = (child: EnvironmentThreadShell): ReactNode => {
+                          const childKey = subtaskThreadKey(child);
+                          return (
+                            <li key={childKey}>
+                              <button
+                                type="button"
+                                aria-current={routeThreadKey === childKey ? "page" : undefined}
+                                className="w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-sidebar-accent"
+                                title={child.title}
+                                onClick={() =>
+                                  navigateToThread(scopeThreadRef(child.environmentId, child.id))
+                                }
+                              >
+                                {child.title}
+                              </button>
+                              {renderSubtasks(child)}
+                            </li>
+                          );
+                        };
+                        let selectedParent =
+                          routeThreadKey === null
+                            ? undefined
+                            : subtaskTree.parentByKey.get(routeThreadKey);
+                        while (selectedParent && subtaskThreadKey(selectedParent) !== key) {
+                          selectedParent = subtaskTree.parentByKey.get(
+                            subtaskThreadKey(selectedParent),
+                          );
+                        }
+                        return (
+                          <details
+                            open={selectedParent ? true : undefined}
+                            className="ms-3 border-s border-sidebar-border ps-2"
+                          >
+                            <summary className="cursor-pointer px-1.5 py-0.5 text-xs text-muted-foreground">
+                              {gt("Subagents")} · {children.length}
+                            </summary>
+                            <ul>{children.map(renderChild)}</ul>
+                          </details>
+                        );
+                      };
+                      const appendThread = (
+                        items: ReactNode[],
+                        thread: EnvironmentThreadShell,
+                        section: SidebarSection,
+                        folderRow?: string,
+                      ) => {
+                        const subtasks = renderSubtasks(thread);
+                        items.push(renderThreadRow(thread, section, folderRow));
+                        if (subtasks)
+                          items.push(
+                            <li key={subtaskThreadKey(thread) + ":subtasks"}>{subtasks}</li>,
+                          );
+                      };
                       const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                       const items: ReactNode[] = [
                         <SidebarDraftBlock
@@ -3649,7 +3711,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         if (item.kind === "thread") {
                           // Folders draw active rows in their own place below.
                           if (projectFolders !== null && item.section === "active") continue;
-                          items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                          appendThread(items, threadByKey.get(item.key)!, item.section);
                           continue;
                         }
                         if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -3666,12 +3728,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               />,
                             );
                             for (const thread of folder.threads) {
-                              items.push(
-                                renderThreadRow(
-                                  thread,
-                                  "active",
-                                  sidebarFolderRowId(folder.group.projectKey),
-                                ),
+                              appendThread(
+                                items,
+                                thread,
+                                "active",
+                                sidebarFolderRowId(folder.group.projectKey),
                               );
                             }
                           }

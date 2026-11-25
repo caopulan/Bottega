@@ -12,6 +12,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { readShowAiPageMessage } from "@t3tools/shared/showAiPageLink";
+import { ShowAiCard } from "./ShowAiPanel";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
@@ -1290,6 +1292,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
   markdownCwd: string | undefined;
 }) {
   const ctx = use(TimelineRowCtx);
+  if (readShowAiPageMessage(props.text)) return <ShowAiCard message={props.text} />;
   if (props.text.length === 0) {
     return null;
   }

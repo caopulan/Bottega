@@ -23,6 +23,7 @@ export function ThreadHeader(props: {
   readonly hasThreadCwd: boolean;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly onOpenShowAi?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -44,6 +45,14 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
+  if (props.onOpenShowAi) {
+    actions.push({
+      accessibilityLabel: "ShowAI",
+      icon: "doc.text",
+      separateBackground: false,
+      onPress: props.onOpenShowAi,
+    });
+  }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (

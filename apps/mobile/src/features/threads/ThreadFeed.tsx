@@ -1,3 +1,5 @@
+import { readShowAiPageMessage } from "@t3tools/shared/showAiPageLink";
+import { MobileShowAiCard } from "./ShowAiLibrarySheet";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -2883,6 +2885,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
         records: props.context.records,
       }) ?? undefined)
     : undefined;
+  if (readShowAiPageMessage(text)) return <MobileShowAiCard message={text} />;
   if (!hasReviewComment) {
     return (
       <SelectableMarkdownText

@@ -1523,6 +1523,10 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    showAiLibrary: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:showai:library",
+      tag: WS_METHODS.showAiLibrary,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

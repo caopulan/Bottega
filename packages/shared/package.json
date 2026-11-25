@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./showAiPageLink": {
+      "types": "./src/showAiPageLink.ts",
+      "import": "./src/showAiPageLink.ts"
+    },
+    "./privateNetwork": {
+      "types": "./src/privateNetwork.ts",
+      "import": "./src/privateNetwork.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"

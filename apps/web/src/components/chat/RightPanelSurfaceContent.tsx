@@ -1,3 +1,4 @@
+import { ShowAiPanel } from "./ShowAiPanel";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -69,6 +70,7 @@ export function RightPanelSurfaceContent(props: {
   readonly threadRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
   readonly visible: boolean;
+  readonly onSendShowAiCard: (text: string) => Promise<void>;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly configuredPreviewUrls: ReadonlyArray<string>;
@@ -91,6 +93,8 @@ export function RightPanelSurfaceContent(props: {
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
+    case "showai":
+      return <ShowAiPanel environmentId={props.environmentId} onSend={props.onSendShowAiCard} />;
     case "preview":
       return (
         <Suspense fallback={null}>

@@ -1,3 +1,5 @@
+import { AuthAccessWriteScope } from "@t3tools/contracts";
+import { useRightPanelStore } from "../../rightPanelStore";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -92,6 +94,7 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const canReadShowAi = useEnvironmentScope(activeThreadEnvironmentId, AuthAccessWriteScope);
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -413,6 +416,15 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isServerThread && canReadShowAi ? (
+        <button
+          type="button"
+          className="shrink-0 rounded-md px-2 py-1 text-xs font-medium hover:bg-accent"
+          onClick={() => useRightPanelStore.getState().open(activeThreadRef, "showai")}
+        >
+          ShowAI
+        </button>
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
