@@ -11,7 +11,10 @@ The Mac app has its own bundle identifier and defaults to `~/.t3-showai`. To ini
 from an existing installation, run `python3 scripts/migrate-private-profile.py`. Provide
 `--showai-cli` and `--showai-node` to configure the local ShowAI library at the same time.
 The migration uses SQLite online backup, copies settings, attachments and provider state, and
-creates an independent profile. Previously paired devices must pair again. Copied schedules are
+creates an independent profile. It also preserves the installed Antigravity and Kimi runtimes and
+the Kimi registry receipts. Use `--providers-only` to fill missing provider tools in an existing
+private profile. On first launch, the desktop app imports the original display preferences into
+its own Chromium profile. Previously paired devices must pair again. Copied schedules are
 paused so two installations do not execute them simultaneously.
 
 The ShowAI tab reads projects and pages from the host's configured local ShowAI CLI. The sender

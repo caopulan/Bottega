@@ -5,6 +5,8 @@ interface MergeStorage {
 
 const PROMPT_STASH_KEY = "t3code:prompt-stash:v2";
 const COMPOSER_DRAFTS_KEY = "t3code:composer-drafts:v1";
+const RIGHT_PANEL_KEY = "t3code:right-panel-state:v2";
+const PANEL_FIELDS = ["byThreadKey", "threadPanelVisibilityByThreadKey"] as const;
 const NOT_IMPORTED_KEYS = new Set([
   // Identifies one running install to the server; two apps must not share it.
   "t3.backgroundActivity.clientId",
@@ -59,7 +61,21 @@ function mergeComposerDrafts(current: JsonObject, legacy: JsonObject): JsonObjec
   return { ...current, state };
 }
 
-const isMergedKey = (key: string) => key === PROMPT_STASH_KEY || key === COMPOSER_DRAFTS_KEY;
+function mergeRightPanels(current: JsonObject, legacy: JsonObject): JsonObject | null {
+  if (!isObject(current.state) || !isObject(legacy.state)) return null;
+  if (typeof current.version !== "number" || typeof legacy.version !== "number") return null;
+  const state: JsonObject = { ...current.state };
+  for (const field of PANEL_FIELDS) {
+    const original = legacy.state[field];
+    const existing = current.state[field];
+    if (isObject(original)) state[field] = { ...original, ...(isObject(existing) ? existing : {}) };
+  }
+  // Let the renderer's existing migration normalize restored rows from the older schema.
+  return { ...current, version: Math.min(current.version, legacy.version), state };
+}
+
+const isMergedKey = (key: string) =>
+  key === PROMPT_STASH_KEY || key === COMPOSER_DRAFTS_KEY || key === RIGHT_PANEL_KEY;
 
 function mergeValue(key: string, current: string, legacy: string): string | null {
   const merge =
@@ -67,7 +83,9 @@ function mergeValue(key: string, current: string, legacy: string): string | null
       ? mergePromptStash
       : key === COMPOSER_DRAFTS_KEY
         ? mergeComposerDrafts
-        : null;
+        : key === RIGHT_PANEL_KEY
+          ? mergeRightPanels
+          : null;
   if (merge === null) return null;
   const currentObject = parseObject(current);
   const legacyObject = parseObject(legacy);

@@ -74,6 +74,47 @@ describe("mergeLegacyLocalStorage", () => {
     assert.equal(storage.getItem("t3code:composer-drafts:v1"), current);
   });
 
+  it("restores original right panel state without replacing edits in the private app", () => {
+    const key = "t3code:right-panel-state:v2";
+    const storage = memoryStorage({
+      [key]: JSON.stringify({
+        version: 16,
+        state: {
+          byThreadKey: { shared: { selectedSurfaceId: "showai" } },
+          threadPanelVisibilityByThreadKey: { shared: { inlineOpen: false } },
+        },
+      }),
+    });
+    mergeLegacyLocalStorage(storage, {
+      [key]: JSON.stringify({
+        version: 15,
+        state: {
+          byThreadKey: {
+            shared: { selectedSurfaceId: "diff" },
+            original: { selectedSurfaceId: "files" },
+          },
+          threadPanelVisibilityByThreadKey: {
+            shared: { inlineOpen: true },
+            original: { inlineOpen: true },
+          },
+        },
+      }),
+    });
+    assert.deepStrictEqual(JSON.parse(storage.getItem(key)!), {
+      version: 15,
+      state: {
+        byThreadKey: {
+          shared: { selectedSurfaceId: "showai" },
+          original: { selectedSurfaceId: "files" },
+        },
+        threadPanelVisibilityByThreadKey: {
+          shared: { inlineOpen: false },
+          original: { inlineOpen: true },
+        },
+      },
+    });
+  });
+
   it("caps the merged stash at the store's entry limit, dropping the oldest V1 entries", () => {
     const v2Ids = Array.from({ length: 15 }, (_, index) => `v2-${index}`);
     const v1Ids = Array.from({ length: 10 }, (_, index) => `v1-${index}`);
