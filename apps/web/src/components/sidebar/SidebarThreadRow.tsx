@@ -598,13 +598,15 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
   return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
 }
 
+export type SidebarThreadSubagents = SidebarSubagentDisclosure & { readonly list: ReactNode };
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's environment and PR line under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   navigationParent?: string | undefined;
-  subagents?: SidebarSubagentDisclosure | undefined;
+  subagents?: SidebarThreadSubagents | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1287,11 +1289,23 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     (subagentPlacement === "folder"
       ? "relative"
       : "relative -ms-(--sidebar-content-inset) ps-(--sidebar-content-inset)");
+  // Account for the root's icon inset and any draft indicator before the child rows add their indent.
+  const subagentList = props.subagents ? (
+    <li
+      hidden={!props.subagents.expanded}
+      className={cn(
+        variant === "card" ? "ps-1" : variant === "slim" && !props.project ? "ps-3.5" : "ps-7.5",
+        variant !== "card" && hasUnsentDraft && "ms-5.5",
+      )}
+    >
+      {props.subagents.list}
+    </li>
+  ) : null;
 
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || multiline;
-    return (
+    const row = (
       <li
         data-thread-item={threadKey}
         {...sortableRootProps}
@@ -1502,9 +1516,15 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         </Tooltip>
       </li>
     );
+    return (
+      <>
+        {row}
+        {subagentList}
+      </>
+    );
   }
 
-  return (
+  const row = (
     <li
       data-thread-item={threadKey}
       {...sortableRootProps}
@@ -1723,6 +1743,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {detailsTooltip}
       </Tooltip>
     </li>
+  );
+  return (
+    <>
+      {row}
+      {subagentList}
+    </>
   );
 });
 

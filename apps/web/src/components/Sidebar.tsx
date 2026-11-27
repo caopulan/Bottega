@@ -264,10 +264,7 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import {
-  SidebarSubagentToggle,
-  type SidebarSubagentDisclosure,
-} from "./sidebar/SidebarSubagentToggle";
+import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import {
   Tooltip,
@@ -289,6 +286,7 @@ import {
   SortableThreadRow,
   type SidebarProviderEntry,
   type SidebarSweepAction,
+  type SidebarThreadSubagents,
 } from "./sidebar/SidebarThreadRow";
 import {
   draftTerminalLabel,
@@ -3727,7 +3725,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         section: SidebarSection,
                         // The tree row of the project folder this row sits in.
                         folderRow?: string,
-                        subagents?: SidebarSubagentDisclosure,
+                        subagents?: SidebarThreadSubagents,
                       ) => {
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
@@ -3924,15 +3922,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         section: SidebarSection,
                         folderRow?: string,
                       ) => {
-                        const threadKey = subtaskThreadKey(thread);
-                        const branch = subtaskBranch(threadKey);
-                        items.push(renderThreadRow(thread, section, folderRow, branch?.disclosure));
-                        if (branch)
-                          items.push(
-                            <li key={`${threadKey}:subtasks`} hidden={!branch.disclosure.expanded}>
-                              {renderSubtasks(branch)}
-                            </li>,
-                          );
+                        const branch = subtaskBranch(subtaskThreadKey(thread));
+                        items.push(
+                          renderThreadRow(
+                            thread,
+                            section,
+                            folderRow,
+                            branch
+                              ? { ...branch.disclosure, list: renderSubtasks(branch) }
+                              : undefined,
+                          ),
+                        );
                       };
                       const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                       const items: ReactNode[] = [
