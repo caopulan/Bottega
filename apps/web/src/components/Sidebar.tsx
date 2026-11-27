@@ -3869,6 +3869,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 onContextMenu={handleProjectFolderContextMenu}
                               />,
                             );
+                            for (const thread of folder.threads) {
+                              appendThread(
+                                items,
+                                thread,
+                                sectionByThreadKey.get(threadShellKey(thread))!,
+                                folderRow,
+                              );
+                            }
                             if (!folder.collapsed && folder.canShowAll) {
                               items.push(
                                 <SidebarProjectFolderActions
@@ -3883,14 +3891,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                       : undefined
                                   }
                                 />,
-                              );
-                            }
-                            for (const thread of folder.threads) {
-                              appendThread(
-                                items,
-                                thread,
-                                sectionByThreadKey.get(threadShellKey(thread))!,
-                                folderRow,
                               );
                             }
                           }
