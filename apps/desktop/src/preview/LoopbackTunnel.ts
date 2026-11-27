@@ -1,4 +1,4 @@
-import { restrictSessionRequests } from "../electron/PrivateNetwork.ts";
+import { blockT3ServiceRequests } from "../electron/T3ServiceRequests.ts";
 // Renders another environment's localhost pages in a local webview: the partition's loopback
 // traffic goes to a SOCKS5 listener here, and each connection rides one WebSocket to the
 // environment's /api/preview/tunnel. The page keeps its localhost origin. Forwarded ports take
@@ -650,7 +650,7 @@ const make = Effect.gen(function* () {
               },
         );
         // The bypass rules don't cover the unspecified address, so it would reach this machine.
-        restrictSessionRequests(session, port === null ? undefined : sendUnspecifiedToLocalhost);
+        blockT3ServiceRequests(session, port === null ? undefined : sendUnspecifiedToLocalhost);
         await session.closeAllConnections();
       },
       catch: (cause) => new LoopbackTunnelRouteError({ environmentId, cause }),

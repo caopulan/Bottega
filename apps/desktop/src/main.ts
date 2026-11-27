@@ -18,11 +18,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as Electron from "electron";
-import { restrictSessionRequests } from "./electron/PrivateNetwork.ts";
+import { blockT3ServiceRequests } from "./electron/T3ServiceRequests.ts";
 
 Electron.app.commandLine.appendSwitch("disable-background-networking");
 Electron.app.commandLine.appendSwitch("disable-component-update");
-Electron.app.on("session-created", (session) => restrictSessionRequests(session));
+Electron.app.on("session-created", (session) => blockT3ServiceRequests(session));
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";

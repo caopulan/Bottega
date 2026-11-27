@@ -1,7 +1,7 @@
-import { isPrivateRequestUrl } from "@t3tools/shared/privateNetwork";
+import { isT3ServiceUrl } from "@t3tools/shared/t3ServiceUrls";
 import type { CallbackResponse, OnBeforeRequestListenerDetails, Session } from "electron";
 
-export function restrictSessionRequests(
+export function blockT3ServiceRequests(
   session: Session,
   redirectLocal?: (
     details: OnBeforeRequestListenerDetails,
@@ -13,6 +13,6 @@ export function restrictSessionRequests(
       redirectLocal(details, callback);
       return;
     }
-    callback({ cancel: !isPrivateRequestUrl(details.url) });
+    callback({ cancel: isT3ServiceUrl(details.url) });
   });
 }

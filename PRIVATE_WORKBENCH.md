@@ -31,6 +31,6 @@ device build. The complete app uses the same React Native client across compact 
 windows, including the iPhone Duo outer and inner displays.
 
 For remote use, pair the mobile client with the Mac's private Tailscale Serve HTTPS endpoint.
-The app's connections are limited to local and private addresses and tailnet DNS names. Vendor
-relay, product analytics and mobile over-the-air updates are disabled. Provider executables run
-independently with their existing accounts when the user starts an agent.
+T3 ShowAI blocks connections to official T3 service domains and the upstream app's release and
+model catalog endpoints. Provider services can use their public endpoints for account access and
+quota checks. Vendor relay, product analytics and mobile over-the-air updates are disabled.

@@ -7,9 +7,9 @@
       "types": "./src/showAiPageLink.ts",
       "import": "./src/showAiPageLink.ts"
     },
-    "./privateNetwork": {
-      "types": "./src/privateNetwork.ts",
-      "import": "./src/privateNetwork.ts"
+    "./t3ServiceUrls": {
+      "types": "./src/t3ServiceUrls.ts",
+      "import": "./src/t3ServiceUrls.ts"
     },
     "./png": {
       "types": "./src/png.ts",
