@@ -1473,7 +1473,6 @@
   "9bbecec926c3b695": "Retry",
   "aed763efb0a6d555": "New thread",
   "94ab2b4bb8e7cb82": "The PDF could not be loaded.",
-  "7795100449857924": "The PDF could not be rendered. It may be damaged or password protected.",
   "3c78584416531f84": "Could not load PDF",
   "fe8ed6127f1d8a28": "Try again",
   "031c40bcf99edc3f": "Loading PDF...",
@@ -5695,5 +5694,11 @@
   "1a1beecff68a6e61": "Verify Google account",
   "99451a5d2d40440f": "Withdrawn by {by}.",
   "3ee30a50b70fffab": "Withdrawn by {by}: {reason}",
-  "201490988858b511": "withdrawn by {by}"
+  "201490988858b511": "withdrawn by {by}",
+  "3771480d7421e412": "This file requires a password.",
+  "00fa8cef0040eed9": "Incorrect password. Try again.",
+  "ad70bb0e647d4f2a": "This file uses encryption that the preview cannot open.",
+  "153f20058cfb8da1": "The PDF could not be rendered. It may be damaged.",
+  "541090660afda71b": "File password",
+  "8db7663daebcd333": "Unlock"
 }

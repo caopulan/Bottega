@@ -1473,7 +1473,6 @@
   "9bbecec926c3b695": "Reintentar",
   "aed763efb0a6d555": "Nuevo hilo",
   "94ab2b4bb8e7cb82": "No se pudo cargar el PDF.",
-  "7795100449857924": "No se pudo renderizar el PDF. Puede estar dañado o protegido con contraseña.",
   "3c78584416531f84": "No se pudo cargar el PDF",
   "fe8ed6127f1d8a28": "Volver a intentar",
   "031c40bcf99edc3f": "Cargando PDF...",
@@ -5687,5 +5686,11 @@
   "1a1beecff68a6e61": "Verificar cuenta de Google",
   "99451a5d2d40440f": "Retirada por {by}.",
   "3ee30a50b70fffab": "Retirada por {by}: {reason}",
-  "201490988858b511": "retirada por {by}"
+  "201490988858b511": "retirada por {by}",
+  "3771480d7421e412": "Este archivo requiere una contraseña.",
+  "00fa8cef0040eed9": "Contraseña incorrecta. Inténtalo de nuevo.",
+  "ad70bb0e647d4f2a": "La vista previa no puede abrir archivos con este tipo de cifrado.",
+  "153f20058cfb8da1": "No se pudo mostrar el PDF. Puede estar dañado.",
+  "541090660afda71b": "Contraseña del archivo",
+  "8db7663daebcd333": "Desbloquear"
 }
