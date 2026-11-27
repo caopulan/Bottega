@@ -1,3 +1,4 @@
+import { isShowAiTabId } from "./showAi.ts";
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
@@ -20,6 +21,8 @@ import { WS_METHODS } from "./rpc.ts";
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.showAiLibrary]: AuthAccessWriteScope,
+  [WS_METHODS.showAiOpen]: AuthAccessWriteScope,
+  [WS_METHODS.showAiOpenDesktop]: AuthAccessWriteScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -117,6 +120,20 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    (method === WS_METHODS.previewResize ||
+      method === WS_METHODS.previewAdjust ||
+      method === WS_METHODS.previewClose ||
+      method === WS_METHODS.previewReportStatus) &&
+    typeof input === "object" &&
+    input !== null &&
+    "tabId" in input &&
+    isShowAiTabId(input.tabId)
+  ) {
+    return [AuthPreviewOperateScope, AuthAccessWriteScope];
+  }
+  if (method === WS_METHODS.showAiOpen)
+    return [AuthAccessWriteScope, AuthPreviewOperateScope, AuthOrchestrationReadScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

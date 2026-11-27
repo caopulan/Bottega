@@ -1,5 +1,7 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
+  AuthAccessWriteScope,
+  isShowAiTabId,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
@@ -20,7 +22,11 @@ import {
 } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
-import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
+import {
+  authenticateMediaRequest,
+  failEnvironmentScopeRequired,
+  failEnvironmentInternal,
+} from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetResponseHeaders } from "../http.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
@@ -52,6 +58,16 @@ const parseMessage = (chunk: Uint8Array | string): unknown => {
   }
 };
 
+const authorizeTab = Effect.fn("ServerBrowserStream.authorizeTab")(function* (
+  params: URLSearchParams,
+  scope: typeof AuthOrchestrationReadScope | typeof AuthPreviewOperateScope,
+) {
+  const session = yield* authenticateMediaRequest(scope);
+  if (isShowAiTabId(params.get("tabId")) && !session.scopes.includes(AuthAccessWriteScope))
+    return yield* failEnvironmentScopeRequired(AuthAccessWriteScope);
+  return session;
+});
+
 // Request middleware owns tracing, including long-lived WebSocket sessions.
 const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBrowser["Service"]) {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -71,8 +87,8 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
   ) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
-  const session = yield* authenticateMediaRequest(AuthOrchestrationReadScope);
   const params = url.value.searchParams;
+  const session = yield* authorizeTab(params, AuthOrchestrationReadScope);
   const canOperate =
     session.scopes.includes(AuthPreviewOperateScope) && params.get("interactive") !== "false";
   const threadId = params.get("threadId") ?? "";
@@ -242,7 +258,7 @@ const serveDownload = Effect.fnUntraced(function* (
   browser: ServerBrowser.ServerBrowser["Service"],
   params: URLSearchParams,
 ) {
-  yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  yield* authorizeTab(params, AuthOrchestrationReadScope);
   const download = yield* browser.openDownload({
     threadId: params.get("threadId") ?? "",
     tabId: params.get("tabId") ?? "",
@@ -263,7 +279,7 @@ const UPLOAD_MAX_FILES = 20;
 // The request span already covers this upload route.
 const receiveUpload = Effect.fnUntraced(
   function* (browser: ServerBrowser.ServerBrowser["Service"], params: URLSearchParams) {
-    yield* authenticateMediaRequest(AuthPreviewOperateScope);
+    yield* authorizeTab(params, AuthPreviewOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
     const fs = yield* FileSystem.FileSystem;
     const parts = yield* request.multipart.pipe(

@@ -1,5 +1,9 @@
+import { useThreadPreviewState } from "~/previewStateStore";
+import { ServerBrowserSurface } from "~/browser/ServerBrowserSurface";
+import { showPreviewPopup } from "./showPreviewPopup";
 import { useGT } from "gt-react";
 import {
+  AuthAccessWriteScope,
   AuthPreviewOperateScope,
   type PreviewAnnotationPayload,
   type ScopedThreadRef,
@@ -35,6 +39,10 @@ export function PreviewPanel({
   const available = usePreviewAvailable(threadRef.environmentId);
   const gt = useGT();
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
+  const canUseShowAi = useEnvironmentScope(threadRef.environmentId, AuthAccessWriteScope);
+  const { sessions } = useThreadPreviewState(threadRef);
+  const showAi = tabId ? sessions[tabId]?.showAi : undefined;
+  if (showAi && !canUseShowAi) return null;
   if (!canOperatePreview || !available) {
     return (
       <PreviewPanelShell mode={mode}>
@@ -51,13 +59,25 @@ export function PreviewPanel({
 
   return (
     <PreviewPanelShell mode={mode}>
-      <PreviewView
-        threadRef={threadRef}
-        {...(tabId !== undefined ? { tabId } : {})}
-        configuredUrls={configuredUrls}
-        visible={visible}
-        {...(onSendAnnotation ? { onSendAnnotation } : {})}
-      />
+      {showAi && tabId ? (
+        <ServerBrowserSurface
+          key={tabId}
+          environmentId={threadRef.environmentId}
+          threadId={threadRef.threadId}
+          tabId={tabId}
+          visible={visible}
+          onPopup={(id) => showPreviewPopup(threadRef, id, "panel")}
+          className="size-full min-h-0 flex-1"
+        />
+      ) : (
+        <PreviewView
+          threadRef={threadRef}
+          {...(tabId !== undefined ? { tabId } : {})}
+          configuredUrls={configuredUrls}
+          visible={visible}
+          {...(onSendAnnotation ? { onSendAnnotation } : {})}
+        />
+      )}
     </PreviewPanelShell>
   );
 }

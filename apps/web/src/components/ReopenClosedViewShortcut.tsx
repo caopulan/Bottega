@@ -1,3 +1,4 @@
+import { useOpenShowAi } from "./chat/ShowAiActions";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
@@ -99,6 +100,7 @@ export function ReopenClosedViewShortcut() {
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hasHistory = useClosedViewStore((state) => state.entries.length > 0);
+  const openShowAi = useOpenShowAi();
   const openPreview = useAtomCommand(previewEnvironment.open);
   const pending = useRef(Promise.resolve());
   type ReopenNavigation = { location: typeof router.history.location };
@@ -146,7 +148,13 @@ export function ReopenClosedViewShortcut() {
     const thread = globalPullRequests || globalIssues ? null : readThreadShell(ref);
     const owner = thread ?? drafts.getDraftThreadByRef(ref);
     const project = owner ? readProject(scopeProjectRef(ref.environmentId, owner.projectId)) : null;
-    if (!(await reopenClosedView(restore, { openPreview, workspaceAvailable: project !== null }))) {
+    if (
+      !(await reopenClosedView(restore, {
+        openPreview,
+        workspaceAvailable: project !== null,
+        openShowAi,
+      }))
+    ) {
       useClosedViewStore.getState().defer(restore.id);
       return;
     }

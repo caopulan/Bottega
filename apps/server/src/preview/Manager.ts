@@ -1,11 +1,15 @@
 import {
   type PreviewCloseInput,
+  type PreviewCloseBlockedError,
   type PreviewEvent,
   type PreviewError,
   PreviewInvalidUrlError,
   type PreviewListInput,
   type PreviewListResult,
   type PreviewOpenInput,
+  type ShowAiPreview,
+  SHOW_AI_TAB_PREFIX,
+  isShowAiTabId,
   type PreviewReportStatusInput,
   type PreviewResizeInput,
   type PreviewAdjustInput,
@@ -35,6 +39,7 @@ export class PreviewManager extends Context.Service<
     readonly open: (
       input: PreviewOpenInput & {
         readonly automationOwner?: string;
+        readonly showAi?: ShowAiPreview;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
@@ -59,10 +64,14 @@ export class PreviewManager extends Context.Service<
     readonly adjust: (
       input: PreviewAdjustInput,
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
-    readonly close: (input: PreviewCloseInput) => Effect.Effect<void, PreviewError>;
+    readonly close: (
+      input: PreviewCloseInput & { readonly excludeShowAi?: boolean },
+    ) => Effect.Effect<void, PreviewError>;
     /** Runs before closed events publish, while clients still own their page surfaces. */
     readonly registerBeforeClose: (
-      handler: (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>,
+      handler: (
+        snapshots: ReadonlyArray<PreviewSessionSnapshot>,
+      ) => Effect.Effect<void, PreviewCloseBlockedError>,
     ) => Effect.Effect<void, never, Scope.Scope>;
     readonly list: (input: PreviewListInput) => Effect.Effect<PreviewListResult>;
     readonly events: Stream.Stream<PreviewEvent>;
@@ -133,7 +142,9 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
   const events: Stream.Stream<PreviewEvent> = Stream.fromPubSub(eventsPubSub);
   const beforeClose = new Set<
-    (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>
+    (
+      snapshots: ReadonlyArray<PreviewSessionSnapshot>,
+    ) => Effect.Effect<void, PreviewCloseBlockedError>
   >();
   const registerBeforeClose: PreviewManager["Service"]["registerBeforeClose"] = (handler) =>
     Effect.acquireRelease(
@@ -192,7 +203,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     function* (input) {
       const runtime = input.runtime;
       // Persisted client surfaces must not bind to a different tab after a server restart.
-      const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
+      const tabId = `${input.showAi ? SHOW_AI_TAB_PREFIX : ""}${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
       const snapshot: PreviewSessionSnapshot = {
         threadId: input.threadId,
@@ -204,6 +215,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
         ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+        // The workbench belongs to this environment, including when a desktop connects remotely.
+        ...(input.showAi ? { showAi: input.showAi, headless: true } : {}),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
@@ -213,9 +226,32 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
         updatedAt,
       };
-      yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
+      return yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
         Effect.gen(function* () {
+          const target = input.showAi;
           const revision = state.revision + 1;
+          if (target) {
+            const current = sessionsForThread(state, input.threadId).find(
+              ({ snapshot: tab }) =>
+                tab.showAi?.origin === target.origin &&
+                tab.showAi.page?.projectId === target.page?.projectId &&
+                tab.showAi.page?.pageId === target.page?.pageId,
+            );
+            if (current) {
+              if (!target.page?.blockId) return [current.snapshot, state] as const;
+              yield* PubSub.publish(eventsPubSub, {
+                type: "navigated",
+                threadId: input.threadId,
+                tabId: current.tabId,
+                serverEpoch,
+                revision,
+                createdAt: updatedAt,
+                snapshot: current.snapshot,
+                showAiBlock: target.page.blockId,
+              });
+              return [current.snapshot, { ...state, revision }] as const;
+            }
+          }
           const sessions = new Map(state.sessions);
           sessions.set(compositeKey(input.threadId, tabId), {
             threadId: input.threadId,
@@ -235,7 +271,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           return [snapshot, { sessions, revision }] as const;
         }),
       );
-      return snapshot;
     },
   );
 
@@ -413,7 +448,9 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         ? [current.sessions.get(compositeKey(input.threadId, input.tabId))].filter(
             (entry): entry is PreviewSessionState => entry !== undefined,
           )
-        : sessionsForThread(current, input.threadId);
+        : sessionsForThread(current, input.threadId).filter(
+            (tab) => !input.excludeShowAi || !isShowAiTabId(tab.tabId),
+          );
       yield* Effect.forEach(
         [...beforeClose],
         (handler) => handler(targets.map((target) => target.snapshot)),

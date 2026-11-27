@@ -247,7 +247,8 @@ function previewTabIdOf(
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
 ): string | null {
   if (surface.kind !== "preview" || !surface.resourceId) return null;
-  return sessions[surface.resourceId]?.tabId ?? null;
+  const tab = sessions[surface.resourceId];
+  return tab?.showAi ? null : (tab?.tabId ?? null);
 }
 
 /**
@@ -602,7 +603,7 @@ function surfaceTitle(
 ): string {
   switch (surface.kind) {
     case "showai":
-      return "ShowAI";
+      return resolve(msg("ShowAI pages"));
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -635,6 +636,7 @@ function surfaceTitle(
       );
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
+      if (snapshot?.showAi) return snapshot.showAi.title;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return resolve(msg("Browser"));
       if (snapshot.navStatus.title.trim().length > 0) return snapshot.navStatus.title;
       try {

@@ -1,3 +1,5 @@
+import { showAiMcpCardTargets } from "@t3tools/shared/showAiPageLink";
+import { MobileShowAiOpenButton } from "./ShowAiLibrarySheet";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -21,7 +23,6 @@ import {
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
 import * as Predicate from "effect/Predicate";
-import { AsyncResult } from "effect/reactivity";
 import Constants from "expo-constants";
 import { msg, T, useGT, Var } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -38,7 +39,6 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { uuidv4 } from "../../lib/uuid";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { useAssetUrlState } from "../../state/assets";
-import { appAtomRegistry } from "../../state/atom-registry";
 import { useThreadShell } from "../../state/entities";
 import { mcpAppEnvironment } from "../../state/mcpApps";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -184,6 +184,9 @@ export function ThreadMcpApp(props: {
     environmentId: props.environmentId,
     input: { threadId: props.threadId, itemId: props.itemId, revision: props.revision },
   });
+  const item = useEnvironmentQuery(detailAtom).data?.item;
+  const call = storedToolCall(item ?? null);
+  const showAiPages = showAiMcpCardTargets(app, call?.result);
   const toolInfo = useEnvironmentQuery(
     mcpAppEnvironment.toolInfoQuery({
       environmentId: props.environmentId,
@@ -237,21 +240,10 @@ export function ThreadMcpApp(props: {
       host?.updateHostContext();
     }
   });
-  // The host sends the call once the app initializes, so a stored item that
-  // lands late still reaches it. A completed call can arrive under a new
-  // revision, which is a new atom, so the host follows the current one.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the MCP host to the current tool call
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- delivers the stored tool call to the current WebView bridge
   useEffect(() => {
-    if (host === null) return;
-    return appAtomRegistry.subscribe(
-      detailAtom,
-      (result) => {
-        const call = AsyncResult.isSuccess(result) ? storedToolCall(result.value.item) : undefined;
-        if (call !== undefined) host.setToolCall(call);
-      },
-      { immediate: true },
-    );
-  }, [host, detailAtom]);
+    if (call !== undefined) host?.setToolCall(call);
+  }, [host, call]);
   const userActive = useRef(false);
   // Teardown completions check this so a replaced document's late callback is ignored.
   const currentHost = useRef<McpAppHost | null>(null);
@@ -544,85 +536,96 @@ export function ThreadMcpApp(props: {
   }
 
   return (
-    <View style={fullscreen ? { flex: 1 } : { height, marginBottom: ROW_BOTTOM_MARGIN }}>
-      {bridgeMissing ? (
-        // Only a server that binds the app to its document gets a bridge; without one the app cannot run.
-        <View className="flex-1 items-center justify-center rounded-lg border border-border px-4">
-          <Text className="text-center text-sm text-foreground-muted">
-            <T>
-              The <Var>{app.server}</Var> app needs a newer <Var>{PRODUCT_NAME}</Var> server on this
-              environment. Update the server to use it.
-            </T>
-          </Text>
-        </View>
-      ) : navigatedAway ? (
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              The <Var>{app.server}</Var> app left its page and was stopped
-            </T>
-          </Text>
-        </View>
-      ) : uri !== null && !crashed ? (
-        <WebView<object>
-          key={`${documentKey}:${generation}:${uri}`}
-          ref={attachWebView}
-          onContentProcessDidTerminate={restart}
-          onRenderProcessGone={restart}
-          source={source!}
-          accessibilityLabel={gt("{server} app", { server: app.server })}
-          style={{ flex: 1, backgroundColor: "transparent" }}
-          nestedScrollEnabled
-          decelerationRate={webViewDecelerationRate}
-          originWhitelist={["*"]}
-          // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
-          onShouldStartLoadWithRequest={(request) =>
-            Platform.OS === "android" ||
-            request.isTopFrame === false ||
-            request.url === "about:blank"
-          }
-          setSupportMultipleWindows={false}
-          onLoadEnd={() => setLoaded(true)}
-          onError={() => setCrashed(true)}
-          onHttpError={() => setCrashed(true)}
-          onMessage={(event: WebViewMessageEvent) => {
-            let envelope: unknown;
-            try {
-              envelope = JSON.parse(event.nativeEvent.data);
-            } catch {
-              return;
+    <>
+      <View style={fullscreen ? { flex: 1 } : { height, marginBottom: ROW_BOTTOM_MARGIN }}>
+        {bridgeMissing ? (
+          // Only a server that binds the app to its document gets a bridge; without one the app cannot run.
+          <View className="flex-1 items-center justify-center rounded-lg border border-border px-4">
+            <Text className="text-center text-sm text-foreground-muted">
+              <T>
+                The <Var>{app.server}</Var> app needs a newer <Var>{PRODUCT_NAME}</Var> server on
+                this environment. Update the server to use it.
+              </T>
+            </Text>
+          </View>
+        ) : navigatedAway ? (
+          <View className="flex-1 items-center justify-center">
+            <Text className="text-sm text-foreground-muted">
+              <T>
+                The <Var>{app.server}</Var> app left its page and was stopped
+              </T>
+            </Text>
+          </View>
+        ) : uri !== null && !crashed ? (
+          <WebView<object>
+            key={`${documentKey}:${generation}:${uri}`}
+            ref={attachWebView}
+            onContentProcessDidTerminate={restart}
+            onRenderProcessGone={restart}
+            source={source!}
+            accessibilityLabel={gt("{server} app", { server: app.server })}
+            style={{ flex: 1, backgroundColor: "transparent" }}
+            nestedScrollEnabled
+            decelerationRate={webViewDecelerationRate}
+            originWhitelist={["*"]}
+            // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
+            onShouldStartLoadWithRequest={(request) =>
+              Platform.OS === "android" ||
+              request.isTopFrame === false ||
+              request.url === "about:blank"
             }
-            if (!Predicate.isObject(envelope) || envelope.secret !== secret) return;
-            const message = envelope.message;
-            if (Predicate.isObject(message) && message.t3 === "navigated") {
-              host?.dispose();
-              setNavigatedAway(true);
-              return;
-            }
-            if (Predicate.isObject(message) && message.t3 === "unlinked") {
-              host?.dispose();
-              setBridgeMissing(true);
-              return;
-            }
-            userActive.current = envelope.active === true;
-            host?.receive(message);
-            userActive.current = false;
-          }}
-        />
-      ) : asset._tag === "Failure" || crashed ? (
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              Unable to load the <Var>{app.server}</Var> app
-            </T>
-          </Text>
-        </View>
-      ) : null}
-      {uri !== null && !loaded && !crashed && !navigatedAway && !bridgeMissing ? (
-        <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-          <AppActivityIndicator />
-        </View>
-      ) : null}
-    </View>
+            setSupportMultipleWindows={false}
+            onLoadEnd={() => setLoaded(true)}
+            onError={() => setCrashed(true)}
+            onHttpError={() => setCrashed(true)}
+            onMessage={(event: WebViewMessageEvent) => {
+              let envelope: unknown;
+              try {
+                envelope = JSON.parse(event.nativeEvent.data);
+              } catch {
+                return;
+              }
+              if (!Predicate.isObject(envelope) || envelope.secret !== secret) return;
+              const message = envelope.message;
+              if (Predicate.isObject(message) && message.t3 === "navigated") {
+                host?.dispose();
+                setNavigatedAway(true);
+                return;
+              }
+              if (Predicate.isObject(message) && message.t3 === "unlinked") {
+                host?.dispose();
+                setBridgeMissing(true);
+                return;
+              }
+              userActive.current = envelope.active === true;
+              host?.receive(message);
+              userActive.current = false;
+            }}
+          />
+        ) : asset._tag === "Failure" || crashed ? (
+          <View className="flex-1 items-center justify-center">
+            <Text className="text-sm text-foreground-muted">
+              <T>
+                Unable to load the <Var>{app.server}</Var> app
+              </T>
+            </Text>
+          </View>
+        ) : null}
+        {uri !== null && !loaded && !crashed && !navigatedAway && !bridgeMissing ? (
+          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+            <AppActivityIndicator />
+          </View>
+        ) : null}
+      </View>
+      {!fullscreen &&
+        showAiPages.map((page) => (
+          <MobileShowAiOpenButton
+            key={JSON.stringify([page.projectId, page.pageId, page.blockId, page.title])}
+            threadRef={{ environmentId: props.environmentId, threadId: props.conversationThreadId }}
+            page={page}
+            label={showAiPages.length === 1 ? gt("Open in browser tab") : page.title}
+          />
+        ))}
+    </>
   );
 }

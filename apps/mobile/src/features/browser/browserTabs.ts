@@ -16,6 +16,7 @@ export function browserTabUrl(tab: PreviewSessionSnapshot) {
 }
 
 export function browserTabTitle(tab: PreviewSessionSnapshot, resolve: MessageResolver = m) {
+  if (tab.showAi) return tab.showAi.title;
   if (tab.navStatus._tag === "Idle") return resolve(msg("New tab"));
   if (tab.navStatus.title.trim()) return tab.navStatus.title;
   try {

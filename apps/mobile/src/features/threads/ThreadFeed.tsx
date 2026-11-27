@@ -1704,6 +1704,7 @@ function OpenSenderThreadButton(props: {
 
 /** Automation prompts are long, repeated runbooks; a folded bubble keeps them out of the way. */
 function ThreadAutomationMessageRow(props: {
+  readonly threadId: ThreadId;
   readonly environmentId: EnvironmentId;
   readonly text: string;
   readonly context?: OrchestrationMessageContext;
@@ -1781,6 +1782,7 @@ function ThreadAutomationMessageRow(props: {
           <View className="px-3.5 pb-2.5">
             <MarkdownImageAvailableWidthContext value={props.contentMaxWidth}>
               <UserMessageContent
+                threadId={props.threadId}
                 text={props.text}
                 environmentId={props.environmentId}
                 context={props.context}
@@ -2308,6 +2310,7 @@ function renderFeedEntry(
       const rowId = `automation:${message.id}`;
       return (
         <ThreadAutomationMessageRow
+          threadId={props.threadId}
           environmentId={props.environmentId}
           text={presentation.text}
           context={message.context}
@@ -2559,6 +2562,7 @@ function renderFeedEntry(
                         bubbleColor={userBubbleColor}
                       >
                         <UserMessageContent
+                          threadId={props.threadId}
                           text={renderedText}
                           environmentId={props.environmentId}
                           context={message.context}
@@ -2743,6 +2747,7 @@ function renderFeedEntry(
 }
 
 type UserMessageContentProps = {
+  readonly threadId: ThreadId;
   readonly text: string;
   readonly environmentId: EnvironmentId;
   readonly context?: OrchestrationMessageContext;
@@ -2885,7 +2890,13 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
         records: props.context.records,
       }) ?? undefined)
     : undefined;
-  if (readShowAiPageMessage(text)) return <MobileShowAiCard message={text} />;
+  if (readShowAiPageMessage(text))
+    return (
+      <MobileShowAiCard
+        threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+        message={text}
+      />
+    );
   if (!hasReviewComment) {
     return (
       <SelectableMarkdownText

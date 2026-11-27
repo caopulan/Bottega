@@ -14,7 +14,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ShowAiOpenButton } from "./ShowAiActions";
+import { Button } from "../ui/button";
+import { ChevronDownIcon, ListTree } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -417,13 +419,19 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread && canReadShowAi ? (
-        <button
-          type="button"
-          className="shrink-0 rounded-md px-2 py-1 text-xs font-medium hover:bg-accent"
-          onClick={() => useRightPanelStore.getState().open(activeThreadRef, "showai")}
-        >
-          ShowAI
-        </button>
+        <div className="flex shrink-0 items-center">
+          <ShowAiOpenButton threadRef={activeThreadRef} label="ShowAI" />
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt("ShowAI pages")}
+            title={gt("ShowAI pages")}
+            onClick={() => useRightPanelStore.getState().open(activeThreadRef, "showai")}
+          >
+            <ListTree />
+          </Button>
+        </div>
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

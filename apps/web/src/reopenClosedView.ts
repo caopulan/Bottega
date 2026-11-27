@@ -1,3 +1,4 @@
+import type { ShowAiPageTarget, ScopedThreadRef } from "@t3tools/contracts";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
 import type { OpenPreviewMutation } from "./browser/openFileInPreview";
@@ -96,12 +97,14 @@ export async function reopenClosedView(
   options: {
     openPreview: OpenPreviewMutation;
     workspaceAvailable: boolean;
+    openShowAi?: (ref: ScopedThreadRef, page?: ShowAiPageTarget) => Promise<boolean>;
   },
 ): Promise<boolean> {
   const panels = useRightPanelStore.getState();
   const ref = view.threadRef;
 
   if (view.kind === "browser") {
+    if (view.snapshot.showAi) return options.openShowAi?.(ref, view.snapshot.showAi.page) ?? false;
     const url = view.snapshot.navStatus._tag === "Idle" ? undefined : view.snapshot.navStatus.url;
     const result = await openPreviewSession({
       openPreview: options.openPreview,

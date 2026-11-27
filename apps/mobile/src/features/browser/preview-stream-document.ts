@@ -36,6 +36,7 @@ export type PreviewStreamMessage =
   /** The direction a drag scrolls the page, sent every few dozen pixels of it. */
   | { readonly type: "scroll"; readonly direction: "up" | "down" }
   | { readonly type: "clipboard"; readonly text: string }
+  | { readonly type: "popup"; readonly tabId: string }
   | ({ readonly type: "download" } & PreviewStreamDownload)
   | { readonly type: "fileChooser"; readonly chooser: PreviewStreamFileChooser | null }
   | { readonly type: "selectMenu"; readonly menu: PreviewStreamSelectMenu | null }

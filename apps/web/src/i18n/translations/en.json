@@ -12997,5 +12997,13 @@
   "bbe126c259d4d596": "This document requires too much work to decrypt in the preview.",
   "53c28271192e5707": "This file is damaged or is not a valid Office document.",
   "0f959b69c5eb2499": "This ebook requires a reader that supports its DRM.",
-  "533f7af3d2552cd0": "This is not a valid Office Open XML file."
+  "533f7af3d2552cd0": "This is not a valid Office Open XML file.",
+  "62583e4b7129bafd": "ShowAI pages",
+  "9e01171d8ee447f1": "Open {title} in side panel",
+  "25d83a64bed46b68": "Open ShowAI workbench",
+  "f362193a9704bd04": "Open in ShowAI",
+  "6e1e7ef1db09ef70": "Open workbench",
+  "943e52c0de6b8420": "No pages",
+  "3230476a9da75354": "No projects",
+  "726e5d57d14764e5": "Send {title} card"
 }

@@ -42,6 +42,10 @@ export function revealServerTabs(
   if (!readEnvironmentSupportsServerBrowser(threadRef.environmentId)) return;
   for (const session of sessions) {
     const force = session.revealRequest?.force === true;
+    if (session.showAi && force) {
+      useRightPanelStore.getState().openBrowser(threadRef, session.tabId);
+      continue;
+    }
     if (!options.autoShowFloatingPreview && !force) continue;
     const surface = useRightPanelStore
       .getState()

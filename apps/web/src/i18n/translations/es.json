@@ -12983,5 +12983,13 @@
   "bbe126c259d4d596": "Descifrar este documento requiere demasiado procesamiento para la vista previa.",
   "53c28271192e5707": "Este archivo está dañado o no es un documento de Office válido.",
   "0f959b69c5eb2499": "Este libro electrónico requiere un lector compatible con su DRM.",
-  "533f7af3d2552cd0": "Este no es un archivo de Office Open XML válido."
+  "533f7af3d2552cd0": "Este no es un archivo de Office Open XML válido.",
+  "62583e4b7129bafd": "Páginas de ShowAI",
+  "9e01171d8ee447f1": "Abrir {title} en el panel lateral",
+  "25d83a64bed46b68": "Abrir el espacio de trabajo de ShowAI",
+  "f362193a9704bd04": "Abrir en ShowAI",
+  "6e1e7ef1db09ef70": "Abrir el espacio de trabajo",
+  "943e52c0de6b8420": "No hay páginas",
+  "3230476a9da75354": "No hay proyectos",
+  "726e5d57d14764e5": "Enviar la tarjeta de {title}"
 }

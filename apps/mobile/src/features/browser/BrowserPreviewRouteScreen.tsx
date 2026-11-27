@@ -202,6 +202,7 @@ function BrowserPreviewScreen({
           tab ? (
             live ? (
               <PreviewStreamWebView
+                onPopup={selectTab}
                 key={`stream:${tab.tabId}`}
                 environmentId={environmentId}
                 threadId={threadId}

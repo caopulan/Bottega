@@ -1,6 +1,10 @@
-import { ShowAiLibraryError } from "@t3tools/contracts";
-import { readShowAiLibrary } from "./showAiLibrary.ts";
-import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
+import * as ShowAi from "./showAiLibrary.ts";
+import {
+  AuthAccessWriteScope,
+  isShowAiTabId,
+  GitCommandError,
+  OrchestrationDispatchCommandError,
+} from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -1574,7 +1578,9 @@ export const layerWsRpc = (
       const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(
         threadManagement.getThreadShell,
       );
+      const canSeeShowAi = currentSession.scopes.includes(AuthAccessWriteScope);
       const previewManager = yield* PreviewManager.PreviewManager;
+      const showAi = yield* ShowAi.ShowAiLibrary;
       const portDiscovery = yield* PortScanner.PortDiscovery;
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -2482,14 +2488,9 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
-        [WS_METHODS.showAiLibrary]: (input) =>
-          Effect.tryPromise({
-            try: () => readShowAiLibrary(config.stateDir, input.projectId),
-            catch: () =>
-              new ShowAiLibraryError({
-                message: "The host's local ShowAI library is unavailable.",
-              }),
-          }),
+        [WS_METHODS.showAiLibrary]: (input) => showAi.list(input.projectId),
+        [WS_METHODS.showAiOpen]: (input) => showAi.open(input),
+        [WS_METHODS.showAiOpenDesktop]: (input) => showAi.openDesktop(input),
         [WS_METHODS.serverGetConfig]: (_input) =>
           loadServerConfig({
             usageLimitsCommand: false,
@@ -3493,12 +3494,26 @@ export const layerWsRpc = (
         [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
         [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
         [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
-        [WS_METHODS.previewClose]: (input) => previewManager.close(input),
-        [WS_METHODS.previewList]: (input) => previewManager.list(input),
+        [WS_METHODS.previewClose]: (input) =>
+          previewManager.close({ ...input, excludeShowAi: !canSeeShowAi }),
+        [WS_METHODS.previewList]: (input) =>
+          previewManager.list(input).pipe(
+            Effect.map((result) =>
+              canSeeShowAi
+                ? result
+                : {
+                    ...result,
+                    sessions: result.sessions.filter((tab) => !isShowAiTabId(tab.tabId)),
+                  },
+            ),
+          ),
         [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
         [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
         [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
-        [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
+        [WS_METHODS.subscribePreviewEvents]: (_input) =>
+          canSeeShowAi
+            ? previewManager.events
+            : previewManager.events.pipe(Stream.filter((event) => !isShowAiTabId(event.tabId))),
         [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),
         [WS_METHODS.deviceTestHost]: (input) => deviceService.testHost(input),
         [WS_METHODS.deviceEasAccount]: (input) => deviceService.easAccount(input),
@@ -3801,7 +3816,7 @@ export const layerWsRpc = (
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),
-  );
+  ).pipe(Layer.provide(ShowAi.layer));
 
 // Default socket-level Defect frames end every pending client request.
 export const WS_RPC_SERVER_OPTIONS = {

@@ -1056,7 +1056,7 @@ function ThreadRouteContent(
     <>
       {showAiOpen && canReadShowAi ? (
         <ShowAiLibrarySheet
-          environmentId={selectedThread.environmentId}
+          threadRef={{ environmentId: selectedThread.environmentId, threadId: selectedThread.id }}
           onClose={() => setShowAiOpen(false)}
           onSend={sendShowAiCard}
         />

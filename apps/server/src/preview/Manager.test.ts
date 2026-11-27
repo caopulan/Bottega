@@ -37,6 +37,38 @@ const layer = PreviewManager.layer.pipe(
 );
 
 it.layer(layer)("PreviewManager", (it) => {
+  it.effect("keeps one ShowAI tab per thread, project and page under simultaneous opens", () =>
+    Effect.gen(function* () {
+      const manager = yield* PreviewManager.PreviewManager;
+      const threadId = freshThreadId();
+      const open = (projectId: string, blockId?: string) =>
+        manager.open({
+          threadId,
+          runtime: "server",
+          url: "http://localhost:1234/?t3Page=1",
+          showAi: {
+            origin: "http://localhost:1234",
+            title: "Notes",
+            page: { projectId, pageId: "notes", ...(blockId ? { blockId } : {}) },
+          },
+        });
+      const [first, again, other] = yield* Effect.all([open("a"), open("a"), open("b")], {
+        concurrency: "unbounded",
+      });
+      expect(first.tabId).toBe(again.tabId);
+      expect(other.tabId).not.toBe(first.tabId);
+      const collector = yield* collectEvents;
+      expect((yield* open("a", "paragraph")).tabId).toBe(first.tabId);
+      expect(yield* collector.drain).toMatchObject([
+        { type: "navigated", showAiBlock: "paragraph" },
+      ]);
+      yield* manager.close({ threadId, excludeShowAi: true });
+      expect((yield* manager.list({ threadId })).sessions).toHaveLength(2);
+      yield* manager.close({ threadId, tabId: first.tabId });
+      expect((yield* open("a")).tabId).not.toBe(first.tabId);
+    }),
+  );
+
   it.effect("opens a session and emits opened with normalized URL", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();

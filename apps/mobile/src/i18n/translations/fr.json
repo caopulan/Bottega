@@ -5692,5 +5692,11 @@
   "ad70bb0e647d4f2a": "L’aperçu ne peut pas ouvrir les fichiers utilisant ce chiffrement.",
   "153f20058cfb8da1": "Impossible d’afficher le PDF. Il est peut-être endommagé.",
   "541090660afda71b": "Mot de passe du fichier",
-  "8db7663daebcd333": "Déverrouiller"
+  "8db7663daebcd333": "Déverrouiller",
+  "8534cb29cfe9e767": "Ouvrir dans un onglet du navigateur",
+  "cf286c1fc8fe9c31": "Impossible d’ouvrir ShowAI",
+  "f362193a9704bd04": "Ouvrir dans ShowAI",
+  "6e1e7ef1db09ef70": "Ouvrir l’espace de travail",
+  "726e5d57d14764e5": "Envoyer la carte de {title}",
+  "b88336c4fb2e5833": "Impossible d’envoyer la carte"
 }

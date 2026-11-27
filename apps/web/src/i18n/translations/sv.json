@@ -12995,5 +12995,13 @@
   "bbe126c259d4d596": "Det krävs för mycket bearbetning för att dekryptera dokumentet i förhandsvisningen.",
   "53c28271192e5707": "Filen är skadad eller är inte ett giltigt Office-dokument.",
   "0f959b69c5eb2499": "Den här e-boken kräver en läsare som stöder dess DRM.",
-  "533f7af3d2552cd0": "Det här är inte en giltig Office Open XML-fil."
+  "533f7af3d2552cd0": "Det här är inte en giltig Office Open XML-fil.",
+  "62583e4b7129bafd": "ShowAI-sidor",
+  "9e01171d8ee447f1": "Öppna {title} i sidopanelen",
+  "25d83a64bed46b68": "Öppna ShowAI-arbetsytan",
+  "f362193a9704bd04": "Öppna i ShowAI",
+  "6e1e7ef1db09ef70": "Öppna arbetsytan",
+  "943e52c0de6b8420": "Inga sidor",
+  "3230476a9da75354": "Inga projekt",
+  "726e5d57d14764e5": "Skicka kortet för {title}"
 }

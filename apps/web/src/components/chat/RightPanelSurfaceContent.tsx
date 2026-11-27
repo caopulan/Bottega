@@ -94,7 +94,7 @@ export function RightPanelSurfaceContent(props: {
   if (surface === null) return null;
   switch (surface.kind) {
     case "showai":
-      return <ShowAiPanel environmentId={props.environmentId} onSend={props.onSendShowAiCard} />;
+      return <ShowAiPanel threadRef={threadRef} onSend={props.onSendShowAiCard} />;
     case "preview":
       return (
         <Suspense fallback={null}>

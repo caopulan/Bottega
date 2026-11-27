@@ -1,8 +1,9 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { readShowAiPageMessage, showAiPageMessage } from "@t3tools/shared/showAiPageLink";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { showAiPageMessage } from "@t3tools/shared/showAiPageLink";
 import { useEffect, useState } from "react";
-import { ChevronLeft, FileText, Folder, Send, ArrowUpRight } from "lucide-react";
-import { readLocalApi } from "../../localApi";
+import { ChevronLeft, Folder, Send } from "lucide-react";
+import { ShowAiCard, ShowAiOpenButton } from "./ShowAiActions";
+import { useGT } from "gt-react";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -10,9 +11,10 @@ import { Button } from "../ui/button";
 type Item = { readonly id: string; readonly title: string };
 
 export function ShowAiPanel(props: {
-  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef;
   readonly onSend: (text: string) => Promise<void>;
 }) {
+  const gt = useGT();
   const read = useAtomCommand(serverEnvironment.showAiLibrary, { reportFailure: false });
   const [project, setProject] = useState<Item | null>(null);
   const [items, setItems] = useState<readonly Item[] | null>(null);
@@ -24,7 +26,7 @@ export function ShowAiPanel(props: {
   useEffect(() => {
     let current = true;
     void read({
-      environmentId: props.environmentId,
+      environmentId: props.threadRef.environmentId,
       input: projectId ? { projectId } : {},
     }).then((result) => {
       if (!current) return;
@@ -34,7 +36,8 @@ export function ShowAiPanel(props: {
     return () => {
       current = false;
     };
-  }, [props.environmentId, projectId, read, reload]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry requests the same project again.
+  }, [props.threadRef.environmentId, projectId, read, reload]);
 
   const navigate = (value: Item | null) => {
     setProject(value);
@@ -49,13 +52,16 @@ export function ShowAiPanel(props: {
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label="ShowAI projects"
+            aria-label={gt("Projects")}
             onClick={() => navigate(null)}
           >
             <ChevronLeft />
           </Button>
         ) : null}
         <h2 className="truncate px-1 text-sm font-medium">{project?.title ?? "ShowAI"}</h2>
+        <div className="ml-auto">
+          <ShowAiOpenButton threadRef={props.threadRef} label={gt("Open workbench")} />
+        </div>
       </header>
       <div className="flex-1 overflow-auto p-2">
         {error ? (
@@ -67,15 +73,15 @@ export function ShowAiPanel(props: {
               setReload((n) => n + 1);
             }}
           >
-            Retry ShowAI
+            {gt("Retry")}
           </Button>
         ) : items === null ? (
           <p role="status" className="p-2 text-sm text-muted-foreground">
-            Loading ShowAI…
+            {gt("Loading…")}
           </p>
         ) : items.length === 0 ? (
           <p className="p-2 text-sm text-muted-foreground">
-            {project ? "No pages" : "No projects"}
+            {project ? gt("No pages") : gt("No projects")}
           </p>
         ) : (
           <ul>
@@ -84,23 +90,26 @@ export function ShowAiPanel(props: {
                 {project ? (
                   <>
                     <ShowAiCard
-                      message={showAiPageMessage(project.id, item.id, item.title)}
+                      threadRef={props.threadRef}
+                      page={{
+                        projectId: project.id,
+                        pageId: item.id,
+                        title: item.title,
+                        url: "showai://project/" + project.id + "/page/" + item.id,
+                      }}
                       compact
                     />
                     <Button
                       size="icon-xs"
                       variant="ghost"
-                      aria-label={`Send ${item.title} card`}
+                      aria-label={gt("Send {title} card", { title: item.title })}
                       disabled={sendingId !== null}
                       onClick={async () => {
                         setSendingId(item.id);
-                        try {
-                          await props.onSend(showAiPageMessage(project.id, item.id, item.title));
-                        } catch {
-                          setError(true);
-                        } finally {
-                          setSendingId(null);
-                        }
+                        await props
+                          .onSend(showAiPageMessage(project.id, item.id, item.title))
+                          .catch(() => setError(true))
+                          .finally(() => setSendingId(null));
                       }}
                     >
                       <Send />
@@ -123,38 +132,5 @@ export function ShowAiPanel(props: {
         )}
       </div>
     </section>
-  );
-}
-
-export function ShowAiCard(props: { readonly message: string; readonly compact?: boolean }) {
-  const card = readShowAiPageMessage(props.message);
-  const [error, setError] = useState(false);
-  if (!card) return null;
-  return (
-    <div className={props.compact ? "min-w-0 flex-1" : "max-w-full rounded-lg border bg-card p-1"}>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="max-w-full justify-start"
-        onClick={async () => {
-          try {
-            const api = readLocalApi();
-            if (!api) throw new Error("ShowAI requires a local app");
-            await api.shell.openExternal(card.url);
-          } catch {
-            setError(true);
-          }
-        }}
-      >
-        <FileText />
-        <span className="truncate">{card.title}</span>
-        <ArrowUpRight />
-      </Button>
-      {error ? (
-        <p role="alert" className="px-2 text-xs text-destructive">
-          Could not open ShowAI
-        </p>
-      ) : null}
-    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { ShowAiId, ShowAiOpenInput, ShowAiPageTarget } from "./showAi.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -588,6 +589,8 @@ export const WS_METHODS = {
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
   showAiLibrary: "showai.library",
+  showAiOpen: "showai.open",
+  showAiOpenDesktop: "showai.openDesktop",
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
   serverUpdateProvider: "server.updateProvider",
@@ -771,10 +774,21 @@ export class ShowAiLibraryError extends Schema.TaggedError<ShowAiLibraryError>()
 ) {}
 
 const WsShowAiLibraryRpc = Rpc.make(WS_METHODS.showAiLibrary, {
-  payload: Schema.Struct({ projectId: Schema.optionalKey(Schema.String) }),
+  payload: Schema.Struct({ projectId: Schema.optionalKey(ShowAiId) }),
   success: Schema.Struct({
     items: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
   }),
+  error: Schema.Union([ShowAiLibraryError, EnvironmentAuthorizationError]),
+});
+
+const WsShowAiOpenRpc = Rpc.make(WS_METHODS.showAiOpen, {
+  payload: ShowAiOpenInput,
+  success: PreviewSessionSnapshot,
+  error: Schema.Union([ShowAiLibraryError, PreviewError, EnvironmentAuthorizationError]),
+});
+
+const WsShowAiOpenDesktopRpc = Rpc.make(WS_METHODS.showAiOpenDesktop, {
+  payload: ShowAiPageTarget,
   error: Schema.Union([ShowAiLibraryError, EnvironmentAuthorizationError]),
 });
 
@@ -2508,6 +2522,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsShowAiLibraryRpc,
+  WsShowAiOpenRpc,
+  WsShowAiOpenDesktopRpc,
   WsServerRefreshProvidersRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,

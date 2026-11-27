@@ -1,3 +1,4 @@
+import { ShowAiPreview } from "./showAi.ts";
 import { Schema } from "effect";
 import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
@@ -162,6 +163,7 @@ export const PreviewSessionSnapshot = Schema.Struct({
   runtime: Schema.optional(PreviewRuntime),
   /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
   headless: Schema.optional(Schema.Boolean),
+  showAi: Schema.optionalKey(ShowAiPreview),
   automationOwner: Schema.optional(Schema.String),
   reveal: Schema.optional(Schema.Boolean),
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
@@ -263,6 +265,7 @@ const PreviewOpenedEvent = Schema.Struct({
 const PreviewNavigatedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
   type: Schema.Literal("navigated"),
+  showAiBlock: Schema.optionalKey(Schema.String),
   snapshot: PreviewSessionSnapshot,
 });
 
@@ -400,7 +403,21 @@ export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearPro
   }
 }
 
+export class PreviewCloseBlockedError extends Schema.TaggedError<PreviewCloseBlockedError>()(
+  "PreviewCloseBlockedError",
+  { title: Schema.String },
+) {
+  override get message() {
+    return (
+      "ShowAI could not finish saving " +
+      this.title +
+      ". Resolve the edits and close the tab again."
+    );
+  }
+}
+
 export const PreviewError = Schema.Union([
+  PreviewCloseBlockedError,
   PreviewSessionLookupError,
   PreviewInvalidUrlError,
   PreviewControlRequiredError,

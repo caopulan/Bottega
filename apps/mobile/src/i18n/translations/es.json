@@ -5692,5 +5692,11 @@
   "ad70bb0e647d4f2a": "La vista previa no puede abrir archivos con este tipo de cifrado.",
   "153f20058cfb8da1": "No se pudo mostrar el PDF. Puede estar dañado.",
   "541090660afda71b": "Contraseña del archivo",
-  "8db7663daebcd333": "Desbloquear"
+  "8db7663daebcd333": "Desbloquear",
+  "8534cb29cfe9e767": "Abrir en una pestaña del navegador",
+  "cf286c1fc8fe9c31": "No se pudo abrir ShowAI",
+  "f362193a9704bd04": "Abrir en ShowAI",
+  "6e1e7ef1db09ef70": "Abrir el espacio de trabajo",
+  "726e5d57d14764e5": "Enviar la tarjeta de {title}",
+  "b88336c4fb2e5833": "No se pudo enviar la tarjeta"
 }

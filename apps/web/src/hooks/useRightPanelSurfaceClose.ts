@@ -111,6 +111,22 @@ export function useRightPanelSurfaceClose(input: {
       (left, right) => Number(left.id === activeId) - Number(right.id === activeId),
     );
     for (const surface of ordered) {
+      if (surface.kind === "preview" && surface.resourceId) {
+        const snapshot = previewState.sessions[surface.resourceId];
+        if (snapshot?.showAi && canOperatePreview) {
+          // Keep the editor and its selected tab in place if the original cannot be saved.
+          const ref = threadRef;
+          void closePreviewSession({
+            closePreview,
+            snapshot,
+            tabId: surface.resourceId,
+            threadRef: ref,
+          }).then((result) => {
+            if (result._tag === "Success") store.closeSurface(ref, surface.id);
+          });
+          continue;
+        }
+      }
       // Releasing a browser drops its session, which prunes the tab automatically; close it
       // first so the close stays a user action that hides the panel after the last tab.
       store.closeSurface(threadRef, surface.id);

@@ -27,11 +27,13 @@ export async function closePreviewSession<E>(
 ): Promise<AtomCommandResult<void, E>> {
   // Unmounting a webview destroys its page, so a tab this window renders stays mounted until the
   // server has unloaded it.
-  const keepMounted = rendersServerTabNatively(
-    input.threadRef.environmentId,
-    appAtomRegistry.get(primaryEnvironmentIdAtom),
-    input.snapshot,
-  );
+  const keepMounted =
+    input.snapshot?.showAi !== undefined ||
+    rendersServerTabNatively(
+      input.threadRef.environmentId,
+      appAtomRegistry.get(primaryEnvironmentIdAtom),
+      input.snapshot,
+    );
   if (!keepMounted) beginPreviewSessionClose(input.threadRef, input.tabId);
   const result = await input.closePreview({
     environmentId: input.threadRef.environmentId,

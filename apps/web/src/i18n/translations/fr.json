@@ -12988,5 +12988,13 @@
   "bbe126c259d4d596": "Le déchiffrement de ce document demande trop de calculs pour l’aperçu.",
   "53c28271192e5707": "Ce fichier est endommagé ou n’est pas un document Office valide.",
   "0f959b69c5eb2499": "Ce livre numérique nécessite une liseuse compatible avec son DRM.",
-  "533f7af3d2552cd0": "Ce fichier Office Open XML n’est pas valide."
+  "533f7af3d2552cd0": "Ce fichier Office Open XML n’est pas valide.",
+  "62583e4b7129bafd": "Pages ShowAI",
+  "9e01171d8ee447f1": "Ouvrir {title} dans le panneau latéral",
+  "25d83a64bed46b68": "Ouvrir l’espace de travail ShowAI",
+  "f362193a9704bd04": "Ouvrir dans ShowAI",
+  "6e1e7ef1db09ef70": "Ouvrir l’espace de travail",
+  "943e52c0de6b8420": "Aucune page",
+  "3230476a9da75354": "Aucun projet",
+  "726e5d57d14764e5": "Envoyer la carte de {title}"
 }

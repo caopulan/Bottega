@@ -39,6 +39,7 @@ import {
   type PreviewAutomationTypeInput,
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
+  PreviewCloseBlockedError,
   PreviewClearProfileError,
   type PreviewEvent,
   type PreviewNavStatus,
@@ -50,6 +51,7 @@ import {
 } from "@t3tools/contracts";
 import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as ShowAi from "../showAiLibrary.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { appLinkUrl } from "@t3tools/shared/appLinks";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
@@ -446,6 +448,7 @@ interface Recording {
 }
 
 interface ServerTab {
+  readonly showAi: PreviewSessionSnapshot["showAi"];
   readonly threadId: ThreadId;
   readonly tabId: string;
   readonly page: Page;
@@ -688,6 +691,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const host = { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
   const manager = yield* PreviewManager.PreviewManager;
+  const showAi = yield* ShowAi.ShowAiLibrary;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
@@ -1092,30 +1096,56 @@ const make = Effect.gen(function* () {
 
   const unloadingTabs = new WeakMap<ServerTab, Promise<void>>();
   yield* manager.registerBeforeClose((snapshots) =>
-    Effect.promise(async () => {
-      await Promise.all(
-        snapshots.map((snapshot) => {
-          const key = tabKey(snapshot.threadId, snapshot.tabId);
-          const tab = tabs.get(key);
-          if (!tab) {
-            const opening = pendingTabs.get(key);
-            if (!opening) return;
-            closedPendingTabs.add(key);
-            if (!opening.promise) return;
-            const settled = Promise.withResolvers<void>();
-            const timeout = setTimeout(settled.resolve, PAGE_CLOSE_GRACE_MS);
-            void opening.promise.finally(settled.resolve).catch(constVoid);
-            return settled.promise.finally(() => clearTimeout(timeout));
-          }
-          void tab.control.close().catch(constVoid);
-          if (!tab.desktop || tab.dialog !== null) return;
-          const pending = unloadingTabs.get(tab);
-          if (pending) return pending;
-          tab.closing = true;
-          const unloading = unloadDesktopPage(tab.page);
-          unloadingTabs.set(tab, unloading);
-          return unloading;
-        }),
+    Effect.gen(function* () {
+      // All editors approve before closing any of the selected tabs.
+      yield* Effect.forEach(
+        snapshots,
+        (snapshot) => {
+          const tab = tabs.get(tabKey(snapshot.threadId, snapshot.tabId));
+          if (!tab?.showAi || URL.parse(tab.page.url())?.origin !== tab.showAi.origin)
+            return Effect.void;
+          const blocked = () =>
+            new PreviewCloseBlockedError({ title: snapshot.showAi?.title ?? "ShowAI" });
+          return Effect.tryPromise({
+            try: () =>
+              tab.control.system(() =>
+                tab.page.evaluate<boolean>(
+                  "(async () => typeof window.showai?.prepareClose === 'function' && await window.showai.prepareClose() === true)()",
+                ),
+              ),
+            catch: blocked,
+          }).pipe(
+            Effect.timeoutOrElse({ duration: "15 seconds", orElse: () => Effect.fail(blocked()) }),
+            Effect.flatMap((allow) => (allow ? Effect.void : Effect.fail(blocked()))),
+          );
+        },
+        { concurrency: "unbounded" },
+      );
+      yield* Effect.promise(() =>
+        Promise.all(
+          snapshots.map((snapshot) => {
+            const key = tabKey(snapshot.threadId, snapshot.tabId);
+            const tab = tabs.get(key);
+            if (!tab) {
+              const opening = pendingTabs.get(key);
+              if (!opening) return;
+              closedPendingTabs.add(key);
+              if (!opening.promise) return;
+              const settled = Promise.withResolvers<void>();
+              const timeout = setTimeout(settled.resolve, PAGE_CLOSE_GRACE_MS);
+              void opening.promise.finally(settled.resolve).catch(constVoid);
+              return settled.promise.finally(() => clearTimeout(timeout));
+            }
+            void tab.control.close().catch(constVoid);
+            if (!tab.desktop || tab.dialog !== null) return;
+            const pending = unloadingTabs.get(tab);
+            if (pending) return pending;
+            tab.closing = true;
+            const unloading = unloadDesktopPage(tab.page);
+            unloadingTabs.set(tab, unloading);
+            return unloading;
+          }),
+        ),
       );
     }),
   );
@@ -1236,7 +1266,8 @@ const make = Effect.gen(function* () {
     const isolatedContext =
       adopted === undefined &&
       desktop === null &&
-      ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
+      (snapshot.showAi !== undefined ||
+        (snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
         snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
     const context =
       adopted?.page.context() ??
@@ -1263,6 +1294,7 @@ const make = Effect.gen(function* () {
     );
     let pendingFileChooserOffer = Promise.resolve();
     const tab: ServerTab = {
+      showAi: snapshot.showAi,
       threadId: ThreadId.make(snapshot.threadId),
       tabId: snapshot.tabId,
       page,
@@ -1840,10 +1872,42 @@ const make = Effect.gen(function* () {
       return;
     }
     const url = popup.url();
-
     const controller = [...opener.viewers].find(
       (viewer) => viewer.id === opener.control.controller,
     );
+    if (opener.showAi) {
+      const origin = opener.showAi.origin;
+      const source = URL.parse(opener.page.url());
+      const destination = URL.parse(url);
+      const page = ShowAi.showAiPopupTarget(url, origin);
+      const workbench =
+        destination?.origin === origin &&
+        destination.pathname === "/" &&
+        destination.searchParams.get("t3Workbench") === "1" &&
+        !destination.searchParams.has("page");
+      if (source?.origin === origin && (page || workbench)) {
+        await popup.close();
+        await runPromise(
+          showAi.open({ threadId: opener.threadId, ...(page ? { page } : {}) }).pipe(
+            Effect.flatMap((target) =>
+              controller
+                ? Effect.sync(() => controller.push({ _tag: "popup", tabId: target.tabId }))
+                : manager.requestReveal({
+                    threadId: opener.threadId,
+                    tabId: target.tabId,
+                    force: true,
+                  }),
+            ),
+            Effect.tapError((error) =>
+              Effect.logWarning("Could not open ShowAI tab", { error: error.message }),
+            ),
+            Effect.ignore,
+          ),
+        );
+        return;
+      }
+    }
+
     await runPromise(
       openTab({
         threadId: opener.threadId,
@@ -3137,6 +3201,23 @@ const make = Effect.gen(function* () {
         closedSessions.delete(key);
         return;
       }
+      if (
+        event.type === "navigated" &&
+        event.showAiBlock &&
+        tab.showAi?.page &&
+        URL.parse(tab.page.url())?.origin === tab.showAi.origin
+      ) {
+        await tab.page
+          .evaluate(
+            (detail) => {
+              (globalThis as unknown as EventTarget).dispatchEvent(
+                new CustomEvent("showai:open-page", { detail }),
+              );
+            },
+            { ...tab.showAi.page, blockId: event.showAiBlock },
+          )
+          .catch(constVoid);
+      }
       if (event.type === "resized") {
         // Desktop tabs only record the setting, so status need not wait behind an agent action.
         if (tab.desktop) tab.setting = event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT;
@@ -3805,4 +3886,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ServerBrowser, make);
+export const layer = Layer.effect(ServerBrowser, make).pipe(Layer.provide(ShowAi.layer));

@@ -1527,6 +1527,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:showai:library",
       tag: WS_METHODS.showAiLibrary,
     }),
+    showAiOpen: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:showai:open",
+      tag: WS_METHODS.showAiOpen,
+    }),
+    showAiOpenDesktop: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:showai:open-desktop",
+      tag: WS_METHODS.showAiOpenDesktop,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

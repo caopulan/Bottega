@@ -5,6 +5,8 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
+  AuthPreviewOperateScope,
+  clientRpcRequiredScopes,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
@@ -38,6 +40,21 @@ import {
   requiredScopeForDeviceList,
 } from "./RpcAuthorization.ts";
 import * as RpcAuthorization from "./RpcAuthorization.ts";
+
+it("requires library access for ShowAI tabs and the regular preview grant to operate them", () => {
+  expect(clientRpcRequiredScopes(WS_METHODS.showAiOpen, {})).toEqual([
+    AuthAccessWriteScope,
+    AuthPreviewOperateScope,
+    AuthOrchestrationReadScope,
+  ]);
+  expect(clientRpcRequiredScopes(WS_METHODS.showAiOpenDesktop, {})).toEqual([AuthAccessWriteScope]);
+  expect(
+    clientRpcRequiredScopes(WS_METHODS.previewClose, { tabId: "showai-tab", threadId: "thread" }),
+  ).toContain(AuthAccessWriteScope);
+  expect(
+    clientRpcRequiredScopes(WS_METHODS.previewClose, { tabId: "tab", threadId: "thread" }),
+  ).toEqual([AuthPreviewOperateScope]);
+});
 
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {

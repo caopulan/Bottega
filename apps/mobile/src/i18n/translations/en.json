@@ -5700,5 +5700,11 @@
   "ad70bb0e647d4f2a": "This file uses encryption that the preview cannot open.",
   "153f20058cfb8da1": "The PDF could not be rendered. It may be damaged.",
   "541090660afda71b": "File password",
-  "8db7663daebcd333": "Unlock"
+  "8db7663daebcd333": "Unlock",
+  "8534cb29cfe9e767": "Open in browser tab",
+  "cf286c1fc8fe9c31": "Could not open ShowAI",
+  "f362193a9704bd04": "Open in ShowAI",
+  "6e1e7ef1db09ef70": "Open workbench",
+  "726e5d57d14764e5": "Send {title} card",
+  "b88336c4fb2e5833": "Could not send card"
 }

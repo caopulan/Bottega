@@ -5698,5 +5698,11 @@
   "ad70bb0e647d4f2a": "Förhandsvisningen kan inte öppna filer med den här krypteringen.",
   "153f20058cfb8da1": "PDF-filen kunde inte visas. Den kan vara skadad.",
   "541090660afda71b": "Filens lösenord",
-  "8db7663daebcd333": "Lås upp"
+  "8db7663daebcd333": "Lås upp",
+  "8534cb29cfe9e767": "Öppna i en webbläsarflik",
+  "cf286c1fc8fe9c31": "Kunde inte öppna ShowAI",
+  "f362193a9704bd04": "Öppna i ShowAI",
+  "6e1e7ef1db09ef70": "Öppna arbetsytan",
+  "726e5d57d14764e5": "Skicka kortet för {title}",
+  "b88336c4fb2e5833": "Kunde inte skicka kortet"
 }
