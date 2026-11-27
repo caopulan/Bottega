@@ -140,6 +140,7 @@ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { SidebarSubagentToggle, type SidebarSubagentDisclosure } from "./SidebarSubagentToggle";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -603,6 +604,7 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's environment and PR line under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   navigationParent?: string | undefined;
+  subagents?: SidebarSubagentDisclosure | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1272,6 +1274,19 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       providerEntryByInstanceId={props.providerEntryByInstanceId}
     />
   );
+  const subagentPlacement = variant === "folder-multiline" ? "folder" : variant;
+  const subagentToggle = props.subagents ? (
+    <SidebarSubagentToggle
+      threadKey={threadKey}
+      disclosure={props.subagents}
+      placement={subagentPlacement}
+    />
+  ) : null;
+  const subagentGutter =
+    subagentToggle &&
+    (subagentPlacement === "folder"
+      ? "relative"
+      : "relative -ms-(--sidebar-content-inset) ps-(--sidebar-content-inset)");
 
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
@@ -1285,8 +1300,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
+          subagentGutter,
         )}
       >
+        {subagentToggle}
         <Tooltip disabled={isRenaming || sortable?.isDragging}>
           <TooltipTrigger
             render={
@@ -1498,8 +1515,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         "list-none py-0.5 [content-visibility:auto] [contain-intrinsic-size:auto_78px]",
         metaLineEmpty && "[contain-intrinsic-size:auto_60px]",
         sortable?.isDragging && "relative z-20",
+        subagentGutter,
       )}
     >
+      {subagentToggle}
       <Tooltip disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging}>
         <TooltipTrigger
           render={

@@ -264,6 +264,10 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import {
+  SidebarSubagentToggle,
+  type SidebarSubagentDisclosure,
+} from "./sidebar/SidebarSubagentToggle";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import {
   Tooltip,
@@ -1631,8 +1635,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const orderedThreadKeysRef = useRef(orderedThreadKeys);
-  // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const subtaskTree = buildSubtaskTree(listedThreads);
+  const selectedSubtaskParents = new Set<string>();
+  let subtaskAncestor =
+    routeThreadKey === null ? undefined : subtaskTree.parentByKey.get(routeThreadKey);
+  while (subtaskAncestor !== undefined) {
+    const key = subtaskThreadKey(subtaskAncestor);
+    selectedSubtaskParents.add(key);
+    subtaskAncestor = subtaskTree.parentByKey.get(key);
+  }
+  const [subtaskDisclosure, setSubtaskDisclosure] = useState(() => ({
+    routeThreadKey,
+    byParent: new Map<string, boolean>(),
+  }));
+  if (subtaskDisclosure.routeThreadKey !== routeThreadKey) {
+    const byParent = new Map(subtaskDisclosure.byParent);
+    for (const key of selectedSubtaskParents) {
+      if (byParent.get(key) === false) byParent.delete(key);
+    }
+    setSubtaskDisclosure({ routeThreadKey, byParent });
+  }
+  const toggleSubtasks = useStableCallback((threadKey: string, expanded: boolean) => {
+    setSubtaskDisclosure((previous) => {
+      const byParent = new Map(previous.byParent);
+      if (expanded === selectedSubtaskParents.has(threadKey)) byParent.delete(threadKey);
+      else byParent.set(threadKey, expanded);
+      return { ...previous, byParent };
+    });
+  });
+  // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const threadByKeyRef = useRef(threadByKey);
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
@@ -3696,6 +3727,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         section: SidebarSection,
                         // The tree row of the project folder this row sits in.
                         folderRow?: string,
+                        subagents?: SidebarSubagentDisclosure,
                       ) => {
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
@@ -3721,6 +3753,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             thread={thread}
                             variant={rowVariant}
+                            subagents={subagents}
                             navigationParent={
                               folderRow ??
                               (section === "working" ||
@@ -3810,80 +3843,95 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           />
                         );
                       };
-                      const renderSubtasks = (parent: EnvironmentThreadShell) => {
-                        const key = subtaskThreadKey(parent);
-                        const children = (subtaskTree.children.get(key) ?? []).filter(
+                      const subtaskBranch = (threadKey: string) => {
+                        const children = (subtaskTree.children.get(threadKey) ?? []).filter(
                           (child) => !child.archivedAt,
                         );
                         if (children.length === 0) return null;
-                        const renderChild = (child: EnvironmentThreadShell): ReactNode => {
-                          const childKey = subtaskThreadKey(child);
-                          return (
-                            <li key={childKey}>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <button
-                                      type="button"
-                                      aria-current={
-                                        routeThreadKey === childKey ? "page" : undefined
-                                      }
-                                      className="flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-start text-xs font-medium text-sidebar-foreground hover:bg-sidebar-row-hover"
-                                      onClick={() =>
-                                        navigateToThread(
-                                          scopeThreadRef(child.environmentId, child.id),
-                                        )
-                                      }
-                                    />
-                                  }
-                                >
-                                  <SidebarProviderStack
-                                    thread={child}
-                                    providerEntryByInstanceId={
-                                      providerEntriesByEnvironment.get(child.environmentId) ??
-                                      EMPTY_PROVIDER_ENTRIES
-                                    }
-                                  />
-                                  <span className="truncate">{child.title}</span>
-                                </TooltipTrigger>
-                                <TooltipPopup>{child.title}</TooltipPopup>
-                              </Tooltip>
-                              {renderSubtasks(child)}
-                            </li>
-                          );
+                        return {
+                          children,
+                          disclosure: {
+                            count: children.length,
+                            expanded:
+                              subtaskDisclosure.byParent.get(threadKey) ??
+                              selectedSubtaskParents.has(threadKey),
+                            listId: `sidebar-subagents-${encodeURIComponent(threadKey)}`,
+                            onToggle: toggleSubtasks,
+                          },
                         };
-                        let selectedParent =
-                          routeThreadKey === null
-                            ? undefined
-                            : subtaskTree.parentByKey.get(routeThreadKey);
-                        while (selectedParent && subtaskThreadKey(selectedParent) !== key) {
-                          selectedParent = subtaskTree.parentByKey.get(
-                            subtaskThreadKey(selectedParent),
-                          );
-                        }
-                        return (
-                          <details
-                            open={selectedParent ? true : undefined}
-                            className="ms-3 border-s border-sidebar-border ps-2"
-                          >
-                            <summary className="cursor-pointer px-1.5 py-0.5 text-xs text-muted-foreground">
-                              {gt("Subagents")} · {children.length}
-                            </summary>
-                            <ul>{children.map(renderChild)}</ul>
-                          </details>
-                        );
                       };
+                      const renderSubtasks = ({
+                        children,
+                        disclosure,
+                      }: NonNullable<ReturnType<typeof subtaskBranch>>): ReactNode => (
+                        <ul
+                          id={disclosure.listId}
+                          hidden={!disclosure.expanded}
+                          className="ms-3 border-s border-sidebar-border ps-2"
+                        >
+                          {disclosure.expanded &&
+                            children.map((child) => {
+                              const childKey = subtaskThreadKey(child);
+                              const branch = subtaskBranch(childKey);
+                              return (
+                                <li key={childKey}>
+                                  <div className="relative">
+                                    {branch && (
+                                      <SidebarSubagentToggle
+                                        threadKey={childKey}
+                                        disclosure={branch.disclosure}
+                                        placement="nested"
+                                      />
+                                    )}
+                                    <Tooltip>
+                                      <TooltipTrigger
+                                        render={
+                                          <button
+                                            type="button"
+                                            aria-current={
+                                              routeThreadKey === childKey ? "page" : undefined
+                                            }
+                                            className="flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-start text-xs font-medium text-sidebar-foreground hover:bg-sidebar-row-hover"
+                                            onClick={() =>
+                                              navigateToThread(
+                                                scopeThreadRef(child.environmentId, child.id),
+                                              )
+                                            }
+                                          />
+                                        }
+                                      >
+                                        <SidebarProviderStack
+                                          thread={child}
+                                          providerEntryByInstanceId={
+                                            providerEntriesByEnvironment.get(child.environmentId) ??
+                                            EMPTY_PROVIDER_ENTRIES
+                                          }
+                                        />
+                                        <span className="truncate">{child.title}</span>
+                                      </TooltipTrigger>
+                                      <TooltipPopup>{child.title}</TooltipPopup>
+                                    </Tooltip>
+                                  </div>
+                                  {branch && renderSubtasks(branch)}
+                                </li>
+                              );
+                            })}
+                        </ul>
+                      );
                       const appendThread = (
                         items: ReactNode[],
                         thread: EnvironmentThreadShell,
                         section: SidebarSection,
                         folderRow?: string,
                       ) => {
-                        const subtasks = renderSubtasks(thread);
-                        items.push(renderThreadRow(thread, section, folderRow));
-                        if (subtasks)
+                        const threadKey = subtaskThreadKey(thread);
+                        const branch = subtaskBranch(threadKey);
+                        items.push(renderThreadRow(thread, section, folderRow, branch?.disclosure));
+                        if (branch)
                           items.push(
-                            <li key={subtaskThreadKey(thread) + ":subtasks"}>{subtasks}</li>,
+                            <li key={`${threadKey}:subtasks`} hidden={!branch.disclosure.expanded}>
+                              {renderSubtasks(branch)}
+                            </li>,
                           );
                       };
                       const from = isContextDrag ? null : (dragState?.activeSection ?? null);
