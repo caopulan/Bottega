@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, SquarePenIcon } from "lucide-react";
+import { ChevronDownIcon, PinIcon, SquarePenIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
 
@@ -11,7 +11,7 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const FOLDER_DOT_CLASS_NAME = {
@@ -31,6 +31,36 @@ const FOLDER_DOT_LABEL = {
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
 export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
+}
+
+export function SidebarProjectFolderActions(props: {
+  projectKey: string;
+  showingAll: boolean;
+  onToggle: (projectKey: string) => void;
+  loading: boolean;
+  retry: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  return (
+    <li className="list-none py-1 ps-9 text-xs">
+      <InlineButton
+        tone="muted"
+        aria-expanded={props.showingAll}
+        onClick={() => props.onToggle(props.projectKey)}
+      >
+        {props.showingAll ? gt("Show fewer") : gt("Show all")}
+      </InlineButton>
+      {props.loading ? (
+        <span role="status" className="ms-2 text-sidebar-muted-foreground">
+          {gt("Loading")}
+        </span>
+      ) : props.retry ? (
+        <InlineButton tone="muted" className="ms-2" onClick={props.retry}>
+          {gt("Could not load older threads. Retry")}
+        </InlineButton>
+      ) : null}
+    </li>
+  );
 }
 
 /**
@@ -89,7 +119,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ProjectFavicon project={group} className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">
           {group.displayName}
         </span>
         {dot ? (
@@ -97,11 +127,16 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}
-        {collapsed && hiddenThreads.length > 0 ? (
-          <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
-            {hiddenThreads.length}
-          </span>
+        {group.pinned ? (
+          <PinIcon
+            role="img"
+            aria-label={gt("Pinned")}
+            className="size-3.5 shrink-0 fill-current text-sidebar-foreground"
+          />
         ) : null}
+        <span className="w-5 shrink-0 text-end text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
+          {collapsed && hiddenThreads.length > 0 ? hiddenThreads.length : null}
+        </span>
         <ChevronDownIcon
           aria-hidden
           className={cn(

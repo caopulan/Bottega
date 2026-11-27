@@ -11,4 +11,20 @@ describe("isScratchProject", () => {
       expect(isScratchProject(project, scratchWorkspaceRoot)).toBe(true);
     },
   );
+
+  it("recognises a migrated scratch project alongside the current scratch root", () => {
+    const scratchWorkspaceRoot = "/Users/dev/.t3-showai/scratch";
+    expect(
+      isScratchProject(
+        { title: "No project", workspaceRoot: "/Users/dev/.t3/scratch" },
+        scratchWorkspaceRoot,
+      ),
+    ).toBe(true);
+    expect(
+      isScratchProject(
+        { title: "No project", workspaceRoot: "/Users/dev/workspace/scratch" },
+        scratchWorkspaceRoot,
+      ),
+    ).toBe(false);
+  });
 });

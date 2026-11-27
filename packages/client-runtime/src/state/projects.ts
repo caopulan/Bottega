@@ -136,13 +136,22 @@ export function findProjectByPath<T extends { workspaceRoot?: string; cwd?: stri
 }
 
 export function isScratchProject(
-  project: { readonly workspaceRoot: string; readonly isScratch?: true },
+  project: {
+    readonly workspaceRoot: string;
+    readonly title?: string;
+    readonly isScratch?: true;
+  },
   scratchWorkspaceRoot: string | null | undefined,
 ): boolean {
   return (
     project.isScratch === true ||
     (scratchWorkspaceRoot != null &&
-      findProjectByPath([project], scratchWorkspaceRoot) !== undefined)
+      findProjectByPath([project], scratchWorkspaceRoot) !== undefined) ||
+    // Migration keeps the old scratch path so existing threads can still use their files.
+    (project.title === "No project" &&
+      /[/\\]\.t3(?:-showai)?[/\\]scratch$/.test(
+        normalizeProjectPathForComparison(project.workspaceRoot),
+      ))
   );
 }
 

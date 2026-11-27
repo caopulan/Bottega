@@ -1,6 +1,9 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadWorkingStartedAt,
+  threadRuntimeIsActive,
+} from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
@@ -35,6 +38,7 @@ import {
 import {
   getThreadSortTimestamp,
   planPinnedReorder,
+  resolveThreadActivityTimestamp,
   sortThreads,
   toSortableTimestamp,
   type ThreadSortInput,
@@ -227,7 +231,12 @@ export function sidebarMarkerId(marker: SidebarListMarker): string {
 }
 
 export type SidebarListItem =
-  | { readonly kind: "thread"; readonly key: string; readonly section: SidebarSection }
+  | {
+      readonly kind: "thread";
+      readonly key: string;
+      readonly section: SidebarSection;
+      readonly folderRow?: string;
+    }
   | { readonly kind: "marker"; readonly marker: SidebarListMarker };
 
 export function sidebarListItemId(item: SidebarListItem): string {
@@ -776,7 +785,9 @@ export function resolveThreadLastVisitedAt(
   return serverLastVisitedAt ?? undefined;
 }
 
-export function hasUnseenCompletion(thread: ThreadStatusInput): boolean {
+export function hasUnseenCompletion(
+  thread: Pick<ThreadStatusInput, "latestRun" | "lastVisitedAt">,
+): boolean {
   if (!thread.latestRun?.completedAt) return false;
   if (thread.latestRun.status === "interrupted" || thread.latestRun.status === "cancelled") {
     return false;
@@ -788,6 +799,19 @@ export function hasUnseenCompletion(thread: ThreadStatusInput): boolean {
   const lastVisitedAt = Date.parse(thread.lastVisitedAt);
   if (Number.isNaN(lastVisitedAt)) return true;
   return completedAt > lastVisitedAt;
+}
+
+export function isSidebarThreadActive(
+  thread: Pick<SidebarThreadSummary, "latestUserMessageAt" | "latestRun" | "updatedAt" | "runtime">,
+  lastVisitedAt: string | undefined,
+  nowMs: number,
+): boolean {
+  const activityAt = resolveThreadActivityTimestamp(thread);
+  return (
+    threadRuntimeIsActive(thread.runtime) ||
+    hasUnseenCompletion({ latestRun: thread.latestRun, lastVisitedAt }) ||
+    (activityAt !== null && Date.parse(activityAt) >= nowMs - 60 * 60_000)
+  );
 }
 
 // Suppress trailing double-click navigation; keyboard and synthetic clicks use detail 0.
@@ -927,30 +951,6 @@ export type SidebarThreadStatus =
   | "limited"
   | "ready";
 
-export function shouldRecedeSidebarThread(input: {
-  status: SidebarThreadStatus;
-  isUnread: boolean;
-  isWoke: boolean;
-  isActive: boolean;
-  isSelected: boolean;
-}): boolean {
-  if (
-    input.isActive ||
-    input.isSelected ||
-    input.status === "input" ||
-    input.status === "request"
-  ) {
-    return false;
-  }
-  if (input.status === "preparing" || input.status === "working" || input.status === "waiting") {
-    return true;
-  }
-  if (input.status === "ready" || input.status === "approval") {
-    return !input.isUnread && !input.isWoke;
-  }
-  return false;
-}
-
 type SidebarThreadStatusInput = Pick<
   SidebarThreadSummary,
   | "hasPendingApprovals"
@@ -1071,23 +1071,26 @@ export function sidebarFolderExpansionKeys(group: {
 }
 
 /**
- * Boring sidebar folders. Folders follow `groups` order and threads keep their
- * input order. A project with no threads gets a folder only when `keepEmpty` says so.
- * A thread whose project is in no group has no folder and is left out.
+ * Project pins lead their own folder. Scratch pins and active scratch threads
+ * lead the sidebar. Older scratch threads keep a folder below the projects.
  */
 export function groupSidebarThreadsByProject<
   TGroup extends {
+    readonly isScratch?: boolean | undefined;
     readonly memberProjectRefs: ReadonlyArray<{
       readonly environmentId: EnvironmentId;
       readonly projectId: string;
     }>;
   },
   TThread extends Pick<SidebarThreadSummary, "environmentId" | "projectId">,
->(
-  groups: readonly TGroup[],
-  threads: readonly TThread[],
-  keepEmpty: (group: TGroup) => boolean,
-): Array<{ group: TGroup; threads: TThread[] }> {
+>(input: {
+  groups: readonly TGroup[];
+  pinnedThreads: readonly TThread[];
+  activeThreads: readonly TThread[];
+  isActive: (thread: TThread) => boolean;
+  keepEmpty: (group: TGroup) => boolean;
+}) {
+  const { groups, pinnedThreads, activeThreads, isActive, keepEmpty } = input;
   const folders = groups.map((group) => ({ group, threads: [] as TThread[] }));
   const folderByProject = new Map<string, (typeof folders)[number]>();
   for (const folder of folders) {
@@ -1095,10 +1098,29 @@ export function groupSidebarThreadsByProject<
       folderByProject.set(`${ref.environmentId}:${ref.projectId}`, folder);
     }
   }
-  for (const thread of threads) {
-    folderByProject.get(`${thread.environmentId}:${thread.projectId}`)?.threads.push(thread);
+  const rootPinnedThreads: TThread[] = [];
+  const rootActiveThreads: TThread[] = [];
+  for (const thread of pinnedThreads) {
+    const folder = folderByProject.get(`${thread.environmentId}:${thread.projectId}`);
+    if (folder && !folder.group.isScratch) folder.threads.push(thread);
+    else rootPinnedThreads.push(thread);
   }
-  return folders.filter((folder) => folder.threads.length > 0 || keepEmpty(folder.group));
+  for (const thread of activeThreads) {
+    const folder = folderByProject.get(`${thread.environmentId}:${thread.projectId}`);
+    if (!folder || (folder.group.isScratch && isActive(thread))) rootActiveThreads.push(thread);
+    else folder.threads.push(thread);
+  }
+  const visibleFolders = folders.filter(
+    (folder) => folder.threads.length > 0 || keepEmpty(folder.group),
+  );
+  return {
+    rootPinnedThreads,
+    rootActiveThreads,
+    folders: [
+      ...visibleFolders.filter((folder) => !folder.group.isScratch),
+      ...visibleFolders.filter((folder) => folder.group.isScratch),
+    ],
+  };
 }
 
 export type SidebarV2TopStatusKind =

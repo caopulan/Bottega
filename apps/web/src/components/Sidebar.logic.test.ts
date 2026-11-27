@@ -14,6 +14,7 @@ import {
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
   hasUnseenCompletion,
+  isSidebarThreadActive,
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
@@ -23,7 +24,6 @@ import {
   resolveWindowTitleThreadStatus,
   resolveWorkingStartedAt,
   searchSidebarThreads,
-  shouldRecedeSidebarThread,
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
@@ -280,15 +280,6 @@ describe("resolveSidebarThreadStatus", () => {
     expect(
       resolveSidebarThreadStatus({ ...idle, runtime: { ...limited, status: "completed" } }),
     ).toBe("ready");
-    expect(
-      shouldRecedeSidebarThread({
-        status: "limited",
-        isUnread: false,
-        isWoke: false,
-        isActive: false,
-        isSelected: false,
-      }),
-    ).toBe(false);
   });
 
   it("reports worktree setup as preparing, and failed only while the latest run failed", () => {
@@ -1028,21 +1019,21 @@ describe("unseen completion with background work", () => {
       roster: "dev server",
       task: { kind: "command" },
       status: "ready",
-      receded: false,
+      working: false,
       pill: "Completed",
     },
     {
       roster: "dev server watchdog",
       task: { kind: "monitor" },
       status: "ready",
-      receded: false,
+      working: false,
       pill: "Completed",
     },
     {
       roster: "awaited command",
       task: { kind: "command", awaited: true },
       status: "waiting",
-      receded: true,
+      working: true,
       pill: "Waiting",
     },
   ] as const)("presents a completed thread with a $roster roster", (expected) => {
@@ -1059,16 +1050,7 @@ describe("unseen completion with background work", () => {
 
     expect(isUnread).toBe(true);
     expect(status).toBe(expected.status);
-    expect(
-      shouldRecedeSidebarThread({
-        status,
-        isUnread,
-        isWoke: false,
-        isActive: false,
-        isSelected: false,
-      }),
-    ).toBe(expected.receded);
-    expect(isSidebarThreadWorking(thread)).toBe(expected.receded);
+    expect(isSidebarThreadWorking(thread)).toBe(expected.working);
     expect(resolveThreadStatusPill({ thread })).toMatchObject({ label: expected.pill });
   });
 });
@@ -1673,11 +1655,12 @@ describe("sidebarFolderExpansionKeys", () => {
 });
 
 describe("groupSidebarThreadsByProject", () => {
-  it("puts each thread in its project's folder and drops empty projects unless kept", () => {
+  it("keeps project pins inside their folders and puts projectless pins and activity first", () => {
     const remoteEnvironmentId = EnvironmentId.make("environment-remote");
     const t3code = ProjectId.make("t3code");
     const t3codeRemote = ProjectId.make("t3code-remote");
     const fleet = ProjectId.make("fleet");
+    const scratch = ProjectId.make("scratch");
     const thread = (id: string, environmentId: EnvironmentId, projectId: ProjectId) => ({
       id,
       environmentId,
@@ -1685,7 +1668,13 @@ describe("groupSidebarThreadsByProject", () => {
     });
     const groups = [
       {
+        projectKey: "scratch",
+        isScratch: true,
+        memberProjectRefs: [{ environmentId: localEnvironmentId, projectId: scratch }],
+      },
+      {
         projectKey: "t3code",
+        isScratch: false,
         memberProjectRefs: [
           { environmentId: localEnvironmentId, projectId: t3code },
           { environmentId: remoteEnvironmentId, projectId: t3codeRemote },
@@ -1693,38 +1682,87 @@ describe("groupSidebarThreadsByProject", () => {
       },
       {
         projectKey: "fleet",
+        isScratch: false,
         memberProjectRefs: [{ environmentId: localEnvironmentId, projectId: fleet }],
       },
       {
         projectKey: "notes",
+        isScratch: false,
         memberProjectRefs: [
           { environmentId: localEnvironmentId, projectId: ProjectId.make("notes") },
         ],
       },
     ];
 
-    const threads = [
-      thread("a", localEnvironmentId, t3code),
-      thread("orphan", localEnvironmentId, ProjectId.make("deleted")),
-      thread("b", remoteEnvironmentId, t3codeRemote),
-    ];
-    const summarize = (keepEmpty: (group: (typeof groups)[number]) => boolean) =>
-      groupSidebarThreadsByProject(groups, threads, keepEmpty).map((folder) => ({
+    const grouped = groupSidebarThreadsByProject({
+      groups,
+      pinnedThreads: [
+        thread("remote-pin", remoteEnvironmentId, t3codeRemote),
+        thread("scratch-pin", localEnvironmentId, scratch),
+        thread("local-pin", localEnvironmentId, t3code),
+      ],
+      activeThreads: [
+        thread("a", localEnvironmentId, t3code),
+        thread("scratch-recent", localEnvironmentId, scratch),
+        thread("scratch-older", localEnvironmentId, scratch),
+        thread("orphan", localEnvironmentId, ProjectId.make("deleted")),
+        thread("b", remoteEnvironmentId, t3codeRemote),
+      ],
+      isActive: (entry) => entry.id === "scratch-recent",
+      keepEmpty: (group) => group.projectKey === "fleet",
+    });
+
+    expect(grouped.rootPinnedThreads.map((entry) => entry.id)).toEqual(["scratch-pin"]);
+    expect(grouped.rootActiveThreads.map((entry) => entry.id)).toEqual([
+      "scratch-recent",
+      "orphan",
+    ]);
+    expect(
+      grouped.folders.map((folder) => ({
         projectKey: folder.group.projectKey,
         threads: folder.threads.map((entry) => entry.id),
-      }));
+      })),
+    ).toEqual([
+      { projectKey: "t3code", threads: ["remote-pin", "local-pin", "a", "b"] },
+      { projectKey: "fleet", threads: [] },
+      { projectKey: "scratch", threads: ["scratch-older"] },
+    ]);
+  });
+});
 
-    expect(summarize(() => true)).toEqual([
-      { projectKey: "t3code", threads: ["a", "b"] },
-      { projectKey: "fleet", threads: [] },
-      { projectKey: "notes", threads: [] },
-    ]);
-    expect(summarize(() => false)).toEqual([{ projectKey: "t3code", threads: ["a", "b"] }]);
-    // A pinned project keeps its empty folder while other empty projects drop out.
-    expect(summarize((group) => group.projectKey === "fleet")).toEqual([
-      { projectKey: "t3code", threads: ["a", "b"] },
-      { projectKey: "fleet", threads: [] },
-    ]);
+describe("isSidebarThreadActive", () => {
+  const now = Date.parse("2026-11-27T08:00:00.000Z");
+  const completedAt = "2026-11-27T06:59:59.000Z";
+  const source = makeThreadFixture().source;
+  const oldThread = presentThreadShell(localEnvironmentId, {
+    ...source,
+    latestRunId: RunId.make("old-run"),
+    latestRunCompletedAt: DateTime.makeUnsafe(completedAt),
+    status: "completed",
+  });
+
+  it("counts an hour of actual activity without treating a later metadata update as work", () => {
+    const older = {
+      ...oldThread,
+      latestUserMessageAt: null,
+      updatedAt: new Date(now).toISOString(),
+    };
+    const recent = { ...older, latestUserMessageAt: "2026-11-27T07:00:00.000Z" };
+    expect(isSidebarThreadActive(older, completedAt, now)).toBe(false);
+    expect(isSidebarThreadActive(recent, completedAt, now)).toBe(true);
+    expect(isSidebarThreadActive(recent, completedAt, now + 1)).toBe(false);
+  });
+
+  it("keeps old unread completions and long-running threads visible", () => {
+    expect(isSidebarThreadActive(oldThread, "2026-11-27T06:00:00.000Z", now)).toBe(true);
+    expect(isSidebarThreadActive(oldThread, completedAt, now)).toBe(false);
+    const runningThread = presentThreadShell(localEnvironmentId, {
+      ...source,
+      latestRunId: RunId.make("long-run"),
+      latestRunStartedAt: DateTime.makeUnsafe("2026-11-27T04:00:00.000Z"),
+      status: "running",
+    });
+    expect(isSidebarThreadActive(runningThread, undefined, now)).toBe(true);
   });
 });
 

@@ -161,17 +161,20 @@ choice.
 While this is on, the active list is ordered by when each thread last came back to you, so you
 cannot drag or move threads within it. Your saved order returns when you turn it off.
 
-### Group threads by project (beta)
+### Group threads by project
 
-Turn on **Settings → Labs → Boring sidebar (group by project)** on web and desktop to put active
-threads in a folder for each project. Pinned projects come first. A project with no active
-threads has no folder unless it is pinned or you pick it in the project filter. An archived
-project's folder comes last and shows only while it has active threads. Click a folder to open or
-close it. A closed folder shows how many threads it holds, and a dot when one of them
-needs you. Use the pen button on a folder, or right-click it, to start a thread in that project.
-Pinned threads stay above the folders, and Snoozed and Settled stay below them. In this mode you
-can drag a thread onto the composer to mention it, but not within the sidebar, and the Working
-section is off. Each device keeps its own choice.
+On web and desktop, the sidebar groups threads by project by default. Threads without a project
+appear above the folders when they are pinned, recently active, unread, or running. Pinned threads
+with a project appear first inside that project's folder.
+
+Pinned project folders open with threads that were active in the past hour, have an unread
+completion, or are running. The thread you are reading stays visible. Use **Show all** to see the
+rest of the project, including snoozed and settled threads. **Show fewer** returns to the active
+list and moves snoozed and settled threads back to their sections below the folders.
+
+Click a project to open or close its folder. Use the pen button or a right-click to start a thread
+there. You can drag threads onto the composer to mention them. Each device can choose the flat
+sidebar in **Settings → Labs → Boring sidebar (group by project)**.
 
 ## Settle finished work
 
