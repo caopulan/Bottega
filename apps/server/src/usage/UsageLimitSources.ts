@@ -6,9 +6,10 @@ import {
   type ProviderConsumeResetCreditResult,
   type ProviderDriverKind,
   type ServerSettings,
+  type ServerProviderUsageLimits,
   UsageLimitSourceConfig,
   settingsSecretLiteral,
-  type UsageLimitSourceId,
+  UsageLimitSourceId,
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
@@ -34,6 +35,8 @@ import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
 const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
@@ -95,7 +98,10 @@ function keepLastGoodReadings(
   return next.map((source) => {
     // Auth file names can be reused, so only the same hub and login may lend a reading.
     const before = previous.find(
-      (candidate) => candidate.id === source.id && candidate.endpoint === source.endpoint,
+      (candidate) =>
+        candidate.id === source.id &&
+        candidate.kind === source.kind &&
+        candidate.endpoint === source.endpoint,
     );
     if (!before) return source;
     return {
@@ -131,6 +137,7 @@ function missingManagementKey(config: UsageLimitSourceConfig): string {
 export const make = Effect.gen(function* () {
   const api = yield* makeCliproxyApi;
   const http = yield* HttpClient.HttpClient;
+  const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -216,20 +223,59 @@ export const make = Effect.gen(function* () {
 
   // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
   const refreshLock = yield* Semaphore.make(1);
-  const refresh = Effect.gen(function* () {
+  const providerReadings = new WeakMap<
+    NonNullable<ProviderInstance["quotaSource"]>,
+    ServerProviderUsageLimits
+  >();
+  const readConfiguredSources = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.orElseSucceed((): ServerSettings | null => null),
     );
     const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
       ([, config]) => config.enabled,
     );
-    const snapshots = yield* Effect.forEach(
+    return yield* Effect.forEach(
       entries,
       ([id, config]) => readSource(id as UsageLimitSourceId, config),
       { concurrency: 4 },
     );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
-  }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
+  });
+  const refreshSources = Effect.fn("UsageLimitSources.refresh")(
+    function* (changed: "all" | "providers" | "configured") {
+      const previous = yield* Ref.get(stateRef);
+      const hubReads =
+        changed === "providers"
+          ? Effect.succeed(previous.filter((source) => source.kind !== "provider"))
+          : readConfiguredSources;
+      const providers = yield* instances.listInstances;
+      const providerReads = Effect.forEach(
+        providers.flatMap((instance) =>
+          instance.enabled && instance.quotaSource
+            ? [{ instance, source: instance.quotaSource }]
+            : [],
+        ),
+        Effect.fnUntraced(function* ({ instance, source }) {
+          const saved = changed === "all" ? undefined : providerReadings.get(source);
+          const limits = saved ?? (yield* source.read);
+          providerReadings.set(source, limits);
+          return {
+            id: UsageLimitSourceId.make(`provider:${instance.instanceId}`),
+            kind: "provider",
+            providerInstanceId: instance.instanceId,
+            label: instance.displayName ?? source.label,
+            checkedAt: limits.checkedAt,
+            accounts: [{ id: instance.instanceId, driver: source.driver, usageLimits: limits }],
+          } satisfies UsageLimitSourceSnapshot;
+        }),
+        { concurrency: 2 },
+      );
+      const [hubs, native] = yield* Effect.all([hubReads, providerReads], { concurrency: 2 });
+      yield* publish(keepLastGoodReadings(previous, [...hubs, ...native]));
+    },
+    refreshLock.withPermits(1),
+    Effect.ignoreCause({ log: true }),
+  );
+  const refresh = refreshSources("all");
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -256,14 +302,20 @@ export const make = Effect.gen(function* () {
     // A redemption changes the reading, so a refused re-read must not bring back the one before it.
     const snapshot = yield* readSource(input.sourceId, config);
     const previous = yield* Ref.get(stateRef);
-    yield* publish(previous.map((source) => (source.id === input.sourceId ? snapshot : source)));
+    yield* publish(
+      previous.map((source) =>
+        source.kind === "cliproxy" && source.id === input.sourceId ? snapshot : source,
+      ),
+    );
     return result;
   }, refreshLock.withPermits(1));
 
   yield* settingsService.streamChanges.pipe(
     Stream.map((settings) => settings.usageLimitSources),
     Stream.changes,
-    Stream.runForEach(() => refresh),
+    Stream.map(() => "configured" as const),
+    Stream.merge(instances.streamChanges.pipe(Stream.map(() => "providers" as const))),
+    Stream.runForEach(refreshSources),
     Effect.forkScoped,
   );
 
@@ -287,7 +339,7 @@ export const make = Effect.gen(function* () {
     ),
   ).pipe(Effect.forkScoped);
 
-  yield* refresh.pipe(Effect.forkScoped);
+  yield* refreshSources("configured").pipe(Effect.forkScoped);
 
   return {
     current: Ref.get(stateRef),

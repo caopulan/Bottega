@@ -104,9 +104,8 @@ export const HttpQuotaResponse = Schema.Struct({
   accounts: Schema.Array(HttpQuotaAccount),
 });
 
-export const UsageLimitSourceSnapshot = Schema.Struct({
+const UsageLimitSourceFields = {
   id: UsageLimitSourceId,
-  kind: Schema.Literals(["cliproxy", "http"]),
   label: TrimmedNonEmptyString,
   /** Origin of the hub, which also serves the agents sent through it. */
   origin: Schema.optional(TrimmedNonEmptyString),
@@ -116,7 +115,16 @@ export const UsageLimitSourceSnapshot = Schema.Struct({
   accounts: ForwardCompatibleArray(UsageLimitSourceAccount),
   quotaAccounts: Schema.optional(ForwardCompatibleArray(HttpQuotaAccount)),
   error: Schema.optional(TrimmedNonEmptyString),
-});
+};
+
+export const UsageLimitSourceSnapshot = Schema.Union([
+  Schema.Struct({ ...UsageLimitSourceFields, kind: Schema.Literals(["cliproxy", "http"]) }),
+  Schema.Struct({
+    ...UsageLimitSourceFields,
+    kind: Schema.Literal("provider"),
+    providerInstanceId: ProviderInstanceId,
+  }),
+]);
 export type UsageLimitSourceSnapshot = typeof UsageLimitSourceSnapshot.Type;
 
 export const UsageLimitSourceSnapshots = ForwardCompatibleArray(UsageLimitSourceSnapshot);

@@ -97,7 +97,9 @@ import {
   type UsageMetric,
 } from "./usageShortcuts";
 import {
+  LIMIT_PROVIDER_ORDER,
   PROVIDER_ORDER,
+  type UsageFilterProvider,
   PROVIDER_PRESENTATION,
   providersWithUsage,
   rankProvidersByMetric,
@@ -209,7 +211,10 @@ export function UsagePage() {
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
-  const hiddenProviders = new Set(preferences.hiddenProviders);
+  const hiddenFilterProviders = new Set(preferences.hiddenProviders);
+  const hiddenProviders = new Set(
+    PROVIDER_ORDER.filter((provider) => hiddenFilterProviders.has(provider)),
+  );
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
   const {
@@ -403,7 +408,8 @@ export function UsagePage() {
         <WorkspaceBreadcrumbSeparator />
         <WorkspaceBreadcrumbItem current className="min-w-10">
           <UsageProviderFilter
-            hiddenProviders={hiddenProviders}
+            providers={showingLimits ? LIMIT_PROVIDER_ORDER : PROVIDER_ORDER}
+            hiddenProviders={hiddenFilterProviders}
             onChange={(next) => updatePreferences({ hiddenProviders: next })}
           />
         </WorkspaceBreadcrumbItem>
@@ -542,7 +548,7 @@ export function UsagePage() {
             ) : showingLimits ? (
               <UsageLimitsSection
                 selectedEnvironmentIds={selectedEnvironmentIds}
-                hiddenProviders={hiddenProviders}
+                hiddenProviders={hiddenFilterProviders}
                 now={limitsNow}
               />
             ) : shown === null ? (
@@ -1099,7 +1105,7 @@ function ProviderMark({
   provider,
   className,
 }: {
-  readonly provider: UsageProviderKind;
+  readonly provider: UsageFilterProvider;
   readonly className: string;
 }) {
   const presentation = PROVIDER_PRESENTATION[provider];
@@ -1329,16 +1335,18 @@ function UsageEnvironmentFilter({
 }
 
 function UsageProviderFilter({
+  providers,
   hiddenProviders,
   onChange,
 }: {
-  readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
-  readonly onChange: (hiddenProviders: readonly UsageProviderKind[]) => void;
+  readonly providers: readonly UsageFilterProvider[];
+  readonly hiddenProviders: ReadonlySet<UsageFilterProvider>;
+  readonly onChange: (hiddenProviders: readonly UsageFilterProvider[]) => void;
 }) {
   const gt = useGT();
-  const visible = PROVIDER_ORDER.filter((provider) => !hiddenProviders.has(provider));
+  const visible = providers.filter((provider) => !hiddenProviders.has(provider));
   const label =
-    visible.length === PROVIDER_ORDER.length
+    visible.length === providers.length
       ? gt("All providers")
       : visible.length === 0
         ? gt("No providers")
@@ -1359,21 +1367,27 @@ function UsageProviderFilter({
       </MenuTrigger>
       <MenuPopup align="start">
         <MenuCheckboxItem
-          checked={hiddenProviders.size === 0}
+          checked={visible.length === providers.length}
           closeOnClick={false}
-          onCheckedChange={(checked) => onChange(checked ? [] : PROVIDER_ORDER)}
+          onCheckedChange={(checked) =>
+            onChange(
+              LIMIT_PROVIDER_ORDER.filter((provider) =>
+                providers.includes(provider) ? !checked : hiddenProviders.has(provider),
+              ),
+            )
+          }
         >
           <T>All providers</T>
         </MenuCheckboxItem>
         <MenuSeparator />
-        {PROVIDER_ORDER.map((provider) => (
+        {providers.map((provider) => (
           <MenuCheckboxItem
             key={provider}
             checked={!hiddenProviders.has(provider)}
             closeOnClick={false}
             onCheckedChange={(checked) =>
               onChange(
-                PROVIDER_ORDER.filter((entry) =>
+                LIMIT_PROVIDER_ORDER.filter((entry) =>
                   entry === provider ? !checked : hiddenProviders.has(entry),
                 ),
               )

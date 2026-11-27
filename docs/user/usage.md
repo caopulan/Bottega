@@ -175,6 +175,11 @@ or endpoint configurations do not report subscription limits.
 Muse Code reports its session and weekly windows and its tier once the Muse CLI has run in a thread.
 Until then it shows no limits. Readings are not kept across a server restart.
 
+Kimi Code shows the five-hour, weekly, and monthly subscription limits its account reports. Sign in
+with Kimi Code on the connected environment, then open **Usage → Limits** or use `/usage-limits`
+in a Kimi thread. T3 queries the signed-in CLI for each enabled Kimi Code instance. These readings
+also include usage from other clients on the same membership.
+
 API-key accounts may not report subscription limits. This also applies to Claude connections
 using a proxy through `ANTHROPIC_AUTH_TOKEN`.
 
