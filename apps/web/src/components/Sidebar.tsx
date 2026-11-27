@@ -66,6 +66,7 @@ import {
 } from "@t3tools/contracts";
 import {
   resolveListedAncestorThreadRef,
+  unloadedOlderSettledCount,
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 
@@ -207,6 +208,7 @@ import {
   resolveThreadLastVisitedAt,
   resolveSidebarReorderableThreadKeys,
   searchSidebarThreads,
+  selectSidebarProjectThreadPage,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   shouldNavigateAfterThreadPark,
@@ -356,6 +358,7 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
+const PROJECT_HISTORY_PAGE_COUNT = 10;
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -500,8 +503,8 @@ function useSidebarThreads(input: {
   const localLastVisitedAtById = useUiStateStore((store) =>
     folderGroups === null ? null : store.threadLastVisitedAtById,
   );
-  const [projectsShowingAll, setProjectsShowingAll] = useState<ReadonlySet<string>>(
-    () => new Set(),
+  const [projectHistoryLimits, setProjectHistoryLimits] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
   );
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
@@ -527,43 +530,64 @@ function useSidebarThreads(input: {
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
+  const sectionByThreadKey = new Map<string, SidebarSection>();
+  for (const [list, section] of [
+    [pinnedThreads, "pinned"],
+    [activeThreads, "active"],
+    [workingThreads, "working"],
+    [snoozedThreads, "snoozed"],
+    [settledThreads, "settled"],
+  ] as const) {
+    for (const thread of list) sectionByThreadKey.set(threadShellKey(thread), section);
+  }
+  const isParkedThread = (thread: EnvironmentThreadShell) => {
+    const section = sectionByThreadKey.get(threadShellKey(thread));
+    return section === "settled" || section === "snoozed";
+  };
   const isProjectCollapsed = (group: SidebarProjectSnapshot) =>
     !resolveProjectExpanded(projectExpandedById, sidebarFolderExpansionKeys(group));
+  const expandedHistoryGroups =
+    folderGroups?.filter(
+      (group) =>
+        group.pinned &&
+        !group.isScratch &&
+        projectHistoryLimits.has(group.projectKey) &&
+        !isProjectCollapsed(group),
+    ) ?? [];
   const expandedHistoryProjectKeys = new Set(
-    folderGroups?.flatMap((group) =>
-      group.pinned &&
-      !group.isScratch &&
-      projectsShowingAll.has(group.projectKey) &&
-      !isProjectCollapsed(group)
-        ? group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`)
-        : [],
+    expandedHistoryGroups.flatMap((group) =>
+      group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
     ),
+  );
+  const requestedHistoryCount = expandedHistoryGroups.reduce(
+    (total, group) => total + (projectHistoryLimits.get(group.projectKey) ?? 0),
+    0,
   );
   const inExpandedProject = (thread: EnvironmentThreadShell) =>
     expandedHistoryProjectKeys.has(`${thread.environmentId}:${thread.projectId}`);
+  const environmentIds = [...serverConfigs.keys()];
   const projectHistoryShelf = useOlderSettledShelf({
-    scopes: olderSettledScopes([...serverConfigs.keys()], expandedHistoryProjectKeys),
+    scopes: olderSettledScopes(environmentIds, expandedHistoryProjectKeys),
     expanded: expandedHistoryProjectKeys.size > 0,
-    visibleCount: Number.POSITIVE_INFINITY,
+    visibleCount: requestedHistoryCount,
   });
   const projectSettledHistory = settledThreads.filter(
     (thread) =>
       inExpandedProject(thread) &&
       (threadShellKey(thread) === shelfRouteThreadKey || projectHistoryShelf.isListed(thread)),
   );
-  useOlderSettledShelfGrowth(projectHistoryShelf, projectSettledHistory);
   const projectHistory = [...snoozedThreads.filter(inExpandedProject), ...projectSettledHistory];
   const snoozedShelfThreads = snoozedThreads.filter((thread) => !inExpandedProject(thread));
   const settledShelfThreads = settledThreads.filter((thread) => !inExpandedProject(thread));
 
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
-    scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
+    scopes: olderSettledScopes(environmentIds, scopedProjectKeys),
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
   const listedSettledThreads = settledShelfThreads.filter(olderSettledShelf.isListed);
-  useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
+  useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads.length);
   const settledCount =
     settledShelfThreads.length +
     Math.max(
@@ -624,44 +648,76 @@ function useSidebarThreads(input: {
         });
   const rootPinnedThreads = groupedThreads?.rootPinnedThreads ?? pinnedThreads;
   const rootActiveThreads = groupedThreads?.rootActiveThreads ?? activeThreads;
-  const projectsWithParkedThreads = new Set(
-    [...snoozedThreads, ...settledThreads].map(
-      (thread) => `${thread.environmentId}:${thread.projectId}`,
-    ),
-  );
+  const parkedCountByProject = new Map<string, number>();
+  for (const thread of [...snoozedThreads, ...settledThreads]) {
+    const key = `${thread.environmentId}:${thread.projectId}`;
+    parkedCountByProject.set(key, (parkedCountByProject.get(key) ?? 0) + 1);
+  }
   const projectFolders =
     groupedThreads?.folders.map((folder) => {
       const collapsed = isProjectCollapsed(folder.group);
-      const showingAll = projectsShowingAll.has(folder.group.projectKey);
       const pinned = folder.group.pinned && !folder.group.isScratch;
-      const recentThreads =
-        pinned && !showingAll
-          ? folder.threads.filter(
-              (thread) => threadShellKey(thread) === routeRowThreadKey || isActive(thread),
-            )
-          : folder.threads;
-      const hasParkedThreads =
-        pinned &&
-        folder.group.memberProjectRefs.some(
-          ({ environmentId, projectId }) =>
-            projectsWithParkedThreads.has(`${environmentId}:${projectId}`) ||
-            (olderSettledShelf.environments.get(environmentId)?.older?.counts.get(projectId) ?? 0) >
-              0,
+      const historyLimit =
+        pinned && !collapsed ? (projectHistoryLimits.get(folder.group.projectKey) ?? 0) : 0;
+      const isOpenThread = (thread: EnvironmentThreadShell) =>
+        threadShellKey(thread) === routeRowThreadKey;
+      const page =
+        pinned && !collapsed
+          ? selectSidebarProjectThreadPage({
+              threads: folder.threads,
+              isDefaultVisible: (thread) =>
+                !isParkedThread(thread) && (isOpenThread(thread) || isActive(thread)),
+              isOpenThread,
+              historyLimit,
+            })
+          : null;
+      let unlistedHistoryCount = 0;
+      if (page !== null) {
+        const projectKeys = new Set(
+          folder.group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
         );
+        const parkedCount = [...projectKeys].reduce(
+          (total, key) => total + (parkedCountByProject.get(key) ?? 0),
+          0,
+        );
+        const unloaded = unloadedOlderSettledCount({
+          scopes: olderSettledScopes(environmentIds, projectKeys),
+          threads: partition.visibleThreads,
+          olderSettled: (id) => {
+            const pages = projectHistoryShelf.environments.get(id)?.pages;
+            if (historyLimit > 0 && pages?.status === "ready" && pages.frontier === null) {
+              return null;
+            }
+            return olderSettledShelf.environments.get(id)?.older ?? null;
+          },
+        });
+        unlistedHistoryCount = Math.max(
+          0,
+          parkedCount + unloaded - folder.threads.filter(isParkedThread).length,
+        );
+      }
       return {
         group: folder.group,
         collapsed,
-        showingAll,
-        canShowAll:
-          pinned &&
-          (showingAll || hasParkedThreads || recentThreads.length < folder.threads.length),
+        canCollapseHistory: historyLimit > 0,
+        canShowMore: page !== null && page.hiddenHistoryCount + unlistedHistoryCount > 0,
+        pendingHistoryCount: Math.min(
+          unlistedHistoryCount,
+          Math.max(0, historyLimit - (page?.visibleHistoryCount ?? 0)),
+        ),
         // Keep the open thread in view under either kind of collapse.
-        threads: collapsed ? routeThreadOnly(folder.threads, routeRowThreadKey) : recentThreads,
+        threads: collapsed
+          ? routeThreadOnly(folder.threads, routeRowThreadKey)
+          : (page?.threads ?? folder.threads),
         hiddenThreads: collapsed
           ? folder.threads.filter((thread) => threadShellKey(thread) !== routeRowThreadKey)
           : EMPTY_THREADS,
       };
     }) ?? null;
+  // Rows from one project cannot fill another project's requested history page.
+  const pendingHistoryCount =
+    projectFolders?.reduce((total, folder) => total + folder.pendingHistoryCount, 0) ?? 0;
+  useOlderSettledShelfGrowth(projectHistoryShelf, requestedHistoryCount - pendingHistoryCount);
   const orderedThreads = [
     ...rootPinnedThreads,
     ...rootActiveThreads,
@@ -670,16 +726,6 @@ function useSidebarThreads(input: {
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
   ];
-  const sectionByThreadKey = new Map<string, SidebarSection>();
-  for (const [list, section] of [
-    [pinnedThreads, "pinned"],
-    [activeThreads, "active"],
-    [workingThreads, "working"],
-    [snoozedThreads, "snoozed"],
-    [settledThreads, "settled"],
-  ] as const) {
-    for (const thread of list) sectionByThreadKey.set(threadShellKey(thread), section);
-  }
   return {
     ...partition,
     threads,
@@ -715,11 +761,17 @@ function useSidebarThreads(input: {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
-    toggleAllProjectThreads: (projectKey: string) => {
-      setProjectsShowingAll((current) => {
-        const next = new Set(current);
-        if (next.has(projectKey)) next.delete(projectKey);
-        else next.add(projectKey);
+    showMoreProjectThreads: (projectKey: string) => {
+      setProjectHistoryLimits((current) => {
+        const next = new Map(current);
+        next.set(projectKey, (current.get(projectKey) ?? 0) + PROJECT_HISTORY_PAGE_COUNT);
+        return next;
+      });
+    },
+    collapseProjectHistory: (projectKey: string) => {
+      setProjectHistoryLimits((current) => {
+        const next = new Map(current);
+        next.delete(projectKey);
         return next;
       });
     },
@@ -1471,7 +1523,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     rootActiveThreads,
     projectFolders,
     toggleProjectFolder,
-    toggleAllProjectThreads,
+    showMoreProjectThreads,
+    collapseProjectHistory,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -3877,16 +3930,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 folderRow,
                               );
                             }
-                            if (!folder.collapsed && folder.canShowAll) {
+                            if (folder.canShowMore || folder.canCollapseHistory) {
                               items.push(
                                 <SidebarProjectFolderActions
-                                  key={`${folderRow}:show-all`}
+                                  key={`${folderRow}:history-actions`}
                                   projectKey={folder.group.projectKey}
-                                  showingAll={folder.showingAll}
-                                  onToggle={toggleAllProjectThreads}
-                                  loading={folder.showingAll && projectHistoryShelf.loading}
+                                  canShowMore={folder.canShowMore}
+                                  canCollapse={folder.canCollapseHistory}
+                                  onShowMore={showMoreProjectThreads}
+                                  onCollapse={collapseProjectHistory}
+                                  loading={
+                                    folder.pendingHistoryCount > 0 && projectHistoryShelf.loading
+                                  }
                                   retry={
-                                    folder.showingAll && projectHistoryShelf.failed
+                                    folder.pendingHistoryCount > 0 && projectHistoryShelf.failed
                                       ? projectHistoryShelf.retry
                                       : undefined
                                   }

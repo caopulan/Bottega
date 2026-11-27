@@ -35,28 +35,32 @@ export function sidebarFolderRowId(projectKey: string) {
 
 export function SidebarProjectFolderActions(props: {
   projectKey: string;
-  showingAll: boolean;
-  onToggle: (projectKey: string) => void;
+  canShowMore: boolean;
+  canCollapse: boolean;
+  onShowMore: (projectKey: string) => void;
+  onCollapse: (projectKey: string) => void;
   loading: boolean;
   retry: (() => void) | undefined;
 }) {
   const gt = useGT();
   return (
-    <li className="list-none py-1 ps-9 text-xs">
-      <InlineButton
-        tone="muted"
-        aria-expanded={props.showingAll}
-        onClick={() => props.onToggle(props.projectKey)}
-      >
-        {props.showingAll ? gt("Show fewer") : gt("Show all")}
-      </InlineButton>
+    <li className="flex list-none flex-wrap items-center gap-x-3 gap-y-1 py-1 ps-9 text-xs">
       {props.loading ? (
-        <span role="status" className="ms-2 text-sidebar-muted-foreground">
+        <span role="status" className="text-sidebar-muted-foreground">
           {gt("Loading")}
         </span>
       ) : props.retry ? (
-        <InlineButton tone="muted" className="ms-2" onClick={props.retry}>
+        <InlineButton tone="muted" onClick={props.retry}>
           {gt("Could not load older threads. Retry")}
+        </InlineButton>
+      ) : props.canShowMore ? (
+        <InlineButton tone="muted" onClick={() => props.onShowMore(props.projectKey)}>
+          {gt("Show more")}
+        </InlineButton>
+      ) : null}
+      {props.canCollapse ? (
+        <InlineButton tone="muted" onClick={() => props.onCollapse(props.projectKey)}>
+          {gt("Show fewer")}
         </InlineButton>
       ) : null}
     </li>

@@ -168,9 +168,10 @@ appear above the folders when they are pinned, recently active, unread, or runni
 with a project appear first inside that project's folder.
 
 Pinned project folders open with threads that were active in the past hour, have an unread
-completion, or are running. The thread you are reading stays visible. Use **Show all** to see the
-rest of the project, including snoozed and settled threads. **Show fewer** returns to the active
-list and moves snoozed and settled threads back to their sections below the folders.
+completion, or are running. The thread you are reading stays visible. Use **Show more** at the
+bottom of the project to reveal ten more threads at a time, including snoozed and settled threads.
+**Show fewer** returns to the active list and moves snoozed and settled threads back to their
+sections below the folders.
 
 Click a project to open or close its folder. Use the pen button or a right-click to start a thread
 there. You can drag threads onto the composer to mention them. Each device can choose the flat

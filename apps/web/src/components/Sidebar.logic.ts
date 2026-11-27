@@ -1123,6 +1123,37 @@ export function groupSidebarThreadsByProject<
   };
 }
 
+export function selectSidebarProjectThreadPage<T>(input: {
+  threads: readonly T[];
+  isDefaultVisible: (thread: T) => boolean;
+  isOpenThread: (thread: T) => boolean;
+  historyLimit: number;
+}) {
+  const { threads, isDefaultVisible, isOpenThread, historyLimit } = input;
+  const defaultThreads = new Set<T>();
+  const history: T[] = [];
+  for (const thread of threads) {
+    if (isDefaultVisible(thread)) defaultThreads.add(thread);
+    else history.push(thread);
+  }
+  const visibleHistory = history.slice(0, historyLimit);
+  const openThread = history.find(isOpenThread);
+  // Keep the open thread accessible within the requested number of history rows.
+  if (
+    visibleHistory.length > 0 &&
+    openThread !== undefined &&
+    !visibleHistory.includes(openThread)
+  ) {
+    visibleHistory[visibleHistory.length - 1] = openThread;
+  }
+  const visible = new Set([...defaultThreads, ...visibleHistory]);
+  return {
+    threads: threads.filter((thread) => visible.has(thread)),
+    visibleHistoryCount: visibleHistory.length,
+    hiddenHistoryCount: history.length - visibleHistory.length,
+  };
+}
+
 export type SidebarV2TopStatusKind =
   | "approval"
   | "done"

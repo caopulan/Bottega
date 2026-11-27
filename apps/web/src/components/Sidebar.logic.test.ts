@@ -24,6 +24,7 @@ import {
   resolveWindowTitleThreadStatus,
   resolveWorkingStartedAt,
   searchSidebarThreads,
+  selectSidebarProjectThreadPage,
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
@@ -1727,6 +1728,37 @@ describe("groupSidebarThreadsByProject", () => {
       { projectKey: "fleet", threads: [] },
       { projectKey: "scratch", threads: ["scratch-older"] },
     ]);
+  });
+});
+
+describe("selectSidebarProjectThreadPage", () => {
+  const threads = Array.from({ length: 25 }, (_, index) => index);
+  const page = (historyLimit: number, openThread = 0) =>
+    selectSidebarProjectThreadPage({
+      threads,
+      isDefaultVisible: (thread) => thread === 0 || thread === 2,
+      isOpenThread: (thread) => thread === openThread,
+      historyLimit,
+    });
+
+  it("reveals ten history rows per page and keeps the default rows in order", () => {
+    expect(page(0)).toEqual({ threads: [0, 2], visibleHistoryCount: 0, hiddenHistoryCount: 23 });
+    expect(page(10)).toEqual({
+      threads: threads.slice(0, 12),
+      visibleHistoryCount: 10,
+      hiddenHistoryCount: 13,
+    });
+    expect(page(20)).toEqual({
+      threads: threads.slice(0, 22),
+      visibleHistoryCount: 20,
+      hiddenHistoryCount: 3,
+    });
+    expect(page(30)).toEqual({ threads, visibleHistoryCount: 23, hiddenHistoryCount: 0 });
+  });
+
+  it("keeps an open history row in view within the page limit", () => {
+    expect(page(10, 24).threads).toEqual([...threads.slice(0, 11), 24]);
+    expect(page(10, 24).visibleHistoryCount).toBe(10);
   });
 });
 
