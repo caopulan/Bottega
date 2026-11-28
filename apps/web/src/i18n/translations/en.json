@@ -12504,44 +12504,15 @@
   "59e6cdf357f52c19": "The line is where even spending would be.",
   "82f94ffdb2c10992": "Use a reset credit?",
   "2ddc8e12899a5f25": "Use credit",
-  "7205c8b341454591": "Account {initials}",
   "67ca0906f5c6c1ca": "Plan",
   "69246abb2f659af2": "Via",
   "96ac6f028d358793": "Left",
   "0d2c1db7fa27153e": "Resets",
   "e164fc7ee32dd6a4": "Even pace",
   "f017b7b86d1968e8": "{timeLeft}% left by now",
-  "07fdf12ac5b965fa": "Restores",
-  "0bd938825ffcf992": "+{percent}% of pool",
-  "4df3ff1be768a7ab": "{name}: {remaining}% left",
-  "7aaaff1c6484f25c": "Segment",
   "8bcab2ef61de6518": "$0 cap",
   "a16b48709357a5a7": "Manage usage",
-  "a00e74aaa421c524": "left",
-  "0e34c3076c08feb2": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "in ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
-  "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",
   "5b4c71b36b979e80": "Cost",
   "fce17caaa0d1a45b": "Unpriced",
   "8f01f72ab87d0628": "Tokens",
@@ -13144,5 +13115,9 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "68e874e341d26a58": "5-hour",
+  "5074e3d920e7069c": "Weekly",
+  "fd6391b81f5e0457": "Monthly",
+  "467f45e746262dbc": "Restores"
 }

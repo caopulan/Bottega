@@ -5084,16 +5084,6 @@
     },
     ". Öffne ChatGPT mit dem verbundenen Konto."
   ],
-  "a3d040c4ef4fc6e9": "Über dem Tempo",
-  "b16fdf56b16d99c9": "Im Tempo",
-  "90f977e97ae8b6c6": "Unter dem Tempo",
-  "897aceb6c7196649": "Konto",
-  "811008ce95331531": "Segment {index}, {account}, {remaining} % übrig",
-  "bfb2d0ef476d295b": "Segment {index}, {account}, {remaining} % übrig, {timeLeft} % des Zeitfensters übrig",
-  "e71c96e5114f7718": "Kontodetails anzeigen",
-  "27cd137302298f71": "Segment {index}, {account}, {remaining} % übrig, {resetsIn}, {credits, plural, one {{credits} Reset-Guthaben angespart} other {{credits} Reset-Guthaben angespart}}",
-  "288ade531cfcf90c": "Segment {index}, {account}, {remaining} % übrig, {resetsIn}",
-  "f78edbddd70ee41d": "Segment {index}, {account}, {remaining} % übrig, {credits, plural, one {{credits} Reset-Guthaben angespart} other {{credits} Reset-Guthaben angespart}}",
   "d2d071e45a2d6b89": "Wähle eine Umgebung, um Limits zu sehen.",
   "f411a8cef140a5ea": "Kein Anbieter in den ausgewählten Umgebungen meldet Abo-Limits.",
   "b29a752dd8ee9aa7": "Konto",
@@ -5101,22 +5091,6 @@
   "0d3e9f1f27c0e780": "Konto-E-Mail anzeigen",
   "9217e0c91cee3cf8": "Angemeldet",
   "5f12a194d158f9b1": "Quelle",
-  "65a7507ffde6d3f8": [
-    "noch",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        " %"
-      ]
-    }
-  ],
   "6af5e3cf03861f55": [
     {
       "i": 1,
@@ -5151,15 +5125,6 @@
       "v": "v"
     },
     " % sollten jetzt übrig sein"
-  ],
-  "a6ae2f414eb6349a": [
-    "Stellt ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " % des Kontingents wieder her"
   ],
   "427c46cf712e8cb6": "Reset-Guthaben",
   "fb7be23247bbe5ec": "über dem Tempo",
@@ -5828,5 +5793,9 @@
   "8e69fce49bda3269": "Auf oberste Ebene verschieben",
   "c3b2a2bd137caab4": "„{title}“ auf die oberste Ebene verschieben?",
   "fc417d23eb00e241": "Thread konnte nicht auf die oberste Ebene verschoben werden",
-  "0c361770fe512f2c": "Thread-Aktionen"
+  "0c361770fe512f2c": "Thread-Aktionen",
+  "68e874e341d26a58": "5 Stunden",
+  "5074e3d920e7069c": "Wöchentlich",
+  "fd6391b81f5e0457": "Monatlich",
+  "8bcab2ef61de6518": "0-$-Limit"
 }

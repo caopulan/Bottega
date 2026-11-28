@@ -17,6 +17,7 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
   collectLimitAccounts,
+  collectUsageLimitCards,
   collectExternalUsageLinks,
   collectLimitPools,
   elapsedShare,
@@ -1892,9 +1893,79 @@ describe("sameUsageLimitCommandCoverage", () => {
   });
 });
 
+describe("usage limit account cards", () => {
+  it("keeps Kimi memberships and individual HTTP accounts distinct, including same-name logins", () => {
+    const checkedAt = "2026-09-03T11:00:00.000Z";
+    const kimi = (id: string, usedPercent: number, fingerprint: string) => ({
+      kind: "provider" as const,
+      id: UsageLimitSourceId.make(`provider:${id}`),
+      label: "Kimi",
+      providerInstanceId: ProviderInstanceId.make(id),
+      checkedAt,
+      accounts: [
+        {
+          id,
+          driver: ProviderDriverKind.make("kimi"),
+          usageLimits: {
+            checkedAt,
+            credentialFingerprint: fingerprint,
+            windows: [{ ...window, usedPercent }],
+          },
+        },
+      ],
+    });
+    const first = kimi("work", 47, "login-a");
+    const second = kimi("home", 9, "login-b");
+    const http = {
+      kind: "http" as const,
+      id: UsageLimitSourceId.make("budget"),
+      label: "Budget",
+      checkedAt,
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "team",
+          label: "Team",
+          providerInstanceId: second.providerInstanceId,
+          windows: [window],
+        },
+        { id: "guest", label: "Guest", windows: [{ ...window, usedPercent: 0 }] },
+      ],
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("a"),
+        {
+          entry: { target: { label: "A" } },
+          serverConfig: { providers: [], usageLimitSources: [first, second, http] },
+        },
+      ],
+      [
+        EnvironmentId.make("b"),
+        {
+          entry: { target: { label: "B" } },
+          serverConfig: { providers: [], usageLimitSources: [kimi("same-work", 47, "login-a")] },
+        },
+      ],
+    ]);
+    const cards = collectUsageLimitCards(presentations, now);
+    expect(
+      cards.map(({ account, label, windows }) => [account.driver, label, windows[0]?.usedPercent]),
+    ).toEqual([
+      ["kimi", "Kimi · 2", 47],
+      ["kimi", "Kimi · 1", 9],
+      ["kimi", "Team", 40],
+      ["http", "Guest", 0],
+    ]);
+    expect(new Set(cards.map(({ account }) => account.key)).size).toBe(4);
+    expect(cards[0]?.account.environments.map((env) => env.label)).toEqual(["A", "B"]);
+  });
+});
+
 describe("external usage settings", () => {
-  it("deduplicates destinations across accounts and environments without inventing quota pools", () => {
+  it("separates accounts sharing a destination and deduplicates a known login across environments", () => {
     const managed = provider({
+      auth: { status: "authenticated", email: "work@example.com" },
       usageLimits: {
         checkedAt: "2026-09-03T11:00:00.000Z",
         windows: [],
@@ -1908,7 +1979,14 @@ describe("external usage settings", () => {
         {
           entry: { target: { label: "A" } },
           serverConfig: {
-            providers: [managed, { ...managed, instanceId: ProviderInstanceId.make("personal") }],
+            providers: [
+              managed,
+              {
+                ...managed,
+                instanceId: ProviderInstanceId.make("personal"),
+                auth: { status: "authenticated", email: "personal@example.com" },
+              } satisfies ServerProvider,
+            ],
           },
         },
       ],
@@ -1917,11 +1995,15 @@ describe("external usage settings", () => {
         { entry: { target: { label: "B" } }, serverConfig: { providers: [managed] } },
       ],
     ]);
-    expect(collectExternalUsageLinks(presentations)).toEqual([
+    expect(collectExternalUsageLinks(presentations)).toMatchObject([
       {
         ...managed.usageLimits!.externalUsage,
         message: "Track usage in ChatGPT.",
-        accounts: [`${managed.instanceId} on A`, "personal on A", `${managed.instanceId} on B`],
+        accounts: [`${managed.instanceId} on A`, `${managed.instanceId} on B`],
+      },
+      {
+        ...managed.usageLimits!.externalUsage,
+        accounts: ["personal on A"],
       },
     ]);
     expect(collectLimitAccounts(presentations)).toEqual([]);

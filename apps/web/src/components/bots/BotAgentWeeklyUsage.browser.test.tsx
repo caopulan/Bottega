@@ -12,7 +12,14 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { AgentWeeklyUsageGrid } from "./BotAgentWeeklyUsage";
 
-const environmentId = EnvironmentId.make("test");
+function presentations(providers: readonly ServerProvider[]) {
+  return new Map([
+    [
+      EnvironmentId.make("test"),
+      { entry: { target: { label: "Desk" } }, serverConfig: { providers } },
+    ],
+  ]);
+}
 const now = Date.parse("2026-09-03T11:00:00.000Z");
 
 function provider(driver: "codex" | "claudeAgent", usedPercent: number): ServerProvider {
@@ -55,8 +62,7 @@ describe("AgentWeeklyUsageGrid", () => {
     container.style.width = "223px";
     await using screen = await render(
       <AgentWeeklyUsageGrid
-        environmentId={environmentId}
-        config={{ providers: [provider("codex", 32), provider("claudeAgent", 71)] }}
+        presentations={presentations([provider("codex", 32), provider("claudeAgent", 71)])}
         now={now}
       />,
       { container },
@@ -73,13 +79,22 @@ describe("AgentWeeklyUsageGrid", () => {
       )
       .toBeVisible();
     await expect.element(screen.getByText("68%", { exact: true })).toBeVisible();
-    expect(screen.getByTestId("agent-weekly-fill-codex").element().style.width).toBe("68%");
-    expect(screen.getByTestId("agent-weekly-pace-codex").element().style.left).toContain("43%");
+    expect(
+      screen
+        .getByRole("button", { name: "Codex: 68% left" })
+        .element()
+        .querySelector<HTMLElement>('[data-slot="quota-fill"]')?.style.width,
+    ).toBe("68%");
+    expect(
+      screen
+        .getByRole("button", { name: "Codex: 68% left" })
+        .element()
+        .querySelector<HTMLElement>('[data-slot="quota-pace"]')?.style.left,
+    ).toContain("43%");
 
     await screen.rerender(
       <AgentWeeklyUsageGrid
-        environmentId={environmentId}
-        config={{ providers: [provider("claudeAgent", 71)] }}
+        presentations={presentations([provider("claudeAgent", 71)])}
         now={now}
       />,
     );
@@ -87,31 +102,33 @@ describe("AgentWeeklyUsageGrid", () => {
     expect(getComputedStyle(region().element()).gridTemplateColumns.split(" ")).toHaveLength(1);
     expect(region().element().scrollWidth).toBeLessThanOrEqual(region().element().clientWidth);
     await expect.element(screen.getByRole("button", { name: "Claude: 29% left" })).toBeVisible();
-    expect(screen.getByTestId("agent-weekly-fill-claudeAgent").element().style.width).toBe("29%");
+    expect(
+      screen
+        .getByRole("button", { name: "Claude: 29% left" })
+        .element()
+        .querySelector<HTMLElement>('[data-slot="quota-fill"]')?.style.width,
+    ).toBe("29%");
     await expect.element(screen.getByRole("button", { name: /^Codex:/ })).not.toBeInTheDocument();
 
     const withoutWeekly = provider("codex", 32);
     await screen.rerender(
       <AgentWeeklyUsageGrid
-        environmentId={environmentId}
-        config={{
-          providers: [
-            {
-              ...withoutWeekly,
-              usageLimits: {
-                ...withoutWeekly.usageLimits!,
-                windows: [
-                  {
-                    id: "session",
-                    kind: "session",
-                    label: "Session",
-                    usedPercent: 32,
-                  },
-                ],
-              },
+        presentations={presentations([
+          {
+            ...withoutWeekly,
+            usageLimits: {
+              ...withoutWeekly.usageLimits!,
+              windows: [
+                {
+                  id: "session",
+                  kind: "session",
+                  label: "Session",
+                  usedPercent: 32,
+                },
+              ],
             },
-          ],
-        }}
+          },
+        ])}
         now={now}
       />,
     );
@@ -119,38 +136,42 @@ describe("AgentWeeklyUsageGrid", () => {
     await expect.element(region()).not.toBeInTheDocument();
   });
 
-  it("opens the usage page's account details on hover, including every account in the pool", async () => {
+  it("opens only the hovered account when two accounts share a provider", async () => {
     await using screen = await render(
       <AgentWeeklyUsageGrid
-        environmentId={environmentId}
-        environmentLabel="Desk"
-        config={{
-          providers: [
-            { ...provider("codex", 32), displayName: "Work" },
-            {
-              ...provider("codex", 70),
-              instanceId: ProviderInstanceId.make("codex-personal"),
-              displayName: "Personal",
-            },
-            provider("claudeAgent", 71),
-          ],
-        }}
+        presentations={presentations([
+          { ...provider("codex", 32), displayName: "Work" },
+          {
+            ...provider("codex", 70),
+            instanceId: ProviderInstanceId.make("codex-personal"),
+            displayName: "Personal",
+          },
+          provider("claudeAgent", 71),
+        ])}
         now={now}
       />,
     );
 
-    await screen.getByRole("button", { name: /49% left/ }).hover();
+    const work = screen.getByRole("button", { name: "Work: 68% left" });
+    const personal = screen.getByRole("button", { name: "Personal: 30% left" });
+    await expect.element(work).toBeVisible();
+    await expect.element(personal).toBeVisible();
+    await work.hover();
     const details = page.getByRole("dialog");
     await expect.element(details.getByText("Work", { exact: true })).toBeVisible();
-    await expect.element(details.getByText("Personal", { exact: true })).toBeVisible();
+    await expect.element(details.getByText("Personal", { exact: true })).not.toBeInTheDocument();
     await expect.element(details.getByText("68%", { exact: true })).toBeVisible();
-    await expect.element(details.getByText("30%", { exact: true })).toBeVisible();
+
     await expect.element(details.getByText("Resets", { exact: true }).first()).toBeVisible();
     await expect.element(details.getByText("Even pace", { exact: true }).first()).toBeVisible();
     await expect.element(details.getByText("Desk", { exact: true }).first()).toBeVisible();
 
+    await personal.hover();
+    await expect.element(details.getByText("Personal", { exact: true })).toBeVisible();
+    await expect.element(details.getByText("30%", { exact: true })).toBeVisible();
+    await expect.element(details.getByText("Work", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Claude: 29% left" }).hover();
     await expect.element(page.getByRole("dialog").getByText("29%", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("Work", { exact: true })).not.toBeInTheDocument();
+    await expect.element(details.getByText("Work", { exact: true })).not.toBeInTheDocument();
   });
 });

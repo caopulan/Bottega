@@ -5077,16 +5077,6 @@
     },
     ". Abre ChatGPT con la cuenta que conectaste."
   ],
-  "a3d040c4ef4fc6e9": "Por encima del ritmo",
-  "b16fdf56b16d99c9": "Al ritmo",
-  "90f977e97ae8b6c6": "Por debajo del ritmo",
-  "897aceb6c7196649": "Cuenta",
-  "811008ce95331531": "Segmento {index}, {account}, queda un {remaining}%",
-  "bfb2d0ef476d295b": "Segmento {index}, {account}, queda un {remaining}%, queda un {timeLeft}% de la ventana",
-  "e71c96e5114f7718": "Mostrar detalles de la cuenta",
-  "27cd137302298f71": "Segmento {index}, {account}, queda un {remaining}%, {resetsIn}, {credits, plural, one {{credits} crédito de restablecimiento acumulado} other {{credits} créditos de restablecimiento acumulados}}",
-  "288ade531cfcf90c": "Segmento {index}, {account}, queda un {remaining}%, {resetsIn}",
-  "f78edbddd70ee41d": "Segmento {index}, {account}, queda un {remaining}%, {credits, plural, one {{credits} crédito de restablecimiento acumulado} other {{credits} créditos de restablecimiento acumulados}}",
   "d2d071e45a2d6b89": "Selecciona un entorno para ver los límites.",
   "f411a8cef140a5ea": "Ningún proveedor de los entornos seleccionados informa de límites de suscripción.",
   "b29a752dd8ee9aa7": "Cuenta",
@@ -5094,22 +5084,6 @@
   "0d3e9f1f27c0e780": "Mostrar el correo de la cuenta",
   "9217e0c91cee3cf8": "Sesión iniciada",
   "5f12a194d158f9b1": "Origen",
-  "65a7507ffde6d3f8": [
-    "Queda un",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        " %"
-      ]
-    }
-  ],
   "6af5e3cf03861f55": [
     {
       "i": 1,
@@ -5145,15 +5119,6 @@
       "v": "v"
     },
     "% a estas alturas"
-  ],
-  "a6ae2f414eb6349a": [
-    "Restaura un ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% del total"
   ],
   "427c46cf712e8cb6": "Créditos de restablecimiento",
   "fb7be23247bbe5ec": "por encima del ritmo",
@@ -5822,5 +5787,9 @@
   "8e69fce49bda3269": "Mover al nivel superior",
   "c3b2a2bd137caab4": "¿Mover «{title}» al nivel superior?",
   "fc417d23eb00e241": "No se pudo mover la conversación al nivel superior",
-  "0c361770fe512f2c": "Acciones de la conversación"
+  "0c361770fe512f2c": "Acciones de la conversación",
+  "68e874e341d26a58": "5 horas",
+  "5074e3d920e7069c": "Semanal",
+  "fd6391b81f5e0457": "Mensual",
+  "8bcab2ef61de6518": "Límite de 0 $"
 }

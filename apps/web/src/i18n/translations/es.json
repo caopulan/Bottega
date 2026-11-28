@@ -12489,44 +12489,15 @@
   "59e6cdf357f52c19": "La línea marca dónde estaría un gasto uniforme.",
   "82f94ffdb2c10992": "¿Usar un crédito de restablecimiento?",
   "2ddc8e12899a5f25": "Usar crédito",
-  "7205c8b341454591": "Cuenta {initials}",
   "67ca0906f5c6c1ca": "Plan",
   "69246abb2f659af2": "Vía",
   "96ac6f028d358793": "Restante",
   "0d2c1db7fa27153e": "Se restablece",
   "e164fc7ee32dd6a4": "Ritmo uniforme",
   "f017b7b86d1968e8": "Debería quedar un {timeLeft}% a estas alturas",
-  "07fdf12ac5b965fa": "Restaura",
-  "0bd938825ffcf992": "+{percent}% del total",
-  "4df3ff1be768a7ab": "{name}: queda un {remaining}%",
-  "7aaaff1c6484f25c": "Segmento",
   "8bcab2ef61de6518": "Límite de 0 $",
   "a16b48709357a5a7": "Gestionar uso",
-  "a00e74aaa421c524": "restante",
-  "0e34c3076c08feb2": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "en ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Ningún proveedor de los entornos seleccionados informa de límites de suscripción.",
-  "87f5d0c61b335f38": "Consulta el uso en ChatGPT con tu cuenta conectada.",
   "5b4c71b36b979e80": "Coste",
   "fce17caaa0d1a45b": "Sin precio",
   "8f01f72ab87d0628": "Tokens",
@@ -13130,5 +13101,9 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "68e874e341d26a58": "5 horas",
+  "5074e3d920e7069c": "Semanal",
+  "fd6391b81f5e0457": "Mensual",
+  "467f45e746262dbc": "Restaura"
 }

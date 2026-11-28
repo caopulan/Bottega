@@ -5086,16 +5086,6 @@
     },
     ". Open ChatGPT with the account you connected."
   ],
-  "a3d040c4ef4fc6e9": "Ahead of pace",
-  "b16fdf56b16d99c9": "On pace",
-  "90f977e97ae8b6c6": "Under pace",
-  "897aceb6c7196649": "Account",
-  "811008ce95331531": "Segment {index}, {account}, {remaining}% left",
-  "bfb2d0ef476d295b": "Segment {index}, {account}, {remaining}% left, {timeLeft}% of the window left",
-  "e71c96e5114f7718": "Show account details",
-  "27cd137302298f71": "Segment {index}, {account}, {remaining}% left, {resetsIn}, {credits, plural, other {{credits} reset credits banked}}",
-  "288ade531cfcf90c": "Segment {index}, {account}, {remaining}% left, {resetsIn}",
-  "f78edbddd70ee41d": "Segment {index}, {account}, {remaining}% left, {credits, plural, other {{credits} reset credits banked}}",
   "d2d071e45a2d6b89": "Select an environment to see limits.",
   "f411a8cef140a5ea": "No provider on the selected environments reports subscription limits.",
   "b29a752dd8ee9aa7": "Account",
@@ -5103,22 +5093,6 @@
   "0d3e9f1f27c0e780": "Reveal account email",
   "9217e0c91cee3cf8": "Signed in",
   "5f12a194d158f9b1": "Source",
-  "65a7507ffde6d3f8": [
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "left"
-  ],
   "6af5e3cf03861f55": [
     {
       "i": 1,
@@ -5153,15 +5127,6 @@
       "v": "v"
     },
     "% left by now"
-  ],
-  "a6ae2f414eb6349a": [
-    "Restores ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% of the pool"
   ],
   "427c46cf712e8cb6": "Reset credits",
   "fb7be23247bbe5ec": "ahead of pace",
@@ -5830,5 +5795,9 @@
   "8e69fce49bda3269": "Move to top level",
   "c3b2a2bd137caab4": "Move \"{title}\" to the top level?",
   "fc417d23eb00e241": "Could not move thread to top level",
-  "0c361770fe512f2c": "Thread actions"
+  "0c361770fe512f2c": "Thread actions",
+  "68e874e341d26a58": "5-hour",
+  "5074e3d920e7069c": "Weekly",
+  "fd6391b81f5e0457": "Monthly",
+  "8bcab2ef61de6518": "$0 cap"
 }

@@ -1,3 +1,4 @@
+import { kimiIcon, kimiRegistryIconUrl } from "@t3tools/client-runtime/provider-clients";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -9,6 +10,7 @@ import {
 
 import { cn } from "../../lib/utils";
 import { ACPRegistryIcon } from "../Icons";
+import { ProviderPackageIcon } from "../chat/ProviderPackageIcon";
 
 const ACP_REGISTRY_ICON_CACHE = "t3-acp-registry-icons-v1";
 const MAX_ICON_BYTES = 512 * 1_024;
@@ -96,15 +98,30 @@ const acpRegistryIconSourceAtom = Atom.family((iconUrl: string) =>
 
 const NO_ICON_SOURCE_ATOM = Atom.make(AsyncResult.initial<string>());
 
-export function AcpRegistryAgentIcon({
-  icon,
-  className,
-  fallbackClassName,
-}: {
+interface AcpRegistryAgentIconProps {
   readonly icon: string | null;
   readonly className?: string;
   readonly fallbackClassName?: string;
-}) {
+}
+
+export function AcpRegistryAgentIcon(props: AcpRegistryAgentIconProps) {
+  if (props.icon === kimiRegistryIconUrl) {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          "inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted",
+          props.className,
+        )}
+      >
+        <ProviderPackageIcon icon={kimiIcon} className={cn("size-4", props.fallbackClassName)} />
+      </span>
+    );
+  }
+  return <RemoteAgentIcon {...props} />;
+}
+
+function RemoteAgentIcon({ icon, className, fallbackClassName }: AcpRegistryAgentIconProps) {
   const colorFilterId = useId();
   const iconUrl = resolveOfficialAcpRegistryIconUrl(icon);
   // Render only after the load pipeline resolves, so the fallback icon does

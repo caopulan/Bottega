@@ -1,5 +1,6 @@
 import type {
   ProviderConsumeResetCreditInput,
+  ProviderDriverKind,
   ServerProviderResetCredits,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
@@ -52,6 +53,25 @@ export function cursorUsageWindowDetails(
     ...details,
     label: details.label === null ? null : resolve(copy.label),
     description: details.description === undefined ? undefined : resolve(copy.description),
+  };
+}
+
+const WINDOW_LABELS = new Map([
+  ["5-hour", msg("5-hour", { $context: "subscription limit window" })],
+  ["Weekly", msg("Weekly", { $context: "subscription limit window" })],
+  ["Monthly", msg("Monthly", { $context: "subscription limit window" })],
+]);
+
+export function usageWindowDetails(
+  driver: ProviderDriverKind,
+  window: ServerProviderUsageWindow,
+  resolve: MFunctionType,
+) {
+  const cursor = driver === "cursor" ? CURSOR_USAGE_WINDOW_COPY[window.id] : undefined;
+  const label = cursor?.label ?? WINDOW_LABELS.get(window.label);
+  return {
+    label: label ? resolve(label) : window.label,
+    description: cursor?.description ? resolve(cursor.description) : undefined,
   };
 }
 

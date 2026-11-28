@@ -10,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { UsageLimitCards } from "./UsageLimitCards";
 
 const checkedAt = "2026-10-25T16:00:00.000Z";
 
@@ -37,7 +37,7 @@ function managedChatGpt(instanceId: string, displayName: string): ServerProvider
   };
 }
 
-describe("UsageLimitsPooled ChatGPT usage card", () => {
+describe("UsageLimitCards ChatGPT usage card", () => {
   it("names the managed connections it covers", async () => {
     const presentations = new Map([
       [
@@ -54,20 +54,18 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
       ],
     ]);
     await using screen = await render(
-      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+      <UsageLimitCards presentations={presentations} now={Date.parse(checkedAt)} />,
     );
 
+    await expect.element(screen.getByText("ChatGPT Work on Desk", { exact: true })).toBeVisible();
     await expect
-      .element(screen.getByText("ChatGPT Work on Desk, ChatGPT Personal on Desk"))
-      .toBeVisible();
-    await expect
-      .element(screen.getByText("View usage in ChatGPT with your connected account."))
+      .element(screen.getByText("ChatGPT Personal on Desk", { exact: true }))
       .toBeVisible();
   });
 });
 
-describe("UsageLimitsPooled next refill", () => {
-  it("skips elapsed resets while waiting for refreshed account data", async () => {
+describe("Subscription limit cards", () => {
+  it("keeps each account’s balance and countdown in its own card across refreshes", async () => {
     function account(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {
       return {
         ...managedChatGpt(instanceId, instanceId),
@@ -92,14 +90,17 @@ describe("UsageLimitsPooled next refill", () => {
       ],
     ]);
     await using screen = await render(
-      <UsageLimitsPooled presentations={presentations} now={Date.parse("2026-10-25T17:30:00Z")} />,
+      <UsageLimitCards presentations={presentations} now={Date.parse("2026-10-25T17:30:00Z")} />,
     );
-    await expect.element(screen.getByText("↻ +30%", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("↻ +30% in 30m")).toBeVisible();
-
+    const work = screen.getByRole("region", { name: "Work", exact: true });
+    const personal = screen.getByRole("region", { name: "Personal", exact: true });
+    await expect.element(work.getByRole("button", { name: /80% left/ })).toBeVisible();
+    await expect.element(personal.getByRole("button", { name: /40% left/ })).toBeVisible();
+    await expect.element(personal.getByText(/30m/)).toBeVisible();
     await screen.rerender(
-      <UsageLimitsPooled presentations={presentations} now={Date.parse("2026-10-25T18:00:00Z")} />,
+      <UsageLimitCards presentations={presentations} now={Date.parse("2026-10-25T18:00:00Z")} />,
     );
-    await expect.element(screen.getByText(/^↻ \+\d+%$/)).not.toBeInTheDocument();
+    await expect.element(personal.getByText(/30m/)).not.toBeInTheDocument();
+    await expect.element(work.getByRole("button", { name: /80% left/ })).toBeVisible();
   });
 });

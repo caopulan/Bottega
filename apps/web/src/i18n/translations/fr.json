@@ -12494,44 +12494,15 @@
   "59e6cdf357f52c19": "La ligne indique où en serait une consommation régulière.",
   "82f94ffdb2c10992": "Utiliser un crédit de réinitialisation ?",
   "2ddc8e12899a5f25": "Utiliser le crédit",
-  "7205c8b341454591": "Compte {initials}",
   "67ca0906f5c6c1ca": "Forfait",
   "69246abb2f659af2": "Via",
   "96ac6f028d358793": "Restant",
   "0d2c1db7fa27153e": "Réinitialisation",
   "e164fc7ee32dd6a4": "Rythme régulier",
   "f017b7b86d1968e8": "{timeLeft} % restant à ce stade",
-  "07fdf12ac5b965fa": "Restaure",
-  "0bd938825ffcf992": "+{percent} % du quota",
-  "4df3ff1be768a7ab": "{name} : {remaining} % restant",
-  "7aaaff1c6484f25c": "Segment",
   "8bcab2ef61de6518": "Plafond de 0 $",
   "a16b48709357a5a7": "Gérer l’utilisation",
-  "a00e74aaa421c524": "restant",
-  "0e34c3076c08feb2": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "dans ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
-  "87f5d0c61b335f38": "Consultez l’utilisation dans ChatGPT avec votre compte connecté.",
   "5b4c71b36b979e80": "Coût",
   "fce17caaa0d1a45b": "Sans prix",
   "8f01f72ab87d0628": "Tokens",
@@ -13135,5 +13106,9 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "68e874e341d26a58": "5 heures",
+  "5074e3d920e7069c": "Hebdomadaire",
+  "fd6391b81f5e0457": "Mensuel",
+  "467f45e746262dbc": "Restaure"
 }

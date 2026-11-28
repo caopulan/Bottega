@@ -117,9 +117,9 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
 }
 export function BotSidebarUsage() {
   const ids = useBotEnvironmentIds();
-  return ids[0] === undefined ? null : (
+  return ids.length === 0 ? null : (
     <div className="mx-2 mt-1">
-      <BotAgentWeeklyUsage environmentId={ids[0]} />
+      <BotAgentWeeklyUsage environmentIds={ids} />
     </div>
   );
 }
