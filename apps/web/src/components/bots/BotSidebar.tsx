@@ -54,7 +54,6 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
   const { environments } = useEnvironments();
   return (
     <section aria-label={gt("Bots")} className="mx-2 my-1 border-b border-border/50 pb-1">
-      {ids[0] !== undefined && <BotAgentWeeklyUsage environmentId={ids[0]} />}
       <div className="flex items-center gap-1">
         <Button
           size="icon-xs"
@@ -116,6 +115,15 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
     </section>
   );
 }
+export function BotSidebarUsage() {
+  const ids = useBotEnvironmentIds();
+  return ids[0] === undefined ? null : (
+    <div className="mx-2 mt-1">
+      <BotAgentWeeklyUsage environmentId={ids[0]} />
+    </div>
+  );
+}
+
 export function BotSidebar() {
   const ids = useBotEnvironmentIds();
   return ids.length ? <BotSection ids={ids} /> : null;
