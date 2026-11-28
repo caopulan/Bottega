@@ -1,6 +1,6 @@
 import {
   AcpRegistryDriver,
-  withKimiCodeAccountHome,
+  withKimiCodeAccountEnvironment,
   type AcpRegistryDriverEnv,
 } from "@t3tools/provider-acp-registry/server";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
@@ -51,7 +51,7 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
     create: Effect.fn("AcpRegistry.createWithQuota")(function* (
       input: Parameters<typeof AcpRegistryDriver.create>[0],
     ) {
-      const accountInput = yield* withKimiCodeAccountHome(input);
+      const accountInput = yield* withKimiCodeAccountEnvironment(input);
       const instance = yield* AcpRegistryDriver.create(accountInput);
       const quotaSource = yield* makeKimiCodeQuotaSource(accountInput);
       return quotaSource ? { ...instance, quotaSource } : instance;

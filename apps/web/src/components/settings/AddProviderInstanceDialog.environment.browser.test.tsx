@@ -277,6 +277,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
         config: {
           agentId: "kimi-code",
           distribution: "auto",
+          loginRegion: "mainland-cn",
           homeMode: "isolated",
         },
       },

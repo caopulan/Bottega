@@ -401,12 +401,18 @@ export function AddProviderInstanceDialog({
       driver === "codex"
         ? { ...configByDriver[driver], setupMode: "existing" }
         : (configByDriver[driver] ?? {});
+    const isKimiRegistry =
+      isAcpRegistry && draftConfig.source !== "local" && draftConfig.agentId === "kimi-code";
+    const configWithKimiRegion =
+      isKimiRegistry && draftConfig.loginRegion === undefined
+        ? { loginRegion: "mainland-cn", ...draftConfig }
+        : draftConfig;
     const needsIsolatedKimiHome =
-      isAcpRegistry &&
-      draftConfig.source !== "local" &&
-      draftConfig.agentId === "kimi-code" &&
+      isKimiRegistry &&
       configuredAcpRegistryAgentCount(settings.providerInstances ?? {}, "kimi-code") > 0;
-    const config = needsIsolatedKimiHome ? { ...draftConfig, homeMode: "isolated" } : draftConfig;
+    const config = needsIsolatedKimiHome
+      ? { ...configWithKimiRegion, homeMode: "isolated" }
+      : configWithKimiRegion;
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
 
