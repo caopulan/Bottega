@@ -1,10 +1,14 @@
+import { showAiWorkbenchTarget } from "@t3tools/shared/showAiPageLink";
+import { serverEnvironment } from "~/state/server";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  AuthAccessWriteScope,
   AuthPreviewOperateScope,
   type DesktopPreviewBridge,
   type DesktopPreviewOpenLinkEvent,
   type EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
+  isShowAiTabId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -101,10 +105,23 @@ function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEve
     appAtomRegistry.get(primaryEnvironmentIdAtom),
   ).find((session) => session.runtimeTabId === tabId);
   if (!source) return;
+  const { snapshot } = source;
+  const showAiTarget =
+    snapshot.showAi &&
+    snapshot.navStatus._tag !== "Idle" &&
+    URL.parse(snapshot.navStatus.url)?.origin === snapshot.showAi.origin
+      ? showAiWorkbenchTarget(url, snapshot.showAi.origin)
+      : null;
   void openUrlInPreview({
     threadRef: source.threadRef,
     url,
-    openPreview: (input) => runAtomCommand(appAtomRegistry, previewEnvironment.open, input),
+    openPreview: (request) =>
+      showAiTarget
+        ? runAtomCommand(appAtomRegistry, serverEnvironment.showAiOpen, {
+            environmentId: request.environmentId,
+            input: { threadId: request.input.threadId, ...showAiTarget },
+          })
+        : runAtomCommand(appAtomRegistry, previewEnvironment.open, request),
     profileId: source.snapshot.profileId,
     background,
   });
@@ -170,12 +187,18 @@ export function ElectronBrowserHost() {
 }
 
 function AuthorizedBrowserWebview(props: ComponentProps<typeof HostedBrowserWebview>) {
+  const isShowAi = isShowAiTabId(props.tabId);
+  const canReadShowAi = useEnvironmentScope(
+    isShowAi ? props.threadRef.environmentId : null,
+    AuthAccessWriteScope,
+  );
   const canOperatePreview = useEnvironmentScope(
     props.threadRef.environmentId,
     AuthPreviewOperateScope,
   );
   const profileId = useTabProfileId(props.profileId);
-  return canOperatePreview ? <HostedBrowserWebview {...props} profileId={profileId} /> : null;
+  if (!canOperatePreview || (isShowAi && !canReadShowAi)) return null;
+  return <HostedBrowserWebview {...props} profileId={profileId} />;
 }
 
 // Latch after hydration: Electron fixes the partition when the guest attaches.

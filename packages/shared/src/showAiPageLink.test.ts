@@ -3,6 +3,7 @@ import {
   readShowAiPageMessage,
   showAiMcpCardTargets,
   showAiPageMessage,
+  showAiWorkbenchTarget,
 } from "./showAiPageLink.ts";
 
 const page = { projectId: "project-a", pageId: "page-a", title: "First page" };
@@ -10,6 +11,27 @@ const board = { projectId: "project-b", pageId: "page-a", title: "Notes", blockI
 const app = { tool: "card_present", resourceUri: "ui://showai/workbench-card-v15.html" };
 
 describe("ShowAI card targets", () => {
+  it("recognizes workbench and page popups only on the linked origin", () => {
+    const origin = "http://localhost:5173";
+    const workbench = origin + "/?t3Workbench=1";
+    const editor = origin + "/?project=project-a&page=page-a&t3Page=1";
+    expect(showAiWorkbenchTarget(workbench, origin)).toEqual({});
+    expect(showAiWorkbenchTarget(editor, origin)).toEqual({
+      page: { projectId: "project-a", pageId: "page-a" },
+    });
+    expect(showAiWorkbenchTarget(editor + "&blocks=chapter-1", origin)?.page?.blockId).toBe(
+      "chapter-1",
+    );
+    for (const invalid of [
+      workbench + "&page=page-a",
+      editor + "#elsewhere",
+      editor + "&blocks=",
+      origin + "/",
+    ]) {
+      expect(showAiWorkbenchTarget(invalid, origin)).toBeNull();
+    }
+    expect(showAiWorkbenchTarget(editor, "http://localhost:5174")).toBeNull();
+  });
   it("reads sent page cards and block references", () => {
     expect(
       readShowAiPageMessage(showAiPageMessage(page.projectId, page.pageId, page.title)),

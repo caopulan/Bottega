@@ -50,6 +50,7 @@ import {
   type PreviewAppearancePreference,
 } from "@t3tools/contracts";
 import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
+import { showAiWorkbenchTarget } from "@t3tools/shared/showAiPageLink";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as ShowAi from "../showAiLibrary.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -1878,17 +1879,11 @@ const make = Effect.gen(function* () {
     if (opener.showAi) {
       const origin = opener.showAi.origin;
       const source = URL.parse(opener.page.url());
-      const destination = URL.parse(url);
-      const page = ShowAi.showAiPopupTarget(url, origin);
-      const workbench =
-        destination?.origin === origin &&
-        destination.pathname === "/" &&
-        destination.searchParams.get("t3Workbench") === "1" &&
-        !destination.searchParams.has("page");
-      if (source?.origin === origin && (page || workbench)) {
+      const target = showAiWorkbenchTarget(url, origin);
+      if (source?.origin === origin && target) {
         await popup.close();
         await runPromise(
-          showAi.open({ threadId: opener.threadId, ...(page ? { page } : {}) }).pipe(
+          showAi.open({ threadId: opener.threadId, ...target }).pipe(
             Effect.flatMap((target) =>
               controller
                 ? Effect.sync(() => controller.push({ _tag: "popup", tabId: target.tabId }))

@@ -2,6 +2,7 @@ import type { ShowAiPageTarget } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 
 const idPattern = "[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}";
+const id = new RegExp("^" + idPattern + "$");
 const pageLinkPattern = new RegExp(
   "^showai://project/(" +
     idPattern +
@@ -11,6 +12,41 @@ const pageLinkPattern = new RegExp(
     idPattern +
     "))?$",
 );
+
+export function showAiWorkbenchTarget(
+  rawUrl: string,
+  origin: string,
+): { page?: ShowAiPageTarget } | null {
+  const url = URL.parse(rawUrl);
+  if (
+    !url ||
+    url.origin !== origin ||
+    url.pathname !== "/" ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    return null;
+  const query = url.searchParams;
+  if (query.get("t3Workbench") === "1") {
+    return query.has("page") || query.has("project") || query.has("blocks") || query.has("t3Page")
+      ? null
+      : {};
+  }
+  if (query.get("t3Page") !== "1") return null;
+  const block = query.get("blocks");
+  const projectId = query.get("project");
+  const pageId = query.get("page");
+  if (
+    !projectId ||
+    !id.test(projectId) ||
+    !pageId ||
+    !id.test(pageId) ||
+    (block !== null && !id.test(block))
+  )
+    return null;
+  return { page: { projectId, pageId, ...(block && { blockId: block }) } };
+}
 
 function readPageLink(url: string): ShowAiPageTarget | null {
   const match = pageLinkPattern.exec(url);

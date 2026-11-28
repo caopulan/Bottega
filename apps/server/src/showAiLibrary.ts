@@ -1,3 +1,4 @@
+import { showAiWorkbenchTarget } from "@t3tools/shared/showAiPageLink";
 import {
   type PreviewError,
   type PreviewSessionSnapshot,
@@ -56,7 +57,6 @@ const decodeLibrary = Schema.decodeEffect(Schema.fromJsonString(Library));
 const decodeItem = Schema.decodeUnknownOption(Item);
 const decodeLaunch = Schema.decodeEffect(Schema.fromJsonString(Launch));
 const decodeDesktop = Schema.decodeEffect(Schema.fromJsonString(Desktop));
-const validId = Schema.is(ShowAiId);
 const error = (message: string) => new ShowAiLibraryError({ message });
 const pageArgs = (page: ShowAiPageTarget) => [
   "--project",
@@ -65,26 +65,6 @@ const pageArgs = (page: ShowAiPageTarget) => [
   page.pageId,
   ...(page.blockId ? ["--block", page.blockId] : []),
 ];
-
-export function showAiPopupTarget(rawUrl: string, origin: string): ShowAiPageTarget | null {
-  const url = URL.parse(rawUrl);
-  if (
-    !url ||
-    url.origin !== origin ||
-    url.pathname !== "/" ||
-    url.username ||
-    url.password ||
-    url.hash ||
-    url.searchParams.get("t3Page") !== "1"
-  )
-    return null;
-  const projectId = url.searchParams.get("project");
-  const pageId = url.searchParams.get("page");
-  const blockId = url.searchParams.get("blocks");
-  return validId(projectId) && validId(pageId) && (blockId === null || validId(blockId))
-    ? { projectId, pageId, ...(blockId ? { blockId } : {}) }
-    : null;
-}
 
 export class ShowAiLibrary extends Context.Service<
   ShowAiLibrary,
@@ -167,21 +147,14 @@ const make = Effect.gen(function* () {
     const { port, path: targetPath } = data.previewTarget;
     const origin = "http://localhost:" + port;
     const url = URL.parse(targetPath, origin);
-    const target = url && showAiPopupTarget(url.href, origin);
+    const target = url && showAiWorkbenchTarget(url.href, origin);
     if (
       !url ||
       !targetPath.startsWith("/") ||
-      url.origin !== origin ||
-      url.pathname !== "/" ||
-      url.username ||
-      url.password ||
-      url.hash ||
-      (page
-        ? !target ||
-          target.projectId !== page.projectId ||
-          target.pageId !== page.pageId ||
-          target.blockId !== page.blockId
-        : url.searchParams.get("t3Workbench") !== "1" || url.searchParams.has("page"))
+      !target ||
+      target.page?.projectId !== page?.projectId ||
+      target.page?.pageId !== page?.pageId ||
+      target.page?.blockId !== page?.blockId
     ) {
       return yield* error("ShowAI returned an invalid workbench destination.");
     }

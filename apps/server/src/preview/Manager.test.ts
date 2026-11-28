@@ -57,6 +57,10 @@ it.layer(layer)("PreviewManager", (it) => {
       });
       expect(first.tabId).toBe(again.tabId);
       expect(other.tabId).not.toBe(first.tabId);
+      expect(first.headless).not.toBe(true);
+      yield* manager.markHeadless({ threadId, tabId: other.tabId });
+      expect((yield* open("b")).headless).toBe(true);
+      expect((yield* open("a")).headless).not.toBe(true);
       const collector = yield* collectEvents;
       expect((yield* open("a", "paragraph")).tabId).toBe(first.tabId);
       expect(yield* collector.drain).toMatchObject([

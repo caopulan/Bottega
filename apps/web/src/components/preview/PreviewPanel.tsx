@@ -1,3 +1,5 @@
+import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
+import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { useThreadPreviewState } from "~/previewStateStore";
 import { ServerBrowserSurface } from "~/browser/ServerBrowserSurface";
 import { showPreviewPopup } from "./showPreviewPopup";
@@ -10,7 +12,7 @@ import {
 } from "@t3tools/contracts";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
-import { usePreviewAvailable } from "~/browser/previewRuntime";
+import { usePreviewAvailable, useRendersServerTabNatively } from "~/browser/previewRuntime";
 import { useEnvironmentScope } from "~/state/session";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./PreviewPanelShell";
@@ -40,8 +42,10 @@ export function PreviewPanel({
   const gt = useGT();
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
   const canUseShowAi = useEnvironmentScope(threadRef.environmentId, AuthAccessWriteScope);
-  const { sessions } = useThreadPreviewState(threadRef);
-  const showAi = tabId ? sessions[tabId]?.showAi : undefined;
+  const { sessions, serverEpoch } = useThreadPreviewState(threadRef);
+  const snapshot = tabId ? sessions[tabId] : undefined;
+  const native = useRendersServerTabNatively(threadRef.environmentId, snapshot);
+  const showAi = snapshot?.showAi;
   if (showAi && !canUseShowAi) return null;
   if (!canOperatePreview || !available) {
     return (
@@ -59,7 +63,13 @@ export function PreviewPanel({
 
   return (
     <PreviewPanelShell mode={mode}>
-      {showAi && tabId ? (
+      {showAi && tabId && native ? (
+        <BrowserSurfaceSlot
+          tabId={previewRuntimeTabId(threadRef, serverEpoch, tabId)}
+          visible={visible}
+          className="size-full min-h-0 flex-1"
+        />
+      ) : showAi && tabId ? (
         <ServerBrowserSurface
           key={tabId}
           environmentId={threadRef.environmentId}

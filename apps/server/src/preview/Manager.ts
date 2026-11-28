@@ -215,8 +215,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
         ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
-        // The workbench belongs to this environment, including when a desktop connects remotely.
-        ...(input.showAi ? { showAi: input.showAi, headless: true } : {}),
+        ...(input.showAi ? { showAi: input.showAi } : {}),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),

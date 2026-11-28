@@ -17,9 +17,13 @@ private profile. On first launch, the desktop app imports the original display p
 its own Chromium profile. Previously paired devices must pair again. Copied schedules are
 paused so two installations do not execute them simultaneously.
 
-The ShowAI tab reads projects and pages from the host's configured local ShowAI CLI. The sender
-inserts a saved-page reference into the current chat. It renders as a clickable ShowAI card.
-Provider-issued ShowAI MCP cards continue to use the app's interactive MCP renderer.
+In a thread, **ShowAI** opens the workbench in the right panel using the host's configured local
+ShowAI CLI. Select a Page or Board to edit the original in its own tab. Selecting the same page
+again focuses its tab. The ShowAI icon in the editor returns to the workbench.
+
+Use **ShowAI pages** to send a saved page to the current chat. Click its card title to edit it in
+the side panel, or **Open in ShowAI** to append it to the desktop app's window on the host.
+Provider-issued ShowAI MCP cards also have a side-panel action.
 
 ## Builds
 
