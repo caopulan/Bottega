@@ -68,11 +68,13 @@ describe("AgentWeeklyUsageGrid", () => {
     await expect
       .element(
         screen.getByRole("button", {
-          name: "Codex: 32% used",
+          name: "Codex: 68% left",
         }),
       )
       .toBeVisible();
-    expect(screen.getByTestId("agent-weekly-pace-codex").element().style.left).toContain("57%");
+    await expect.element(screen.getByText("68%", { exact: true })).toBeVisible();
+    expect(screen.getByTestId("agent-weekly-fill-codex").element().style.width).toBe("68%");
+    expect(screen.getByTestId("agent-weekly-pace-codex").element().style.left).toContain("43%");
 
     await screen.rerender(
       <AgentWeeklyUsageGrid
@@ -84,7 +86,8 @@ describe("AgentWeeklyUsageGrid", () => {
 
     expect(getComputedStyle(region().element()).gridTemplateColumns.split(" ")).toHaveLength(1);
     expect(region().element().scrollWidth).toBeLessThanOrEqual(region().element().clientWidth);
-    await expect.element(screen.getByRole("button", { name: "Claude: 71% used" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Claude: 29% left" })).toBeVisible();
+    expect(screen.getByTestId("agent-weekly-fill-claudeAgent").element().style.width).toBe("29%");
     await expect.element(screen.getByRole("button", { name: /^Codex:/ })).not.toBeInTheDocument();
 
     const withoutWeekly = provider("codex", 32);
@@ -136,7 +139,7 @@ describe("AgentWeeklyUsageGrid", () => {
       />,
     );
 
-    await screen.getByRole("button", { name: /51% used/ }).hover();
+    await screen.getByRole("button", { name: /49% left/ }).hover();
     const details = page.getByRole("dialog");
     await expect.element(details.getByText("Work", { exact: true })).toBeVisible();
     await expect.element(details.getByText("Personal", { exact: true })).toBeVisible();
@@ -146,8 +149,8 @@ describe("AgentWeeklyUsageGrid", () => {
     await expect.element(details.getByText("Even pace", { exact: true }).first()).toBeVisible();
     await expect.element(details.getByText("Desk", { exact: true }).first()).toBeVisible();
 
-    await screen.getByRole("button", { name: "Claude: 71% used" }).hover();
-    await expect.element(page.getByText("29%", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Claude: 29% left" }).hover();
+    await expect.element(page.getByRole("dialog").getByText("29%", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Work", { exact: true })).not.toBeInTheDocument();
   });
 });

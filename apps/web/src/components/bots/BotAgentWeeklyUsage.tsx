@@ -26,10 +26,10 @@ import { barColor, ResetCreditDialog, useResetCredit } from "../usage/UsageLimit
 import { UsageLimitAccountDetails } from "../usage/UsageLimitsPooled";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
-function elapsedPercent(window: LimitPoolWindow, now: number): number | null {
+function remainingTimePercent(window: LimitPoolWindow, now: number): number | null {
   const shares = window.members.flatMap(({ window: member }) => {
     const elapsed = elapsedShare(member, now);
-    return elapsed === null ? [] : [elapsed];
+    return elapsed === null ? [] : [1 - elapsed];
   });
   return shares.length === 0
     ? null
@@ -72,14 +72,14 @@ function AgentWeeklyUsageRow({
   const agent = provider
     ? resolveProviderInstanceDisplayName(provider)
     : getProviderDisplayName(pool.driver);
-  const used = window.usedPercent;
-  const elapsed = elapsedPercent(window, now);
+  const remaining = window.remainingPercent;
+  const timeLeft = remainingTimePercent(window, now);
   const color =
     normalizeProviderAccentColor(provider?.accentColor ?? pool.accounts[0]?.accentColor) ??
     barColor(pool.driver);
   const usageLabel = gt("{label}: {value}", {
     label: agent,
-    value: gt("{used}% used", { used }),
+    value: gt("{remaining}% left", { remaining }),
   });
 
   return (
@@ -105,24 +105,25 @@ function AgentWeeklyUsageRow({
             indicatorBackground="var(--background)"
           />
           <span className="relative h-1.5 min-w-0 flex-1 rounded-full bg-sidebar-foreground/15">
-            {used > 0 ? (
+            {remaining > 0 ? (
               <span
                 aria-hidden
+                data-testid={`agent-weekly-fill-${pool.driver}`}
                 className="absolute inset-y-0 left-0 rounded-full"
-                style={{ width: `${used}%`, backgroundColor: color }}
+                style={{ width: `${remaining}%`, backgroundColor: color }}
               />
             ) : null}
-            {elapsed !== null ? (
+            {timeLeft !== null ? (
               <span
                 aria-hidden
                 data-testid={`agent-weekly-pace-${pool.driver}`}
                 className="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sidebar-foreground ring-1 ring-sidebar"
-                style={{ left: `clamp(1px, ${elapsed}%, calc(100% - 1px))` }}
+                style={{ left: `clamp(1px, ${timeLeft}%, calc(100% - 1px))` }}
               />
             ) : null}
           </span>
           <span className="shrink-0 text-3xs leading-none font-medium text-sidebar-foreground/80 tabular-nums">
-            {used}%
+            {remaining}%
           </span>
         </PopoverTrigger>
         <PopoverPopup anchor={popupAnchor} side="bottom" align="start" sideOffset={6}>
