@@ -6,6 +6,7 @@ import { consumeLastAgentNotificationResponse } from "./notificationResponseCons
 import {
   extractAgentNotificationDeepLink,
   routeAgentNotificationResponseOnce,
+  threadDeepLinkOnScreen,
 } from "./notificationPayload";
 
 function responseWithData(data: Record<string, unknown>, identifier = "notification-1") {
@@ -52,6 +53,24 @@ describe("consumeLastAgentNotificationResponse", () => {
 });
 
 describe("extractAgentNotificationDeepLink", () => {
+  it("opens the exact bot item from a notification on both warm and cold navigation", () => {
+    const link = "/bots/build%20host/review/item-42";
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({ deepLink: link, environmentId: "another", threadId: "other" }),
+      ),
+    ).toBe(link);
+    expect(threadDeepLinkOnScreen(link)).toBe(link);
+    for (const invalid of [
+      "/bots/env/%2e%2e/item",
+      "/bots/env/bot/item?other=1",
+      "/bots/env/bot/a%2Fb",
+      "/bots/env/bot/",
+    ]) {
+      expect(extractAgentNotificationDeepLink(responseWithData({ deepLink: invalid }))).toBeNull();
+    }
+  });
+
   it("uses explicit deep links from APNs payload data", () => {
     expect(
       extractAgentNotificationDeepLink(

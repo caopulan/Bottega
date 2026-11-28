@@ -1,3 +1,4 @@
+import { offersBots } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
@@ -11,6 +12,7 @@ import {
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
+import { useServerConfigs } from "../../../state/entities";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
@@ -30,6 +32,7 @@ export const NAVIGATION_TAB_ICONS = {
   threads: "text.bubble",
   pullRequests: PullRequestGlyph.pullRequest,
   issues: "git.issue",
+  bots: "text.bubble",
   workflows: "point.3.connected.trianglepath.dotted",
   usage: "chart.bar.xaxis",
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
@@ -57,5 +60,7 @@ export function useHiddenNavigationTabs() {
 export function useEnabledNavigationTabs() {
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
-  return enabledNavigationTabs(order, hidden);
+  const configs = useServerConfigs();
+  const botsAvailable = [...configs.values()].some((c) => offersBots(c));
+  return enabledNavigationTabs(order, hidden).filter((tab) => tab !== "bots" || botsAvailable);
 }

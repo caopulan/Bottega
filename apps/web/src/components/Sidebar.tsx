@@ -265,6 +265,8 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
+import { isBotExecutionThread } from "@t3tools/contracts";
+import { BotSidebar } from "./bots/BotSidebar";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import {
   Tooltip,
@@ -1293,7 +1295,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useQuietThreadShells();
+  const allThreads = useQuietThreadShells();
+  const [botProjectFilters, setBotProjectFilters] = useState<ReadonlySet<string>>(() => new Set());
+  const threads = allThreads.filter(
+    (t) =>
+      !isBotExecutionThread(t.id) ||
+      t.pinnedAt !== null ||
+      botProjectFilters.has(t.environmentId + ":" + t.projectId),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1465,6 +1474,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             [
               { id: "new-thread", label: gt("New thread") },
               { id: "copy-path", label: gt("Copy path") },
+              {
+                id: "bot-threads",
+                label: group.memberProjectRefs.some((p) =>
+                  botProjectFilters.has(p.environmentId + ":" + p.projectId),
+                )
+                  ? gt("Hide bot threads")
+                  : gt("Show bot threads"),
+              },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1480,6 +1497,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure") return;
         switch (clicked.value) {
+          case "bot-threads": {
+            const keys = group.memberProjectRefs.map((p) => p.environmentId + ":" + p.projectId);
+            setBotProjectFilters((previous) => {
+              const next = new Set(previous),
+                hide = keys.some((k) => next.has(k));
+              for (const key of keys) {
+                if (hide) next.delete(key);
+                else next.add(key);
+              }
+              return next;
+            });
+            break;
+          }
           case "new-thread":
             startThreadInProjectFolder(group);
             return;
@@ -3294,6 +3324,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      <BotSidebar />
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"

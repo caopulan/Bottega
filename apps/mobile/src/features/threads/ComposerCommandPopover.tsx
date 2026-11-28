@@ -27,6 +27,7 @@ import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 export type ComposerCommandItem =
+  | { id: string; type: "bot"; botId: string; label: string; description: string }
   | {
       readonly id: string;
       readonly type: "pull-request";
@@ -133,6 +134,7 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
     case "path":
     case "model":
       return null;
+    case "bot":
     case "thread":
       return "text.bubble";
     case "environment":

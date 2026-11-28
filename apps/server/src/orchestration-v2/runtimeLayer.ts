@@ -63,6 +63,11 @@ import * as ThreadIssueService from "./ThreadIssueService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as BotGitHub from "../bots/BotGitHub.ts";
+import * as BotSecrets from "../secrets/SecretResolver.ts";
+import * as BotSecretStore from "../auth/ServerSecretStore.ts";
+import * as BotService from "../bots/BotService.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -336,6 +341,11 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
+const layerBotGitHubProvided = BotGitHub.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(BotStore.layer, BotSecretStore.layer, BotSecrets.layer, GitVcsDriver.layer),
+  ),
+);
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -343,8 +353,21 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerThreadManagementProvided,
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
+      BotStore.layer,
     ),
   ),
+);
+const layerBotsProvided = BotService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerScheduledTaskProvided,
+      layerBotGitHubProvided,
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+      layerManagedProjectFoldersProvided,
+    ),
+  ),
+  Layer.provide(Layer.mergeAll(BotStore.layer, BotSecretStore.layer, GitVcsDriver.layer)),
 );
 const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
   Layer.provide(
@@ -440,6 +463,8 @@ export const layerProduction = Layer.mergeAll(
   layer,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
+  layerBotsProvided,
+  layerBotGitHubProvided,
   layerScheduledTaskProvided,
   layerWorkflowsProvided,
   layerScratchThreadPromotionProvided,

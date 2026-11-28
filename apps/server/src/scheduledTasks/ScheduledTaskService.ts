@@ -59,6 +59,7 @@ import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingEr
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from "./Schedule.ts";
@@ -224,6 +225,7 @@ function resolveThreadMode(
 }
 
 interface ScheduledTaskRow {
+  readonly bot_id: string | null;
   readonly task_id: string;
   readonly title: string;
   readonly prompt: string;
@@ -416,6 +418,7 @@ const decodeRow = Effect.fnUntraced(
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
     return yield* decodeTask({
       id: row.task_id,
+      ...(row.bot_id == null ? {} : { botId: row.bot_id }),
       title: row.title,
       prompt: row.prompt,
       enabled: row.enabled === 1,
@@ -497,6 +500,7 @@ export const layer = Layer.effect(
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
+    const botStore = yield* Effect.serviceOption(BotStore.BotStore);
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const webhookPolicyOrganization = ManagedPolicy.deniedBy(managedPolicy, "webhookTasks");
@@ -539,7 +543,7 @@ export const layer = Layer.effect(
     const selectAllRows = () =>
       sql<ScheduledTaskRow>`
       SELECT
-        task_id,
+        task_id, bot_id,
         title,
         prompt,
         enabled,
@@ -581,7 +585,7 @@ export const layer = Layer.effect(
     const getRows = (id: ScheduledTaskId) =>
       sql<ScheduledTaskRow>`
       SELECT
-        task_id,
+        task_id, bot_id,
         title,
         prompt,
         enabled,
@@ -661,6 +665,7 @@ export const layer = Layer.effect(
     ) =>
       sql<{ task_id: string }>`
         INSERT INTO scheduled_tasks (
+          bot_id,
           task_id,
           title,
           prompt,
@@ -686,6 +691,7 @@ export const layer = Layer.effect(
           webhook_secret
         )
         SELECT
+          ${task.botId ?? null},
           ${task.id},
           ${task.title},
           ${task.prompt},
@@ -713,6 +719,7 @@ export const layer = Layer.effect(
            OR EXISTS (SELECT 1 FROM scheduled_tasks WHERE task_id = ${task.id})
         ON CONFLICT (task_id)
         DO UPDATE SET
+          bot_id = excluded.bot_id,
           title = excluded.title,
           prompt = excluded.prompt,
           enabled = excluded.enabled,
@@ -1122,40 +1129,68 @@ export const layer = Layer.effect(
 
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
         const result =
-          active.threadId === null
+          active.botId !== undefined
             ? yield* Effect.exit(
-                threadLaunch
-                  .launch({
-                    commandId,
-                    projectId: active.projectId,
-                    title: active.title,
-                    modelSelection: active.modelSelection,
-                    runtimeMode: active.runtimeMode,
-                    interactionMode: active.interactionMode,
-                    workspaceStrategy: active.workspaceStrategy,
-                    initialMessage: {
-                      messageId,
-                      scheduledTaskId: active.id,
-                      text: prompt,
-                      attachments: [],
-                    },
-                    createdBy: active.createdBy,
-                    creationSource: active.creationSource,
-                  })
-                  .pipe(
-                    Effect.map((launched) => launched.threadId),
-                    Effect.tap((threadId) =>
-                      threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
-                    ),
-                  ),
+                Option.isNone(botStore)
+                  ? Effect.fail(taskError("Bots are unavailable.", { taskId: active.id }))
+                  : botStore.value
+                      .submit(
+                        {
+                          botId: active.botId,
+                          projectId: active.projectId,
+                          requestId:
+                            webhook === undefined && trigger === "scheduled"
+                              ? active.id + ":" + active.nextRunAt
+                              : fireKey,
+                          instruction: prompt,
+                          isolated: active.workspaceStrategy.type === "worktree",
+                        },
+                        { external: webhook !== undefined, ceiling: active.runtimeMode },
+                      )
+                      .pipe(
+                        Effect.as(null),
+                        Effect.mapError((cause) =>
+                          taskError("Could not submit the bot work item.", {
+                            taskId: active.id,
+                            cause,
+                          }),
+                        ),
+                      ),
               )
-            : yield* Effect.exit(
-                // The stored selection only seeds fresh threads. A bound run
-                // follows the thread's current provider, so it passes none.
-                sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                  Effect.as(ThreadId.make(active.threadId)),
-                ),
-              );
+            : active.threadId === null
+              ? yield* Effect.exit(
+                  threadLaunch
+                    .launch({
+                      commandId,
+                      projectId: active.projectId,
+                      title: active.title,
+                      modelSelection: active.modelSelection,
+                      runtimeMode: active.runtimeMode,
+                      interactionMode: active.interactionMode,
+                      workspaceStrategy: active.workspaceStrategy,
+                      initialMessage: {
+                        messageId,
+                        scheduledTaskId: active.id,
+                        text: prompt,
+                        attachments: [],
+                      },
+                      createdBy: active.createdBy,
+                      creationSource: active.creationSource,
+                    })
+                    .pipe(
+                      Effect.map((launched) => launched.threadId),
+                      Effect.tap((threadId) =>
+                        threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
+                      ),
+                    ),
+                )
+              : yield* Effect.exit(
+                  // The stored selection only seeds fresh threads. A bound run
+                  // follows the thread's current provider, so it passes none.
+                  sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
+                    Effect.as(ThreadId.make(active.threadId)),
+                  ),
+                );
 
         const runSucceeded = result._tag === "Success";
         if (webhook !== undefined && runSucceeded) yield* Ref.set(webhook.dispatched, true);
@@ -1492,7 +1527,26 @@ export const layer = Layer.effect(
       // keep their run history, and so real load failures propagate instead
       // of silently resetting an existing row.
       const existingTask = yield* findTask(id);
-      const threadMode = resolveThreadMode(input, existingTask);
+      const botId = input.botId === undefined ? existingTask?.botId : input.botId;
+      if (botId) {
+        if (
+          input.threadId != null ||
+          (input.threadMode !== undefined && input.threadMode !== "new_thread")
+        )
+          return yield* taskError("Choose either a bot or a thread as the destination.", {
+            taskId: id,
+          });
+        if (Option.isNone(botStore))
+          return yield* taskError("Bots are unavailable.", { taskId: id });
+        const bot = yield* botStore.value
+          .profile(botId)
+          .pipe(
+            Effect.mapError((cause) => taskError("Could not read the bot.", { taskId: id, cause })),
+          );
+        if (!bot.projectIds.includes(input.projectId))
+          return yield* taskError("Choose a project bound to the bot.", { taskId: id });
+      }
+      const threadMode = botId ? "new_thread" : resolveThreadMode(input, existingTask);
       const keptThreadId =
         input.threadId ?? (input.unbindThread === true ? null : (existingTask?.threadId ?? null));
       // A bound thread belongs to its project, so moving the task leaves it for a new one.
@@ -1604,6 +1658,7 @@ export const layer = Layer.effect(
         enabled: input.enabled,
         schedule,
         projectId: input.projectId,
+        ...(botId ? { botId } : {}),
         threadId,
         threadMode,
         workspaceStrategy,

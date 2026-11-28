@@ -1660,6 +1660,116 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshIntervalMs: 5_000,
       idleTtlMs: 0,
     }),
+    botGitHubList: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botGitHub.list",
+      tag: WS_METHODS.botGitHubList,
+      idleTtlMs: 0,
+    }),
+    botGitHubReviewMode: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botGitHub.reviewMode",
+      tag: WS_METHODS.botGitHubReviewMode,
+    }),
+    botGitHubConnect: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botGitHub.connect",
+      tag: WS_METHODS.botGitHubConnect,
+    }),
+    botGitHubChange: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botGitHub.change",
+      tag: WS_METHODS.botGitHubChange,
+    }),
+    botGitHubWebhook: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botGitHub.webhook",
+      tag: WS_METHODS.botGitHubWebhook,
+    }),
+    botGitHubReview: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botGitHub.review",
+      tag: WS_METHODS.botGitHubReview,
+      idleTtlMs: 0,
+    }),
+    botGitHubDraft: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botGitHub.draft",
+      tag: WS_METHODS.botGitHubDraft,
+    }),
+    botGitHubPublish: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botGitHub.publish",
+      tag: WS_METHODS.botGitHubPublish,
+    }),
+    botWorkSource: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:bots.source",
+      tag: WS_METHODS.botWorkSource,
+      idleTtlMs: 0,
+    }),
+    botsSchedule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots.schedule",
+      tag: WS_METHODS.botsSchedule,
+    }),
+    botRemovalPlan: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:bots.removalPlan",
+      tag: WS_METHODS.botRemovalPlan,
+      idleTtlMs: 0,
+    }),
+    botsRemove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots.remove",
+      tag: WS_METHODS.botsRemove,
+    }),
+    botsDirectory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:bots.directory",
+      tag: WS_METHODS.botsDirectory,
+      idleTtlMs: 0,
+    }),
+    botsProfile: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:bots.profile",
+      tag: WS_METHODS.botsProfile,
+      idleTtlMs: 0,
+    }),
+    botsSave: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots.save",
+      tag: WS_METHODS.botsSave,
+    }),
+    botsHome: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots.home",
+      tag: WS_METHODS.botsHome,
+    }),
+    botWorkList: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botWork.list",
+      tag: WS_METHODS.botWorkList,
+      idleTtlMs: 0,
+    }),
+    botWorkDetail: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botWork.detail",
+      tag: WS_METHODS.botWorkDetail,
+      idleTtlMs: 0,
+    }),
+    botWorkSubmit: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botWork.submit",
+      tag: WS_METHODS.botWorkSubmit,
+    }),
+    botWorkAnswer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botWork.answer",
+      tag: WS_METHODS.botWorkAnswer,
+    }),
+    botWorkAct: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botWork.act",
+      tag: WS_METHODS.botWorkAct,
+    }),
+    botProposals: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botMemory.proposals",
+      tag: WS_METHODS.botProposals,
+      idleTtlMs: 0,
+    }),
+    botDecideMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botMemory.decide",
+      tag: WS_METHODS.botDecideMemory,
+    }),
+    botMemoryRead: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botMemory.read",
+      tag: WS_METHODS.botMemoryRead,
+      idleTtlMs: 0,
+    }),
+    botMemorySave: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botMemory.save",
+      tag: WS_METHODS.botMemorySave,
+    }),
     scheduledTaskWebhookDeliveries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:scheduled-task:webhook-deliveries",
       tag: WS_METHODS.scheduledTasksListWebhookDeliveries,

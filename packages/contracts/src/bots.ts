@@ -1,0 +1,233 @@
+import type { ServerConfig } from "./server.ts";
+import * as Schema from "effect/Schema";
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ChatAttachment } from "./chatAttachment.ts";
+import { ModelSelection } from "./modelSelection.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
+
+/** Display IDs allocated by the bot launcher. Authorization uses the stored bot and item binding. */
+export function isBotExecutionThread(id: string): boolean {
+  return id.startsWith("bot-work:") || id.startsWith("bot-home:");
+}
+export function offersBots(config: Pick<ServerConfig, "bots" | "settings"> | null | undefined) {
+  return config?.bots === true && config.settings.botsEnabled;
+}
+
+const Key = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
+const Skills = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(160))).check(
+  Schema.isMaxLength(64),
+);
+const Concurrency = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }));
+const Name = TrimmedNonEmptyString.check(Schema.isMaxLength(100));
+const Markdown = Schema.String.check(Schema.isMaxLength(12_288));
+const PageSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }));
+export const BotLifecycle = Schema.Literals(["active", "paused", "archived"]);
+export const BotWorkState = Schema.Literals([
+  "queued",
+  "running",
+  "waiting",
+  "needs_you",
+  "done",
+  "cancelled",
+  "stopping",
+]);
+export type BotWorkState = typeof BotWorkState.Type;
+export const BotSummary = Schema.Struct({
+  id: Key,
+  name: Name,
+  lifecycle: BotLifecycle,
+  pinned: Schema.Boolean,
+  needsYou: Schema.Int,
+  revision: Schema.Int,
+  updatedAt: Schema.String,
+});
+export type BotSummary = typeof BotSummary.Type;
+export const BotProfile = Schema.Struct({
+  ...BotSummary.fields,
+  skills: Skills,
+  maxActive: Concurrency,
+  purpose: Markdown,
+  projectIds: Schema.Array(ProjectId),
+  modelSelection: Schema.NullOr(ModelSelection),
+  runtimeMode: RuntimeMode,
+  homeThreadId: Schema.NullOr(ThreadId),
+});
+export type BotProfile = typeof BotProfile.Type;
+export const BotDirectoryInput = Schema.Struct({
+  projectId: Schema.optional(ProjectId),
+  query: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  archived: Schema.optional(Schema.Boolean),
+  offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  limit: Schema.optional(PageSize),
+});
+export const BotDirectory = Schema.Struct({ bots: Schema.Array(BotSummary), total: Schema.Int });
+export const BotRef = Schema.Struct({ botId: Key });
+export const BotRemovalPlan = Schema.Struct({
+  items: Schema.Int,
+  threads: Schema.Int,
+  memory: Schema.Int,
+  publications: Schema.Int,
+  schedules: Schema.Int,
+});
+export const BotRemoveInput = Schema.Struct({
+  ...BotRef.fields,
+  expectedRevision: Schema.Int,
+  confirmName: Name,
+  removeThreads: Schema.Boolean,
+});
+export const BotSaveInput = Schema.Struct({
+  skills: Schema.optional(Skills),
+  maxActive: Schema.optional(Concurrency),
+  ...BotRef.fields,
+  expectedRevision: Schema.Int,
+  name: Name,
+  purpose: Markdown,
+  projectIds: Schema.Array(ProjectId),
+  modelSelection: Schema.NullOr(ModelSelection),
+  runtimeMode: RuntimeMode,
+  lifecycle: BotLifecycle,
+  pinned: Schema.Boolean,
+});
+export type BotSaveInput = typeof BotSaveInput.Type;
+export const BotWorkSummary = Schema.Struct({
+  preview: Schema.optional(Schema.String),
+  id: Key,
+  botId: Key,
+  projectId: ProjectId,
+  threadId: Schema.NullOr(ThreadId),
+  title: Schema.String,
+  state: BotWorkState,
+  detail: Schema.String,
+  revision: Schema.Int,
+  updatedAt: Schema.String,
+});
+export type BotWorkSummary = typeof BotWorkSummary.Type;
+export const BotWorkRef = Schema.Struct({ ...BotRef.fields, itemId: Key });
+export const BotWorkCursor = Schema.Struct({ createdAt: Schema.String, id: Key });
+export type BotWorkCursor = typeof BotWorkCursor.Type;
+export const BotWorkListInput = Schema.Struct({
+  cursor: Schema.optional(BotWorkCursor),
+  state: Schema.optional(BotWorkState),
+  ...BotRef.fields,
+  offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  limit: Schema.optional(PageSize),
+});
+export const BotWorkSourceInput = Schema.Struct({ threadId: ThreadId });
+export const BotWorkList = Schema.Struct({
+  nextCursor: Schema.optional(BotWorkCursor),
+  items: Schema.Array(BotWorkSummary),
+  total: Schema.Int,
+});
+export const BotWorkDetail = Schema.Struct({
+  ...BotWorkSummary.fields,
+  requiresPublication: Schema.Boolean,
+  pending: Schema.Array(Schema.Struct({ id: Key, text: Schema.String, createdAt: Schema.String })),
+  instruction: Schema.String,
+  completion: Schema.String,
+  result: Schema.String,
+  attempts: Schema.Array(Schema.Struct({ threadId: ThreadId, createdAt: Schema.String })),
+});
+export type BotWorkDetail = typeof BotWorkDetail.Type;
+export const BotSubmitInput = Schema.Struct({
+  ...BotRef.fields,
+  projectId: ProjectId,
+  requestId: Key,
+  instruction: TrimmedNonEmptyString.check(Schema.isMaxLength(32_000)),
+  completion: Schema.optional(Markdown),
+  isolated: Schema.optional(Schema.Boolean),
+  sourceThreadId: Schema.optional(ThreadId),
+  attachments: Schema.optional(Schema.Array(ChatAttachment).check(Schema.isMaxLength(30))),
+});
+export type BotSubmitInput = typeof BotSubmitInput.Type;
+export const BotWorkAction = Schema.Struct({
+  ...BotWorkRef.fields,
+  expectedRevision: Schema.Int,
+  action: Schema.Literals(["cancel", "retry", "reopen", "complete", "wait", "ask"]),
+  reason: Schema.optional(Markdown),
+});
+export type BotWorkAction = typeof BotWorkAction.Type;
+export const BotScheduleInput = Schema.Struct({
+  ...BotRef.fields,
+  projectId: ProjectId,
+  requestId: Key,
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(32_000)),
+  timeOfDay: Schema.String.check(Schema.isPattern(/^([01][0-9]|2[0-3]):[0-5][0-9]$/)),
+});
+export const BotDocRef = Schema.Struct({ ...BotRef.fields, projectId: Schema.NullOr(ProjectId) });
+export const BotDoc = Schema.Struct({
+  revision: Schema.Int,
+  text: Markdown,
+  updatedAt: Schema.String,
+  author: Schema.String,
+});
+export type BotDoc = typeof BotDoc.Type;
+export const BotMemorySave = Schema.Struct({
+  ...BotDocRef.fields,
+  expectedRevision: Schema.Int,
+  text: Markdown,
+});
+export const BotAnswerInput = Schema.Struct({
+  ...BotWorkRef.fields,
+  expectedRevision: Schema.Int,
+  requestId: Key,
+  text: Schema.optional(Markdown),
+  followupId: Schema.optional(Key),
+  dismiss: Schema.optional(Schema.Boolean),
+});
+export const BotReportInput = Schema.Struct({
+  requestId: Key,
+  state: Schema.Literals(["ready", "waiting", "ask"]),
+  summary: Markdown,
+  reason: Markdown,
+});
+export const BotSuggestMemoryInput = Schema.Struct({ requestId: Key, text: Markdown });
+export const BotMemoryProposal = Schema.Struct({
+  id: Key,
+  threadId: ThreadId,
+  baseRevision: Schema.Int,
+  text: Markdown,
+  createdAt: Schema.String,
+});
+export const BotProposals = Schema.Struct({ proposals: Schema.Array(BotMemoryProposal) });
+export const BotDecideMemory = Schema.Struct({
+  ...BotDocRef.fields,
+  proposalId: Key,
+  decision: Schema.Literals(["accept", "dismiss"]),
+});
+export const BotMemoryHistory = Schema.Struct({ entries: Schema.Array(BotDoc) });
+export class BotRequestError extends Schema.TaggedError<BotRequestError>()("BotRequestError", {
+  reason: Schema.Literals([
+    "not_found",
+    "conflict",
+    "paused",
+    "project",
+    "state",
+    "model",
+    "unavailable",
+    "skill",
+    "memory_limit",
+  ]),
+}) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not_found":
+        return "The bot or work item is no longer available.";
+      case "conflict":
+        return "This record changed. Reload its current version before saving.";
+      case "paused":
+        return "Resume the bot before submitting work.";
+      case "project":
+        return "Choose a project bound to this bot.";
+      case "state":
+        return "This action is unavailable in the current state.";
+      case "model":
+        return "Choose an available model for this project.";
+      case "skill":
+        return "A required skill is unavailable for this project and provider.";
+      case "memory_limit":
+        return "Shorten the bot responsibilities or memory to fit the session context.";
+      case "unavailable":
+        return "The environment could not complete the bot operation.";
+    }
+  }
+}

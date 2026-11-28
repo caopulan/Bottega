@@ -42,6 +42,7 @@ export function LabsSettingsPanel() {
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
+        <BotsRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <PromptSuggestionsRow />
@@ -201,6 +202,31 @@ function LinkedEnvironmentsRow() {
             updateSettings({ linkedEnvironmentsEnabled: Boolean(checked) })
           }
           aria-label={gt("Linked environments")}
+        />
+      }
+    />
+  );
+}
+
+function BotsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("bots-enabled")}
+      settingKeys={["botsEnabled"]}
+      description={gt(
+        "Accept and dispatch bot work on this environment. Pausing keeps its bots, work items and memory.",
+      )}
+      control={
+        <ScopedSwitch
+          settingKeys={["botsEnabled"]}
+          checked={settings.botsEnabled}
+          onCheckedChange={(value) => updateSettings({ botsEnabled: Boolean(value) })}
+          aria-label={gt("Bots")}
         />
       }
     />

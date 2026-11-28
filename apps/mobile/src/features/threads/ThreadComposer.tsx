@@ -1,3 +1,4 @@
+import { offersBots } from "@t3tools/contracts";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -108,6 +109,7 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { BotComposerWork, SourceWork } from "../bots/BotComposerWork";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -423,7 +425,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     undefined,
     props.selectedThread.projectId,
   );
+  const [botAssignment, setBotAssignment] = useState<{
+    id: string;
+    name: string;
+    text: string;
+    original: string;
+  } | null>(null);
   const composerMenu = useComposerCommandMenu({
+    onBot:
+      offersBots(props.serverConfig) && !props.isDraft
+        ? (id, name, text) => {
+            setBotAssignment({ id, name, text, original: draftMessage });
+            inputRef.current?.blur();
+          }
+        : undefined,
     draftMessage: draftMessage,
     ownerKey: composerDraftKey,
     environmentId: props.environmentId,
@@ -740,6 +755,27 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
       }}
     >
+      {offersBots(props.serverConfig) && !props.isDraft && (
+        <SourceWork env={props.environmentId} threadId={props.selectedThread.id} />
+      )}
+      {botAssignment && (
+        <BotComposerWork
+          key={props.selectedThread.id + botAssignment.id}
+          env={props.environmentId}
+          projectId={props.selectedThread.projectId}
+          threadId={props.selectedThread.id}
+          botId={botAssignment.id}
+          name={botAssignment.name}
+          text={botAssignment.text}
+          attachments={draftAttachments}
+          close={() => setBotAssignment(null)}
+          sent={(ids) => {
+            for (const id of ids) props.onRemoveDraftImage(id);
+            if (draftMessage === botAssignment.original) onChangeDraftMessage("");
+            setBotAssignment(null);
+          }}
+        />
+      )}
       {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
       <View
         className={

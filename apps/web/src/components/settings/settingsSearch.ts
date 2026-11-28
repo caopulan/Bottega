@@ -566,6 +566,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta link another machine vps peer agents work there delegate")],
   },
   {
+    id: "bots-enabled",
+    title: msg("Bots"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [msg("bot work items memory automation")],
+  },
+  {
     id: "workflows-beta",
     title: msg("Workflows"),
     to: "/settings/labs",

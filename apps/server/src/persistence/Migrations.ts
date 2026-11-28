@@ -128,6 +128,14 @@ import Migration0114 from "./Migrations/114_WorkflowRunIndexes.ts";
 import Migration0115 from "./Migrations/115_WorkflowRunTags.ts";
 import Migration0116 from "./Migrations/116_ForkHistoryMembership.ts";
 import Migration0117 from "./Migrations/117_WorkflowMailSender.ts";
+import Migration0118 from "./Migrations/118_Bots.ts";
+import Migration0119 from "./Migrations/119_BotWorkSources.ts";
+import Migration0120 from "./Migrations/120_BotGitHub.ts";
+import Migration0121 from "./Migrations/121_BotReports.ts";
+import Migration0122 from "./Migrations/122_BotReviewTracking.ts";
+import Migration0123 from "./Migrations/123_BotRemoval.ts";
+import Migration0124 from "./Migrations/124_BotTextReviews.ts";
+import Migration0125 from "./Migrations/125_BotIntakeAttachments.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -248,6 +256,14 @@ const migrationEntries = [
   [115, "WorkflowRunTags", Migration0115],
   [116, "ForkHistoryMembership", Migration0116],
   [117, "WorkflowMailSender", Migration0117],
+  [118, "Bots", Migration0118],
+  [119, "BotWorkSources", Migration0119],
+  [120, "BotGitHub", Migration0120],
+  [121, "BotReports", Migration0121],
+  [122, "BotReviewTracking", Migration0122],
+  [123, "BotRemoval", Migration0123],
+  [124, "BotTextReviews", Migration0124],
+  [125, "BotIntakeAttachments", Migration0125],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

@@ -218,6 +218,7 @@ export function planAttachmentClaim(input: {
   readonly attachmentsDir: string;
   readonly threadId: string;
   readonly attachmentId: string;
+  readonly stableKey?: string;
 }): AttachmentClaimPlan {
   const uuid = parseAttachmentUuid(input.attachmentId);
   const requestedSegment = parseThreadSegmentFromAttachmentId(input.attachmentId);
@@ -240,7 +241,13 @@ export function planAttachmentClaim(input: {
     return { ok: false, reason: "attachment not found (removed or expired)" };
   }
   const fileExtension = parseAttachmentFileExtension(input.attachmentId) ?? undefined;
-  const finalId = createAttachmentId(input.threadId, fileExtension);
+  const stableId =
+    input.stableKey === undefined
+      ? null
+      : createDeterministicAttachmentId(input.threadId, input.stableKey);
+  const finalId = stableId
+    ? stableId + attachmentIdExtensionSuffix(fileExtension)
+    : createAttachmentId(input.threadId, fileExtension);
   if (!finalId) {
     return { ok: false, reason: "failed to create attachment id" };
   }

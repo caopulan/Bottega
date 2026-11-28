@@ -487,7 +487,72 @@ import {
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
+import { ThreadId } from "./baseSchemas.ts";
+import {
+  BotWorkSourceInput,
+  BotScheduleInput,
+  BotDirectoryInput,
+  BotDirectory,
+  BotRef,
+  BotProfile,
+  BotSaveInput,
+  BotWorkListInput,
+  BotWorkList,
+  BotWorkRef,
+  BotWorkDetail,
+  BotSubmitInput,
+  BotWorkAction,
+  BotDocRef,
+  BotMemoryHistory,
+  BotRemovalPlan,
+  BotRemoveInput,
+  BotAnswerInput,
+  BotDecideMemory,
+  BotProposals,
+  BotMemorySave,
+  BotDoc,
+  BotRequestError,
+} from "./bots.ts";
+
+import {
+  BotGitHubBindings,
+  BotGitHubReviewMode,
+  BotGitHubConnect,
+  BotGitHubBinding,
+  BotGitHubChange,
+  BotGitHubConnectionRef,
+  BotGitHubWebhook,
+  BotGitHubReviewResult,
+  BotGitHubDraft,
+  BotGitHubRevision,
+  BotGitHubError,
+} from "./botGitHub.ts";
 export const WS_METHODS = {
+  botGitHubList: "botGitHub.list",
+  botGitHubConnect: "botGitHub.connect",
+  botGitHubReviewMode: "botGitHub.reviewMode",
+  botGitHubChange: "botGitHub.change",
+  botGitHubWebhook: "botGitHub.webhook",
+  botGitHubReview: "botGitHub.review",
+  botGitHubDraft: "botGitHub.draft",
+  botGitHubPublish: "botGitHub.publish",
+  botWorkSource: "botWork.source",
+  botsSchedule: "bots.schedule",
+  botsDirectory: "bots.directory",
+  botsProfile: "bots.profile",
+  botsSave: "bots.save",
+  botRemovalPlan: "bots.removalPlan",
+  botsRemove: "bots.remove",
+  botsHome: "bots.home",
+  botWorkList: "botWork.list",
+  botWorkDetail: "botWork.detail",
+  botWorkSubmit: "botWork.submit",
+  botWorkAct: "botWork.act",
+  botWorkAnswer: "botWork.answer",
+  botMemoryRead: "botMemory.read",
+  botProposals: "botMemory.proposals",
+  botDecideMemory: "botMemory.decide",
+  botMemorySave: "botMemory.save",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2357,6 +2422,150 @@ const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecyc
   stream: true,
 });
 
+const WsbotGitHubListRpc = Rpc.make(WS_METHODS.botGitHubList, {
+  payload: BotRef,
+  success: BotGitHubBindings,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsBotGitHubReviewModeRpc = Rpc.make(WS_METHODS.botGitHubReviewMode, {
+  payload: BotGitHubReviewMode,
+  success: BotGitHubBinding,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+});
+const WsbotGitHubConnectRpc = Rpc.make(WS_METHODS.botGitHubConnect, {
+  payload: BotGitHubConnect,
+  success: BotGitHubBinding,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+});
+const WsbotGitHubChangeRpc = Rpc.make(WS_METHODS.botGitHubChange, {
+  payload: BotGitHubChange,
+  success: BotGitHubBindings,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+});
+const WsbotGitHubWebhookRpc = Rpc.make(WS_METHODS.botGitHubWebhook, {
+  payload: BotGitHubConnectionRef,
+  success: BotGitHubWebhook,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+});
+const WsbotGitHubReviewRpc = Rpc.make(WS_METHODS.botGitHubReview, {
+  payload: BotWorkRef,
+  success: BotGitHubReviewResult,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsbotGitHubDraftRpc = Rpc.make(WS_METHODS.botGitHubDraft, {
+  payload: BotGitHubDraft,
+  success: BotGitHubReviewResult,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+});
+const WsbotGitHubPublishRpc = Rpc.make(WS_METHODS.botGitHubPublish, {
+  payload: BotGitHubRevision,
+  success: BotGitHubReviewResult,
+  error: Schema.Union([BotGitHubError, EnvironmentAuthorizationError]),
+});
+const WsBotWorkSourceRpc = Rpc.make(WS_METHODS.botWorkSource, {
+  payload: BotWorkSourceInput,
+  success: BotWorkList,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsBotsScheduleRpc = Rpc.make(WS_METHODS.botsSchedule, {
+  payload: BotScheduleInput,
+  success: Schema.String,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotsDirectoryRpc = Rpc.make(WS_METHODS.botsDirectory, {
+  payload: BotDirectoryInput,
+  success: BotDirectory,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsProfileRpc = Rpc.make(WS_METHODS.botsProfile, {
+  payload: BotRef,
+  success: BotProfile,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotRemovalPlanRpc = Rpc.make(WS_METHODS.botRemovalPlan, {
+  payload: BotRef,
+  success: BotRemovalPlan,
+  stream: true,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotsRemoveRpc = Rpc.make(WS_METHODS.botsRemove, {
+  payload: BotRemoveInput,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotsSaveRpc = Rpc.make(WS_METHODS.botsSave, {
+  payload: BotSaveInput,
+  success: BotProfile,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsHomeRpc = Rpc.make(WS_METHODS.botsHome, {
+  payload: BotRef,
+  success: ThreadId,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsBotWorkListRpc = Rpc.make(WS_METHODS.botWorkList, {
+  payload: BotWorkListInput,
+  success: BotWorkList,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotWorkDetailRpc = Rpc.make(WS_METHODS.botWorkDetail, {
+  payload: BotWorkRef,
+  success: BotWorkDetail,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotWorkSubmitRpc = Rpc.make(WS_METHODS.botWorkSubmit, {
+  payload: BotSubmitInput,
+  success: BotWorkDetail,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsBotWorkAnswerRpc = Rpc.make(WS_METHODS.botWorkAnswer, {
+  payload: BotAnswerInput,
+  success: BotWorkDetail,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotWorkActRpc = Rpc.make(WS_METHODS.botWorkAct, {
+  payload: BotWorkAction,
+  success: BotWorkDetail,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsBotMemoryReadRpc = Rpc.make(WS_METHODS.botMemoryRead, {
+  payload: BotDocRef,
+  success: BotMemoryHistory,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotProposalsRpc = Rpc.make(WS_METHODS.botProposals, {
+  payload: BotDocRef,
+  success: BotProposals,
+  stream: true,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotDecideMemoryRpc = Rpc.make(WS_METHODS.botDecideMemory, {
+  payload: BotDecideMemory,
+  success: BotProposals,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotMemorySaveRpc = Rpc.make(WS_METHODS.botMemorySave, {
+  payload: BotMemorySave,
+  success: BotDoc,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsSubscribeRpc = Rpc.make(WS_METHODS.workflowsSubscribe, {
   payload: WorkflowRunsSubscribeInput,
   success: WorkflowRunsUpdate,
@@ -2588,6 +2797,31 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
+  WsbotGitHubListRpc,
+  WsBotGitHubReviewModeRpc,
+  WsbotGitHubConnectRpc,
+  WsbotGitHubChangeRpc,
+  WsbotGitHubWebhookRpc,
+  WsbotGitHubReviewRpc,
+  WsbotGitHubDraftRpc,
+  WsbotGitHubPublishRpc,
+  WsBotWorkSourceRpc,
+  WsBotsScheduleRpc,
+  WsBotsDirectoryRpc,
+  WsBotsProfileRpc,
+  WsBotRemovalPlanRpc,
+  WsBotsRemoveRpc,
+  WsBotsSaveRpc,
+  WsBotsHomeRpc,
+  WsBotWorkListRpc,
+  WsBotWorkDetailRpc,
+  WsBotWorkSubmitRpc,
+  WsBotWorkActRpc,
+  WsBotWorkAnswerRpc,
+  WsBotMemoryReadRpc,
+  WsBotMemorySaveRpc,
+  WsBotProposalsRpc,
+  WsBotDecideMemoryRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,

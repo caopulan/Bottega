@@ -67,6 +67,7 @@ export const releaseClaimedAttachments = Effect.fn("AttachmentClaims.releaseClai
 export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingAttachments")(
   function* (input: {
     readonly threadId: string;
+    readonly stableKey?: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
   }) {
     yield* validateAttachmentLimits(input.attachments);
@@ -96,6 +97,9 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
             attachmentsDir: serverConfig.attachmentsDir,
             threadId: input.threadId,
             attachmentId: attachment.id,
+            ...(input.stableKey === undefined
+              ? {}
+              : { stableKey: `${input.stableKey.length}:${input.stableKey}${attachment.id}` }),
           });
           if (!claim.ok) {
             return yield* new AttachmentClaimError({
