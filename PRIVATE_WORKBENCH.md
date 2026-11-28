@@ -21,9 +21,10 @@ In a thread, **ShowAI** opens the workbench in the right panel using the host's 
 ShowAI CLI. Select a Page or Board to edit the original in its own tab. Selecting the same page
 again focuses its tab. The ShowAI icon in the editor returns to the workbench.
 
-Use **ShowAI pages** to send a saved page to the current chat. Click its card title to edit it in
-the side panel, or **Open in ShowAI** to append it to the desktop app's window on the host.
-Provider-issued ShowAI MCP cards also have a side-panel action.
+Use **ShowAI pages** to send a saved page to the current chat. Select a document card to open
+its page in the side panel. Each card has an **Open** dropdown with **Open in T3 side panel**
+and **Open in ShowAI**. The desktop option appends the page to the ShowAI window on the host.
+The same dropdown is available on saved-page cards sent by the agent.
 
 ## Builds
 

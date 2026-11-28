@@ -2,48 +2,64 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import type { ScopedThreadRef, ShowAiPageTarget } from "@t3tools/contracts";
-import { readShowAiPageMessage, showAiPageMessage } from "@t3tools/shared/showAiPageLink";
+import {
+  showAiPageMessage,
+  showAiPageUrl,
+  type ShowAiCardTarget,
+} from "@t3tools/shared/showAiPageLink";
 import { useEffect, useState } from "react";
 import { Alert, Linking, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Menu } from "../../components/ui/Menu";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 type Item = { readonly id: string; readonly title: string };
 
-export function MobileShowAiOpenButton({
+function useOpenShowAi(threadRef: ScopedThreadRef, onOpen?: () => void) {
+  const navigation = useNavigation();
+  const config = useAtomValue(serverEnvironment.configValueAtom(threadRef.environmentId));
+  const allowed = useAtomValue(
+    serverEnvironment.showAiOpen.permissionAtom(threadRef.environmentId),
+  );
+  const command = useAtomCommand(serverEnvironment.showAiOpen, "open ShowAI");
+  const supported = config?.environment.capabilities.showAiWorkbench === true;
+  return {
+    supported,
+    panelAllowed: allowed && supported,
+    open: async (page?: ShowAiPageTarget) => {
+      const result = await command({
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId, ...(page && { page }) },
+      });
+      if (result._tag !== "Success") return;
+      onOpen?.();
+      navigation.navigate("ThreadBrowserPreview", { ...threadRef, tabId: result.value.tabId });
+    },
+  };
+}
+
+function MobileShowAiOpenButton({
   threadRef,
-  page,
   label,
   onOpen,
 }: {
   readonly threadRef: ScopedThreadRef;
-  readonly page?: ShowAiPageTarget;
   readonly label: string;
-  readonly onOpen?: (() => void) | undefined;
+  readonly onOpen?: () => void;
 }) {
-  const navigation = useNavigation();
-  const allowed = useAtomValue(
-    serverEnvironment.showAiOpen.permissionAtom(threadRef.environmentId),
-  );
-  const config = useAtomValue(serverEnvironment.configValueAtom(threadRef.environmentId));
-  const open = useAtomCommand(serverEnvironment.showAiOpen, "open ShowAI");
+  const { open, panelAllowed } = useOpenShowAi(threadRef, onOpen);
   const [pending, setPending] = useState(false);
-  if (!allowed || !config?.environment.capabilities.showAiWorkbench) return null;
+  if (!panelAllowed) return null;
   return (
     <Pressable
       accessibilityRole="button"
       disabled={pending}
       className="min-h-10 justify-center px-3"
-      onPress={async () => {
+      onPress={() => {
         setPending(true);
-        const result = await open({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId, ...(page ? { page } : {}) },
-        }).finally(() => setPending(false));
-        if (result._tag !== "Success") return;
-        onOpen?.();
-        navigation.navigate("ThreadBrowserPreview", { ...threadRef, tabId: result.value.tabId });
+        void open().finally(() => setPending(false));
       }}
     >
       <Text className="text-sm font-medium text-foreground">{label}</Text>
@@ -52,50 +68,94 @@ export function MobileShowAiOpenButton({
 }
 
 export function MobileShowAiCard({
-  message,
+  page,
   threadRef,
   onOpen,
 }: {
-  readonly message: string;
+  readonly page: ShowAiCardTarget;
   readonly threadRef: ScopedThreadRef;
   readonly onOpen?: () => void;
 }) {
   const gt = useGT();
-  const page = readShowAiPageMessage(message);
-  const config = useAtomValue(serverEnvironment.configValueAtom(threadRef.environmentId));
-  const allowed = useAtomValue(
+  const { supported, panelAllowed, open } = useOpenShowAi(threadRef, onOpen);
+  const desktopAllowed = useAtomValue(
     serverEnvironment.showAiOpenDesktop.permissionAtom(threadRef.environmentId),
   );
   const desktop = useAtomCommand(serverEnvironment.showAiOpenDesktop, "open in ShowAI");
-  if (!page) return null;
+  const [pending, setPending] = useState(false);
+  const actions = [
+    ...(panelAllowed ? [{ id: "panel", title: gt("Open in browser tab") }] : []),
+    ...(desktopAllowed ? [{ id: "desktop", title: gt("Open in ShowAI") }] : []),
+  ];
+  const choose = async (destination: string) => {
+    if (pending) return;
+    const target = {
+      projectId: page.projectId,
+      pageId: page.pageId,
+      ...(page.blockId && { blockId: page.blockId }),
+    };
+    let action: Promise<unknown>;
+    if (destination === "panel" && panelAllowed) {
+      action = open(target);
+    } else if (destination === "desktop" && desktopAllowed) {
+      action = supported
+        ? desktop({ environmentId: threadRef.environmentId, input: target })
+        : Linking.openURL(showAiPageUrl(page)).catch(() =>
+            Alert.alert(gt("Could not open ShowAI")),
+          );
+    } else {
+      return;
+    }
+    setPending(true);
+    await action.finally(() => setPending(false));
+  };
+  const openLabel = gt("Open", { $context: "verb, opens a document" });
   return (
-    <View className="rounded-lg border border-border bg-background">
-      <Text className="px-3 pt-2 text-sm font-medium text-foreground">{page.title}</Text>
-      <View className="flex-row flex-wrap">
-        <MobileShowAiOpenButton
-          threadRef={threadRef}
-          page={page}
-          label={gt("Open in browser tab")}
-          onOpen={onOpen}
-        />
-        {allowed && (
+    <View className="min-w-0 flex-row items-center gap-1 rounded-lg border border-border bg-background px-1">
+      <Pressable
+        className="min-h-11 min-w-0 flex-1 justify-center px-2 py-2"
+        accessibilityRole={actions.length ? "button" : "text"}
+        disabled={pending || !actions.length}
+        onPress={() => void choose(panelAllowed ? "panel" : "desktop")}
+      >
+        <Text className="text-sm font-medium text-foreground" numberOfLines={2}>
+          {page.title}
+        </Text>
+        {page.breadcrumb?.length ? (
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {page.breadcrumb.join(" / ")}
+          </Text>
+        ) : null}
+        {page.description ? (
+          <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+            {page.description}
+          </Text>
+        ) : null}
+      </Pressable>
+      {actions.length > 0 ? (
+        <Menu
+          accessible
+          accessibilityLabel={openLabel}
+          accessibilityRole="button"
+          actions={actions}
+          onPressAction={({ nativeEvent }) => void choose(nativeEvent.event)}
+        >
           <Pressable
             accessibilityRole="button"
-            className="min-h-10 justify-center px-3"
-            onPress={() => {
-              if (config?.environment.capabilities.showAiWorkbench) {
-                void desktop({ environmentId: threadRef.environmentId, input: page });
-              } else {
-                void Linking.openURL(page.url).catch(() =>
-                  Alert.alert(gt("Could not open ShowAI")),
-                );
-              }
-            }}
+            accessibilityLabel={openLabel}
+            disabled={pending}
+            className="min-h-11 flex-row items-center gap-1 px-2"
           >
-            <Text className="text-sm text-foreground">{gt("Open in ShowAI")}</Text>
+            <Text className="text-sm font-medium text-foreground">{openLabel}</Text>
+            <SymbolView
+              name="chevron.down"
+              size={12}
+              tintColorClassName="accent-icon"
+              type="monochrome"
+            />
           </Pressable>
-        )}
-      </View>
+        </Menu>
+      ) : null}
     </View>
   );
 }
@@ -176,7 +236,7 @@ export function ShowAiLibrarySheet(props: {
                   <MobileShowAiCard
                     threadRef={props.threadRef}
                     onOpen={props.onClose}
-                    message={showAiPageMessage(project.id, item.id, item.title)}
+                    page={{ projectId: project.id, pageId: item.id, title: item.title }}
                   />
                 </View>
                 <Pressable

@@ -12990,7 +12990,6 @@
   "0f959b69c5eb2499": "Ce livre numérique nécessite une liseuse compatible avec son DRM.",
   "533f7af3d2552cd0": "Ce fichier Office Open XML n’est pas valide.",
   "62583e4b7129bafd": "Pages ShowAI",
-  "9e01171d8ee447f1": "Ouvrir {title} dans le panneau latéral",
   "25d83a64bed46b68": "Ouvrir l’espace de travail ShowAI",
   "f362193a9704bd04": "Ouvrir dans ShowAI",
   "6e1e7ef1db09ef70": "Ouvrir l’espace de travail",
@@ -13126,5 +13125,7 @@
   "95c3225ec2bbbe50": "Acceptez et distribuez les tâches des bots dans cet environnement. Une pause conserve les bots, leurs tâches et leur mémoire.",
   "8b2c359c535f1760": "Bot destinataire",
   "bc719c735a9449d8": "Utiliser un fil comme destination",
-  "557269b396b36dfa": "bot tâches mémoire automatisation"
+  "557269b396b36dfa": "bot tâches mémoire automatisation",
+  "df0b13433512d215": "Ouvrir",
+  "e9479fbd2e7d4855": "Ouvrir dans le panneau latéral de T3"
 }

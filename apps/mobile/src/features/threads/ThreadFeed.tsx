@@ -2890,11 +2890,12 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
         records: props.context.records,
       }) ?? undefined)
     : undefined;
-  if (readShowAiPageMessage(text))
+  const page = readShowAiPageMessage(text);
+  if (page)
     return (
       <MobileShowAiCard
         threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
-        message={text}
+        page={page}
       />
     );
   if (!hasReviewComment) {

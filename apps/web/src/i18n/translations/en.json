@@ -12999,7 +12999,6 @@
   "0f959b69c5eb2499": "This ebook requires a reader that supports its DRM.",
   "533f7af3d2552cd0": "This is not a valid Office Open XML file.",
   "62583e4b7129bafd": "ShowAI pages",
-  "9e01171d8ee447f1": "Open {title} in side panel",
   "25d83a64bed46b68": "Open ShowAI workbench",
   "f362193a9704bd04": "Open in ShowAI",
   "6e1e7ef1db09ef70": "Open workbench",
@@ -13135,5 +13134,7 @@
   "95c3225ec2bbbe50": "Accept and dispatch bot work on this environment. Pausing keeps its bots, work items and memory.",
   "8b2c359c535f1760": "Bot destination",
   "bc719c735a9449d8": "Use thread destination",
-  "557269b396b36dfa": "bot work items memory automation"
+  "557269b396b36dfa": "bot work items memory automation",
+  "df0b13433512d215": "Open",
+  "e9479fbd2e7d4855": "Open in T3 side panel"
 }

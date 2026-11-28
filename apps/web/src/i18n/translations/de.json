@@ -12990,7 +12990,6 @@
   "0f959b69c5eb2499": "Dieses E-Book benötigt ein Lesegerät, das sein DRM unterstützt.",
   "533f7af3d2552cd0": "Dies ist keine gültige Office Open XML-Datei.",
   "62583e4b7129bafd": "ShowAI-Seiten",
-  "9e01171d8ee447f1": "{title} in der Seitenleiste öffnen",
   "25d83a64bed46b68": "ShowAI-Arbeitsbereich öffnen",
   "f362193a9704bd04": "In ShowAI öffnen",
   "6e1e7ef1db09ef70": "Arbeitsbereich öffnen",
@@ -13126,5 +13125,7 @@
   "95c3225ec2bbbe50": "Bot-Aufgaben in dieser Umgebung annehmen und verteilen. Beim Pausieren bleiben Bots, Aufgaben und Gedächtnis erhalten.",
   "8b2c359c535f1760": "Ziel-Bot",
   "bc719c735a9449d8": "Thread als Ziel verwenden",
-  "557269b396b36dfa": "Bot Aufgaben Gedächtnis Automatisierung"
+  "557269b396b36dfa": "Bot Aufgaben Gedächtnis Automatisierung",
+  "df0b13433512d215": "Öffnen",
+  "e9479fbd2e7d4855": "In der T3-Seitenleiste öffnen"
 }

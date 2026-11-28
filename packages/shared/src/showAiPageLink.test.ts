@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   readShowAiPageMessage,
   showAiMcpCardTargets,
+  showAiMcpCardRows,
   showAiPageMessage,
   showAiWorkbenchTarget,
 } from "./showAiPageLink.ts";
@@ -61,14 +62,76 @@ describe("ShowAI card targets", () => {
         { ...page, openUrl: "http://localhost:3000" },
       ],
     };
-    expect(showAiMcpCardTargets(resource, { structuredContent: { ok: true, data } })).toEqual([
-      board,
-    ]);
+    expect(showAiMcpCardTargets(resource, { structuredContent: { ok: true, data } })).toEqual([]);
+    expect(
+      showAiMcpCardTargets(resource, {
+        structuredContent: { ok: true, data: { targets: [data.targets[0]] } },
+      }),
+    ).toEqual([board]);
     expect(
       showAiMcpCardTargets({ ...app, tool: "page_present" }, { _meta: { showaiPageCard: page } }),
     ).toEqual([]);
     expect(showAiMcpCardTargets(app, { isError: true, _meta: { showaiPageCard: page } })).toEqual(
       [],
     );
+  });
+  it("matches paths and descriptions to the original page or block, even when links come in a different order", () => {
+    const first = { ...page, breadcrumb: ["Notebook", page.title], description: "First draft" };
+    const second = { ...board, breadcrumb: ["Studio", board.title], blockTitle: "Sketch" };
+    const targets = [
+      {
+        ...board,
+        blockId: undefined,
+        openUrl: "showai://project/project-b/page/page-a?blocks=block-1",
+      },
+      page,
+    ];
+    const result = {
+      structuredContent: { ok: true, data: { targets } },
+      _meta: { showaiCardGroup: { cards: [first, second] } },
+    };
+    expect(showAiMcpCardTargets(app, result)).toEqual([
+      { ...board, breadcrumb: second.breadcrumb, description: "Sketch" },
+      first,
+    ]);
+  });
+  it("retains the plugin card for spacing controls, unsupported resources and inconsistent block links", () => {
+    expect(
+      showAiMcpCardTargets(app, { _meta: { showaiPageCard: { ...page, adjustSpacing: true } } }),
+    ).toEqual([]);
+    expect(
+      showAiMcpCardTargets(
+        { ...app, resourceUri: "ui://other/workbench-card-v15.html" },
+        { _meta: { showaiPageCard: page } },
+      ),
+    ).toEqual([]);
+    expect(
+      showAiMcpCardTargets(app, {
+        structuredContent: {
+          ok: true,
+          data: { ...board, openUrl: "showai://project/project-b/page/page-a?blocks=other" },
+        },
+      }),
+    ).toEqual([]);
+  });
+  it("keeps remote workbench cards on their original host and recognizes local cards after reconnecting", () => {
+    const result = { _meta: { showaiPageCard: page } };
+    const remote = { inputSchema: { properties: { projectId: {}, pageId: {} } } };
+    expect(showAiMcpCardRows(app, result, remote)).toEqual([]);
+    expect(
+      showAiMcpCardRows(
+        app,
+        { ...result, _meta: { ...result._meta, showaiCardDestination: "desktop" } },
+        undefined,
+      ),
+    ).toHaveLength(1);
+    const local = { inputSchema: { properties: { ...remote.inputSchema.properties, openIn: {} } } };
+    const rows = showAiMcpCardRows(
+      app,
+      { structuredContent: { ok: true, data: { cards: [page, page, board] } } },
+      local,
+    );
+    expect(rows.map((row) => row.page)).toEqual([page, page, board]);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(3);
   });
 });

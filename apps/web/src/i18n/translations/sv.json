@@ -12997,7 +12997,6 @@
   "0f959b69c5eb2499": "Den här e-boken kräver en läsare som stöder dess DRM.",
   "533f7af3d2552cd0": "Det här är inte en giltig Office Open XML-fil.",
   "62583e4b7129bafd": "ShowAI-sidor",
-  "9e01171d8ee447f1": "Öppna {title} i sidopanelen",
   "25d83a64bed46b68": "Öppna ShowAI-arbetsytan",
   "f362193a9704bd04": "Öppna i ShowAI",
   "6e1e7ef1db09ef70": "Öppna arbetsytan",
@@ -13133,5 +13132,7 @@
   "95c3225ec2bbbe50": "Ta emot och fördela botuppgifter i miljön. Vid paus behålls bottar, arbetsuppgifter och minne.",
   "8b2c359c535f1760": "Målbot",
   "bc719c735a9449d8": "Använd tråd som mål",
-  "557269b396b36dfa": "bot uppgifter minne automatisering"
+  "557269b396b36dfa": "bot uppgifter minne automatisering",
+  "df0b13433512d215": "Öppna",
+  "e9479fbd2e7d4855": "Öppna i T3:s sidopanel"
 }

@@ -95,7 +95,6 @@ export function ShowAiPanel(props: {
                         projectId: project.id,
                         pageId: item.id,
                         title: item.title,
-                        url: "showai://project/" + project.id + "/page/" + item.id,
                       }}
                       compact
                     />

@@ -1,5 +1,7 @@
-import { showAiMcpCardTargets } from "@t3tools/shared/showAiPageLink";
-import { ShowAiOpenButton } from "./ShowAiActions";
+import { useAtomValue } from "@effect/atom-react";
+import { isShowAiSavedPageCard, showAiMcpCardRows } from "@t3tools/shared/showAiPageLink";
+import { serverEnvironment } from "~/state/server";
+import { ShowAiCard } from "./ShowAiActions";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import {
   makeMcpAppHost,
@@ -83,7 +85,7 @@ function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export function McpAppFrame(props: {
+interface McpAppFrameProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly conversationThreadId: ThreadId;
@@ -93,8 +95,67 @@ export function McpAppFrame(props: {
   readonly onSendMessage: ((text: string) => Promise<void>) | undefined;
   readonly awaitingUser?: boolean;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
-}) {
-  const { app } = props;
+}
+
+export function McpAppFrame(props: McpAppFrameProps) {
+  const detail = useTurnItemDetail({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    itemId: props.itemId,
+    revision: props.revision,
+  });
+  const storedItem = detail.data?.item;
+  // Keep tool-call identity stable for the host's delivery effect.
+  const toolCall =
+    storedItem?.type === "dynamic_tool"
+      ? {
+          arguments: storedItem.input,
+          result: (storedItem.output as { readonly result?: unknown } | undefined)?.result as
+            | McpAppCallToolResult
+            | undefined,
+        }
+      : undefined;
+
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const definition = useEnvironmentQuery(
+    mcpAppEnvironment.toolInfoQuery({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, itemId: props.itemId, name: props.app.tool },
+    }),
+  );
+  if (config?.environment.capabilities.showAiWorkbench && isShowAiSavedPageCard(props.app)) {
+    const rows = showAiMcpCardRows(props.app, toolCall?.result, definition.data?.tool);
+    if (rows.length > 0) {
+      return (
+        <div className="grid min-w-0 gap-1.5">
+          {rows.map(({ key, page }) => (
+            <ShowAiCard
+              key={key}
+              page={page}
+              threadRef={{
+                environmentId: props.environmentId,
+                threadId: props.conversationThreadId,
+              }}
+            />
+          ))}
+        </div>
+      );
+    }
+    if ((!detail.data && !detail.error) || (!definition.data && !definition.error))
+      return <div className="min-h-12" aria-busy />;
+  }
+  return (
+    <McpAppDocumentFrame {...props} toolCall={toolCall} toolDefinition={definition.data?.tool} />
+  );
+}
+
+function McpAppDocumentFrame(
+  props: McpAppFrameProps & {
+    readonly toolDefinition: unknown;
+    readonly toolCall: Parameters<McpAppHost["setToolCall"]>[0] | undefined;
+  },
+) {
+  const { app, toolCall, toolDefinition } = props;
   const gt = useGT();
   const theme = useHtmlRenderTheme();
   const nativeTitlebarHeight = useNativeTitlebarHeight();
@@ -142,32 +203,8 @@ export function McpAppFrame(props: {
     setSrc(url.toString());
   }
 
-  const detail = useTurnItemDetail({
-    environmentId: props.environmentId,
-    threadId: props.threadId,
-    itemId: props.itemId,
-    revision: props.revision,
-  });
-  const storedItem = detail.data?.item;
-  // Keep tool-call identity stable for the host's delivery effect.
-  const toolCall =
-    storedItem?.type === "dynamic_tool"
-      ? {
-          arguments: storedItem.input,
-          result: (storedItem.output as { readonly result?: unknown } | undefined)?.result as
-            | McpAppCallToolResult
-            | undefined,
-        }
-      : undefined;
-
   const callTool = useAtomCommand(mcpAppEnvironment.callTool, { reportFailure: false });
   const toolInfo = useAtomCommand(mcpAppEnvironment.toolInfo, { reportFailure: false });
-  const toolDefinition = useEnvironmentQuery(
-    mcpAppEnvironment.toolInfoQuery({
-      environmentId: props.environmentId,
-      input: { threadId: props.threadId, itemId: props.itemId, name: app.tool },
-    }),
-  ).data?.tool;
   const readResource = useAtomCommand(mcpAppEnvironment.readResource, { reportFailure: false });
   const updateModelContext = useAtomCommand(mcpAppEnvironment.updateModelContext, {
     reportFailure: false,
@@ -465,86 +502,68 @@ export function McpAppFrame(props: {
   }
 
   const fullscreen = displayMode === "fullscreen";
-  const showAiPages = showAiMcpCardTargets(app, toolCall?.result);
+  // Preserve inline row height during fullscreen to prevent timeline jumps.
   return (
-    <>
-      {/* Preserve inline row height during fullscreen to prevent timeline jumps. */}
-      <div style={{ height }}>
-        <div
-          ref={attachBox}
-          // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
-          {...(fullscreenSupported
-            ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
-            : {})}
-          data-mcp-app-fullscreen={fullscreen ? "" : undefined}
-          className={cn(
-            "relative size-full overflow-hidden",
-            app.prefersBorder === true && !fullscreen && "rounded-lg border border-border",
-            fullscreen
-              ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
-              : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",
-          )}
-          // Keep the header clear of the native window controls.
-          style={fullscreen ? { paddingTop: nativeTitlebarHeight } : undefined}
-        >
-          {fullscreen ? (
-            <div
-              ref={attachFullscreenChrome}
-              className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
+    <div style={{ height }}>
+      <div
+        ref={attachBox}
+        // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
+        {...(fullscreenSupported
+          ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
+          : {})}
+        data-mcp-app-fullscreen={fullscreen ? "" : undefined}
+        className={cn(
+          "relative size-full overflow-hidden",
+          app.prefersBorder === true && !fullscreen && "rounded-lg border border-border",
+          fullscreen
+            ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
+            : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",
+        )}
+        // Keep the header clear of the native window controls.
+        style={fullscreen ? { paddingTop: nativeTitlebarHeight } : undefined}
+      >
+        {fullscreen ? (
+          <div
+            ref={attachFullscreenChrome}
+            className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
+          >
+            <span className="truncate">{app.server}</span>
+            <Button
+              aria-label={gt("Exit full screen")}
+              size="icon-sm"
+              variant="ghost"
+              onClick={() => setDisplayMode("inline")}
             >
-              <span className="truncate">{app.server}</span>
-              <Button
-                aria-label={gt("Exit full screen")}
-                size="icon-sm"
-                variant="ghost"
-                onClick={() => setDisplayMode("inline")}
-              >
-                <Minimize2Icon className="size-4" />
-              </Button>
-            </div>
-          ) : null}
-          {navigatedAway ? (
-            <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-              <T>
-                The <Var>{app.server}</Var> app left its page and was stopped
-              </T>
-            </p>
-          ) : src !== null ? (
-            <iframe
-              ref={attachFrame}
-              src={src}
-              title={gt("{server} app", { server: app.server })}
-              // Omitting allow-same-origin isolates the app from the session.
-              sandbox="allow-scripts allow-forms"
-              allow={mcpAppAllowAttribute(app.permissions)}
-              onLoad={onFrameLoad}
-              className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
-              style={{ colorScheme: theme.appearance }}
-            />
-          ) : asset._tag === "Failure" ? (
-            <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-              <T>
-                Unable to load the <Var>{app.server}</Var> app
-              </T>
-            </p>
-          ) : null}
-        </div>
+              <Minimize2Icon className="size-4" />
+            </Button>
+          </div>
+        ) : null}
+        {navigatedAway ? (
+          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+            <T>
+              The <Var>{app.server}</Var> app left its page and was stopped
+            </T>
+          </p>
+        ) : src !== null ? (
+          <iframe
+            ref={attachFrame}
+            src={src}
+            title={gt("{server} app", { server: app.server })}
+            // Omitting allow-same-origin isolates the app from the session.
+            sandbox="allow-scripts allow-forms"
+            allow={mcpAppAllowAttribute(app.permissions)}
+            onLoad={onFrameLoad}
+            className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
+            style={{ colorScheme: theme.appearance }}
+          />
+        ) : asset._tag === "Failure" ? (
+          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+            <T>
+              Unable to load the <Var>{app.server}</Var> app
+            </T>
+          </p>
+        ) : null}
       </div>
-      {showAiPages.length > 0 && !fullscreen && (
-        <div className="flex flex-wrap gap-1">
-          {showAiPages.map((page) => (
-            <ShowAiOpenButton
-              key={JSON.stringify([page.projectId, page.pageId, page.blockId, page.title])}
-              threadRef={{
-                environmentId: props.environmentId,
-                threadId: props.conversationThreadId,
-              }}
-              page={page}
-              label={showAiPages.length === 1 ? gt("Open in side panel") : page.title}
-            />
-          ))}
-        </div>
-      )}
-    </>
+    </div>
   );
 }

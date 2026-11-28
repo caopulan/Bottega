@@ -12985,7 +12985,6 @@
   "0f959b69c5eb2499": "Este libro electrónico requiere un lector compatible con su DRM.",
   "533f7af3d2552cd0": "Este no es un archivo de Office Open XML válido.",
   "62583e4b7129bafd": "Páginas de ShowAI",
-  "9e01171d8ee447f1": "Abrir {title} en el panel lateral",
   "25d83a64bed46b68": "Abrir el espacio de trabajo de ShowAI",
   "f362193a9704bd04": "Abrir en ShowAI",
   "6e1e7ef1db09ef70": "Abrir el espacio de trabajo",
@@ -13121,5 +13120,7 @@
   "95c3225ec2bbbe50": "Acepta y asigna tareas de bots en este entorno. Al pausar se conservan los bots, sus tareas y su memoria.",
   "8b2c359c535f1760": "Bot de destino",
   "bc719c735a9449d8": "Usar hilo como destino",
-  "557269b396b36dfa": "bot tareas memoria automatización"
+  "557269b396b36dfa": "bot tareas memoria automatización",
+  "df0b13433512d215": "Abrir",
+  "e9479fbd2e7d4855": "Abrir en el panel lateral de T3"
 }

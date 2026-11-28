@@ -1,5 +1,7 @@
-import { showAiMcpCardTargets } from "@t3tools/shared/showAiPageLink";
-import { MobileShowAiOpenButton } from "./ShowAiLibrarySheet";
+import { useAtomValue } from "@effect/atom-react";
+import { isShowAiSavedPageCard, showAiMcpCardRows } from "@t3tools/shared/showAiPageLink";
+import { serverEnvironment } from "../../state/server";
+import { MobileShowAiCard } from "./ShowAiLibrarySheet";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -90,8 +92,7 @@ function storedToolCall(
   };
 }
 
-/** WebViews reload when moved; tear down inline before opening fullscreen and recreate it on return. */
-export function ThreadMcpApp(props: {
+interface ThreadMcpAppProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly conversationThreadId: ThreadId;
@@ -102,7 +103,59 @@ export function ThreadMcpApp(props: {
   readonly displayMode?: "inline" | "fullscreen";
   readonly onExitFullscreen?: () => void;
   readonly height?: number;
-}) {
+}
+
+export function ThreadMcpApp(props: ThreadMcpAppProps) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const detail = useEnvironmentQuery(
+    orchestrationEnvironment.turnItem({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, itemId: props.itemId, revision: props.revision },
+    }),
+  );
+  const call = storedToolCall(detail.data?.item ?? null);
+  const definition = useEnvironmentQuery(
+    mcpAppEnvironment.toolInfoQuery({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, itemId: props.itemId, name: props.app.tool },
+    }),
+  );
+  if (
+    props.displayMode !== "fullscreen" &&
+    config?.environment.capabilities.showAiWorkbench &&
+    isShowAiSavedPageCard(props.app)
+  ) {
+    const rows = showAiMcpCardRows(props.app, call?.result, definition.data?.tool);
+    if (rows.length > 0) {
+      return (
+        <View className="gap-2" style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
+          {rows.map(({ key, page }) => (
+            <MobileShowAiCard
+              key={key}
+              page={page}
+              threadRef={{
+                environmentId: props.environmentId,
+                threadId: props.conversationThreadId,
+              }}
+            />
+          ))}
+        </View>
+      );
+    }
+    if ((!detail.data && !detail.error) || (!definition.data && !definition.error))
+      return <View className="min-h-12" />;
+  }
+  return <McpAppDocument {...props} call={call} toolDefinition={definition.data?.tool} />;
+}
+
+/** WebViews reload when moved; tear down inline before opening fullscreen and recreate it on return. */
+function McpAppDocument(
+  props: ThreadMcpAppProps & {
+    readonly toolDefinition: unknown;
+    readonly call: ReturnType<typeof storedToolCall>;
+  },
+) {
+  const { call, toolDefinition } = props;
   const gt = useGT();
   const [height, setHeight] = useState(MCP_APP_INLINE_MAX_HEIGHT);
   const [documentKey, setDocumentKeyState] = useState(0);
@@ -179,21 +232,6 @@ export function ThreadMcpApp(props: {
     if (!presentedFullscreen) return;
     return navigation.addListener("focus", () => returnedFromFullscreen());
   }, [navigation, presentedFullscreen]);
-
-  const detailAtom = orchestrationEnvironment.turnItem({
-    environmentId: props.environmentId,
-    input: { threadId: props.threadId, itemId: props.itemId, revision: props.revision },
-  });
-  const item = useEnvironmentQuery(detailAtom).data?.item;
-  const call = storedToolCall(item ?? null);
-  const showAiPages = showAiMcpCardTargets(app, call?.result);
-  const toolInfo = useEnvironmentQuery(
-    mcpAppEnvironment.toolInfoQuery({
-      environmentId: props.environmentId,
-      input: { threadId: props.threadId, itemId: props.itemId, name: app.tool },
-    }),
-  );
-  const toolDefinition = toolInfo.data?.tool;
 
   const callTool = useAtomCommand(mcpAppEnvironment.callTool, { reportFailure: false });
   const toolInfoCommand = useAtomCommand(mcpAppEnvironment.toolInfo, { reportFailure: false });
@@ -536,96 +574,85 @@ export function ThreadMcpApp(props: {
   }
 
   return (
-    <>
-      <View style={fullscreen ? { flex: 1 } : { height, marginBottom: ROW_BOTTOM_MARGIN }}>
-        {bridgeMissing ? (
-          // Only a server that binds the app to its document gets a bridge; without one the app cannot run.
-          <View className="flex-1 items-center justify-center rounded-lg border border-border px-4">
-            <Text className="text-center text-sm text-foreground-muted">
-              <T>
-                The <Var>{app.server}</Var> app needs a newer <Var>{PRODUCT_NAME}</Var> server on
-                this environment. Update the server to use it.
-              </T>
-            </Text>
-          </View>
-        ) : navigatedAway ? (
-          <View className="flex-1 items-center justify-center">
-            <Text className="text-sm text-foreground-muted">
-              <T>
-                The <Var>{app.server}</Var> app left its page and was stopped
-              </T>
-            </Text>
-          </View>
-        ) : uri !== null && !crashed ? (
-          <WebView<object>
-            key={`${documentKey}:${generation}:${uri}`}
-            ref={attachWebView}
-            onContentProcessDidTerminate={restart}
-            onRenderProcessGone={restart}
-            source={source!}
-            accessibilityLabel={gt("{server} app", { server: app.server })}
-            style={{ flex: 1, backgroundColor: "transparent" }}
-            nestedScrollEnabled
-            decelerationRate={webViewDecelerationRate}
-            originWhitelist={["*"]}
-            // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
-            onShouldStartLoadWithRequest={(request) =>
-              Platform.OS === "android" ||
-              request.isTopFrame === false ||
-              request.url === "about:blank"
+    <View style={fullscreen ? { flex: 1 } : { height, marginBottom: ROW_BOTTOM_MARGIN }}>
+      {bridgeMissing ? (
+        // Only a server that binds the app to its document gets a bridge; without one the app cannot run.
+        <View className="flex-1 items-center justify-center rounded-lg border border-border px-4">
+          <Text className="text-center text-sm text-foreground-muted">
+            <T>
+              The <Var>{app.server}</Var> app needs a newer <Var>{PRODUCT_NAME}</Var> server on this
+              environment. Update the server to use it.
+            </T>
+          </Text>
+        </View>
+      ) : navigatedAway ? (
+        <View className="flex-1 items-center justify-center">
+          <Text className="text-sm text-foreground-muted">
+            <T>
+              The <Var>{app.server}</Var> app left its page and was stopped
+            </T>
+          </Text>
+        </View>
+      ) : uri !== null && !crashed ? (
+        <WebView<object>
+          key={`${documentKey}:${generation}:${uri}`}
+          ref={attachWebView}
+          onContentProcessDidTerminate={restart}
+          onRenderProcessGone={restart}
+          source={source!}
+          accessibilityLabel={gt("{server} app", { server: app.server })}
+          style={{ flex: 1, backgroundColor: "transparent" }}
+          nestedScrollEnabled
+          decelerationRate={webViewDecelerationRate}
+          originWhitelist={["*"]}
+          // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
+          onShouldStartLoadWithRequest={(request) =>
+            Platform.OS === "android" ||
+            request.isTopFrame === false ||
+            request.url === "about:blank"
+          }
+          setSupportMultipleWindows={false}
+          onLoadEnd={() => setLoaded(true)}
+          onError={() => setCrashed(true)}
+          onHttpError={() => setCrashed(true)}
+          onMessage={(event: WebViewMessageEvent) => {
+            let envelope: unknown;
+            try {
+              envelope = JSON.parse(event.nativeEvent.data);
+            } catch {
+              return;
             }
-            setSupportMultipleWindows={false}
-            onLoadEnd={() => setLoaded(true)}
-            onError={() => setCrashed(true)}
-            onHttpError={() => setCrashed(true)}
-            onMessage={(event: WebViewMessageEvent) => {
-              let envelope: unknown;
-              try {
-                envelope = JSON.parse(event.nativeEvent.data);
-              } catch {
-                return;
-              }
-              if (!Predicate.isObject(envelope) || envelope.secret !== secret) return;
-              const message = envelope.message;
-              if (Predicate.isObject(message) && message.t3 === "navigated") {
-                host?.dispose();
-                setNavigatedAway(true);
-                return;
-              }
-              if (Predicate.isObject(message) && message.t3 === "unlinked") {
-                host?.dispose();
-                setBridgeMissing(true);
-                return;
-              }
-              userActive.current = envelope.active === true;
-              host?.receive(message);
-              userActive.current = false;
-            }}
-          />
-        ) : asset._tag === "Failure" || crashed ? (
-          <View className="flex-1 items-center justify-center">
-            <Text className="text-sm text-foreground-muted">
-              <T>
-                Unable to load the <Var>{app.server}</Var> app
-              </T>
-            </Text>
-          </View>
-        ) : null}
-        {uri !== null && !loaded && !crashed && !navigatedAway && !bridgeMissing ? (
-          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-            <AppActivityIndicator />
-          </View>
-        ) : null}
-      </View>
-      {!fullscreen &&
-        showAiPages.map((page) => (
-          <MobileShowAiOpenButton
-            key={JSON.stringify([page.projectId, page.pageId, page.blockId, page.title])}
-            threadRef={{ environmentId: props.environmentId, threadId: props.conversationThreadId }}
-            page={page}
-            label={showAiPages.length === 1 ? gt("Open in browser tab") : page.title}
-          />
-        ))}
-    </>
+            if (!Predicate.isObject(envelope) || envelope.secret !== secret) return;
+            const message = envelope.message;
+            if (Predicate.isObject(message) && message.t3 === "navigated") {
+              host?.dispose();
+              setNavigatedAway(true);
+              return;
+            }
+            if (Predicate.isObject(message) && message.t3 === "unlinked") {
+              host?.dispose();
+              setBridgeMissing(true);
+              return;
+            }
+            userActive.current = envelope.active === true;
+            host?.receive(message);
+            userActive.current = false;
+          }}
+        />
+      ) : asset._tag === "Failure" || crashed ? (
+        <View className="flex-1 items-center justify-center">
+          <Text className="text-sm text-foreground-muted">
+            <T>
+              Unable to load the <Var>{app.server}</Var> app
+            </T>
+          </Text>
+        </View>
+      ) : null}
+      {uri !== null && !loaded && !crashed && !navigatedAway && !bridgeMissing ? (
+        <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+          <AppActivityIndicator />
+        </View>
+      ) : null}
+    </View>
   );
 }
