@@ -1,0 +1,113 @@
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+import { render } from "../../../test/render";
+import { AgentWeeklyUsageGrid } from "./BotAgentWeeklyUsage";
+
+const environmentId = EnvironmentId.make("test");
+const now = Date.parse("2026-09-03T11:00:00.000Z");
+
+function provider(driver: "codex" | "claudeAgent", usedPercent: number): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt: "2026-09-03T11:00:00.000Z",
+      windows: [
+        {
+          id: "weekly",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent,
+          resetsAt: "2026-09-06T12:00:00.000Z",
+          windowDurationMins: 10_080,
+        },
+      ],
+    },
+  };
+}
+
+describe("AgentWeeklyUsageGrid", () => {
+  it("updates its rows, column count, and weekly pace with the provider snapshot", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1280, 800);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await using screen = await render(
+      <AgentWeeklyUsageGrid
+        environmentId={environmentId}
+        config={{ providers: [provider("codex", 32), provider("claudeAgent", 71)] }}
+        now={now}
+      />,
+    );
+    const region = () => screen.getByRole("region", { name: "Usage limits" });
+
+    expect(getComputedStyle(region().element()).gridTemplateColumns.split(" ")).toHaveLength(2);
+    await expect
+      .element(
+        screen.getByRole("img", {
+          name: "Codex: 32% used",
+        }),
+      )
+      .toBeVisible();
+    expect(screen.getByTestId("agent-weekly-pace-codex").element().style.left).toContain("57%");
+
+    await screen.rerender(
+      <AgentWeeklyUsageGrid
+        environmentId={environmentId}
+        config={{ providers: [provider("claudeAgent", 71)] }}
+        now={now}
+      />,
+    );
+
+    expect(getComputedStyle(region().element()).gridTemplateColumns.split(" ")).toHaveLength(1);
+    await expect.element(screen.getByRole("img", { name: "Claude: 71% used" })).toBeVisible();
+    await expect.element(screen.getByRole("img", { name: /^Codex:/ })).not.toBeInTheDocument();
+
+    const withoutWeekly = provider("codex", 32);
+    await screen.rerender(
+      <AgentWeeklyUsageGrid
+        environmentId={environmentId}
+        config={{
+          providers: [
+            {
+              ...withoutWeekly,
+              usageLimits: {
+                ...withoutWeekly.usageLimits!,
+                windows: [
+                  {
+                    id: "session",
+                    kind: "session",
+                    label: "Session",
+                    usedPercent: 32,
+                  },
+                ],
+              },
+            },
+          ],
+        }}
+        now={now}
+      />,
+    );
+
+    await expect.element(region()).not.toBeInTheDocument();
+  });
+});
