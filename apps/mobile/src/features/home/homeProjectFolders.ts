@@ -1,10 +1,15 @@
+import {
+  groupSidebarThreadsByProject,
+  isSidebarThreadActive,
+  resolveSidebarFolderDot,
+  selectSidebarProjectThreadPage,
+} from "@t3tools/client-runtime/state/sidebar-presentation";
+import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
-import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "./homeThreadList";
 import {
-  resolveThreadListV2RowStatus,
-  threadHasUnseenCompletion,
   threadListV2ListItemsAreEqual,
   type ThreadListV2ListItem,
   type ThreadListV2ThreadListItem,
@@ -21,31 +26,22 @@ export interface HomeProjectFolderListItem {
   readonly status: HomeProjectFolderStatus | null;
 }
 
-export type HomeSidebarListItem = ThreadListV2ListItem | HomeProjectFolderListItem;
+export const PROJECT_HISTORY_PAGE_COUNT = 10;
 
-export function resolveHomeProjectFolderStatus(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-): HomeProjectFolderStatus | null {
-  const statuses = new Set(threads.map(resolveThreadListV2RowStatus));
-  if (
-    statuses.has("approval") ||
-    statuses.has("input") ||
-    statuses.has("request") ||
-    statuses.has("limited")
-  ) {
-    return "attention";
-  }
-  if (statuses.has("failed")) return "failed";
-  if (
-    threads.some(
-      (thread) =>
-        resolveThreadListV2RowStatus(thread) === "ready" && threadHasUnseenCompletion(thread),
-    )
-  ) {
-    return "unread";
-  }
-  return statuses.has("working") ? "working" : null;
+export interface HomeProjectHistoryListItem {
+  readonly type: "v2-project-history";
+  readonly key: string;
+  readonly projectKey: string;
+  readonly hiddenCount: number;
+  readonly expanded: boolean;
 }
+
+export type HomeSidebarListItem =
+  | ThreadListV2ListItem
+  | HomeProjectFolderListItem
+  | HomeProjectHistoryListItem;
+
+export const resolveHomeProjectFolderStatus = resolveSidebarFolderDot;
 
 export function buildHomeProjectFolderItems(input: {
   readonly items: ReadonlyArray<ThreadListV2ListItem>;
@@ -54,6 +50,10 @@ export function buildHomeProjectFolderItems(input: {
   readonly selectedProjectKey: string | null;
   readonly selectedThreadKey: string | null;
   readonly searching: boolean;
+  readonly now: string;
+  readonly historyLimits?: ReadonlyMap<string, number>;
+  readonly parkedHistoryRows?: ReadonlyArray<ThreadListV2ThreadListItem>;
+  readonly unloadedHistoryCounts?: ReadonlyMap<string, number>;
 }): HomeSidebarListItem[] {
   if (input.searching || input.projects.length === 0) return [...input.items];
 
@@ -66,77 +66,111 @@ export function buildHomeProjectFolderItems(input: {
   const activeEnd = firstShelfIndex < 0 ? input.items.length : firstShelfIndex;
   const activeItems = input.items.slice(0, activeEnd);
   const shelves = input.items.slice(activeEnd);
-  const projectByProjectKey = new Map(
-    input.projects.flatMap((project) =>
-      project.projectRefs.map(
-        (ref) => [scopedProjectKey(ref.environmentId, ref.projectId), project] as const,
-      ),
-    ),
+  const rows = activeItems.filter(
+    (item): item is ThreadListV2ThreadListItem => item.type === "v2-thread",
   );
-  const rowsByProject = new Map<string, ThreadListV2ThreadListItem[]>();
-  const result: HomeSidebarListItem[] = [];
-
-  for (const item of activeItems) {
-    if (item.type !== "v2-thread") {
-      result.push(item);
-      continue;
-    }
-    const project = projectByProjectKey.get(
-      scopedProjectKey(item.item.thread.environmentId, item.item.thread.projectId),
-    );
-    if (project === undefined || project.representative.isScratch) {
-      result.push(item);
-      continue;
-    }
-    const rows = rowsByProject.get(project.key) ?? [];
-    rows.push(item);
-    rowsByProject.set(project.key, rows);
-  }
-
-  const orderedProjects = [
-    ...input.projects.filter((project) => !project.archived),
+  const rowByThread = new Map(rows.map((row) => [row.item.thread, row]));
+  const projectGroups = [
+    ...pickableProjectGroups(input.projects),
     ...input.projects.filter((project) => project.archived),
+  ].map((project) => ({
+    project,
+    isScratch: project.representative.isScratch,
+    memberProjectRefs: project.projectRefs,
+  }));
+  const isOpen = (thread: EnvironmentThreadShell) =>
+    scopedThreadKey(thread.environmentId, thread.id) === input.selectedThreadKey;
+  const isActive = (thread: EnvironmentThreadShell) =>
+    isSidebarThreadActive(thread, thread.lastVisitedAt ?? undefined, Date.parse(input.now));
+  const grouped = groupSidebarThreadsByProject({
+    groups: projectGroups,
+    pinnedThreads: rows.filter((row) => row.item.pinned).map((row) => row.item.thread),
+    activeThreads: rows.filter((row) => !row.item.pinned).map((row) => row.item.thread),
+    isActive,
+    keepEmpty: ({ project }) =>
+      input.selectedProjectKey === project.key || (project.pinned && !project.archived),
+  });
+  const result: HomeSidebarListItem[] = [
+    ...activeItems.filter((item) => item.type !== "v2-thread"),
+    ...grouped.rootPinnedThreads.map((thread) => rowByThread.get(thread)!),
+    ...grouped.rootActiveThreads.map((thread) => rowByThread.get(thread)!),
   ];
-  for (const project of orderedProjects) {
-    if (project.representative.isScratch) continue;
-    const rows = rowsByProject.get(project.key) ?? [];
-    const keepEmpty =
-      input.selectedProjectKey === project.key || (project.pinned && !project.archived);
-    if (rows.length === 0 && !keepEmpty) continue;
+  for (const {
+    group: { project },
+    threads,
+  } of grouped.folders) {
     const collapsed = input.collapsedProjectKeys.has(project.key);
-    const hiddenRows = collapsed
-      ? rows.filter(
-          (row) =>
-            scopedThreadKey(row.item.thread.environmentId, row.item.thread.id) !==
-            input.selectedThreadKey,
-        )
-      : [];
+    const historyLimit = input.historyLimits?.get(project.key) ?? 0;
+    const pinned = project.pinned && !project.representative.isScratch;
+    const members = new Set(
+      project.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+    );
+    const parked = (input.parkedHistoryRows ?? []).filter((row) =>
+      members.has(`${row.item.thread.environmentId}:${row.item.thread.projectId}`),
+    );
+    const folderRows = [...threads.map((thread) => rowByThread.get(thread)!), ...parked];
+    const page =
+      pinned && !collapsed
+        ? selectSidebarProjectThreadPage({
+            threads: folderRows,
+            isDefaultVisible: (row) =>
+              row.item.variant === "card" &&
+              (row.item.pinned || isOpen(row.item.thread) || isActive(row.item.thread)),
+            isOpenThread: (row) => isOpen(row.item.thread),
+            historyLimit,
+          })
+        : null;
+    const visible = collapsed
+      ? folderRows.filter((row) => isOpen(row.item.thread))
+      : (page?.threads ?? folderRows);
+    const visibleKeys = new Set(visible.map((row) => row.key));
+    const hidden = collapsed ? folderRows.filter((row) => !visibleKeys.has(row.key)) : [];
     result.push({
       type: "v2-project-folder",
       key: `v2-project-folder:${project.key}`,
       project,
       collapsed,
-      hiddenCount: hiddenRows.length,
-      status: resolveHomeProjectFolderStatus(hiddenRows.map((row) => row.item.thread)),
+      hiddenCount: hidden.length,
+      status: resolveSidebarFolderDot(hidden.map((row) => row.item.thread)),
     });
-    const hiddenKeys = new Set(hiddenRows.map((row) => row.key));
-    for (const row of rows) {
-      if (!hiddenKeys.has(row.key)) {
-        result.push({ ...row, projectFolderKey: project.key, showTrailingDivider: false });
-      }
+    for (const row of visible)
+      result.push({ ...row, projectFolderKey: project.key, showTrailingDivider: false });
+    const hiddenCount =
+      (page?.hiddenHistoryCount ?? 0) + (input.unloadedHistoryCounts?.get(project.key) ?? 0);
+    if (page !== null && (hiddenCount > 0 || historyLimit > 0)) {
+      result.push({
+        type: "v2-project-history",
+        key: `v2-project-history:${project.key}`,
+        projectKey: project.key,
+        hiddenCount,
+        expanded: historyLimit > 0,
+      });
     }
   }
-
   result.push(...shelves);
-  return result.map((item, index) => {
-    if (item.type !== "v2-thread" && item.type !== "v2-pending") return item;
-    const next = result[index + 1];
-    const showTrailingDivider =
-      next?.type === "v2-thread" || (next?.type === "v2-pending" && !next.showPendingDivider);
-    return item.showTrailingDivider === showTrailingDivider
-      ? item
-      : { ...item, showTrailingDivider };
-  });
+  const rowsBySection = new Map<string, ThreadListV2ThreadListItem[]>();
+  for (const item of result) {
+    if (item.type !== "v2-thread" || item.item.variant !== "card") continue;
+    const key = `${item.projectFolderKey ?? "root"}:${item.item.pinned ? "pinned" : "active"}`;
+    const rows = rowsBySection.get(key) ?? [];
+    rows.push(item);
+    rowsBySection.set(key, rows);
+  }
+  const rowsWithMoves = new Map<string, ThreadListV2ThreadListItem>();
+  for (const rows of rowsBySection.values()) {
+    for (const [index, row] of rows.entries()) {
+      const before = rows[index - 1]?.item.thread;
+      const after = rows[index + 1]?.item.thread;
+      rowsWithMoves.set(row.key, {
+        ...row,
+        canMoveUp: row.canMoveUp && before !== undefined,
+        canMoveDown: row.canMoveDown && after !== undefined,
+        ...(before ? { moveUpTarget: scopedThreadKey(before.environmentId, before.id) } : {}),
+        ...(after ? { moveDownTarget: scopedThreadKey(after.environmentId, after.id) } : {}),
+      });
+    }
+  }
+  return result.map((item) => rowsWithMoves.get(item.key) ?? item);
 }
 
 export function homeSidebarItemsAreEqual(
@@ -153,5 +187,17 @@ export function homeSidebarItemsAreEqual(
       previous.status === item.status
     );
   }
-  return previous.type !== "v2-project-folder" && threadListV2ListItemsAreEqual(previous, item);
+  if (item.type === "v2-project-history") {
+    return (
+      previous.type === "v2-project-history" &&
+      previous.key === item.key &&
+      previous.hiddenCount === item.hiddenCount &&
+      previous.expanded === item.expanded
+    );
+  }
+  return (
+    previous.type !== "v2-project-folder" &&
+    previous.type !== "v2-project-history" &&
+    threadListV2ListItemsAreEqual(previous, item)
+  );
 }

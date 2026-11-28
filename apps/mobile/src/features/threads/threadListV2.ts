@@ -1,3 +1,14 @@
+import {
+  hasUnseenCompletion as threadHasUnseenCompletion,
+  resolveSidebarThreadSection,
+  resolveSidebarRowStatus as resolveThreadListV2RowStatus,
+  type SidebarThreadStatus,
+} from "@t3tools/client-runtime/state/sidebar-presentation";
+export {
+  hasUnseenCompletion as threadHasUnseenCompletion,
+  resolveSidebarThreadStatus as resolveThreadListV2Status,
+  resolveSidebarRowStatus as resolveThreadListV2RowStatus,
+} from "@t3tools/client-runtime/state/sidebar-presentation";
 import { msg } from "gt-react-native";
 import {
   canSnooze,
@@ -9,10 +20,7 @@ import {
   snoozeWakeLabel,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  hasUnseenRunFailure,
-  type SnoozePreset,
-} from "@t3tools/client-runtime/state/thread-settled";
+import { type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import {
@@ -68,15 +76,7 @@ export function resolveThreadListV2ProviderDrivers(
   return currentDriver === undefined ? [] : drivers;
 }
 
-export type ThreadListV2Status =
-  | "approval"
-  | "input"
-  | "request"
-  | "working"
-  | "waiting"
-  | "failed"
-  | "limited"
-  | "ready";
+export type ThreadListV2Status = SidebarThreadStatus;
 export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
 
 /**
@@ -242,21 +242,6 @@ export function threadListV2LayoutTime(input: {
 export const THREAD_LIST_V2_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_V2_SETTLED_PAGE_COUNT = 25;
 
-export function threadHasUnseenCompletion(
-  thread: Pick<EnvironmentThreadShell, "latestRun" | "lastVisitedAt">,
-): boolean {
-  const completedAt = thread.latestRun?.completedAt;
-  if (!completedAt) return false;
-  const status = thread.latestRun?.status;
-  if (status === "interrupted" || status === "cancelled") return false;
-  const completedAtMs = Date.parse(completedAt);
-  if (Number.isNaN(completedAtMs)) return false;
-  if (!thread.lastVisitedAt) return false;
-  const lastVisitedAtMs = Date.parse(thread.lastVisitedAt);
-  if (Number.isNaN(lastVisitedAtMs)) return true;
-  return completedAtMs > lastVisitedAtMs;
-}
-
 export function resolveThreadListV2WokeAt(
   thread: EnvironmentThreadShell,
   options: { readonly now: string },
@@ -269,45 +254,6 @@ export function resolveThreadListV2WokeAt(
   return !Number.isNaN(wokeAtMs) && (Number.isNaN(lastVisitedAtMs) || lastVisitedAtMs < wokeAtMs)
     ? wokeAt
     : null;
-}
-
-export function resolveThreadListV2Status(
-  thread: Pick<
-    EnvironmentThreadShell,
-    | "hasPendingApprovals"
-    | "hasPendingUserInput"
-    | "pendingSubagentRequest"
-    | "pendingGuestMessageCount"
-    | "runtime"
-    | "blockedOnThreadWait"
-  >,
-): ThreadListV2Status {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
-    return "approval";
-  }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-    return "input";
-  }
-  // A guest is waiting on the owner; the agent's own requests come first.
-  if ((thread.pendingGuestMessageCount ?? 0) > 0) {
-    return "request";
-  }
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
-    return "waiting";
-  }
-  if (
-    thread.runtime !== null &&
-    ["preparing", "queued", "starting", "running", "waiting"].includes(thread.runtime.status)
-  ) {
-    return "working";
-  }
-  if (thread.runtime?.status === "idle") {
-    return "waiting";
-  }
-  if (thread.runtime?.status === "failed") {
-    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
-  }
-  return "ready";
 }
 
 export function threadListV2RowAccessibilityLabel(
@@ -340,17 +286,6 @@ export function threadListV2RowAccessibilityLabel(
   ]
     .filter((part) => part !== null)
     .join(", ");
-}
-
-/** Row status: a failure the user has already opened settles to ready, like Done. */
-export function resolveThreadListV2RowStatus(
-  thread: Parameters<typeof resolveThreadListV2Status>[0] &
-    Pick<EnvironmentThreadShell, "latestRun" | "lastVisitedAt">,
-): ThreadListV2Status {
-  const status = resolveThreadListV2Status(thread);
-  // A runtime failure without a failed run has nothing to date it, so it stays.
-  if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
-  return hasUnseenRunFailure(thread) ? status : "ready";
 }
 
 function parseTimestampMs(isoDate: string): number {
@@ -447,6 +382,8 @@ export interface ThreadListV2ThreadListItem {
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
   readonly projectFolderKey?: string;
+  readonly moveUpTarget?: string;
+  readonly moveDownTarget?: string;
 }
 
 export interface ThreadListV2PendingListItem {
@@ -523,7 +460,9 @@ export function threadListV2ListItemsAreEqual(
         previous.hasQueuedMessages === item.hasQueuedMessages &&
         previous.canMoveUp === item.canMoveUp &&
         previous.canMoveDown === item.canMoveDown &&
-        previous.projectFolderKey === item.projectFolderKey
+        previous.projectFolderKey === item.projectFolderKey &&
+        previous.moveUpTarget === item.moveUpTarget &&
+        previous.moveDownTarget === item.moveDownTarget
       );
     case "v2-pending":
       return (
@@ -715,6 +654,7 @@ function sortSettledThreadsReusingLast(
 
 export function buildThreadListV2Items(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
+  readonly excludedParkedProjectKeys?: ReadonlySet<string>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs?: ReadonlyArray<{
@@ -799,8 +739,16 @@ export function buildThreadListV2Items(input: {
     }
     const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
     const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
-    if (supportsSnooze && effectiveSnoozed(thread, { now })) {
-      snoozed.push(thread);
+    const hasQueuedMessages =
+      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true;
+    const section = resolveSidebarThreadSection({
+      snoozed: supportsSnooze && effectiveSnoozed(thread, { now }),
+      settled: supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages,
+      pinned: thread.pinnedAt != null,
+    });
+    if (section === "snoozed") {
+      if (!input.excludedParkedProjectKeys?.has(`${thread.environmentId}:${thread.projectId}`))
+        snoozed.push(thread);
       if (
         thread.snoozedUntil != null &&
         (nextSnoozeWakeAt === null ||
@@ -810,11 +758,10 @@ export function buildThreadListV2Items(input: {
       }
       continue;
     }
-    const hasQueuedMessages =
-      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true;
-    if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
-      settled.push(thread);
-    } else if (thread.pinnedAt != null) {
+    if (section === "settled") {
+      if (!input.excludedParkedProjectKeys?.has(`${thread.environmentId}:${thread.projectId}`))
+        settled.push(thread);
+    } else if (section === "pinned") {
       pinned.push(thread);
     } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {
       working.push(thread);

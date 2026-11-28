@@ -78,8 +78,9 @@ import {
 } from "./threadListV2";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { SidebarStatusStrip } from "./SidebarStatusStrip";
 import { BotSidebar } from "../bots/BotSidebar";
-import { HomeProjectFolderRow } from "../home/HomeProjectFolderRow";
+import { HomeProjectFolderRow, HomeProjectHistoryRow } from "../home/HomeProjectFolderRow";
 import {
   buildHomeProjectFolderItems,
   homeSidebarItemsAreEqual,
@@ -198,10 +199,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       sortHomeProjectScopes({
         scopes: projectScopes,
         threads,
-        pendingTasks: [],
-        projectSortOrder: "updated_at",
+        projectSortOrder: options.projectSortOrder,
       }),
-    [projectScopes, threads],
+    [projectScopes, threads, options.projectSortOrder],
   );
   const projectFilterOptions = pickableProjectGroups(orderedProjectScopes).map((scope) => ({
     key: scope.key,
@@ -279,13 +279,25 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
-  const { collapsedProjectKeys, toggleProjectFolder } = useHomeProjectFolderPreferences();
+  const {
+    collapsedProjectKeys,
+    toggleProjectFolder,
+    historyLimits,
+    showMoreProjectThreads,
+    collapseProjectHistory,
+  } = useHomeProjectFolderPreferences();
   const searching = props.searchQuery.trim().length > 0;
+  const folderProjects = useMemo(
+    () => (selectedProjectScope === null ? orderedProjectScopes : [selectedProjectScope]),
+    [selectedProjectScope, orderedProjectScopes],
+  );
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    parkedHistoryRows,
+    unloadedHistoryCounts,
   } = useThreadListV2({
     threads: launchingThreads,
     pendingTasks,
@@ -302,7 +314,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
-    workingShelfEnabled: workingShelfEnabled && searching,
+    workingShelfEnabled,
+    projectHistory: workingShelfEnabled
+      ? undefined
+      : { projects: folderProjects, limits: historyLimits, collapsed: collapsedProjectKeys },
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
@@ -312,20 +327,28 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     () =>
       buildHomeProjectFolderItems({
         items: threadListV2Items,
-        projects: selectedProjectScope === null ? orderedProjectScopes : [selectedProjectScope],
+        projects: folderProjects,
+        now,
+        historyLimits,
+        parkedHistoryRows,
+        unloadedHistoryCounts,
         collapsedProjectKeys,
         selectedProjectKey,
         selectedThreadKey: selectedThreadKey ?? null,
-        searching,
+        searching: searching || workingShelfEnabled,
       }),
     [
       threadListV2Items,
-      selectedProjectScope,
-      orderedProjectScopes,
+      folderProjects,
+      now,
+      historyLimits,
+      parkedHistoryRows,
+      unloadedHistoryCounts,
       collapsedProjectKeys,
       selectedProjectKey,
       selectedThreadKey,
       searching,
+      workingShelfEnabled,
     ],
   );
   const listItems: readonly SidebarListItem[] =
@@ -411,6 +434,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
     switch (item.type) {
+      case "v2-project-history":
+        return (
+          <HomeProjectHistoryRow
+            item={item}
+            onShowMore={showMoreProjectThreads}
+            onCollapse={collapseProjectHistory}
+            sidebar
+          />
+        );
       case "v2-project-folder":
         return (
           <HomeProjectFolderRow
@@ -463,6 +495,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             thread={thread}
             variant={item.item.variant}
             projectFolder={item.projectFolderKey !== undefined}
+            animationVisible={props.visible}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
             pinned={item.item.pinned}
@@ -525,7 +558,24 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onPinThread={pinThread}
             onUnpinThread={unpinThread}
             onSetThreadAutoSettle={setThreadAutoSettle}
-            onMoveThread={moveThread}
+            onMoveThread={(source, direction) => {
+              const target =
+                direction === "up"
+                  ? item.moveUpTarget
+                  : direction === "down"
+                    ? item.moveDownTarget
+                    : undefined;
+              void moveThread(
+                source,
+                target === undefined
+                  ? direction
+                  : {
+                      targetId: target,
+                      placement: direction === "up" ? "before" : "after",
+                      section: item.item.pinned ? "pinned" : "active",
+                    },
+              );
+            }}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
             simultaneousSwipeGesture={sidebarScrollGesture}
@@ -661,7 +711,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
                 drawDistance={500}
-                estimatedItemSize={64}
+                estimatedItemSize={40}
                 extraData={listExtraData}
                 getItemType={(item) => item.type}
                 itemsAreEqual={sidebarItemsAreEqual}
@@ -674,7 +724,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 contentContainerStyle={[
                   styles.threadListContent,
                   {
-                    paddingBottom: Math.max(insets.bottom, 16) + 16,
+                    paddingBottom: Math.max(insets.bottom, 16) + 64,
                     paddingTop: 6,
                   },
                 ]}
@@ -689,6 +739,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
+          <SidebarStatusStrip
+            threads={launchingThreads}
+            projects={projects}
+            onSelectThread={handleSelectThread}
+            now={now}
+            active={props.visible}
+            sidebar
+            style={{ position: "absolute", left: 0, right: 0, bottom: Math.max(insets.bottom, 16) }}
+          />
           <ThreadUndoNotice visible={props.visible} />
         </View>
       </>
@@ -722,7 +781,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
                 drawDistance={500}
-                estimatedItemSize={64}
+                estimatedItemSize={40}
                 extraData={listExtraData}
                 getItemType={(item) => item.type}
                 itemsAreEqual={sidebarItemsAreEqual}
@@ -730,9 +789,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 renderItem={renderListItem}
                 ListHeaderComponent={<BotSidebar sidebar />}
                 contentContainerStyle={{
-                  paddingBottom: floatingTabsEnabled
-                    ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
-                    : Math.max(insets.bottom, 16) + fabClearance - insets.bottom,
+                  paddingBottom:
+                    48 +
+                    (floatingTabsEnabled
+                      ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
+                      : Math.max(insets.bottom, 16) + fabClearance - insets.bottom),
                   paddingTop: 6,
                 }}
                 keyboardDismissMode="on-drag"
@@ -749,6 +810,22 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         )}
       </View>
       {header}
+      <SidebarStatusStrip
+        threads={launchingThreads}
+        projects={projects}
+        onSelectThread={handleSelectThread}
+        now={now}
+        active={props.visible}
+        sidebar
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: floatingTabsEnabled
+            ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
+            : Math.max(insets.bottom, 16) + fabClearance - insets.bottom,
+        }}
+      />
       <ThreadUndoNotice visible={props.visible} />
     </View>
   );

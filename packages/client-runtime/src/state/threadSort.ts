@@ -138,13 +138,22 @@ export function getThreadSortTimestamp(
   return getLatestUserMessageTimestamp(thread);
 }
 
-function activeThreadAnchorTimestampMs(thread: {
+type ActiveThreadAnchor = {
   readonly createdAt: string;
   readonly unsettledAt?: string | null | undefined;
-}): number {
+  readonly latestUserAuthoredMessageAt?: string | null | undefined;
+  readonly latestRun?: { readonly requestedAt?: string | null | undefined } | null | undefined;
+};
+
+export function activeThreadAnchorTimestampMs(thread: ActiveThreadAnchor): number {
   return Math.max(
     toSortableTimestamp(thread.createdAt) ?? 0,
     toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
+    toSortableTimestamp(
+      (thread.latestUserAuthoredMessageAt === undefined
+        ? thread.latestRun?.requestedAt
+        : thread.latestUserAuthoredMessageAt) ?? undefined,
+    ) ?? 0,
   );
 }
 
@@ -263,11 +272,11 @@ const IMPLIED_KEY_MAX_MS = 26 ** IMPLIED_KEY_WIDTH - 1;
  * anchor time, newest first, in a tier ahead of every arranged key. A move then only writes
  * the moved thread, even beside threads whose server is offline.
  */
-export function activeThreadSortKey(thread: {
-  readonly createdAt: string;
-  readonly unsettledAt?: string | null | undefined;
-  readonly activeOrderKey?: string | null | undefined;
-}): string {
+export function activeThreadSortKey(
+  thread: ActiveThreadAnchor & {
+    readonly activeOrderKey?: string | null | undefined;
+  },
+): string {
   if (thread.activeOrderKey != null) return thread.activeOrderKey;
   let value =
     IMPLIED_KEY_MAX_MS -
@@ -282,10 +291,8 @@ export function activeThreadSortKey(thread: {
 }
 
 export function sortActiveThreadsByOrderKey<
-  T extends {
+  T extends ActiveThreadAnchor & {
     readonly id: string;
-    readonly createdAt: string;
-    readonly unsettledAt?: string | null | undefined;
     readonly activeOrderKey?: string | null | undefined;
     readonly environmentId?: string | undefined;
   },

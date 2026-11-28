@@ -95,7 +95,6 @@ const sidebarProjectOrderFamily = Atom.family((mode: SidebarProjectGroupingMode)
         projectGroupingMode: mode,
       }),
       threads: get(environmentThreadShells.threadShellsAtom),
-      pendingTasks: [],
       projectSortOrder: "updated_at",
     }).map((scope) => ({
       memberProjectRefs: scope.projectRefs,

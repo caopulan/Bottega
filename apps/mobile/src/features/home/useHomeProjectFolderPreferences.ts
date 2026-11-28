@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { PROJECT_HISTORY_PAGE_COUNT } from "./homeProjectFolders";
 
 export function useHomeProjectFolderPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -28,5 +29,24 @@ export function useHomeProjectFolderPreferences() {
     });
   };
 
-  return { collapsedProjectKeys, toggleProjectFolder } as const;
+  const [historyLimits, setHistoryLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const showMoreProjectThreads = (projectKey: string) =>
+    setHistoryLimits((current) => {
+      const next = new Map(current);
+      next.set(projectKey, (next.get(projectKey) ?? 0) + PROJECT_HISTORY_PAGE_COUNT);
+      return next;
+    });
+  const collapseProjectHistory = (projectKey: string) =>
+    setHistoryLimits((current) => {
+      const next = new Map(current);
+      next.delete(projectKey);
+      return next;
+    });
+  return {
+    collapsedProjectKeys,
+    toggleProjectFolder,
+    historyLimits,
+    showMoreProjectThreads,
+    collapseProjectHistory,
+  } as const;
 }

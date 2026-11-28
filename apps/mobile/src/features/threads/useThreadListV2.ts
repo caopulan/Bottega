@@ -1,4 +1,9 @@
-import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
+import {
+  unloadedOlderSettledCount,
+  type OlderSettledScope,
+} from "@t3tools/client-runtime/state/threads";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import type { HomeProjectScope } from "../home/homeThreadList";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useMemo, useSyncExternalStore } from "react";
 
@@ -66,6 +71,11 @@ export function useThreadListV2(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
+  readonly projectHistory?: {
+    readonly projects: ReadonlyArray<HomeProjectScope>;
+    readonly limits: ReadonlyMap<string, number>;
+    readonly collapsed: ReadonlySet<string>;
+  };
 }) {
   const { threads, workingShelfEnabled } = input;
   const layoutTime = useMemo(
@@ -132,10 +142,127 @@ export function useThreadListV2(input: {
     visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
   });
   const { isListed, unloadedCount } = olderSettledShelf;
+  const historyProjectScopes = input.projectHistory?.projects;
+  const collapsedHistoryProjects = input.projectHistory?.collapsed;
+  const projectHistoryLimits = input.projectHistory?.limits;
+  const historyProjects = useMemo(
+    () =>
+      input.searchQuery.trim().length > 0
+        ? []
+        : (historyProjectScopes ?? []).filter(
+            (project) =>
+              project.pinned &&
+              !project.representative.isScratch &&
+              !collapsedHistoryProjects?.has(project.key),
+          ),
+    [historyProjectScopes, collapsedHistoryProjects, input.searchQuery],
+  );
+  const expandedHistory = useMemo(
+    () => historyProjects.filter((project) => (projectHistoryLimits?.get(project.key) ?? 0) > 0),
+    [historyProjects, projectHistoryLimits],
+  );
+  const expandedHistoryRefs = useMemo(
+    () => expandedHistory.flatMap((project) => project.projectRefs),
+    [expandedHistory],
+  );
+  const excludedParkedProjectKeys = useMemo(
+    () =>
+      new Set(expandedHistoryRefs.map((ref) => scopedProjectKey(ref.environmentId, ref.projectId))),
+    [expandedHistoryRefs],
+  );
+  const historyScopes = useMemo(
+    () =>
+      olderSettledScopes({
+        environmentId: input.environmentId,
+        settlementEnvironmentIds: input.settlementEnvironmentIds,
+        projectRefs: expandedHistoryRefs,
+      }),
+    [input.environmentId, input.settlementEnvironmentIds, expandedHistoryRefs],
+  );
+  const historyShelf = useOlderSettledShelf({
+    scopes: historyScopes,
+    expanded: expandedHistory.length > 0,
+    visibleCount: expandedHistory.reduce(
+      (count, project) => count + (projectHistoryLimits?.get(project.key) ?? 0),
+      0,
+    ),
+  });
+  const historyLayout = useMemo(
+    () =>
+      expandedHistory.length === 0
+        ? null
+        : buildThreadListV2Items({
+            threads,
+            environmentId: input.environmentId,
+            projectRefs: expandedHistoryRefs,
+            searchQuery: "",
+            settlementEnvironmentIds: input.settlementEnvironmentIds,
+            snoozeEnvironmentIds: input.snoozeEnvironmentIds,
+            queuedThreadKeys: input.queuedThreadKeys,
+            now: layoutTime,
+            snoozedShelfExpanded: true,
+            settledShelfExpanded: true,
+            selectedThreadKey: input.selectedThreadKey,
+            isListedSettled: historyShelf.isListed,
+          }),
+    [
+      expandedHistory.length,
+      threads,
+      input.environmentId,
+      expandedHistoryRefs,
+      input.settlementEnvironmentIds,
+      input.snoozeEnvironmentIds,
+      input.queuedThreadKeys,
+      layoutTime,
+      input.selectedThreadKey,
+      historyShelf.isListed,
+    ],
+  );
+  useOlderSettledShelfGrowth(historyShelf, historyLayout?.listedSettledThreads ?? []);
+  const parkedHistoryRows = useMemo(
+    () =>
+      buildThreadListV2ListItems({
+        items: historyLayout?.items.filter((item) => item.variant === "slim") ?? [],
+        pendingTasks: [],
+        snoozeLabelNow: input.now,
+        snoozeEnvironmentIds: input.snoozeEnvironmentIds,
+        resolve: keepMarked,
+      }).filter((row) => row.type === "v2-thread"),
+    [historyLayout, input.now, input.snoozeEnvironmentIds],
+  );
+  const unloadedHistoryCounts = new Map(
+    historyProjects.map((project) => {
+      const refs = new Set(
+        project.projectRefs.map((ref) => scopedProjectKey(ref.environmentId, ref.projectId)),
+      );
+      const projectThreads = threads.filter((thread) =>
+        refs.has(scopedProjectKey(thread.environmentId, thread.projectId)),
+      );
+      const parkedCount = projectThreads.filter(
+        (thread) =>
+          thread.archivedAt === null &&
+          (effectiveSnoozed(thread, { now: input.now }) || thread.settledOverride === "settled"),
+      ).length;
+      const unloaded = unloadedOlderSettledCount({
+        scopes: olderSettledScopes({ ...input, projectRefs: project.projectRefs }),
+        threads: projectThreads,
+        olderSettled: (id) => olderSettledShelf.environments.get(id)?.older ?? null,
+      });
+      const listed = parkedHistoryRows.filter((row) =>
+        refs.has(scopedProjectKey(row.item.thread.environmentId, row.item.thread.projectId)),
+      ).length;
+      return [project.key, Math.max(0, parkedCount + unloaded - listed)] as const;
+    }),
+  );
+  const globalUnloadedCount = Math.max(
+    0,
+    unloadedCount(threads) - historyShelf.unloadedCount(threads),
+  );
   const layout = useMemo(
     () =>
       buildThreadListV2Items({
         pendingOrder: input.pendingOrder,
+        excludedParkedProjectKeys,
         threads: threads.filter((thread) => thread.archivedAt === null),
         environmentId: input.environmentId,
         projectRefs: input.projectRefs,
@@ -154,17 +281,7 @@ export function useThreadListV2(input: {
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
         isListedSettled: isListed,
-        unloadedSettledCount: unloadedCount(
-          threads.filter(
-            (thread) =>
-              thread.archivedAt === null &&
-              scopes.some(
-                (scope) =>
-                  scope.environmentId === thread.environmentId &&
-                  (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
-              ),
-          ),
-        ),
+        unloadedSettledCount: globalUnloadedCount,
       }),
     [
       input.pendingOrder,
@@ -186,8 +303,8 @@ export function useThreadListV2(input: {
       input.settledShelfExpanded,
       input.selectedThreadKey,
       isListed,
-      unloadedCount,
-      scopes,
+      globalUnloadedCount,
+      excludedParkedProjectKeys,
     ],
   );
   useOlderSettledShelfGrowth(olderSettledShelf, layout.listedSettledThreads);
@@ -244,7 +361,14 @@ export function useThreadListV2(input: {
       input.shelfPreferencesLoaded,
     ],
   );
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf };
+  return {
+    layout,
+    items,
+    contentOnlyThreadKeys,
+    olderSettledShelf,
+    parkedHistoryRows,
+    unloadedHistoryCounts,
+  };
 }
 
 /** The list's scope per environment: its projects there, or every project. */

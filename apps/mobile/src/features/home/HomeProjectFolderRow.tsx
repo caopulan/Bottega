@@ -7,7 +7,11 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { cn } from "../../lib/cn";
-import type { HomeProjectFolderListItem, HomeProjectFolderStatus } from "./homeProjectFolders";
+import type {
+  HomeProjectFolderListItem,
+  HomeProjectFolderStatus,
+  HomeProjectHistoryListItem,
+} from "./homeProjectFolders";
 
 const STATUS_DOT_CLASS_NAME = {
   attention: "bg-warning-foreground",
@@ -61,13 +65,20 @@ export const HomeProjectFolderRow = memo(function HomeProjectFolderRow(props: {
         accessibilityRole="button"
         accessibilityState={{ expanded: !collapsed }}
         className={cn(
-          "min-h-11 flex-row items-center gap-2.5 rounded-xl py-2",
-          sidebar ? "px-3" : "px-5",
+          "min-h-10 flex-row items-center gap-2 rounded-lg py-1",
+          sidebar ? "px-2" : "px-3",
         )}
         interactionClassName={sidebar ? "bg-thread-hover" : "bg-row-hover"}
         onPress={() => props.onToggle(project.key)}
         testID="home-project-folder"
       >
+        <SymbolView
+          name="chevron.down"
+          size={12}
+          tintColorClassName={iconTint}
+          type="monochrome"
+          style={{ transform: [{ rotate: collapsed ? "-90deg" : "0deg" }] }}
+        />
         <ProjectFavicon
           environmentId={project.representative.environmentId}
           faviconPath={project.representative.faviconPath}
@@ -109,14 +120,40 @@ export const HomeProjectFolderRow = memo(function HomeProjectFolderRow(props: {
             type="monochrome"
           />
         </Pressable>
-        <SymbolView
-          name="chevron.down"
-          size={12}
-          tintColorClassName={iconTint}
-          type="monochrome"
-          style={{ transform: [{ rotate: collapsed ? "-90deg" : "0deg" }] }}
-        />
       </RowPressable>
     </View>
   );
 });
+
+export function HomeProjectHistoryRow(props: {
+  readonly item: HomeProjectHistoryListItem;
+  readonly onShowMore: (key: string) => void;
+  readonly onCollapse: (key: string) => void;
+  readonly sidebar?: boolean;
+}) {
+  const gt = useGT();
+  const { item } = props;
+  const textClass = props.sidebar ? "text-drawer-foreground-muted" : "text-foreground-muted";
+  return (
+    <View className="ml-10 flex-row items-center gap-3 py-1">
+      {item.hiddenCount > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-9 justify-center"
+          onPress={() => props.onShowMore(item.projectKey)}
+        >
+          <Text className={cn("text-xs", textClass)}>{gt("Show more")}</Text>
+        </Pressable>
+      ) : null}
+      {item.expanded ? (
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-9 justify-center"
+          onPress={() => props.onCollapse(item.projectKey)}
+        >
+          <Text className={cn("text-xs", textClass)}>{gt("Show less")}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}

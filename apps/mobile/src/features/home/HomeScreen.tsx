@@ -107,8 +107,9 @@ import {
   homeSidebarItemsAreEqual,
   type HomeSidebarListItem,
 } from "./homeProjectFolders";
-import { HomeProjectFolderRow } from "./HomeProjectFolderRow";
+import { HomeProjectFolderRow, HomeProjectHistoryRow } from "./HomeProjectFolderRow";
 import { useHomeProjectFolderPreferences } from "./useHomeProjectFolderPreferences";
+import { SidebarStatusStrip } from "../threads/SidebarStatusStrip";
 import { BotSidebar } from "../bots/BotSidebar";
 
 interface HomeScreenProps {
@@ -161,7 +162,7 @@ interface HomeScreenProps {
   readonly onNewThreadInProject: (project: EnvironmentProject) => void;
 }
 
-const ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT = 72;
+const ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT = 40;
 // Rows away from the viewport skip their swipe actions (see
 // swipe-row-activation), so render further ahead: a fast fling then reaches
 // rows that are already built instead of rows still being rebuilt.
@@ -420,10 +421,32 @@ export function HomeScreen(props: HomeScreenProps) {
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
   const {
+    collapsedProjectKeys,
+    toggleProjectFolder,
+    historyLimits,
+    showMoreProjectThreads,
+    collapseProjectHistory,
+  } = useHomeProjectFolderPreferences();
+  const orderedProjectScopes = useMemo(
+    () =>
+      sortHomeProjectScopes({
+        scopes: projectScopes,
+        threads: props.threads,
+        projectSortOrder: props.projectSortOrder,
+      }),
+    [projectScopes, props.threads, props.projectSortOrder],
+  );
+  const folderProjects = useMemo(
+    () => (v2ScopedProjectGroup === null ? orderedProjectScopes : [v2ScopedProjectGroup]),
+    [v2ScopedProjectGroup, orderedProjectScopes],
+  );
+  const {
     layout: threadListV2Layout,
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    parkedHistoryRows,
+    unloadedHistoryCounts,
   } = useThreadListV2({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -440,40 +463,41 @@ export function HomeScreen(props: HomeScreenProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
-    workingShelfEnabled: workingShelfEnabled && hasSearchQuery,
+    workingShelfEnabled,
+    projectHistory: workingShelfEnabled
+      ? undefined
+      : { projects: folderProjects, limits: historyLimits, collapsed: collapsedProjectKeys },
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
   });
-  const { collapsedProjectKeys, toggleProjectFolder } = useHomeProjectFolderPreferences();
-  const orderedProjectScopes = useMemo(
-    () =>
-      sortHomeProjectScopes({
-        scopes: projectScopes,
-        threads: props.threads,
-        pendingTasks: props.pendingTasks,
-        projectSortOrder: props.projectSortOrder,
-      }),
-    [projectScopes, props.threads, props.pendingTasks, props.projectSortOrder],
-  );
   const homeListItems = useMemo(
     () =>
       buildHomeProjectFolderItems({
         items: threadListV2Items,
-        projects: v2ScopedProjectGroup === null ? orderedProjectScopes : [v2ScopedProjectGroup],
+        projects: folderProjects,
+        now,
+        historyLimits,
+        parkedHistoryRows,
+        unloadedHistoryCounts,
         collapsedProjectKeys,
         selectedProjectKey: v2ScopedProjectGroup?.key ?? null,
         selectedThreadKey,
-        searching: hasSearchQuery,
+        searching: hasSearchQuery || workingShelfEnabled,
       }),
     [
       threadListV2Items,
+      folderProjects,
+      now,
+      historyLimits,
+      parkedHistoryRows,
+      unloadedHistoryCounts,
       v2ScopedProjectGroup,
-      orderedProjectScopes,
       collapsedProjectKeys,
       selectedThreadKey,
       hasSearchQuery,
+      workingShelfEnabled,
     ],
   );
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
@@ -498,6 +522,14 @@ export function HomeScreen(props: HomeScreenProps) {
   }, [activateVisibleRows, swipeEnabled, homeListItems]);
 
   const renderV2Item = ({ item }: { readonly item: HomeSidebarListItem }) => {
+    if (item.type === "v2-project-history")
+      return (
+        <HomeProjectHistoryRow
+          item={item}
+          onShowMore={showMoreProjectThreads}
+          onCollapse={collapseProjectHistory}
+        />
+      );
     if (item.type === "v2-project-folder") {
       return (
         <HomeProjectFolderRow
@@ -578,6 +610,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <ThreadListV2Row
         pane={sidebarSurface ? "sidebar" : "screen"}
         projectFolder={item.projectFolderKey !== undefined}
+        animationVisible={props.visible}
         selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
         fullSwipeWidth={fullSwipeWidth}
         onNewThreadOnBranch={props.onNewThreadOnBranch}
@@ -637,7 +670,24 @@ export function HomeScreen(props: HomeScreenProps) {
         onPinThread={handlePinThread}
         onUnpinThread={handleUnpinThread}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
-        onMoveThread={handleMoveThread}
+        onMoveThread={(source, direction) => {
+          const target =
+            direction === "up"
+              ? item.moveUpTarget
+              : direction === "down"
+                ? item.moveDownTarget
+                : undefined;
+          void handleMoveThread(
+            source,
+            target === undefined
+              ? direction
+              : {
+                  targetId: target,
+                  placement: direction === "up" ? "before" : "after",
+                  section: item.item.pinned ? "pinned" : "active",
+                },
+          );
+        }}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
         simultaneousSwipeGesture={homeScrollGesture}
@@ -743,7 +793,6 @@ export function HomeScreen(props: HomeScreenProps) {
             sortHomeProjectScopes({
               scopes: projectScopes,
               threads: props.threads,
-              pendingTasks: [],
               projectSortOrder: props.projectSortOrder,
             }),
           ).map((scope) => ({
@@ -878,14 +927,32 @@ export function HomeScreen(props: HomeScreenProps) {
                     (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
                   paddingBottom:
                     Platform.OS === "ios"
-                      ? iosBottomClearance
-                      : (workspace?.bottomClearance ??
-                        Math.max(insets.bottom, 16) +
-                          (Platform.OS === "android" ? fabClearance : 88)),
+                      ? iosBottomClearance + 48
+                      : 48 +
+                        (workspace?.bottomClearance ??
+                          Math.max(insets.bottom, 16) +
+                            (Platform.OS === "android" ? fabClearance : 88)),
                 }}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
+          <SidebarStatusStrip
+            threads={props.threads}
+            projects={props.projects}
+            onSelectThread={selectThread}
+            now={now}
+            active={props.visible}
+            sidebar={sidebarSurface}
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom:
+                Platform.OS === "ios"
+                  ? iosBottomClearance
+                  : (workspace?.bottomClearance ?? Math.max(insets.bottom, 16) + fabClearance),
+            }}
+          />
         </View>
       </ScreenContent>
     </View>

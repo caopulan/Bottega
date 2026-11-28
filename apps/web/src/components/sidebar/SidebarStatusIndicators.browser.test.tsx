@@ -2,7 +2,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -95,10 +95,9 @@ describe("SidebarStatusIndicators", () => {
         runtime: {
           status: "running",
           providerName: "codex",
-          providerInstanceId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
           activeRunId: RunId.make("run-1"),
-          activeNodeId: null,
-          startedAt: "2026-01-01T01:25:00.000Z",
+          activityStartedAt: "2026-01-01T01:25:00.000Z",
           updatedAt: "2026-01-01T01:30:00.000Z",
           lastError: null,
         },
@@ -112,10 +111,9 @@ describe("SidebarStatusIndicators", () => {
         runtime: {
           status: "running",
           providerName: "codex",
-          providerInstanceId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
           activeRunId: RunId.make("run-2"),
-          activeNodeId: null,
-          startedAt: "2026-01-01T01:15:00.000Z",
+          activityStartedAt: "2026-01-01T01:15:00.000Z",
           updatedAt: "2026-01-01T01:20:00.000Z",
           lastError: null,
         },

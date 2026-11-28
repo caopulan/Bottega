@@ -259,7 +259,6 @@ export function NewTaskFlowProvider(
       messages,
     ),
     threads,
-    pendingTasks: [],
     projectSortOrder: "updated_at",
   });
 

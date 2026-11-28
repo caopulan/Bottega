@@ -427,6 +427,14 @@
       "types": "./src/state/subagentRuntime.ts",
       "default": "./src/state/subagentRuntime.ts"
     },
+    "./state/sidebar-status-summary": {
+      "types": "./src/state/sidebarStatusSummary.ts",
+      "default": "./src/state/sidebarStatusSummary.ts"
+    },
+    "./state/sidebar-presentation": {
+      "types": "./src/state/sidebarPresentation.ts",
+      "default": "./src/state/sidebarPresentation.ts"
+    },
     "./state/thread-sort": {
       "types": "./src/state/threadSort.ts",
       "default": "./src/state/threadSort.ts"

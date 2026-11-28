@@ -3,7 +3,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../../test-fixtures";
@@ -64,10 +64,9 @@ describe("buildSidebarStatusGroups", () => {
       runtime: {
         status: "running",
         providerName: "codex",
-        providerInstanceId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
         activeRunId: RunId.make("r-1"),
-        activeNodeId: null,
-        startedAt: "2026-01-01T01:10:00.000Z",
+        activityStartedAt: "2026-01-01T01:10:00.000Z",
         updatedAt: "2026-01-01T01:10:00.000Z",
         lastError: null,
       },
@@ -80,10 +79,9 @@ describe("buildSidebarStatusGroups", () => {
       runtime: {
         status: "preparing",
         providerName: "codex",
-        providerInstanceId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
         activeRunId: RunId.make("r-2"),
-        activeNodeId: null,
-        startedAt: "2026-01-01T01:45:00.000Z",
+        activityStartedAt: "2026-01-01T01:45:00.000Z",
         updatedAt: "2026-01-01T01:45:00.000Z",
         lastError: null,
       },
@@ -111,17 +109,17 @@ describe("buildSidebarStatusGroups", () => {
       latestRun: {
         runId: RunId.make("r-fail"),
         status: "failed",
+        requestedAt: null,
+        assistantMessageId: null,
         startedAt: "2026-01-01T01:15:00.000Z",
         completedAt: "2026-01-01T01:20:00.000Z",
-        errorMessage: "boom",
       },
       runtime: {
         status: "failed",
         providerName: "codex",
-        providerInstanceId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
         activeRunId: null,
-        activeNodeId: null,
-        startedAt: "2026-01-01T01:15:00.000Z",
+        activityStartedAt: "2026-01-01T01:15:00.000Z",
         updatedAt: "2026-01-01T01:20:00.000Z",
         lastError: "boom",
       },
@@ -135,9 +133,10 @@ describe("buildSidebarStatusGroups", () => {
       latestRun: {
         runId: RunId.make("r-done"),
         status: "completed",
+        requestedAt: null,
+        assistantMessageId: null,
         startedAt: "2026-01-01T01:40:00.000Z",
         completedAt: "2026-01-01T01:50:00.000Z",
-        errorMessage: null,
       },
     });
     const seenReadyThread = makeShell({
@@ -149,9 +148,10 @@ describe("buildSidebarStatusGroups", () => {
       latestRun: {
         runId: RunId.make("r-seen"),
         status: "completed",
+        requestedAt: null,
+        assistantMessageId: null,
         startedAt: "2026-01-01T01:40:00.000Z",
         completedAt: "2026-01-01T01:50:00.000Z",
-        errorMessage: null,
       },
     });
 
@@ -202,9 +202,10 @@ describe("buildSidebarStatusGroups", () => {
       latestRun: {
         runId: RunId.make("r-settled"),
         status: "completed",
+        requestedAt: null,
+        assistantMessageId: null,
         startedAt: "2026-01-01T01:10:00.000Z",
         completedAt: "2026-01-01T01:20:00.000Z",
-        errorMessage: null,
       },
     });
     const snoozedDone = makeShell({
@@ -215,9 +216,10 @@ describe("buildSidebarStatusGroups", () => {
       latestRun: {
         runId: RunId.make("r-snoozed"),
         status: "completed",
+        requestedAt: null,
+        assistantMessageId: null,
         startedAt: "2026-01-01T01:10:00.000Z",
         completedAt: "2026-01-01T01:20:00.000Z",
-        errorMessage: null,
       },
     });
     const wokeThread = makeShell({

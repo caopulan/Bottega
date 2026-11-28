@@ -274,6 +274,7 @@ describe("home project folders", () => {
     });
     const selectedThreadKey = `${environmentId}:${selected.id}`;
     const collapsed = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
       items,
       projects,
       collapsedProjectKeys: new Set([alpha.key]),
@@ -298,6 +299,7 @@ describe("home project folders", () => {
     ).toMatchObject({ projectFolderKey: alpha.key });
 
     const expanded = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
       items,
       projects,
       collapsedProjectKeys: new Set(),
@@ -315,6 +317,7 @@ describe("home project folders", () => {
     ).toMatchObject({ collapsed: false, hiddenCount: 0, status: null });
 
     const search = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
       items,
       projects,
       collapsedProjectKeys: new Set([alpha.key, beta.key]),
@@ -339,6 +342,7 @@ describe("home project folders", () => {
       projectGroupingMode: "separate",
     })[0]!;
     const result = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
       items: [],
       projects: [project],
       collapsedProjectKeys: new Set(),
@@ -403,5 +407,83 @@ describe("home project folders", () => {
     expect(resolveHomeProjectFolderStatus([unread])).toBe("unread");
     expect(resolveHomeProjectFolderStatus([working, failed])).toBe("failed");
     expect(resolveHomeProjectFolderStatus([failed, approval])).toBe("attention");
+  });
+});
+
+describe("desktop sidebar session parity", () => {
+  const environmentId = EnvironmentId.make("parity-env");
+  const projectId = ProjectId.make("parity-project");
+  const now = "2026-06-02T12:00:00.000Z";
+  const projects = buildHomeProjectScopes({
+    projects: [makeProject({ environmentId, id: projectId, title: "Project", pinnedAt: now })],
+    environmentId: null,
+    projectGroupingMode: "repository",
+  });
+  const session = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) =>
+    makeThread({
+      environmentId,
+      projectId,
+      id: ThreadId.make(id),
+      title: id,
+      createdAt: "2026-06-01T00:00:00.000Z",
+      updatedAt: "2026-06-02T11:50:00.000Z",
+      latestUserAuthoredMessageAt: "2026-06-02T11:50:00.000Z",
+      ...overrides,
+    });
+  const projectLayout = (threads: EnvironmentThreadShell[], expanded = false, historyLimit = 0) => {
+    const layout = buildThreadListV2Items({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now,
+      settledShelfExpanded: expanded,
+    });
+    return buildHomeProjectFolderItems({
+      items: buildThreadListV2ListItems({
+        items: layout.items,
+        pendingTasks: [],
+        settledCount: layout.settledCount,
+        settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+        settledShelfExpanded: expanded,
+      }),
+      projects,
+      collapsedProjectKeys: new Set(),
+      selectedProjectKey: null,
+      selectedThreadKey: null,
+      searching: false,
+      now,
+      historyLimits: new Map([[projects[0]!.key, historyLimit]]),
+    });
+  };
+  const ids = (rows: ReturnType<typeof projectLayout>) =>
+    rows.flatMap((row) => (row.type === "v2-thread" ? [String(row.item.thread.id)] : []));
+
+  it("uses desktop send ordering by default, then follows host pin, manual order and settlement updates", () => {
+    const old = session("old", {
+      updatedAt: "2026-06-01T00:00:00.000Z",
+      latestUserAuthoredMessageAt: null,
+    });
+    const a = session("a", { latestUserAuthoredMessageAt: "2026-06-02T11:55:00.000Z" });
+    const b = session("b");
+    const pin = session("pin", {
+      pinnedAt: now,
+      pinOrderKey: "a",
+      updatedAt: "2026-06-01T00:00:00.000Z",
+      latestUserAuthoredMessageAt: null,
+    });
+    expect(ids(projectLayout([a, b, old, pin]))).toEqual(["pin", "a", "b"]);
+    expect(
+      projectLayout([a, b, old, pin]).find((row) => row.type === "v2-project-history"),
+    ).toMatchObject({ hiddenCount: 1 });
+    // The same server shells can arrive in any order over either client connection.
+    const changed = [{ ...b, activeOrderKey: "f" }, { ...a, activeOrderKey: "t" }, pin, old];
+    expect(ids(projectLayout(changed))).toEqual(["pin", "b", "a"]);
+    expect(ids(projectLayout(changed.toReversed()))).toEqual(["pin", "b", "a"]);
+    const settled = changed.map((thread): EnvironmentThreadShell =>
+      thread.id === b.id ? { ...thread, settledOverride: "settled", settledAt: now } : thread,
+    );
+    expect(ids(projectLayout(settled))).toEqual(["pin", "a"]);
+    expect(ids(projectLayout(settled, true))).toEqual(["pin", "a", "b"]);
+    expect(ids(projectLayout(settled, false, 10))).toContain("old");
   });
 });
