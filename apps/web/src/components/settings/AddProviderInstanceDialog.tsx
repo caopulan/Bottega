@@ -406,9 +406,7 @@ export function AddProviderInstanceDialog({
       draftConfig.source !== "local" &&
       draftConfig.agentId === "kimi-code" &&
       configuredAcpRegistryAgentCount(settings.providerInstances ?? {}, "kimi-code") > 0;
-    const config = needsIsolatedKimiHome
-      ? { ...draftConfig, homeMode: "isolated" }
-      : draftConfig;
+    const config = needsIsolatedKimiHome ? { ...draftConfig, homeMode: "isolated" } : draftConfig;
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
 
