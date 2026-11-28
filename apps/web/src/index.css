@@ -686,6 +686,110 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   margin-inline-start: var(--live-activity-focus-width);
 }
 
+@keyframes sidebar-status-ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@utility sidebar-status-ring {
+  --sidebar-status-ring-color: var(--info);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--sidebar-status-ring-color) 26%, transparent),
+    0 0 10px -2px color-mix(in srgb, var(--sidebar-status-ring-color) 52%, transparent);
+  transition:
+    box-shadow 180ms ease-out,
+    transform 150ms ease-out;
+
+  &[data-status-tone="working"] {
+    --sidebar-status-ring-color: var(--info);
+  }
+
+  &[data-status-tone="attention"] {
+    --sidebar-status-ring-color: var(--warning);
+  }
+
+  &[data-status-tone="failed"] {
+    --sidebar-status-ring-color: var(--error);
+  }
+
+  &[data-status-tone="done"] {
+    --sidebar-status-ring-color: var(--success);
+  }
+
+  &:hover,
+  &[data-popup-open] {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--sidebar-status-ring-color) 46%, transparent),
+      0 0 14px -1px color-mix(in srgb, var(--sidebar-status-ring-color) 72%, transparent);
+  }
+}
+
+@utility sidebar-status-ring-beam {
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--sidebar-status-ring-color) 16%, transparent) 0deg,
+    color-mix(in srgb, var(--sidebar-status-ring-color) 24%, transparent) 190deg,
+    color-mix(in srgb, var(--sidebar-status-ring-color) 82%, transparent) 292deg,
+    color-mix(in srgb, var(--sidebar-status-ring-color) 90%, white) 338deg,
+    color-mix(in srgb, var(--sidebar-status-ring-color) 26%, transparent) 360deg
+  );
+  animation: sidebar-status-ring-spin 2.6s steps(48) infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+
+  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+    animation: none;
+    background: color-mix(in srgb, var(--sidebar-status-ring-color) 85%, transparent);
+    will-change: auto;
+  }
+}
+
+@utility sidebar-status-ring-core {
+  background: color-mix(in srgb, var(--sidebar-status-ring-color) 11%, var(--sidebar));
+}
+
+@keyframes sidebar-locate-mark {
+  0% {
+    opacity: 0;
+  }
+  8%,
+  68% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@utility sidebar-locate-mark {
+  --sidebar-locate-color: var(--primary);
+  background: color-mix(in srgb, var(--sidebar-locate-color) 15%, transparent);
+  box-shadow:
+    inset 3px 0 0 0 var(--sidebar-locate-color),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--sidebar-locate-color) 75%, transparent);
+  animation: sidebar-locate-mark 2800ms ease-out forwards;
+
+  &[data-locate-tone="working"] {
+    --sidebar-locate-color: var(--info);
+  }
+
+  &[data-locate-tone="attention"] {
+    --sidebar-locate-color: var(--warning);
+  }
+
+  &[data-locate-tone="failed"] {
+    --sidebar-locate-color: var(--error);
+  }
+
+  &[data-locate-tone="done"] {
+    --sidebar-locate-color: var(--success);
+  }
+}
+
 @property --assistant-citation-highlight-opacity {
   syntax: "<number>";
   inherits: true;
