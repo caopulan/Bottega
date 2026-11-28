@@ -320,8 +320,7 @@ export function probeSourceControlProvider(input: {
     auth: unknownAuth(item.installHint),
   });
   // A CLI that is not installed is never spawned. Version and auth run together because a slow
-  // version command (`az --version` takes seconds) would otherwise hold the whole answer. A `gt`
-  // on PATH may be Graphite, so its auth waits until the version probe says which CLI it is.
+  // version command (`az --version` takes seconds) would otherwise hold the whole answer.
   return isExecutableOnPath(spec.executable).pipe(
     Effect.flatMap((found): Effect.Effect<SourceControlProviderDiscoveryItem> => {
       if (!found) {
@@ -338,13 +337,6 @@ export function probeSourceControlProvider(input: {
         );
       }
       const version = probeCli({ spec, process: input.process, cwd: input.cwd });
-      if (spec.rejectedVersionMeansMissing === true) {
-        return Effect.flatMap(version, (item) =>
-          item.status === "available"
-            ? Effect.map(auth, (auth) => ({ ...item, auth }))
-            : Effect.succeed(missing(item)),
-        );
-      }
       return Effect.all([version, auth], { concurrency: "unbounded" }).pipe(
         Effect.map(([item, auth]) =>
           item.status === "available" ? { ...item, auth } : missing(item),
