@@ -10,7 +10,7 @@ import {
   devinAnswerablePermissionOptions,
 } from "./devinAcp.ts";
 import { extractDroidElicitationForm } from "./droidAcp.ts";
-import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
+import { makeKimiSessionWatch } from "./kimiAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
 import {
@@ -195,8 +195,10 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     yield* Effect.serviceOption(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator),
   );
   const registryAgentId = options.settings.source === "local" ? "" : options.settings.agentId;
-  const startupKey =
-    options.settings.source === "local" ? `local:${options.instanceId}` : registryAgentId;
+  const startupKey = AcpRegistryRuntimeCoordinator.acpRegistryAccountKey(
+    options.settings,
+    options.instanceId,
+  );
   const isDevin = registryAgentId === "devin";
   const isAntigravityCli =
     options.settings.source === "local" &&
@@ -254,8 +256,8 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
         },
       }
     : options;
-  const watchKimiPromptOutcome = isKimi
-    ? yield* makeKimiPromptOutcomeWatch(options.environment.KIMI_CODE_HOME)
+  const kimiSessionWatch = isKimi
+    ? yield* makeKimiSessionWatch(options.environment.KIMI_CODE_HOME)
     : undefined;
   const copilotRouting = isCopilot ? makeCopilotSubagentRouting() : undefined;
   // Copilot CLI 1.0.105 rejects stdio MCP servers from the client, and Command Code cannot
@@ -286,18 +288,27 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           : {}),
     // glm-acp-agent is the one agent whose per-turn usage a live probe has verified.
     ...(isGlm ? { reportsPerTurnPromptUsage: true } : {}),
-    ...(watchKimiPromptOutcome === undefined
+    ...(kimiSessionWatch === undefined
       ? {}
       : {
-          watchPromptOutcome: (sessionId: string) =>
+          promptInactivityTimeout: "15 minutes",
+          shouldRestartRuntimeBeforeTurn: kimiSessionWatch.shouldRestartBeforeTurn,
+          watchPromptOutcome: (
+            sessionId: string,
+            watchOptions?: { readonly freshSession?: boolean },
+          ) =>
             Effect.map(
-              watchKimiPromptOutcome(sessionId),
-              (check) => (result: EffectAcpSchema.PromptResponse) =>
-                Effect.map(check(result), (failure) =>
-                  failure === undefined
-                    ? undefined
-                    : { failure, threadDisposition: "reusable" as const },
-                ),
+              kimiSessionWatch.watchPromptOutcome(sessionId, watchOptions),
+              (check) =>
+                (
+                  result: EffectAcpSchema.PromptResponse,
+                  outcomeOptions?: { readonly retired?: boolean },
+                ) =>
+                  Effect.map(check(result, outcomeOptions), (failure) =>
+                    failure === undefined
+                      ? undefined
+                      : { failure, threadDisposition: "reusable" as const },
+                  ),
             ),
         }),
     ...(isVibe ? { registerExtensions: registerMistralVibeAcpExtensions } : {}),

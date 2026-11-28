@@ -2,9 +2,11 @@ import {
   type EnvironmentId,
   type ModelSelection,
   type ServerSettings,
+  type ServerConfig,
   type ProjectId,
   resolveProjectProviderInstanceEnabled,
   type UsageLimitsReport,
+  ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
@@ -189,13 +191,15 @@ export function collectExternalUsageLinks(
   const links = new Map<
     string,
     {
+      readonly key: string;
       readonly label: string;
       readonly url: string;
       readonly message: string | undefined;
       readonly accounts: readonly string[];
     }
   >();
-  for (const presentation of presentations.values()) {
+  const resolveKey = limitAccountKeyResolver(presentations);
+  for (const [environmentId, presentation] of presentations) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const external = provider.usageLimits?.externalUsage;
       if (external && provider.auth.status === "authenticated") {
@@ -203,10 +207,15 @@ export function collectExternalUsageLinks(
           provider.displayName ?? provider.instanceId,
           presentation.entry.target.label,
         );
-        links.set(external.url, {
+        const key = JSON.stringify([
+          external.url,
+          nativeRowKey(resolveKey, environmentId, provider),
+        ]);
+        links.set(key, {
+          key,
           ...external,
           message: provider.usageLimits?.unavailable?.message,
-          accounts: [...new Set([...(links.get(external.url)?.accounts ?? []), account])],
+          accounts: [...new Set([...(links.get(key)?.accounts ?? []), account])],
         });
       }
     }
@@ -308,6 +317,7 @@ export interface LimitAccount {
   readonly email: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
+  readonly iconUrl?: string | undefined;
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
@@ -318,25 +328,6 @@ export interface LimitAccount {
     readonly input: ProviderConsumeResetCreditInput;
   } | null;
   readonly limits: ServerProviderUsageLimits;
-}
-
-export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
-  return [...presentations].flatMap(([environmentId, presentation]) =>
-    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
-      source.kind === "http" && source.quotaAccounts?.length
-        ? [
-            {
-              ...source,
-              key: `${environmentId}:${source.id}`,
-              label:
-                presentations.size > 1
-                  ? `${presentation.entry.target.label} · ${source.label}`
-                  : source.label,
-            },
-          ]
-        : [],
-    ),
-  );
 }
 
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
@@ -399,6 +390,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           : displayName,
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
       accentColor: previous.accentColor ?? next.accentColor,
+      iconUrl: previous.iconUrl ?? next.iconUrl,
       environments,
       sourceLabel: environments.length > 0 ? null : (previous.sourceLabel ?? next.sourceLabel),
       redeem:
@@ -424,6 +416,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         email: provider.auth.email,
         plan: provider.auth.label,
         accentColor: provider.accentColor,
+        iconUrl: provider.iconUrl,
         environments: [{ environmentId, label }],
         sourceLabel: null,
         redeem: { environmentId, input: { instanceId: provider.instanceId } },
@@ -437,6 +430,12 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       const sourceLabel = labelEnvironment
         ? `${presentation.entry.target.label} · ${source.label}`
         : source.label;
+      const provider =
+        source.kind === "provider"
+          ? presentation.serverConfig?.providers.find(
+              (entry) => entry.instanceId === source.providerInstanceId,
+            )
+          : undefined;
       for (const account of source.accounts) {
         if (limitsNotice(account.usageLimits) !== null) continue;
         const resolved = resolveKey(account);
@@ -454,7 +453,8 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
                 : hubAccountName(account),
           email: account.email,
           plan: account.plan,
-          accentColor: undefined,
+          accentColor: provider?.accentColor,
+          iconUrl: provider?.iconUrl,
           environments:
             source.kind === "provider"
               ? [{ environmentId, label: presentation.entry.target.label }]
@@ -561,9 +561,13 @@ function hasDuplicateCursorTotal(pool: LimitPool): boolean {
   );
 }
 
-export function displayLimitWindows(pool: LimitPool) {
-  if (pool.driver === "antigravity") {
-    return [...pool.windows].sort(
+function visibleLimitWindows<T extends Pick<ServerProviderUsageWindow, "id" | "kind">>(
+  driver: ProviderDriverKind,
+  windows: readonly T[],
+  duplicateCursorTotal: boolean,
+) {
+  if (driver === "antigravity") {
+    return [...windows].sort(
       (left, right) =>
         Number(!left.id.startsWith("gemini-")) - Number(!right.id.startsWith("gemini-")) ||
         left.id
@@ -572,13 +576,124 @@ export function displayLimitWindows(pool: LimitPool) {
         WINDOW_KIND_ORDER[left.kind] - WINDOW_KIND_ORDER[right.kind],
     );
   }
-  if (pool.driver !== "cursor") return pool.windows;
-  const hasAuto = pool.windows.some((window) => window.id === "autoPercentUsed");
-  const hasApi = pool.windows.some((window) => window.id === "apiPercentUsed");
-  const hideTotal = (hasAuto && hasApi) || hasDuplicateCursorTotal(pool);
-  return pool.windows
+  if (driver !== "cursor") return windows;
+  const hasAuto = windows.some((window) => window.id === "autoPercentUsed");
+  const hasApi = windows.some((window) => window.id === "apiPercentUsed");
+  const hideTotal = (hasAuto && hasApi) || duplicateCursorTotal;
+  return windows
     .filter((window) => !hideTotal || window.id !== "totalPercentUsed")
     .sort((left, right) => cursorUsageWindowRank(left.id) - cursorUsageWindowRank(right.id));
+}
+
+export function displayLimitWindows(pool: LimitPool) {
+  return visibleLimitWindows(pool.driver, pool.windows, hasDuplicateCursorTotal(pool));
+}
+
+export interface UsageLimitCard {
+  readonly account: LimitAccount;
+  readonly label: string;
+  readonly subtitle: string | null;
+  readonly windows: readonly (ServerProviderUsageWindow & { readonly refillPercent: number })[];
+}
+
+function accountWindows(account: LimitAccount, now: number): UsageLimitCard["windows"] {
+  const windows = account.limits.windows
+    .map((reported) => {
+      const { window, refillPercent } = poolMember(account, reported, now);
+      return { ...window, refillPercent };
+    })
+    .sort((a, b) => WINDOW_KIND_ORDER[a.kind] - WINDOW_KIND_ORDER[b.kind]);
+  const total = windows.find((window) => window.id === "totalPercentUsed");
+  const auto = windows.find((window) => window.id === "autoPercentUsed");
+  const duplicate =
+    windows.length === 2 &&
+    !!total &&
+    !!auto &&
+    total.usedPercent === auto.usedPercent &&
+    total.resetsAt === auto.resetsAt;
+  return visibleLimitWindows(account.driver, windows, duplicate);
+}
+
+function cardLabel(account: LimitAccount) {
+  if (account.displayName) return account.displayName;
+  const provider = PROVIDER_DISPLAY_NAMES[account.driver] ?? account.driver;
+  if (!account.email) {
+    const input = account.redeem?.input;
+    return input && "instanceId" in input && String(input.instanceId) !== String(account.driver)
+      ? input.instanceId
+      : provider;
+  }
+  const [local, domain] = account.email.split("@");
+  return `${provider} · ${((local?.[0] ?? "") + (domain?.[0] ?? "")).toUpperCase()}`;
+}
+
+export function httpQuotaProvider(
+  config: Pick<ServerConfig, "providers" | "usageLimitSources">,
+  instanceId: ProviderInstanceId | undefined,
+) {
+  const provider = config.providers.find((entry) => entry.instanceId === instanceId);
+  const bound = config.usageLimitSources?.find(
+    (source) => source.kind === "provider" && source.providerInstanceId === instanceId,
+  );
+  return {
+    driver: bound?.accounts[0]?.driver ?? provider?.driver ?? ProviderDriverKind.make("http"),
+    accentColor: provider?.accentColor,
+    iconUrl: provider?.iconUrl,
+  };
+}
+
+export function collectUsageLimitCards(
+  presentations: LimitPresentations,
+  now: number,
+): readonly UsageLimitCard[] {
+  const accounts = [...collectLimitAccounts(presentations)];
+  for (const [environmentId, presentation] of presentations) {
+    const config = presentation.serverConfig;
+    if (!config) continue;
+    for (const source of config.usageLimitSources ?? []) {
+      if (source.kind !== "http") continue;
+      for (const quota of source.quotaAccounts ?? []) {
+        accounts.push({
+          key: JSON.stringify([environmentId, source.id, quota.id]),
+          ...httpQuotaProvider(config, quota.providerInstanceId),
+          displayName: quota.label,
+          email: undefined,
+          plan: undefined,
+          environments: [],
+          sourceLabel:
+            presentations.size > 1
+              ? `${presentation.entry.target.label} · ${source.label}`
+              : source.label,
+          redeem: null,
+          limits: { checkedAt: source.checkedAt, windows: quota.windows },
+        });
+      }
+    }
+  }
+  const names = new Map<string, string[]>();
+  for (const account of accounts) {
+    const label = cardLabel(account);
+    const keys = names.get(label);
+    if (keys) keys.push(account.key);
+    else names.set(label, [account.key]);
+  }
+  for (const keys of names.values()) keys.sort();
+  return accounts.map((account) => {
+    const name = cardLabel(account);
+    const keys = names.get(name)!;
+    const label = keys.length > 1 ? `${name} · ${keys.indexOf(account.key) + 1}` : name;
+    const brand = PROVIDER_DISPLAY_NAMES[account.driver] ?? account.driver;
+    const subtitle =
+      account.sourceLabel ??
+      account.plan ??
+      (name.toLowerCase().includes(brand.split(" ")[0]!.toLowerCase()) ? null : brand);
+    return {
+      account,
+      label,
+      subtitle: subtitle === label ? null : subtitle,
+      windows: accountWindows(account, now),
+    };
+  });
 }
 
 const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {

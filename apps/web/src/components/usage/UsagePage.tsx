@@ -526,15 +526,21 @@ export function UsagePage() {
   );
 
   return (
-    <AppRouteModal label={gt("Usage")} actionsRef={modalActionsRef}>
+    <AppRouteModal label={gt("Usage")} fitContent={showingLimits} actionsRef={modalActionsRef}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
           <AppRouteModalClose />
         </header>
 
-        <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer width="wide">
+        <ScrollArea
+          className={showingLimits ? "flex h-auto min-h-0 flex-auto flex-col" : "min-h-0 flex-1"}
+          observeContent
+        >
+          <WorkspacePageContainer
+            width="wide"
+            className={showingLimits ? "gap-3 px-4 py-4 sm:px-4" : undefined}
+          >
             {selectedEnvironments.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {environments.length === 0

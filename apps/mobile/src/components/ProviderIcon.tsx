@@ -11,7 +11,12 @@ import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import { cn } from "../lib/cn";
-import { getProviderClient, openRouterIcon } from "@t3tools/client-runtime/provider-clients";
+import {
+  getProviderClient,
+  kimiIcon,
+  kimiRegistryIconUrl,
+  openRouterIcon,
+} from "@t3tools/client-runtime/provider-clients";
 
 type ProviderIconProps = {
   readonly provider: string | null | undefined;
@@ -84,7 +89,10 @@ export function ProviderIcon(props: ProviderIconProps) {
       />
     );
   }
-  if (props.provider === "acpRegistry") {
+  const isKimi =
+    props.provider === "kimi" ||
+    (props.provider === "acpRegistry" && props.iconUrl === kimiRegistryIconUrl);
+  if (props.provider === "acpRegistry" && !isKimi) {
     return <AcpRegistryProviderIcon color={mono} iconUrl={props.iconUrl} size={size} />;
   }
 
@@ -99,8 +107,11 @@ export function ProviderIcon(props: ProviderIconProps) {
     );
   }
 
-  const packageIcon =
-    props.provider === "openrouter" ? openRouterIcon : getProviderClient(props.provider)?.icon;
+  const packageIcon = isKimi
+    ? kimiIcon
+    : props.provider === "openrouter"
+      ? openRouterIcon
+      : getProviderClient(props.provider)?.icon;
   if (packageIcon) {
     const themeFill = (fill: { readonly light: string; readonly dark: string }) =>
       isDarkMode ? fill.dark : fill.light;

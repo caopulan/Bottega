@@ -137,7 +137,7 @@ import {
 } from "./features/settings/SettingsOpenSourceLicensesRouteScreen";
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
-import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
+import { UsageLimitAccountScreen } from "./features/usage/UsageLimitCards";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { BotWorkspaceScreen } from "./features/bots/BotsScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";

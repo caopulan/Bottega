@@ -70,6 +70,29 @@ describe("ProviderSettingsForm helpers", () => {
     ).toEqual({ launchArgs: "--x", autoCompactWindow: "300000" });
   });
 
+  it("offers the login region only for Kimi registry accounts", () => {
+    const acp = providerClients.get(ProviderDriverKind.make("acpRegistry"));
+    expect(acp).toBeDefined();
+
+    const kimiFields = deriveProviderSettingsFields(acp!, { agentId: "kimi-code" });
+    const region = kimiFields.find((field) => field.key === "loginRegion");
+    expect(region?.options?.map((option) => option.value)).toEqual([
+      "auto",
+      "mainland-cn",
+      "global",
+    ]);
+    expect(region?.options?.map((option) => option.label)).toEqual([
+      "Automatic",
+      "China (kimi.com)",
+      "Global (kimi.ai)",
+    ]);
+    expect(
+      deriveProviderSettingsFields(acp!, { agentId: "kilo" }).some(
+        (field) => field.key === "loginRegion",
+      ),
+    ).toBe(false);
+  });
+
   it("stores false boolean fields when true is the default", () => {
     const next = nextProviderConfigWithFieldValue(
       undefined,

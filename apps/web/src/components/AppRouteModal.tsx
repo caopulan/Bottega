@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 
+import { cn } from "../lib/utils";
 import { getCommandPaletteOpener } from "../commandPaletteStore";
 import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceFocus } from "../lib/workspaceFocus";
@@ -28,9 +29,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 export function AppRouteModal({
   label,
   actionsRef,
+  fitContent = false,
   children,
 }: {
   label: string;
+  fitContent?: boolean;
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
   children: ReactNode;
 }) {
@@ -136,7 +139,12 @@ export function AppRouteModal({
             aria-label={label}
             data-slot="dialog-popup"
             data-app-modal=""
-            className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40"
+            className={cn(
+              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:rounded-2xl sm:border sm:shadow-2xl/40",
+              fitContent
+                ? "sm:h-auto sm:max-h-full sm:max-w-[58rem]"
+                : "sm:max-h-[60rem] sm:max-w-[80rem]",
+            )}
           >
             {/* The emptied strip still moves the window, as the titlebar it replaces does. */}
             <div

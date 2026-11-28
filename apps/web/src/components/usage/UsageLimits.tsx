@@ -1,6 +1,7 @@
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
+  type UsageLimitSourceSnapshot,
   type ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditInput,
   ServerProvider,
@@ -11,6 +12,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   type LimitPace,
+  httpQuotaProvider,
   paceOf,
   paceRemainingPercent,
   remainingPercent,
@@ -38,7 +40,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { UsageLimitCards } from "./UsageLimitCards";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION, type UsageFilterProvider } from "./usageProviders";
 
@@ -61,7 +63,7 @@ export function barColor(driver: ServerProvider["driver"]): string {
   return presentation?.color ?? "var(--foreground)";
 }
 
-export function PaceIcon({ pace }: { readonly pace: LimitPace }) {
+function PaceIcon({ pace }: { readonly pace: LimitPace }) {
   const Icon = PACE[pace].icon;
   const m = useMessages();
   return (
@@ -94,11 +96,6 @@ function paceMarkStyles(timeLeft: number | null) {
     tick: { left: at },
     gap: {
       clipPath: `polygon(${near} ${near}, ${left} ${near}, ${left} ${far}, ${right} ${far}, ${right} ${near}, ${far} ${near}, ${far} ${far}, ${near} ${far})`,
-    },
-    // For a track painted on an element that also draws focus rings, which a clip would cut.
-    gappedTrack: {
-      backgroundColor: "transparent",
-      backgroundImage: `linear-gradient(to right, var(--color-muted) ${left}, transparent ${left}, transparent ${right}, var(--color-muted) ${right})`,
     },
   };
 }
@@ -268,7 +265,7 @@ const OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, string> = {
   alreadyRedeemed: msg("That credit was already redeemed."),
 };
 
-export function useResetCredit(environmentId: EnvironmentId) {
+export function useResetCredit(environmentId: EnvironmentId | null) {
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
   const m = useMessages();
@@ -280,7 +277,12 @@ export function useResetCredit(environmentId: EnvironmentId) {
 
   const redeem = async () => {
     setConfirming(false);
-    if (!choice || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    if (
+      !choice ||
+      environmentId === null ||
+      !readEnvironmentScope(environmentId, AuthProvidersManageScope)
+    )
+      return;
     setBusy(true);
     setStatus(null);
     const result = await consume({ environmentId, input: choice.input });
@@ -297,7 +299,8 @@ export function useResetCredit(environmentId: EnvironmentId) {
   };
 
   const confirm = (next: ResetCreditChoice) => {
-    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    if (environmentId === null || !readEnvironmentScope(environmentId, AuthProvidersManageScope))
+      return;
     setChoice(next);
     setConfirming(true);
   };
@@ -415,17 +418,29 @@ export function UsageLimitsSection({
             serverConfig: {
               ...config,
               providers: config.providers.filter((provider) => isVisible(provider.driver)),
-              usageLimitSources: config.usageLimitSources?.flatMap((source) => {
-                const accounts = source.accounts.filter((account) => isVisible(account.driver));
-                return accounts.length === 0 && source.accounts.length > 0
-                  ? []
-                  : [{ ...source, accounts }];
-              }),
+              usageLimitSources: config.usageLimitSources?.flatMap<UsageLimitSourceSnapshot>(
+                (source) => {
+                  if (source.kind === "http" && source.quotaAccounts) {
+                    return [
+                      {
+                        ...source,
+                        quotaAccounts: source.quotaAccounts.filter((quota) =>
+                          isVisible(httpQuotaProvider(config, quota.providerInstanceId).driver),
+                        ),
+                      },
+                    ];
+                  }
+                  const accounts = source.accounts.filter((account) => isVisible(account.driver));
+                  return accounts.length === 0 && source.accounts.length > 0
+                    ? []
+                    : [{ ...source, accounts }];
+                },
+              ),
             },
           },
         ] as const,
       ];
     }),
   );
-  return <UsageLimitsPooled presentations={selected} now={now} />;
+  return <UsageLimitCards presentations={selected} now={now} />;
 }

@@ -1338,6 +1338,9 @@
   "23eed587f1bef1a6": "Grok, Composer e Auto usam esta cota.",
   "d2becdc27390c92c": "Outros modelos",
   "3abbefc7732635ff": "Cota de uso para modelos de terceiros, como Claude, GPT e Gemini.",
+  "68e874e341d26a58": "5 horas",
+  "5074e3d920e7069c": "Semanal",
+  "fd6391b81f5e0457": "Mensal",
   "7d72af75b2812d60": "{provider} em {environment}",
   "bb34eaf6ddc55a72": "Esta conta não tem limites de assinatura.",
   "42a2622893a6bced": "Não foi possível ler os limites.",
@@ -5237,39 +5240,14 @@
     },
     ". Abra o ChatGPT com a conta que você conectou."
   ],
-  "a3d040c4ef4fc6e9": "Acima do ritmo",
-  "b16fdf56b16d99c9": "No ritmo",
-  "90f977e97ae8b6c6": "Abaixo do ritmo",
-  "897aceb6c7196649": "Conta",
-  "811008ce95331531": "Segmento {index}, {account}, {remaining}% restante",
-  "bfb2d0ef476d295b": "Segmento {index}, {account}, {remaining}% restante, {timeLeft}% da janela restante",
-  "e71c96e5114f7718": "Mostrar detalhes da conta",
-  "27cd137302298f71": "Segmento {index}, {account}, {remaining}% restante, {resetsIn}, {credits, plural, one {{credits} crédito de redefinição guardado} other {{credits} créditos de redefinição guardados}}",
-  "288ade531cfcf90c": "Segmento {index}, {account}, {remaining}% restante, {resetsIn}",
-  "f78edbddd70ee41d": "Segmento {index}, {account}, {remaining}% restante, {credits, plural, one {{credits} crédito de redefinição guardado} other {{credits} créditos de redefinição guardados}}",
   "d2d071e45a2d6b89": "Selecione um ambiente para ver os limites.",
   "f411a8cef140a5ea": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
+  "8bcab2ef61de6518": "Limite de $0",
   "b29a752dd8ee9aa7": "Conta",
   "55a38e69338c54ee": "Ocultar e-mail da conta",
   "0d3e9f1f27c0e780": "Mostrar e-mail da conta",
   "9217e0c91cee3cf8": "Conectado",
   "5f12a194d158f9b1": "Origem",
-  "65a7507ffde6d3f8": [
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "restante"
-  ],
   "6af5e3cf03861f55": [
     {
       "i": 1,
@@ -5304,15 +5282,6 @@
       "v": "v"
     },
     "% restante até agora"
-  ],
-  "a6ae2f414eb6349a": [
-    "Restaura ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% do total"
   ],
   "427c46cf712e8cb6": "Créditos de redefinição",
   "fb7be23247bbe5ec": "acima do ritmo",

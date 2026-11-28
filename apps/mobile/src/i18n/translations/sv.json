@@ -1338,6 +1338,9 @@
   "23eed587f1bef1a6": "Grok, Composer och Auto använder den här kvoten.",
   "d2becdc27390c92c": "Andra modeller",
   "3abbefc7732635ff": "Användningskvot för tredjepartsmodeller som Claude, GPT och Gemini.",
+  "68e874e341d26a58": "5 timmar",
+  "5074e3d920e7069c": "Veckovis",
+  "fd6391b81f5e0457": "Månadsvis",
   "7d72af75b2812d60": "{provider} på {environment}",
   "bb34eaf6ddc55a72": "Det här kontot har inga prenumerationsgränser.",
   "42a2622893a6bced": "Kunde inte läsa gränser.",
@@ -5243,39 +5246,14 @@
     },
     ". Öppna ChatGPT med kontot du anslöt."
   ],
-  "a3d040c4ef4fc6e9": "Före takten",
-  "b16fdf56b16d99c9": "I takt",
-  "90f977e97ae8b6c6": "Under takten",
-  "897aceb6c7196649": "Konto",
-  "811008ce95331531": "Segment {index}, {account}, {remaining} % kvar",
-  "bfb2d0ef476d295b": "Segment {index}, {account}, {remaining} % kvar, {timeLeft} % av fönstret kvar",
-  "e71c96e5114f7718": "Visa kontodetaljer",
-  "27cd137302298f71": "Segment {index}, {account}, {remaining} % kvar, {resetsIn}, {credits, plural, one {{credits} återställningskredit sparad} other {{credits} återställningskrediter sparade}}",
-  "288ade531cfcf90c": "Segment {index}, {account}, {remaining} % kvar, {resetsIn}",
-  "f78edbddd70ee41d": "Segment {index}, {account}, {remaining} % kvar, {credits, plural, one {{credits} återställningskredit sparad} other {{credits} återställningskrediter sparade}}",
   "d2d071e45a2d6b89": "Välj en miljö för att se gränser.",
   "f411a8cef140a5ea": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
+  "8bcab2ef61de6518": "Tak på 0 $",
   "b29a752dd8ee9aa7": "Konto",
   "55a38e69338c54ee": "Dölj kontots e-postadress",
   "0d3e9f1f27c0e780": "Visa kontots e-postadress",
   "9217e0c91cee3cf8": "Inloggad",
   "5f12a194d158f9b1": "Källa",
-  "65a7507ffde6d3f8": [
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        " %"
-      ]
-    },
-    " ",
-    "kvar"
-  ],
   "6af5e3cf03861f55": [
     {
       "i": 1,
@@ -5310,15 +5288,6 @@
       "v": "v"
     },
     " % kvar vid det här laget"
-  ],
-  "a6ae2f414eb6349a": [
-    "Återställer ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " % av poolen"
   ],
   "427c46cf712e8cb6": "Återställningskrediter",
   "fb7be23247bbe5ec": "före takten",

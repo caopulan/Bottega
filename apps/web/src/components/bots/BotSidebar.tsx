@@ -11,6 +11,7 @@ import { useServerConfigs } from "../../state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
+import { BotAgentWeeklyUsage } from "./BotAgentWeeklyUsage";
 
 export function useBotEnvironmentIds() {
   const connected = useConnectedEnvironmentIds();
@@ -114,6 +115,15 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
     </section>
   );
 }
+export function BotSidebarUsage() {
+  const ids = useBotEnvironmentIds();
+  return ids.length === 0 ? null : (
+    <div className="mx-2 mt-1">
+      <BotAgentWeeklyUsage environmentIds={ids} />
+    </div>
+  );
+}
+
 export function BotSidebar() {
   const ids = useBotEnvironmentIds();
   return ids.length ? <BotSection ids={ids} /> : null;

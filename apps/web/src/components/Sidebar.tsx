@@ -268,7 +268,7 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
 import { isBotExecutionThread } from "@t3tools/contracts";
-import { BotSidebar } from "./bots/BotSidebar";
+import { BotSidebar, BotSidebarUsage } from "./bots/BotSidebar";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import {
   Tooltip,
@@ -3333,6 +3333,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      <BotSidebarUsage />
       <BotSidebar />
       <SidebarContent
         ref={sidebarContentRef}
