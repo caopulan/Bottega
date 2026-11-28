@@ -1,3 +1,4 @@
+import * as BotStore from "../bots/BotStore.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
   isListedThreadLineage,
@@ -426,6 +427,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 /** @public */
 export const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const bots = yield* Effect.serviceOption(BotStore.BotStore);
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
@@ -597,12 +599,45 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+    let snapshot = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
     });
+    if (threadId.startsWith("bot-work:") && Option.isSome(bots)) {
+      const item = yield* bots.value.attention(threadId);
+      if (!item || ["waiting", "cancelled", "stopping"].includes(item.state)) {
+        snapshot = { ...snapshot, state: null, subagentWait: null };
+      } else {
+        const deepLink =
+          "/bots/" + [environmentId, item.botId, item.itemId].map(encodeURIComponent).join("/");
+        if (item.state === "needs_you" && snapshot.state?.phase !== "waiting_for_approval") {
+          const workspace = Option.isSome(project)
+            ? project
+            : yield* projects.getById(item.projectId);
+          if (Option.isSome(workspace))
+            snapshot = {
+              ...snapshot,
+              projectId: item.projectId,
+              reason: "snapshot",
+              state: sanitizeRelayAgentActivityState({
+                environmentId,
+                threadId,
+                projectTitle: workspace.value.title,
+                threadTitle: item.title,
+                modelTitle: item.botName,
+                phase: "waiting_for_input",
+                headline: "Bot work needs your input",
+                updatedAt: item.updatedAt,
+                deepLink,
+              }),
+            };
+        } else if (snapshot.state) {
+          snapshot = { ...snapshot, state: { ...snapshot.state, deepLink } };
+        }
+      }
+    }
     const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
     if (
@@ -855,12 +890,41 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  let botWatcher: Fiber.Fiber<void, never> | undefined;
+  const stopBotWatcher = Effect.gen(function* () {
+    if (botWatcher) {
+      yield* Fiber.interrupt(botWatcher);
+      botWatcher = undefined;
+    }
+  });
+  const startBotWatcher = Effect.gen(function* () {
+    if (botWatcher || Option.isNone(bots)) return;
+    let previous = new Map<ThreadId, number>();
+    const observed = bots.value.watch(bots.value.waitingThreads).pipe(
+      Stream.runForEach((rows) =>
+        Effect.gen(function* () {
+          const next = new Map(rows.map((r) => [r.threadId, r.version] as const));
+          for (const [id, revision] of next)
+            if (previous.get(id) !== revision) yield* enqueueTopLevelPublish(id);
+          for (const id of previous.keys()) if (!next.has(id)) yield* enqueueTopLevelPublish(id);
+          previous = next;
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning("Bot activity subscription stopped", cause),
+      ),
+    );
+    botWatcher = yield* Effect.forkIn(observed, scope);
+  });
   const publishActiveThreadsUnsafe = Effect.gen(function* () {
     const relayUrl = yield* readSecretString(RELAY_URL_SECRET).pipe(
       Effect.orElseSucceed(() => null),
     );
     if (!relayUrl) {
       yield* Effect.logDebug("agent activity snapshot skipped; relay link credentials unavailable");
+      yield* stopBotWatcher;
       return "unlinked" as const;
     }
     const publishAgentActivity = yield* readPublishAgentActivityEnabled.pipe(
@@ -868,13 +932,16 @@ export const make = Effect.gen(function* () {
     );
     if (!publishAgentActivity) {
       yield* Effect.logDebug("agent activity snapshot skipped; publication disabled");
+      yield* stopBotWatcher;
       return "disabled" as const;
     }
     const relayConfig = yield* readRelayConfig.pipe(Effect.orElseSucceed(() => null));
     if (!relayConfig) {
       yield* Effect.logDebug("agent activity snapshot skipped; relay link credentials unavailable");
+      yield* stopBotWatcher;
       return "unlinked" as const;
     }
+    yield* startBotWatcher;
     const environmentId = yield* serverEnvironment.getEnvironmentId;
     const projectSnapshot = yield* projects.snapshot;
     const activitySnapshot = yield* threads.getAgentAwarenessSnapshot();

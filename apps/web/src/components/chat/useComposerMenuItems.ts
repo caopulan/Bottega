@@ -1,3 +1,4 @@
+import { offersBots } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -42,6 +43,7 @@ import {
   usePullRequestList,
   type EnvironmentQueryTarget,
 } from "~/state/pullRequests";
+import { serverEnvironment } from "~/state/server";
 import { useEnvironmentQuery } from "~/state/query";
 import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/state/queries";
 import {
@@ -125,6 +127,19 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
+  const botsEnabled = offersBots(useAtomValue(serverEnvironment.configValueAtom(environmentId)));
+  const botDirectory = useEnvironmentQuery(
+    isPathTrigger &&
+      botsEnabled &&
+      pullRequestProjectId &&
+      activeThreadId &&
+      questionAttachmentTarget === null
+      ? serverEnvironment.botsDirectory({
+          environmentId,
+          input: { projectId: pullRequestProjectId, query: pathTriggerQuery, limit: 6 },
+        })
+      : null,
+  );
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
@@ -212,6 +227,15 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
+        ...(botDirectory.data?.bots ?? [])
+          .filter((b) => b.lifecycle === "active")
+          .map((b) => ({
+            id: "bot:" + b.id,
+            type: "bot" as const,
+            botId: b.id,
+            label: b.name,
+            description: gt("Assign to bot"),
+          })),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

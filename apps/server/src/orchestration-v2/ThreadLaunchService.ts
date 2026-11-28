@@ -80,6 +80,7 @@ export type ThreadLaunchWorkspaceStrategy =
     }
   | {
       readonly type: "worktree";
+      readonly strictBase?: boolean | undefined;
       readonly baseRef: string;
       readonly branch?: string | undefined;
       readonly startFromOrigin?: boolean | undefined;
@@ -776,7 +777,7 @@ const make = Effect.gen(function* () {
               refName: startRef === "-" ? "@{-1}" : startRef,
             })
             .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId))));
-        if (!recordedBaseResolves) {
+        if (!recordedBaseResolves && !input.workspaceStrategy.strictBase) {
           const remoteName =
             remote?.remoteName ??
             (yield* git

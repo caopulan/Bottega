@@ -123,6 +123,8 @@ import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threa
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
+import { BotQuickAssign, BotSourceCards } from "../bots/BotQuickAssign";
+import { prepareTurnAttachments } from "./chatViewSend";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
@@ -730,6 +732,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }, []);
   const questionPreparations = useQuestionAttachmentPreparation((state) => state.counts);
   const prompt = composerDraft.prompt;
+  const [botAssignment, setBotAssignment] = useState<{
+    id: string;
+    name: string;
+    text: string;
+    original: string;
+  } | null>(null);
   const composerImages = attachmentDraft.images;
   const composerFiles = attachmentDraft.files;
   const inlineFileIdSet = (() => {
@@ -2078,6 +2086,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
+    if (item.type === "bot" && activeThreadId && pullRequestProjectId) {
+      setBotAssignment({
+        id: item.botId,
+        name: item.label,
+        text: (
+          snapshot.value.slice(0, trigger.rangeStart) + snapshot.value.slice(trigger.rangeEnd)
+        ).trim(),
+        original: snapshot.value,
+      });
+      return;
+    }
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
@@ -3650,7 +3669,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerAttachButton = showComposerAttachAction ? (
     <ComposerAttachButton onOpenPicker={() => composerAttachInputRef.current?.click()} />
   ) : null;
-  return (
+  const composerForm = (
     <form
       ref={composerFormRef}
       onSubmit={submitComposerStable}
@@ -4213,5 +4232,41 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         </ComposerSurface.Main>
       </div>
     </form>
+  );
+  return (
+    <>
+      {activeThreadId && <BotSourceCards environmentId={environmentId} threadId={activeThreadId} />}
+      {botAssignment && activeThreadId && pullRequestProjectId && (
+        <BotQuickAssign
+          key={activeThreadId + botAssignment.id}
+          environmentId={environmentId}
+          projectId={pullRequestProjectId}
+          threadId={activeThreadId}
+          botId={botAssignment.id}
+          name={botAssignment.name}
+          initialText={botAssignment.text}
+          files={[...composerImages, ...composerFiles]}
+          prepare={(ids) =>
+            prepareTurnAttachments({
+              environmentId,
+              attachments: [...composerImages, ...composerFiles].filter((a) => ids.has(a.id)),
+              usesAttachmentUploads: true,
+              draftTarget: composerDraftTarget,
+            })
+          }
+          close={() => setBotAssignment(null)}
+          sent={(ids) => {
+            for (const image of composerImages)
+              if (ids.has(image.id)) removeComposerImageFromDraft(image.id);
+            for (const file of composerFiles)
+              if (ids.has(file.id)) removeComposerFileFromDraft(file.id);
+            if (promptRef.current === botAssignment.original) setPrompt("");
+            setBotAssignment(null);
+            setComposerHighlightedItemId(null);
+          }}
+        />
+      )}
+      {composerForm}
+    </>
   );
 });

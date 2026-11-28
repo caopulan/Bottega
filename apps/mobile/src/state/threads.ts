@@ -11,12 +11,12 @@ import {
   createThreadFamilyAtoms,
 } from "@t3tools/client-runtime/state/threads";
 import { createSteadyShellAtoms } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { isBotExecutionThread, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { scopedThreadKey } from "../lib/scopedEntities";
+import { scopedProjectKey, scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
 import {
   pendingThreadCreationOutcomesAtom,
@@ -60,11 +60,23 @@ const steadyShells = createSteadyShellAtoms({
  * changes once when environments connect, not once per environment.
  */
 export const steadyShellsHoldingAtom = steadyShells.holdingAtom;
-export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtoms({
+export const visibleBotThreadProjects = Atom.make(new Set<string>()).pipe(Atom.keepAlive);
+const allNavigationThreads = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   snapshotAtom: steadyShells.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
 }).navigationThreadShellsAtom;
+export const steadyNavigationThreadShellsAtom = Atom.make(
+  (get): Atom.Type<typeof allNavigationThreads> => {
+    const visible = get(visibleBotThreadProjects);
+    return get(allNavigationThreads).filter(
+      (t) =>
+        !isBotExecutionThread(t.id) ||
+        t.pinnedAt !== null ||
+        visible.has(scopedProjectKey(t.environmentId, t.projectId)),
+    );
+  },
+);
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

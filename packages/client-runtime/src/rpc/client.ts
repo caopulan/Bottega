@@ -71,6 +71,16 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle
   | typeof WS_METHODS.scheduledTasksSubscribe
+  | typeof WS_METHODS.botGitHubList
+  | typeof WS_METHODS.botGitHubReview
+  | typeof WS_METHODS.botWorkSource
+  | typeof WS_METHODS.botRemovalPlan
+  | typeof WS_METHODS.botsDirectory
+  | typeof WS_METHODS.botsProfile
+  | typeof WS_METHODS.botWorkList
+  | typeof WS_METHODS.botWorkDetail
+  | typeof WS_METHODS.botProposals
+  | typeof WS_METHODS.botMemoryRead
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
   | typeof WS_METHODS.serverGetStorageCleanupReport

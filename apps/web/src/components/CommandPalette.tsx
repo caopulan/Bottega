@@ -131,6 +131,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
+import { useBotEnvironmentIds } from "./bots/BotSidebar";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
@@ -521,6 +522,7 @@ function OpenCommandPaletteDialog(props: {
         ? scopeThreadRef(activeThread.environmentId, activeThread.id)
         : null;
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
+  const botsReachable = useBotEnvironmentIds().length > 0;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -1763,6 +1765,18 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
+  if (botsReachable) {
+    actionItems.push({
+      kind: "action",
+      value: "action:bots",
+      searchTerms: ["bot", "bots"],
+      title: gt("Open bots"),
+      icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/bots" });
+      },
+    });
+  }
   if (workflowsReachable) {
     actionItems.push({
       kind: "action",

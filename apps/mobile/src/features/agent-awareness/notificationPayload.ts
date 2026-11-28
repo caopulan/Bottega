@@ -59,6 +59,16 @@ function normalizeThreadDeepLink(value: string): string | null {
   }
 
   const parts = value.split("/");
+  if (parts.length === 5 && parts[0] === "" && parts[1] === "bots") {
+    try {
+      const segments = parts.slice(2).map(decodeURIComponent);
+      if (segments.some((x) => !x.trim() || x === "." || x === ".." || /[/?#\\]/.test(x)))
+        return null;
+      return "/bots/" + segments.map(encodeURIComponent).join("/");
+    } catch {
+      return null;
+    }
+  }
   if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "threads") {
     return null;
   }
@@ -74,6 +84,7 @@ function normalizeThreadDeepLink(value: string): string | null {
 }
 
 export function threadDeepLinkOnScreen(pathname: string): string | null {
+  if (pathname.startsWith("/bots/")) return normalizeThreadDeepLink(pathname);
   const match = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
   if (!match?.[1] || !match[2]) {
     return null;

@@ -239,6 +239,7 @@ export function scheduledTaskThreadMode(
 }
 
 export const ScheduledTask = Schema.Struct({
+  botId: Schema.optional(TrimmedNonEmptyString),
   id: ScheduledTaskId,
   title: TrimmedNonEmptyString,
   prompt: TrimmedNonEmptyString,
@@ -277,6 +278,7 @@ export const ScheduledTaskListResult = Schema.Struct({
 export type ScheduledTaskListResult = typeof ScheduledTaskListResult.Type;
 
 export const ScheduledTaskUpsertInput = Schema.Struct({
+  botId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   id: Schema.optional(ScheduledTaskId),
   requireExisting: Schema.optional(Schema.Boolean).annotate({
     description:

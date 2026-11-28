@@ -53,6 +53,8 @@ import {
   formatComposerModelMention,
   rankComposerModelMentions,
 } from "@t3tools/client-runtime/composer-model-mentions";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentQuery } from "../../state/query";
 import { useAtomRefresh } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
@@ -268,6 +270,7 @@ export function useComposerCommandMenu({
   onChangeDraftMessage,
   onUsageLimits,
   onOpenModelPicker,
+  onBot,
   modelOptions,
   modelProviders,
   onFreshSession,
@@ -293,6 +296,7 @@ export function useComposerCommandMenu({
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
+  readonly onBot?: ((id: string, name: string, text: string) => void) | undefined;
   readonly onOpenModelPicker: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
@@ -351,6 +355,14 @@ export function useComposerCommandMenu({
     }
     return detectComposerTrigger(draftMessage, selection.end);
   })();
+  const botDirectory = useEnvironmentQuery(
+    onBot && environmentId && pullRequestProjectId && trigger?.kind === "path"
+      ? serverEnvironment.botsDirectory({
+          environmentId,
+          input: { projectId: pullRequestProjectId, query: trigger.query, limit: 6 },
+        })
+      : null,
+  );
   const pathSearch = useComposerPathSearch({
     environmentId,
     cwd: trigger?.kind === "path" ? projectCwd : null,
@@ -542,6 +554,15 @@ export function useComposerCommandMenu({
           ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
           : [];
       return [
+        ...(botDirectory.data?.bots ?? [])
+          .filter((b) => b.lifecycle === "active")
+          .map((b) => ({
+            id: "bot:" + b.id,
+            type: "bot" as const,
+            botId: b.id,
+            label: b.name,
+            description: gt("Assign to bot"),
+          })),
         ...threadItems,
         ...environmentItems,
         ...modelItems,
@@ -564,6 +585,14 @@ export function useComposerCommandMenu({
 
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
+    if (item.type === "bot") {
+      onBot?.(
+        item.botId,
+        item.label,
+        (draftMessage.slice(0, trigger.rangeStart) + draftMessage.slice(trigger.rangeEnd)).trim(),
+      );
+      return;
+    }
     if (item.type === "environment") {
       if (!ownerKey || trigger.kind !== "path") return;
       const record = environmentComposerContext(item.environmentId, item.label);
