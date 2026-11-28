@@ -1,7 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { getProviderDisplayName } from "@t3tools/client-runtime/provider-clients";
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import {
+  normalizeProviderAccentColor,
+  resolveProviderInstanceDisplayName,
+} from "@t3tools/client-runtime/state/provider-instance-display";
+import { type EnvironmentId, type ServerConfig, type ServerProvider } from "@t3tools/contracts";
 import {
   collectLimitAccounts,
   collectLimitPools,
@@ -11,10 +14,12 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import { T, useGT } from "gt-react";
+import { useEffect } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { barColor } from "../usage/UsageLimits";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -33,21 +38,34 @@ function weeklyWindow(pool: LimitPool): LimitPoolWindow | undefined {
   return displayLimitWindows(pool).find((window) => window.kind === "weekly");
 }
 
+function poolProvider(providers: readonly ServerProvider[], pool: LimitPool) {
+  const agent = getProviderDisplayName(pool.driver);
+  return (
+    providers.find((provider) => provider.driver === pool.driver) ??
+    providers.find((provider) => resolveProviderInstanceDisplayName(provider) === agent)
+  );
+}
+
 function AgentWeeklyUsageRow({
   pool,
+  provider,
   window,
   now,
 }: {
   readonly pool: LimitPool;
+  readonly provider: ServerProvider | undefined;
   readonly window: LimitPoolWindow;
   readonly now: number;
 }) {
   const gt = useGT();
-  const agent = getProviderDisplayName(pool.driver);
+  const agent = provider
+    ? resolveProviderInstanceDisplayName(provider)
+    : getProviderDisplayName(pool.driver);
   const used = window.usedPercent;
   const elapsed = elapsedPercent(window, now);
   const color =
-    normalizeProviderAccentColor(pool.accounts[0]?.accentColor) ?? barColor(pool.driver);
+    normalizeProviderAccentColor(provider?.accentColor ?? pool.accounts[0]?.accentColor) ??
+    barColor(pool.driver);
   const usageLabel = gt("{label}: {value}", {
     label: agent,
     value: gt("{used}% used", { used }),
@@ -66,9 +84,10 @@ function AgentWeeklyUsageRow({
         }
       >
         <ProviderInstanceIcon
-          driverKind={pool.driver}
+          driverKind={provider?.driver ?? pool.driver}
           displayName={agent}
-          accentColor={pool.accounts[0]?.accentColor}
+          accentColor={provider?.accentColor ?? pool.accounts[0]?.accentColor}
+          acpRegistryIconUrl={provider?.iconUrl}
           className="z-auto size-[17px]"
           iconClassName="size-[17px]"
           indicatorBackground="var(--background)"
@@ -145,7 +164,13 @@ export function AgentWeeklyUsageGrid({
       )}
     >
       {rows.map(({ pool, window }) => (
-        <AgentWeeklyUsageRow key={pool.driver} pool={pool} window={window} now={now} />
+        <AgentWeeklyUsageRow
+          key={pool.driver}
+          pool={pool}
+          provider={poolProvider(config.providers, pool)}
+          window={window}
+          now={now}
+        />
       ))}
     </section>
   );
@@ -153,7 +178,14 @@ export function AgentWeeklyUsageGrid({
 
 export function BotAgentWeeklyUsage({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
   const nowMinute = useNowMinute();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the current environment's provider quotas when Bots opens
+  useEffect(() => {
+    void refreshProviders({ environmentId, input: {} });
+  }, [environmentId, refreshProviders]);
   if (config === null) return null;
   return (
     <AgentWeeklyUsageGrid
