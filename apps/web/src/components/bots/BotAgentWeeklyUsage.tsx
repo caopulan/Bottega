@@ -79,7 +79,7 @@ function AgentWeeklyUsageRow({
             role="img"
             tabIndex={0}
             aria-label={usageLabel}
-            className="flex min-w-0 cursor-default items-center gap-2.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-w-0 cursor-default items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
@@ -92,11 +92,11 @@ function AgentWeeklyUsageRow({
           iconClassName="size-[17px]"
           indicatorBackground="var(--background)"
         />
-        <span className="relative h-1 min-w-0 flex-1 rounded-full bg-muted">
+        <span className="relative h-1.5 min-w-0 flex-1 rounded-full bg-sidebar-foreground/15">
           {used > 0 ? (
             <span
               aria-hidden
-              className="absolute inset-y-0 left-0 rounded-full opacity-85"
+              className="absolute inset-y-0 left-0 rounded-full"
               style={{ width: `${used}%`, backgroundColor: color }}
             />
           ) : null}
@@ -104,12 +104,12 @@ function AgentWeeklyUsageRow({
             <span
               aria-hidden
               data-testid={`agent-weekly-pace-${pool.driver}`}
-              className="absolute -top-1 h-3 w-0.5 -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background"
+              className="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sidebar-foreground ring-1 ring-sidebar"
               style={{ left: `clamp(1px, ${elapsed}%, calc(100% - 1px))` }}
             />
           ) : null}
         </span>
-        <span className="w-7 text-right text-3xs leading-none text-muted-foreground tabular-nums">
+        <span className="shrink-0 text-3xs leading-none font-medium text-sidebar-foreground/80 tabular-nums">
           {used}%
         </span>
       </TooltipTrigger>
