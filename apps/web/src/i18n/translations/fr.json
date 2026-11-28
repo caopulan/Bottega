@@ -13127,5 +13127,9 @@
   "bc719c735a9449d8": "Utiliser un fil comme destination",
   "557269b396b36dfa": "bot tâches mémoire automatisation",
   "df0b13433512d215": "Ouvrir",
-  "e9479fbd2e7d4855": "Ouvrir dans le panneau latéral de T3"
+  "e9479fbd2e7d4855": "Ouvrir dans le panneau latéral de T3",
+  "8e69fce49bda3269": "Déplacer au niveau supérieur",
+  "c3b2a2bd137caab4": "Déplacer « {title} » au niveau supérieur ?",
+  "63ae8e3bb3b23126": "Conversation déplacée au niveau supérieur",
+  "fc417d23eb00e241": "Impossible de déplacer la conversation au niveau supérieur"
 }

@@ -6,6 +6,7 @@ import {
   CommandId,
   EnvironmentId,
   isProviderNativeSubagentThread,
+  isListedThreadLineage,
   MessageId,
   type ModelSelection,
   OrchestratorMcpDelegateTaskResult,
@@ -34,6 +35,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -56,9 +58,13 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 
-const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
+const layerOrchestratorToolkit = Layer.merge(
+  McpHttpServer.layerOrchestratorToolkit,
+  McpHttpServer.layerThreadToolkit,
+).pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
 );
 
 /** A task delegated here always has a local child thread. */
@@ -210,7 +216,12 @@ describe("orchestrator MCP toolkit", () => {
     { label: "identical", result: delegatedResult, latestSummary: null },
     { label: "emoji", result: "😀", latestSummary: "😀" },
     { label: "long", result: longFollowupResult, latestSummary: longFollowupResult },
-  ])("reports $label child results", ({ result, latestSummary }) =>
+    {
+      label: "pending delivery",
+      result: queuedFollowupResult,
+      latestSummary: queuedFollowupResult,
+    },
+  ])("reports $label child results", ({ label, result, latestSummary }) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("delegated-task-status");
       const rawTranscript = yield* readDelegatedTaskStatusTranscript(result);
@@ -478,6 +489,15 @@ describe("orchestrator MCP toolkit", () => {
           runningFollowup.taskId,
           queuedFollowup.taskId,
         ]);
+        const busyPromotion = yield* invoke("t3_thread_organize", {
+          threadId: delegated.childThreadId,
+          action: "promote",
+        });
+        expect(busyPromotion.isError).toBe(true);
+        expect(
+          (yield* orchestrator.getThreadProjection(localChild(delegated.childThreadId))).thread
+            .lineage.relationshipToParent,
+        ).toBe("subagent");
         expect(pendingProjection.runs.find((run) => run.id === delegated.childRunId)?.status).toBe(
           "completed",
         );
@@ -631,6 +651,29 @@ describe("orchestrator MCP toolkit", () => {
         expect(finalStatus.latestTerminalResultContextTransferId).not.toBe(
           delegated.resultContextTransferId,
         );
+        if (label === "pending delivery") {
+          const childId = localChild(delegated.childThreadId);
+          const moved = yield* invoke("t3_thread_organize", {
+            threadId: childId,
+            action: "promote",
+          });
+          expect(moved.isError).not.toBe(true);
+          const status = yield* decodeDelegateTaskResult(
+            (yield* invoke("task_status", { taskId: queuedFollowup.taskId })).structuredContent,
+          );
+          expect(status).toMatchObject({
+            status: "completed",
+            summary: result,
+            resultContextTransferId: followupTransfer?.id,
+            hasPendingChildRuns: false,
+          });
+          const after = yield* orchestrator.getThreadProjection(parentThreadId);
+          expect(
+            after.subagents.find((task) => task.id === queuedFollowup.taskId)?.completionDelivery
+              ?.state,
+          ).toBe("acknowledged");
+          return;
+        }
         const transferReads: Array<string> = [];
         const messageReads: Array<string> = [];
         const runReads: Array<string> = [];
@@ -809,6 +852,54 @@ describe("orchestrator MCP toolkit", () => {
             .filter(({ fields }) => fields.includes("runs") || fields.includes("contextTransfers"))
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
+
+        const childId = localChild(delegated.childThreadId);
+        const beforePromotion = yield* orchestrator.getThreadProjection(childId);
+        const promoted = yield* invoke("t3_thread_organize", {
+          threadId: childId,
+          action: "promote",
+        });
+        expect(promoted.isError).not.toBe(true);
+        const afterPromotion = yield* orchestrator.getThreadProjection(childId);
+        expect(afterPromotion.thread).toMatchObject({
+          id: childId,
+          projectId: beforePromotion.thread.projectId,
+          modelSelection: beforePromotion.thread.modelSelection,
+          providerInstanceId: beforePromotion.thread.providerInstanceId,
+          worktreePath: beforePromotion.thread.worktreePath,
+          branch: beforePromotion.thread.branch,
+          activeProviderThreadId: beforePromotion.thread.activeProviderThreadId,
+          forkedFrom: beforePromotion.thread.forkedFrom,
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: childId,
+            promotedFromThreadId: parentThreadId,
+          },
+        });
+        expect(isListedThreadLineage(afterPromotion.thread.lineage)).toBe(true);
+        expect(afterPromotion.messages).toEqual(beforePromotion.messages);
+        expect(afterPromotion.turnItems.map((item) => item.id)).toEqual(
+          beforePromotion.turnItems.map((item) => item.id),
+        );
+        expect(afterPromotion.runs.map((run) => run.id)).toEqual(
+          beforePromotion.runs.map((run) => run.id),
+        );
+        expect(afterPromotion.contextTransfers).toEqual(beforePromotion.contextTransfers);
+        const originalTaskAfterPromotion = yield* decodeDelegateTaskResult(
+          (yield* invoke("task_status", { taskId: delegated.taskId })).structuredContent,
+        );
+        expect(originalTaskAfterPromotion).toMatchObject({
+          status: "completed",
+          summary: delegatedResult,
+          latestTerminalRunId: delegated.childRunId,
+          hasPendingChildRuns: false,
+          link: delegated.link,
+        });
+        expect((yield* invoke("task_cancel", { taskId: delegated.taskId })).isError).toBe(true);
+        expect(
+          (yield* invoke("t3_thread_organize", { threadId: childId, action: "promote" })).isError,
+        ).not.toBe(true);
       }).pipe(Effect.provide(layerTest));
     }),
   );

@@ -46,6 +46,12 @@ The event log retains only a bounded replay window, so projections cannot be reb
 from the log. Retained events must remain decodable across upgrades: schema changes affect stored
 history at startup, not just live RPC traffic.
 
+Promoting a finished T3-delegated child changes its lineage in place and re-roots its descendants.
+The former parent's task and context transfers are historical records, not ownership of future
+runs. Parent Stop walks must check current ownership under the child's lock; promotion and native
+child creation take family locks from parent to child so a concurrent delegate cannot inherit an
+obsolete root.
+
 ## Turn completion and checkpoints
 
 A provider turn ending and follow-up work settling (checkpoints, diffs, PR sync) are separate

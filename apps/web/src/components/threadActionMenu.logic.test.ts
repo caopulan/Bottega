@@ -33,12 +33,14 @@ describe("buildThreadActionMenuItems", () => {
       const items = buildThreadActionMenuItems({
         ...baseState,
         canOperate: false,
+        canPromote: true,
         isPinned: reversed,
         isSettled: reversed,
         isSnoozed: reversed,
       });
       const expected = reversed
         ? [
+            "promote",
             "unpin",
             "unsettle",
             "unsnooze",
@@ -49,6 +51,7 @@ describe("buildThreadActionMenuItems", () => {
             "delete",
           ]
         : [
+            "promote",
             "pin",
             "settle",
             "snooze",

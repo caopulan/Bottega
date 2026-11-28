@@ -5,7 +5,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -302,6 +306,9 @@ function threadOperationFailure(target: ScopedThreadRef) {
 
 export function useThreadActions() {
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
+    reportFailure: false,
+  });
+  const promoteThreadMutation = useOrchestrationCommand(threadEnvironment.promote, {
     reportFailure: false,
   });
   const unarchiveThreadMutation = useOrchestrationCommand(threadEnvironment.unarchive, {
@@ -1059,6 +1066,36 @@ export function useThreadActions() {
   };
 
   return {
+    promoteThread: async (target: ScopedThreadRef) => {
+      const thread = readThreadShell(target);
+      const api = readLocalApi();
+      if (!thread || !api) return;
+      const confirmed = await settlePromise(() =>
+        api.dialogs.confirm(m(msg('Move "{title}" to the top level?', { title: thread.title }))),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
+      const result = await promoteThreadMutation({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId },
+      });
+      if (result._tag === "Success") {
+        toastManager.add({
+          type: "success",
+          title: m(msg("Thread moved to top level")),
+          description: thread.title,
+        });
+      } else if (!isAtomCommandInterrupted(result)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Could not move thread to top level")),
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+              m(msg("An error occurred.")),
+          }),
+        );
+      }
+    },
     archiveThread,
     unarchiveThread,
     deleteThread,

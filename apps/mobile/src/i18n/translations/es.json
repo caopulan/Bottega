@@ -5818,5 +5818,9 @@
   "8b2c359c535f1760": "Bot de destino",
   "bc719c735a9449d8": "Usar hilo como destino",
   "086ae167541c3496": "Asignar al bot",
-  "df0b13433512d215": "Abrir"
+  "df0b13433512d215": "Abrir",
+  "8e69fce49bda3269": "Mover al nivel superior",
+  "c3b2a2bd137caab4": "¿Mover «{title}» al nivel superior?",
+  "fc417d23eb00e241": "No se pudo mover la conversación al nivel superior",
+  "0c361770fe512f2c": "Acciones de la conversación"
 }

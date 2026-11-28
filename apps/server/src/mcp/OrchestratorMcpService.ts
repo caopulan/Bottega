@@ -1905,11 +1905,22 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(threadManagementFailure));
     const childRun = delegatedTaskRun(childControls, task);
+    const promoted = childControls.thread.lineage.promotedFromThreadId === task.threadId;
+    const historicalResultTransfer = promoted
+      ? taskResultTransfer(scope.thread.threadId, childControls, task)
+      : undefined;
+    const historicalResultRun =
+      historicalResultTransfer?.sourcePoint.runId === undefined
+        ? childRun
+        : childControls.runs.find((run) => run.id === historicalResultTransfer.sourcePoint.runId);
     const progress = delegatedTaskProgress(childControls);
     const followupRuns =
       childRun?.delegatedTaskId === task.id ? delegatedTaskRuns(childControls, task.id) : undefined;
-    const taskResultRun =
-      followupRuns === undefined ? progress.resultRun : delegatedTaskResultRun(followupRuns);
+    const taskResultRun = promoted
+      ? historicalResultRun
+      : followupRuns === undefined
+        ? progress.resultRun
+        : delegatedTaskResultRun(followupRuns);
     const taskWorkState =
       followupRuns === undefined
         ? progress.state
@@ -1919,19 +1930,25 @@ const make = Effect.gen(function* () {
             ? "waiting_for_children"
             : "result_available";
     const heldForRestart =
+      !promoted &&
       task.result === null &&
       taskWorkState === "result_available" &&
       (yield* threadManagement
         .delegatedTaskResultPending(task.childThreadId, childRun?.delegatedTaskId)
         .pipe(Effect.mapError(threadManagementFailure)));
-    const terminalRun = latestTerminalResultRun(
-      childControls,
-      childRun,
-      heldForRestart ? taskResultRun : undefined,
-    );
+    const terminalRun = promoted
+      ? historicalResultRun !== undefined &&
+        isTerminalTaskStatus(taskStatusForRun(historicalResultRun))
+        ? historicalResultRun
+        : undefined
+      : latestTerminalResultRun(
+          childControls,
+          childRun,
+          heldForRestart ? taskResultRun : undefined,
+        );
     // Only the task's own result looks back for its report, and only among its own runs.
     const reportRuns =
-      task.result === null && taskResultRun !== undefined
+      !promoted && task.result === null && taskResultRun !== undefined
         ? delegatedTaskReportRuns(childControls, taskResultRun)
         : [];
     const resultRunIds = [
@@ -1960,10 +1977,14 @@ const make = Effect.gen(function* () {
         run,
       ).text;
     const workState =
-      task.result !== null ? "result_available" : heldForRestart ? "working" : taskWorkState;
+      promoted || task.result !== null
+        ? "result_available"
+        : heldForRestart
+          ? "working"
+          : taskWorkState;
     const runStatus = taskStatusForRun(taskResultRun ?? childRun);
     const status =
-      task.result !== null
+      promoted || task.result !== null
         ? taskStatusForRun(
             task.status === "completed" ||
               task.status === "failed" ||
@@ -1983,7 +2004,9 @@ const make = Effect.gen(function* () {
     const derivedResult =
       task.result !== null
         ? task.result
-        : taskResultRun !== undefined && isTerminalTaskStatus(status)
+        : taskResultRun !== undefined &&
+            isTerminalTaskStatus(status) &&
+            (!promoted || taskStatusForRun(taskResultRun) === status)
           ? resultText(taskResultRun)
           : null;
     const resultTransfers = childControls.contextTransfers.filter(
@@ -2030,7 +2053,7 @@ const make = Effect.gen(function* () {
       childNodeId: task.id,
       status,
       workState,
-      hasPendingChildRuns: hasPendingChildRuns(childProjection, childRun),
+      hasPendingChildRuns: !promoted && hasPendingChildRuns(childProjection, childRun),
       providerInstanceId: modelSelection.instanceId,
       model: modelSelection.model,
       executedModel: runExecutedModel(childControls, executionRun),
@@ -3826,6 +3849,8 @@ const make = Effect.gen(function* () {
         status !== "waiting" &&
         parent !== undefined &&
         taskId !== undefined &&
+        target.thread.lineage.relationshipToParent === "subagent" &&
+        target.thread.lineage.parentThreadId === parent.thread.id &&
         (yield* loadTasks(parent.thread.id, [taskId])).some(
           (task) =>
             task.id === taskId &&

@@ -13134,5 +13134,9 @@
   "bc719c735a9449d8": "Använd tråd som mål",
   "557269b396b36dfa": "bot uppgifter minne automatisering",
   "df0b13433512d215": "Öppna",
-  "e9479fbd2e7d4855": "Öppna i T3:s sidopanel"
+  "e9479fbd2e7d4855": "Öppna i T3:s sidopanel",
+  "8e69fce49bda3269": "Flytta till toppnivån",
+  "c3b2a2bd137caab4": "Flytta ”{title}” till toppnivån?",
+  "63ae8e3bb3b23126": "Tråden har flyttats till toppnivån",
+  "fc417d23eb00e241": "Det gick inte att flytta tråden till toppnivån"
 }

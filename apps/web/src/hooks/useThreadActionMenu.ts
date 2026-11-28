@@ -11,6 +11,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  isPromotableSubagentThread,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -36,6 +37,7 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsThreadPromotion,
   readThreadShell,
   useProjects,
 } from "../state/entities";
@@ -94,6 +96,7 @@ export function useThreadActionMenu(input: {
     deleteThread,
     markThreadUnread,
     turnThreadIntoProject,
+    promoteThread,
   } = useThreadActions();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
@@ -152,6 +155,9 @@ export function useThreadActionMenu(input: {
       snoozePresets,
       canShareWithGuest,
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      canPromote:
+        readEnvironmentSupportsThreadPromotion(threadRef.environmentId) &&
+        isPromotableSubagentThread(thread.source),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -195,6 +201,9 @@ export function useThreadActionMenu(input: {
         }
       };
       switch (action) {
+        case "promote":
+          await promoteThread(threadRef);
+          return;
         case "find":
           onFind?.(threadRef);
           return;

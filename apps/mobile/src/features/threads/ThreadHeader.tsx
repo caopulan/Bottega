@@ -24,6 +24,7 @@ export function ThreadHeader(props: {
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
   readonly onOpenShowAi?: () => void;
+  readonly onPromote?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -54,6 +55,20 @@ export function ThreadHeader(props: {
     });
   }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
+  if (props.onPromote) {
+    menus.push({
+      title: gt("Thread actions"),
+      icon: "ellipsis",
+      items: [
+        {
+          id: "promote",
+          title: gt("Move to top level"),
+          icon: "arrow.up.right",
+          onPress: props.onPromote,
+        },
+      ],
+    });
+  }
 
   return (
     <AppBar

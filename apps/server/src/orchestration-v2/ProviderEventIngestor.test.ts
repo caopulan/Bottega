@@ -23,6 +23,7 @@ import {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -2361,9 +2362,16 @@ layer("ProviderEventIngestorV2", (it) => {
             event: { type: "app_thread.created", driver, appThread, createOnly },
           });
         yield* eventSink.write({ events: [rootEvent] });
-        const created = yield* Effect.all([ingest(recovered, true), ingest(recovered, true)], {
-          concurrency: "unbounded",
-        });
+        const announcedBeforeRootChange = {
+          ...recovered,
+          lineage: { ...recovered.lineage, rootThreadId: ThreadId.make("former-family-root") },
+        };
+        const created = yield* Effect.all(
+          [ingest(announcedBeforeRootChange, true), ingest(announcedBeforeRootChange, true)],
+          {
+            concurrency: "unbounded",
+          },
+        );
         assert.deepEqual(
           created.flat().map((stored) => stored.event.type),
           ["thread.created"],

@@ -9,6 +9,7 @@ export type ThreadActionMenuId =
   | "new-thread-on-branch"
   | "filter-by-project"
   | "turn-into-project"
+  | "promote"
   | "project-settings"
   | "pin"
   | "unpin"
@@ -127,6 +128,7 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  readonly canPromote?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -162,6 +164,9 @@ export function buildThreadActionMenuItems(
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      : []),
+    ...(state.canPromote
+      ? [{ id: "promote" as const, label: resolve(msg("Move to top level")), icon: "folder-tree" }]
       : []),
     ...(state.branch
       ? [

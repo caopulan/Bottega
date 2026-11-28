@@ -611,9 +611,9 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect(
-  "stopDelegatedTasks skips idle completed children while still stopping active follow-ups and grandchildren",
-  () =>
+it.effect.each([false, true])(
+  "stopDelegatedTasks respects the current delegation tree (promoted intermediate: %s)",
+  (promote) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -701,6 +701,79 @@ it.effect(
         payload: { ...intermediateTaskItem, status: "completed", completedAt: now, updatedAt: now },
       });
 
+      if (promote) {
+        yield* threads.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("archive-finished-child"),
+          threadId: idleChildId,
+        });
+        assert.isNotNull((yield* projections.getThread(idleChildId)).archivedAt);
+        yield* threads.dispatch({
+          type: "thread.promote",
+          commandId: CommandId.make("promote-archived-child"),
+          threadId: idleChildId,
+        });
+        const restored = yield* projections.getThread(idleChildId);
+        assert.isNull(restored.archivedAt);
+        assert.equal(restored.settledOverride, "active");
+        assert.equal(restored.lineage.rootThreadId, idleChildId);
+        const command = {
+          type: "thread.promote" as const,
+          commandId: CommandId.make("promote-intermediate"),
+          threadId: intermediateChildId,
+        };
+        const promoted = yield* Effect.all(
+          [
+            threads.dispatch(command),
+            threads.dispatch({
+              ...command,
+              commandId: CommandId.make("promote-intermediate-retry"),
+            }),
+          ],
+          { concurrency: 2 },
+        );
+        assert.equal(
+          promoted
+            .flatMap((result) => result.storedEvents)
+            .filter(({ event }) => event.threadId === intermediateChildId).length,
+          1,
+        );
+        assert.deepEqual((yield* projections.getThread(intermediateChildId)).lineage, {
+          parentThreadId: null,
+          relationshipToParent: null,
+          rootThreadId: intermediateChildId,
+          promotedFromThreadId: parentThreadId,
+        });
+        assert.deepEqual((yield* projections.getThread(activeGrandchildId)).lineage, {
+          parentThreadId: intermediateChildId,
+          relationshipToParent: "subagent",
+          rootThreadId: intermediateChildId,
+        });
+        assert.notInclude(
+          yield* projections.listAppOwnedChildThreadIds(parentThreadId),
+          intermediateChildId,
+        );
+        const parentBefore = yield* orchestrator.getThreadProjection(parentThreadId);
+        yield* send(intermediateChildId, "independent follow-up", "start_immediately");
+        const independent = yield* orchestrator.getThreadProjection(intermediateChildId);
+        assert.isUndefined(independent.runs.at(-1)?.delegatedTaskId);
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents,
+          parentBefore.subagents,
+        );
+        // A stale task-card Stop must also be harmless, even while the promoted thread is active.
+        yield* threads.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stale-parent-card"),
+          threadId: intermediateChildId,
+          delegatedParentThreadId: parentThreadId,
+        });
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(intermediateChildId)).runs,
+          independent.runs,
+        );
+      }
+
       // Start a new follow-up turn directly on the third child after its original task completed.
       yield* send(followupChildId, "follow-up work", "start_immediately");
 
@@ -719,7 +792,12 @@ it.effect(
       assert.isEmpty(
         intermediateProjection.turnItems.filter((item) => item.type === "run_interrupt_request"),
       );
-      assert.deepEqual((yield* threadState(activeGrandchildId)).runs, ["interrupted"]);
+      if (promote) {
+        assert.notInclude((yield* threadState(activeGrandchildId)).runs, "interrupted");
+        assert.notInclude((yield* threadState(intermediateChildId)).runs, "interrupted");
+      } else {
+        assert.deepEqual((yield* threadState(activeGrandchildId)).runs, ["interrupted"]);
+      }
       assert.deepEqual((yield* threadState(followupChildId)).runs, ["completed", "interrupted"]);
     }).pipe(Effect.provide(layerTest)),
 );

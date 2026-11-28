@@ -315,12 +315,24 @@ beside the thread you are in. See
 On mobile, open a subagent from its conversation card or **Agents**. On iOS
 layouts with an inspector, its thread opens beside the parent. Maximize it to
 fill the screen; close the full-screen view to return to the parent and inspector.
-Stop on a thread also stops the subagents it delegated to.
+Stop on a thread also stops the subagents still delegated to it.
 Before archiving the parent, wait for its delegated tasks to finish or cancel them.
 
-Subagent threads started by the agent can't take messages; message the parent
+Provider-native subagent threads can't take messages; message the parent
 thread instead. When such a subagent needs an approval or an answer, the parent
 thread asks for it.
+
+After a T3-delegated subagent finishes its assignment, you can open its thread
+and choose **Move to top level** from its title menu (the thread actions menu
+on mobile). The same conversation appears in its project's main thread list,
+with its history, attachments, model, workspace, and existing link. Its future
+turns are independent; the former parent's task keeps its result, and stopping
+the former parent no longer stops the promoted thread. On providers that resume
+their own conversations, the original provider conversation continues as well.
+An agent can request the same operation with `t3_thread_organize`, action
+`promote`, and the child thread's ID. This applies to T3-delegated children in
+the same environment; tasks delegated through an environment link keep their
+linked ownership.
 
 Expand a tool call in the conversation to see its full command and output.
 Summaries shorten shell wrappers and can still describe the latest call after it

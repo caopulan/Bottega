@@ -13127,5 +13127,9 @@
   "bc719c735a9449d8": "Usar conversa como destino",
   "557269b396b36dfa": "bot tarefas memória automação",
   "df0b13433512d215": "Abrir",
-  "e9479fbd2e7d4855": "Abrir no painel lateral do T3"
+  "e9479fbd2e7d4855": "Abrir no painel lateral do T3",
+  "8e69fce49bda3269": "Mover para o nível superior",
+  "c3b2a2bd137caab4": "Mover “{title}” para o nível superior?",
+  "63ae8e3bb3b23126": "Conversa movida para o nível superior",
+  "fc417d23eb00e241": "Não foi possível mover a conversa para o nível superior"
 }

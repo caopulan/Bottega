@@ -59,6 +59,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  isPromotableSubagentThread,
   type ContextMenuSource,
   ProjectId,
   type ScopedThreadRef,
@@ -151,6 +152,7 @@ import {
 } from "../state/environments";
 import {
   readThreadShell,
+  readEnvironmentSupportsThreadPromotion,
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
   useProjects,
@@ -1125,6 +1127,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     confirmAndUnpinThread,
     setThreadAutoSettle,
     turnThreadIntoProject,
+    promoteThread,
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
@@ -2984,6 +2987,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              canPromote:
+                readEnvironmentSupportsThreadPromotion(threadRef.environmentId) &&
+                isPromotableSubagentThread(thread.source),
               canRename: !fromSearch,
               supports: {
                 settlement: configLoaded,
@@ -3018,6 +3024,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "promote":
+            await promoteThread(threadRef);
+            return;
           case "filter-by-project":
             if (threadProjectGroup) {
               setProjectScopeKeys(

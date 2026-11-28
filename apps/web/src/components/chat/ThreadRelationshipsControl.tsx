@@ -265,6 +265,7 @@ function currentSubagent<Agent extends RuntimeSubagent>(
   childThread: OrchestrationV2ThreadShell | null | undefined,
 ): Agent | undefined {
   if (!agent || !childThread || isOrchestrationV2WorkActive(agent.status)) return agent;
+  if (childThread.lineage.promotedFromThreadId !== undefined) return agent;
   const liveStatus =
     childThread.activityRunStatus ?? (childThread.status === "queued" ? "queued" : null);
   const newerRun =

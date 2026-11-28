@@ -189,6 +189,8 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   rootThreadId: ThreadId,
+  /** The former delegating thread, retained after an in-place promotion. */
+  promotedFromThreadId: Schema.optional(ThreadId),
   sideChat: Schema.optional(Schema.Boolean),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
@@ -618,6 +620,25 @@ export function isProviderNativeSubagentThread(
   thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource">,
 ): boolean {
   return thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider";
+}
+
+/** Only T3-owned children have a provider conversation of their own to promote. */
+export function isPromotableSubagentThread(
+  thread: Pick<
+    OrchestrationV2AppThread,
+    "lineage" | "creationSource" | "forkedFrom" | "delegatedFrom" | "deletedAt"
+  >,
+): boolean {
+  return (
+    thread.deletedAt === null &&
+    thread.lineage.relationshipToParent === "subagent" &&
+    thread.lineage.parentThreadId !== null &&
+    thread.lineage.sideChat !== true &&
+    thread.lineage.workflowStep !== true &&
+    thread.delegatedFrom == null &&
+    thread.forkedFrom?.type === "node" &&
+    !isProviderNativeSubagentThread(thread)
+  );
 }
 
 export const IDLE_COMPACTION_TEXT = "/compact";
@@ -3316,6 +3337,13 @@ export const OrchestrationV2Command = Schema.Union([
      * do under their caller's dispatch limit. Otherwise Stop also stops every task under the thread.
      */
     stopDelegatedTasks: Schema.optional(Schema.Boolean),
+    /** A Stop from a parent's task card must not stop a child that has since left it. */
+    delegatedParentThreadId: Schema.optional(ThreadId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.promote"),
+    commandId: CommandId,
+    threadId: ThreadId,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),

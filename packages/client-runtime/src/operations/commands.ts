@@ -520,6 +520,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
 function simpleThreadCommand(
   type:
     | "thread.archive"
+    | "thread.promote"
     | "thread.unarchive"
     | "thread.settle"
     | "thread.pin"
@@ -586,6 +587,12 @@ export const archiveThread = Effect.fn("EnvironmentCommands.archiveThread")(func
   input: ArchiveThreadInput,
 ) {
   return yield* simpleThreadCommand("thread.archive", input);
+});
+
+export const promoteThread = Effect.fn("EnvironmentCommands.promoteThread")(function* (
+  input: ThreadCommandInput,
+) {
+  return yield* simpleThreadCommand("thread.promote", input);
 });
 
 export const unarchiveThread = Effect.fn("EnvironmentCommands.unarchiveThread")(function* (
@@ -917,6 +924,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
   input: InterruptThreadTurnInput,
 ) {
   let threadId = input.threadId;
+  let delegatedParentThreadId: ThreadId | undefined;
   if (input.subagentId !== undefined) {
     const projection = yield* getProjection(input.threadId);
     const subagent = projection.subagents.find((agent) => agent.id === input.subagentId);
@@ -933,6 +941,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
         }).pipe(Effect.ignore);
       }
       threadId = subagent.childThreadId;
+      delegatedParentThreadId = input.threadId;
     } else {
       if (subagent?.runId == null) return { sequence: 0 };
       return yield* dispatch({
@@ -955,6 +964,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
         type: "thread.stop",
         commandId: yield* allocateCommandId(input),
         threadId,
+        ...(delegatedParentThreadId === undefined ? {} : { delegatedParentThreadId }),
       });
     }
   }
