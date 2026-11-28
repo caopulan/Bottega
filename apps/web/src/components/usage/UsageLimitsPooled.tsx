@@ -126,7 +126,7 @@ function Row({ label, children }: { readonly label: string; readonly children: R
   );
 }
 
-function SegmentPopover({
+export function UsageLimitAccountDetails({
   account,
   window,
   reset,
@@ -236,7 +236,7 @@ function SegmentPopover({
  * segment moves it instead of opening a second one. The payload is the segment
  * it currently describes.
  */
-type SegmentPayload = Omit<Parameters<typeof SegmentPopover>[0], "now" | "onRedeem">;
+type SegmentPayload = Omit<Parameters<typeof UsageLimitAccountDetails>[0], "now" | "onRedeem">;
 const SegmentPopoverContext = createContext<ReturnType<
   typeof PopoverCreateHandle<SegmentPayload>
 > | null>(null);
@@ -276,7 +276,7 @@ function ActiveSegmentPopover({
   }, [available, handle, actions]);
   return (
     <PopoverPopup side="top" sideOffset={6}>
-      <SegmentPopover
+      <UsageLimitAccountDetails
         {...payload}
         now={now}
         onRedeem={(choice) => {

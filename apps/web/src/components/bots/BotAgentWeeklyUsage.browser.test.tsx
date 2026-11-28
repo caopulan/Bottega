@@ -67,7 +67,7 @@ describe("AgentWeeklyUsageGrid", () => {
     expect(region().element().scrollWidth).toBeLessThanOrEqual(region().element().clientWidth);
     await expect
       .element(
-        screen.getByRole("img", {
+        screen.getByRole("button", {
           name: "Codex: 32% used",
         }),
       )
@@ -84,8 +84,8 @@ describe("AgentWeeklyUsageGrid", () => {
 
     expect(getComputedStyle(region().element()).gridTemplateColumns.split(" ")).toHaveLength(1);
     expect(region().element().scrollWidth).toBeLessThanOrEqual(region().element().clientWidth);
-    await expect.element(screen.getByRole("img", { name: "Claude: 71% used" })).toBeVisible();
-    await expect.element(screen.getByRole("img", { name: /^Codex:/ })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Claude: 71% used" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /^Codex:/ })).not.toBeInTheDocument();
 
     const withoutWeekly = provider("codex", 32);
     await screen.rerender(
@@ -114,5 +114,40 @@ describe("AgentWeeklyUsageGrid", () => {
     );
 
     await expect.element(region()).not.toBeInTheDocument();
+  });
+
+  it("opens the usage page's account details on hover, including every account in the pool", async () => {
+    await using screen = await render(
+      <AgentWeeklyUsageGrid
+        environmentId={environmentId}
+        environmentLabel="Desk"
+        config={{
+          providers: [
+            { ...provider("codex", 32), displayName: "Work" },
+            {
+              ...provider("codex", 70),
+              instanceId: ProviderInstanceId.make("codex-personal"),
+              displayName: "Personal",
+            },
+            provider("claudeAgent", 71),
+          ],
+        }}
+        now={now}
+      />,
+    );
+
+    await screen.getByRole("button", { name: /51% used/ }).hover();
+    const details = page.getByRole("dialog");
+    await expect.element(details.getByText("Work", { exact: true })).toBeVisible();
+    await expect.element(details.getByText("Personal", { exact: true })).toBeVisible();
+    await expect.element(details.getByText("68%", { exact: true })).toBeVisible();
+    await expect.element(details.getByText("30%", { exact: true })).toBeVisible();
+    await expect.element(details.getByText("Resets", { exact: true }).first()).toBeVisible();
+    await expect.element(details.getByText("Even pace", { exact: true }).first()).toBeVisible();
+    await expect.element(details.getByText("Desk", { exact: true }).first()).toBeVisible();
+
+    await screen.getByRole("button", { name: "Claude: 71% used" }).hover();
+    await expect.element(page.getByText("29%", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Work", { exact: true })).not.toBeInTheDocument();
   });
 });
