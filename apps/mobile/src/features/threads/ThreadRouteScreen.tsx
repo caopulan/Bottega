@@ -34,6 +34,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   isProviderNativeSubagentThread,
+  isPromotableSubagentThread,
   MessageId,
   ThreadId,
   type ProjectScript,
@@ -419,6 +420,7 @@ function ThreadRouteContent(
     detailBehind: composer.selectedThreadDetailBehindShell,
   });
   const interruptThreadTurn = useAtomCommand(threadEnvironment.interruptTurn, "thread interrupt");
+  const promoteThread = useAtomCommand(threadEnvironment.promote, { reportFailure: false });
   const resumeThreadQueue = useAtomCommand(threadEnvironment.resumeThreadQueue, {
     label: "resume queue",
     reportFailure: false,
@@ -1052,6 +1054,28 @@ function ThreadRouteContent(
   }
 
   const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
+  const onPromote =
+    canOperateThread &&
+    serverConfig?.environment.capabilities.threadPromotion === true &&
+    isPromotableSubagentThread(selectedThread.source)
+      ? () =>
+          Dialog.confirm({
+            title: gt('Move "{title}" to the top level?', { title: selectedThread.title }),
+            confirmText: gt("Move to top level"),
+            onConfirm: () =>
+              void promoteThread({
+                environmentId: selectedThread.environmentId,
+                input: { threadId: selectedThread.id },
+              }).then((result) => {
+                if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+                  Dialog.alert(
+                    gt("Could not move thread to top level"),
+                    errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt("Try again."),
+                  );
+                }
+              }),
+          })
+      : undefined;
   const renderThreadRouteBody = () => (
     <>
       {showAiOpen && canReadShowAi ? (
@@ -1082,6 +1106,7 @@ function ThreadRouteContent(
                   ? { onOpenShowAi: () => setShowAiOpen(true) }
                   : {})}
                 onReturnToThread={props.onReturnToThread}
+                {...(onPromote ? { onPromote } : {})}
               />
             )
           }

@@ -85,6 +85,17 @@ describe("subagent shell events", () => {
       shouldPublishShellApplicationEvent(stored("new-child", "thread.deleted"), subagents),
     ).toBe(true);
     expect(subagents.has("new-child")).toBe(true);
+    const promoted = {
+      event: {
+        threadId: "new-child",
+        type: "thread.metadata-updated",
+        payload: { lineage: { relationshipToParent: null } },
+      },
+    } as ApplicationStoredEvent;
+    expect(shouldPublishShellApplicationEvent(promoted, subagents)).toBe(true);
+    expect(
+      shouldPublishShellApplicationEvent(stored("new-child", "message.updated"), subagents),
+    ).toBe(true);
   });
 });
 

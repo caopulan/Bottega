@@ -479,6 +479,10 @@ export const layer: Layer.Layer<
                     modelSelectionsEqual(existing.modelSelection, offered.modelSelection)))
               )
                 return [];
+              const parent =
+                existing === null && offered.lineage.parentThreadId !== null
+                  ? yield* projections.findThread(offered.lineage.parentThreadId)
+                  : null;
               const now = yield* DateTime.now;
               return [
                 yield* makeDomainEvent(input, {
@@ -486,7 +490,15 @@ export const layer: Layer.Layer<
                   threadId: offered.id,
                   payload:
                     existing === null
-                      ? offered
+                      ? parent === null
+                        ? offered
+                        : {
+                            ...offered,
+                            lineage: {
+                              ...offered.lineage,
+                              rootThreadId: parent.lineage.rootThreadId,
+                            },
+                          }
                       : {
                           ...existing,
                           title: offered.title,
@@ -916,12 +928,19 @@ export const layer: Layer.Layer<
                   });
                 }),
               ),
-              (effect) =>
-                input.event.type === "app_thread.created"
-                  ? threadCommands.withLock(input.event.appThread.id, effect)
-                  : input.event.type === "thread_model_selection.updated"
-                    ? threadCommands.withLock(input.event.threadId, effect)
-                    : effect,
+              (effect) => {
+                if (input.event.type === "app_thread.created") {
+                  const { id, lineage } = input.event.appThread;
+                  const child = threadCommands.withLock(id, effect);
+                  // Native children can be announced using the provider's older family root.
+                  return lineage.parentThreadId === null || lineage.parentThreadId === id
+                    ? child
+                    : threadCommands.withLock(lineage.parentThreadId, child);
+                }
+                return input.event.type === "thread_model_selection.updated"
+                  ? threadCommands.withLock(input.event.threadId, effect)
+                  : effect;
+              },
             ),
         ),
     });

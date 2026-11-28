@@ -802,6 +802,14 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
     expect(declaredFailure(aboveCeiling)).toMatchObject({
       code: "runtime_mode_escalation_denied",
     });
+    const forbiddenPromotion = yield* call(
+      "t3_thread_organize",
+      { action: "promote", threadId: "other-project-thread" },
+      clientScope("approval-required"),
+    );
+    expect(declaredFailure(forbiddenPromotion)).toMatchObject({
+      code: "runtime_mode_escalation_denied",
+    });
 
     const forked = yield* call(
       "t3_thread_transfer",

@@ -114,10 +114,19 @@ describe("Claude Agent SDK replay fixtures", () => {
           })
           .pipe(Effect.flip);
         assert.equal(refusedContinuation._tag, "OrchestratorSubagentThreadReadOnlyError");
+        const refusedPromotion = yield* orchestrator
+          .dispatch({
+            type: "thread.promote",
+            commandId: CommandId.make("command:subagent:promote-native-child"),
+            threadId: child.thread.id,
+          })
+          .pipe(Effect.flip);
+        assert.equal(refusedPromotion._tag, "OrchestratorDispatchError");
         assert.equal(yield* orchestrator.getThreadEventSequence(child.thread.id), before);
         const after = yield* orchestrator.getThreadProjection(child.thread.id);
         assert.lengthOf(after.runs, 0);
         assert.deepEqual(after.messages, child.messages);
+        assert.deepEqual(after.thread.lineage, child.thread.lineage);
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerProviderReplay(scenario, ClaudeOrchestratorReplayHarness),

@@ -39,6 +39,7 @@ import {
   markThreadUnread,
   mergeThreadBack,
   promoteQueuedRun,
+  promoteThread,
   resumeThreadQueue,
   retryWorkspacePreparation,
   linkThreadPullRequest,
@@ -267,6 +268,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     archive: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:archive",
       execute: archiveThread,
+      scheduler,
+      concurrency,
+    }),
+    promote: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:promote",
+      execute: promoteThread,
       scheduler,
       concurrency,
     }),

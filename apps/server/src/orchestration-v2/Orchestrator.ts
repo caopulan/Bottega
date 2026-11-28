@@ -30,6 +30,7 @@ import {
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
+  isPromotableSubagentThread,
   isProviderNativeSubagentThread,
   MessageId,
   type NodeId,
@@ -427,6 +428,12 @@ export interface OrchestratorV2Shape {
       dispatch: OrchestratorV2Shape["dispatch"],
     ) => Effect.Effect<void, E, R>;
   }) => Effect.Effect<void, E | OrchestratorV2Error, R>;
+  /** Stop walks hold a child's lock across its whole subtree, so a promotion cannot race a stale walk. */
+  readonly withOwnedDelegatedChild: <E, R>(
+    parentThreadId: ThreadId,
+    childThreadId: ThreadId,
+    operate: (dispatch: OrchestratorV2Shape["dispatch"]) => Effect.Effect<void, E, R>,
+  ) => Effect.Effect<void, E | OrchestratorV2Error, R>;
   readonly delegatedTaskResultPending: (
     childThreadId: ThreadId,
     taskId?: NodeId,
@@ -645,6 +652,7 @@ export function threadHasUnfinishedWork(records: {
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
   switch (command.type) {
     case "thread.create":
+    case "thread.promote":
     case "thread.archive":
     case "thread.unarchive":
     case "thread.delete":
@@ -13937,6 +13945,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
         ),
       );
+      if (child !== null && child.thread.lineage.promotedFromThreadId !== undefined) return;
       const active = isOrchestrationV2WorkActive(subagent.status);
       if (
         active &&
@@ -14666,6 +14675,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     if (projection.thread.deletedAt !== null) return undefined;
+    if (
+      command.delegatedParentThreadId !== undefined &&
+      (projection.thread.lineage.relationshipToParent !== "subagent" ||
+        projection.thread.lineage.parentThreadId !== command.delegatedParentThreadId)
+    )
+      return undefined;
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
       command.stopDelegatedTasks === false ||
@@ -15043,10 +15058,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  /**
-   * Thread lineage and fork origin are immutable, so this
-   * is safe to read without holding either thread's dispatch lock.
-   */
+  /** Promotion only removes a parent; taking a stale former parent's lock is harmless. */
   const appOwnedSubagentParentThreadId = Effect.fn("Orchestrator.appOwnedSubagentParentThreadId")(
     function* (childThreadId: ThreadId) {
       const childThread = yield* projectionStore.getThread(childThreadId);
@@ -15990,9 +16002,87 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }),
     );
 
+  const dispatchThreadPromotion = Effect.fn("Orchestrator.promoteThread")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.promote" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    descendants: ReadonlyArray<ThreadId>,
+  ) {
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (thread.deletedAt === null && thread.lineage.promotedFromThreadId !== undefined) return;
+    const parentId = thread.lineage.parentThreadId;
+    if (!isPromotableSubagentThread(thread) || parentId === null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Only a T3-delegated subagent can be moved to the top level.",
+      });
+    }
+    const parent = yield* findThread(parentId);
+    if (parent !== null && parent.deletedAt === null) {
+      const { subagents } = yield* projectionStore
+        .getThreadRecords(parentId, ["subagents"], { subagentChildThreadIds: [thread.id] })
+        .pipe(mapDispatchError(command));
+      // Keep the delegation's original result and delivery, including a result whose wake is pending.
+      if (
+        subagents.some(
+          (task) =>
+            task.origin === "app_owned" &&
+            task.childThreadId === thread.id &&
+            (!["completed", "failed", "cancelled", "interrupted"].includes(task.status) ||
+              (task.result === null &&
+                (task.completionDelivery?.state === "pending" ||
+                  task.completionDelivery?.state === "claimed"))),
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Wait for the delegated task to finish before moving it to the top level.",
+        });
+      }
+    }
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    yield* emitEvent({
+      type: thread.archivedAt === null ? "thread.metadata-updated" : "thread.unarchived",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...thread,
+        lineage: {
+          parentThreadId: null,
+          relationshipToParent: null,
+          rootThreadId: thread.id,
+          promotedFromThreadId: parentId,
+        },
+        archivedAt: null,
+        settledOverride: "active",
+        settledAt: null,
+        unsettledAt: now,
+        snoozedUntil: null,
+        snoozedAt: null,
+        updatedAt: now,
+      },
+    });
+    for (const descendantId of descendants) {
+      const descendant = yield* findThread(descendantId);
+      if (descendant === null || descendant.deletedAt !== null) continue;
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: descendant.id,
+        providerInstanceId: descendant.providerInstanceId,
+        occurredAt: now,
+        payload: { ...descendant, lineage: { ...descendant.lineage, rootThreadId: thread.id } },
+      });
+    }
+  });
+
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
     command: OrchestrationV2ServerCommand,
-    sideChatIds: ReadonlyArray<ThreadId>,
+    relatedThreadIds: ReadonlyArray<ThreadId>,
   ): Effect.fn.Return<
     {
       readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -16021,6 +16111,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       | undefined;
     let updateDelegatedCompletionOnlyRunId: RunId | undefined;
     switch (command.type) {
+      case "thread.promote":
+        yield* dispatchThreadPromotion(command, events, relatedThreadIds);
+        break;
       case "thread.create": {
         yield* dispatchThreadCreate(command, events);
         const initialMessage = threadCreateInitialMessage(command);
@@ -16130,7 +16223,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // The dispatch wrapper holds each side chat's lock, so none can commit after this plan.
         const plans = [
           yield* planDeletion(command),
-          ...(yield* Effect.forEach(sideChatIds, (threadId) =>
+          ...(yield* Effect.forEach(relatedThreadIds, (threadId) =>
             planDeletion({
               ...command,
               commandId: CommandId.make(`${command.commandId}:side-chat:${threadId}`),
@@ -16153,7 +16246,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
         yield* dispatchThreadMutation(command, events, effects);
         // Unarchive restores the side chats this parent's archive took, not ones archived before it.
-        for (const threadId of sideChatIds) {
+        for (const threadId of relatedThreadIds) {
           const sideChatArchivedAt = (yield* findThread(threadId))?.archivedAt ?? null;
           const follows =
             command.type === "thread.archive"
@@ -16532,10 +16625,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     } satisfies OrchestratorV2DispatchResult;
   });
 
-  /** `sideChatIds` are the live side chats a delete, archive, or unarchive cascades to, read under their locks. */
+  /** Related threads (side chats for lifecycle commands, descendants for promotion) are read under their locks. */
   const dispatchWithReceiptEffect = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: OrchestrationV2ServerCommand,
-    sideChatIds: ReadonlyArray<ThreadId> = [],
+    relatedThreadIds: ReadonlyArray<ThreadId> = [],
     cancelledTask?: OrchestrationV2Subagent,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan({
@@ -16589,7 +16682,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+    const plan = yield* dispatchOnce(command, relatedThreadIds).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
@@ -16602,6 +16695,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.pull-request-watch.checks-reopen" ||
           command.type === "thread.interrupt.unresponsive" ||
           command.type === "thread.stop" ||
+          command.type === "thread.promote" ||
           command.type === "subagent.stop" ||
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
@@ -16802,6 +16896,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* mapDispatchError(command)(offerDelegatedCompletionDeliveries(command.parentThreadId));
     }
 
+    if (command.type === "thread.promote") {
+      const promotion = committed.storedEvents.find(
+        ({ event }) =>
+          event.threadId === command.threadId &&
+          (event.type === "thread.metadata-updated" || event.type === "thread.unarchived"),
+      )?.event;
+      if (
+        promotion?.type === "thread.metadata-updated" ||
+        promotion?.type === "thread.unarchived"
+      ) {
+        const formerParent = promotion.payload.lineage.promotedFromThreadId;
+        if (formerParent !== undefined) {
+          // A result committed just before promotion may still need its queued wake offered.
+          yield* offerChildTaskDeliveries(formerParent, command.threadId).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to offer a promoted child's existing task deliveries", {
+                threadId: command.threadId,
+                cause,
+              }),
+            ),
+          );
+        }
+      }
+    }
+
     if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, { latestRunEnded: true }),
@@ -16824,6 +16943,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  // Each child is discovered under its parent's lock. Hold the whole subtree until the
+  // new family root commits, including archived descendants that can later be reopened.
+  const withPromotionDescendantLocks = <A, E, R>(
+    pending: ReadonlyArray<ThreadId>,
+    locked: ReadonlySet<ThreadId>,
+    operation: (descendants: ReadonlyArray<ThreadId>) => Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | OrchestratorProjectionError, R> => {
+    const [next, ...rest] = pending;
+    if (next === undefined) return operation(Array.from(locked).slice(1));
+    if (locked.has(next)) return withPromotionDescendantLocks(rest, locked, operation);
+    return threadDispatch.withLock(
+      next,
+      Effect.gen(function* () {
+        const children = yield* projectionStore
+          .listLineageChildThreadIds(next)
+          .pipe(
+            Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: next, cause })),
+          );
+        return yield* withPromotionDescendantLocks(
+          [...children, ...rest],
+          new Set([...locked, next]),
+          operation,
+        );
+      }),
+    );
+  };
+
   // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
@@ -16838,6 +16984,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
     );
+    if (command.type === "thread.promote") {
+      return yield* withSubagentParentLock(
+        command.threadId,
+        threadDispatch.withLock(
+          command.threadId,
+          Effect.gen(function* () {
+            const thread = yield* findThread(command.threadId);
+            if (thread === null || !isPromotableSubagentThread(thread)) {
+              return yield* dispatchWithReceiptEffect(command);
+            }
+            const children = yield* projectionStore
+              .listLineageChildThreadIds(command.threadId)
+              .pipe(mapDispatchError(command));
+            return yield* withPromotionDescendantLocks(
+              children,
+              new Set([command.threadId]),
+              (descendants) => dispatchWithReceiptEffect(command, descendants),
+            );
+          }),
+        ),
+      );
+    }
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A
     // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
     // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
@@ -17359,6 +17527,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             { messageRoles: ["user"] },
           )
           .pipe(mapDispatchError(command));
+        if (
+          child.thread.lineage.relationshipToParent !== "subagent" ||
+          child.thread.lineage.parentThreadId !== input.parentThreadId
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "This task's thread is no longer a child of the delegating thread.",
+          });
+        }
         const followUpRun = child.runs
           .filter((run) => run.delegatedTaskId === input.taskId)
           .toSorted((a, b) => b.ordinal - a.ordinal)[0];
@@ -17411,6 +17589,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
+  const withOwnedDelegatedChild: OrchestratorV2Shape["withOwnedDelegatedChild"] = Effect.fn(
+    "Orchestrator.withOwnedDelegatedChild",
+  )(function* (parentThreadId, childThreadId, operate) {
+    yield* threadDispatch.withLock(
+      childThreadId,
+      Effect.gen(function* () {
+        const thread = yield* projectionStore
+          .getThread(childThreadId)
+          .pipe(
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+            ),
+          );
+        if (
+          thread.lineage.relationshipToParent !== "subagent" ||
+          thread.lineage.parentThreadId !== parentThreadId
+        )
+          return;
+        yield* operate((command) =>
+          commandThreadId(command) === childThreadId
+            ? dispatchWithReceiptEffect(command)
+            : dispatchWithReceipt(command),
+        );
+      }),
+    );
+  });
+
   const shellProjectionError = (cause: unknown) =>
     new OrchestratorProjectionError({ threadId: ThreadId.make("thread:shell"), cause });
 
@@ -17419,6 +17624,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,
+    withOwnedDelegatedChild,
     delegatedTaskResultPending,
     restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
       function (run) {

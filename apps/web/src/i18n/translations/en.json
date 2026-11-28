@@ -13136,5 +13136,9 @@
   "bc719c735a9449d8": "Use thread destination",
   "557269b396b36dfa": "bot work items memory automation",
   "df0b13433512d215": "Open",
-  "e9479fbd2e7d4855": "Open in T3 side panel"
+  "e9479fbd2e7d4855": "Open in T3 side panel",
+  "8e69fce49bda3269": "Move to top level",
+  "c3b2a2bd137caab4": "Move \"{title}\" to the top level?",
+  "63ae8e3bb3b23126": "Thread moved to top level",
+  "fc417d23eb00e241": "Could not move thread to top level"
 }

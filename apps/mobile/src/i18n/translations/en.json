@@ -5826,5 +5826,9 @@
   "8b2c359c535f1760": "Bot destination",
   "bc719c735a9449d8": "Use thread destination",
   "086ae167541c3496": "Assign to bot",
-  "df0b13433512d215": "Open"
+  "df0b13433512d215": "Open",
+  "8e69fce49bda3269": "Move to top level",
+  "c3b2a2bd137caab4": "Move \"{title}\" to the top level?",
+  "fc417d23eb00e241": "Could not move thread to top level",
+  "0c361770fe512f2c": "Thread actions"
 }
