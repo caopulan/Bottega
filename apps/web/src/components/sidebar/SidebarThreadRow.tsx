@@ -870,6 +870,20 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         }
                       : null;
   const isWokeStatus = topStatus?.icon === "woke";
+  const sessionStatusFrame =
+    status === "approval" || status === "limited"
+      ? "approval"
+      : status === "input"
+        ? "input"
+        : status === "request"
+          ? "request"
+          : status === "failed"
+            ? "failed"
+            : isWoke
+              ? "woke"
+              : isUnread
+                ? "done"
+                : undefined;
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1326,6 +1340,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 role="button"
                 tabIndex={0}
                 data-sidebar-row={threadKey}
+                data-session-status={sessionStatusFrame}
                 data-sidebar-parent={props.navigationParent}
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
@@ -1547,6 +1562,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               role="button"
               tabIndex={0}
               data-sidebar-row={threadKey}
+              data-session-status={sessionStatusFrame}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
