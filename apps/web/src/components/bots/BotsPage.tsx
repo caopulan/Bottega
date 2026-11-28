@@ -29,7 +29,6 @@ import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { GitHubReview } from "./BotGitHub";
-import { BotAgentWeeklyUsage } from "./BotAgentWeeklyUsage";
 import { BotRemoval } from "./BotRemoval";
 import { BotMarkdownFile } from "./BotMarkdownFile";
 import { BotAutomations } from "./BotAutomations";
@@ -142,7 +141,6 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
   const save = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
   return (
     <>
-      <BotAgentWeeklyUsage environmentId={env} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-36 flex-1">
           <Input

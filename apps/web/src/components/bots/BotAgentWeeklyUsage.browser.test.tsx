@@ -51,16 +51,20 @@ describe("AgentWeeklyUsageGrid", () => {
     await using _viewport = {
       [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
     };
+    const container = document.createElement("div");
+    container.style.width = "223px";
     await using screen = await render(
       <AgentWeeklyUsageGrid
         environmentId={environmentId}
         config={{ providers: [provider("codex", 32), provider("claudeAgent", 71)] }}
         now={now}
       />,
+      { container },
     );
     const region = () => screen.getByRole("region", { name: "Usage limits" });
 
     expect(getComputedStyle(region().element()).gridTemplateColumns.split(" ")).toHaveLength(2);
+    expect(region().element().scrollWidth).toBeLessThanOrEqual(region().element().clientWidth);
     await expect
       .element(
         screen.getByRole("img", {
@@ -79,6 +83,7 @@ describe("AgentWeeklyUsageGrid", () => {
     );
 
     expect(getComputedStyle(region().element()).gridTemplateColumns.split(" ")).toHaveLength(1);
+    expect(region().element().scrollWidth).toBeLessThanOrEqual(region().element().clientWidth);
     await expect.element(screen.getByRole("img", { name: "Claude: 71% used" })).toBeVisible();
     await expect.element(screen.getByRole("img", { name: /^Codex:/ })).not.toBeInTheDocument();
 

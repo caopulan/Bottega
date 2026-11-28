@@ -11,6 +11,7 @@ import { useServerConfigs } from "../../state/entities";
 import { useConnectedEnvironmentIds, useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
+import { BotAgentWeeklyUsage } from "./BotAgentWeeklyUsage";
 
 export function useBotEnvironmentIds() {
   const connected = useConnectedEnvironmentIds();
@@ -53,6 +54,7 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
   const { environments } = useEnvironments();
   return (
     <section aria-label={gt("Bots")} className="mx-2 my-1 border-b border-border/50 pb-1">
+      {ids[0] !== undefined && <BotAgentWeeklyUsage environmentId={ids[0]} />}
       <div className="flex items-center gap-1">
         <Button
           size="icon-xs"

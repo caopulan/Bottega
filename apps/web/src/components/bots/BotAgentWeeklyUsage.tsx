@@ -159,7 +159,7 @@ export function AgentWeeklyUsageGrid({
     <section
       aria-label={gt("Usage limits")}
       className={cn(
-        "grid gap-x-7 gap-y-3",
+        "mb-2 grid gap-x-4 gap-y-3 px-2",
         rows.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
       )}
     >
@@ -182,7 +182,7 @@ export function BotAgentWeeklyUsage({ environmentId }: { readonly environmentId:
     reportFailure: false,
   });
   const nowMinute = useNowMinute();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the current environment's provider quotas when Bots opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the sidebar environment's provider quotas when it loads
   useEffect(() => {
     void refreshProviders({ environmentId, input: {} });
   }, [environmentId, refreshProviders]);
