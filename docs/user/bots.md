@@ -10,6 +10,23 @@ Open the bot, choose a project and assign a task. Choose **New worktree** for ch
 
 Use **Home chat** to talk to the bot about its responsibilities. The sidebar shows up to five pinned or recently used bots. **View all bots** opens the searchable directory. A project's sidebar menu can show its bot threads, and you can pin one you visit often.
 
+## Keep instructions, memory and files in the bot's workspace
+
+Open the bot and select **Files**. The path at the top is under `bots/` in the environment's T3 home. The default T3 ShowAI installation keeps these folders in `~/.t3-showai/bots/`. On desktop or web, **Open folder** opens it on that machine. You can also browse and edit Markdown or text from a connected client. The workspace keeps its path when the bot is renamed.
+
+| File or folder           | What belongs there                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------- |
+| `SOUL.md`                | The responsibilities shown in the bot's settings.                                             |
+| `MEMORY.md`              | Short notes shared across this bot's projects.                                                |
+| `memory/`                | Longer Markdown topics, such as `release.md`.                                                 |
+| `projects/<project>/`    | A project's own `MEMORY.md` and `memory/` topics. The file browser displays the project name. |
+| `files/`                 | Reference files and work you want to keep with the bot.                                       |
+| `AGENTS.md`, `CLAUDE.md` | Instructions for agents using the home workspace. You can customize them.                     |
+
+Edit the files in your editor or use the settings and memory views. A new assignment snapshots the responsibilities, shared notes and its project's notes. Its agent can look up individual topics as needed. A change to one project's notes does not enter another project's task briefing. Text-only reviews keep their existing tool-free context. If T3 and an external editor both changed a document before synchronization, the editor's copy stays in place and the pending T3 text is preserved under `recovered/`.
+
+Existing bots receive their saved instructions and notes on upgrade. Home chat runs in the bot's own directory, while project assignments continue in their destination project or worktree. If the old home chat used a temporary folder, open **Files → Previous home chat** after opening the new home to revisit it. Archiving or deleting a bot leaves its workspace files on disk.
+
 ## Follow an assignment
 
 Open a work item for its instructions, current state and result. **Open execution thread** takes you to the original conversation, including any tool approval or question. Follow-ups on the same version can continue in that thread. When the work has another completion condition, the item can keep waiting after its agent finishes.

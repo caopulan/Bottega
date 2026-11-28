@@ -8,7 +8,7 @@ export const Route = createFileRoute("/_chat/bots")({
     env?: string;
     bot?: string;
     item?: string;
-    view?: "create" | "settings" | "memory" | "automation";
+    view?: "create" | "settings" | "memory" | "automation" | "files";
   } => ({
     ...(typeof raw.env === "string" ? { env: raw.env } : {}),
     ...(typeof raw.bot === "string" ? { bot: raw.bot } : {}),
@@ -16,6 +16,7 @@ export const Route = createFileRoute("/_chat/bots")({
     ...(raw.view === "create" ||
     raw.view === "settings" ||
     raw.view === "memory" ||
+    raw.view === "files" ||
     raw.view === "automation"
       ? { view: raw.view }
       : {}),

@@ -28,6 +28,19 @@ const ownedCaller = Effect.gen(function* () {
   return { service: yield* runtime, caller, limits };
 });
 export const layer = McpToolAccess.toLayer(BotToolkit, {
+  t3_bot_read_memory: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      if (!caller)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Read bot memory from its home chat or work item.",
+        });
+      return yield* (yield* runtime).workspace
+        .readTopic(caller.id, input)
+        .pipe(Effect.mapError(failure));
+    }),
+  ),
   t3_bot_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const { caller } = yield* readCaller(),

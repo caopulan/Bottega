@@ -5796,7 +5796,6 @@
   "90585f4150afc7b3": "Archiviert",
   "204d173e2d4f54b2": "Bot erstellen",
   "c291887f646f801a": "Hauptchat",
-  "2f890e1e55af5ae5": "Arbeitsspeicher",
   "73168347ea77094e": "Aufgabe oder Pull-Request-Link eingeben",
   "d1c18e23d6cd4f03": "Abschlussbedingung (optional)",
   "aaf2c1b19d10b02d": "Ausführungsthread öffnen",
@@ -5824,5 +5823,15 @@
   "8b2c359c535f1760": "Ziel-Bot",
   "bc719c735a9449d8": "Thread als Ziel verwenden",
   "086ae167541c3496": "Bot zuweisen",
-  "df0b13433512d215": "Öffnen"
+  "df0b13433512d215": "Öffnen",
+  "259312516a1dbe6f": "Dateiname",
+  "bd52a233f685b517": "Dateiinhalt",
+  "8d11443738a07d48": "Löschen bestätigen",
+  "65b1d31fd5ed3cf3": "Datei löschen",
+  "e98f8ae730623936": "Übergeordneter Ordner",
+  "cb47b5907e24179f": "Neue Datei",
+  "ad9c63c936d63d49": "Leerer Ordner",
+  "6f72bfc2d0cef164": "Früherer Hauptchat",
+  "1f6fe89e791d0418": "Die Dateien des Arbeitsbereichs bleiben auf dem Datenträger.",
+  "0b8049c822eab04f": "Gedächtnis"
 }

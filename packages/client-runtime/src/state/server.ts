@@ -1761,6 +1761,20 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:botMemory.decide",
       tag: WS_METHODS.botDecideMemory,
     }),
+    botWorkspaceList: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botWorkspace.list",
+      tag: WS_METHODS.botWorkspaceList,
+      idleTtlMs: 0,
+    }),
+    botWorkspaceRead: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botWorkspace.read",
+      tag: WS_METHODS.botWorkspaceRead,
+      idleTtlMs: 0,
+    }),
+    botWorkspaceWrite: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botWorkspace.write",
+      tag: WS_METHODS.botWorkspaceWrite,
+    }),
     botMemoryRead: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:botMemory.read",
       tag: WS_METHODS.botMemoryRead,

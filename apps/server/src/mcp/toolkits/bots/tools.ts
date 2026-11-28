@@ -2,6 +2,8 @@ import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import {
   BotReportInput,
+  BotReadTopicInput,
+  BotReadTopicResult,
   BotSuggestMemoryInput,
   BotDirectoryInput,
   BotDirectory,
@@ -89,4 +91,21 @@ const SuggestMemory = Tool.make("t3_bot_suggest_memory", {
 })
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-export const BotToolkit = Toolkit.make(BotListTool, BotSubmitTool, Report, SuggestMemory);
+const ReadMemory = Tool.make("t3_bot_read_memory", {
+  description:
+    "Read this bot's shared or current-project Markdown memory. Omit topic to list names. Supply a topic path to read its text; continue with after or offset when returned.",
+  parameters: BotReadTopicInput,
+  success: BotReadTopicResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+export const BotToolkit = Toolkit.make(
+  BotListTool,
+  BotSubmitTool,
+  Report,
+  SuggestMemory,
+  ReadMemory,
+);

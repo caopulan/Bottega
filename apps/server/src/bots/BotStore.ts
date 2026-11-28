@@ -46,6 +46,7 @@ const modelJson = Schema.fromJsonString(ModelSelection);
 export const botContextJson = Schema.fromJsonString(
   Schema.Struct({
     name: Schema.String,
+    topics: Schema.optional(Schema.Array(Schema.String)),
     skills: Schema.optional(Schema.Array(Schema.String)),
     purpose: Schema.String,
     modelSelection: Schema.NullOr(ModelSelection),
@@ -75,6 +76,7 @@ type ProfileRow = SummaryRow & {
 };
 
 import * as Settings from "../serverSettings.ts";
+import * as Workspace from "./BotWorkspace.ts";
 
 const make = Effect.gen(function* () {
   const settings = yield* Settings.ServerSettingsService;
@@ -83,6 +85,7 @@ const make = Effect.gen(function* () {
     Effect.flatMap((on) => (on ? Effect.void : Effect.fail(reject("paused")))),
   );
   const sql = yield* SqlClient.SqlClient;
+  const workspace = yield* Workspace.make;
   const revisions = yield* SubscriptionRef.make(0);
   const wake = yield* Queue.dropping<void>(1);
   const changed = SubscriptionRef.update(revisions, (n) => n + 1).pipe(
@@ -95,7 +98,7 @@ const make = Effect.gen(function* () {
       Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
     );
 
-  const profile = Effect.fn("BotStore.profile")(function* (botId: string) {
+  const readProfile = Effect.fn("BotStore.readProfile")(function* (botId: string) {
     const [row] =
       yield* sql<ProfileRow>`SELECT ${sql.literal(botColumns)}, b.purpose,b.project_ids,b.model_json,b.runtime_mode,b.home_thread_id,b.skill_names,b.max_active FROM bots AS b WHERE b.id=${botId}`;
     if (!row) return yield* reject("not_found");
@@ -116,6 +119,11 @@ const make = Effect.gen(function* () {
       maxActive: row.max_active,
     };
     return value;
+  });
+  const profile = Effect.fn("BotStore.profile")(function* (botId: string) {
+    const home = yield* workspace.locate(botId);
+    if (yield* workspace.sync(botId, home, null)) yield* changed;
+    return yield* readProfile(botId);
   });
   const attention = Effect.fn("BotStore.attention")(function* (threadId: ThreadId) {
     if (!(yield* enabled)) return null;
@@ -139,8 +147,10 @@ const make = Effect.gen(function* () {
   });
   const homeOwner = Effect.fn("BotStore.homeOwner")(function* (threadId: ThreadId) {
     return (
-      (yield* sql<{ id: string }>`SELECT id FROM bots WHERE home_thread_id=${threadId}`)[0]?.id ??
-      null
+      (yield* sql<{
+        id: string;
+      }>`SELECT id FROM bots WHERE home_thread_id=${threadId} UNION SELECT bot_id AS id FROM bot_previous_homes WHERE thread_id=${threadId}`)[0]
+        ?.id ?? null
     );
   });
   const directory = Effect.fn("BotStore.directory")(function* (
@@ -159,6 +169,7 @@ const make = Effect.gen(function* () {
   });
   const save = Effect.fn("BotStore.save")(function* (input: BotSaveInput) {
     yield* requireEnabled;
+    if (input.expectedRevision > 0) yield* profile(input.botId);
     const at = yield* now;
     const skills =
       input.skills === undefined ? null : yield* encodeSkills([...new Set(input.skills)]);
@@ -176,13 +187,18 @@ const make = Effect.gen(function* () {
         skill_names=COALESCE(${skills},skill_names),max_active=COALESCE(${input.maxActive ?? null},max_active),lifecycle=${input.lifecycle},pinned=${Number(input.pinned)},revision=revision+1,updated_at=${at}
         WHERE id=${input.botId} AND revision=${input.expectedRevision} AND NOT EXISTS (SELECT 1 FROM bot_removals WHERE bot_id=${input.botId}) RETURNING id`;
     if (!rows.length) return yield* reject("conflict");
+    yield* workspace.ensure(input.botId);
     yield* changed;
-    return yield* profile(input.botId);
+    const saved = yield* readProfile(input.botId);
+    if (saved.purpose !== input.purpose) return yield* reject("conflict");
+    return saved;
   });
   const memory = Effect.fn("BotStore.memory")(function* (ref: typeof BotDocRef.Type) {
-    const b = yield* profile(ref.botId);
+    const b = yield* readProfile(ref.botId);
     if (ref.projectId !== null && !b.projectIds.includes(ref.projectId))
       return yield* reject("project");
+    const home = yield* workspace.locate(ref.botId);
+    if (yield* workspace.sync(ref.botId, home, ref.projectId ?? "")) yield* changed;
     const entries =
       yield* sql<BotDoc>`SELECT revision,body AS text,updated_at AS updatedAt,author FROM bot_memory
       WHERE bot_id=${ref.botId} AND scope=${ref.projectId ?? ""} ORDER BY revision DESC LIMIT 20`;
@@ -202,6 +218,11 @@ const make = Effect.gen(function* () {
         return { revision: current + 1, text: input.text, author, updatedAt: at };
       }),
     );
+    const home = yield* workspace.locate(input.botId);
+    if (yield* workspace.sync(input.botId, home, input.projectId ?? "")) {
+      yield* changed;
+      return yield* reject("conflict");
+    }
     yield* changed;
     return row;
   });
@@ -263,6 +284,8 @@ const make = Effect.gen(function* () {
     projectId: ProjectId,
     at: string,
   ) {
+    const context = yield* workspace.context(b.id, projectId);
+    const current = yield* readProfile(b.id);
     const latest = yield* sql<{
       scope: string;
       body: string;
@@ -271,12 +294,13 @@ const make = Effect.gen(function* () {
       AND m.scope IN ('',${projectId}) AND m.revision=(SELECT max(x.revision) FROM bot_memory x WHERE x.bot_id=m.bot_id AND x.scope=m.scope)`;
     const snapshot = {
       name: b.name,
-      purpose: b.purpose,
+      purpose: current.purpose,
+      topics: context.topics,
       skills: b.skills,
       notes: latest,
       modelSelection: b.modelSelection,
       runtimeMode: b.runtimeMode,
-      revision: b.revision,
+      revision: current.revision,
     };
     yield* sql`INSERT INTO bot_attempts(thread_id,item_id,phase,snapshot,created_at) VALUES(${threadId},${id},'queued',${yield* Schema.encodeEffect(botContextJson)(snapshot)},${at})`;
   });
@@ -537,9 +561,28 @@ const make = Effect.gen(function* () {
     yield* changed;
     return yield* detail(input);
   });
+  const updates = SubscriptionRef.changes(revisions).pipe(Stream.drop(1));
+  const workspaceUpdates = (id: string) =>
+    watch(
+      sql<{
+        revision: number;
+        home: string | null;
+      }>`SELECT revision, home_thread_id AS home FROM bots WHERE id=${id}`,
+    ).pipe(Stream.drop(1));
   return {
     enabled,
     requireEnabled,
+    workspace,
+    workspaceUpdates,
+    watchProfile: (id: string) => workspace.observe(id, "", profile(id), "SOUL.md", updates),
+    watchMemory: (input: typeof BotDocRef.Type) =>
+      workspace.observe(
+        input.botId,
+        Workspace.fileParent(Workspace.memoryPath(input.projectId ?? "")),
+        memory(input),
+        "MEMORY.md",
+        updates,
+      ),
     sql,
     attention,
     waitingThreads,

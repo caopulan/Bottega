@@ -153,6 +153,41 @@ export const BotScheduleInput = Schema.Struct({
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(32_000)),
   timeOfDay: Schema.String.check(Schema.isPattern(/^([01][0-9]|2[0-3]):[0-5][0-9]$/)),
 });
+const WorkspacePath = Schema.String.check(Schema.isMaxLength(768));
+export const BotWorkspaceListInput = Schema.Struct({
+  ...BotRef.fields,
+  directory: Schema.optional(WorkspacePath),
+  after: Schema.optional(WorkspacePath),
+});
+export const BotReadTopicInput = Schema.Struct({
+  scope: Schema.Literals(["shared", "project"]),
+  directory: Schema.optional(WorkspacePath),
+  topic: Schema.optional(WorkspacePath),
+  after: Schema.optional(WorkspacePath),
+  offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+});
+export const BotReadTopicResult = Schema.Union([
+  Schema.Struct({ topics: Schema.Array(Schema.String), next: Schema.NullOr(Schema.String) }),
+  Schema.Struct({ text: Schema.String, nextOffset: Schema.NullOr(Schema.Int) }),
+]);
+export const BotWorkspaceEntry = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.Literals(["file", "directory"]),
+  projectId: Schema.optional(ProjectId),
+});
+export const BotWorkspaceListing = Schema.Struct({
+  root: Schema.String,
+  entries: Schema.Array(BotWorkspaceEntry),
+  next: Schema.NullOr(Schema.String),
+  previousHomes: Schema.Array(ThreadId),
+});
+export const BotWorkspaceFileInput = Schema.Struct({ ...BotRef.fields, path: WorkspacePath });
+export const BotWorkspaceFile = Schema.Struct({ text: Schema.String, version: Schema.String });
+export const BotWorkspaceWriteInput = Schema.Struct({
+  ...BotWorkspaceFileInput.fields,
+  expectedVersion: Schema.NullOr(Schema.String),
+  text: Schema.NullOr(Schema.String.check(Schema.isMaxLength(131072))),
+});
 export const BotDocRef = Schema.Struct({ ...BotRef.fields, projectId: Schema.NullOr(ProjectId) });
 export const BotDoc = Schema.Struct({
   revision: Schema.Int,
@@ -206,6 +241,8 @@ export class BotRequestError extends Schema.TaggedError<BotRequestError>()("BotR
     "unavailable",
     "skill",
     "memory_limit",
+    "workspace_path",
+    "workspace_file",
   ]),
 }) {
   override get message(): string {
@@ -226,6 +263,10 @@ export class BotRequestError extends Schema.TaggedError<BotRequestError>()("BotR
         return "A required skill is unavailable for this project and provider.";
       case "memory_limit":
         return "Shorten the bot responsibilities or memory to fit the session context.";
+      case "workspace_path":
+        return "Choose a file inside this bot workspace.";
+      case "workspace_file":
+        return "Use a Markdown or text file within the workspace editor size limit.";
       case "unavailable":
         return "The environment could not complete the bot operation.";
     }

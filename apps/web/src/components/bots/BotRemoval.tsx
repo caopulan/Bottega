@@ -38,6 +38,7 @@ export function BotRemoval({
           plan.data,
         )}
       </p>
+      <p>{gt("Workspace files stay on disk.")}</p>
       <Button
         variant="outline"
         aria-pressed={removeThreads}

@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   offersBots,
+  AuthFilesystemReadScope,
   type BotWorkCursor,
   type BotProfile,
   type BotWorkState,
@@ -32,10 +33,12 @@ import { GitHubReview } from "./BotGitHub";
 import { BotRemoval } from "./BotRemoval";
 import { BotMarkdownFile } from "./BotMarkdownFile";
 import { BotAutomations } from "./BotAutomations";
+import { BotFiles } from "./BotFiles";
+import { useEnvironmentScope } from "../../state/session";
 import { BotSelect } from "./BotSelect";
 import { useBotEnvironmentIds } from "./BotSidebar";
 
-type View = "create" | "settings" | "memory" | "automation";
+type View = "create" | "settings" | "memory" | "automation" | "files";
 type Search = { env?: string; bot?: string; item?: string; view?: View };
 const stateOrder: BotWorkState[] = [
   "needs_you",
@@ -411,10 +414,26 @@ function BotWorkplace({ env, id, search }: { env: EnvironmentId; id: string; sea
   const q = useEnvironmentQuery(
     serverEnvironment.botsProfile({ environmentId: env, input: { botId: id } }),
   );
+  const config = useAtomValue(serverEnvironment.configValueAtom(env));
+  const readFiles = useEnvironmentScope(env, AuthFilesystemReadScope);
+  const hasWorkspace = config?.botWorkspaces === true && readFiles;
   const can = useAtomValue(serverEnvironment.botsHome.permissionAtom(env)),
     home = useAtomCommand(serverEnvironment.botsHome),
     [err, setErr] = useState("");
-  if (!q.data) return <Notice message={q.error ?? gt("Loading…")} />;
+  if (!q.data) {
+    if (hasWorkspace && search.view === "files")
+      return <BotFiles env={env} bot={{ id, name: id }} />;
+    return (
+      <>
+        <Notice message={q.error ?? gt("Loading…")} />
+        {q.error && hasWorkspace && (
+          <Button variant="outline" onClick={() => open({ bot: id, view: "files" })}>
+            {gt("Files")}
+          </Button>
+        )}
+      </>
+    );
+  }
   const b = q.data;
   if (search.view === "settings") return <BotEditor env={env} profile={b} />;
   if (search.item) return <BotItem env={env} botId={id} itemId={search.item} />;
@@ -441,8 +460,13 @@ function BotWorkplace({ env, id, search }: { env: EnvironmentId; id: string; sea
           {gt("Home chat")}
         </Button>
         <Button variant="ghost" onClick={() => open({ bot: id, view: "memory" })}>
-          {gt("Memory")}
+          {gt("Memory", { $context: "bot long-term memory" })}
         </Button>
+        {hasWorkspace && (
+          <Button variant="ghost" onClick={() => open({ bot: id, view: "files" })}>
+            {gt("Files")}
+          </Button>
+        )}
         <Button variant="ghost" onClick={() => open({ bot: id, view: "automation" })}>
           {gt("Automations")}
         </Button>
@@ -451,7 +475,9 @@ function BotWorkplace({ env, id, search }: { env: EnvironmentId; id: string; sea
         </Button>
       </nav>
       <Notice message={err} />
-      {search.view === "memory" ? (
+      {search.view === "files" && hasWorkspace ? (
+        <BotFiles key={id} env={env} bot={b} />
+      ) : search.view === "memory" ? (
         <BotMemory key={id} env={env} bot={b} />
       ) : search.view === "automation" ? (
         <BotAutomations env={env} bot={b} />

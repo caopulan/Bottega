@@ -5790,7 +5790,6 @@
   "90585f4150afc7b3": "Archivé",
   "204d173e2d4f54b2": "Créer le bot",
   "c291887f646f801a": "Conversation principale",
-  "2f890e1e55af5ae5": "Mémoire",
   "73168347ea77094e": "Attribuez une tâche ou collez le lien d’une PR",
   "d1c18e23d6cd4f03": "Condition de fin (facultative)",
   "aaf2c1b19d10b02d": "Ouvrir le fil d’exécution",
@@ -5818,5 +5817,15 @@
   "8b2c359c535f1760": "Bot destinataire",
   "bc719c735a9449d8": "Utiliser un fil comme destination",
   "086ae167541c3496": "Attribuer au bot",
-  "df0b13433512d215": "Ouvrir"
+  "df0b13433512d215": "Ouvrir",
+  "259312516a1dbe6f": "Nom du fichier",
+  "bd52a233f685b517": "Contenu du fichier",
+  "8d11443738a07d48": "Confirmer la suppression",
+  "65b1d31fd5ed3cf3": "Supprimer le fichier",
+  "e98f8ae730623936": "Dossier parent",
+  "cb47b5907e24179f": "Nouveau fichier",
+  "ad9c63c936d63d49": "Dossier vide",
+  "6f72bfc2d0cef164": "Ancienne conversation principale",
+  "1f6fe89e791d0418": "Les fichiers de l’espace de travail sont conservés sur le disque.",
+  "0b8049c822eab04f": "Mémoire"
 }

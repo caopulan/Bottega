@@ -35,6 +35,17 @@ const checks = {
 export function botCheckStatus(status: string, resolve: MFunctionType): string {
   return Object.hasOwn(checks, status) ? resolve(checks[status as keyof typeof checks]) : status;
 }
+export function botWorkspaceChild(directory: string, name: string) {
+  return directory ? directory + "/" + name : name;
+}
+export function botWorkspaceTextFile(path: string) {
+  return /\.(?:md|markdown|txt)$/i.test(path);
+}
+export function botWorkspaceProtectedFile(path: string) {
+  return (
+    /^(?:SOUL|MEMORY|AGENTS|CLAUDE)\.md$/i.test(path) || /^projects\/[^/]+\/MEMORY\.md$/i.test(path)
+  );
+}
 export function botWorkReason(reason: string, resolve: MFunctionType = mFallback): string {
   const key = Object.hasOwn(reasons, reason) ? (reason as keyof typeof reasons) : null;
   return key === null ? reason : resolve(reasons[key]);

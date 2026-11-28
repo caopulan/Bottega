@@ -5796,7 +5796,6 @@
   "90585f4150afc7b3": "Arkiverat",
   "204d173e2d4f54b2": "Skapa bot",
   "c291887f646f801a": "Huvudchatt",
-  "2f890e1e55af5ae5": "Minne",
   "73168347ea77094e": "Tilldela arbete eller klistra in en PR-länk",
   "d1c18e23d6cd4f03": "Slutförandevillkor (valfritt)",
   "aaf2c1b19d10b02d": "Öppna körningstråd",
@@ -5824,5 +5823,15 @@
   "8b2c359c535f1760": "Målbot",
   "bc719c735a9449d8": "Använd tråd som mål",
   "086ae167541c3496": "Tilldela bot",
-  "df0b13433512d215": "Öppna"
+  "df0b13433512d215": "Öppna",
+  "259312516a1dbe6f": "Filnamn",
+  "bd52a233f685b517": "Filinnehåll",
+  "8d11443738a07d48": "Bekräfta borttagning",
+  "65b1d31fd5ed3cf3": "Ta bort fil",
+  "e98f8ae730623936": "Överordnad mapp",
+  "cb47b5907e24179f": "Ny fil",
+  "ad9c63c936d63d49": "Tom mapp",
+  "6f72bfc2d0cef164": "Tidigare huvudchatt",
+  "1f6fe89e791d0418": "Arbetsytans filer finns kvar på disken.",
+  "0b8049c822eab04f": "Minne"
 }

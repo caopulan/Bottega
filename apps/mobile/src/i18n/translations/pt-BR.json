@@ -5790,7 +5790,6 @@
   "90585f4150afc7b3": "Arquivado",
   "204d173e2d4f54b2": "Criar bot",
   "c291887f646f801a": "Conversa principal",
-  "2f890e1e55af5ae5": "Memória",
   "73168347ea77094e": "Atribua uma tarefa ou cole o link de um PR",
   "d1c18e23d6cd4f03": "Condição de conclusão (opcional)",
   "aaf2c1b19d10b02d": "Abrir conversa de execução",
@@ -5818,5 +5817,15 @@
   "8b2c359c535f1760": "Bot de destino",
   "bc719c735a9449d8": "Usar conversa como destino",
   "086ae167541c3496": "Atribuir ao bot",
-  "df0b13433512d215": "Abrir"
+  "df0b13433512d215": "Abrir",
+  "259312516a1dbe6f": "Nome do arquivo",
+  "bd52a233f685b517": "Conteúdo do arquivo",
+  "8d11443738a07d48": "Confirmar exclusão",
+  "65b1d31fd5ed3cf3": "Excluir arquivo",
+  "e98f8ae730623936": "Pasta superior",
+  "cb47b5907e24179f": "Novo arquivo",
+  "ad9c63c936d63d49": "Pasta vazia",
+  "6f72bfc2d0cef164": "Conversa principal anterior",
+  "1f6fe89e791d0418": "Os arquivos do espaço de trabalho permanecem no disco.",
+  "0b8049c822eab04f": "Memória"
 }

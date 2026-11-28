@@ -1,4 +1,4 @@
-import { offersBots } from "@t3tools/contracts";
+import { offersBots, AuthFilesystemReadScope } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type BotProfile,
@@ -25,6 +25,8 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { GitHubReview } from "./BotGitHub";
 import { BotRemoval } from "./BotRemoval";
 import { BotMarkdownFile } from "./BotMarkdownFile";
+import { BotFiles } from "./BotFiles";
+import { useEnvironmentScope } from "../../state/session";
 import { BotAutomations } from "./BotAutomations";
 import { uuidv4 } from "../../lib/uuid";
 import { useProjects, useServerConfigs } from "../../state/entities";
@@ -37,7 +39,7 @@ type Params = {
   environmentId: string;
   botId?: string;
   itemId?: string;
-  view?: "create" | "settings" | "memory" | "automation";
+  view?: "create" | "settings" | "memory" | "automation" | "files";
 };
 const states: BotWorkState[] = [
   "needs_you",
@@ -386,12 +388,29 @@ function Workspace({ env, id, view }: { env: EnvironmentId; id: string; view?: P
   const q = useEnvironmentQuery(
     serverEnvironment.botsProfile({ environmentId: env, input: { botId: id } }),
   );
+  const config = useAtomValue(serverEnvironment.configValueAtom(env));
+  const canRead = useEnvironmentScope(env, AuthFilesystemReadScope);
+  const hasWorkspace = config?.botWorkspaces === true && canRead;
   const home = useAtomCommand(serverEnvironment.botsHome),
     can = useAtomValue(serverEnvironment.botsHome.permissionAtom(env)),
     [err, setErr] = useState("");
   const b = q.data;
-  if (!b) return <Notice text={q.error ?? gt("Loading…")} />;
+  if (!b) {
+    if (hasWorkspace && view === "files") return <BotFiles env={env} bot={{ id, name: id }} />;
+    return (
+      <>
+        <Notice text={q.error ?? gt("Loading…")} />
+        {q.error && hasWorkspace && (
+          <Button
+            label={gt("Files")}
+            onPress={() => go({ environmentId: env, botId: id, view: "files" })}
+          />
+        )}
+      </>
+    );
+  }
   if (view === "settings") return <Editor env={env} bot={b} />;
+  if (view === "files" && hasWorkspace) return <BotFiles env={env} bot={b} />;
   if (view === "automation") return <BotAutomations env={env} bot={b} />;
   if (view === "memory") return <Memory env={env} bot={b} />;
   return (
@@ -409,9 +428,15 @@ function Workspace({ env, id, view }: { env: EnvironmentId; id: string; view?: P
           }}
         />
         <Button
-          label={gt("Memory")}
+          label={gt("Memory", { $context: "bot long-term memory" })}
           onPress={() => go({ environmentId: env, botId: id, view: "memory" })}
         />
+        {hasWorkspace && (
+          <Button
+            label={gt("Files")}
+            onPress={() => go({ environmentId: env, botId: id, view: "files" })}
+          />
+        )}
         <Button
           label={gt("Automations")}
           onPress={() => go({ environmentId: env, botId: id, view: "automation" })}

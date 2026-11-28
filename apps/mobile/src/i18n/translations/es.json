@@ -5790,7 +5790,6 @@
   "90585f4150afc7b3": "Archivado",
   "204d173e2d4f54b2": "Crear bot",
   "c291887f646f801a": "Chat principal",
-  "2f890e1e55af5ae5": "Memoria",
   "73168347ea77094e": "Asigna una tarea o pega un enlace a un PR",
   "d1c18e23d6cd4f03": "Condición de finalización (opcional)",
   "aaf2c1b19d10b02d": "Abrir hilo de ejecución",
@@ -5818,5 +5817,15 @@
   "8b2c359c535f1760": "Bot de destino",
   "bc719c735a9449d8": "Usar hilo como destino",
   "086ae167541c3496": "Asignar al bot",
-  "df0b13433512d215": "Abrir"
+  "df0b13433512d215": "Abrir",
+  "259312516a1dbe6f": "Nombre de archivo",
+  "bd52a233f685b517": "Contenido del archivo",
+  "8d11443738a07d48": "Confirmar eliminación",
+  "65b1d31fd5ed3cf3": "Eliminar archivo",
+  "e98f8ae730623936": "Carpeta superior",
+  "cb47b5907e24179f": "Nuevo archivo",
+  "ad9c63c936d63d49": "Carpeta vacía",
+  "6f72bfc2d0cef164": "Chat principal anterior",
+  "1f6fe89e791d0418": "Los archivos del espacio de trabajo se conservan en el disco.",
+  "0b8049c822eab04f": "Memoria"
 }

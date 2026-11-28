@@ -209,6 +209,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     ["Get", "Getting", "Got", "orchestration capabilities"],
     "capabilities",
   ),
+  t3_bot_read_memory: tool(["Read", "Reading", "Read", "bot memory"], "schedule-list"),
   t3_bot_list: tool(["List", "Listing", "Listed", "bots"], "schedule-list"),
   t3_bot_submit: tool(["Assign", "Assigning", "Assigned", "bot work"], "delegate"),
   t3_bot_report: tool(["Report", "Reporting", "Reported", "bot progress"], "task-status"),

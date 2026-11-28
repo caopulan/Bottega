@@ -1238,6 +1238,10 @@ const make = Effect.gen(function* () {
       );
       if (root !== null && !isFilesystemRoot(root, path)) roots.push(root);
     }
+    const botHomesRoot = yield* fs.realPath(config.baseDir).pipe(
+      Effect.map((base) => pathKey(path.join(base, "bots"))),
+      Effect.orElseSucceed(() => null),
+    );
     const scratchRoot = yield* fs
       .realPath(scratchFolderRoot(config.baseDir, path))
       .pipe(Effect.orElseSucceed(() => null));
@@ -1437,6 +1441,11 @@ const make = Effect.gen(function* () {
         return reason;
       };
       yield* Effect.gen(function* () {
+        if (
+          thread.id.startsWith("bot-home:") &&
+          pathKey(path.dirname(worktreeKey)) === botHomesRoot
+        )
+          return keep("persistent bot workspace");
         const taskFolder = yield* taskFolders.find(worktreePath);
         // Terminals, sessions and project folders anywhere in a task folder protect all of it.
         const guardedPath = taskFolder?.root ?? worktreePath;

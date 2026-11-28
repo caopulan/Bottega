@@ -489,6 +489,11 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 import { ThreadId } from "./baseSchemas.ts";
 import {
+  BotWorkspaceListInput,
+  BotWorkspaceListing,
+  BotWorkspaceFileInput,
+  BotWorkspaceFile,
+  BotWorkspaceWriteInput,
   BotWorkSourceInput,
   BotScheduleInput,
   BotDirectoryInput,
@@ -549,6 +554,9 @@ export const WS_METHODS = {
   botWorkSubmit: "botWork.submit",
   botWorkAct: "botWork.act",
   botWorkAnswer: "botWork.answer",
+  botWorkspaceList: "botWorkspace.list",
+  botWorkspaceRead: "botWorkspace.read",
+  botWorkspaceWrite: "botWorkspace.write",
   botMemoryRead: "botMemory.read",
   botProposals: "botMemory.proposals",
   botDecideMemory: "botMemory.decide",
@@ -2542,6 +2550,23 @@ const WsBotWorkActRpc = Rpc.make(WS_METHODS.botWorkAct, {
   error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsBotWorkspaceListRpc = Rpc.make(WS_METHODS.botWorkspaceList, {
+  payload: BotWorkspaceListInput,
+  success: BotWorkspaceListing,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsBotWorkspaceReadRpc = Rpc.make(WS_METHODS.botWorkspaceRead, {
+  payload: BotWorkspaceFileInput,
+  success: BotWorkspaceFile,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsBotWorkspaceWriteRpc = Rpc.make(WS_METHODS.botWorkspaceWrite, {
+  payload: BotWorkspaceWriteInput,
+  success: Schema.Void,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
 const WsBotMemoryReadRpc = Rpc.make(WS_METHODS.botMemoryRead, {
   payload: BotDocRef,
   success: BotMemoryHistory,
@@ -2818,6 +2843,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotWorkSubmitRpc,
   WsBotWorkActRpc,
   WsBotWorkAnswerRpc,
+  WsBotWorkspaceListRpc,
+  WsBotWorkspaceReadRpc,
+  WsBotWorkspaceWriteRpc,
   WsBotMemoryReadRpc,
   WsBotMemorySaveRpc,
   WsBotProposalsRpc,

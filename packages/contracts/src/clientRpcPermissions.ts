@@ -5,6 +5,8 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -99,6 +101,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botWorkAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.botWorkAct]: AuthOrchestrationOperateScope,
   [WS_METHODS.botDecideMemory]: AuthSettingsWriteScope,
+  [WS_METHODS.botWorkspaceWrite]: AuthFilesystemWriteScope,
   [WS_METHODS.botMemorySave]: AuthSettingsWriteScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
@@ -165,6 +168,8 @@ export function clientRpcRequiredScopes(
     ];
   if (method === WS_METHODS.botGitHubPublish)
     return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
+  if (method === WS_METHODS.botWorkspaceWrite)
+    return [AuthFilesystemReadScope, AuthFilesystemWriteScope, AuthSettingsWriteScope];
   if (method === WS_METHODS.botsRemove)
     return input !== undefined && decodeBotRemove(input).removeThreads
       ? [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope]

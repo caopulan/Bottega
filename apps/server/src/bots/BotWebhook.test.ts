@@ -12,6 +12,7 @@ import * as ServerConfig from "../config.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Store from "./BotStore.ts";
+import * as WorkspaceTest from "./testWorkspaceLayer.ts";
 import * as Webhook from "./BotWebhook.ts";
 import { installationJwt } from "./GitHubInstallation.ts";
 
@@ -37,7 +38,10 @@ it("signs a short-lived installation JWT with the specified app key", () => {
   });
 });
 const layer = Layer.merge(
-  Store.layer.pipe(Layer.provideMerge(Layer.merge(Sqlite.layerMemory, Settings.layerTest()))),
+  Store.layer.pipe(
+    Layer.provide(WorkspaceTest.layer),
+    Layer.provideMerge(Layer.merge(Sqlite.layerMemory, Settings.layerTest())),
+  ),
   SecretStore.layer.pipe(
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "bot-webhook-" })),
   ),

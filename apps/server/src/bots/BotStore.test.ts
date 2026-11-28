@@ -6,8 +6,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Store from "./BotStore.ts";
+import * as WorkspaceTest from "./testWorkspaceLayer.ts";
 
 const layer = Store.layer.pipe(
+  Layer.provide(WorkspaceTest.layer),
   Layer.provideMerge(Layer.merge(Sqlite.layerMemory, Settings.layerTest())),
 );
 const show = ProjectId.make("show"),
@@ -154,6 +156,7 @@ it.effect("refuses new work when the environment disables bots", () =>
   }).pipe(
     Effect.provide(
       Store.layer.pipe(
+        Layer.provide(WorkspaceTest.layer),
         Layer.provideMerge(
           Layer.merge(Sqlite.layerMemory, Settings.layerTest({ botsEnabled: false })),
         ),
