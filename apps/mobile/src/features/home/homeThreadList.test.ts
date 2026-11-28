@@ -2,12 +2,14 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
-import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items } from "../threads/threadListV2";
+import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
+import { buildThreadListV2Items, buildThreadListV2ListItems } from "../threads/threadListV2";
+import { presentThreadShell } from "@t3tools/client-runtime/state/models";
+import { buildHomeProjectFolderItems, resolveHomeProjectFolderStatus } from "./homeProjectFolders";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -221,5 +223,185 @@ describe("home project scopes", () => {
     expect(findHomeProjectScope(scopes, "environment-local:project-target")).toBe(targetScope);
     expect(findHomeProjectScope(scopes, "environment-local:missing")).toBeNull();
     expect(findHomeProjectScope(scopes, null)).toBeNull();
+  });
+});
+
+describe("home project folders", () => {
+  it("collapses a project without hiding the selected thread, and leaves search results flat", () => {
+    const environmentId = EnvironmentId.make("environment-folders");
+    const projects = buildHomeProjectScopes({
+      projects: [
+        makeProject({
+          environmentId,
+          id: ProjectId.make("project-alpha"),
+          title: "Alpha",
+        }),
+        makeProject({ environmentId, id: ProjectId.make("project-beta"), title: "Beta" }),
+      ],
+      environmentId: null,
+      projectGroupingMode: "separate",
+    });
+    const [alpha, beta] = projects;
+    if (!alpha || !beta) throw new Error("Expected two projects");
+    const selected = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-selected"),
+      projectId: alpha.representative.id,
+      title: "Selected",
+    });
+    const hidden = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-needs-you"),
+      projectId: alpha.representative.id,
+      title: "Needs you",
+      hasPendingApprovals: true,
+    });
+    const other = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-beta"),
+      projectId: beta.representative.id,
+      title: "Beta thread",
+    });
+    const layout = buildThreadListV2Items({
+      threads: [selected, hidden, other],
+      environmentId: null,
+      searchQuery: "",
+      now: "2026-06-02T00:00:00.000Z",
+    });
+    const items = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+    });
+    const selectedThreadKey = `${environmentId}:${selected.id}`;
+    const collapsed = buildHomeProjectFolderItems({
+      items,
+      projects,
+      collapsedProjectKeys: new Set([alpha.key]),
+      selectedProjectKey: null,
+      selectedThreadKey,
+      searching: false,
+    });
+
+    const alphaFolder = collapsed.find(
+      (item) => item.type === "v2-project-folder" && item.project.key === alpha.key,
+    );
+    expect(alphaFolder).toMatchObject({
+      collapsed: true,
+      hiddenCount: 1,
+      status: "attention",
+    });
+    expect(
+      collapsed.flatMap((item) => (item.type === "v2-thread" ? [item.item.thread.id] : [])),
+    ).toEqual([selected.id, other.id]);
+    expect(
+      collapsed.find((item) => item.type === "v2-thread" && item.item.thread === selected),
+    ).toMatchObject({ projectFolderKey: alpha.key });
+
+    const expanded = buildHomeProjectFolderItems({
+      items,
+      projects,
+      collapsedProjectKeys: new Set(),
+      selectedProjectKey: null,
+      selectedThreadKey,
+      searching: false,
+    });
+    expect(
+      expanded
+        .flatMap((item) => (item.type === "v2-thread" ? [item.item.thread.id] : []))
+        .toSorted(),
+    ).toEqual([selected.id, hidden.id, other.id].toSorted());
+    expect(
+      expanded.find((item) => item.type === "v2-project-folder" && item.project === alpha),
+    ).toMatchObject({ collapsed: false, hiddenCount: 0, status: null });
+
+    const search = buildHomeProjectFolderItems({
+      items,
+      projects,
+      collapsedProjectKeys: new Set([alpha.key, beta.key]),
+      selectedProjectKey: null,
+      selectedThreadKey,
+      searching: true,
+    });
+    expect(search).toEqual(items);
+    expect(search.some((item) => item.type === "v2-project-folder")).toBe(false);
+  });
+
+  it("keeps a selected project available when it has no listed threads", () => {
+    const project = buildHomeProjectScopes({
+      projects: [
+        makeProject({
+          environmentId: EnvironmentId.make("environment-empty"),
+          id: ProjectId.make("project-empty"),
+          title: "Empty",
+        }),
+      ],
+      environmentId: null,
+      projectGroupingMode: "separate",
+    })[0]!;
+    const result = buildHomeProjectFolderItems({
+      items: [],
+      projects: [project],
+      collapsedProjectKeys: new Set(),
+      selectedProjectKey: project.key,
+      selectedThreadKey: null,
+      searching: false,
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      type: "v2-project-folder",
+      project,
+      collapsed: false,
+      hiddenCount: 0,
+      status: null,
+    });
+  });
+
+  it("uses the most urgent hidden thread state for the project status", () => {
+    const environmentId = EnvironmentId.make("environment-status");
+    const working = presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        id: ThreadId.make("thread-working"),
+        status: "running",
+        activeRunId: RunId.make("run-working"),
+        latestRunId: RunId.make("run-working"),
+      }),
+    );
+    const failed = presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        id: ThreadId.make("thread-failed"),
+        status: "failed",
+        latestRunId: RunId.make("run-failed"),
+      }),
+    );
+    const unread = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-unread"),
+      projectId: ProjectId.make("project-status"),
+      title: "Unread",
+      latestRun: {
+        runId: RunId.make("run-unread"),
+        status: "completed",
+        requestedAt: "2026-06-01T00:00:00.000Z",
+        startedAt: "2026-06-01T00:00:00.000Z",
+        completedAt: "2026-06-02T00:00:00.000Z",
+        assistantMessageId: null,
+      },
+      lastVisitedAt: "2026-06-01T00:00:00.000Z",
+    });
+    const approval = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-approval"),
+      projectId: ProjectId.make("project-status"),
+      title: "Approval",
+      hasPendingApprovals: true,
+    });
+
+    expect(resolveHomeProjectFolderStatus([working])).toBe("working");
+    expect(resolveHomeProjectFolderStatus([unread])).toBe("unread");
+    expect(resolveHomeProjectFolderStatus([working, failed])).toBe("failed");
+    expect(resolveHomeProjectFolderStatus([failed, approval])).toBe("attention");
   });
 });

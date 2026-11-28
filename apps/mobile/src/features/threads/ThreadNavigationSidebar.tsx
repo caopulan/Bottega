@@ -73,17 +73,22 @@ import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
 import {
-  isThreadListV2ListItem,
-  threadListV2ListItemsAreEqual,
   THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
-  type ThreadListV2ListItem,
 } from "./threadListV2";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { BotSidebar } from "../bots/BotSidebar";
+import { HomeProjectFolderRow } from "../home/HomeProjectFolderRow";
+import {
+  buildHomeProjectFolderItems,
+  homeSidebarItemsAreEqual,
+  type HomeSidebarListItem,
+} from "../home/homeProjectFolders";
+import { useHomeProjectFolderPreferences } from "../home/useHomeProjectFolderPreferences";
 
 type SidebarListItem =
-  | ThreadListV2ListItem
+  | HomeSidebarListItem
   | {
       readonly type: "v2-show-more";
       readonly key: string;
@@ -188,14 +193,17 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       ),
     [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
   );
-  const projectFilterOptions = pickableProjectGroups(
-    sortHomeProjectScopes({
-      scopes: projectScopes,
-      threads,
-      pendingTasks: [],
-      projectSortOrder: "updated_at",
-    }),
-  ).map((scope) => ({
+  const orderedProjectScopes = useMemo(
+    () =>
+      sortHomeProjectScopes({
+        scopes: projectScopes,
+        threads,
+        pendingTasks: [],
+        projectSortOrder: "updated_at",
+      }),
+    [projectScopes, threads],
+  );
+  const projectFilterOptions = pickableProjectGroups(orderedProjectScopes).map((scope) => ({
     key: scope.key,
     label: scope.title,
   }));
@@ -271,6 +279,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const { collapsedProjectKeys, toggleProjectFolder } = useHomeProjectFolderPreferences();
+  const searching = props.searchQuery.trim().length > 0;
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -292,16 +302,36 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
-    workingShelfEnabled,
+    workingShelfEnabled: workingShelfEnabled && searching,
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
   });
+  const homeListItems = useMemo(
+    () =>
+      buildHomeProjectFolderItems({
+        items: threadListV2Items,
+        projects: selectedProjectScope === null ? orderedProjectScopes : [selectedProjectScope],
+        collapsedProjectKeys,
+        selectedProjectKey,
+        selectedThreadKey: selectedThreadKey ?? null,
+        searching,
+      }),
+    [
+      threadListV2Items,
+      selectedProjectScope,
+      orderedProjectScopes,
+      collapsedProjectKeys,
+      selectedProjectKey,
+      selectedThreadKey,
+      searching,
+    ],
+  );
   const listItems: readonly SidebarListItem[] =
     settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
       ? [
-          ...threadListV2Items,
+          ...homeListItems,
           {
             type: "v2-show-more",
             key: "v2-show-more",
@@ -313,7 +343,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 : {}),
           },
         ]
-      : threadListV2Items;
+      : homeListItems;
 
   const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
     if (openSwipeableRef.current !== methods) {
@@ -369,16 +399,27 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
-    if (isThreadListV2ListItem(previous) && isThreadListV2ListItem(item)) {
-      return threadListV2ListItemsAreEqual(previous, item);
+    if (previous.type === "v2-show-more" || item.type === "v2-show-more") {
+      return (
+        previous.type === "v2-show-more" &&
+        item.type === "v2-show-more" &&
+        previous.hiddenCount === item.hiddenCount &&
+        previous.state === item.state
+      );
     }
-    if (previous.type === "v2-show-more" && item.type === "v2-show-more") {
-      return previous.hiddenCount === item.hiddenCount && previous.state === item.state;
-    }
-    return false;
+    return homeSidebarItemsAreEqual(previous, item);
   };
   const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
     switch (item.type) {
+      case "v2-project-folder":
+        return (
+          <HomeProjectFolderRow
+            item={item}
+            pane="sidebar"
+            onToggle={toggleProjectFolder}
+            onNewThread={props.onNewThreadInProject}
+          />
+        );
       case "v2-pending": {
         const pendingScopeKey = scopedProjectKey(
           item.pendingTask.environmentId,
@@ -421,6 +462,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
             variant={item.item.variant}
+            projectFolder={item.projectFolderKey !== undefined}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
             pinned={item.item.pinned}
@@ -625,6 +667,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
+                ListHeaderComponent={<BotSidebar sidebar />}
                 automaticallyAdjustsScrollIndicatorInsets
                 // The column lays the list under its bar, glass or solid; UIKit insets it past both.
                 contentInsetAdjustmentBehavior="automatic"
@@ -667,7 +710,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         }}
       >
         {listItems.length === 0 ? (
-          <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          <>
+            <BotSidebar sidebar />
+            <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          </>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -682,6 +728,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
+                ListHeaderComponent={<BotSidebar sidebar />}
                 contentContainerStyle={{
                   paddingBottom: floatingTabsEnabled
                     ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
