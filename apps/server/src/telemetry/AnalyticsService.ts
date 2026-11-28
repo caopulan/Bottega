@@ -1,3 +1,4 @@
+import { constant } from "effect/Function";
 // T3 ingest retains events and forwards to PostHog; UUIDs deduplicate retries there.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isCiEnvironment, isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
@@ -390,7 +391,7 @@ export const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(AnalyticsService, make);
 export const layerDisabled = Layer.succeed(AnalyticsService, {
-  record: () => Effect.succeed(false),
+  record: constant(Effect.succeed(false)),
   flush: Effect.void,
-  recordOwners: () => Effect.void,
+  recordOwners: constant(Effect.void),
 });
