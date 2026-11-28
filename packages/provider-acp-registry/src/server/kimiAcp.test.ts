@@ -7,7 +7,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
-import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
+import { makeKimiSessionWatch } from "./kimiAcp.ts";
 
 const SESSION_ID = "session_06abd65a-ab8c-4f7a-a504-9b105fc7cd0d";
 const endTurn = { stopReason: "end_turn" } as const;
@@ -30,8 +30,25 @@ const failedTurn = (turnId: number) =>
   }) + "\n";
 const completedTurn = (turnId: number) =>
   JSON.stringify({ type: "turn.ended", agentId: "main", turnId, reason: "completed" }) + "\n";
+const backgroundTaskPrompt = (taskId: string) =>
+  JSON.stringify({
+    type: "turn.prompt",
+    agentId: "main",
+    input: [
+      {
+        type: "text",
+        text: `<notification id="task:${taskId}:failed" category="task" type="task.failed">`,
+      },
+    ],
+  }) + "\n";
+const stepBegin = (turnId: number, step: number) =>
+  JSON.stringify({
+    type: "context.append_loop_event",
+    agentId: "main",
+    event: { type: "step.begin", turnId: String(turnId), step },
+  }) + "\n";
 
-it.layer(NodeServices.layer)("makeKimiPromptOutcomeWatch", (it) => {
+it.layer(NodeServices.layer)("makeKimiSessionWatch", (it) => {
   it.effect("fails only the turn this prompt ended, once Kimi writes its outcome", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -45,7 +62,7 @@ it.layer(NodeServices.layer)("makeKimiPromptOutcomeWatch", (it) => {
       const append = (text: string) => fileSystem.writeFileString(wire, text, { flag: "a" });
       // Signals once a poll has closed the log, so the check is already waiting for its next poll.
       const polls = yield* Queue.unbounded<void>();
-      const watch = yield* makeKimiPromptOutcomeWatch(home).pipe(
+      const sessionWatch = yield* makeKimiSessionWatch(home).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fileSystem,
           open: (path, options) =>
@@ -55,13 +72,14 @@ it.layer(NodeServices.layer)("makeKimiPromptOutcomeWatch", (it) => {
         }),
       );
 
-      const completed = yield* watch(SESSION_ID);
+      const completed = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
       yield* append(completedTurn(1));
       assert.isUndefined(yield* completed(endTurn));
       yield* Queue.take(polls);
 
       // Kimi answers the prompt before `turn.ended` reaches disk.
-      const failed = yield* watch(SESSION_ID);
+      const failed = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: false });
+      yield* Queue.take(polls);
       yield* append(failedTurn(2).slice(0, 40));
       const pending = yield* failed(endTurn).pipe(Effect.forkChild);
       yield* Queue.take(polls);
@@ -74,5 +92,118 @@ it.layer(NodeServices.layer)("makeKimiPromptOutcomeWatch", (it) => {
         retryable: true,
       });
     }),
+  );
+
+  it.effect(
+    "requests a runtime restart before the next turn when a background turn stays open",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fileSystem.makeTempDirectoryScoped();
+        const agentDirectory = path.join(
+          home,
+          "sessions",
+          "wd_proj_1",
+          SESSION_ID,
+          "agents",
+          "main",
+        );
+        yield* fileSystem.makeDirectory(agentDirectory, { recursive: true });
+        const wire = path.join(agentDirectory, "wire.jsonl");
+        const append = (text: string) => fileSystem.writeFileString(wire, text, { flag: "a" });
+
+        const sessionWatch = yield* makeKimiSessionWatch(home);
+
+        // Turn 0 settles cleanly, then Kimi immediately starts an untracked background turn.
+        const turn0 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
+        yield* append(completedTurn(0));
+        assert.isUndefined(yield* turn0(endTurn));
+        assert.isFalse(yield* sessionWatch.shouldRestartBeforeTurn(SESSION_ID));
+
+        yield* append(backgroundTaskPrompt("bash-1") + stepBegin(1, 1));
+        assert.isTrue(yield* sessionWatch.shouldRestartBeforeTurn(SESSION_ID));
+
+        // After restarting into a fresh session, the pre-restart orphan turn on disk must not re-trigger a restart.
+        const afterRestart = yield* sessionWatch.watchPromptOutcome(SESSION_ID, {
+          freshSession: true,
+        });
+        yield* append(completedTurn(2));
+        assert.isUndefined(yield* afterRestart(endTurn));
+        assert.isFalse(yield* sessionWatch.shouldRestartBeforeTurn(SESSION_ID));
+
+        // If a background turn starts AND finishes before the next user message, no restart is needed.
+        yield* append(backgroundTaskPrompt("bash-2") + stepBegin(3, 1) + completedTurn(3));
+        assert.isFalse(yield* sessionWatch.shouldRestartBeforeTurn(SESSION_ID));
+      }),
+  );
+
+  it.effect(
+    "fails with turn.agent_busy when Kimi returns end_turn while a background turn is open",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fileSystem.makeTempDirectoryScoped();
+        const agentDirectory = path.join(
+          home,
+          "sessions",
+          "wd_proj_1",
+          SESSION_ID,
+          "agents",
+          "main",
+        );
+        yield* fileSystem.makeDirectory(agentDirectory, { recursive: true });
+        const wire = path.join(agentDirectory, "wire.jsonl");
+        const append = (text: string) => fileSystem.writeFileString(wire, text, { flag: "a" });
+        const polls = yield* Queue.unbounded<void>();
+        const sessionWatch = yield* makeKimiSessionWatch(home).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fileSystem,
+            open: (filePath, options) =>
+              Effect.addFinalizer(() => Queue.offer(polls, undefined)).pipe(
+                Effect.andThen(fileSystem.open(filePath, options)),
+              ),
+          }),
+        );
+        const exhaustOutcomePolls = <A, E>(fiber: Fiber.Fiber<A, E>) =>
+          Effect.gen(function* () {
+            // 1 initial attempt + 40 retries = 41 file opens before retry exhausts.
+            for (let i = 0; i < 40; i++) {
+              yield* Queue.take(polls);
+              yield* TestClock.adjust("50 millis");
+            }
+            yield* Queue.take(polls);
+            return yield* Fiber.join(fiber);
+          });
+
+        // Turn 0 completes normally.
+        const turn0 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
+        yield* append(completedTurn(0));
+        assert.isUndefined(yield* turn0(endTurn));
+        yield* Queue.take(polls);
+
+        // Race: a background turn opens right as Turn 1 is dispatched, and Kimi immediately returns end_turn
+        // without running Turn 1.
+        const turn1 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: false });
+        yield* Queue.take(polls);
+        yield* append(backgroundTaskPrompt("bash-race") + stepBegin(1, 1));
+        const pending = yield* turn1(endTurn).pipe(Effect.forkChild);
+        const failure = yield* exhaustOutcomePolls(pending);
+        assert.isDefined(failure);
+        assert.strictEqual(failure?.code, "turn.agent_busy");
+        assert.strictEqual(failure?.retryable, true);
+
+        // Inactivity retirement (`retired: true`) leaves the watchdog's own timeout message intact.
+        const turn2 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
+        yield* append(backgroundTaskPrompt("bash-hang") + stepBegin(2, 1));
+        const retiredPending = yield* turn2(endTurn, { retired: true }).pipe(Effect.forkChild);
+        assert.isUndefined(yield* exhaustOutcomePolls(retiredPending));
+
+        // Built-in slash commands write no turn events and no open turn exists -> succeed cleanly.
+        const turn3 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
+        const slashPending = yield* turn3(endTurn).pipe(Effect.forkChild);
+        assert.isUndefined(yield* exhaustOutcomePolls(slashPending));
+      }),
   );
 });

@@ -437,12 +437,19 @@ export interface AcpAdapterV2Flavor {
   /** The flavor's runtime refuses a version the policy rates broken when it starts. */
   readonly checksVersionAtHandshake?: boolean;
   /**
+   * Checks whether an already-active native session on the live runtime is desynced
+   * (for example, running an untracked background turn that would cause `session/prompt`
+   * to silently drop the next message) and needs a fresh runtime before the turn starts.
+   */
+  readonly shouldRestartRuntimeBeforeTurn?: (sessionId: string) => Effect.Effect<boolean>;
+  /**
    * Runs before `session/prompt`. The check reports a failure hidden by a clean stop, or
    * by silence when the inactivity watchdog retires the prompt (`retired`). A failure
    * restarts the runtime; a `broken` thread's next turn starts a fresh session.
    */
   readonly watchPromptOutcome?: (
     sessionId: string,
+    options?: { readonly freshSession?: boolean },
   ) => Effect.Effect<
     (
       result: EffectAcpSchema.PromptResponse,
@@ -9761,6 +9768,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             // load/resume can invoke client methods; install the incoming policy before activation.
             latestRuntimePolicy = turnInput.runtimePolicy;
             const requestedSessionId = yield* nativeThreadId(driver, turnInput.providerThread);
+            if (
+              (yield* Ref.get(activeSessionId)) === requestedSessionId &&
+              !(yield* Ref.get(runtimeRestartRequired)) &&
+              flavor.shouldRestartRuntimeBeforeTurn !== undefined &&
+              (yield* flavor.shouldRestartRuntimeBeforeTurn(requestedSessionId))
+            ) {
+              yield* Ref.set(runtimeRestartRequired, true);
+            }
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,
             );
@@ -10097,7 +10112,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const checkPromptOutcome =
               flavor.watchPromptOutcome === undefined
                 ? undefined
-                : yield* flavor.watchPromptOutcome(requestedSessionId);
+                : yield* flavor.watchPromptOutcome(requestedSessionId, {
+                    freshSession: needsSessionActivation,
+                  });
             const promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
             const promptOptions = {
               dispatched: context.promptDispatched,
@@ -10205,7 +10222,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               const checkPromptOutcome =
                 flavor.watchPromptOutcome === undefined
                   ? undefined
-                  : yield* flavor.watchPromptOutcome(context.nativeThreadId);
+                  : yield* flavor.watchPromptOutcome(context.nativeThreadId, {
+                      freshSession: false,
+                    });
               const dispatched = yield* Deferred.make<void, never>();
               const steered = yield* runRuntimeCallbackAtGeneration(
                 generation,

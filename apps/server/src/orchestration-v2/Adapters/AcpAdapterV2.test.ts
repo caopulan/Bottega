@@ -1538,6 +1538,102 @@ describe("AcpAdapterV2", () => {
       );
     }).pipe(Effect.provide(layerTest)),
   );
+  it.live(
+    "restarts the runtime before a turn when shouldRestartRuntimeBeforeTurn returns true",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-preturn-restart");
+        const threadId = ThreadId.make("thread-acp-preturn-restart");
+        const promptRuntimes: Array<number> = [];
+        const watchedFreshFlags: Array<boolean | undefined> = [];
+        let shouldRestartNext = false;
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            shouldRestartRuntimeBeforeTurn: () =>
+              Effect.sync(() => {
+                const restart = shouldRestartNext;
+                shouldRestartNext = false;
+                return restart;
+              }),
+            watchPromptOutcome: (_sessionId, options) =>
+              Effect.sync(() => {
+                watchedFreshFlags.push(options?.freshSession);
+                return () => Effect.undefined;
+              }),
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+              mockAgentPath: yield* bundledMockAgentPath,
+              wrapRuntime: (runtime, runtimeOrdinal) => ({
+                ...runtime,
+                prompt: () =>
+                  Effect.sync(() => {
+                    promptRuntimes.push(runtimeOrdinal);
+                    return { stopReason: "end_turn" as const };
+                  }),
+              }),
+            }),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-preturn-restart"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const runTurn = (ordinal: number) =>
+          Effect.gen(function* () {
+            yield* runtime.startTurn(
+              makeTurnInput({
+                threadId,
+                providerThread,
+                instanceId,
+                runtimePolicy,
+                now: yield* DateTime.now,
+                ordinal,
+                messageText: `turn ${ordinal}`,
+              }),
+            );
+            return Array.from(
+              yield* runtime.events.pipe(
+                Stream.takeUntil((event) => event.type === "turn.terminal"),
+                Stream.runCollect,
+              ),
+            );
+          });
+
+        // Turn 1 activates the session on runtime #1.
+        const turn1 = (yield* runTurn(1)).at(-1);
+        assert.equal(turn1?.type === "turn.terminal" ? turn1.status : null, "completed");
+
+        // Turn 2 reuses runtime #1 when shouldRestartRuntimeBeforeTurn returns false.
+        const turn2 = (yield* runTurn(2)).at(-1);
+        assert.equal(turn2?.type === "turn.terminal" ? turn2.status : null, "completed");
+
+        // Turn 3 restarts onto runtime #2 before prompting when shouldRestartRuntimeBeforeTurn returns true.
+        shouldRestartNext = true;
+        const turn3 = (yield* runTurn(3)).at(-1);
+        assert.equal(turn3?.type === "turn.terminal" ? turn3.status : null, "completed");
+
+        assert.deepEqual(promptRuntimes, [1, 1, 2]);
+        // Turn 1 reuses the session activated by ensureThread; Turn 3 restarts onto runtime #2.
+        assert.deepEqual(watchedFreshFlags, [false, false, true]);
+      }).pipe(Effect.provide(layerTest)),
+  );
   it.live("resends a resumable outcome failure's prompt once before failing the turn", () =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("acp-test-prompt-resume");
