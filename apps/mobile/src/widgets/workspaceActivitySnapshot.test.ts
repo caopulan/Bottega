@@ -23,6 +23,7 @@ const usage: SubscriptionUsageSnapshot = {
     },
     {
       name: "Kimi Code",
+      colors: { light: "#0284c7", dark: "#38bdf8" },
       detail: "",
       expiresAt: Date.parse(now) + 600000,
       totalWindows: 1,
@@ -70,6 +71,10 @@ it("combines the tightest quotas and only sessions that need the user", () => {
     threadUrl: (item) => `t3-showai://threads/${item.thread.environmentId}/${item.thread.id}`,
   });
   expect(snapshot.quotas.map((entry) => entry.name)).toEqual(["Kimi Code", "Codex"]);
+  expect(snapshot.quotas[0]).toMatchObject({
+    colors: { light: "#0284c7", dark: "#38bdf8" },
+    windows: [{ label: "Weekly", remaining: 10 }],
+  });
   expect(snapshot.attentionCount).toBe(2);
   expect(snapshot.attention.map((item) => item.title)).toEqual([
     "Approve changes",

@@ -14,6 +14,7 @@ export interface WorkspaceActivityProps {
   readonly connected: boolean;
   readonly quotas: ReadonlyArray<{
     readonly name: string;
+    readonly colors?: { readonly light: string; readonly dark: string };
     readonly windows: ReadonlyArray<{ readonly label: string; readonly remaining: number }>;
     readonly expiresAt: number;
   }>;
@@ -81,6 +82,7 @@ export function buildWorkspaceActivitySnapshot(input: {
     .slice(0, 3)
     .map((provider) => ({
       name: shortText(provider.name, 24),
+      ...(provider.colors ? { colors: provider.colors } : {}),
       expiresAt: provider.expiresAt,
       windows: provider.windows.slice(0, 2).map((window) => ({
         label: shortText(window.label, 28),

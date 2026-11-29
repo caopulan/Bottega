@@ -1,5 +1,7 @@
-import { HStack, Image, Spacer, Text, VStack } from "@expo/ui/swift-ui";
+import { HStack, Image, ProgressView, Spacer, Text, VStack } from "@expo/ui/swift-ui";
 import {
+  accessibilityElement,
+  accessibilityLabel,
   activityBackgroundTint,
   font,
   foregroundStyle,
@@ -7,7 +9,9 @@ import {
   lineLimit,
   minimumScaleFactor,
   padding,
+  progressViewStyle,
   resizable,
+  tint,
   widgetURL,
 } from "@expo/ui/swift-ui/modifiers";
 import {
@@ -44,44 +48,91 @@ function WorkspaceActivity(
       <Image assetName="T3Mark" modifiers={[resizable()]} />
     </HStack>
   );
+  const quotaBar = (
+    quota: WorkspaceActivityProps["quotas"][number],
+    remaining: number,
+    height = 4,
+  ) => {
+    const expired = stale || Date.now() >= quota.expiresAt;
+    const color = expired
+      ? "#8e8e93"
+      : remaining <= 10
+        ? environment.colorScheme === "light"
+          ? "#dc2626"
+          : "#f87171"
+        : remaining <= 25
+          ? environment.colorScheme === "light"
+            ? "#d97706"
+            : "#fbbf24"
+          : (quota.colors?.[environment.colorScheme] ??
+            (environment.colorScheme === "light" ? "#0284c7" : "#38bdf8"));
+    return (
+      <ProgressView
+        value={remaining / 100}
+        modifiers={[
+          progressViewStyle("linear"),
+          frame({ height }),
+          ...(monochrome ? [] : [tint(color)]),
+        ]}
+      />
+    );
+  };
   const quotaRows = (max: number) => (
-    <VStack alignment="leading" spacing={3}>
+    <VStack alignment="leading" spacing={4}>
       {quotas.length === 0 ? (
         <Text modifiers={[font({ size: 11 }), foregroundStyle(secondary), lineLimit(1)]}>
           {props.text.noUsage}
         </Text>
       ) : (
         quotas.slice(0, max).map((quota) => (
-          <HStack key={quota.name} spacing={6} modifiers={[widgetURL(props.usageUrl)]}>
+          <HStack
+            key={quota.name}
+            spacing={8}
+            alignment="center"
+            modifiers={[widgetURL(props.usageUrl)]}
+          >
             <Text
               modifiers={[
-                font({ size: 13, weight: "semibold" }),
+                font({ size: 12, weight: "semibold" }),
                 foregroundStyle(primary),
                 lineLimit(1),
+                frame({ width: 76, alignment: "leading" }),
               ]}
             >
               {quota.name}
             </Text>
-            <Spacer minLength={4} />
             {quota.windows.map((window) => (
-              <HStack key={window.label} spacing={3}>
-                <Text modifiers={[font({ size: 10 }), foregroundStyle(secondary), lineLimit(1)]}>
-                  {window.label}
-                </Text>
-                <Text
-                  modifiers={[
-                    font({ size: 13, weight: "semibold" }),
-                    foregroundStyle(
-                      stale || Date.now() >= quota.expiresAt
-                        ? secondary
-                        : window.remaining <= 10
-                          ? danger
-                          : primary,
-                    ),
-                    lineLimit(1),
-                  ]}
-                >{`${window.remaining}%`}</Text>
-              </HStack>
+              <VStack
+                key={window.label}
+                alignment="leading"
+                spacing={2}
+                modifiers={[
+                  frame({ maxWidth: Infinity, alignment: "leading" }),
+                  accessibilityElement("ignore"),
+                  accessibilityLabel(`${quota.name}, ${window.label}, ${window.remaining}%`),
+                ]}
+              >
+                <HStack spacing={3}>
+                  <Text modifiers={[font({ size: 10 }), foregroundStyle(secondary), lineLimit(1)]}>
+                    {window.label}
+                  </Text>
+                  <Spacer minLength={2} />
+                  <Text
+                    modifiers={[
+                      font({ size: 11, weight: "semibold" }),
+                      foregroundStyle(
+                        stale || Date.now() >= quota.expiresAt
+                          ? secondary
+                          : window.remaining <= 10
+                            ? danger
+                            : primary,
+                      ),
+                      lineLimit(1),
+                    ]}
+                  >{`${window.remaining}%`}</Text>
+                </HStack>
+                {quotaBar(quota, window.remaining)}
+              </VStack>
             ))}
           </HStack>
         ))
@@ -160,19 +211,23 @@ function WorkspaceActivity(
     </VStack>
   );
   return {
-    banner: body(3, 3),
+    banner: body(3, 2),
     bannerSmall: body(1, 1),
     compactLeading: (
       <HStack spacing={3} modifiers={[widgetURL(props.usageUrl)]}>
-        {logo(11)}
-        {tightest === undefined ? null : (
-          <Text
-            modifiers={[
-              font({ size: 12, weight: "semibold" }),
-              foregroundStyle(stale ? secondary : primary),
-              minimumScaleFactor(0.7),
-            ]}
-          >{`${tightest}%`}</Text>
+        {logo(10)}
+        {tightest === undefined || !quotas[0] ? null : (
+          <VStack alignment="leading" spacing={1} modifiers={[frame({ width: 24 })]}>
+            <Text
+              modifiers={[
+                font({ size: 11, weight: "semibold" }),
+                foregroundStyle(stale ? secondary : primary),
+                minimumScaleFactor(0.7),
+                lineLimit(1),
+              ]}
+            >{`${tightest}%`}</Text>
+            {quotaBar(quotas[0], tightest, 3)}
+          </VStack>
         )}
       </HStack>
     ),
