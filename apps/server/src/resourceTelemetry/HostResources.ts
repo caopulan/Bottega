@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect has no free-space query.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import type { HostResourcesSnapshot } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -9,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Config from "../config.ts";
 
 export class HostResources extends Context.Service<
   HostResources,
@@ -74,6 +77,29 @@ const make = Effect.fn("makeHostResources")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const config = yield* Effect.serviceOption(Config.ServerConfig);
+  const directory = config._tag === "Some" ? config.value.baseDir : null;
+  // A standalone reader may not have a data directory. Never queue more stats on a hung mount.
+  let readingDisk = false;
+  const readDiskSpace = Effect.promise(() => {
+    if (directory === null || readingDisk) return Promise.resolve(null);
+    readingDisk = true;
+    return NodeFSP.statfs(directory)
+      .catch(() => null)
+      .finally(() => {
+        readingDisk = false;
+      });
+  }).pipe(
+    Effect.timeoutOption("1 second"),
+    Effect.map((stats) =>
+      stats._tag === "Some" && stats.value !== null
+        ? {
+            free: stats.value.bavail * stats.value.bsize,
+            total: stats.value.blocks * stats.value.bsize,
+          }
+        : null,
+    ),
+  );
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
 
@@ -172,12 +198,15 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
+    const disk = yield* readDiskSpace;
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
       cpuCount,
       availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
       totalMemoryBytes,
+      diskFreeBytes: disk?.free ?? null,
+      diskTotalBytes: disk?.total ?? null,
     };
   });
 
