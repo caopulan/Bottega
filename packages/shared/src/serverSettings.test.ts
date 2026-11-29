@@ -1055,6 +1055,60 @@ describe("synchronized model preferences", () => {
       }).favorites,
     ).toEqual([{ provider: otherProvider, model: "sol" }]);
   });
+
+  it("persists distinct option configurations per model and deduplicates reordered options", () => {
+    const highFast = [
+      { id: "serviceTier", value: "priority" },
+      { id: "effort", value: "high" },
+    ] as const;
+    const highFastReordered = [
+      { id: "effort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ] as const;
+    const lowStandard = [
+      { id: "effort", value: "low" },
+      { id: "serviceTier", value: "default" },
+    ] as const;
+
+    const first = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      setModelFavorites: [
+        { provider, model: "sol", options: highFast, favorite: true },
+        { provider, model: "sol", options: highFastReordered, favorite: true },
+        { provider, model: "sol", options: lowStandard, favorite: true },
+        { provider, model: "sol", options: [], favorite: true },
+      ],
+    });
+    expect(first.favorites).toEqual([
+      { provider, model: "sol", options: highFastReordered },
+      { provider, model: "sol", options: lowStandard },
+      { provider, model: "sol", options: [] },
+    ]);
+
+    const afterRemovingHighFast = applyServerSettingsPatch(first, {
+      setModelFavorites: [{ provider, model: "sol", options: highFast, favorite: false }],
+    });
+    expect(afterRemovingHighFast.favorites).toEqual([
+      { provider, model: "sol", options: lowStandard },
+      { provider, model: "sol", options: [] },
+    ]);
+
+    const withLegacy = applyServerSettingsPatch(afterRemovingHighFast, {
+      setModelFavorites: [{ provider, model: "sol", favorite: true }],
+    });
+    expect(withLegacy.favorites).toEqual([
+      { provider, model: "sol", options: lowStandard },
+      { provider, model: "sol", options: [] },
+      { provider, model: "sol" },
+    ]);
+    expect(
+      applyServerSettingsPatch(withLegacy, {
+        setModelFavorites: [{ provider, model: "sol", favorite: false }],
+      }).favorites,
+    ).toEqual([
+      { provider, model: "sol", options: lowStandard },
+      { provider, model: "sol", options: [] },
+    ]);
+  });
 });
 
 describe("resolveSpeechPostProcessingModelSelection", () => {

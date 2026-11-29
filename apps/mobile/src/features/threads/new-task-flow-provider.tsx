@@ -205,6 +205,7 @@ type NewTaskFlowContextValue = {
   readonly setSelectedModelKey: (
     key: string | null,
     options?: ReadonlyArray<ProviderOptionSelection>,
+    config?: { readonly preserveOptions?: boolean },
   ) => void;
   readonly setWorkspaceMode: (mode: WorkspaceMode) => void;
   readonly selectBranch: (branch: VcsRef) => void;
@@ -515,6 +516,7 @@ export function NewTaskFlowProvider(
   const setSelectedModelKey = (
     key: string | null,
     options?: ReadonlyArray<ProviderOptionSelection>,
+    config?: { readonly preserveOptions?: boolean },
   ) => {
     if (!key || !selectedProjectDraftKey) {
       return;
@@ -523,9 +525,13 @@ export function NewTaskFlowProvider(
     if (!option) {
       return;
     }
-    const selection = withRememberedModelOptions(
-      options ? { ...option.selection, options } : option.selection,
-    );
+    const baseSelection: ModelSelection =
+      options && options.length > 0
+        ? { instanceId: option.selection.instanceId, model: option.selection.model, options }
+        : { instanceId: option.selection.instanceId, model: option.selection.model };
+    const selection = config?.preserveOptions
+      ? baseSelection
+      : withRememberedModelOptions(options ? { ...option.selection, options } : option.selection);
     updateComposerDraftSettings(selectedProjectDraftKey, { modelSelection: selection });
     setStickyComposerModelSelection(selection);
   };

@@ -1,7 +1,13 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProviderInstanceId,
+  ProviderOptionSelection,
+  RuntimeMode,
+} from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, useId, useRef, useState } from "react";
+import { useComposerDraftStore } from "../../composerDraftStore";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -289,11 +295,20 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: {
+      focusComposer?: boolean;
+      modelOptions?: ReadonlyArray<ProviderOptionSelection>;
+    },
   ) => void;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
-  const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
+  const getModelOptions = (instanceId: ProviderInstanceId, model: string) =>
+    useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[model];
+  const toggleModel = (
+    instanceId: ProviderInstanceId,
+    model: string,
+    modelOptions?: ReadonlyArray<ProviderOptionSelection>,
+  ) => {
     const current = multipleModelSelections ?? [selectedModelSelection];
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;
@@ -308,7 +323,7 @@ export function ComposerModelPicker({
     const exists = current.some(matchesModel);
     const next = exists
       ? current.filter((selection) => !matchesModel(selection))
-      : [...current, createModelSelection(instanceId, model)];
+      : [...current, createModelSelection(instanceId, model, modelOptions)];
     if (next.length > 1) {
       onMultipleModelSelectionsChange(next);
     } else {
@@ -316,12 +331,15 @@ export function ComposerModelPicker({
       const remaining = next[0] ?? selectedModelSelection;
       onProviderModelSelect(remaining.instanceId, remaining.model, {
         focusComposer: false,
+        ...(remaining.options !== undefined ? { modelOptions: remaining.options } : {}),
       });
     }
   };
   return (
     <ProviderModelPicker
       {...pickerProps}
+      activeModelOptions={selectedModelSelection.options}
+      getModelOptions={getModelOptions}
       {...(multipleModelsEnabled
         ? {
             ...(multipleModelSelections !== null
@@ -330,9 +348,13 @@ export function ComposerModelPicker({
             onToggleModel: toggleModel,
           }
         : {})}
-      onInstanceModelChange={(instanceId, model) => {
+      onInstanceModelChange={(instanceId, model, modelOptions) => {
         onMultipleModelSelectionsChange(null);
-        onProviderModelSelect(instanceId, model);
+        onProviderModelSelect(
+          instanceId,
+          model,
+          modelOptions !== undefined ? { modelOptions } : undefined,
+        );
       }}
     />
   );

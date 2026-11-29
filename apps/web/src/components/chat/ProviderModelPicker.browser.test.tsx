@@ -3,6 +3,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ModelSelection,
+  type ProviderOptionSelection,
 } from "@t3tools/contracts";
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import { useState } from "react";
@@ -342,4 +343,131 @@ it("keeps the touch keyboard down while choosing a provider", async () => {
   await page.getByRole("button", { name: /^Claude/ }).click();
   await expect.element(page.getByRole("option", { name: /Claude model/ })).toBeVisible();
   await expect.element(search).not.toHaveFocus();
+});
+
+it("hides the right-hand effort column on Favorites, shows distinct saved configs, and restores full options on pick", async () => {
+  await page.viewport(1280, 900);
+  const instanceId = ProviderInstanceId.make("codex");
+  const capabilities = {
+    optionDescriptors: [
+      {
+        id: "effort",
+        label: "Effort",
+        type: "select" as const,
+        options: [
+          { id: "low", label: "Low" },
+          { id: "medium", label: "Medium", isDefault: true },
+          { id: "high", label: "High" },
+        ],
+        currentValue: "medium",
+      },
+      {
+        id: "serviceTier",
+        label: "Speed",
+        type: "select" as const,
+        options: [
+          { id: "default", label: "Standard", isDefault: true },
+          { id: "priority", label: "Fast" },
+        ],
+        currentValue: "default",
+      },
+    ],
+  };
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [{ slug: "gpt-5", name: "GPT-5", isCustom: false, capabilities }],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const highFast: ReadonlyArray<ProviderOptionSelection> = [
+    { id: "effort", value: "high" },
+    { id: "serviceTier", value: "priority" },
+  ];
+  const lowStandard: ReadonlyArray<ProviderOptionSelection> = [
+    { id: "effort", value: "low" },
+    { id: "serviceTier", value: "default" },
+  ];
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    favorites: [
+      { provider: instanceId, model: "gpt-5", options: highFast },
+      { provider: instanceId, model: "gpt-5", options: lowStandard },
+      { provider: instanceId, model: "gpt-5", options: [] },
+    ],
+  });
+  using _settings = {
+    [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+  };
+
+  const picked: Array<{
+    instanceId: ProviderInstanceId;
+    model: string;
+    options: ReadonlyArray<ProviderOptionSelection> | undefined;
+  }> = [];
+
+  function Picker() {
+    const [activeOptions, setActiveOptions] = useState<
+      ReadonlyArray<ProviderOptionSelection> | undefined
+    >(lowStandard);
+    return (
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="gpt-5"
+        activeModelOptions={activeOptions}
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={new Map(entries.map((entry) => [entry.instanceId, entry.models]))}
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={(nextInstanceId, nextModel, nextOptions) => {
+          picked.push({ instanceId: nextInstanceId, model: nextModel, options: nextOptions });
+          setActiveOptions(nextOptions);
+        }}
+        effortColumn={<div>Effort controls</div>}
+      />
+    );
+  }
+
+  await using screen = await render(<Picker />);
+  await screen.getByRole("button", { name: "Choose model" }).click();
+
+  // Opens on Favorites with a single column and no right-hand effort menu.
+  await expect.element(page.getByText("Effort controls")).not.toBeInTheDocument();
+  expect(document.querySelector("[data-model-picker-effort]")).toBeNull();
+  await vi.waitFor(() =>
+    expect(
+      Array.from(
+        document.querySelectorAll<HTMLElement>("[data-model-favorite-options]"),
+        (badge) => badge.textContent,
+      ),
+    ).toEqual(["High Fast", "Low", "Medium"]),
+  );
+
+  // Switching to the provider tab restores the right-hand effort column.
+  await page.getByRole("button", { name: "Codex", exact: true }).click();
+  await expect.element(page.getByText("Effort controls")).toBeVisible();
+  expect(document.querySelector("[data-model-picker-effort]")).not.toBeNull();
+
+  // Switching back to Favorites hides it again.
+  await page.getByRole("button", { name: "Favorites", exact: true }).click();
+  await expect.element(page.getByText("Effort controls")).not.toBeInTheDocument();
+
+  // Picking a favorite restores its full option snapshot and closes the docked popup.
+  await page.getByRole("option", { name: /GPT-5.*High Fast/ }).click();
+  expect(picked).toEqual([{ instanceId, model: "gpt-5", options: highFast }]);
+  await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
+
+  // Picking the default-snapshot favorite passes [] explicitly so defaults override history.
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("option", { name: /GPT-5.*Medium/ }).click();
+  expect(picked.at(-1)).toEqual({ instanceId, model: "gpt-5", options: [] });
 });

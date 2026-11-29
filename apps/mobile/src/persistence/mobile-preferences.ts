@@ -11,10 +11,10 @@ import {
   IssueInvolvement,
   IssueListSort,
   IssueListState,
+  ModelFavorite,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
-  type ProviderInstanceId,
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
@@ -133,6 +133,7 @@ const ThreadProject = Schema.Struct({
   projectId: Schema.NonEmptyString,
 });
 const isThreadProject = Schema.is(ThreadProject);
+const decodeModelFavorite = Schema.decodeUnknownOption(ModelFavorite);
 
 export interface Preferences {
   readonly navigationTabOrder?: readonly string[];
@@ -178,10 +179,7 @@ export interface Preferences {
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
-  readonly modelFavorites?: ReadonlyArray<{
-    readonly provider: ProviderInstanceId;
-    readonly model: string;
-  }>;
+  readonly modelFavorites?: ReadonlyArray<ModelFavorite>;
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
@@ -427,15 +425,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.lastThreadProject = parsed.lastThreadProject;
   }
   if (Array.isArray(parsed.modelFavorites)) {
-    preferences.modelFavorites = parsed.modelFavorites.filter(
-      (favorite) =>
-        typeof favorite === "object" &&
-        favorite !== null &&
-        typeof favorite.provider === "string" &&
-        favorite.provider.length > 0 &&
-        typeof favorite.model === "string" &&
-        favorite.model.trim().length > 0,
-    );
+    preferences.modelFavorites = parsed.modelFavorites.flatMap((favorite) => {
+      const decoded = decodeModelFavorite(favorite);
+      return Option.isSome(decoded) ? [decoded.value] : [];
+    });
   }
   if (typeof parsed.threadListSettledShelfExpanded === "boolean") {
     preferences.threadListSettledShelfExpanded = parsed.threadListSettledShelfExpanded;

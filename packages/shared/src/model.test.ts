@@ -12,7 +12,9 @@ import {
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
   readCustomModelEntries,
+  modelFavoritesEqual,
   modelSelectionsEqual,
+  normalizeProviderOptionSelections,
   pickModelSelection,
   withImplicitFastModeDefault,
 } from "./model.ts";
@@ -282,5 +284,64 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("favorite model option helpers", () => {
+  const codex = ProviderInstanceId.make("codex");
+
+  it("canonicalizes option order and distinguishes empty snapshots from legacy favorites", () => {
+    expect(
+      normalizeProviderOptionSelections([
+        { id: "serviceTier", value: "priority" },
+        { id: "effort", value: "high" },
+      ]),
+    ).toEqual([
+      { id: "effort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ]);
+    expect(
+      modelFavoritesEqual(
+        {
+          provider: codex,
+          model: "gpt-5",
+          options: [
+            { id: "serviceTier", value: "priority" },
+            { id: "effort", value: "high" },
+          ],
+        },
+        {
+          provider: codex,
+          model: "gpt-5",
+          options: [
+            { id: "effort", value: "high" },
+            { id: "serviceTier", value: "priority" },
+          ],
+        },
+      ),
+    ).toBe(true);
+    expect(
+      modelFavoritesEqual(
+        { provider: codex, model: "gpt-5" },
+        { provider: codex, model: "gpt-5", options: [] },
+      ),
+    ).toBe(false);
+  });
+
+  it("replaces options on the same model when pickModelSelection receives an explicit snapshot", () => {
+    const current = createModelSelection(codex, "gpt-5", [
+      { id: "effort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ]);
+    expect(pickModelSelection(current, codex, "gpt-5")).toBe(current);
+    expect(pickModelSelection(current, codex, "gpt-5", [{ id: "effort", value: "low" }])).toEqual({
+      instanceId: codex,
+      model: "gpt-5",
+      options: [{ id: "effort", value: "low" }],
+    });
+    expect(pickModelSelection(current, codex, "gpt-5", [])).toEqual({
+      instanceId: codex,
+      model: "gpt-5",
+    });
   });
 });

@@ -3,6 +3,7 @@ import {
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
+  type ProviderOptionSelection,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
@@ -22,7 +23,11 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
+import {
+  ModelPickerContent,
+  type ModelPickerContentHandle,
+  resolveModelPickerSelectedModel,
+} from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -93,8 +98,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
   model: string;
+  activeModelOptions?: ReadonlyArray<ProviderOptionSelection> | undefined;
+  getModelOptions?: (
+    instanceId: ProviderInstanceId,
+    model: string,
+  ) => ReadonlyArray<ProviderOptionSelection> | undefined;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
-  onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
+  onToggleModel?: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    modelOptions?: ReadonlyArray<ProviderOptionSelection>,
+  ) => void;
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
@@ -115,7 +129,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
-  onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  onInstanceModelChange: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    modelOptions?: ReadonlyArray<ProviderOptionSelection>,
+  ) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -152,6 +170,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
+  const pickerControlsRef = useRef<ModelPickerContentHandle | null>(null);
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
@@ -214,7 +233,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   };
   const openTarget = (target: "effort" | "permissions") => {
     if (target === "effort") {
-      focusEffort("any");
+      if (!focusEffort("any")) {
+        pickerControlsRef.current?.showActiveProvider();
+        window.requestAnimationFrame(() => focusEffort("any"));
+      }
       return;
     }
     popupRef.current
@@ -222,10 +244,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ?.click();
   };
 
-  const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
+  const handleInstanceModelChange = (
+    instanceId: ProviderInstanceId,
+    model: string,
+    modelOptions?: ReadonlyArray<ProviderOptionSelection>,
+    meta?: { readonly fromFavorites?: boolean },
+  ) => {
     if (props.disabled) return;
-    props.onInstanceModelChange(instanceId, model);
-    if (!docked) {
+    props.onInstanceModelChange(instanceId, model, modelOptions);
+    if (!docked || meta?.fromFavorites) {
       setIsMenuOpen(false);
       return;
     }
@@ -293,15 +320,24 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const picker = (
     <ModelPickerContent
       searchInputRef={searchInputRef}
+      controlsRef={pickerControlsRef}
       environmentId={props.environmentId}
       workspaceCwd={props.workspaceCwd ?? null}
       activeInstanceId={activeInstanceId}
       model={props.model}
+      {...(props.activeModelOptions !== undefined
+        ? { activeModelOptions: props.activeModelOptions }
+        : {})}
+      {...(props.getModelOptions ? { getModelOptions: props.getModelOptions } : {})}
       {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
       {...(props.onToggleModel
         ? {
-            onToggleModel: (instanceId: ProviderInstanceId, model: string) => {
-              if (!props.disabled) props.onToggleModel?.(instanceId, model);
+            onToggleModel: (
+              instanceId: ProviderInstanceId,
+              model: string,
+              modelOptions?: ReadonlyArray<ProviderOptionSelection>,
+            ) => {
+              if (!props.disabled) props.onToggleModel?.(instanceId, model, modelOptions);
             },
           }
         : {})}
@@ -322,6 +358,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(docked
         ? {
             docked,
+            effortColumn: props.effortColumn,
             onFocusEffort: () => void focusEffort("any"),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
@@ -474,22 +511,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
-              </div>
+              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">{picker}</div>
               {props.footer}
             </div>
           </DockedPickerContext>

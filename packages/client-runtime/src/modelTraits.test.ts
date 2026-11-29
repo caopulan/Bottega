@@ -1,7 +1,11 @@
-import type { ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ModelCapabilities, ProviderOptionDescriptor } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildTraitsTriggerDisplay, getDescriptorStringValue } from "./modelTraits.ts";
+import {
+  buildTraitsTriggerDisplay,
+  describeFavoriteModelOptions,
+  getDescriptorStringValue,
+} from "./modelTraits.ts";
 
 describe("buildTraitsTriggerDisplay", () => {
   it.each([
@@ -31,5 +35,78 @@ describe("buildTraitsTriggerDisplay", () => {
       }).label,
     ).toBe(input.label);
     expect(getDescriptorStringValue(descriptor)).toBe(input.value);
+  });
+});
+
+describe("describeFavoriteModelOptions", () => {
+  const capabilities: ModelCapabilities = {
+    optionDescriptors: [
+      {
+        id: "effort",
+        label: "Effort",
+        type: "select",
+        options: [
+          { id: "low", label: "Low" },
+          { id: "medium", label: "Medium", isDefault: true },
+          { id: "high", label: "High" },
+        ],
+        currentValue: "medium",
+      },
+      {
+        id: "serviceTier",
+        label: "Speed",
+        type: "select",
+        options: [
+          { id: "default", label: "Standard", isDefault: true },
+          { id: "priority", label: "Fast" },
+        ],
+        currentValue: "default",
+      },
+    ],
+  };
+
+  it("returns null for legacy favorites that saved no option snapshot", () => {
+    expect(describeFavoriteModelOptions({ capabilities, options: undefined })).toEqual({
+      label: null,
+      speedLabel: null,
+      ultracode: false,
+    });
+  });
+
+  it("formats saved thinking and speed selections as well as explicit default snapshots", () => {
+    expect(
+      describeFavoriteModelOptions({
+        capabilities,
+        options: [
+          { id: "effort", value: "high" },
+          { id: "serviceTier", value: "priority" },
+        ],
+      }),
+    ).toEqual({
+      label: "High Fast",
+      speedLabel: "Fast",
+      ultracode: false,
+    });
+    expect(describeFavoriteModelOptions({ capabilities, options: [] })).toEqual({
+      label: "Medium",
+      speedLabel: null,
+      ultracode: false,
+    });
+  });
+
+  it("falls back to formatting saved options when model capabilities are unavailable", () => {
+    expect(
+      describeFavoriteModelOptions({
+        capabilities: null,
+        options: [
+          { id: "effort", value: "high" },
+          { id: "fastMode", value: true },
+        ],
+      }),
+    ).toEqual({
+      label: "high · Fast",
+      speedLabel: "Fast",
+      ultracode: false,
+    });
   });
 });

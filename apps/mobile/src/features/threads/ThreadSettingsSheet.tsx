@@ -1,4 +1,5 @@
 import {
+  describeFavoriteModelOptions,
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
@@ -13,6 +14,7 @@ import {
 } from "@t3tools/shared/serverSettings";
 import type {
   EnvironmentId,
+  ModelFavorite,
   ModelSelection,
   ProjectId,
   ProviderOptionDescriptor,
@@ -27,6 +29,8 @@ import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import {
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
+  modelFavoriteIdentityKey,
+  modelFavoritesEqual,
 } from "@t3tools/shared/model";
 import {
   useNavigation,
@@ -118,9 +122,11 @@ import {
 } from "./thread-settings-options";
 import {
   canCommitPendingModel,
+  isModelOptionApplied,
   modelFavoriteKey,
   pendingModelAfterPress,
   providerSectionIsCollapsed,
+  resolveMobileFavoriteTarget,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
@@ -142,10 +148,7 @@ const THREAD_SETTINGS_CATALOG_EXIT_TRANSITION = FadeOut.duration(120);
 const THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION = LinearTransition.duration(180);
 const THREAD_SETTINGS_OPTION_ENTER_TRANSITION = FadeIn.duration(140);
 const THREAD_SETTINGS_OPTION_EXIT_TRANSITION = FadeOut.duration(100);
-const EMPTY_MODEL_FAVORITES: ReadonlyArray<{
-  readonly provider: ProviderInstanceId;
-  readonly model: string;
-}> = [];
+const EMPTY_MODEL_FAVORITES: ReadonlyArray<ModelFavorite> = [];
 // Servers that predate `migrateModelPreferences` drop it and keep reporting null favorites.
 const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
@@ -315,7 +318,9 @@ type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
+  readonly modelFavorites: ReadonlyArray<ModelFavorite>;
   readonly favoriteKeys: ReadonlySet<string>;
+  readonly isFavoriteOption: (option: ModelOption) => boolean;
   readonly favoritesLoaded: boolean;
   readonly toggleFavorite: (option: ModelOption) => void;
   readonly toggleHidden: (option: ModelOption) => void;
@@ -418,6 +423,36 @@ function ThreadSettingsSessionProvider(
   const favoriteKeys = new Set(
     modelFavorites.map((favorite) => modelFavoriteKey(favorite.provider, favorite.model)),
   );
+  const [showLegacyToggle, setShowLegacyToggle] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [providerFilter, setProviderFilter] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [providerExpansionOverrides, setProviderExpansionOverrides] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const displayedPrompt = pendingModel ? (pendingPrompt ?? props.prompt) : props.prompt;
+
+  const isApplied = (option: ModelOption) =>
+    isModelOptionApplied({
+      option,
+      selectedModel: props.selectedModel,
+      favorites: modelFavorites,
+    });
+  const isDisplayed = (option: ModelOption) =>
+    pendingModel ? option.key === pendingModel.key : isApplied(option);
+  const displayedModelSelection = pendingModel?.selection ?? props.selectedModel;
+
+  const isFavoriteOption = (option: ModelOption) =>
+    resolveMobileFavoriteTarget({
+      option,
+      favorites: modelFavorites,
+      displayedModelSelection,
+      isDisplayed: isDisplayed(option),
+      restoreSelection: props.restoreSelection,
+    }).isFavorite;
+
   const toggleFavorite = async (option: ModelOption) => {
     const environmentId = props.environmentId;
     if (!favoritesLoaded || !environmentId) return;
@@ -426,20 +461,19 @@ function ThreadSettingsSessionProvider(
     const favorites = resolveModelPreferences(currentSettings, {
       favorites: legacyFavorites,
     }).favorites;
-    const key = JSON.stringify([
-      environmentId,
-      option.selection.instanceId,
-      option.selection.model,
-    ]);
+    const { target } = resolveMobileFavoriteTarget({
+      option,
+      favorites,
+      displayedModelSelection,
+      isDisplayed: isDisplayed(option),
+      restoreSelection: props.restoreSelection,
+    });
+    const key = JSON.stringify([environmentId, modelFavoriteIdentityKey(target)]);
     const previous = pendingFavorites.current.get(key);
     const previousFavorite =
       previous && (previous.pending || previous.settings.favorites === currentSettings.favorites)
         ? previous.favorite
-        : favorites.some(
-            (favorite) =>
-              favorite.provider === option.selection.instanceId &&
-              favorite.model === option.selection.model,
-          );
+        : favorites.some((favorite) => modelFavoritesEqual(favorite, target));
     const pending = { favorite: !previousFavorite, settings: currentSettings, pending: true };
     pendingFavorites.current.set(key, pending);
     void Haptics.selectionAsync();
@@ -449,8 +483,9 @@ function ThreadSettingsSessionProvider(
         patch: {
           setModelFavorites: [
             {
-              provider: option.selection.instanceId,
-              model: option.selection.model,
+              provider: target.provider,
+              model: target.model,
+              ...(target.options !== undefined ? { options: target.options } : {}),
               favorite: pending.favorite,
             },
           ],
@@ -507,22 +542,6 @@ function ThreadSettingsSessionProvider(
       setPendingHiddenKeys(new Set(pendingHidden.current));
     });
   };
-  const [showLegacyToggle, setShowLegacyToggle] = useState(false);
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [providerFilter, setProviderFilter] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [providerExpansionOverrides, setProviderExpansionOverrides] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
-  const displayedPrompt = pendingModel ? (pendingPrompt ?? props.prompt) : props.prompt;
-
-  const isApplied = (option: ModelOption) =>
-    option.selection.instanceId === props.selectedModel?.instanceId &&
-    option.selection.model === props.selectedModel.model;
-  const isDisplayed = (option: ModelOption) =>
-    pendingModel ? option.key === pendingModel.key : isApplied(option);
 
   const displayedDescriptors = pendingModel
     ? resolveProviderOptionDescriptors({
@@ -649,9 +668,11 @@ function ThreadSettingsSessionProvider(
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
     displayedDescriptors,
     promptTraits,
-    displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
+    displayedModelSelection,
     reportedModelSelection: pendingModel ? null : (props.reportedModelSelection ?? null),
+    modelFavorites,
     favoriteKeys,
+    isFavoriteOption,
     favoritesLoaded,
     providerExpansionOverrides,
     hasLegacyModels,
@@ -767,7 +788,7 @@ function ThreadSettingsModelListRow(props: {
       isFirst={props.isFirst}
       isLast={props.isLast}
       onPress={onPress}
-      isFavorite={session.favoriteKeys.has(props.option.key)}
+      isFavorite={session.isFavoriteOption(props.option)}
       favoritesLoaded={session.favoritesLoaded}
       onToggleFavorite={() => session.toggleFavorite(props.option)}
       onToggleHidden={
@@ -898,6 +919,17 @@ function buildThreadSettingsCatalogItems(
       providerLabel: group.providerLabel,
       query: session.searchQuery,
       favoriteKeys: session.favoriteKeys,
+      favorites: session.modelFavorites,
+      describeFavoriteOptions: (model, options) =>
+        describeFavoriteModelOptions(
+          {
+            capabilities: model.capabilities,
+            options,
+            instanceId: model.selection.instanceId,
+            model: model.selection.model,
+          },
+          resolve,
+        ).label,
       favoritesOnly: session.favoritesOnly,
       showLegacy: session.manageHidden || session.showLegacy,
       isDisplayed: session.isDisplayed,
@@ -1553,10 +1585,12 @@ export function ExistingThreadSettingsRouteScreen({
       reportedModelSelection={reportedModelSelection}
       onSelectModel={(option) =>
         updateModelSelection(
-          withStoredThreadModelOptions(
-            withRememberedModelOptions(option.selection),
-            selectedThread.modelSelection,
-          ),
+          option.preserveSelectionOptions
+            ? option.selection
+            : withStoredThreadModelOptions(
+                withRememberedModelOptions(option.selection),
+                selectedThread.modelSelection,
+              ),
         )
       }
       restoreSelection={withRememberedModelOptions}
@@ -1594,7 +1628,13 @@ export function NewTaskThreadSettingsRouteScreen() {
       selectedModel={flow.selectedModel}
       prompt={flow.prompt}
       onPromptChange={flow.setPrompt}
-      onSelectModel={(option) => flow.setSelectedModelKey(option.key, option.selection.options)}
+      onSelectModel={(option) =>
+        flow.setSelectedModelKey(
+          option.catalogKey ?? option.key,
+          option.selection.options,
+          option.preserveSelectionOptions ? { preserveOptions: true } : undefined,
+        )
+      }
       restoreSelection={withRememberedModelOptions}
       optionDescriptors={optionDescriptors}
       onUpdateOptionSelections={flow.setSelectedModelOptions}

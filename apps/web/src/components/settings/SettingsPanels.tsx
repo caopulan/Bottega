@@ -2259,7 +2259,10 @@ export function ThreadsSettingsPanel() {
                         },
                       }
                     : {})}
-                  onInstanceModelChange={(instanceId, model) => {
+                  activeModelOptions={
+                    mixedTextGenerationModel ? undefined : textGenerationModelSelection.options
+                  }
+                  onInstanceModelChange={(instanceId, model, modelOptions) => {
                     const reason = textGenerationModelDisabledReason(instanceId, model);
                     if (reason) {
                       toastManager.add({
@@ -2277,6 +2280,7 @@ export function ThreadsSettingsPanel() {
                             textGenerationModelSelection,
                             instanceId,
                             model,
+                            modelOptions,
                           ),
                         },
                         textGenerationProviders,
