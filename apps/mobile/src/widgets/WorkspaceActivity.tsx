@@ -110,7 +110,7 @@ function WorkspaceActivity(
               lineLimit(1),
             ]}
           >
-            {item.title}
+            {item.project ? `${item.project} · ${item.title}` : item.title}
           </Text>
           <Spacer minLength={4} />
           <Text
@@ -145,6 +145,13 @@ function WorkspaceActivity(
         {stale || usageStale ? (
           <Text modifiers={[font({ size: 10 }), foregroundStyle(secondary), lineLimit(1)]}>
             {props.connected ? props.text.stale : props.text.disconnected}
+          </Text>
+        ) : props.checkedAt > 0 ? (
+          <Text modifiers={[font({ size: 10 }), foregroundStyle(secondary), lineLimit(1)]}>
+            {new Date(props.checkedAt).toLocaleTimeString(undefined, {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
           </Text>
         ) : null}
       </HStack>

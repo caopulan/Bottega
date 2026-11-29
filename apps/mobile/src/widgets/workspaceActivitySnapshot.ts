@@ -102,7 +102,7 @@ export function buildWorkspaceActivitySnapshot(input: {
       failed: item.group === "failed",
     })),
     text: {
-      usage: resolve(msg("Usage")),
+      usage: resolve(msg("Subscription remaining")),
       needsAttention: resolve(msg("Needs attention")),
       noAttention: resolve(msg("No sessions need attention")),
       stale: resolve(msg("Open {app} to refresh", { app: "T3" })),
