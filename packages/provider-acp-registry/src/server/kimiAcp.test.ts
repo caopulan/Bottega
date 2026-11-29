@@ -298,4 +298,84 @@ it.layer(NodeServices.layer)("makeKimiSessionWatch", (it) => {
         assert.isFalse(yield* sessionWatch.hasPendingReply(SESSION_ID));
       }),
   );
+
+  it.effect(
+    "classifies Kimi quota exhaustion and 429 responses as usage_limit while leaving billing/5xx errors as provider_error",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fileSystem.makeTempDirectoryScoped();
+        const agentDirectory = path.join(
+          home,
+          "sessions",
+          "wd_proj_1",
+          SESSION_ID,
+          "agents",
+          "main",
+        );
+        yield* fileSystem.makeDirectory(agentDirectory, { recursive: true });
+        const wire = path.join(agentDirectory, "wire.jsonl");
+        const append = (text: string) => fileSystem.writeFileString(wire, text, { flag: "a" });
+        const sessionWatch = yield* makeKimiSessionWatch(home);
+
+        const cases = [
+          {
+            error: {
+              code: "provider.api_error",
+              name: "APIProviderQuotaExhaustedError",
+              message:
+                "You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends.",
+              details: { requestId: null, statusCode: 429, traceId: "trace-1" },
+              retryable: false,
+            },
+            expectedClass: "usage_limit",
+          },
+          {
+            error: {
+              code: "provider.api_error",
+              message: "Too many requests",
+              details: { statusCode: 429 },
+              retryable: true,
+            },
+            expectedClass: "usage_limit",
+          },
+          {
+            error: {
+              code: "provider.api_error",
+              message: "You've reached your 5-hour usage limit.",
+              retryable: false,
+            },
+            expectedClass: "usage_limit",
+          },
+          {
+            error: {
+              code: "provider.api_error",
+              message: "Insufficient balance; usage limit requires top-up.",
+              details: { statusCode: 402 },
+              retryable: false,
+            },
+            expectedClass: "provider_error",
+          },
+        ] as const;
+
+        for (const [index, entry] of cases.entries()) {
+          const check = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
+          yield* append(
+            JSON.stringify({
+              type: "turn.ended",
+              agentId: "main",
+              turnId: index,
+              reason: "failed",
+              error: entry.error,
+              continuation: "none",
+            }) + "\n",
+          );
+          const outcome = yield* check(endTurn);
+          assert.strictEqual(outcome?.failure.class, entry.expectedClass);
+          assert.strictEqual(outcome?.failure.code, entry.error.code);
+          assert.strictEqual(outcome?.failure.retryable, entry.error.retryable);
+        }
+      }),
+  );
 });

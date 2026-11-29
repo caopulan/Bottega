@@ -53,6 +53,7 @@ export interface ProviderInstance {
     readonly driver: ProviderDriverKind;
     readonly label: string;
     readonly read: Effect.Effect<ServerProviderUsageLimits>;
+    readonly invalidate?: Effect.Effect<void>;
   };
   readonly snapshotForCwd?: (
     cwd: string,

@@ -206,9 +206,11 @@ export const makeKimiCodeQuotaSource = Effect.fn("KimiCode.makeQuotaSource")(fun
       Effect.orElseSucceed(() => makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" })),
     );
   });
+  const [cachedRead, invalidate] = yield* Effect.cachedInvalidateWithTTL(read(), "5 seconds");
   return {
     driver: ProviderDriverKind.make("kimi"),
     label: KIMI_CODE_DISPLAY_NAME,
-    read: yield* Effect.cachedWithTTL(read(), "5 seconds"),
+    read: cachedRead,
+    invalidate,
   };
 });
