@@ -233,10 +233,11 @@ a binding still appear in **Usage → Limits**.
 
 ## Subscription usage widget
 
-Add **Subscription usage** from your iOS or Android widget gallery to see remaining Codex and
-Claude quotas. Tap it to open **Usage → Limits**; on Android this works while T3 is running in
+Add **Subscription usage** from your iOS or Android widget gallery to see the remaining reported
+provider quotas. Tap it to open **Usage → Limits**; on Android this works while T3 is running in
 the background, otherwise open the app from the launcher. On iOS, use **Edit Widget** to choose
-Session, Weekly, or both for each provider. Reopen T3 to refresh expired readings.
+Session, Weekly, or both for each provider. Reopen T3 to refresh expired readings. The iOS widget retains its last observed numbers and marks
+expired readings for refresh.
 
 ## Keyboard shortcuts
 

@@ -99,6 +99,11 @@ Build and install a self-contained Release app that does not need Metro:
 vp run ios:release
 ```
 
+For the private T3 ShowAI build with a full Apple Developer team, set `T3CODE_IOS_PERSONAL_TEAM=0`
+(or leave it unset). The existing private bundle identifier is preserved and the WidgetKit extension
+uses `group.app.showai.t3.mobile`. Live Activity updates use the connected app's local state;
+remote delivery while suspended needs a separately configured Apple push sender.
+
 The Personal Team equivalent also needs a unique bundle identifier:
 
 ```bash

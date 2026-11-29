@@ -10,6 +10,7 @@ import { environmentPresentations } from "../state/presentation";
 import { republishAgentActivityWidget } from "./publishAgentActivityWidget";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
+import { WorkspaceActivityCoordinator } from "./WorkspaceActivityCoordinator";
 import { createWidgetTheme } from "./widgetTheme";
 import type { MessageResolver } from "../i18n/messages";
 
@@ -84,5 +85,7 @@ export function SubscriptionUsageCoordinator() {
       locale,
     ],
   );
-  return null;
+  return (
+    <WorkspaceActivityCoordinator snapshot={snapshot} ready={catalog.isReady && appearanceReady} />
+  );
 }

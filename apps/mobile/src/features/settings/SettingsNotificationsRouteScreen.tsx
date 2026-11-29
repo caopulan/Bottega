@@ -34,6 +34,8 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { supportsLocalWorkspaceActivity } from "../../widgets/WorkspaceActivityCoordinator";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import {
   openAndroidLiveUpdateSettings,
@@ -190,6 +192,7 @@ function useNotificationsReady(): boolean {
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
   if (!hasCloudPublicConfig()) {
+    if (supportsLocalWorkspaceActivity()) return <LocalWorkspaceActivitySettings />;
     return (
       <SettingsScreen title={gt("Notifications")}>
         <ScrollView
@@ -205,6 +208,36 @@ export function SettingsNotificationsRouteScreen() {
   }
 
   return <ConfiguredSettingsNotificationsRouteScreen />;
+}
+
+function LocalWorkspaceActivitySettings() {
+  const gt = useGT();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
+  const ready = AsyncResult.isSuccess(preferences);
+  return (
+    <SettingsScreen title={gt("Notifications")}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-6 px-5 pt-4"
+      >
+        <SettingsSection title={gt("Live Activity Updates")}>
+          <SettingsSwitchRow
+            icon="bolt.circle"
+            label={gt("Usage and pending sessions")}
+            disabled={!ready}
+            value={ready && preferences.value.liveActivitiesEnabled !== false}
+            onValueChange={(enabled) => {
+              void save({ liveActivitiesEnabled: enabled });
+            }}
+            subtitle={gt(
+              "Updates while connected in the app. Background delivery requires Apple Push Notification service.",
+            )}
+          />
+        </SettingsSection>
+      </ScrollView>
+    </SettingsScreen>
+  );
 }
 
 function ConfiguredSettingsNotificationsRouteScreen() {
