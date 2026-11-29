@@ -39,6 +39,11 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import {
+  EnvironmentAvatarOverlay,
+  ProjectEnvironmentAvatarOverlay,
+  useEnvironmentAvatar,
+} from "../../components/EnvironmentAvatar";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import {
   ProviderIcon,
@@ -514,14 +519,18 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
       <View className="flex-row items-start gap-2">
         {props.project ? (
           <View className="justify-center" style={{ height: titleLineHeight }}>
-            <ProjectFavicon
-              environmentId={pendingTask.environmentId}
-              faviconPath={props.project.faviconPath}
-              projectIcon={props.project.projectIcon}
-              size={projectIconSize}
-              projectTitle={props.project.title}
-              workspaceRoot={props.project.workspaceRoot}
-            />
+            <ProjectEnvironmentAvatarOverlay
+              environmentIds={props.project.isScratch ? [] : [pendingTask.environmentId]}
+            >
+              <ProjectFavicon
+                environmentId={pendingTask.environmentId}
+                faviconPath={props.project.faviconPath}
+                projectIcon={props.project.projectIcon}
+                size={projectIconSize}
+                projectTitle={props.project.title}
+                workspaceRoot={props.project.workspaceRoot}
+              />
+            </ProjectEnvironmentAvatarOverlay>
           </View>
         ) : null}
         <Text
@@ -810,6 +819,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [thread, props.providers]);
 
   const providerInstance = props.providerInstance;
+  const environmentAvatar = useEnvironmentAvatar(
+    !props.project || props.project.isScratch ? thread.environmentId : null,
+  );
   const providerNameLabel = providerInstance
     ? providerInstanceNameLabel({
         provider: providerInstance.driverKind,
@@ -1394,23 +1406,32 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             </View>
             /* oxlint-enable react/no-array-index-key */
           ))}
-          {providerInstance ? (
-            <ProviderInstanceIcon
-              iconUrl={providerIconUrl}
-              provider={providerInstance.driverKind}
-              size={16}
-              displayName={providerInstance.displayName}
-              accentColor={providerInstance.accentColor}
-              showBadge={providerInstance.showBadge}
-              surfaceColor={rowAppearance.providerIconSurfaceColor}
-            />
-          ) : (
-            <ProviderIcon
-              provider={providerDrivers.at(-1) ?? thread.modelSelection.instanceId}
-              iconUrl={providerIconUrl}
-              size={16}
-            />
-          )}
+          <EnvironmentAvatarOverlay
+            avatars={
+              environmentAvatar
+                ? [{ environmentId: thread.environmentId, avatar: environmentAvatar }]
+                : []
+            }
+          >
+            {providerInstance ? (
+              <ProviderInstanceIcon
+                iconUrl={providerIconUrl}
+                provider={providerInstance.driverKind}
+                size={16}
+                displayName={providerInstance.displayName}
+                accentColor={providerInstance.accentColor}
+                showBadge={providerInstance.showBadge}
+                badgeOnTop={environmentAvatar !== null}
+                surfaceColor={rowAppearance.providerIconSurfaceColor}
+              />
+            ) : (
+              <ProviderIcon
+                provider={providerDrivers.at(-1) ?? thread.modelSelection.instanceId}
+                iconUrl={providerIconUrl}
+                size={16}
+              />
+            )}
+          </EnvironmentAvatarOverlay>
         </View>
         <Text
           className={cn(

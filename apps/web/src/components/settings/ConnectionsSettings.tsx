@@ -48,6 +48,10 @@ import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
+import {
+  EnvironmentAvatarMenuItem,
+  EnvironmentAvatarPickerDialog,
+} from "./EnvironmentAvatarPickerDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
@@ -271,6 +275,7 @@ function ConnectionsSettingsContent({
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const desktopBridge = window.desktopBridge;
   const { environments } = useEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
@@ -1311,26 +1316,37 @@ function ConnectionsSettingsContent({
             }
             headerAction={
               accessEnvironmentId !== null ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost-muted"
-                        size="icon-xs"
-                        aria-label={gt("More actions for this machine")}
+                <>
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost-muted"
+                          size="icon-xs"
+                          aria-label={gt("More actions for this machine")}
+                        />
+                      }
+                    >
+                      <EllipsisIcon className="size-3.5" />
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      <EnvironmentAvatarMenuItem
+                        environmentId={accessEnvironmentId}
+                        onOpen={() => setAvatarPickerOpen(true)}
                       />
-                    }
-                  >
-                    <EllipsisIcon className="size-3.5" />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    <EnvironmentIconMenu
-                      environmentId={accessEnvironmentId}
-                      serverConfig={accessServerConfig}
-                    />
-                  </MenuPopup>
-                </Menu>
+                      <EnvironmentIconMenu
+                        environmentId={accessEnvironmentId}
+                        serverConfig={accessServerConfig}
+                      />
+                    </MenuPopup>
+                  </Menu>
+                  <EnvironmentAvatarPickerDialog
+                    environmentId={accessEnvironmentId}
+                    open={avatarPickerOpen}
+                    onOpenChange={setAvatarPickerOpen}
+                  />
+                </>
               ) : null
             }
           >

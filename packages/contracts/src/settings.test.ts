@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { type CommandId, ProjectId } from "./baseSchemas.ts";
+import { type CommandId, EnvironmentId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
   ProviderInstanceEnvironment,
@@ -11,6 +11,7 @@ import {
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClientServerSettingsPatch,
+  configuredEnvironmentAvatars,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
@@ -23,6 +24,7 @@ import {
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
+  withEnvironmentAvatar,
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
@@ -42,6 +44,24 @@ const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSet
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+
+it("stores optional environment avatars by id and clears individual avatars", () => {
+  const local = EnvironmentId.make("local");
+  const windows = EnvironmentId.make("windows");
+  const original = decodeClientSettings({});
+  expect(original.environmentAvatars).toEqual({});
+  const configured = withEnvironmentAvatar(original.environmentAvatars, windows, {
+    kind: "windows",
+  });
+  expect(configuredEnvironmentAvatars(configured, [local, windows, windows])).toEqual([
+    { environmentId: windows, avatar: { kind: "windows" } },
+  ]);
+  expect(
+    decodeClientSettings(encodeClientSettings({ ...original, environmentAvatars: configured }))
+      .environmentAvatars,
+  ).toEqual(configured);
+  expect(withEnvironmentAvatar(configured, windows, null)).toEqual({});
+});
 
 it("drops theme defaults from a client's settings patch", () => {
   expect(

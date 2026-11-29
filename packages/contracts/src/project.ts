@@ -125,7 +125,7 @@ const ProjectMonogramIcon = Schema.Struct({
 export const PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH = 65_536;
 export const PROJECT_IMAGE_ICON_DATA_URL_PATTERN =
   /^data:image\/(?:png|jpeg|webp|gif|avif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
-const ProjectImageIcon = Schema.Struct({
+export const ProjectImageIcon = Schema.Struct({
   kind: Schema.Literal("image"),
   dataUrl: TrimmedNonEmptyString.check(
     Schema.isMaxLength(PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH),

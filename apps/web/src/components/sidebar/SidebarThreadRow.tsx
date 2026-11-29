@@ -97,6 +97,11 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
+  EnvironmentAvatarOverlay,
+  SidebarProjectFavicon,
+  useEnvironmentAvatar,
+} from "../EnvironmentAvatar";
+import {
   animateSidebarLayoutChanges,
   hasUnseenCompletion,
   resolveSidebarRowAccessibility,
@@ -232,7 +237,11 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
 export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+  showEnvironmentAvatar?: boolean;
 }) {
+  const avatar = useEnvironmentAvatar(
+    props.showEnvironmentAvatar ? props.thread.environmentId : null,
+  );
   const stack = resolveThreadProviderStack(props.thread);
   const currentInstanceId = stack[stack.length - 1]!;
   const currentEntry = props.providerEntryByInstanceId.get(currentInstanceId);
@@ -251,6 +260,7 @@ export function SidebarProviderStack(props: {
       showBadge={showInstanceBadge}
       size="compact"
       iconClassName="size-4"
+      {...(avatar ? { badgeClassName: "bottom-auto -top-0.5" } : {})}
     />
   );
   return (
@@ -269,7 +279,13 @@ export function SidebarProviderStack(props: {
           />
         );
       })}
-      {current}
+      {avatar ? (
+        <EnvironmentAvatarOverlay avatars={[{ environmentId: props.thread.environmentId, avatar }]}>
+          {current}
+        </EnvironmentAvatarOverlay>
+      ) : (
+        current
+      )}
     </span>
   );
 }
@@ -639,6 +655,7 @@ type SidebarThreadRowProps = {
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
   project: EnvironmentProject | null;
+  isProjectless?: boolean;
   projectDisplayName: string | null;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
@@ -1326,8 +1343,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     <SidebarProviderStack
       thread={thread}
       providerEntryByInstanceId={props.providerEntryByInstanceId}
+      showEnvironmentAvatar={
+        props.isProjectless ?? (!props.project || props.project.isScratch === true)
+      }
     />
   );
+  const projectAvatarIds = props.isProjectless || props.project?.isScratch ? [] : undefined;
   const subagentPlacement =
     variant === "folder-multiline" ? "folder" : variant === "compact" ? "slim" : variant;
   const subagentToggle = props.subagents ? (
@@ -1440,7 +1461,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   )}
                 >
                   {props.project ? (
-                    <ProjectFavicon project={props.project} className="size-4" />
+                    <SidebarProjectFavicon
+                      project={props.project}
+                      memberEnvironmentIds={projectAvatarIds}
+                      className="size-4"
+                    />
                   ) : null}
                 </span>
               )}
@@ -1655,7 +1680,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
               {props.project ? (
-                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+                <SidebarProjectFavicon
+                  project={props.project}
+                  memberEnvironmentIds={projectAvatarIds}
+                  className="size-4 shrink-0"
+                />
               ) : null}
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
@@ -1855,6 +1884,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   isSettled: boolean;
   thread: SidebarThreadSummary;
   project: EnvironmentProject | null;
+  isProjectless?: boolean;
   projectDisplayName: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
@@ -1997,8 +2027,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           }
         >
           {props.project ? (
-            <ProjectFavicon
+            <SidebarProjectFavicon
               project={props.project}
+              memberEnvironmentIds={props.isProjectless || props.project.isScratch ? [] : undefined}
               className={cn(
                 "size-4 shrink-0 transition-opacity",
                 props.isSettled &&
@@ -2013,6 +2044,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               <SidebarProviderStack
                 thread={thread}
                 providerEntryByInstanceId={props.providerEntryByInstanceId}
+                showEnvironmentAvatar={
+                  props.isProjectless ?? (!props.project || props.project.isScratch === true)
+                }
               />
               <span
                 ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}

@@ -185,6 +185,7 @@ export function ProviderInstanceIcon(props: {
   readonly displayName: string;
   readonly accentColor?: string;
   readonly showBadge?: boolean;
+  readonly badgeOnTop?: boolean;
   readonly surfaceColor?: string;
 }) {
   const accentColor = normalizeProviderAccentColor(props.accentColor);
@@ -197,7 +198,13 @@ export function ProviderInstanceIcon(props: {
         // An absolute badge alone is capped at icon width and clips initials.
         <View
           pointerEvents="none"
-          style={{ position: "absolute", right: -3, bottom: -3, width: 32, alignItems: "flex-end" }}
+          style={{
+            position: "absolute",
+            right: -3,
+            ...(props.badgeOnTop ? { top: -3 } : { bottom: -3 }),
+            width: 32,
+            alignItems: "flex-end",
+          }}
         >
           <View
             className={cn(!accentColor && "bg-card", !props.surfaceColor && "border-screen")}

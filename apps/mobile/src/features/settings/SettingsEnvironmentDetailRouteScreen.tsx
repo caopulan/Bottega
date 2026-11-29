@@ -36,6 +36,7 @@ import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsEnvironmentAvatarSection } from "./SettingsEnvironmentAvatarSection";
 import { SettingsSection } from "./components/SettingsSection";
 import {
   canMaintainEnvironment,
@@ -215,6 +216,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onUpdate={connections.onUpdateEnvironment}
               />
             </SettingsSection>
+            <SettingsEnvironmentAvatarSection environmentId={environmentId} />
             <EnvironmentRoutesSection
               environmentId={environmentId}
               connected={connected}

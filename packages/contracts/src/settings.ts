@@ -35,7 +35,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ProjectScript, type ProjectMutation } from "./project.ts";
+import { ProjectImageIcon, ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
@@ -208,6 +208,38 @@ export const EnvironmentIdentificationMode = Schema.Literals([
 ]);
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
 export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";
+
+export const EnvironmentAvatar = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("windows") }),
+  ProjectImageIcon,
+]);
+export type EnvironmentAvatar = typeof EnvironmentAvatar.Type;
+
+export const EnvironmentAvatars = Schema.Record(TrimmedNonEmptyString, EnvironmentAvatar);
+export type EnvironmentAvatars = typeof EnvironmentAvatars.Type;
+
+export function withEnvironmentAvatar(
+  avatars: EnvironmentAvatars,
+  environmentId: EnvironmentId,
+  avatar: EnvironmentAvatar | null,
+): EnvironmentAvatars {
+  if (avatar !== null) return { ...avatars, [environmentId]: avatar };
+  const next = { ...avatars };
+  delete next[environmentId];
+  return next;
+}
+
+export function configuredEnvironmentAvatars(
+  avatars: EnvironmentAvatars,
+  environmentIds: readonly EnvironmentId[],
+) {
+  return [...new Set(environmentIds)].flatMap((environmentId) => {
+    const avatar = avatars[environmentId];
+    return !Object.hasOwn(avatars, environmentId) || avatar === undefined
+      ? []
+      : [{ environmentId, avatar }];
+  });
+}
 
 export const SnapShotKeyChord = KeybindingShortcut.check(
   Schema.makeFilter(
@@ -497,6 +529,7 @@ export const ClientSettingsSchema = Schema.Struct({
   environmentIdentificationMode: EnvironmentIdentificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE)),
   ),
+  environmentAvatars: EnvironmentAvatars.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
@@ -2144,6 +2177,7 @@ export const ClientSettingsPatch = Schema.Struct({
   diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
   diffLayout: Schema.optionalKey(DiffLayout),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
+  environmentAvatars: Schema.optionalKey(EnvironmentAvatars),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),

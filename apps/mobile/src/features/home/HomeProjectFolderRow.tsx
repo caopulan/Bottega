@@ -3,6 +3,7 @@ import { memo } from "react";
 import { Pressable, View } from "react-native";
 
 import { ProjectFavicon } from "../../components/ProjectFavicon";
+import { ProjectEnvironmentAvatarOverlay } from "../../components/EnvironmentAvatar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RowPressable } from "../../components/ui/RowPressable";
@@ -79,15 +80,19 @@ export const HomeProjectFolderRow = memo(function HomeProjectFolderRow(props: {
           type="monochrome"
           style={{ transform: [{ rotate: collapsed ? "-90deg" : "0deg" }] }}
         />
-        <ProjectFavicon
-          environmentId={project.representative.environmentId}
-          faviconPath={project.representative.faviconPath}
-          open={!collapsed}
-          projectIcon={project.representative.projectIcon}
-          projectTitle={project.title}
-          size={16}
-          workspaceRoot={project.representative.workspaceRoot}
-        />
+        <ProjectEnvironmentAvatarOverlay
+          environmentIds={project.projectRefs.map((ref) => ref.environmentId)}
+        >
+          <ProjectFavicon
+            environmentId={project.representative.environmentId}
+            faviconPath={project.representative.faviconPath}
+            open={!collapsed}
+            projectIcon={project.representative.projectIcon}
+            projectTitle={project.title}
+            size={16}
+            workspaceRoot={project.representative.workspaceRoot}
+          />
+        </ProjectEnvironmentAvatarOverlay>
         <Text className={cn("min-w-0 flex-1 text-sm font-t3-medium", foreground)} numberOfLines={1}>
           {project.title}
         </Text>

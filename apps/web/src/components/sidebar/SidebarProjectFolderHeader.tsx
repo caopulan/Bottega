@@ -10,7 +10,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { SidebarProjectFavicon } from "../EnvironmentAvatar";
 import { Button, InlineButton } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
@@ -160,7 +160,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               <CheckIcon className="size-2.5" strokeWidth={3} />
             </span>
           </span>
-          <ProjectFavicon project={group} className="mr-2.5 size-4 shrink-0" />
+          <SidebarProjectFavicon
+            project={group}
+            memberEnvironmentIds={group.memberProjects.map((member) => member.environmentId)}
+            className="mr-2.5 size-4 shrink-0"
+          />
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">
             {group.displayName}
           </span>

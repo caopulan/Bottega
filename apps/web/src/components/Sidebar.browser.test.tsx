@@ -821,13 +821,14 @@ describe("sidebar custom project groups and pinned settle guard", () => {
 });
 
 describe("sidebar projectless pinned thread row", () => {
-  it("renders a single-line compact row with agent logo, title, and status without project or environment chrome", async () => {
+  it.each([false, true])("places optional environment avatars (%s)", async (showAvatar) => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       boringSidebarEnabled: true,
+      environmentAvatars: showAvatar ? { local: { kind: "windows" } } : {},
     });
 
     const envId = EnvironmentId.make("local");
@@ -932,5 +933,12 @@ describe("sidebar projectless pinned thread row", () => {
     await expect
       .element(screen.getByTestId("sidebar-row-folder").getByText("Repo work"))
       .toBeVisible();
+    const avatar = '[data-environment-avatar="local"]';
+    expect(pinnedCompactRow.element().querySelectorAll(avatar)).toHaveLength(showAvatar ? 1 : 0);
+    expect(unpinnedCompactRow.element().querySelectorAll(avatar)).toHaveLength(showAvatar ? 1 : 0);
+    expect(
+      screen.getByTestId("sidebar-project-folder").element().querySelectorAll(avatar),
+    ).toHaveLength(showAvatar ? 1 : 0);
+    expect(screen.getByTestId("sidebar-row-folder").element().querySelector(avatar)).toBeNull();
   });
 });

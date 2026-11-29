@@ -254,7 +254,7 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "./Sidebar.snooze";
-import { ProjectFavicon } from "./ProjectFavicon";
+import { SidebarProjectFavicon } from "./EnvironmentAvatar";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
@@ -1076,10 +1076,10 @@ function useSidebarLookups() {
 
 function ProjectScopeRowIcon(props: { isSelected: boolean; children: ReactNode }) {
   return (
-    <span className="relative flex shrink-0">
+    <span className="group/project-scope-icon relative flex shrink-0">
       {props.children}
       {props.isSelected ? (
-        <span className="pointer-events-none absolute -right-1 -bottom-1 grid size-3 place-items-center rounded-full bg-primary ring-2 ring-popover">
+        <span className="pointer-events-none absolute -right-1 -bottom-1 z-50 grid size-3 place-items-center rounded-full bg-primary ring-2 ring-popover group-has-[[data-environment-avatar]]/project-scope-icon:-top-1 group-has-[[data-environment-avatar]]/project-scope-icon:bottom-auto">
           <CheckIcon className="size-2 text-primary-foreground" strokeWidth={4} aria-hidden />
         </span>
       ) : null}
@@ -3649,13 +3649,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
                             }
                           >
-                            <ProjectFavicon project={project} className="size-3.5" />
+                            <SidebarProjectFavicon
+                              project={project}
+                              memberEnvironmentIds={project.memberProjects.map(
+                                (member) => member.environmentId,
+                              )}
+                              className="size-3.5"
+                            />
                           </span>
                         ))}
                       </span>
                     ) : scopedProjectGroups[0] ? (
                       <span className="flex shrink-0">
-                        <ProjectFavicon project={scopedProjectGroups[0]} className="size-4" />
+                        <SidebarProjectFavicon
+                          project={scopedProjectGroups[0]}
+                          memberEnvironmentIds={scopedProjectGroups[0].memberProjects.map(
+                            (member) => member.environmentId,
+                          )}
+                          className="size-4"
+                        />
                       </span>
                     ) : (
                       <FolderIcon className="size-4" />
@@ -3749,7 +3761,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           >
                             <ProjectScopeRowIcon isSelected={isSelected}>
                               {project ? (
-                                <ProjectFavicon project={project} className="size-4 shrink-0" />
+                                <SidebarProjectFavicon
+                                  project={project}
+                                  memberEnvironmentIds={project.memberProjects.map(
+                                    (member) => member.environmentId,
+                                  )}
+                                  className="size-4 shrink-0"
+                                />
                               ) : (
                                 <FolderIcon className="size-4 shrink-0" />
                               )}
@@ -3868,14 +3886,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
+                      const project =
+                        projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null;
+                      const isProjectless =
+                        !project ||
+                        isScratchProject(
+                          project,
+                          serverConfigs.get(thread.environmentId)?.scratchWorkspaceRoot,
+                        );
                       return (
                         <SidebarSearchResultRow
                           isSettled={settledThreadKeys.has(threadKey)}
                           key={threadKey}
                           thread={thread}
-                          project={
-                            projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
-                          }
+                          project={project}
+                          isProjectless={isProjectless}
                           projectDisplayName={
                             projectDisplayNameByKey.get(
                               `${thread.environmentId}:${thread.projectId}`,
@@ -4117,6 +4142,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               environmentMachineById.get(thread.environmentId) ?? "server"
                             }
                             project={project}
+                            isProjectless={isProjectless}
                             projectDisplayName={
                               projectDisplayNameByKey.get(
                                 `${thread.environmentId}:${thread.projectId}`,
@@ -4177,6 +4203,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             children.map((child) => {
                               const childKey = subtaskThreadKey(child);
                               const branch = subtaskBranch(childKey);
+                              const childProject = projectByKey.get(
+                                `${child.environmentId}:${child.projectId}`,
+                              );
+                              const isProjectless =
+                                !childProject ||
+                                isScratchProject(
+                                  childProject,
+                                  serverConfigs.get(child.environmentId)?.scratchWorkspaceRoot,
+                                );
                               return (
                                 <li key={childKey}>
                                   <div className="relative">
@@ -4206,6 +4241,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                       >
                                         <SidebarProviderStack
                                           thread={child}
+                                          showEnvironmentAvatar={isProjectless}
                                           providerEntryByInstanceId={
                                             providerEntriesByEnvironment.get(child.environmentId) ??
                                             EMPTY_PROVIDER_ENTRIES
