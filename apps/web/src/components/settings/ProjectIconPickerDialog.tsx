@@ -2,7 +2,8 @@ import { deriveProjectIdentity } from "../../projectIdentity";
 import { ProjectMonogram } from "../ProjectMonogram";
 import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { createElement, useState } from "react";
+import { ImageIcon, UploadIcon } from "lucide-react";
+import { createElement, useRef, useState } from "react";
 import {
   filterProjectIconNames,
   firstEmoji,
@@ -13,6 +14,7 @@ import {
 } from "../../projectIconOptions";
 import { cn } from "~/lib/utils";
 import { lucideIconByName } from "../../lib/lucideIconByName";
+import { encodeProjectIconImageFile, PROJECT_ICON_IMAGE_ACCEPT } from "../../lib/projectGroupImage";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -93,27 +95,60 @@ function ProjectIconPickerBody({
     current?.kind === "lucide" ? current.name : DEFAULT_ICON,
   );
   const [color, setColor] = useState<ProjectIconColor>(
-    current && current.kind !== "emoji" ? current.color : automatic.color,
+    current && (current.kind === "lucide" || current.kind === "monogram")
+      ? current.color
+      : automatic.color,
   );
   const [letters, setLetters] = useState(
     current?.kind === "monogram" ? current.text : automatic.monogram,
   );
   const [emoji, setEmoji] = useState(current?.kind === "emoji" ? current.emoji : "💻");
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(
+    current?.kind === "image" ? current.dataUrl : null,
+  );
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [imageProcessing, setImageProcessing] = useState(false);
   const [query, setQuery] = useState("");
   const [customEmoji, setCustomEmoji] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const icons = filterProjectIconNames(query);
   const selectedColorClassName = projectIconColorClassName(color);
   const monogram = letters.normalize("NFKC").trim().toUpperCase();
   const validMonogram = isValidProjectMonogram(monogram);
+  const canSave =
+    mode === "monogram"
+      ? validMonogram
+      : mode === "image"
+        ? imageDataUrl !== null && !imageProcessing
+        : true;
+  const loadImageFile = (file: File | null | undefined) => {
+    if (!file) return;
+    setImageError(null);
+    setImageProcessing(true);
+    void encodeProjectIconImageFile(file).then(
+      (dataUrl) => {
+        setImageDataUrl(dataUrl);
+        setImageProcessing(false);
+      },
+      () => {
+        setImageError(
+          gt("Could not use this image. Choose a PNG, JPEG, WebP, GIF, AVIF, or SVG file."),
+        );
+        setImageProcessing(false);
+      },
+    );
+  };
   const save = () => {
-    if (mode === "monogram" && !validMonogram) return;
+    if (!canSave) return;
     onSelect(
       mode === "monogram"
         ? { kind: "monogram", text: monogram, color }
         : mode === "lucide"
           ? { kind: "lucide", name: iconName, color }
-          : { kind: "emoji", emoji },
+          : mode === "image"
+            ? { kind: "image", dataUrl: imageDataUrl! }
+            : { kind: "emoji", emoji },
     );
     onClose();
   };
@@ -125,7 +160,7 @@ function ProjectIconPickerBody({
           {subject === "group" ? <T>Choose group icon</T> : <T>Choose project icon</T>}
         </DialogTitle>
         <DialogDescription>
-          <T>Choose an icon, emoji, or monogram.</T>
+          <T>Choose an icon, image, emoji, or monogram.</T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex min-h-0 flex-col">
@@ -135,11 +170,20 @@ function ProjectIconPickerBody({
           value={[mode]}
           onValueChange={(next) => {
             const value = next[0];
-            if (value === "lucide" || value === "emoji" || value === "monogram") setMode(value);
+            if (
+              value === "lucide" ||
+              value === "image" ||
+              value === "emoji" ||
+              value === "monogram"
+            )
+              setMode(value);
           }}
         >
           <Toggle value="lucide">
             <T>Icons</T>
+          </Toggle>
+          <Toggle value="image">
+            <T>Image</T>
           </Toggle>
           <Toggle value="emoji">
             <T>Emoji</T>
@@ -149,7 +193,7 @@ function ProjectIconPickerBody({
           </Toggle>
         </ToggleGroup>
 
-        {mode !== "emoji" ? (
+        {mode === "lucide" || mode === "monogram" ? (
           <div>
             <div className="mb-2 text-xs font-medium text-muted-foreground">
               <T>Color</T>
@@ -222,6 +266,60 @@ function ProjectIconPickerBody({
               </p>
             ) : null}
           </>
+        ) : mode === "image" ? (
+          <div
+            className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 px-4 py-6 text-center"
+            onDragOver={(event) => {
+              event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              loadImageFile(event.dataTransfer.files[0]);
+            }}
+          >
+            <div className="flex size-14 items-center justify-center rounded-xl border border-border bg-card p-1.5">
+              {imageDataUrl ? (
+                <img
+                  src={imageDataUrl}
+                  alt={gt("Selected icon preview")}
+                  className="size-full rounded-md object-contain"
+                />
+              ) : (
+                <ImageIcon className="size-6 text-muted-foreground" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs text-muted-foreground">
+                <T>Upload or drop a PNG, JPEG, WebP, GIF, AVIF, or SVG image.</T>
+              </p>
+              {imageError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {imageError}
+                </p>
+              ) : null}
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={PROJECT_ICON_IMAGE_ACCEPT}
+              aria-label={gt("Upload icon image")}
+              className="sr-only"
+              onChange={(event) => {
+                loadImageFile(event.currentTarget.files?.[0]);
+                event.currentTarget.value = "";
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={imageProcessing}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <UploadIcon />
+              {imageDataUrl ? <T>Replace image</T> : <T>Upload image</T>}
+            </Button>
+          </div>
         ) : mode === "monogram" ? (
           <div className="flex items-center gap-4 py-2">
             <ProjectMonogram
@@ -290,7 +388,7 @@ function ProjectIconPickerBody({
         <Button variant="outline" onClick={onClose}>
           <T>Cancel</T>
         </Button>
-        <Button onClick={save} disabled={mode === "monogram" && !validMonogram}>
+        <Button onClick={save} disabled={!canSave}>
           <T>Save icon</T>
         </Button>
       </DialogFooter>

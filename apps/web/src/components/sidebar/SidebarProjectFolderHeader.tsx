@@ -77,6 +77,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   selected: boolean;
+  selectionMode: boolean;
+  isFirst?: boolean;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onSelect: (group: SidebarProjectSnapshot, range: boolean) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
@@ -88,7 +90,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { group, collapsed, hiddenThreads, selected } = props;
+  const { group, collapsed, hiddenThreads, selected, selectionMode, isFirst = false } = props;
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const dot = collapsed
@@ -107,16 +109,18 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-2 list-none first:mt-0"
+      className={cn(
+        "group/project-folder relative list-none",
+        isFirst ? "mt-0" : "mt-2 first:mt-0",
+      )}
     >
       <button
         type="button"
         data-sidebar-row={rowId}
         aria-expanded={!collapsed}
-        aria-selected={selected}
+        aria-selected={selectionMode ? selected : undefined}
         onClick={(event) => {
-          const selectionTarget = (event.target as Element).closest("[data-project-select]");
-          if (event.metaKey || event.ctrlKey || event.shiftKey || selectionTarget) {
+          if (selectionMode) {
             props.onSelect(group, event.shiftKey);
           } else {
             props.onToggle(group);
@@ -135,21 +139,31 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           selected && "bg-sidebar-row-active",
         )}
       >
-        <span
-          data-project-select
-          aria-hidden="true"
-          className={cn(
-            "flex size-3.5 shrink-0 items-center justify-center rounded-xs border border-sidebar-muted-foreground/50",
-            selected
-              ? "border-primary bg-primary text-primary-foreground"
-              : "text-transparent group-hover/project-folder:border-sidebar-muted-foreground",
-          )}
-        >
-          <CheckIcon className="size-2.5" strokeWidth={3} />
-        </span>
-        <ProjectFavicon project={group} className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">
-          {group.displayName}
+        <span className="flex min-w-0 flex-1 items-center">
+          <span
+            data-project-select
+            data-visible={selectionMode ? "true" : "false"}
+            aria-hidden="true"
+            className={cn(
+              "flex shrink-0 items-center overflow-hidden transition-[width,margin,opacity] duration-150 ease-out motion-reduce:transition-none",
+              selectionMode ? "mr-2 w-3.5 opacity-100" : "mr-0 w-0 opacity-0",
+            )}
+          >
+            <span
+              className={cn(
+                "flex size-3.5 shrink-0 items-center justify-center rounded-xs border border-sidebar-muted-foreground/50",
+                selected
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "text-transparent group-hover/project-folder:border-sidebar-muted-foreground",
+              )}
+            >
+              <CheckIcon className="size-2.5" strokeWidth={3} />
+            </span>
+          </span>
+          <ProjectFavicon project={group} className="mr-2.5 size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">
+            {group.displayName}
+          </span>
         </span>
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>

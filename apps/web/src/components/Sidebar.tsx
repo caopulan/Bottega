@@ -1628,10 +1628,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const selection = useProjectSelectionStore.getState().selectedProjectKeys;
+      const inSelectionMode = selection.size > 0;
       const targets = selection.has(group.projectKey)
         ? scopeGroups.filter((candidate) => selection.has(candidate.projectKey))
         : [group];
-      if (!selection.has(group.projectKey)) clearProjectSelection();
       const members = targets.flatMap((target) => target.memberProjects);
       const supportsCustomGroups = canUseCustomGroups(members);
       void (async () => {
@@ -1640,6 +1640,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             [
               { id: "new-thread", label: gt("New thread") },
               { id: "copy-path", label: gt("Copy path") },
+              inSelectionMode
+                ? { id: "cancel-multi-select", label: gt("Cancel multi-select") }
+                : { id: "multi-select", label: gt("Multi-select") },
               {
                 id: "custom-group",
                 label:
@@ -1691,6 +1694,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (clicked.value === "multi-select") {
+          toggleProjectSelection(group.projectKey);
+          return;
+        }
+        if (clicked.value === "cancel-multi-select") {
+          clearProjectSelection();
+          return;
+        }
         if (clicked.value === "custom-group:new") {
           setCustomGroupDialog({ kind: "assign", targets });
           return;
@@ -3592,15 +3603,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
-            <CustomProjectGroupFilter
-              groups={customGroups}
-              threads={allThreads}
-              projects={projects}
-              delegatedUnderParent={delegatedUnderParent}
-              selectedGroupId={selectedCustomGroupId}
-              onSelect={selectCustomGroup}
-              onGroupContextMenu={handleCustomGroupContextMenu}
-            />
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
@@ -3848,6 +3850,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+            />
+            <CustomProjectGroupFilter
+              groups={customGroups}
+              threads={allThreads}
+              projects={projects}
+              delegatedUnderParent={delegatedUnderParent}
+              selectedGroupId={selectedCustomGroupId}
+              onSelect={selectCustomGroup}
+              onGroupContextMenu={handleCustomGroupContextMenu}
             />
           </SidebarGroup>
         }
@@ -4274,7 +4285,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           continue;
                         }
                         if (projectFolders !== null && item.marker === "active-placeholder") {
-                          for (const folder of projectFolders) {
+                          const hasRowsAboveFolders =
+                            draftIds.length > 0 ||
+                            rootPinnedThreads.length > 0 ||
+                            rootActiveThreads.length > 0;
+                          for (const [folderIndex, folder] of projectFolders.entries()) {
                             const folderRow = sidebarFolderRowId(folder.group.projectKey);
                             items.push(
                               <SidebarProjectFolderHeader
@@ -4283,6 +4298,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 collapsed={folder.collapsed}
                                 hiddenThreads={folder.hiddenThreads}
                                 selected={selectedProjectKeys.has(folder.group.projectKey)}
+                                selectionMode={selectedProjectKeys.size > 0}
+                                isFirst={folderIndex === 0 && !hasRowsAboveFolders}
                                 onToggle={toggleProjectFolder}
                                 onSelect={selectProjectFolder}
                                 onNewThread={startThreadInProjectFolder}

@@ -186,6 +186,12 @@ export function planProjectCommand(input: {
       ) {
         return invariant("Project monograms must contain at most two characters.");
       }
+      if (
+        command.customGroup?.icon?.kind === "monogram" &&
+        Array.from(monogramSegmenter.segment(command.customGroup.icon.text)).length > 2
+      ) {
+        return invariant("Group monograms must contain at most two characters.");
+      }
       if (command.scripts !== undefined) {
         // Allow editing or removing persisted invalid script ids, while rejecting new invalid ids.
         const existingIds = new Set(project.scripts.map((script) => script.id));

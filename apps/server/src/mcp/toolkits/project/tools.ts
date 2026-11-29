@@ -14,6 +14,8 @@ import {
   ProviderInteractionMode,
   Project,
   ProjectCreatePayload,
+  ProjectCustomGroup,
+  ProjectIconOverride,
   ProjectUpdatePayload,
   ProjectId,
   OrchestratorMcpClientRequestId,
@@ -96,6 +98,52 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
+  }),
+}).annotate(Tool.Destructive, true);
+const ProjectGroupSetTool = Tool.make("t3_project_group_set", {
+  ...shared,
+  description:
+    "Create, edit, or delete a sidebar project group and its logo (icon, emoji, monogram, or local image via `iconImagePath`). Call `t3_project_list` first to see project IDs and existing groups.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    groupId: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description: "Existing group ID to edit or delete. Omit to create or match by `name`.",
+      }),
+    ),
+    name: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description: "Group display name.",
+      }),
+    ),
+    icon: Schema.optional(Schema.NullOr(ProjectIconOverride)).annotate({
+      description: "Group logo override, or null to clear. Do not combine with `iconImagePath`.",
+    }),
+    iconImagePath: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description:
+          "Absolute path to a local image (PNG, JPEG, WebP, GIF, AVIF, SVG) for the group logo.",
+      }),
+    ),
+    projectIds: Schema.optional(
+      Schema.Array(ProjectId).annotate({
+        description: "Projects to assign to this group.",
+      }),
+    ),
+    removeProjectIds: Schema.optional(
+      Schema.Array(ProjectId).annotate({
+        description: "Projects to remove from their group.",
+      }),
+    ),
+    deleteGroup: Schema.optional(
+      Schema.Boolean.annotate({
+        description: "True to remove the group from all its projects.",
+      }),
+    ),
+  }),
+  success: Schema.Struct({
+    group: Schema.NullOr(ProjectCustomGroup),
+    updatedProjectIds: Schema.Array(ProjectId),
   }),
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
@@ -199,6 +247,7 @@ export const ProjectToolkit = Toolkit.make(
   ProjectReadTool,
   ProjectCreateTool,
   ProjectUpdateTool,
+  ProjectGroupSetTool,
   ProjectDeleteTool,
   ProjectCloneTool,
 );

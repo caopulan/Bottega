@@ -26,10 +26,10 @@ interface GroupStatusCounts {
 
 const EMPTY_COUNTS: GroupStatusCounts = { working: 0, attention: 0, failed: 0, done: 0 };
 const BADGE_CLASS: Record<BadgeKind, string> = {
-  attention: "bg-warning text-warning-foreground",
-  failed: "bg-error text-error-foreground",
-  working: "bg-info text-info-foreground",
-  done: "bg-success text-success-foreground",
+  attention: "bg-amber-600 text-white",
+  failed: "bg-red-600 text-white",
+  working: "bg-blue-600 text-white",
+  done: "bg-emerald-600 text-white",
 };
 const BADGE_LABEL: Record<BadgeKind, string> = {
   attention: msg("needs attention"),
@@ -148,7 +148,7 @@ export function CustomProjectGroupFilter({
           <span
             aria-hidden="true"
             className={cn(
-              "absolute -top-1.5 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-3xs font-semibold tabular-nums ring-2 ring-sidebar",
+              "absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-3xs font-semibold tabular-nums ring-1 ring-sidebar",
               BADGE_CLASS[badge.kind],
             )}
           >
@@ -163,7 +163,7 @@ export function CustomProjectGroupFilter({
     <div
       role="toolbar"
       aria-label={gt("Project groups")}
-      className="flex gap-1.5 overflow-x-auto px-2 pt-1.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="-mt-0.5 -mb-1 flex gap-1.5 overflow-x-auto pt-1.5 pr-1.5 pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {renderTag(
         null,

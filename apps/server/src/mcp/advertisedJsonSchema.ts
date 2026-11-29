@@ -95,8 +95,16 @@ const compact = (schema: Json, optional: boolean): Json => {
       .flatMap((branch) => (isBareAnyOf(branch) ? branch.anyOf : [branch]))
       .filter((branch) => !(optional && isNullSchema(branch)) && !isJsonStringSchema(branch));
     const { anyOf: _anyOf, ...rest } = result;
-    const only = branches.length === 1 ? branches[0] : mergeTaggedObjects(branches);
-    result = Predicate.isObject(only) ? { ...only, ...rest } : { ...rest, anyOf: branches };
+    const nullBranch = branches.find(isNullSchema);
+    const nonNull = branches.filter((branch) => !isNullSchema(branch));
+    const merged = nonNull.length === 1 ? nonNull[0] : mergeTaggedObjects(nonNull);
+    if (nullBranch === undefined && Predicate.isObject(merged)) {
+      result = { ...merged, ...rest };
+    } else if (nullBranch !== undefined && Predicate.isObject(merged)) {
+      result = { ...rest, anyOf: [merged, nullBranch] };
+    } else {
+      result = { ...rest, anyOf: branches };
+    }
   }
   return result;
 };

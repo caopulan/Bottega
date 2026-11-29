@@ -1368,13 +1368,13 @@
   "d1d2b3130458bf2e": "Assembly",
   "06ca993fa4236249": "Pregunta lo que quieras. @ archivos, $ skills, / comandos",
   "279a7589a1c78b0d": "Menú contextual",
+  "0e573160f73e19bc": "El archivo no está disponible.",
   "54f1a9e3c9e146cd": "Editor",
   "c3b46a31a4d3999b": "Abrir en el editor",
   "2efbbd9bb89efd31": "Abrir en {editor}",
   "67fd3c00f56c013d": "No se puede abrir {targetPath} porque no hay ningún entorno seleccionado.",
   "f683a9f4ff08d092": "Ningún editor disponible puede abrir {targetPath} en el entorno {environmentId}.",
   "a9b663922945a4fa": "Esta conexión no puede abrir un editor en este entorno.",
-  "0e573160f73e19bc": "El archivo no está disponible.",
   "868596d482a1a2bd": "Abrir",
   "f58caaa68c09fbeb": "Abrir con",
   "75b6d7c3bc9c72da": "No se pudo abrir en {editor}",
@@ -2573,6 +2573,8 @@
   "2f66ce5bb1f4dc65": "Remove group",
   "70e4104ac7bc7fe7": "Remove \"{group}\"?",
   "ea1b4bd772ff1882": "Projects stay open and their threads are kept. They will no longer be in this group.",
+  "12376d29f32bac12": "Cancelar selección múltiple",
+  "6c7f5a93b0bdd7c3": "Selección múltiple",
   "9fd73ff7ee600ca3": "Add {count} projects to group",
   "3788a53b0f262083": "Project group",
   "f8a80be6f2c8c867": "New group…",
@@ -3292,7 +3294,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3304,7 +3309,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -9562,20 +9570,27 @@
   "2c93c0e099133dca": "No se pudo abrir el selector de imágenes",
   "08e66b902c7f72a2": "Abrir en {fileManager}",
   "1587870fb2f90c08": "Buscar archivos de imagen…",
+  "c5e5c118b6a77d64": "No se pudo usar esta imagen. Elige un archivo PNG, JPEG, WebP, GIF, AVIF o SVG.",
   "a70e9ac9ccc085ed": "Tipo de icono",
   "e5f2482b34a563f7": "Color del icono",
   "6c4af397c992bade": "Buscar iconos de Lucide",
   "502ad4da43852aa2": "Buscar en todos los iconos de Lucide",
+  "d37607037e76c559": "Vista previa del icono seleccionado",
+  "e74614b3504ddd93": "Subir imagen de icono",
   "aa453bc3c75ec889": "Emoji personalizado",
   "f004acc9389f85ab": "Pega un emoji",
   "d1de9b5cf656f5be": "Choose group icon",
   "19fd1473d84aba97": "Elegir icono del proyecto",
-  "c2bc67f3ce7ee110": "Elige un icono, un emoji o un monograma.",
+  "93f0844124018373": "Elige un icono, imagen, emoji o monograma.",
   "9aea02b654162049": "Iconos",
+  "58c9024be4791706": "Imagen",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monograma",
   "b0cbc9acb4698e63": "Color",
   "91547f3c1c36c209": "No se encontraron iconos.",
+  "8214922002800864": "Sube o arrastra una imagen PNG, JPEG, WebP, GIF, AVIF o SVG.",
+  "b6cd95e8f29bcbe0": "Reemplazar imagen",
+  "3b94d2f786e8ad58": "Subir imagen",
   "236f83dec2ef4eba": "Letras",
   "cd2acbace965052d": "Una o dos letras o números.",
   "fc10b8da35c8560e": "O pega cualquier emoji",
@@ -9621,6 +9636,7 @@
   "0b4779a1825c85bc": "El nombre compartido de este grupo de proyectos en la barra lateral y en las listas de hilos.",
   "f68cbda4df83d739": "Restablecer el nombre del proyecto al valor predeterminado",
   "56e37b85027e8431": "Icono del proyecto",
+  "1b36ae5cd2914894": "Imagen personalizada",
   "c99736317da5b1fa": "Restablecer el icono del proyecto al valor predeterminado",
   "6afaa3e3739dc570": "Elige un icono para el proyecto",
   "51651ce45d481a20": "Elige un archivo de icono para el proyecto",

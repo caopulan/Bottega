@@ -1368,13 +1368,13 @@
   "d1d2b3130458bf2e": "Assembly",
   "06ca993fa4236249": "Ask anything. @ files, $ skills, / commands",
   "279a7589a1c78b0d": "Context menu",
+  "0e573160f73e19bc": "The file is unavailable.",
   "54f1a9e3c9e146cd": "Editor",
   "c3b46a31a4d3999b": "Open in editor",
   "2efbbd9bb89efd31": "Open in {editor}",
   "67fd3c00f56c013d": "Cannot open {targetPath} because no environment is selected.",
   "f683a9f4ff08d092": "No available editor can open {targetPath} in environment {environmentId}.",
   "a9b663922945a4fa": "This connection cannot open an editor on this environment.",
-  "0e573160f73e19bc": "The file is unavailable.",
   "868596d482a1a2bd": "Open",
   "f58caaa68c09fbeb": "Open with",
   "75b6d7c3bc9c72da": "Could not open in {editor}",
@@ -2573,6 +2573,8 @@
   "2f66ce5bb1f4dc65": "Remove group",
   "70e4104ac7bc7fe7": "Remove \"{group}\"?",
   "ea1b4bd772ff1882": "Projects stay open and their threads are kept. They will no longer be in this group.",
+  "12376d29f32bac12": "Cancel multi-select",
+  "6c7f5a93b0bdd7c3": "Multi-select",
   "9fd73ff7ee600ca3": "Add {count} projects to group",
   "3788a53b0f262083": "Project group",
   "f8a80be6f2c8c867": "New group…",
@@ -3292,7 +3294,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3304,7 +3309,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -9572,20 +9580,27 @@
   "2c93c0e099133dca": "Could not open image picker",
   "08e66b902c7f72a2": "Open in {fileManager}",
   "1587870fb2f90c08": "Search image files…",
+  "c5e5c118b6a77d64": "Could not use this image. Choose a PNG, JPEG, WebP, GIF, AVIF, or SVG file.",
   "a70e9ac9ccc085ed": "Icon type",
   "e5f2482b34a563f7": "Icon color",
   "6c4af397c992bade": "Search Lucide icons",
   "502ad4da43852aa2": "Search all Lucide icons",
+  "d37607037e76c559": "Selected icon preview",
+  "e74614b3504ddd93": "Upload icon image",
   "aa453bc3c75ec889": "Custom emoji",
   "f004acc9389f85ab": "Paste an emoji",
   "d1de9b5cf656f5be": "Choose group icon",
   "19fd1473d84aba97": "Choose project icon",
-  "c2bc67f3ce7ee110": "Choose an icon, emoji, or monogram.",
+  "93f0844124018373": "Choose an icon, image, emoji, or monogram.",
   "9aea02b654162049": "Icons",
+  "58c9024be4791706": "Image",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monogram",
   "b0cbc9acb4698e63": "Color",
   "91547f3c1c36c209": "No icons found.",
+  "8214922002800864": "Upload or drop a PNG, JPEG, WebP, GIF, AVIF, or SVG image.",
+  "b6cd95e8f29bcbe0": "Replace image",
+  "3b94d2f786e8ad58": "Upload image",
   "236f83dec2ef4eba": "Letters",
   "cd2acbace965052d": "One or two letters or numbers.",
   "fc10b8da35c8560e": "Or paste any emoji",
@@ -9631,6 +9646,7 @@
   "0b4779a1825c85bc": "The shared name for this project group in the sidebar and thread lists.",
   "f68cbda4df83d739": "Reset project name to default",
   "56e37b85027e8431": "Project icon",
+  "1b36ae5cd2914894": "Custom image",
   "c99736317da5b1fa": "Reset project icon to default",
   "6afaa3e3739dc570": "Choose a project icon",
   "51651ce45d481a20": "Choose a project icon file",

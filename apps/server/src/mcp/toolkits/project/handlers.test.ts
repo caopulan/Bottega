@@ -1384,3 +1384,72 @@ it.effect("a project update or create that is refused tells the agent why", () =
     expect(dropped.at(-1)?.result).toMatchObject({ code: "invalid_request" });
   }),
 );
+
+it.effect("t3_project_group_set delegates to ProjectService.setCustomGroup and maps errors", () =>
+  Effect.gen(function* () {
+    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+    const received: Array<Project.ProjectCustomGroupSetInput> = [];
+    const expectedGroup = {
+      id: "group-rm",
+      name: "RM",
+      icon: {
+        kind: "image" as const,
+        dataUrl:
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+      },
+    };
+    const dependencies = Layer.merge(
+      harness.dependencies,
+      Layer.mock(Project.ProjectService)({
+        setCustomGroup: (input) => {
+          received.push(input);
+          if (input.iconImagePath === "relative/logo.png") {
+            return Effect.fail(
+              new Project.ProjectInvalidError({
+                detail: "iconImagePath must be an absolute path.",
+              }),
+            );
+          }
+          return Effect.succeed({
+            group: expectedGroup,
+            updatedProjectIds: input.projectIds ?? [harness.projectId],
+          });
+        },
+      }),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+
+    const ok = yield* toolkit
+      .handle("t3_project_group_set", {
+        name: "RM",
+        iconImagePath: "/tmp/rm.png",
+        projectIds: [harness.projectId],
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(ok.at(-1)?.result).toEqual({
+      group: expectedGroup,
+      updatedProjectIds: [harness.projectId],
+    });
+    expect(received[0]).toMatchObject({
+      name: "RM",
+      iconImagePath: "/tmp/rm.png",
+      projectIds: [harness.projectId],
+    });
+
+    const bad = yield* toolkit
+      .handle("t3_project_group_set", {
+        name: "RM",
+        iconImagePath: "relative/logo.png",
+        projectIds: [harness.projectId],
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(bad.at(-1)?.result).toMatchObject({
+      code: "invalid_request",
+      message: "iconImagePath must be an absolute path.",
+    });
+  }),
+);

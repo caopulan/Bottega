@@ -1368,13 +1368,13 @@
   "d1d2b3130458bf2e": "Assembly",
   "06ca993fa4236249": "Fråga vad som helst. @ filer, $ färdigheter, / kommandon",
   "279a7589a1c78b0d": "Snabbmeny",
+  "0e573160f73e19bc": "Filen är inte tillgänglig.",
   "54f1a9e3c9e146cd": "Redigerare",
   "c3b46a31a4d3999b": "Öppna i redigerare",
   "2efbbd9bb89efd31": "Öppna i {editor}",
   "67fd3c00f56c013d": "Kan inte öppna {targetPath} eftersom ingen miljö är vald.",
   "f683a9f4ff08d092": "Ingen tillgänglig redigerare kan öppna {targetPath} i miljön {environmentId}.",
   "a9b663922945a4fa": "Den här anslutningen kan inte öppna en redigerare i den här miljön.",
-  "0e573160f73e19bc": "Filen är inte tillgänglig.",
   "868596d482a1a2bd": "Öppna",
   "f58caaa68c09fbeb": "Öppna med",
   "75b6d7c3bc9c72da": "Kunde inte öppna i {editor}",
@@ -2573,6 +2573,8 @@
   "2f66ce5bb1f4dc65": "Remove group",
   "70e4104ac7bc7fe7": "Remove \"{group}\"?",
   "ea1b4bd772ff1882": "Projects stay open and their threads are kept. They will no longer be in this group.",
+  "12376d29f32bac12": "Avsluta flerval",
+  "6c7f5a93b0bdd7c3": "Flerval",
   "9fd73ff7ee600ca3": "Add {count} projects to group",
   "3788a53b0f262083": "Project group",
   "f8a80be6f2c8c867": "New group…",
@@ -3292,7 +3294,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3304,7 +3309,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -9570,20 +9578,27 @@
   "2c93c0e099133dca": "Kunde inte öppna bildväljaren",
   "08e66b902c7f72a2": "Öppna i {fileManager}",
   "1587870fb2f90c08": "Sök bildfiler…",
+  "c5e5c118b6a77d64": "Det gick inte att använda bilden. Välj en PNG-, JPEG-, WebP-, GIF-, AVIF- eller SVG-fil.",
   "a70e9ac9ccc085ed": "Ikontyp",
   "e5f2482b34a563f7": "Ikonfärg",
   "6c4af397c992bade": "Sök Lucide-ikoner",
   "502ad4da43852aa2": "Sök bland alla Lucide-ikoner",
+  "d37607037e76c559": "Förhandsvisning av vald ikon",
+  "e74614b3504ddd93": "Ladda upp ikonbild",
   "aa453bc3c75ec889": "Anpassad emoji",
   "f004acc9389f85ab": "Klistra in en emoji",
   "d1de9b5cf656f5be": "Choose group icon",
   "19fd1473d84aba97": "Välj projektikon",
-  "c2bc67f3ce7ee110": "Välj en ikon, emoji eller ett monogram.",
+  "93f0844124018373": "Välj en ikon, bild, emoji eller monogram.",
   "9aea02b654162049": "Ikoner",
+  "58c9024be4791706": "Bild",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monogram",
   "b0cbc9acb4698e63": "Färg",
   "91547f3c1c36c209": "Inga ikoner hittades.",
+  "8214922002800864": "Ladda upp eller släpp en PNG-, JPEG-, WebP-, GIF-, AVIF- eller SVG-bild.",
+  "b6cd95e8f29bcbe0": "Byt bild",
+  "3b94d2f786e8ad58": "Ladda upp bild",
   "236f83dec2ef4eba": "Bokstäver",
   "cd2acbace965052d": "En eller två bokstäver eller siffror.",
   "fc10b8da35c8560e": "Eller klistra in valfri emoji",
@@ -9629,6 +9644,7 @@
   "0b4779a1825c85bc": "Det gemensamma namnet för projektgruppen i sidofältet och trådlistorna.",
   "f68cbda4df83d739": "Återställ projektnamn till standard",
   "56e37b85027e8431": "Projektikon",
+  "1b36ae5cd2914894": "Anpassad bild",
   "c99736317da5b1fa": "Återställ projektikon till standard",
   "6afaa3e3739dc570": "Välj en projektikon",
   "51651ce45d481a20": "Välj en fil för projektikonen",

@@ -122,6 +122,16 @@ const ProjectMonogramIcon = Schema.Struct({
   text: ProjectMonogramText,
   color: ProjectIconColor,
 });
+export const PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH = 65_536;
+export const PROJECT_IMAGE_ICON_DATA_URL_PATTERN =
+  /^data:image\/(?:png|jpeg|webp|gif|avif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+const ProjectImageIcon = Schema.Struct({
+  kind: Schema.Literal("image"),
+  dataUrl: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH),
+    Schema.isPattern(PROJECT_IMAGE_ICON_DATA_URL_PATTERN),
+  ),
+});
 export const ProjectFaviconPath = TrimmedNonEmptyString.check(
   Schema.isMaxLength(1024),
   Schema.isPattern(/\.(?:avif|gif|icns|ico|jpe?g|png|svg|webp)$/i),
@@ -132,6 +142,7 @@ export const ProjectIconOverride = Schema.Union([
   ProjectLucideIcon,
   ProjectEmojiIcon,
   ProjectMonogramIcon,
+  ProjectImageIcon,
 ]);
 export type ProjectIconOverride = typeof ProjectIconOverride.Type;
 
@@ -151,6 +162,7 @@ const projectIconMembers = [
   ProjectLucideIconWithLegacyMonogram,
   ProjectEmojiIcon,
   ProjectMonogramIcon,
+  ProjectImageIcon,
 ] as const;
 type ProjectIconMember = (typeof projectIconMembers)[number]["Type"];
 

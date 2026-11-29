@@ -10,6 +10,7 @@ const LucideGroupIcon = lazy(() =>
   import("../../lib/lucideIconByName").then(({ lucideIconByName: iconByName }) => ({
     default: function LucideGroupIcon(props: { name: string; className: string }) {
       return createElement(iconByName(props.name) ?? FolderIcon, {
+        "aria-hidden": true,
         className: props.className,
       });
     },
@@ -24,6 +25,16 @@ export function CustomProjectGroupIcon({
   readonly className?: string | undefined;
 }) {
   const icon = group.icon;
+  if (icon?.kind === "image") {
+    return (
+      <img
+        src={icon.dataUrl}
+        alt=""
+        aria-hidden="true"
+        className={cn("shrink-0 rounded-xs object-contain", className)}
+      />
+    );
+  }
   if (icon?.kind === "monogram") {
     return <ProjectMonogram text={icon.text} color={icon.color} className={className} />;
   }
@@ -39,12 +50,11 @@ export function CustomProjectGroupIcon({
   }
   if (icon?.kind === "lucide") {
     const colorClassName = projectIconColorClassName(icon.color);
+    const svgClassName = cn("shrink-0", colorClassName, className);
     return (
-      <span aria-hidden="true" className={cn("inline-flex shrink-0", colorClassName, className)}>
-        <Suspense fallback={<FolderIcon className="size-full" />}>
-          <LucideGroupIcon name={icon.name} className="size-full" />
-        </Suspense>
-      </span>
+      <Suspense fallback={<FolderIcon aria-hidden="true" className={svgClassName} />}>
+        <LucideGroupIcon name={icon.name} className={svgClassName} />
+      </Suspense>
     );
   }
   return <FolderIcon aria-hidden="true" className={cn("shrink-0 text-icon-muted", className)} />;

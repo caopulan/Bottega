@@ -611,6 +611,14 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       return (yield* withSavedProjectSettings)(updated);
     }),
   ),
+  t3_project_group_set: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const projects = yield* Project.ProjectService;
+      return yield* projects
+        .setCustomGroup({ ...input, commandId: yield* newCommandId() })
+        .pipe(Effect.mapError(projectFailure));
+    }),
+  ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;

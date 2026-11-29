@@ -48,3 +48,49 @@ it("Escape in the icon search clears it without closing the dialog", async () =>
   await userEvent.keyboard("{Escape}");
   expect(onOpenChange.mock.calls.map(([open]) => open)).toEqual([false]);
 });
+
+it("uploads and saves an image logo for a group", async () => {
+  const onSelect = vi.fn();
+  const onOpenChange = vi.fn();
+  await using _screen = await render(
+    <ProjectIconPickerDialog
+      current={null}
+      projectName="RM"
+      subject="group"
+      open
+      onOpenChange={onOpenChange}
+      onSelect={onSelect}
+    />,
+  );
+
+  await userEvent.click(
+    page
+      .getByRole("group", { name: "Icon type" })
+      .getByRole("button", { name: "Image", exact: true }),
+  );
+  const saveButton = page.getByRole("button", { name: "Save icon", exact: true });
+  await expect.element(saveButton).toBeDisabled();
+
+  const pngBytes = Uint8Array.from(
+    atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+    ),
+    (ch) => ch.charCodeAt(0),
+  );
+  const file = new File([pngBytes], "logo.png", { type: "image/png" });
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  await userEvent.upload(input, file);
+
+  await expect
+    .element(page.getByRole("img", { name: "Selected icon preview" }))
+    .toBeInTheDocument();
+  await expect.element(saveButton).not.toBeDisabled();
+  await userEvent.click(saveButton);
+
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  expect(onSelect.mock.calls[0]?.[0]).toEqual({
+    kind: "image",
+    dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+  });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});

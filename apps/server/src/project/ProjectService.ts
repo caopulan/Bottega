@@ -1,10 +1,13 @@
 import {
   CommandId,
   type OrchestrationProjectShell,
+  PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH,
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectId,
   type Project,
   type ProjectCreatePayload,
+  type ProjectCustomGroup,
+  type ProjectIconOverride,
   type ProjectTrackedFolder,
   type ProjectUpdatePayload,
   type ProjectSnapshot,
@@ -75,6 +78,22 @@ export interface ProjectDeleteInput {
   readonly force?: boolean;
 }
 
+export interface ProjectCustomGroupSetInput {
+  readonly commandId: CommandId;
+  readonly groupId?: string | undefined;
+  readonly name?: string | undefined;
+  readonly icon?: ProjectIconOverride | null | undefined;
+  readonly iconImagePath?: string | undefined;
+  readonly projectIds?: ReadonlyArray<ProjectId> | undefined;
+  readonly removeProjectIds?: ReadonlyArray<ProjectId> | undefined;
+  readonly deleteGroup?: boolean | undefined;
+}
+
+export interface ProjectCustomGroupSetResult {
+  readonly group: ProjectCustomGroup | null;
+  readonly updatedProjectIds: ReadonlyArray<ProjectId>;
+}
+
 export class ProjectNotFoundError extends Schema.TaggedError<ProjectNotFoundError>()(
   "ProjectNotFoundError",
   { projectId: ProjectId },
@@ -109,7 +128,7 @@ export class ProjectNotEmptyError extends Schema.TaggedError<ProjectNotEmptyErro
 /** A change the project's rules refuse, such as an invalid script ID: the caller's input is wrong, nothing failed. */
 export class ProjectInvalidError extends Schema.TaggedError<ProjectInvalidError>()(
   "ProjectInvalidError",
-  { projectId: ProjectId, detail: Schema.String },
+  { projectId: Schema.optional(ProjectId), detail: Schema.String },
 ) {
   override get message(): string {
     return this.detail;
@@ -155,6 +174,9 @@ export class ProjectService extends Context.Service<
       ProjectServiceError
     >;
     readonly update: (input: ProjectUpdateInput) => Effect.Effect<Project, ProjectServiceError>;
+    readonly setCustomGroup: (
+      input: ProjectCustomGroupSetInput,
+    ) => Effect.Effect<ProjectCustomGroupSetResult, ProjectServiceError>;
     readonly delete: (input: ProjectDeleteInput) => Effect.Effect<Project, ProjectServiceError>;
     readonly getById: (
       projectId: ProjectId,
@@ -191,6 +213,17 @@ export class ProjectService extends Context.Service<
 >()("t3/project/ProjectService") {}
 
 const FOLDER_SYNC_INTERVAL_MS = 30_000;
+const GROUP_ICON_IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+};
+const GROUP_ICON_IMAGE_MAX_DIM_PX = 128;
+const GROUP_ICON_IMAGE_MAX_RAW_BYTES = 10 * 1024 * 1024;
 
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -906,10 +939,224 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const loadGroupIconImage = Effect.fn("ProjectService.loadGroupIconImage")(function* (
+    iconImagePath: string,
+  ): Effect.fn.Return<
+    Extract<ProjectIconOverride, { readonly kind: "image" }>,
+    ProjectInvalidError
+  > {
+    if (!path.isAbsolute(iconImagePath)) {
+      return yield* new ProjectInvalidError({
+        detail: "iconImagePath must be an absolute path.",
+      });
+    }
+    const ext = path.extname(iconImagePath).toLowerCase();
+    const mime = GROUP_ICON_IMAGE_MIME_BY_EXT[ext];
+    if (mime === undefined) {
+      return yield* new ProjectInvalidError({
+        detail: "iconImagePath must point to a PNG, JPEG, WebP, GIF, AVIF, or SVG image file.",
+      });
+    }
+    const info = yield* fileSystem.stat(iconImagePath).pipe(
+      Effect.mapError(
+        () =>
+          new ProjectInvalidError({
+            detail: `Could not read image file '${iconImagePath}'.`,
+          }),
+      ),
+    );
+    if (info.type !== "File") {
+      return yield* new ProjectInvalidError({
+        detail: `'${iconImagePath}' is not a regular image file.`,
+      });
+    }
+    if (Number(info.size) > GROUP_ICON_IMAGE_MAX_RAW_BYTES) {
+      return yield* new ProjectInvalidError({
+        detail: "Image file is too large (maximum 10 MB).",
+      });
+    }
+    const bytes = yield* fileSystem.readFile(iconImagePath).pipe(
+      Effect.mapError(
+        () =>
+          new ProjectInvalidError({
+            detail: `Could not read image file '${iconImagePath}'.`,
+          }),
+      ),
+    );
+    const encodeDataUrl = (contentMime: string, data: Uint8Array) =>
+      `data:${contentMime};base64,${Buffer.from(data).toString("base64")}`;
+    let dataUrl = encodeDataUrl(mime, bytes);
+    if (
+      dataUrl.length > PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH &&
+      mime !== "image/svg+xml" &&
+      (yield* HostProcess.Platform) === "darwin"
+    ) {
+      const resized = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const tempDir = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "t3-group-icon-",
+          });
+          const outPath = path.join(tempDir, "icon.png");
+          const runner = yield* ProcessRunner.ProcessRunner;
+          const run = yield* runner.run({
+            command: "/usr/bin/sips",
+            args: [
+              "-Z",
+              String(GROUP_ICON_IMAGE_MAX_DIM_PX),
+              "-s",
+              "format",
+              "png",
+              iconImagePath,
+              "--out",
+              outPath,
+            ],
+            timeout: "10 seconds",
+          });
+          if (run.code !== 0) return null;
+          return yield* fileSystem.readFile(outPath);
+        }).pipe(
+          Effect.provide(ProcessRunner.layer),
+          Effect.orElseSucceed(() => null),
+        ),
+      );
+      if (resized !== null) {
+        dataUrl = encodeDataUrl("image/png", resized);
+      }
+    }
+    if (dataUrl.length > PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH) {
+      return yield* new ProjectInvalidError({
+        detail:
+          "Image icon exceeds 64 KB after encoding; resize it to 128x128 or smaller and retry.",
+      });
+    }
+    return { kind: "image", dataUrl };
+  });
+
+  const setCustomGroup: ProjectService["Service"]["setCustomGroup"] = Effect.fn(
+    "ProjectService.setCustomGroup",
+  )(function* (input) {
+    if (input.icon !== undefined && input.iconImagePath !== undefined) {
+      return yield* new ProjectInvalidError({
+        detail: "Pass either icon or iconImagePath, not both.",
+      });
+    }
+    const resolvedIcon =
+      input.iconImagePath !== undefined
+        ? yield* loadGroupIconImage(input.iconImagePath)
+        : input.icon;
+
+    const activeRows = (yield* listRows).filter((row) => row.deletedAt === null);
+    const normalizedName = input.name?.trim();
+    const findExistingGroup = (): ProjectCustomGroup | null => {
+      if (input.groupId !== undefined) {
+        return activeRows.find((row) => row.customGroup?.id === input.groupId)?.customGroup ?? null;
+      }
+      if (normalizedName) {
+        const lower = normalizedName.toLocaleLowerCase();
+        return (
+          activeRows.find((row) => row.customGroup?.name.toLocaleLowerCase() === lower)
+            ?.customGroup ?? null
+        );
+      }
+      return null;
+    };
+
+    const existingGroup = findExistingGroup();
+    const applyUpdates = (
+      entries: ReadonlyArray<{
+        readonly projectId: ProjectId;
+        readonly customGroup: ProjectCustomGroup | null;
+      }>,
+    ) =>
+      Effect.forEach(
+        entries,
+        (entry) =>
+          update({
+            commandId: CommandId.make(`${input.commandId}:group:${entry.projectId}`),
+            projectId: entry.projectId,
+            customGroup: entry.customGroup,
+          }).pipe(Effect.as(entry.projectId)),
+        { concurrency: 1 },
+      );
+
+    if (input.deleteGroup === true) {
+      if (existingGroup === null) {
+        return yield* new ProjectInvalidError({
+          detail: "No matching project group was found to delete.",
+        });
+      }
+      const members = activeRows.filter((row) => row.customGroup?.id === existingGroup.id);
+      const updatedProjectIds = yield* applyUpdates(
+        members.map((row) => ({ projectId: row.projectId, customGroup: null })),
+      );
+      return { group: null, updatedProjectIds };
+    }
+
+    const removeSet = new Set(input.removeProjectIds ?? []);
+    if (
+      input.groupId === undefined &&
+      !normalizedName &&
+      resolvedIcon === undefined &&
+      (input.projectIds === undefined || input.projectIds.length === 0)
+    ) {
+      if (removeSet.size === 0) {
+        return yield* new ProjectInvalidError({
+          detail: "Specify a group name/groupId, removeProjectIds, or deleteGroup.",
+        });
+      }
+      const updatedProjectIds = yield* applyUpdates(
+        [...removeSet].map((projectId) => ({ projectId, customGroup: null })),
+      );
+      return { group: null, updatedProjectIds };
+    }
+
+    const finalName = normalizedName || existingGroup?.name;
+    if (!finalName) {
+      return yield* new ProjectInvalidError({
+        detail: "Group name is required when creating a new project group.",
+      });
+    }
+    const finalId = existingGroup?.id ?? input.groupId ?? `group-${input.commandId}`.slice(0, 80);
+    const finalGroup: ProjectCustomGroup = {
+      id: finalId,
+      name: finalName,
+      icon: resolvedIcon !== undefined ? resolvedIcon : (existingGroup?.icon ?? null),
+    };
+
+    const assignIds = new Set<ProjectId>();
+    for (const row of activeRows) {
+      if (row.customGroup?.id === finalGroup.id && !removeSet.has(row.projectId)) {
+        assignIds.add(row.projectId);
+      }
+    }
+    for (const projectId of input.projectIds ?? []) {
+      if (!removeSet.has(projectId)) assignIds.add(projectId);
+    }
+    if (assignIds.size === 0 && removeSet.size === 0) {
+      return yield* new ProjectInvalidError({
+        detail: "Pass projectIds to assign at least one project to the group.",
+      });
+    }
+
+    const updates: Array<{
+      readonly projectId: ProjectId;
+      readonly customGroup: ProjectCustomGroup | null;
+    }> = [
+      ...[...assignIds].map((projectId) => ({ projectId, customGroup: finalGroup })),
+      ...[...removeSet].map((projectId) => ({ projectId, customGroup: null })),
+    ];
+    const updatedProjectIds = yield* applyUpdates(updates);
+    return {
+      group: assignIds.size > 0 ? finalGroup : null,
+      updatedProjectIds,
+    };
+  });
+
   return ProjectService.of({
     create,
     bootstrap,
     update,
+    setCustomGroup,
     delete: deleteProject,
     getById,
     getByWorkspaceRoot,

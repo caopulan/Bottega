@@ -1233,3 +1233,87 @@ it.effect("rejects an update that waited on the lock while its project was delet
     );
   }).pipe(Effect.provide(layerProjectServiceDependencies)),
 );
+
+const ONE_PIXEL_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=";
+
+it.effect(
+  "creates, updates with local image logo, removes members, and deletes custom project groups",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-group-logo-" });
+      const logoPath = `${tempDir}/rm-logo.png`;
+      yield* fileSystem.writeFile(logoPath, Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"));
+
+      yield* Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const projectA = ProjectId.make("project:group-a");
+        const projectB = ProjectId.make("project:group-b");
+        yield* service.create({
+          commandId: CommandId.make("command:group:create-a"),
+          projectId: projectA,
+          title: "Alpha",
+          workspaceRoot: "/work/alpha",
+        });
+        yield* service.create({
+          commandId: CommandId.make("command:group:create-b"),
+          projectId: projectB,
+          title: "Beta",
+          workspaceRoot: "/work/beta",
+        });
+
+        const created = yield* service.setCustomGroup({
+          commandId: CommandId.make("command:group:set-1"),
+          name: "RM",
+          iconImagePath: logoPath,
+          projectIds: [projectA, projectB],
+        });
+        assert.isNotNull(created.group);
+        assert.equal(created.group!.name, "RM");
+        assert.equal(created.group!.icon?.kind, "image");
+        assert.equal(
+          created.group!.icon?.kind === "image" ? created.group!.icon.dataUrl : "",
+          `data:image/png;base64,${ONE_PIXEL_PNG_BASE64}`,
+        );
+        assert.deepEqual(created.updatedProjectIds, [projectA, projectB]);
+
+        // Rename the group by groupId without re-listing projectIds; all current members update.
+        const renamed = yield* service.setCustomGroup({
+          commandId: CommandId.make("command:group:rename"),
+          groupId: created.group!.id,
+          name: "RenaissanceMind",
+        });
+        assert.equal(renamed.group?.name, "RenaissanceMind");
+        assert.equal(renamed.group?.icon?.kind, "image");
+        assert.deepEqual(renamed.updatedProjectIds, [projectA, projectB]);
+        assert.equal(
+          Option.getOrThrow(yield* service.getById(projectB)).customGroup?.name,
+          "RenaissanceMind",
+        );
+
+        // Remove one project from the group.
+        const narrowed = yield* service.setCustomGroup({
+          commandId: CommandId.make("command:group:remove-b"),
+          groupId: created.group!.id,
+          removeProjectIds: [projectB],
+        });
+        assert.isNull(Option.getOrThrow(yield* service.getById(projectB)).customGroup ?? null);
+        assert.equal(
+          Option.getOrThrow(yield* service.getById(projectA)).customGroup?.id,
+          created.group!.id,
+        );
+        assert.deepEqual(narrowed.updatedProjectIds, [projectA, projectB]);
+
+        // Delete the group across remaining members.
+        const deleted = yield* service.setCustomGroup({
+          commandId: CommandId.make("command:group:delete"),
+          groupId: created.group!.id,
+          deleteGroup: true,
+        });
+        assert.isNull(deleted.group);
+        assert.deepEqual(deleted.updatedProjectIds, [projectA]);
+        assert.isNull(Option.getOrThrow(yield* service.getById(projectA)).customGroup ?? null);
+      }).pipe(Effect.provide(layerTest));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

@@ -1368,13 +1368,13 @@
   "d1d2b3130458bf2e": "Assembly",
   "06ca993fa4236249": "Frag einfach. @ Dateien, $ Skills, / Befehle",
   "279a7589a1c78b0d": "Kontextmenü",
+  "0e573160f73e19bc": "Die Datei ist nicht verfügbar.",
   "54f1a9e3c9e146cd": "Editor",
   "c3b46a31a4d3999b": "Im Editor öffnen",
   "2efbbd9bb89efd31": "In {editor} öffnen",
   "67fd3c00f56c013d": "{targetPath} kann nicht geöffnet werden, weil keine Umgebung ausgewählt ist.",
   "f683a9f4ff08d092": "Kein verfügbarer Editor kann {targetPath} in der Umgebung {environmentId} öffnen.",
   "a9b663922945a4fa": "Diese Verbindung kann in dieser Umgebung keinen Editor öffnen.",
-  "0e573160f73e19bc": "Die Datei ist nicht verfügbar.",
   "868596d482a1a2bd": "Öffnen",
   "f58caaa68c09fbeb": "Öffnen mit",
   "75b6d7c3bc9c72da": "Konnte nicht in {editor} geöffnet werden",
@@ -2573,6 +2573,8 @@
   "2f66ce5bb1f4dc65": "Remove group",
   "70e4104ac7bc7fe7": "Remove \"{group}\"?",
   "ea1b4bd772ff1882": "Projects stay open and their threads are kept. They will no longer be in this group.",
+  "12376d29f32bac12": "Mehrfachauswahl beenden",
+  "6c7f5a93b0bdd7c3": "Mehrfachauswahl",
   "9fd73ff7ee600ca3": "Add {count} projects to group",
   "3788a53b0f262083": "Project group",
   "f8a80be6f2c8c867": "New group…",
@@ -3293,7 +3295,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
+      "c": [
+        " ",
+        "auf dem Computer, der diese Seite geöffnet hat"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3305,7 +3310,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
+      "c": [
+        " ",
+        "· wer es ausführt, erhält diesen Zugriff"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -9564,20 +9572,27 @@
   "2c93c0e099133dca": "Bildauswahl konnte nicht geöffnet werden",
   "08e66b902c7f72a2": "In {fileManager} öffnen",
   "1587870fb2f90c08": "Bilddateien suchen…",
+  "c5e5c118b6a77d64": "Dieses Bild kann nicht verwendet werden. Wähle eine PNG-, JPEG-, WebP-, GIF-, AVIF- oder SVG-Datei.",
   "a70e9ac9ccc085ed": "Symboltyp",
   "e5f2482b34a563f7": "Symbolfarbe",
   "6c4af397c992bade": "Lucide-Symbole suchen",
   "502ad4da43852aa2": "Alle Lucide-Symbole durchsuchen",
+  "d37607037e76c559": "Vorschau des ausgewählten Symbols",
+  "e74614b3504ddd93": "Symbolbild hochladen",
   "aa453bc3c75ec889": "Eigenes Emoji",
   "f004acc9389f85ab": "Emoji einfügen",
   "d1de9b5cf656f5be": "Choose group icon",
   "19fd1473d84aba97": "Projektsymbol auswählen",
-  "c2bc67f3ce7ee110": "Wähle ein Symbol, Emoji oder Monogramm.",
+  "93f0844124018373": "Wähle ein Symbol, Bild, Emoji oder Monogramm.",
   "9aea02b654162049": "Symbole",
+  "58c9024be4791706": "Bild",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monogramm",
   "b0cbc9acb4698e63": "Farbe",
   "91547f3c1c36c209": "Keine Symbole gefunden.",
+  "8214922002800864": "PNG-, JPEG-, WebP-, GIF-, AVIF- oder SVG-Bild hochladen oder hierher ziehen.",
+  "b6cd95e8f29bcbe0": "Bild ersetzen",
+  "3b94d2f786e8ad58": "Bild hochladen",
   "236f83dec2ef4eba": "Buchstaben",
   "cd2acbace965052d": "Ein oder zwei Buchstaben oder Ziffern.",
   "fc10b8da35c8560e": "Oder füge ein beliebiges Emoji ein",
@@ -9623,6 +9638,7 @@
   "0b4779a1825c85bc": "Der gemeinsame Name dieser Projektgruppe in der Seitenleiste und in Thread-Listen.",
   "f68cbda4df83d739": "Projektname auf Standard zurücksetzen",
   "56e37b85027e8431": "Projektsymbol",
+  "1b36ae5cd2914894": "Eigenes Bild",
   "c99736317da5b1fa": "Projektsymbol auf Standard zurücksetzen",
   "6afaa3e3739dc570": "Projektsymbol auswählen",
   "51651ce45d481a20": "Datei für Projektsymbol auswählen",

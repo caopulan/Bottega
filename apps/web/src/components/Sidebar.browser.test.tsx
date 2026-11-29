@@ -31,6 +31,7 @@ import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/en
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { useProjectSelectionStore } from "../projectSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
@@ -694,10 +695,19 @@ describe("sidebar custom project groups and pinned settle guard", () => {
 
     const toolbar = screen.getByRole("toolbar", { name: "Project groups" });
     await expect.element(toolbar).toBeInTheDocument();
+    const searchInput = screen.getByRole("combobox", { name: "Search threads" }).element();
+    expect(
+      Boolean(
+        searchInput.compareDocumentPosition(toolbar.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
     const allTag = screen.getByRole("button", { name: "All, 1 working" });
     const groupATag = screen.getByRole("button", { name: "Group A, 1 working" });
     await expect.element(allTag).toHaveAttribute("aria-pressed", "true");
     await expect.element(groupATag).toBeInTheDocument();
+    expect(allTag.element().querySelector("span[aria-hidden='true']")?.className).toContain(
+      "text-white",
+    );
 
     // Pinned thread row omits the hover Settle button, while active thread keeps it.
     const pinnedRow = screen.getByRole("button", { name: /Env A Pinned/ }).element();
@@ -713,6 +723,100 @@ describe("sidebar custom project groups and pinned settle guard", () => {
     await expect
       .element(screen.getByRole("button", { name: /Group B Thread/ }))
       .not.toBeInTheDocument();
+  });
+
+  it("reveals project multi-select checkboxes only after right-click Multi-select and hides them when cleared", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    const previousCustomGroupId = useUiStateStore.getState().sidebarCustomGroupId;
+    stack.defer(() => {
+      __setClientSettingsForTests(previousSettings);
+      useUiStateStore.getState().setSidebarCustomGroupId(previousCustomGroupId);
+      useProjectSelectionStore.getState().clearSelection();
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: true,
+    });
+    useUiStateStore.getState().setSidebarCustomGroupId(null);
+    useProjectSelectionStore.getState().clearSelection();
+
+    const projectA = project("alpha");
+    const projectB = project("beta");
+    const threadA = threadShell(projectA.id, 0);
+    const threadB = threadShell(projectB.id, 1);
+    const show = vi
+      .fn()
+      .mockResolvedValueOnce("multi-select")
+      .mockResolvedValueOnce("cancel-multi-select");
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    vi.mocked(useProjects).mockReturnValue([projectA, projectB]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([threadA, threadB]);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([projectA.environmentId]);
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(projectA.environmentId);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(projectA.environmentId, threadA.id),
+    });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(projectA.environmentId, projectA.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: scopeThreadRef(projectA.environmentId, threadA.id),
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const folders = [
+      ...screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-project-folder"]'),
+    ];
+    expect(folders).toHaveLength(2);
+    const alphaBtn = folders[0]!.querySelector<HTMLButtonElement>("button[data-sidebar-row]")!;
+    const betaBtn = folders[1]!.querySelector<HTMLButtonElement>("button[data-sidebar-row]")!;
+
+    expect(alphaBtn.querySelector("[data-project-select]")?.getAttribute("data-visible")).toBe(
+      "false",
+    );
+    expect(alphaBtn.getAttribute("aria-selected")).toBeNull();
+
+    await userEvent.click(alphaBtn, { button: "right" });
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    expect(show.mock.calls[0]?.[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "multi-select", label: "Multi-select" }),
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(alphaBtn.querySelector("[data-project-select]")?.getAttribute("data-visible")).toBe(
+        "true",
+      ),
+    );
+    expect(alphaBtn.getAttribute("aria-selected")).toBe("true");
+    expect(betaBtn.getAttribute("aria-selected")).toBe("false");
+
+    await userEvent.click(betaBtn);
+    await vi.waitFor(() => expect(betaBtn.getAttribute("aria-selected")).toBe("true"));
+
+    await userEvent.click(alphaBtn, { button: "right" });
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+    expect(show.mock.calls[1]?.[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "cancel-multi-select", label: "Cancel multi-select" }),
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(alphaBtn.querySelector("[data-project-select]")?.getAttribute("data-visible")).toBe(
+        "false",
+      ),
+    );
+    expect(alphaBtn.getAttribute("aria-selected")).toBeNull();
   });
 });
 

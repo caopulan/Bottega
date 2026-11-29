@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
@@ -58,4 +59,37 @@ it("advertises only string enum values, which Gemini requires", () => {
   collect(advertisedJsonSchema(ThemeToolkit.tools.t3_theme_set));
 
   expect(enumValues.filter((value) => typeof value !== "string")).toEqual([]);
+});
+
+it("merges nullable tagged unions in project group icon schemas", () => {
+  const updateSchema = advertisedJsonSchema(ProjectToolkit.tools.t3_project_update) as {
+    properties: {
+      customGroup: {
+        properties: {
+          icon: { anyOf?: Array<{ type?: string; properties?: { kind?: { enum?: string[] } } }> };
+        };
+      };
+    };
+  };
+  const iconBranches = updateSchema.properties.customGroup.properties.icon.anyOf;
+  expect(iconBranches).toHaveLength(2);
+  expect(iconBranches?.[0]?.properties?.kind?.enum).toEqual([
+    "lucide",
+    "emoji",
+    "monogram",
+    "image",
+  ]);
+  expect(iconBranches?.[1]).toEqual({ type: "null" });
+
+  const groupSetSchema = advertisedJsonSchema(ProjectToolkit.tools.t3_project_group_set) as {
+    properties: {
+      icon: unknown;
+    };
+  };
+  expect(groupSetSchema.properties.icon).toMatchObject({
+    type: "object",
+    properties: {
+      kind: { enum: ["lucide", "emoji", "monogram", "image"] },
+    },
+  });
 });

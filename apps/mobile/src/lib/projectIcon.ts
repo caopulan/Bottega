@@ -42,6 +42,7 @@ export function resolveProjectIconGlyph(
       return { kind: "monogram", text: projectIcon.text, color: projectIcon.color };
     case "lucide":
       return { kind: "monogram", text: projectMonogram(projectTitle), color: projectIcon.color };
+    case "image":
     case undefined:
       return null;
   }
@@ -71,6 +72,9 @@ export function resolveProjectChipIcon(
   faviconUrl: () => string | null,
 ): ProjectChipIcon | null {
   if (!project || isScratchProject(project, scratchWorkspaceRoot)) return null;
+  if (project.projectIcon?.kind === "image") {
+    return { kind: "favicon", uri: project.projectIcon.dataUrl };
+  }
   const glyph = resolveProjectIconGlyph(project.projectIcon, project.title);
   if (glyph) return glyph;
   const url = faviconUrl();

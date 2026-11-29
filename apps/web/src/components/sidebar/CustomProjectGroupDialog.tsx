@@ -1,6 +1,6 @@
 import type { ProjectCustomGroup, ProjectIconOverride } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 
 import { Button } from "../ui/button";
 import {
@@ -39,63 +39,63 @@ export function CustomProjectGroupDialog({
   );
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const trimmedName = name.trim();
   return (
-    <>
-      <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-        <DialogPopup className="sm:max-w-sm">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!trimmedName || saving) return;
-              setSaving(true);
-              void onSave({ name: trimmedName, icon }).then((saved) => {
-                setSaving(false);
-                if (saved) onClose();
-              });
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>{initial ? <T>Edit group</T> : <T>New group</T>}</DialogTitle>
-            </DialogHeader>
-            <DialogPanel>
-              <div className="flex items-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label={gt("Choose group icon")}
-                  onClick={() => setIconPickerOpen(true)}
-                >
-                  <CustomProjectGroupIcon group={{ name: trimmedName, icon }} className="size-4" />
-                </Button>
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <Label htmlFor="custom-project-group-name">
-                    <T>Group name</T>
-                  </Label>
-                  <Input
-                    id="custom-project-group-name"
-                    value={name}
-                    maxLength={80}
-                    required
-                    autoFocus
-                    autoComplete="off"
-                    onChange={(event) => setName(event.currentTarget.value)}
-                  />
-                </div>
+    <Dialog open onOpenChange={(open) => !open && !saving && !iconPickerOpen && onClose()}>
+      <DialogPopup className="sm:max-w-sm" initialFocus={nameInputRef}>
+        <form
+          className="flex min-h-0 flex-col"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!trimmedName || saving) return;
+            setSaving(true);
+            void onSave({ name: trimmedName, icon }).then((saved) => {
+              setSaving(false);
+              if (saved) onClose();
+            });
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{initial ? <T>Edit group</T> : <T>New group</T>}</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="flex items-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={gt("Choose group icon")}
+                onClick={() => setIconPickerOpen(true)}
+              >
+                <CustomProjectGroupIcon group={{ name: trimmedName, icon }} className="size-4" />
+              </Button>
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <Label htmlFor="custom-project-group-name">
+                  <T>Group name</T>
+                </Label>
+                <Input
+                  ref={nameInputRef}
+                  id="custom-project-group-name"
+                  value={name}
+                  maxLength={80}
+                  required
+                  autoComplete="off"
+                  onChange={(event) => setName(event.currentTarget.value)}
+                />
               </div>
-            </DialogPanel>
-            <DialogFooter>
-              <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
-                <T>Cancel</T>
-              </Button>
-              <Button type="submit" disabled={!trimmedName || saving}>
-                {initial ? <T>Save</T> : <T>Create group</T>}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogPopup>
-      </Dialog>
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+              <T>Cancel</T>
+            </Button>
+            <Button type="submit" disabled={!trimmedName || saving}>
+              {initial ? <T>Save</T> : <T>Create group</T>}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
       {iconPickerOpen ? (
         <Suspense fallback={null}>
           <ProjectIconPickerDialog
@@ -108,6 +108,6 @@ export function CustomProjectGroupDialog({
           />
         </Suspense>
       ) : null}
-    </>
+    </Dialog>
   );
 }

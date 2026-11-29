@@ -30,6 +30,7 @@ import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useProjectSelectionStore } from "../projectSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
 import { type CommandHandler, registerCommands } from "./dispatcher";
@@ -213,10 +214,17 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       },
       onKeyDown: (event) => {
         if (event.key !== "Escape") return false;
-        const selection = useThreadSelectionStore.getState();
-        if (selection.selectedThreadKeys.size === 0) return false;
+        const threadSelection = useThreadSelectionStore.getState();
+        const projectSelection = useProjectSelectionStore.getState();
+        if (
+          threadSelection.selectedThreadKeys.size === 0 &&
+          projectSelection.selectedProjectKeys.size === 0
+        ) {
+          return false;
+        }
         event.preventDefault();
-        selection.clearSelection();
+        threadSelection.clearSelection();
+        projectSelection.clearSelection();
       },
     },
   );
