@@ -309,7 +309,7 @@ export const SidebarStatusIndicators = memo(function SidebarStatusIndicators({
   const { shownTarget } = useShownThreadRouteTarget();
 
   const activeThreadKey =
-    shownTarget?.kind === "thread" ? scopedThreadKey(shownTarget.threadRef) : null;
+    shownTarget?.kind === "server" ? scopedThreadKey(shownTarget.threadRef) : null;
 
   const projectByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),

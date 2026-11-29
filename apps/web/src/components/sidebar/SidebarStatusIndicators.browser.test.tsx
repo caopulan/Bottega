@@ -2,13 +2,14 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
 import { makeThreadFixture } from "../../test-fixtures";
+import type { ThreadRouteTarget } from "../../threadRoutes";
 import { SidebarProvider } from "../ui/sidebar";
 import { SidebarStatusIndicators } from "./SidebarStatusIndicators";
 
@@ -55,6 +56,7 @@ const projectBeta: EnvironmentProject = {
 const mocks = vi.hoisted(() => ({
   threads: [] as ReadonlyArray<EnvironmentThreadShell>,
   projects: [] as ReadonlyArray<EnvironmentProject>,
+  shownTarget: null as ThreadRouteTarget | null,
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -79,12 +81,16 @@ vi.mock("../../hooks/useSidebarProjectGroups", () => ({
 }));
 
 vi.mock("../../hooks/useShownThreadRouteTarget", () => ({
-  useShownThreadRouteTarget: () => ({ shownTarget: null, modalOpen: false }),
+  useShownThreadRouteTarget: () => ({ shownTarget: mocks.shownTarget, modalOpen: false }),
 }));
 
 describe("SidebarStatusIndicators", () => {
   it("renders status count badges with flowing rings, shows sessions on hover, and locates on click", async () => {
     mocks.projects = [projectAlpha, projectBeta];
+    mocks.shownTarget = {
+      kind: "server",
+      threadRef: { environmentId: envId, threadId: ThreadId.make("thread-working-1") },
+    };
     mocks.threads = [
       makeThreadFixture({
         environmentId: envId,
@@ -95,10 +101,9 @@ describe("SidebarStatusIndicators", () => {
         runtime: {
           status: "running",
           providerName: "codex",
-          providerInstanceId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
           activeRunId: RunId.make("run-1"),
-          activeNodeId: null,
-          startedAt: "2026-01-01T01:25:00.000Z",
+          activityStartedAt: "2026-01-01T01:25:00.000Z",
           updatedAt: "2026-01-01T01:30:00.000Z",
           lastError: null,
         },
@@ -112,10 +117,9 @@ describe("SidebarStatusIndicators", () => {
         runtime: {
           status: "running",
           providerName: "codex",
-          providerInstanceId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
           activeRunId: RunId.make("run-2"),
-          activeNodeId: null,
-          startedAt: "2026-01-01T01:15:00.000Z",
+          activityStartedAt: "2026-01-01T01:15:00.000Z",
           updatedAt: "2026-01-01T01:20:00.000Z",
           lastError: null,
         },
@@ -162,6 +166,12 @@ describe("SidebarStatusIndicators", () => {
       .element(card.getByText("Audit color contrast tokens", { exact: true }))
       .toBeVisible();
 
+    await expect
+      .element(page.getByTestId("sidebar-status-session-thread-working-1"))
+      .toHaveClass("bg-sidebar-row-active");
+    await expect
+      .element(page.getByTestId("sidebar-status-session-thread-working-2"))
+      .not.toHaveClass("bg-sidebar-row-active");
     await userEvent.click(page.getByTestId("sidebar-status-session-thread-working-2"));
 
     expect(onLocateThread).toHaveBeenCalledTimes(1);
