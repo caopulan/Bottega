@@ -16,7 +16,8 @@ import {
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { BotConnectors } from "./BotConnectors";
 import { Pressable, View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text, AppTextInput as Input } from "../../components/ui/AppText";
@@ -39,7 +40,8 @@ type Params = {
   environmentId: string;
   botId?: string;
   itemId?: string;
-  view?: "create" | "settings" | "memory" | "automation" | "files";
+  fromChat?: boolean;
+  view?: "create" | "settings" | "memory" | "automation" | "files" | "items" | "connectors";
 };
 const states: BotWorkState[] = [
   "needs_you",
@@ -203,7 +205,7 @@ export function BotWorkspaceScreen({ route }: { route: StaticScreenProps<Params>
         ) : p.botId && p.itemId ? (
           <Item env={env} botId={p.botId} itemId={p.itemId} />
         ) : p.botId ? (
-          <Workspace env={env} id={p.botId} view={p.view} />
+          <Workspace env={env} id={p.botId} view={p.view} fromChat={p.fromChat} />
         ) : (
           <Directory env={env} />
         )}
@@ -381,7 +383,17 @@ function Editor({ env, bot }: { env: EnvironmentId; bot?: BotProfile }) {
     </>
   );
 }
-function Workspace({ env, id, view }: { env: EnvironmentId; id: string; view?: Params["view"] }) {
+function Workspace({
+  env,
+  id,
+  view,
+  fromChat,
+}: {
+  env: EnvironmentId;
+  id: string;
+  view?: Params["view"];
+  fromChat?: boolean;
+}) {
   const gt = useGT(),
     go = useGo(),
     nav = useNavigation();
@@ -395,6 +407,38 @@ function Workspace({ env, id, view }: { env: EnvironmentId; id: string; view?: P
     can = useAtomValue(serverEnvironment.botsHome.permissionAtom(env)),
     [err, setErr] = useState("");
   const b = q.data;
+  const [opening, setOpening] = useState(false);
+  const openChat = async () => {
+    const r = await home({ environmentId: env, input: { botId: id } });
+    setOpening(false);
+    setErr(error(r));
+    if (r._tag === "Success")
+      nav.dispatch(
+        StackActions.replace("Thread", { environmentId: env, threadId: r.value, botId: id }),
+      );
+  };
+  const requestHomeOnMount = useEffectEvent(() =>
+    home({ environmentId: env, input: { botId: id } }),
+  );
+  const autoOpen =
+    config?.botChatWorkspaces === true && can && view === undefined && b?.lifecycle === "active";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the bot's empty chat once as the selected route resolves
+  useEffect(() => {
+    if (!autoOpen) return;
+    let mounted = true;
+    void requestHomeOnMount().then((r) => {
+      if (!mounted) return;
+      setErr(error(r));
+      if (r._tag === "Success")
+        nav.dispatch(
+          StackActions.replace("Thread", { environmentId: env, threadId: r.value, botId: id }),
+        );
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [autoOpen, nav, env, id]);
+
   if (!b) {
     if (hasWorkspace && view === "files") return <BotFiles env={env} bot={{ id, name: id }} />;
     return (
@@ -412,6 +456,7 @@ function Workspace({ env, id, view }: { env: EnvironmentId; id: string; view?: P
   if (view === "settings") return <Editor env={env} bot={b} />;
   if (view === "files" && hasWorkspace) return <BotFiles env={env} bot={b} />;
   if (view === "automation") return <BotAutomations env={env} bot={b} />;
+  if (view === "connectors") return <BotConnectors env={env} bot={b} />;
   if (view === "memory") return <Memory env={env} bot={b} />;
   return (
     <>
@@ -419,12 +464,14 @@ function Workspace({ env, id, view }: { env: EnvironmentId; id: string; view?: P
       <View className="flex-row flex-wrap gap-2">
         <Button
           label={gt("Home chat")}
-          disabled={!can}
-          onPress={async () => {
-            const r = await home({ environmentId: env, input: { botId: id } });
-            setErr(error(r));
-            if (r._tag === "Success")
-              nav.dispatch(StackActions.push("Thread", { environmentId: env, threadId: r.value }));
+          disabled={!can || opening || (autoOpen && !err)}
+          onPress={() => {
+            if (fromChat) {
+              nav.goBack();
+              return;
+            }
+            setOpening(true);
+            void openChat();
           }}
         />
         <Button
@@ -435,6 +482,16 @@ function Workspace({ env, id, view }: { env: EnvironmentId; id: string; view?: P
           <Button
             label={gt("Files")}
             onPress={() => go({ environmentId: env, botId: id, view: "files" })}
+          />
+        )}
+        {config?.botChatWorkspaces && (
+          <Button
+            label={
+              b.connectorNeedsYou
+                ? gt("Connectors") + " · " + b.connectorNeedsYou
+                : gt("Connectors")
+            }
+            onPress={() => go({ environmentId: env, botId: id, view: "connectors" })}
           />
         )}
         <Button
@@ -544,6 +601,7 @@ function Items({ env, bot }: { env: EnvironmentId; bot: BotProfile }) {
                     instruction: text,
                     completion,
                     isolated,
+                    ...(bot.homeThreadId ? { sourceThreadId: bot.homeThreadId } : {}),
                   },
                 });
                 setBusy(false);
@@ -650,6 +708,16 @@ function Item({ env, botId, itemId }: { env: EnvironmentId; botId: string; itemI
       <Text selectable>{i.instruction}</Text>
       <Notice text={i.completion} />
       {i.result ? <Text selectable>{i.result}</Text> : null}
+      {i.sourceThreadId && (
+        <Button
+          label={(i.sourceBotName ? i.sourceBotName + " · " : "") + gt("Source thread")}
+          onPress={() =>
+            nav.dispatch(
+              StackActions.push("Thread", { environmentId: env, threadId: i.sourceThreadId }),
+            )
+          }
+        />
+      )}
       {i.threadId && (
         <Button
           label={gt("Open execution thread")}
@@ -747,24 +815,57 @@ function Memory({ env, bot }: { env: EnvironmentId; bot: BotProfile }) {
       (p) => p.environmentId === env && bot.projectIds.includes(p.id),
     ),
     [scope, setScope] = useState<ProjectId | null>(null);
+  const config = useAtomValue(serverEnvironment.configValueAtom(env));
+  const canRead = useEnvironmentScope(env, AuthFilesystemReadScope);
+  const [document, setDocument] = useState<"identity" | "soul" | "memory">("memory");
   return (
     <>
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          label={gt("Shared memory")}
-          tone={scope === null ? "primary" : "secondary"}
-          onPress={() => setScope(null)}
-        />
-        {projects.map((p) => (
+      {config?.botChatWorkspaces && canRead && (
+        <View className="flex-row flex-wrap gap-2">
           <Button
-            key={p.id}
-            label={p.title}
-            tone={scope === p.id ? "primary" : "secondary"}
-            onPress={() => setScope(p.id)}
+            label={gt("Identity")}
+            tone={document === "identity" ? "primary" : "secondary"}
+            onPress={() => setDocument("identity")}
           />
-        ))}
-      </View>
-      <MemoryForm key={scope ?? ""} env={env} id={bot.id} scope={scope} />
+          <Button
+            label={gt("Responsibilities")}
+            tone={document === "soul" ? "primary" : "secondary"}
+            onPress={() => setDocument("soul")}
+          />
+          <Button
+            label={gt("Memory", { $context: "bot long-term memory" })}
+            tone={document === "memory" ? "primary" : "secondary"}
+            onPress={() => setDocument("memory")}
+          />
+        </View>
+      )}
+      {document !== "memory" ? (
+        <BotFiles
+          key={document}
+          env={env}
+          bot={bot}
+          initialFile={document === "identity" ? "IDENTITY.md" : "SOUL.md"}
+        />
+      ) : (
+        <>
+          <View className="flex-row flex-wrap gap-2">
+            <Button
+              label={gt("Shared memory")}
+              tone={scope === null ? "primary" : "secondary"}
+              onPress={() => setScope(null)}
+            />
+            {projects.map((p) => (
+              <Button
+                key={p.id}
+                label={p.title}
+                tone={scope === p.id ? "primary" : "secondary"}
+                onPress={() => setScope(p.id)}
+              />
+            ))}
+          </View>
+          <MemoryForm key={scope ?? ""} env={env} id={bot.id} scope={scope} />
+        </>
+      )}
     </>
   );
 }

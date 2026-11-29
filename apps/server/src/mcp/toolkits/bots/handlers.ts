@@ -61,9 +61,60 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
         .pipe(Effect.mapError(failure));
     }),
   ),
+  t3_bot_app_tools: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      if (!caller) return yield* failure(null);
+      const list = yield* (yield* runtime).apps.tools(caller.id).pipe(Effect.mapError(failure));
+      return list.filter((app) => !input.appId || input.appId === app.appId);
+    }),
+  ),
+  t3_bot_app_call: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service, caller } = yield* ownedCaller;
+      return yield* service.apps.call(caller.id, input).pipe(Effect.mapError(failure));
+    }),
+  ),
+  t3_bot_app_status: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      if (!caller) return yield* failure(null);
+      return yield* (yield* runtime).apps
+        .status(caller.id, input.id)
+        .pipe(Effect.mapError(failure));
+    }),
+  ),
+  t3_bot_handoff: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service, caller, limits } = yield* ownedCaller;
+      return yield* service
+        .handoff({ ...input, sourceThreadId: caller.id }, limits.runtimeMode)
+        .pipe(Effect.mapError(failure));
+    }),
+  ),
+  t3_bot_handoff_status: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      if (!caller) return yield* failure(null);
+      const service = yield* runtime;
+      if (input.itemId) {
+        const item = yield* service
+          .sourceDetail(caller.id, input.itemId)
+          .pipe(Effect.mapError(failure));
+        return { items: [{ ...item, preview: item.result.slice(0, 12288) }], total: 1 };
+      }
+      return yield* service.source(caller.id).pipe(Effect.mapError(failure));
+    }),
+  ),
   t3_bot_submit: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
       const { service, caller, limits } = yield* ownedCaller;
+      const owner = yield* service.turnOwner(caller.id).pipe(Effect.mapError(failure));
+      if (owner)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Use t3_bot_handoff to transfer work to another bot.",
+        });
       return yield* service
         .submit(
           { ...input, sourceThreadId: caller.id },

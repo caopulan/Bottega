@@ -125,7 +125,11 @@ export const make = Effect.gen(function* () {
     const key = yield* secrets.get(secretName(record.keyId));
     if (Option.isNone(key)) return;
     const snapshot = yield* decode(record.snapshot);
-    const instructions = [snapshot.purpose, ...snapshot.notes.map((n) => n.body)].join("\n\n");
+    const instructions = [
+      snapshot.identity ?? snapshot.name,
+      snapshot.purpose,
+      ...snapshot.notes.map((n) => n.body),
+    ].join("\n\n");
     const diff = yield* input.diff;
     if (!(yield* input.current)) return;
     const claimed = yield* sql.withTransaction(

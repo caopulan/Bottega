@@ -96,6 +96,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botsSchedule]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsRemove]: AuthSettingsWriteScope,
   [WS_METHODS.botsSave]: AuthSettingsWriteScope,
+  [WS_METHODS.botAppsConfigure]: AuthSettingsWriteScope,
+  [WS_METHODS.botAppsCheck]: AuthSettingsWriteScope,
+  [WS_METHODS.botAppsDecide]: AuthSettingsWriteScope,
   [WS_METHODS.botsHome]: AuthOrchestrationOperateScope,
   [WS_METHODS.botWorkSubmit]: AuthOrchestrationOperateScope,
   [WS_METHODS.botWorkAnswer]: AuthOrchestrationOperateScope,
@@ -166,6 +169,12 @@ export function clientRpcRequiredScopes(
       AuthSourceControlWriteScope,
       AuthOrchestrationOperateScope,
     ];
+  if (
+    method === WS_METHODS.botAppsConfigure ||
+    method === WS_METHODS.botAppsCheck ||
+    method === WS_METHODS.botAppsDecide
+  )
+    return [AuthSettingsWriteScope, AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.botGitHubPublish)
     return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.botWorkspaceWrite)

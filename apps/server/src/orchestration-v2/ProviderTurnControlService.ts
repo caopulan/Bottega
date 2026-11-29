@@ -1,3 +1,6 @@
+import * as BotStore from "../bots/BotStore.ts";
+import * as BotTurnContext from "../bots/BotTurnContext.ts";
+import * as BotMentionContext from "../bots/BotMentionContext.ts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import {
   MessageId,
@@ -125,6 +128,7 @@ export const layer: Layer.Layer<
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const botStore = yield* Effect.serviceOption(BotStore.BotStore);
 
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;
@@ -448,10 +452,27 @@ export const layer: Layer.Layer<
               cause: "The persisted steering message or target run is missing.",
             });
           }
-          const appContext = yield* McpAppModelContext.forProvider(
+          const mcpContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,
             input.threadId,
           );
+          const shell = Option.isSome(botStore)
+            ? yield* projections.getThreadShell(input.threadId)
+            : null;
+          const botContext =
+            Option.isSome(botStore) && shell
+              ? yield* BotTurnContext.forThread(botStore.value, input.threadId, shell.runtimeMode)
+              : [];
+          const appContext = [...mcpContext, ...botContext];
+          const records = shell
+            ? yield* BotMentionContext.resolveRecords(
+                botStore,
+                input.threadId,
+                shell.projectId,
+                message.text,
+                message.context?.records ?? [],
+              )
+            : (message.context?.records ?? []);
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,
@@ -468,7 +489,7 @@ export const layer: Layer.Layer<
                   message,
                   projectComposerContextForProvider({
                     text: message.text,
-                    records: message.context?.records ?? [],
+                    records,
                   }),
                 ),
                 attachments: message.attachments,

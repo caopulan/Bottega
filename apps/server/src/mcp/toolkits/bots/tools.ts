@@ -9,6 +9,11 @@ import {
   BotDirectory,
   BotSubmitInput,
   BotWorkSummary,
+  BotWorkList,
+  BotAppList,
+  BotAppCall,
+  BotAppCallResult,
+  BotAppId,
   ChatFileAttachment,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
@@ -69,6 +74,35 @@ const BotSubmitTool = Tool.make("t3_bot_submit", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const Handoff = Tool.make("t3_bot_handoff", {
+  description:
+    "Explicitly hand a task from this bot to a different bot bound to the same project. Pass only the task and context needed for it. Use a stable requestId. Mentioning a bot does not hand off work.",
+  parameters: Schema.Struct({
+    botId: BotSubmitInput.fields.botId,
+    projectId: BotSubmitInput.fields.projectId,
+    requestId: BotSubmitInput.fields.requestId,
+    instruction: BotSubmitInput.fields.instruction,
+    completion: BotSubmitInput.fields.completion,
+    isolated: BotSubmitInput.fields.isolated,
+  }),
+  success: BotWorkSummary,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const HandoffStatus = Tool.make("t3_bot_handoff_status", {
+  description:
+    "Read the current thread's outgoing work receipts, progress and result previews. No new run is started.",
+  parameters: Schema.Struct({ itemId: Schema.optionalKey(BotWorkSummary.fields.id) }),
+  success: BotWorkList,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const Report = Tool.make("t3_bot_report", {
   description:
     "Record the result or waiting reason for your current bot work item. Supply a stable requestId. The service checks which item owns your thread.",
@@ -93,9 +127,41 @@ const SuggestMemory = Tool.make("t3_bot_suggest_memory", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const ReadMemory = Tool.make("t3_bot_read_memory", {
   description:
-    "Read this bot's shared or current-project Markdown memory. Omit topic to list names. Supply a topic path to read its text; continue with after or offset when returned.",
+    "Read this bot's shared or current-project Markdown memory. Use document to read the full identity, soul, or memory file, historical archive or recent project activity. Otherwise omit topic to list names, or specify a topic; continue with after or offset when returned.",
   parameters: BotReadTopicInput,
   success: BotReadTopicResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const AppTools = Tool.make("t3_bot_app_tools", {
+  description:
+    "List the current bot's bound external apps and their discovered tools. Read-only scope denies changes.",
+  parameters: Schema.Struct({ appId: Schema.optionalKey(BotAppId) }),
+  success: BotAppList,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const AppCall = Tool.make("t3_bot_app_call", {
+  description:
+    "Call a discovered tool of this bot's bound app. Use a stable requestId. Non-read-only tools require a write binding and explicit user approval in the bot's Connectors panel. A pending result has not performed the action; check its status instead of retrying with a new ID.",
+  parameters: BotAppCall,
+  success: BotAppCallResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const AppStatus = Tool.make("t3_bot_app_status", {
+  description: "Read the status and result of this thread's prior external app request by ID.",
+  parameters: Schema.Struct({ id: Schema.String }),
+  success: BotAppCallResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies,
@@ -105,6 +171,11 @@ const ReadMemory = Tool.make("t3_bot_read_memory", {
 export const BotToolkit = Toolkit.make(
   BotListTool,
   BotSubmitTool,
+  Handoff,
+  HandoffStatus,
+  AppTools,
+  AppCall,
+  AppStatus,
   Report,
   SuggestMemory,
   ReadMemory,

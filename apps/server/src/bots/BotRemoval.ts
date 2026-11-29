@@ -58,6 +58,10 @@ export const make = Effect.gen(function* () {
       id: string;
       text_key_id: string | null;
     }>`SELECT id,text_key_id FROM bot_github_bindings WHERE bot_id=${id}`;
+    const connectors = yield* sql<{
+      secret_name: string;
+    }>`SELECT secret_name FROM bot_app_bindings WHERE bot_id=${id} AND secret_name IS NOT NULL`;
+    for (const connector of connectors) yield* secrets.remove(connector.secret_name);
     for (const b of bindings) {
       yield* secrets.remove("bot-app-" + b.id);
       yield* secrets.remove(hookKey(b.id));

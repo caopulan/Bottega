@@ -20,7 +20,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { fileRoutePathSegments } from "../files/filePath";
 
 type Location = { path: string; fresh: boolean };
-type FileProps = { env: EnvironmentId; bot: Pick<BotProfile, "id" | "name"> };
+type FileProps = { env: EnvironmentId; bot: Pick<BotProfile, "id" | "name">; initialFile?: string };
 function WorkspaceEditor({
   env,
   bot,
@@ -134,13 +134,15 @@ function WorkspaceEditor({
     </View>
   );
 }
-export function BotFiles({ env, bot }: FileProps) {
+export function BotFiles({ env, bot, initialFile }: FileProps) {
   const gt = useGT(),
     nav = useNavigation(),
     projects = useProjects();
   const [directory, setDirectory] = useState(""),
     [cursors, setCursors] = useState<string[]>([]),
-    [file, setFile] = useState<Location | null>(null);
+    [file, setFile] = useState<Location | null>(
+      initialFile ? { path: initialFile, fresh: false } : null,
+    );
   const q = useEnvironmentQuery(
     serverEnvironment.botWorkspaceList({
       environmentId: env,

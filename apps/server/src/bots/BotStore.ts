@@ -46,6 +46,7 @@ const modelJson = Schema.fromJsonString(ModelSelection);
 export const botContextJson = Schema.fromJsonString(
   Schema.Struct({
     name: Schema.String,
+    identity: Schema.optionalKey(Schema.String),
     topics: Schema.optional(Schema.Array(Schema.String)),
     skills: Schema.optional(Schema.Array(Schema.String)),
     purpose: Schema.String,
@@ -60,7 +61,8 @@ export const botContextJson = Schema.fromJsonString(
 const decodeProjects = Schema.decodeUnknownSync(projectJson);
 const decodeModel = Schema.decodeUnknownSync(Schema.fromJsonString(ModelSelection));
 const botColumns = `b.id, b.name, b.lifecycle, b.pinned, b.revision, max(b.updated_at,coalesce(b.last_used_at,b.updated_at)) AS updatedAt,
-    (SELECT count(*) FROM bot_items AS i WHERE i.bot_id=b.id AND i.state='needs_you') AS needsYou`;
+    (SELECT count(*) FROM bot_items AS i WHERE i.bot_id=b.id AND i.state='needs_you') AS needsYou,
+    (SELECT count(*) FROM bot_app_requests AS r WHERE r.bot_id=b.id AND r.state='pending') AS connectorNeedsYou`;
 const itemColumns = `i.id, i.bot_id AS botId, i.project_id AS projectId, i.title, i.state,
     i.revision, i.updated_at AS updatedAt, CASE WHEN a.phase IN ('running','stopping','finished') THEN a.thread_id END AS threadId`;
 const itemJoin = `bot_items AS i JOIN bot_attempts AS a ON a.thread_id=i.current_thread`;
@@ -110,6 +112,7 @@ const make = Effect.gen(function* () {
       revision: row.revision,
       updatedAt: row.updatedAt,
       needsYou: row.needsYou,
+      connectorNeedsYou: row.connectorNeedsYou ?? 0,
       purpose: row.purpose,
       projectIds: decodeProjects(row.project_ids),
       modelSelection: row.model_json === null ? null : decodeModel(row.model_json),
@@ -152,6 +155,16 @@ const make = Effect.gen(function* () {
       }>`SELECT id FROM bots WHERE home_thread_id=${threadId} UNION SELECT bot_id AS id FROM bot_previous_homes WHERE thread_id=${threadId}`)[0]
         ?.id ?? null
     );
+  });
+  const turnOwner = Effect.fn("BotStore.turnOwner")(function* (threadId: ThreadId) {
+    const [owner] = yield* sql<{
+      botId: string;
+      projectId: ProjectId | null;
+      itemId: string | null;
+    }>`SELECT id AS botId,NULL AS projectId,NULL AS itemId FROM bots WHERE home_thread_id=${threadId}
+      UNION SELECT bot_id,NULL,NULL FROM bot_previous_homes WHERE thread_id=${threadId}
+      UNION SELECT i.bot_id,i.project_id,i.id FROM bot_items i JOIN bot_attempts a ON a.item_id=i.id WHERE a.thread_id=${threadId}`;
+    return owner ?? null;
   });
   const directory = Effect.fn("BotStore.directory")(function* (
     input: typeof BotDirectoryInput.Type,
@@ -259,7 +272,7 @@ const make = Effect.gen(function* () {
   const detail = Effect.fn("BotStore.detail")(function* (ref: typeof BotWorkRef.Type) {
     const [row] = yield* sql<
       Omit<BotWorkDetail, "attempts" | "pending">
-    >`SELECT ${sql.literal(itemColumns)},i.detail,i.instruction,i.completion,i.result
+    >`SELECT ${sql.literal(itemColumns)},i.detail,i.instruction,i.completion,i.result,i.source_thread_id AS sourceThreadId
       FROM ${sql.literal(itemJoin)} WHERE i.bot_id=${ref.botId} AND i.id=${ref.itemId}`;
     if (!row) return yield* reject("not_found");
     const attempts = yield* sql<{
@@ -275,7 +288,28 @@ const make = Effect.gen(function* () {
     const publish =
       (yield* sql`SELECT 1 FROM bot_github_reviews WHERE item_id=${ref.itemId} AND requires_publish=1 AND publish_state!='posted'`)
         .length > 0;
-    return { ...row, attempts, pending, requiresPublication: publish };
+    const sourceOwner = row.sourceThreadId ? yield* turnOwner(row.sourceThreadId) : null;
+    const [sourceBot] = sourceOwner
+      ? yield* sql<{ name: string }>`SELECT name FROM bots WHERE id=${sourceOwner.botId}`
+      : [];
+    return {
+      ...row,
+      attempts,
+      pending,
+      sourceBotId: sourceOwner?.botId ?? null,
+      sourceBotName: sourceBot?.name ?? null,
+      requiresPublication: publish,
+    };
+  });
+  const sourceDetail = Effect.fn("BotStore.sourceDetail")(function* (
+    threadId: ThreadId,
+    itemId: string,
+  ) {
+    const [row] = yield* sql<{
+      bot_id: string;
+    }>`SELECT bot_id FROM bot_items WHERE id=${itemId} AND (source_thread_id=${threadId} OR EXISTS(SELECT 1 FROM bot_followups WHERE item_id=${itemId} AND source_thread_id=${threadId}))`;
+    if (!row) return yield* reject("not_found");
+    return yield* detail({ botId: row.bot_id, itemId });
   });
   const addAttempt = Effect.fn("BotStore.addAttempt")(function* (
     id: string,
@@ -292,8 +326,10 @@ const make = Effect.gen(function* () {
       revision: number;
     }>`SELECT m.scope,m.body,m.revision FROM bot_memory m WHERE m.bot_id=${b.id}
       AND m.scope IN ('',${projectId}) AND m.revision=(SELECT max(x.revision) FROM bot_memory x WHERE x.bot_id=m.bot_id AND x.scope=m.scope)`;
+    const identity = yield* workspace.read({ botId: b.id, path: "IDENTITY.md" });
     const snapshot = {
       name: b.name,
+      identity: Array.from(identity.text).slice(0, 4096).join(""),
       purpose: current.purpose,
       topics: context.topics,
       skills: b.skills,
@@ -304,9 +340,60 @@ const make = Effect.gen(function* () {
     };
     yield* sql`INSERT INTO bot_attempts(thread_id,item_id,phase,snapshot,created_at) VALUES(${threadId},${id},'queued',${yield* Schema.encodeEffect(botContextJson)(snapshot)},${at})`;
   });
+  const validateHandoff = Effect.fn("BotStore.validateHandoff")(function* (input: BotSubmitInput) {
+    if (!input.sourceThreadId) return yield* reject("state");
+    const owner = yield* turnOwner(input.sourceThreadId);
+    if (!owner || owner.botId === input.botId) return yield* reject("state");
+    const source = yield* profile(owner.botId);
+    if (source.lifecycle !== "active" || !source.projectIds.includes(input.projectId))
+      return yield* reject("project");
+    if (owner.projectId !== null && owner.projectId !== input.projectId)
+      return yield* reject("project");
+    const edges = yield* sql<{
+      source: string;
+      target: string;
+    }>`SELECT DISTINCT coalesce(h.id,previous.bot_id,source.bot_id) AS source,target.bot_id AS target
+      FROM bot_items target
+      LEFT JOIN bots h ON h.home_thread_id=target.source_thread_id
+      LEFT JOIN bot_previous_homes previous ON previous.thread_id=target.source_thread_id
+      LEFT JOIN bot_attempts attempt ON attempt.thread_id=target.source_thread_id
+      LEFT JOIN bot_items source ON source.id=attempt.item_id
+      WHERE target.state NOT IN ('done','cancelled','stopping')
+      AND coalesce(h.id,previous.bot_id,source.bot_id) IS NOT NULL
+      AND coalesce(h.id,previous.bot_id,source.bot_id)<>target.bot_id`;
+    const reachable = new Set<string>();
+    const frontier = [input.botId];
+    while (frontier.length) {
+      const next = frontier.pop()!;
+      if (next === owner.botId) return yield* reject("state");
+      if (reachable.has(next)) continue;
+      reachable.add(next);
+      for (const edge of edges) if (edge.source === next) frontier.push(edge.target);
+    }
+    let threadId: ThreadId | null = input.sourceThreadId;
+    const visited = new Set<string>([input.botId]);
+    // The persisted source chain survives retries and server restart.
+    for (let depth = 0; threadId; depth++) {
+      if (depth >= 4) return yield* reject("state");
+      const ancestor: Effect.Success<ReturnType<typeof turnOwner>> = yield* turnOwner(threadId);
+      if (!ancestor) break;
+      if (visited.has(ancestor.botId)) return yield* reject("state");
+      visited.add(ancestor.botId);
+      if (!ancestor.itemId) break;
+      const [row]: readonly { source: ThreadId | null; current: ThreadId; state: BotWorkState }[] =
+        yield* sql<{
+          source: ThreadId | null;
+          current: ThreadId;
+          state: BotWorkState;
+        }>`SELECT source_thread_id AS source,current_thread AS current,state FROM bot_items WHERE id=${ancestor.itemId}`;
+      if (!row || row.current !== threadId || row.state === "cancelled" || row.state === "stopping")
+        return yield* reject("state");
+      threadId = row.source;
+    }
+  });
   const submit = Effect.fn("BotStore.submit")(function* (
     input: BotSubmitInput,
-    origin?: { external: boolean; ceiling: RuntimeMode },
+    origin?: { external: boolean; ceiling: RuntimeMode; handoff?: boolean },
   ) {
     const id = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -336,6 +423,9 @@ const make = Effect.gen(function* () {
           return receipt.id;
         }
         yield* requireEnabled;
+        const source = input.sourceThreadId ? yield* turnOwner(input.sourceThreadId) : null;
+        if (origin?.handoff || (source && source.botId !== input.botId))
+          yield* validateHandoff(input);
         const b = yield* profile(input.botId);
         if (b.lifecycle !== "active") return yield* reject("paused");
         if (!b.projectIds.includes(input.projectId)) return yield* reject("project");
@@ -590,8 +680,11 @@ const make = Effect.gen(function* () {
     addFollowup,
     answer,
     source,
+    sourceDetail,
     profile,
     homeOwner,
+    turnOwner,
+    validateHandoff,
     directory,
     save,
     memory,

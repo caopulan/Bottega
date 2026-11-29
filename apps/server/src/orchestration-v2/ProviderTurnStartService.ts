@@ -1,3 +1,6 @@
+import * as BotStore from "../bots/BotStore.ts";
+import * as BotTurnContext from "../bots/BotTurnContext.ts";
+import * as BotMentionContext from "../bots/BotMentionContext.ts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -308,6 +311,7 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
+    const botStore = yield* Effect.serviceOption(BotStore.BotStore);
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -1061,7 +1065,7 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const session = sessionResult.success;
+      const session = BotTurnContext.withBotContext(botStore, sessionResult.success);
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
         load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterV2Error>,
@@ -1080,11 +1084,18 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
+      const mentionRecords = yield* BotMentionContext.resolveRecords(
+        botStore,
+        projection.thread.id,
+        projection.thread.projectId,
+        providerMessage.text,
+        providerMessage.context?.records ?? [],
+      );
       const messageText = withMessageSenderNote(
         providerMessage,
         projectComposerContextForProvider({
           text: providerMessage.text,
-          records: providerMessage.context?.records ?? [],
+          records: mentionRecords,
         }),
       );
       const slashCommand = isSlashCommandMessage(providerMessage);

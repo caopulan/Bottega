@@ -26,7 +26,7 @@ import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 
 type Location = { path: string; fresh: boolean };
-type FileProps = { env: EnvironmentId; bot: Pick<BotProfile, "id" | "name"> };
+type FileProps = { env: EnvironmentId; bot: Pick<BotProfile, "id" | "name">; initialFile?: string };
 function WorkspaceEditor({
   env,
   bot,
@@ -152,12 +152,14 @@ function WorkspaceEditor({
     </section>
   );
 }
-export function BotFiles({ env, bot }: FileProps) {
+export function BotFiles({ env, bot, initialFile }: FileProps) {
   const gt = useGT(),
     projects = useProjects();
   const [directory, setDirectory] = useState(""),
     [cursors, setCursors] = useState<string[]>([]),
-    [file, setFile] = useState<Location | null>(null),
+    [file, setFile] = useState<Location | null>(
+      initialFile ? { path: initialFile, fresh: false } : null,
+    ),
     [error, setError] = useState("");
   const q = useEnvironmentQuery(
     serverEnvironment.botWorkspaceList({

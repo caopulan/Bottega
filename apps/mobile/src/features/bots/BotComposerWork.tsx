@@ -18,6 +18,7 @@ import { prepareTurnAttachments } from "../../lib/attachmentUpload";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
 import { uuidv4 } from "../../lib/uuid";
 import { uploadComposerAttachmentShared } from "../../state/composer-attachment-uploads";
+import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -37,7 +38,22 @@ export function SourceWork({ env, threadId }: { env: EnvironmentId; threadId: Th
           key={i.id}
           size="compact"
           tone="text"
-          label={[gt("Bot work"), i.title, i.preview].filter(Boolean).join(" · ")}
+          label={[
+            gt("Bot work"),
+            i.title,
+            {
+              queued: gt("Queued"),
+              running: gt("Running"),
+              waiting: gt("Waiting"),
+              needs_you: gt("Needs you"),
+              done: gt("Completed"),
+              cancelled: gt("Cancelled"),
+              stopping: gt("Stopping"),
+            }[i.state],
+            i.preview,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           onPress={() =>
             nav.dispatch(
               StackActions.push("BotWorkspace", {
@@ -69,6 +85,9 @@ export function BotComposerWork(props: {
     [busy, setBusy] = useState(false),
     [err, setErr] = useState("");
   const [selected, setSelected] = useState(() => new Set(props.attachments.map((a) => a.id)));
+  const project = useProjects().find(
+    (p) => p.environmentId === props.env && p.id === props.projectId,
+  );
   const send = useAtomCommand(serverEnvironment.botWorkSubmit),
     can = useAtomValue(serverEnvironment.botWorkSubmit.permissionAtom(props.env));
   const submit = async () => {
@@ -108,6 +127,9 @@ export function BotComposerWork(props: {
   return (
     <View className="gap-2 rounded-lg border border-border bg-screen p-3">
       <Text className="font-t3-medium">{props.name}</Text>
+      <Text className="text-sm text-foreground-muted">
+        {gt("Project")} · {project?.title ?? props.projectId}
+      </Text>
       <Input
         multiline
         accessibilityLabel={gt("Assign work")}

@@ -2087,6 +2087,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
     if (item.type === "bot" && activeThreadId && pullRequestProjectId) {
+      if (item.mentionOnly) {
+        const replacement =
+          formatComposerContextReference({
+            kind: "bot",
+            contextId: toKindScopedComposerContextId("bot", item.botId),
+            label: item.label,
+          }) + " ";
+        if (
+          applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, replacement, {
+            expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          })
+        )
+          setComposerHighlightedItemId(null);
+        return;
+      }
       setBotAssignment({
         id: item.botId,
         name: item.label,

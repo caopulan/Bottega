@@ -10,7 +10,13 @@ import * as Schema from "effect/Schema";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Store from "./BotStore.ts";
-import { botBriefing } from "./BotService.ts";
+import * as BotTurnContext from "./BotTurnContext.ts";
+import * as BotMentionContext from "./BotMentionContext.ts";
+import * as Option from "effect/Option";
+import {
+  formatComposerContextReference,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import * as Workspace from "./BotWorkspace.ts";
 import * as TestWorkspace from "./testWorkspaceLayer.ts";
 
@@ -54,6 +60,7 @@ it.effect(
       for (const name of [
         "AGENTS.md",
         "CLAUDE.md",
+        "IDENTITY.md",
         "SOUL.md",
         "MEMORY.md",
         "memory",
@@ -245,17 +252,69 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it("keeps optional topic hints within the existing UTF-8 briefing budget", () => {
-  const nearLimit = "界".repeat(4095);
-  const snapshot = {
-    name: "B",
-    purpose: nearLimit,
-    runtimeMode: "approval-required" as const,
-    modelSelection: null,
-    notes: [],
-    topics: ["shared: release.md"],
-  };
-  assert.equal(botBriefing(snapshot), "B\n\n" + nearLimit);
-  assert.isNull(botBriefing({ ...snapshot, purpose: nearLimit + "a" }));
-  assert.include(botBriefing({ ...snapshot, purpose: "Review" }), "release.md");
+it("bounds context in UTF-8 without splitting Unicode", () => {
+  const text = BotTurnContext.boundedText("界".repeat(4096), 4096);
+  assert.isAtMost(new TextEncoder().encode(text).length, 4096);
+  assert.notInclude(text, "�");
+  assert.equal(BotTurnContext.boundedText("Review", 4096), "Review");
 });
+
+it.effect("refreshes bot context on each turn without crossing project scopes", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.BotStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* store.save(bot);
+    const { root } = yield* store.workspace.ensure(bot.botId);
+    const work = yield* store.submit({
+      botId: bot.botId,
+      projectId: show,
+      requestId: "context",
+      instruction: "Review",
+    });
+    const [attempt] = yield* store.sql<{
+      thread_id: ThreadId;
+    }>`SELECT thread_id FROM bot_attempts WHERE item_id=${work.id}`;
+    yield* fs.writeFileString(path.join(root, "IDENTITY.md"), "IDENTITY_ONLY");
+    yield* fs.writeFileString(path.join(root, "SOUL.md"), "SOUL_ONLY");
+    yield* fs.writeFileString(path.join(root, "MEMORY.md"), "SHARED_ONLY");
+    yield* fs.writeFileString(path.join(root, Workspace.memoryPath(show)), "SHOW_ONLY");
+    yield* fs.writeFileString(path.join(root, Workspace.memoryPath(draw)), "DRAW_ONLY");
+    const read = () => BotTurnContext.forThread(store, attempt!.thread_id);
+    const first = (yield* read()).map((x) => x.text).join("\n");
+    for (const marker of ["IDENTITY_ONLY", "SOUL_ONLY", "SHARED_ONLY", "SHOW_ONLY"])
+      assert.include(first, marker);
+    assert.notInclude(first, "DRAW_ONLY");
+    yield* fs.writeFileString(path.join(root, "MEMORY.md"), "UPDATED_ONLY");
+    const next = (yield* read()).map((x) => x.text).join("\n");
+    assert.include(next, "UPDATED_ONLY");
+    assert.notInclude(next, "SHARED_ONLY");
+    const archive = yield* store.workspace.readTopic(attempt!.thread_id, {
+      scope: "shared",
+      document: "archive",
+    });
+    assert.isTrue(
+      "text" in archive &&
+        archive.text.includes("SHARED_ONLY") &&
+        !archive.text.includes("UPDATED_ONLY"),
+    );
+    yield* store.save({ ...bot, botId: "other", name: "Other bot", projectIds: [draw] });
+    const mention = (botId: string) =>
+      formatComposerContextReference({
+        kind: "bot",
+        contextId: toKindScopedComposerContextId("bot", botId),
+        label: botId,
+      });
+    const records = yield* BotMentionContext.resolveRecords(
+      Option.some(store),
+      attempt!.thread_id,
+      show,
+      mention(bot.botId) + " " + mention("other"),
+      [],
+    );
+    assert.equal(records.length, 1);
+    assert.equal(records[0]?.label, bot.name);
+    assert.equal((yield* store.list({ botId: "other" })).total, 0);
+    assert.deepEqual(yield* BotTurnContext.forThread(store, ThreadId.make("unrelated")), []);
+  }).pipe(Effect.provide(layer)),
+);

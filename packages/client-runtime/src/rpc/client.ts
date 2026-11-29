@@ -73,6 +73,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.scheduledTasksSubscribe
   | typeof WS_METHODS.botGitHubList
   | typeof WS_METHODS.botGitHubReview
+  | typeof WS_METHODS.botAppsList
+  | typeof WS_METHODS.botAppsRequests
   | typeof WS_METHODS.botWorkSource
   | typeof WS_METHODS.botRemovalPlan
   | typeof WS_METHODS.botsDirectory

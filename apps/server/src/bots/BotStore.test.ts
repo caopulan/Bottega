@@ -222,3 +222,66 @@ it.effect(
       assert.isUndefined(rest.nextCursor);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "hands work across bots once, preserves source receipts, and rejects cross-project or cyclic handoffs",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* Store.BotStore;
+      yield* store.save(profile);
+      yield* store.save({ ...profile, botId: "writer", name: "Writer" });
+      yield* store.save({ ...profile, botId: "third", name: "Third" });
+      const root = yield* store.submit({
+        botId: profile.botId,
+        projectId: show,
+        requestId: "root",
+        instruction: "Review",
+      });
+      const [source] = yield* store.sql<{
+        thread_id: import("@t3tools/contracts").ThreadId;
+      }>`SELECT thread_id FROM bot_attempts WHERE item_id=${root.id}`;
+      const request = {
+        botId: "writer",
+        projectId: show,
+        requestId: "handoff",
+        instruction: "Prepare result",
+        sourceThreadId: source!.thread_id,
+      };
+      const origin = { external: false, ceiling: "approval-required" as const, handoff: true };
+      const [a, b] = yield* Effect.all(
+        [store.submit(request, origin), store.submit(request, origin)],
+        { concurrency: 2 },
+      );
+      assert.equal(a.id, b.id);
+      assert.equal(a.sourceBotName, profile.name);
+      assert.equal((yield* store.source(source!.thread_id)).items[0]?.id, a.id);
+      const [target] = yield* store.sql<{
+        thread_id: import("@t3tools/contracts").ThreadId;
+      }>`SELECT thread_id FROM bot_attempts WHERE item_id=${a.id}`;
+      const cycle = yield* Effect.flip(
+        store.submit(
+          {
+            ...request,
+            botId: profile.botId,
+            requestId: "cycle",
+            sourceThreadId: target!.thread_id,
+          },
+          origin,
+        ),
+      );
+      assert.equal(cycle._tag, "BotRequestError");
+      const cross = yield* Effect.flip(
+        store.submit(
+          {
+            ...request,
+            botId: "third",
+            projectId: draw,
+            requestId: "cross",
+            sourceThreadId: target!.thread_id,
+          },
+          origin,
+        ),
+      );
+      assert.equal(cross._tag, "BotRequestError");
+    }).pipe(Effect.provide(layer)),
+);

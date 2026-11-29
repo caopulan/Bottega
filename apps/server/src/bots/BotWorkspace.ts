@@ -21,7 +21,7 @@ const invalid = (reason: BotRequestError["reason"]) => new BotRequestError({ rea
 const guide = [
   "# Bot workspace",
   "",
-  "SOUL.md describes your responsibilities. MEMORY.md contains shared notes.",
+  "IDENTITY.md describes who you are. SOUL.md describes your responsibilities. MEMORY.md contains shared notes.",
   "Read relevant Markdown topics in memory/. Project-specific notes and topics belong under projects/ in the corresponding project's folder.",
   "Keep reference material in files/. Use t3_bot_suggest_memory to propose a change for the owner to review.",
   "",
@@ -58,13 +58,14 @@ export const make = Effect.gen(function* () {
       folder = assigned.workspace_folder;
     }
     const root = yield* Disk.io(() => Disk.rootDirectory(baseDir, folder));
-    return { root, folder, projects: yield* projectIds(row.project_ids) };
+    return { root, folder, name: row.name, projects: yield* projectIds(row.project_ids) };
   });
   const layout = Effect.fn("BotWorkspace.layout")(function* (botId: string) {
     const home = yield* locate(botId);
     yield* Disk.io(async () => {
       for (const dir of ["memory", "projects", "files"])
         await Disk.subdirectory(home.root, dir, true);
+      await Disk.seed(home.root, "IDENTITY.md", "# Identity\n\n" + home.name + "\n");
       await Disk.seed(home.root, "AGENTS.md", guide);
       await Disk.seed(home.root, "CLAUDE.md", "@AGENTS.md\n");
     });
@@ -247,6 +248,11 @@ export const make = Effect.gen(function* () {
       return yield* invalid("workspace_path");
     if (canonical !== undefined && input.text!.length > 12288)
       return yield* invalid("memory_limit");
+    if (
+      /^IDENTITY\.md$/i.test(input.path) &&
+      (input.path !== "IDENTITY.md" || input.text === null || Buffer.byteLength(input.text) > 12288)
+    )
+      return yield* invalid("workspace_file");
     if (input.text === null && /^(?:AGENTS|CLAUDE)\.md$/i.test(input.path))
       return yield* invalid("workspace_path");
     yield* Disk.io(() =>
@@ -292,6 +298,67 @@ export const make = Effect.gen(function* () {
     if (owner.project_id && !home.projects.includes(owner.project_id))
       return yield* invalid("project");
     if (input.scope === "project" && !owner.project_id) return yield* invalid("project");
+    if (input.document === "archive" || input.document === "recent_activity") {
+      const scope = input.scope === "project" ? owner.project_id! : "";
+      if (input.document === "archive") {
+        yield* synced(owner.bot_id, home, scope);
+        const revisions = yield* sql<{
+          revision: number;
+          body: string;
+          updated_at: string;
+        }>`SELECT revision,body,updated_at FROM bot_memory WHERE bot_id=${owner.bot_id} AND scope=${scope} ORDER BY revision DESC LIMIT 20 OFFSET 1`;
+        const chars = Array.from(
+          revisions
+            .map(
+              (r) => "## Historical revision " + r.revision + " · " + r.updated_at + "\n" + r.body,
+            )
+            .join("\n\n"),
+        );
+        const start = input.offset ?? 0,
+          end = start + 8000;
+        return {
+          text: chars.slice(start, end).join(""),
+          nextOffset: chars.length > end ? end : null,
+        };
+      }
+      if (input.scope !== "project") return { text: "", nextOffset: null };
+      const rows = yield* sql<{
+        title: string;
+        state: string;
+        result: string;
+        updated_at: string;
+      }>`SELECT substr(title,1,120) AS title,state,substr(result,1,500) AS result,updated_at FROM bot_items WHERE bot_id=${owner.bot_id} AND project_id=${scope} ORDER BY updated_at DESC LIMIT 20`;
+      const chars = Array.from(
+        rows
+          .map((r) => r.updated_at + " · " + r.state + " · " + r.title + "\n" + r.result)
+          .join("\n\n"),
+      );
+      const start = input.offset ?? 0,
+        end = start + 8000;
+      return {
+        text: chars.slice(start, end).join(""),
+        nextOffset: chars.length > end ? end : null,
+      };
+    }
+    if (input.document) {
+      if (input.scope === "project" && input.document !== "memory")
+        return yield* invalid("project");
+      yield* context(owner.bot_id, owner.project_id);
+      const path =
+        input.document === "identity"
+          ? "IDENTITY.md"
+          : input.document === "soul"
+            ? "SOUL.md"
+            : memoryPath(input.scope === "project" ? owner.project_id! : "");
+      const doc = yield* read({ botId: owner.bot_id, path });
+      const chars = Array.from(doc.text),
+        start = input.offset ?? 0,
+        end = start + 8000;
+      return {
+        text: chars.slice(start, end).join(""),
+        nextOffset: chars.length > end ? end : null,
+      };
+    }
     const root =
       input.scope === "shared"
         ? "memory"

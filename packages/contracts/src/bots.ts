@@ -38,6 +38,7 @@ export const BotSummary = Schema.Struct({
   lifecycle: BotLifecycle,
   pinned: Schema.Boolean,
   needsYou: Schema.Int,
+  connectorNeedsYou: Schema.optionalKey(Schema.Int),
   revision: Schema.Int,
   updatedAt: Schema.String,
 });
@@ -120,6 +121,9 @@ export const BotWorkList = Schema.Struct({
 });
 export const BotWorkDetail = Schema.Struct({
   ...BotWorkSummary.fields,
+  sourceThreadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
+  sourceBotId: Schema.optionalKey(Schema.NullOr(Key)),
+  sourceBotName: Schema.optionalKey(Schema.NullOr(Name)),
   requiresPublication: Schema.Boolean,
   pending: Schema.Array(Schema.Struct({ id: Key, text: Schema.String, createdAt: Schema.String })),
   instruction: Schema.String,
@@ -161,6 +165,9 @@ export const BotWorkspaceListInput = Schema.Struct({
 });
 export const BotReadTopicInput = Schema.Struct({
   scope: Schema.Literals(["shared", "project"]),
+  document: Schema.optionalKey(
+    Schema.Literals(["identity", "soul", "memory", "archive", "recent_activity"]),
+  ),
   directory: Schema.optional(WorkspacePath),
   topic: Schema.optional(WorkspacePath),
   after: Schema.optional(WorkspacePath),
@@ -272,3 +279,63 @@ export class BotRequestError extends Schema.TaggedError<BotRequestError>()("BotR
     }
   }
 }
+
+export const BotAppId = Schema.Literals([
+  "github",
+  "gmail",
+  "slack",
+  "notion",
+  "linear",
+  "google_calendar",
+  "composio",
+]);
+export const BotAppTool = Schema.Struct({
+  name: Key,
+  description: Schema.String,
+  readOnly: Schema.Boolean,
+  inputSchema: Schema.Unknown,
+});
+export const BotAppBinding = Schema.Struct({
+  appId: BotAppId,
+  scope: Schema.NullOr(Schema.Literals(["read", "write"])),
+  status: Schema.Literals(["unbound", "configured", "connected", "error"]),
+  tools: Schema.Array(BotAppTool),
+  revision: Schema.Int,
+});
+export const BotAppList = Schema.Array(BotAppBinding);
+export const BotAppRef = Schema.Struct({ ...BotRef.fields, appId: BotAppId });
+export const BotAppConfigure = Schema.Struct({
+  ...BotAppRef.fields,
+  expectedRevision: Schema.Int,
+  scope: Schema.NullOr(Schema.Literals(["read", "write"])),
+  endpoint: Schema.optionalKey(
+    Schema.RedactedFromValue(Schema.String.check(Schema.isMaxLength(4096))),
+  ),
+  token: Schema.optionalKey(
+    Schema.RedactedFromValue(Schema.String.check(Schema.isMaxLength(8192))),
+  ),
+});
+export const BotAppCall = Schema.Struct({
+  appId: BotAppId,
+  name: Key,
+  requestId: Key,
+  args: Schema.Record(Schema.String, Schema.Unknown),
+});
+export const BotAppCallResult = Schema.Struct({
+  id: Key,
+  state: Schema.Literals(["pending", "running", "completed", "rejected", "failed", "unknown"]),
+  result: Schema.Unknown,
+});
+export const BotAppRequest = Schema.Struct({
+  ...BotAppCallResult.fields,
+  appId: BotAppId,
+  name: Key,
+  threadId: ThreadId,
+  args: Schema.Record(Schema.String, Schema.Unknown),
+});
+export const BotAppRequests = Schema.Array(BotAppRequest);
+export const BotAppDecision = Schema.Struct({
+  ...BotRef.fields,
+  id: Key,
+  approve: Schema.Boolean,
+});

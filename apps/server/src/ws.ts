@@ -1977,6 +1977,7 @@ export const layerWsRpc = (
           shellResumeCompletionMarker: true,
           bots: bots.available,
           botWorkspaces: bots.available,
+          botChatWorkspaces: bots.available,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
           shellOlderSettled: true,
@@ -2454,6 +2455,16 @@ export const layerWsRpc = (
           bots.query((service) => service.removalPlan(input.botId)),
         [WS_METHODS.botsRemove]: (input) => bots.command((service) => service.remove(input)),
         [WS_METHODS.botsSave]: (input) => bots.command((service) => service.save(input)),
+        [WS_METHODS.botAppsList]: (input) =>
+          bots.query((service) => service.apps.list(input.botId)),
+        [WS_METHODS.botAppsConfigure]: (input) =>
+          bots.command((service) => service.apps.configure(input)),
+        [WS_METHODS.botAppsCheck]: (input) =>
+          bots.command((service) => service.apps.check(input.botId, input.appId)),
+        [WS_METHODS.botAppsRequests]: (input) =>
+          bots.query((service) => service.apps.requests(input.botId)),
+        [WS_METHODS.botAppsDecide]: (input) =>
+          bots.command((service) => service.apps.decide(input)),
         [WS_METHODS.botsHome]: (input) => bots.command((service) => service.home(input.botId)),
         [WS_METHODS.botWorkList]: (input) => bots.query((service) => service.list(input)),
         [WS_METHODS.botWorkDetail]: (input) => bots.query((service) => service.detail(input)),

@@ -27,7 +27,14 @@ import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 export type ComposerCommandItem =
-  | { id: string; type: "bot"; botId: string; label: string; description: string }
+  | {
+      id: string;
+      type: "bot";
+      botId: string;
+      label: string;
+      description: string;
+      mentionOnly?: boolean;
+    }
   | {
       readonly id: string;
       readonly type: "pull-request";

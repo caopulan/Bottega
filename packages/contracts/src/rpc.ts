@@ -517,6 +517,12 @@ import {
   BotMemorySave,
   BotDoc,
   BotRequestError,
+  BotAppList,
+  BotAppRef,
+  BotAppConfigure,
+  BotAppRequests,
+  BotAppDecision,
+  BotAppCallResult,
 } from "./bots.ts";
 
 import {
@@ -549,6 +555,11 @@ export const WS_METHODS = {
   botRemovalPlan: "bots.removalPlan",
   botsRemove: "bots.remove",
   botsHome: "bots.home",
+  botAppsList: "botApps.list",
+  botAppsConfigure: "botApps.configure",
+  botAppsCheck: "botApps.check",
+  botAppsRequests: "botApps.requests",
+  botAppsDecide: "botApps.decide",
   botWorkList: "botWork.list",
   botWorkDetail: "botWork.detail",
   botWorkSubmit: "botWork.submit",
@@ -2513,6 +2524,33 @@ const WsBotsSaveRpc = Rpc.make(WS_METHODS.botsSave, {
   error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsBotAppsListRpc = Rpc.make(WS_METHODS.botAppsList, {
+  payload: BotRef,
+  success: BotAppList,
+  stream: true,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotAppsConfigureRpc = Rpc.make(WS_METHODS.botAppsConfigure, {
+  payload: BotAppConfigure,
+  success: BotAppList,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotAppsCheckRpc = Rpc.make(WS_METHODS.botAppsCheck, {
+  payload: BotAppRef,
+  success: BotAppList,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotAppsRequestsRpc = Rpc.make(WS_METHODS.botAppsRequests, {
+  payload: BotRef,
+  success: BotAppRequests,
+  stream: true,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotAppsDecideRpc = Rpc.make(WS_METHODS.botAppsDecide, {
+  payload: BotAppDecision,
+  success: BotAppCallResult,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
 const WsBotsHomeRpc = Rpc.make(WS_METHODS.botsHome, {
   payload: BotRef,
   success: ThreadId,
@@ -2838,6 +2876,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsRemoveRpc,
   WsBotsSaveRpc,
   WsBotsHomeRpc,
+  WsBotAppsListRpc,
+  WsBotAppsConfigureRpc,
+  WsBotAppsCheckRpc,
+  WsBotAppsRequestsRpc,
+  WsBotAppsDecideRpc,
   WsBotWorkListRpc,
   WsBotWorkDetailRpc,
   WsBotWorkSubmitRpc,

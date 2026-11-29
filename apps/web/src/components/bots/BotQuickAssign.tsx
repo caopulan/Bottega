@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { randomUUID } from "../../lib/utils";
+import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -37,7 +38,18 @@ export function BotSourceCards({
           search={{ env: environmentId, bot: i.botId, item: i.id }}
           className="block truncate text-xs text-muted-foreground underline"
         >
-          {gt("Bot work")} · {i.title}
+          {gt("Bot work")} · {i.title} ·{" "}
+          {
+            {
+              queued: gt("Queued"),
+              running: gt("Running"),
+              waiting: gt("Waiting"),
+              needs_you: gt("Needs you"),
+              done: gt("Completed"),
+              cancelled: gt("Cancelled"),
+              stopping: gt("Stopping"),
+            }[i.state]
+          }
           {i.preview && <span className="ml-2 text-foreground">{i.preview}</span>}
         </Link>
       ))}
@@ -62,6 +74,9 @@ export function BotQuickAssign(props: {
   const [request, setRequest] = useState(randomUUID),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const project = useProjects().find(
+    (p) => p.environmentId === props.environmentId && p.id === props.projectId,
+  );
   const submit = useAtomCommand(serverEnvironment.botWorkSubmit),
     can = useAtomValue(serverEnvironment.botWorkSubmit.permissionAtom(props.environmentId));
   return (
@@ -73,6 +88,9 @@ export function BotQuickAssign(props: {
     >
       <DialogPopup>
         <DialogTitle>{props.name}</DialogTitle>
+        <p className="text-sm text-muted-foreground">
+          {gt("Project")} · {project?.title ?? props.projectId}
+        </p>
         <form
           className="grid gap-3"
           onSubmit={async (e) => {

@@ -5,7 +5,6 @@ import {
   ProjectId,
   ThreadId,
   isRuntimeModeAbove,
-  type BotProfile,
   type BotSubmitInput,
   type BotScheduleInput,
   type BotWorkState,
@@ -43,12 +42,8 @@ import * as BotAttachments from "./BotAttachments.ts";
 import * as BotGitHub from "./BotGitHub.ts";
 import * as Removal from "./BotRemoval.ts";
 import * as Feedback from "./BotFeedback.ts";
+import * as BotConnectedApps from "./BotConnectedApps.ts";
 
-type Snapshot = Pick<BotProfile, "name" | "purpose" | "runtimeMode" | "modelSelection"> & {
-  skills?: ReadonlyArray<string> | undefined;
-  topics?: ReadonlyArray<string> | undefined;
-  notes: ReadonlyArray<{ scope: string; body: string; revision: number }>;
-};
 interface Job {
   id: string;
   bot_id: string;
@@ -69,36 +64,10 @@ const isBotError = Schema.is(BotRequestError);
 const decodeContext = Schema.decodeEffect(Store.botContextJson);
 const decodeAttachments = Schema.decodeEffect(Store.attachmentsJson);
 export const toBotError = (e: unknown) => (isBotError(e) ? e : fault("unavailable"));
-const utf8 = new TextEncoder();
-export function botBriefing(snapshot: Snapshot): string | null {
-  const core = [
-    snapshot.name,
-    snapshot.purpose,
-    ...(snapshot.skills?.map((name) => "$" + name) ?? []),
-    ...snapshot.notes.map(
-      (n) => (n.scope ? "Project notes" : "Shared notes") + " (v" + n.revision + ")\n" + n.body,
-    ),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  let remaining = 12_288 - utf8.encode(core).byteLength;
-  if (remaining < 0) return null;
-  let text = core;
-  for (const line of [
-    "\n\nUse t3_bot_read_memory to list or read Markdown topics when relevant.",
-    ...(snapshot.topics ?? []).map((topic) => "\n" + topic),
-  ]) {
-    const bytes = utf8.encode(line).byteLength;
-    if (bytes > remaining) break;
-    text += line;
-    remaining -= bytes;
-  }
-  return text;
-}
-
 const make = Effect.gen(function* () {
   const store = yield* Store.BotStore;
   const feedback = yield* Feedback.make;
+  const apps = yield* BotConnectedApps.make;
   const known = yield* store.sql<{ id: string }>`SELECT id FROM bots`;
   yield* Effect.forEach(
     known,
@@ -290,8 +259,6 @@ const make = Effect.gen(function* () {
       ? b.runtimeMode
       : snapshot.runtimeMode;
     const config = yield* selection(j.project_id, snapshot.modelSelection, mode);
-    const context = botBriefing(snapshot);
-    if (context === null) return yield* fault("memory_limit");
     if (snapshot.skills?.length) {
       const project = yield* projects.getById(j.project_id);
       if (Option.isNone(project)) return yield* fault("project");
@@ -349,7 +316,7 @@ const make = Effect.gen(function* () {
           : { type: "root" },
       initialMessage: {
         messageId: MessageId.make(j.current_thread),
-        text: [context, j.instruction, j.completion].filter(Boolean).join("\n\n"),
+        text: [j.instruction, j.completion].filter(Boolean).join("\n\n"),
         attachments,
       },
       createdBy: "user",
@@ -492,7 +459,7 @@ const make = Effect.gen(function* () {
       yield* store.requireEnabled;
       const old = b.homeThreadId;
       const previous = old ? yield* threads.getThreadShell(old) : null;
-      const { home: workspace, topics } = yield* store.workspace.context(botId, null);
+      const workspace = yield* store.workspace.ensure(botId);
       if (
         old &&
         previous &&
@@ -522,11 +489,6 @@ const make = Effect.gen(function* () {
         threadId = (yield* store.profile(botId)).homeThreadId;
       }
       if (!threadId) return yield* fault("paused");
-      const notes = (yield* store.memory({ botId, projectId: null })).entries
-        .slice(0, 1)
-        .map((n) => ({ ...n, scope: "", body: n.text }));
-      const context = botBriefing({ ...b, notes, topics });
-      if (context === null) return yield* fault("memory_limit");
       yield* launches.launch({
         commandId: CommandId.make(threadId),
         threadId,
@@ -536,11 +498,6 @@ const make = Effect.gen(function* () {
         ...config,
         interactionMode: "default",
         workspaceStrategy: { type: "existing_worktree", worktreePath: workspace.root },
-        initialMessage: {
-          messageId: MessageId.make(threadId),
-          text: context,
-          attachments: [],
-        },
         createdBy: "user",
         creationSource: "server",
       });
@@ -621,7 +578,7 @@ const make = Effect.gen(function* () {
   });
   const submit = Effect.fn("BotService.submit")(function* (
     input: BotSubmitInput,
-    origin?: { external: boolean; ceiling: RuntimeMode },
+    origin?: { external: boolean; ceiling: RuntimeMode; handoff?: boolean },
   ) {
     if (input.sourceThreadId !== undefined) {
       const source = yield* threads.getThreadShell(input.sourceThreadId);
@@ -629,7 +586,9 @@ const make = Effect.gen(function* () {
         !source ||
         source.deletedAt !== null ||
         (source.projectId !== input.projectId &&
-          (yield* store.homeOwner(source.id)) !== input.botId)
+          (origin?.handoff
+            ? !(yield* store.homeOwner(source.id))
+            : (yield* store.homeOwner(source.id)) !== input.botId))
       )
         return yield* fault("project");
     }
@@ -646,9 +605,12 @@ const make = Effect.gen(function* () {
   return {
     ...store,
     ...feedback,
+    apps,
     removalPlan: removal.removalPlan,
     remove: removal.remove,
     submit,
+    handoff: (input: BotSubmitInput, ceiling: RuntimeMode) =>
+      submit(input, { external: false, ceiling, handoff: true }),
     home,
     schedule,
   };
