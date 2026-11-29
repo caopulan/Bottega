@@ -1,4 +1,6 @@
-import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
+import { DIFF_THEME_NAMES } from "~/lib/diffRendering";
+import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { preloadHighlighter } from "@pierre/diffs";
 import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { StrictMode, type ReactNode } from "react";
@@ -267,7 +269,11 @@ describe("source file focus", () => {
     style.textContent = appCss;
     document.head.append(style);
     using _style = { [Symbol.dispose]: () => style.remove() };
-    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    await preloadHighlighter({
+      themes: Object.values(DIFF_THEME_NAMES),
+      preferredHighlighter: PREFERRED_HIGHLIGHTER,
+      langs: ["typescript"],
+    });
     const panel = () => (
       <div {...workspaceAreaProps("panel", 1, "Workspace panel")}>
         <div data-right-panel-surface-content>{filePreview("server.ts")}</div>
@@ -317,7 +323,11 @@ describe("source file focus", () => {
     style.textContent = appCss;
     document.head.append(style);
     using _style = { [Symbol.dispose]: () => style.remove() };
-    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    await preloadHighlighter({
+      themes: Object.values(DIFF_THEME_NAMES),
+      preferredHighlighter: PREFERRED_HIGHLIGHTER,
+      langs: ["typescript"],
+    });
     state.file = {
       relativePath: "server.ts",
       contents: "const server = 1;\n",
@@ -360,7 +370,11 @@ describe("source file scroll", () => {
     style.textContent = appCss;
     document.head.append(style);
     using _style = { [Symbol.dispose]: () => style.remove() };
-    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    await preloadHighlighter({
+      themes: Object.values(DIFF_THEME_NAMES),
+      preferredHighlighter: PREFERRED_HIGHLIGHTER,
+      langs: ["typescript"],
+    });
     const sourceFile = (relativePath: string, lines: number) => {
       const contents = Array.from({ length: lines }, (_, i) => `const line${i} = ${i};`).join("\n");
       state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
@@ -393,7 +407,11 @@ describe("source file scroll", () => {
     style.textContent = appCss;
     document.head.append(style);
     using _style = { [Symbol.dispose]: () => style.remove() };
-    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    await preloadHighlighter({
+      themes: Object.values(DIFF_THEME_NAMES),
+      preferredHighlighter: PREFERRED_HIGHLIGHTER,
+      langs: ["typescript"],
+    });
     const contents = Array.from({ length: 2000 }, (_, i) => `const line${i} = ${i};`).join("\n");
     state.file = { relativePath: "a.ts", contents, byteLength: contents.length, truncated: false };
     const otherThread = { environmentId, threadId: ThreadId.make("other-thread") };
@@ -436,7 +454,11 @@ describe("source file scroll", () => {
       style.textContent = appCss;
       document.head.append(style);
       using _style = { [Symbol.dispose]: () => style.remove() };
-      await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+      await preloadHighlighter({
+        themes: Object.values(DIFF_THEME_NAMES),
+        preferredHighlighter: PREFERRED_HIGHLIGHTER,
+        langs: ["typescript"],
+      });
       const contents = Array.from({ length: 2000 }, (_, i) => `const line${i} = ${i};`).join("\n");
       state.file = { relativePath: path, contents, byteLength: contents.length, truncated: false };
       const first = { environmentId, threadId: ThreadId.make(`mounted-first:${path}`) };
@@ -505,7 +527,11 @@ describe("source file scroll", () => {
       style.textContent = appCss;
       document.head.append(style);
       using _style = { [Symbol.dispose]: () => style.remove() };
-      await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["markdown"] });
+      await preloadHighlighter({
+        themes: Object.values(DIFF_THEME_NAMES),
+        preferredHighlighter: PREFERRED_HIGHLIGHTER,
+        langs: ["markdown"],
+      });
 
       const lines = Array.from({ length: 400 }, (_, index) => `line ${index + 1} markdown content`);
       const contents = `${lines.join("\n")}\n`;
@@ -614,7 +640,11 @@ describe("source file scroll", () => {
     style.textContent = appCss;
     document.head.append(style);
     using _style = { [Symbol.dispose]: () => style.remove() };
-    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    await preloadHighlighter({
+      themes: Object.values(DIFF_THEME_NAMES),
+      preferredHighlighter: PREFERRED_HIGHLIGHTER,
+      langs: ["typescript"],
+    });
     const wrapped = "wrap ".repeat(60);
     const lines = Array.from({ length: 800 }, (_, i) => `const line${i} = "${wrapped}";`);
     lines.push(
