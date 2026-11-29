@@ -105,6 +105,26 @@ it("combines the tightest quotas and only sessions that need the user", () => {
     ["Kimi Code", 10],
     ["Codex", 40],
   ]);
+  const more = buildWorkspaceStatusWidgetSnapshot(snapshot, groups, {
+    ...usage,
+    providers: [
+      ...usage.providers,
+      ...["Claude", "Gemini", "Cursor", "Antigravity"].map((name, index) => ({
+        name,
+        detail: "",
+        expiresAt: Date.parse(now) + 600000,
+        totalWindows: 1,
+        windows: [{ label: "Weekly", remaining: (index + 1) * 15, reset: "" }],
+      })),
+    ],
+  });
+  expect(more.quotas.map((quota) => quota.name)).toEqual([
+    "Kimi Code",
+    "Claude",
+    "Gemini",
+    "Codex",
+  ]);
+  expect(more.hiddenQuotaCount).toBe(2);
   const observedAt = Date.parse(now);
   const timeline = workspaceStatusWidgetTimeline(widget, observedAt);
   expect(timeline.map((entry) => entry.date.getTime())).toEqual([

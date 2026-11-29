@@ -27,6 +27,8 @@ function WorkspaceStatusWidget(
   const primary = { type: "hierarchical", style: "primary" } as const;
   const secondary = { type: "hierarchical", style: "secondary" } as const;
   const quotas = props.quotas ?? [];
+  const compact = quotas.length > 2;
+  const hidden = props.hiddenQuotaCount ?? 0;
   const working = props.workingCount ?? 0;
   const attention = props.attentionCount ?? 0;
   const stateLabel = !loaded
@@ -37,7 +39,7 @@ function WorkspaceStatusWidget(
   return (
     <VStack
       alignment="leading"
-      spacing={3}
+      spacing={compact ? 1 : 3}
       modifiers={[
         containerBackground("clear", "widget"),
         ...(props.url ? [widgetURL(props.url)] : []),
@@ -45,6 +47,11 @@ function WorkspaceStatusWidget(
     >
       <HStack spacing={4}>
         <Text modifiers={[font({ size: 12, weight: "bold" }), foregroundStyle(primary)]}>T3</Text>
+        {hidden > 0 ? (
+          <Text
+            modifiers={[font({ size: 10, weight: "medium" }), foregroundStyle(secondary)]}
+          >{`+${hidden}`}</Text>
+        ) : null}
         <Spacer minLength={2} />
         {current ? (
           <HStack
@@ -106,56 +113,75 @@ function WorkspaceStatusWidget(
         quotas.map((quota) => {
           const expired = now >= quota.expiresAt || !props.connected;
           const detail = `${quota.name} · ${quota.label}`;
-          return (
-            <VStack
-              key={quota.name}
-              alignment="leading"
-              spacing={1}
+          const title = (
+            <Text
               modifiers={[
-                accessibilityElement("ignore"),
-                accessibilityLabel(
-                  `${detail}, ${quota.remaining}%${expired ? `, ${props.text?.stale ?? "Out of date"}` : ""}`,
-                ),
+                font({ size: compact ? 9.5 : 10, weight: "medium" }),
+                lineLimit(1),
+                minimumScaleFactor(0.8),
+                foregroundStyle(expired ? secondary : primary),
+                ...(compact ? [frame({ width: 68, alignment: "leading" })] : []),
               ]}
             >
-              <HStack spacing={3}>
-                <Text
-                  modifiers={[
-                    font({ size: 10, weight: "medium" }),
-                    lineLimit(1),
-                    foregroundStyle(expired ? secondary : primary),
-                  ]}
-                >
-                  {detail}
-                </Text>
-                <Spacer minLength={2} />
-                {expired ? (
-                  <Image
-                    systemName="clock"
-                    modifiers={[font({ size: 9 }), foregroundStyle(secondary)]}
-                  />
-                ) : quota.remaining <= 10 ? (
-                  <Image
-                    systemName="exclamationmark.triangle.fill"
-                    modifiers={[font({ size: 9 }), foregroundStyle(primary)]}
-                  />
-                ) : null}
-                <Text
-                  modifiers={[
-                    font({ size: 10, weight: "semibold" }),
-                    lineLimit(1),
-                    foregroundStyle(expired ? secondary : primary),
-                  ]}
-                >{`${quota.remaining}%`}</Text>
-              </HStack>
-              <ProgressView
-                value={quota.remaining / 100}
+              {compact ? quota.name : detail}
+            </Text>
+          );
+          const reading = (
+            <HStack
+              spacing={2}
+              modifiers={compact ? [frame({ width: 38, alignment: "trailing" })] : []}
+            >
+              {expired ? (
+                <Image
+                  systemName="clock"
+                  modifiers={[font({ size: 9 }), foregroundStyle(secondary)]}
+                />
+              ) : quota.remaining <= 10 ? (
+                <Image
+                  systemName="exclamationmark.triangle.fill"
+                  modifiers={[font({ size: 9 }), foregroundStyle(primary)]}
+                />
+              ) : null}
+              <Text
                 modifiers={[
-                  progressViewStyle("linear"),
-                  frame({ height: 3 }),
+                  font({ size: compact ? 9.5 : 10, weight: "semibold" }),
+                  lineLimit(1),
                   foregroundStyle(expired ? secondary : primary),
+                  ...(compact ? [frame({ width: 27, alignment: "trailing" })] : []),
                 ]}
-              />
+              >{`${quota.remaining}%`}</Text>
+            </HStack>
+          );
+          const bar = (
+            <ProgressView
+              value={quota.remaining / 100}
+              modifiers={[
+                progressViewStyle("linear"),
+                frame({ height: 3 }),
+                foregroundStyle(expired ? secondary : primary),
+              ]}
+            />
+          );
+          const accessible = [
+            accessibilityElement("ignore"),
+            accessibilityLabel(
+              `${detail}, ${quota.remaining}%${expired ? `, ${props.text?.stale ?? "Out of date"}` : ""}`,
+            ),
+          ];
+          return compact ? (
+            <HStack key={quota.name} spacing={3} modifiers={accessible}>
+              {title}
+              {bar}
+              {reading}
+            </HStack>
+          ) : (
+            <VStack key={quota.name} alignment="leading" spacing={1} modifiers={accessible}>
+              <HStack spacing={3}>
+                {title}
+                <Spacer minLength={2} />
+                {reading}
+              </HStack>
+              {bar}
             </VStack>
           );
         })

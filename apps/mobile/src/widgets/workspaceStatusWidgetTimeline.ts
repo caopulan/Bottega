@@ -12,30 +12,31 @@ export function buildWorkspaceStatusWidgetSnapshot(
   usage: SubscriptionUsageSnapshot,
   resolve: MessageResolver = m,
 ) {
+  const quotas = usage.providers
+    .flatMap((quota) => {
+      const tightest = quota.windows.reduce<(typeof quota.windows)[number] | undefined>(
+        (lowest, window) => (!lowest || window.remaining < lowest.remaining ? window : lowest),
+        undefined,
+      );
+      return tightest
+        ? [
+            {
+              name: quota.name,
+              label: tightest.label,
+              remaining: Math.max(0, Math.min(100, Math.round(tightest.remaining))),
+              expiresAt: quota.expiresAt,
+            },
+          ]
+        : [];
+    })
+    .sort((a, b) => a.remaining - b.remaining);
   return {
     connected: workspace.connected,
     workingCount: groups.find((group) => group.kind === "working")?.items.length ?? 0,
     attentionCount: workspace.attentionCount,
     url: workspace.attentionCount > 0 ? workspace.attentionUrl : workspace.usageUrl,
-    quotas: usage.providers
-      .flatMap((quota) => {
-        const tightest = quota.windows.reduce<(typeof quota.windows)[number] | undefined>(
-          (lowest, window) => (!lowest || window.remaining < lowest.remaining ? window : lowest),
-          undefined,
-        );
-        return tightest
-          ? [
-              {
-                name: quota.name,
-                label: tightest.label,
-                remaining: Math.max(0, Math.min(100, Math.round(tightest.remaining))),
-                expiresAt: quota.expiresAt,
-              },
-            ]
-          : [];
-      })
-      .sort((a, b) => a.remaining - b.remaining)
-      .slice(0, 2),
+    quotas: quotas.slice(0, 4),
+    hiddenQuotaCount: Math.max(0, quotas.length - 4),
     text: {
       working: resolve(msg("Working", { $context: "thread status" })),
       attention: workspace.text.needsAttention,
