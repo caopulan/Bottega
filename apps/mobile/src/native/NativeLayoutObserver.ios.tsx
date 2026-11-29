@@ -3,8 +3,6 @@ import type { NativeSyntheticEvent, ViewProps } from "react-native";
 import type { NativeLayoutMetrics } from "../lib/reserved-regions";
 
 interface ObserverProps extends ViewProps {
-  readonly observeWorkspaceBar?: boolean;
-  readonly workspaceTabLabels?: ReadonlyArray<string>;
   readonly onMetricsChange?: (event: NativeSyntheticEvent<NativeLayoutMetrics>) => void;
 }
 
@@ -23,14 +21,10 @@ const Observer = resolveObserver();
 
 export function NativeLayoutObserver(props: {
   readonly onChange?: (metrics: NativeLayoutMetrics) => void;
-  readonly observeWorkspaceBar?: boolean;
-  readonly workspaceTabLabels?: ReadonlyArray<string>;
 }) {
   return Observer ? (
     <Observer
       pointerEvents="none"
-      observeWorkspaceBar={props.observeWorkspaceBar ?? false}
-      workspaceTabLabels={props.workspaceTabLabels ?? []}
       onMetricsChange={props.onChange ? (event) => props.onChange?.(event.nativeEvent) : undefined}
       style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
     />

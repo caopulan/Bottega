@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { steadyNavigationThreadShellsAtom } from "../../../state/threads";
+import { environmentThreadShells } from "../../../state/threads";
 import { useProjects } from "../../../state/entities";
 import { useThreadListNow } from "../../threads/use-thread-list-now";
 import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
@@ -17,7 +17,7 @@ import { Menu } from "../../../components/ui/Menu";
 import { cn } from "../../../lib/cn";
 import { SidebarSessionFrame } from "../../threads/SidebarSessionFrame";
 
-const groups = {
+export const WORKSPACE_STATUS_META = {
   working: {
     label: msg("Working", { $context: "thread status" }),
     frame: "working",
@@ -40,7 +40,8 @@ const groups = {
 >;
 
 export function useWorkspaceStatusGroups() {
-  const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const threads = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  const delegatedUnderParent = useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
   const projects = useProjects();
   const now = useThreadListNow(threads);
   const projectByKey = useMemo(
@@ -51,13 +52,13 @@ export function useWorkspaceStatusGroups() {
     () =>
       buildSidebarStatusGroups({
         threads,
-        delegatedUnderParent: new Set(),
+        delegatedUnderParent,
         localLastVisitedAtById: {},
         projectByKey,
         projectDisplayNameByKey: new Map(),
         now,
       }),
-    [threads, projectByKey, now],
+    [threads, delegatedUnderParent, projectByKey, now],
   );
 }
 
@@ -94,10 +95,10 @@ export function WorkspaceStatusControls(props: {
   });
   const count = statusGroups.reduce((sum, group) => sum + group.items.length, 0);
   const summary = statusGroups
-    .map((group) => `${m(groups[group.kind].label)}, ${group.items.length}`)
+    .map((group) => `${m(WORKSPACE_STATUS_META[group.kind].label)}, ${group.items.length}`)
     .join(", ");
   const renderCounter = (
-    meta: (typeof groups)[SidebarStatusGroupKind],
+    meta: (typeof WORKSPACE_STATUS_META)[SidebarStatusGroupKind],
     count: number,
     label: string,
   ) => (
@@ -128,12 +129,12 @@ export function WorkspaceStatusControls(props: {
           accessibilityLabel={summary}
           actions={statusGroups.map((group) => ({
             id: group.kind,
-            title: `${m(groups[group.kind].label)} (${group.items.length})`,
+            title: `${m(WORKSPACE_STATUS_META[group.kind].label)} (${group.items.length})`,
             subactions: group.items.map(action),
           }))}
           onPressAction={({ nativeEvent }) => select(nativeEvent.event)}
         >
-          {renderCounter(groups[kind], count, summary)}
+          {renderCounter(WORKSPACE_STATUS_META[kind], count, summary)}
         </Menu>
       </View>
     );
@@ -146,7 +147,7 @@ export function WorkspaceStatusControls(props: {
       ]}
     >
       {statusGroups.map((group) => {
-        const meta = groups[group.kind];
+        const meta = WORKSPACE_STATUS_META[group.kind];
         const title = m(meta.label);
         const label = `${title}, ${group.items.length}`;
         return (

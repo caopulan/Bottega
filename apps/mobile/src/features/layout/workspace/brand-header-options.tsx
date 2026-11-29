@@ -36,11 +36,12 @@ export function getConnectionAwareBrandHeaderOptions(opts: {
     ...getCompactBrandHeaderOptions(opts.fallbackTitleStyle, opts.resolve),
     headerTitle: () => (
       <WorkspaceConnectionTitle
-        brand={<CompactBrandTitle fit />}
+        brand={<CompactBrandTitle fit hideStage={maxWidth < 240} />}
         trailing={
           <WorkspaceEnvironmentFilter
             onOpenEnvironments={opts.onOpenEnvironments}
-            compact={maxWidth < 200}
+            compact={maxWidth < 155}
+            maxWidth={Math.max(30, maxWidth - 86)}
           />
         }
         maxWidth={maxWidth}

@@ -21,21 +21,6 @@ export interface NativeLayoutMetrics {
   readonly reservedRegions: ReadonlyArray<ReservedRegion>;
   /** How far above the bottom edge UIKit floats a 48pt bottom bar, level with its tab bar. iOS 27.1+. */
   readonly bottomBarInset?: number;
-  readonly workspaceBarReady?: boolean;
-  readonly workspaceBar?: {
-    readonly tabBar: {
-      readonly x: number;
-      readonly y: number;
-      readonly width: number;
-      readonly height: number;
-    };
-    readonly occupied: ReadonlyArray<{
-      readonly x: number;
-      readonly y: number;
-      readonly width: number;
-      readonly height: number;
-    }>;
-  };
 }
 
 function isFullHeightDivision(region: ReservedRegion, metrics: NativeLayoutMetrics) {

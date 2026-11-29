@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import { View, useWindowDimensions, type NativeSyntheticEvent } from "react-native";
+import { View, type NativeSyntheticEvent } from "react-native";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
@@ -32,9 +32,6 @@ import type { NativeLayoutMetrics } from "../../../lib/reserved-regions";
 import { useCompactWorkspaceTabs, useSystemWorkspaceTabBar } from "./useSystemWorkspaceTabBar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
-import { NativeLayoutObserver } from "../../../native/NativeLayoutObserver";
-import { WorkspaceStatusControls, useWorkspaceStatusGroups } from "./WorkspaceStatusControls";
-import { workspaceStatusPlacement } from "./workspace-status-placement";
 import { WorkspaceDockFallbackContext } from "./WorkspaceDockFallbackContext";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
@@ -156,74 +153,8 @@ export function WorkspaceNativeTabs(props: {
   const selectTab = useSelectWorkspaceTab();
   const [provenance, setProvenance] = useState(0);
   const systemTabBar = useSystemWorkspaceTabBar();
-  const statusGroups = useWorkspaceStatusGroups();
   const nativeMetrics = useNativeLayoutMetrics();
-  const window = useWindowDimensions();
-  const [hostSize, setHostSize] = useState<{ width: number; height: number } | null>(null);
-  const [barMetrics, setBarMetrics] = useState<NativeLayoutMetrics | null>(null);
-  const [fallback, setFallback] = useState<{
-    key: string;
-    region: { left: number; width: number };
-  } | null>(null);
-  const geometryKey = `${window.width}:${window.height}:${nativeMetrics?.verticalBarEdge ?? "none"}`;
-  const measurementMatches =
-    barMetrics !== null &&
-    Math.abs(barMetrics.width - (hostSize?.width ?? window.width)) < 2 &&
-    Math.abs(barMetrics.height - (hostSize?.height ?? window.height)) < 2 &&
-    Math.abs(barMetrics.width - window.width) < 2;
-  const currentGeometry =
-    barMetrics?.workspaceBar && measurementMatches
-      ? {
-          ...barMetrics,
-          ...barMetrics.workspaceBar,
-          verticalBarEdge: (barMetrics.workspaceBar.tabBar.height >
-          barMetrics.workspaceBar.tabBar.width * 1.3
-            ? barMetrics.workspaceBar.tabBar.x + barMetrics.workspaceBar.tabBar.width / 2 <
-              barMetrics.width / 2
-              ? "left"
-              : "right"
-            : "none") as NativeLayoutMetrics["verticalBarEdge"],
-          occupied: [
-            ...barMetrics.workspaceBar.occupied,
-            ...barMetrics.reservedRegions.filter((region) => region.kind === "division"),
-          ],
-        }
-      : null;
-  const statusPlacement = currentGeometry
-    ? workspaceStatusPlacement(currentGeometry, statusGroups.length)
-    : null;
-  const customSystemDock = systemTabBar && fallback?.key === geometryKey;
-  if (
-    systemTabBar &&
-    !props.hidden &&
-    statusGroups.length > 0 &&
-    currentGeometry?.verticalBarEdge === "none" &&
-    statusPlacement === null &&
-    !customSystemDock
-  )
-    setFallback({
-      key: geometryKey,
-      region: { left: currentGeometry.tabBar.x, width: currentGeometry.tabBar.width },
-    });
-
-  if (
-    systemTabBar &&
-    !props.hidden &&
-    !customSystemDock &&
-    statusGroups.length > 0 &&
-    measurementMatches &&
-    !barMetrics?.workspaceBar &&
-    barMetrics?.workspaceBarReady &&
-    (nativeMetrics?.verticalBarEdge ?? "none") === "none"
-  ) {
-    setFallback({
-      key: geometryKey,
-      region: {
-        left: barMetrics.safeArea.left,
-        width: Math.max(0, barMetrics.width - barMetrics.safeArea.left - barMetrics.safeArea.right),
-      },
-    });
-  }
+  const customSystemDock = systemTabBar && (nativeMetrics?.verticalBarEdge ?? "none") === "none";
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -269,20 +200,12 @@ export function WorkspaceNativeTabs(props: {
   }, [prewarmReady, prewarm]);
   const request = { selectedScreenKey, baseProvenance: provenance };
   return (
-    <View
-      style={{ flex: 1 }}
-      onLayout={(event) => {
-        const { width, height } = event.nativeEvent.layout;
-        setHostSize((old) =>
-          old?.width === width && old.height === height ? old : { width, height },
-        );
-      }}
-    >
+    <View style={{ flex: 1 }}>
       <WorkspaceDockFallbackContext value={customSystemDock}>
         <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
           <Tabs.Host
             navStateRequest={request}
-            tabBarHidden={props.hidden || !systemTabBar || customSystemDock}
+            tabBarHidden={true}
             ios={{
               tabBarControllerMode: "tabBar",
               tabBarMinimizeBehavior: "never",
@@ -354,30 +277,7 @@ export function WorkspaceNativeTabs(props: {
           </Tabs.Host>
         </WorkspaceColumnMetricsContext>
       </WorkspaceDockFallbackContext>
-      {systemTabBar && !props.hidden && !customSystemDock ? (
-        <>
-          <NativeLayoutObserver
-            observeWorkspaceBar
-            workspaceTabLabels={[
-              ...primaryTabs.map((tab) => m(WORKSPACE_TAB_LABELS[tab])),
-              gt("Settings"),
-            ]}
-            onChange={setBarMetrics}
-          />
-          {statusPlacement ? (
-            <WorkspaceStatusControls
-              statusGroups={statusGroups}
-              compact={statusPlacement.compact}
-              direction={statusPlacement.direction}
-              size={statusPlacement.size}
-              style={{ position: "absolute", left: statusPlacement.x, top: statusPlacement.y }}
-            />
-          ) : null}
-        </>
-      ) : null}
-      {customSystemDock && !props.hidden ? (
-        <WorkspaceTabDock placement="window" region={fallback?.region} />
-      ) : null}
+      {systemTabBar && !props.hidden ? <WorkspaceTabDock placement="system" /> : null}
       {(deviceType === "pad" ||
         compactTabs ||
         (layout.variant === "medium" &&
@@ -385,7 +285,7 @@ export function WorkspaceNativeTabs(props: {
       !props.hidden &&
       !props.tabsInSidebarColumn &&
       !hiddenWithSidebar &&
-      !customSystemDock ? (
+      !systemTabBar ? (
         <WorkspaceTabDock placement="window" />
       ) : null}
     </View>

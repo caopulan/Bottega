@@ -61,7 +61,10 @@ function WorkspaceRootTitle(props: {
   const gt = useGT();
   const m = useMessages();
   const { state, settingsOpen } = useWorkspaceTabs()!;
-  const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
+  const maxWidth = Math.max(
+    0,
+    Math.min(props.columnWidth - (use(HeaderItemsWidthContext) ?? 160), props.columnWidth - 64),
+  );
   const enabled = useEnabledNavigationTabs();
   const tabTitle = settingsOpen
     ? gt("Settings")
@@ -78,6 +81,7 @@ function WorkspaceRootTitle(props: {
             <CompactBrandTitle
               accessibilityLabel={gt("{product}, {title}", { product: "T3 Code", title: tabTitle })}
               fit
+              hideStage={maxWidth < 240}
             />
           )
         }
@@ -86,7 +90,8 @@ function WorkspaceRootTitle(props: {
           !settingsOpen && state.selectedTab === "threads" ? (
             <WorkspaceEnvironmentFilter
               onOpenEnvironments={props.onOpenEnvironments}
-              compact={maxWidth < 200}
+              compact={maxWidth < 155}
+              maxWidth={Math.max(30, maxWidth - 86)}
             />
           ) : undefined
         }

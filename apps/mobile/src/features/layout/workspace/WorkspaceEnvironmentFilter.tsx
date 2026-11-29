@@ -12,6 +12,7 @@ import { homeListFilterEnvironments } from "../../home/home-list-filter-menu";
 export function WorkspaceEnvironmentFilter(props: {
   readonly onOpenEnvironments: () => void;
   readonly compact?: boolean;
+  readonly maxWidth?: number;
 }) {
   const gt = useGT();
   const { environments: workspaceEnvironments, state } = useWorkspaceState();
@@ -39,7 +40,7 @@ export function WorkspaceEnvironmentFilter(props: {
     { id: "manage", title: gt("Environments"), image: "gearshape" },
   ];
   return (
-    <View className="min-w-0 shrink">
+    <View className="min-w-0 shrink" style={{ maxWidth: props.maxWidth }}>
       <Menu
         title={gt("Environments")}
         actions={actions}
