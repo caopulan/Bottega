@@ -8,6 +8,7 @@ import { m } from "../i18n/messages";
 
 import type {
   ModelCapabilities,
+  ModelFavorite,
   ModelSelection,
   ProjectId,
   RuntimeMode,
@@ -38,6 +39,9 @@ function disallowedProviderText(organization: string | undefined, label: string)
 }
 export type ModelOption = {
   readonly key: string;
+  readonly catalogKey?: string;
+  readonly preserveSelectionOptions?: boolean;
+  readonly favoriteEntry?: ModelFavorite;
   readonly label: string;
   readonly shortName?: string;
   readonly subtitle: string;

@@ -363,6 +363,9 @@ export function SourceControlWritingSettingsSection() {
                       environmentId={environmentId}
                       activeInstanceId={reviewGuideSelection.instanceId}
                       model={reviewGuideSelection.model}
+                      activeModelOptions={
+                        mixedReviewGuideModel ? undefined : reviewGuideSelection.options
+                      }
                       lockedProvider={null}
                       instanceEntries={instanceEntries}
                       modelOptionsByInstance={reviewGuideModelOptionsByInstance}
@@ -370,7 +373,7 @@ export function SourceControlWritingSettingsSection() {
                       triggerAriaLabel={gt("Review guide model")}
                       {...(mixedReviewGuideModel ? { triggerLabel: gt("Mixed") } : {})}
                       getModelDisabledReason={writerModelDisabledReason}
-                      onInstanceModelChange={(instanceId, model) => {
+                      onInstanceModelChange={(instanceId, model, modelOptions) => {
                         const reason = writerModelDisabledReason(instanceId, model);
                         if (reason) {
                           toastManager.add({
@@ -385,6 +388,7 @@ export function SourceControlWritingSettingsSection() {
                             mixedReviewGuideModel ? null : reviewGuideSelection,
                             instanceId,
                             model,
+                            modelOptions,
                           ),
                         });
                       }}
@@ -579,7 +583,8 @@ export function SourceControlWritingSettingsSection() {
                         }
                       : {})}
                     getModelDisabledReason={writerModelDisabledReason}
-                    onInstanceModelChange={(instanceId, model) => {
+                    activeModelOptions={mixedWriterModel ? undefined : activeSelection.options}
+                    onInstanceModelChange={(instanceId, model, modelOptions) => {
                       const reason = writerModelDisabledReason(instanceId, model);
                       if (reason) {
                         toastManager.add({
@@ -594,6 +599,7 @@ export function SourceControlWritingSettingsSection() {
                           mixedWriterModel ? null : activeSelection,
                           instanceId,
                           model,
+                          modelOptions,
                         ),
                       });
                     }}

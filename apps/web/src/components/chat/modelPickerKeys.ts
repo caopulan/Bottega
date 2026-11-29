@@ -1,11 +1,21 @@
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId, ProviderOptionSelection } from "@t3tools/contracts";
+import { modelFavoriteIdentityKey } from "@t3tools/shared/model";
 
 const MODEL_KEY_PREFIX = "model:";
+const FAVORITE_KEY_PREFIX = "favorite:";
 const LEGACY_SECTION_KEY_PREFIX = "legacy-models:";
 const SUB_PROVIDER_SECTION_KEY_PREFIX = "sub-provider:";
 
 export function modelPickerModelKey(instanceId: ProviderInstanceId, slug: string): string {
   return `${MODEL_KEY_PREFIX}${instanceId.length}:${instanceId}${slug}`;
+}
+
+export function modelPickerFavoriteKey(
+  instanceId: ProviderInstanceId,
+  slug: string,
+  options: ReadonlyArray<ProviderOptionSelection> | undefined,
+): string {
+  return `${FAVORITE_KEY_PREFIX}${modelFavoriteIdentityKey({ provider: instanceId, model: slug, options })}`;
 }
 
 export function parseModelPickerModelKey(

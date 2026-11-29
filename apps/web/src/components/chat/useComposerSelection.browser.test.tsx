@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ProviderOptionSelection,
   RunId,
   ThreadId,
   type ServerProvider,
@@ -83,6 +84,7 @@ function Picker(props: {
   thread: EnvironmentThreadShell;
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
+  modelOptions?: ReadonlyArray<ProviderOptionSelection>;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
 }) {
   const { onProviderModelSelectStable } = useComposerSelection({
@@ -107,7 +109,13 @@ function Picker(props: {
   return (
     <button
       type="button"
-      onClick={() => onProviderModelSelectStable(cursor, props.model ?? stored.model)}
+      onClick={() =>
+        onProviderModelSelectStable(
+          cursor,
+          props.model ?? stored.model,
+          props.modelOptions !== undefined ? { modelOptions: props.modelOptions } : undefined,
+        )
+      }
     >
       Pick the model
     </button>
@@ -228,4 +236,125 @@ it("keeps a queued edit's model pick in its own draft", async () => {
   );
   expect(store.getComposerDraft(threadRef)).toBeNull();
   expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+it("applies a favorite's thinking and speed options even when staying on the same model", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = cursorThread("thread-cursor-favorite-same-model");
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  const nextOptions: ReadonlyArray<ProviderOptionSelection> = [
+    { id: "effort", value: "high" },
+    { id: "fastMode", value: true },
+  ];
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={null} model={stored.model} modelOptions={nextOptions} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: {
+          threadId: thread.id,
+          modelSelection: {
+            instanceId: cursor,
+            model: stored.model,
+            options: nextOptions,
+          },
+        },
+      }),
+    ),
+  );
+  expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[cursor]).toEqual({
+    instanceId: cursor,
+    model: stored.model,
+    options: nextOptions,
+  });
+});
+
+it("resets options to defaults when picking a favorite saved with an empty snapshot", async () => {
+  const { setModelSelection } = setup();
+  let resolveFirstSave!: () => void;
+  setModelSelection
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirstSave = () => resolve(AsyncResult.success(undefined));
+        }),
+    )
+    .mockResolvedValue(AsyncResult.success(undefined));
+  const thread = cursorThread("thread-cursor-favorite-empty-snapshot");
+  const threadRef = scopeThreadRef(environmentId, thread.id);
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  useComposerDraftStore.setState((state) => ({
+    ...state,
+    stickyOptionsByModelByProvider: {
+      ...state.stickyOptionsByModelByProvider,
+      [cursor]: {
+        [stored.model]: [{ id: "effort", value: "xhigh" }],
+        "auto-smart": [{ id: "effort", value: "high" }],
+      },
+    },
+  }));
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={null} model={stored.model} modelOptions={[]} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: {
+          threadId: thread.id,
+          modelSelection: { instanceId: cursor, model: stored.model },
+        },
+      }),
+    ),
+  );
+  // Before the server echo replaces thread.modelSelection, the explicit empty snapshot overrides stored options.
+  expect(
+    deriveEffectiveComposerModelState({
+      draft: useComposerDraftStore.getState().getComposerDraft(threadRef),
+      threadStarted: false,
+      providers,
+      selectedProvider: ProviderDriverKind.make("cursor"),
+      selectedInstanceId: cursor,
+      threadModelSelection: thread.modelSelection,
+      projectModelSelection: null,
+      settings: DEFAULT_UNIFIED_SETTINGS,
+    }).modelOptions,
+  ).toBeNull();
+  expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[cursor]).toEqual({
+    instanceId: cursor,
+    model: stored.model,
+  });
+  resolveFirstSave();
+
+  // Switching to another model via a default-config favorite also ignores remembered options.
+  await screen.rerender(
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={null} model="auto-smart" modelOptions={[]} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        input: {
+          threadId: thread.id,
+          modelSelection: { instanceId: cursor, model: "auto-smart" },
+        },
+      }),
+    ),
+  );
+  expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[cursor]).toEqual({
+    instanceId: cursor,
+    model: "auto-smart",
+  });
 });

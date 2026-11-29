@@ -3,6 +3,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderInstanceId,
+  type ProviderOptionSelection,
   type ServerSettings,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
@@ -116,15 +117,17 @@ const settingsAtom = (id: EnvironmentId) =>
 
 function FavoriteEditor({
   environmentId,
+  options,
   toggles,
   onClicked,
 }: {
   environmentId: EnvironmentId;
+  options?: ReadonlyArray<ProviderOptionSelection>;
   toggles: Array<() => Promise<void>>;
   onClicked: (pending: Promise<void>) => void;
 }) {
   const toggle = useToggleEnvironmentModelFavorite(environmentId);
-  const onClick = () => toggle(provider, model);
+  const onClick = () => toggle(provider, model, options);
   toggles.push(onClick);
   return <button onClick={() => onClicked(onClick())}>Toggle favorite</button>;
 }
@@ -181,10 +184,11 @@ async function setup() {
     toggles,
     writes,
     show,
-    mount: (environmentId = primaryId) =>
+    mount: (environmentId = primaryId, options?: ReadonlyArray<ProviderOptionSelection>) =>
       show(
         <FavoriteEditor
           environmentId={environmentId}
+          {...(options !== undefined ? { options } : {})}
           toggles={toggles}
           onClicked={(pending) => {
             pendingClick = pending;
@@ -273,6 +277,31 @@ describe("environment favorite toggles", () => {
     writes[0]!.finish();
     await clicked;
     expect(durable.get(primaryId)!.favorites).toEqual([]);
+  });
+
+  it("toggles distinct option snapshots for the same model independently, including explicit empty defaults", async () => {
+    await using fixture = await setup();
+    const { durable, writes, mount, click } = fixture;
+    const highFast: ReadonlyArray<ProviderOptionSelection> = [
+      { id: "effort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ];
+    await mount(primaryId, highFast);
+    const addHighFast = click();
+    await act(async () => {});
+    writes[0]!.finish();
+    await addHighFast;
+
+    await mount(primaryId, []);
+    const addDefaults = click();
+    await act(async () => {});
+    writes[1]!.finish();
+    await addDefaults;
+
+    expect(durable.get(primaryId)!.favorites).toEqual([
+      { provider, model, options: highFast },
+      { provider, model, options: [] },
+    ]);
   });
 });
 

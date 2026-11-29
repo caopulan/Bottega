@@ -174,6 +174,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               environmentId={representative?.environmentId ?? null}
               activeInstanceId={selection.instanceId}
               model={selection.model}
+              activeModelOptions={mixedModel ? undefined : selection.options}
               lockedProvider={null}
               instanceEntries={entries}
               modelOptionsByInstance={modelOptions}
@@ -193,8 +194,15 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                     search: { environmentId: representative.environmentId, instanceId },
                   });
               }}
-              onInstanceModelChange={(instanceId, model) =>
-                setModel(pickModelSelection(mixedModel ? null : selection, instanceId, model))
+              onInstanceModelChange={(instanceId, model, modelOptions) =>
+                setModel(
+                  pickModelSelection(
+                    mixedModel ? null : selection,
+                    instanceId,
+                    model,
+                    modelOptions,
+                  ),
+                )
               }
             />
             {!mixedModel && !presentation.providerNote && !effortDisabledReason && activeEntry ? (
@@ -302,7 +310,10 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                   ? { triggerLabel: gt("None", { $context: "no fallback model" }) }
                   : {})}
               getModelDisabledReason={modelDisabledReason}
-              onInstanceModelChange={(instanceId, model) => {
+              activeModelOptions={
+                mixedFallback ? undefined : settings.fallbackModelSelection?.options
+              }
+              onInstanceModelChange={(instanceId, model, modelOptions) => {
                 const reason = modelDisabledReason(instanceId, model);
                 if (reason) {
                   toastManager.add({
@@ -317,6 +328,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                     mixedFallback ? null : settings.fallbackModelSelection,
                     instanceId,
                     model,
+                    modelOptions,
                   ),
                 });
               }}

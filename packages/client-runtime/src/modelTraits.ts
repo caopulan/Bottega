@@ -1,9 +1,17 @@
-import type { ModelSelection, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type {
+  ModelCapabilities,
+  ModelSelection,
+  ProviderInstanceId,
+  ProviderOptionDescriptor,
+  ProviderOptionSelection,
+} from "@t3tools/contracts";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
+  getProviderOptionDescriptors,
   isClaudeUltrathinkPrompt,
+  withImplicitFastModeDefault,
 } from "@t3tools/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mFallback, msg } from "gt-i18n";
@@ -194,4 +202,116 @@ export function buildTraitsTriggerDisplay(
     }
   }
   return { label: labels.join(" · "), speedLabel, ultracode };
+}
+
+function formatFallbackOptionId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/^./, (character) => character.toUpperCase());
+}
+
+/** Summarizes a favorite's saved option snapshot for picker rows; legacy favorites omit options. */
+export function describeFavoriteModelOptions(
+  input: {
+    readonly capabilities: ModelCapabilities | null | undefined;
+    readonly options: ReadonlyArray<ProviderOptionSelection> | undefined;
+    readonly instanceId?: ProviderInstanceId | undefined;
+    readonly model?: string | undefined;
+  },
+  resolve: MFunctionType = mFallback,
+): {
+  readonly label: string | null;
+  readonly speedLabel: string | null;
+  readonly ultracode: boolean;
+} {
+  if (input.options === undefined) {
+    return { label: null, speedLabel: null, ultracode: false };
+  }
+  const caps = input.capabilities ?? {};
+  const selections = withImplicitFastModeDefault(caps, input.options);
+  const descriptors = getProviderOptionDescriptors({ caps, selections });
+  const descriptorIds = new Set(descriptors.map((descriptor) => descriptor.id));
+  const extraSelections = input.options.filter((selection) => !descriptorIds.has(selection.id));
+
+  let speedLabel: string | null = null;
+  let ultracode = false;
+  const parts: Array<string> = [];
+
+  if (descriptors.length > 0) {
+    const modelSelection =
+      input.instanceId && input.model
+        ? { instanceId: input.instanceId, model: input.model, options: selections ?? [] }
+        : null;
+    const display = buildTraitsTriggerDisplay(
+      {
+        descriptors,
+        primarySelectDescriptorId:
+          descriptors.find((descriptor) => descriptor.type === "select")?.id ?? null,
+        ultrathinkPromptControlled: false,
+        modelSelection,
+      },
+      resolve,
+    );
+    speedLabel = display.speedLabel;
+    ultracode = display.ultracode;
+    if (display.label.length > 0) {
+      parts.push(display.label);
+    }
+  }
+
+  let fallbackNormalSpeed = false;
+  for (const selection of extraSelections) {
+    if (selection.id === "fastMode" && typeof selection.value === "boolean") {
+      if (selection.value) {
+        speedLabel = "Fast";
+        parts.push("Fast");
+      } else {
+        fallbackNormalSpeed = true;
+      }
+      continue;
+    }
+    if (selection.id === "serviceTier" && typeof selection.value === "string") {
+      const lowered = selection.value.toLowerCase();
+      if (lowered === "priority" || lowered === "fast") {
+        speedLabel = "Fast";
+        parts.push("Fast");
+      } else if (lowered === "ultrafast") {
+        speedLabel = "Ultrafast";
+        parts.push("Ultrafast");
+      } else if (lowered === "default") {
+        fallbackNormalSpeed = true;
+      } else {
+        parts.push(selection.value);
+      }
+      continue;
+    }
+    if (selection.id === "ultracode" && typeof selection.value === "boolean") {
+      if (selection.value) {
+        ultracode = true;
+        parts.push("Ultracode");
+      }
+      continue;
+    }
+    if (typeof selection.value === "boolean") {
+      const label = formatFallbackOptionId(selection.id);
+      parts.push(
+        selection.value
+          ? resolve(msg("{label} On", { label }))
+          : resolve(msg("{label} Off", { label })),
+      );
+    } else {
+      parts.push(selection.value);
+    }
+  }
+
+  if (parts.length === 0 && fallbackNormalSpeed) {
+    parts.push(resolve(msg("Normal", { $context: "model speed tier" })));
+  }
+
+  return {
+    label: parts.length > 0 ? parts.join(" · ") : null,
+    speedLabel,
+    ultracode,
+  };
 }

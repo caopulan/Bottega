@@ -554,4 +554,71 @@ describe("server model preferences", () => {
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
+
+  it("decodes full-config favorites, empty snapshots, legacy object options, and legacy model-only entries", () => {
+    const decoded = decodeServerSettings({
+      favorites: [
+        { provider: "codex", model: "gpt-5" },
+        { provider: "codex", model: "gpt-5", options: [] },
+        { provider: "codex", model: "gpt-5", options: {} },
+        {
+          provider: "codex",
+          model: "gpt-5",
+          options: [
+            { id: "effort", value: "high" },
+            { id: "serviceTier", value: "priority" },
+          ],
+        },
+        {
+          provider: "claude",
+          model: "claude-opus",
+          options: { effort: "max", fastMode: true },
+        },
+      ],
+    });
+    expect(decoded.favorites).toEqual([
+      { provider: "codex", model: "gpt-5" },
+      { provider: "codex", model: "gpt-5", options: [] },
+      { provider: "codex", model: "gpt-5", options: [] },
+      {
+        provider: "codex",
+        model: "gpt-5",
+        options: [
+          { id: "effort", value: "high" },
+          { id: "serviceTier", value: "priority" },
+        ],
+      },
+      {
+        provider: "claude",
+        model: "claude-opus",
+        options: [
+          { id: "effort", value: "max" },
+          { id: "fastMode", value: true },
+        ],
+      },
+    ]);
+    expect(
+      decodeServerSettingsPatch({
+        setModelFavorites: [
+          {
+            provider: "codex",
+            model: "gpt-5",
+            options: [{ id: "effort", value: "high" }],
+            favorite: true,
+          },
+          { provider: "codex", model: "gpt-5", options: [], favorite: true },
+        ],
+      }),
+    ).toEqual({
+      setModelFavorites: [
+        {
+          provider: "codex",
+          model: "gpt-5",
+          options: [{ id: "effort", value: "high" }],
+          favorite: true,
+        },
+        { provider: "codex", model: "gpt-5", options: [], favorite: true },
+      ],
+    });
+  });
 });

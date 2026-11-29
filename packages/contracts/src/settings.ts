@@ -367,10 +367,15 @@ export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 export const ScreenReaderAnnouncements = Schema.Literals(["status", "messages", "everything"]);
 export type ScreenReaderAnnouncements = typeof ScreenReaderAnnouncements.Type;
 
-export const ModelFavorite = Schema.Struct({
+const ModelFavoriteTarget = {
   provider: ProviderInstanceId,
   model: TrimmedNonEmptyString,
+};
+export const ModelFavorite = Schema.Struct({
+  ...ModelFavoriteTarget,
+  options: Schema.optionalKey(ProviderOptionSelections),
 });
+export type ModelFavorite = typeof ModelFavorite.Type;
 export const ModelFavorites = Schema.Array(ModelFavorite);
 export const ProviderModelPreferences = Schema.Record(
   ProviderInstanceId,
@@ -1847,7 +1852,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),
   setModelsHidden: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ ...ModelFavorite.fields, hidden: Schema.Boolean })),
+    Schema.Array(Schema.Struct({ ...ModelFavoriteTarget, hidden: Schema.Boolean })),
   ),
   setProviderModelOrder: Schema.optionalKey(
     Schema.Struct({ provider: ProviderInstanceId, modelOrder: Schema.Array(TrimmedString) }),

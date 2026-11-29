@@ -1,4 +1,8 @@
-import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
+import {
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ProviderOptionSelection,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
@@ -9,11 +13,13 @@ import { Badge } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
+import { FastBolt } from "./EffortGlyph";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 export const ModelListRow = memo(function ModelListRow(props: {
   index: number;
+  itemValue?: string | undefined;
   slug: string;
   name: string;
   subProvider?: string | undefined;
@@ -26,6 +32,9 @@ export const ModelListRow = memo(function ModelListRow(props: {
   isFavorite: boolean;
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover?: boolean;
+  favoriteOptions?: ReadonlyArray<ProviderOptionSelection> | undefined;
+  optionsLabel?: string | null | undefined;
+  speedLabel?: string | null | undefined;
   isSelected: boolean;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
@@ -33,7 +42,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
-  onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
+  onToggleFavorite: (
+    instanceId: ProviderInstanceId,
+    slug: string,
+    options?: ReadonlyArray<ProviderOptionSelection>,
+  ) => void;
 }) {
   const gt = useGT();
   const model = {
@@ -47,7 +60,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
       hideIndicator
       selectedFill={false}
       index={props.index}
-      value={modelPickerModelKey(props.instanceId, props.slug)}
+      value={props.itemValue ?? modelPickerModelKey(props.instanceId, props.slug)}
       disabled={Boolean(props.disabledReason)}
       className={cn(
         "group relative w-full !min-w-0 max-w-full cursor-pointer",
@@ -68,7 +81,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         indicatorBackground="var(--popover)"
         badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
       />
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
         <div
           className="min-w-0 truncate text-sm font-normal leading-snug"
           // Names the row in full on hover only when it is cut off.
@@ -81,6 +94,17 @@ export const ModelListRow = memo(function ModelListRow(props: {
           {/* The logo is decorative, so name the provider for screen readers. */}
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
+        {props.optionsLabel ? (
+          <span
+            data-model-favorite-options="true"
+            className="inline-flex max-w-36 shrink-0 items-center gap-1 truncate rounded bg-foreground/[0.06] px-1.5 py-0.5 text-2xs leading-none text-muted-foreground"
+          >
+            {props.speedLabel === "Fast" || props.speedLabel === "Ultrafast" ? (
+              <FastBolt ultra={props.speedLabel === "Ultrafast"} />
+            ) : null}
+            <span className="truncate">{props.optionsLabel}</span>
+          </span>
+        ) : null}
         {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
         {props.subProvider ? (
           <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
@@ -111,7 +135,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
                 variant="ghost-muted"
                 onClick={(event) => {
                   event.stopPropagation();
-                  props.onToggleFavorite(props.instanceId, props.slug);
+                  props.onToggleFavorite(props.instanceId, props.slug, props.favoriteOptions);
                 }}
                 onKeyDown={(event) => {
                   event.stopPropagation();

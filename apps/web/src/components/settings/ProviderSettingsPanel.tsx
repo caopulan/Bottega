@@ -39,7 +39,6 @@ import {
 } from "@t3tools/shared/backgroundActivitySettings";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
-import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -1347,9 +1346,8 @@ function ProviderInstanceRow({
     isUpdateDispatching || (liveProvider !== undefined && isProviderUpdateActive(liveProvider));
   const hiddenModels = modelPreferences?.hiddenModels ?? NO_MODELS;
   const modelOrder = modelPreferences?.modelOrder ?? NO_MODELS;
-  const favoriteModels = Arr.filterMap(favorites, (favorite) =>
-    favorite.provider === instanceId ? Result.succeed(favorite.model) : Result.failVoid,
-  );
+  const instanceFavorites = favorites.filter((favorite) => favorite.provider === instanceId);
+  const favoriteModels = Arr.dedupe(instanceFavorites.map((favorite) => favorite.model));
   const resetLabel = driverOption?.label ?? String(driver);
   const projectOverride = showProjectOverride
     ? {
@@ -1485,16 +1483,36 @@ function ProviderInstanceRow({
         });
       }}
       onToggleFavorite={(model) => {
-        void actions.toggleModelFavorite(instanceId, model);
+        const matching = instanceFavorites.filter((favorite) => favorite.model === model);
+        if (matching.length > 0) {
+          void actions.updateModelPreferences({
+            setModelFavorites: matching.map((favorite) => ({
+              provider: favorite.provider,
+              model: favorite.model,
+              ...(favorite.options !== undefined ? { options: favorite.options } : {}),
+              favorite: false,
+            })),
+          });
+          return;
+        }
+        void actions.toggleModelFavorite(instanceId, model, []);
       }}
       onFavoriteModelsChange={(next) => {
-        void actions.updateModelPreferences({
-          setModelFavorites: modelListChanges(favoriteModels, next).map(({ model, selected }) => ({
-            provider: instanceId,
-            model,
-            favorite: selected,
-          })),
+        const changes = modelListChanges(favoriteModels, next).flatMap(({ model, selected }) => {
+          if (selected) {
+            return [{ provider: instanceId, model, options: [], favorite: true }];
+          }
+          const matching = instanceFavorites.filter((favorite) => favorite.model === model);
+          return matching.length > 0
+            ? matching.map((favorite) => ({
+                provider: favorite.provider,
+                model: favorite.model,
+                ...(favorite.options !== undefined ? { options: favorite.options } : {}),
+                favorite: false,
+              }))
+            : [{ provider: instanceId, model, favorite: false }];
         });
+        void actions.updateModelPreferences({ setModelFavorites: changes });
       }}
       onModelOrderChange={(nextOrder) => {
         void actions.updateModelPreferences({

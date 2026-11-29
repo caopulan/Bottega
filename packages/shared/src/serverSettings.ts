@@ -29,7 +29,12 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
-import { createModelSelection, readCustomModelEntries } from "./model.ts";
+import {
+  createModelSelection,
+  modelFavoritesEqual,
+  normalizeProviderOptionSelections,
+  readCustomModelEntries,
+} from "./model.ts";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
@@ -454,16 +459,20 @@ export function applyServerSettingsPatch(
   const favorites =
     setModelFavorites?.reduce(
       (current, change) => {
-        const exists = current.some(
-          (favorite) => favorite.provider === change.provider && favorite.model === change.model,
-        );
+        const entry =
+          change.options === undefined
+            ? { provider: change.provider, model: change.model }
+            : {
+                provider: change.provider,
+                model: change.model,
+                options: normalizeProviderOptionSelections(change.options),
+              };
+        const exists = current.some((favorite) => modelFavoritesEqual(favorite, entry));
         if (change.favorite) {
-          if (!exists) current.push({ provider: change.provider, model: change.model });
+          if (!exists) current.push(entry);
           return current;
         }
-        return current.filter(
-          (favorite) => favorite.provider !== change.provider || favorite.model !== change.model,
-        );
+        return current.filter((favorite) => !modelFavoritesEqual(favorite, entry));
       },
       [...(initialFavorites ?? [])],
     ) ?? initialFavorites;

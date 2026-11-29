@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
-import { ProviderInstanceId, type ProviderOptionSelection } from "@t3tools/contracts";
+import { describeFavoriteModelOptions } from "@t3tools/client-runtime/model-traits";
+import {
+  ProviderInstanceId,
+  type ModelFavorite,
+  type ProviderOptionSelection,
+} from "@t3tools/contracts";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
 
 import type { ModelOption } from "../../lib/modelOptions";
@@ -13,7 +18,9 @@ import {
 } from "../../state/use-model-option-memory";
 import {
   canCommitPendingModel,
+  isModelOptionApplied,
   pendingModelAfterPress,
+  resolveMobileFavoriteTarget,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 
@@ -180,5 +187,108 @@ describe("thread settings sheet state", () => {
     expect(visible("")).toEqual(["gpt-next"]);
     expect(visible("   ")).toEqual(["gpt-next"]);
     expect(visible("Claude Opus 4.8")).toEqual(["Claude Opus 4.8"]);
+  });
+
+  it("lists multiple saved option configs per model in favorites and restores snapshots over remembered options", () => {
+    const provider = ProviderInstanceId.make("codex");
+    const highFast: ReadonlyArray<ProviderOptionSelection> = [
+      { id: "effort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ];
+    rememberModelOptions("codex", "gpt-next", highFast);
+
+    const base = modelOption("gpt-next");
+    const favorites: ReadonlyArray<ModelFavorite> = [
+      { provider, model: "gpt-next", options: highFast },
+      { provider, model: "gpt-next", options: [] },
+      { provider, model: "gpt-next" },
+    ];
+
+    const favoriteRows = visibleCatalogModels({
+      models: [base],
+      providerLabel: "Codex",
+      query: "",
+      favoriteKeys: new Set([base.key]),
+      favorites,
+      describeFavoriteOptions: (model, options) =>
+        describeFavoriteModelOptions({
+          capabilities: model.capabilities,
+          options,
+          instanceId: model.selection.instanceId,
+          model: model.selection.model,
+        }).label,
+      favoritesOnly: true,
+      showLegacy: false,
+      isDisplayed: () => false,
+    });
+
+    expect(favoriteRows.map((row) => row.subtitle)).toEqual(["High Fast", "Medium", ""]);
+
+    // While running High Fast, pressing the default-snapshot favorite stages an optionless selection without restoring remembered options.
+    const activeHighFast = { instanceId: provider, model: "gpt-next", options: highFast };
+    expect(
+      isModelOptionApplied({
+        option: favoriteRows[0]!,
+        selectedModel: activeHighFast,
+        favorites,
+      }),
+    ).toBe(true);
+    expect(
+      isModelOptionApplied({
+        option: favoriteRows[1]!,
+        selectedModel: activeHighFast,
+        favorites,
+      }),
+    ).toBe(false);
+
+    const stagedDefaults = pendingModelAfterPress({
+      current: null,
+      pressed: favoriteRows[1]!,
+      pressedIsApplied: false,
+      restoreSelection: withRememberedModelOptions,
+    });
+    expect(stagedDefaults?.selection).toEqual({ instanceId: provider, model: "gpt-next" });
+    expect(stagedDefaults?.preserveSelectionOptions).toBe(true);
+    expect(
+      canCommitPendingModel(stagedDefaults!, [
+        { providerKey: "codex", providerLabel: "Codex", models: [base] },
+      ]),
+    ).toBe(true);
+
+    // A legacy favorite (without options) continues falling back to remembered options.
+    const stagedLegacy = pendingModelAfterPress({
+      current: null,
+      pressed: favoriteRows[2]!,
+      pressedIsApplied: false,
+      restoreSelection: withRememberedModelOptions,
+    });
+    expect(stagedLegacy?.selection.options).toEqual(highFast);
+    expect(stagedLegacy?.preserveSelectionOptions).toBe(false);
+
+    // Saving a favorite from the catalog records the displayed options or an explicit empty snapshot.
+    expect(
+      resolveMobileFavoriteTarget({
+        option: base,
+        favorites: [],
+        displayedModelSelection: { instanceId: provider, model: "gpt-next" },
+        isDisplayed: true,
+        restoreSelection: withRememberedModelOptions,
+      }),
+    ).toEqual({
+      isFavorite: false,
+      target: { provider, model: "gpt-next", options: [] },
+    });
+    expect(
+      resolveMobileFavoriteTarget({
+        option: base,
+        favorites: [{ provider, model: "gpt-next", options: highFast }],
+        displayedModelSelection: activeHighFast,
+        isDisplayed: true,
+        restoreSelection: withRememberedModelOptions,
+      }),
+    ).toEqual({
+      isFavorite: true,
+      target: { provider, model: "gpt-next", options: highFast },
+    });
   });
 });

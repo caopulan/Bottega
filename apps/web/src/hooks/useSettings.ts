@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   type ProviderInstanceMutation,
   type ProviderInstanceId,
+  type ProviderOptionSelection,
   ServerSettings,
   type ServerSettingsPatch,
   sessionGrantsScope,
@@ -44,6 +45,11 @@ import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
 } from "@t3tools/shared/serverSettings";
+import {
+  modelFavoriteIdentityKey,
+  modelFavoritesEqual,
+  normalizeProviderOptionSelections,
+} from "@t3tools/shared/model";
 import * as Equal from "effect/Equal";
 import * as Struct from "effect/Struct";
 import * as Option from "effect/Option";
@@ -482,7 +488,11 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
     new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
   );
   const save = useUpdateEnvironmentModelPreferences(environmentId);
-  return async (provider: ProviderInstanceId, model: string) => {
+  return async (
+    provider: ProviderInstanceId,
+    model: string,
+    options?: ReadonlyArray<ProviderOptionSelection>,
+  ) => {
     if (!environmentId) return;
     const settingsAtom = serverEnvironment.settingsValueAtom(environmentId);
     const settings = registry.get(settingsAtom);
@@ -501,13 +511,17 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
     }
     const currentSettings = registry.get(settingsAtom) ?? settings;
     const favorites = resolveModelPreferences(currentSettings, getClientSettings()).favorites;
-    const key = JSON.stringify([environmentId, provider, model]);
+    const targetFavorite =
+      options === undefined
+        ? { provider, model }
+        : { provider, model, options: normalizeProviderOptionSelections(options) };
+    const key = JSON.stringify([environmentId, modelFavoriteIdentityKey(targetFavorite)]);
     const previous = pendingFavorites.current.get(key);
     // Keep the acknowledged choice until the config stream catches up with the RPC reply.
     const previousFavorite =
       previous && (previous.pending || previous.settings.favorites === currentSettings.favorites)
         ? previous.favorite
-        : favorites.some((favorite) => favorite.provider === provider && favorite.model === model);
+        : favorites.some((favorite) => modelFavoritesEqual(favorite, targetFavorite));
     const pending = {
       favorite: !previousFavorite,
       settings: currentSettings,
@@ -515,7 +529,7 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
     };
     pendingFavorites.current.set(key, pending);
     const result = await save({
-      setModelFavorites: [{ provider, model, favorite: pending.favorite }],
+      setModelFavorites: [{ ...targetFavorite, favorite: pending.favorite }],
     });
     if (
       result &&

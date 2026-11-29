@@ -1985,17 +1985,22 @@ function ScheduledTaskEditorForm({
                 disabled={saving || !connected || draft.threadId !== ""}
                 activeInstanceId={shownInstanceId}
                 model={shownModel}
+                activeModelOptions={activeSelection?.options}
                 lockedProvider={null}
                 instanceEntries={instanceEntries}
                 modelOptionsByInstance={modelOptionsByInstance}
                 isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                onInstanceModelChange={(instanceId, model) => {
-                  if (instanceId === activeSelection?.instanceId && model === activeSelection.model)
+                onInstanceModelChange={(instanceId, model, modelOptions) => {
+                  if (
+                    modelOptions === undefined &&
+                    instanceId === activeSelection?.instanceId &&
+                    model === activeSelection.model
+                  )
                     return;
                   setDraft((current) => ({
                     ...current,
-                    modelSelection: createModelSelection(instanceId, model),
+                    modelSelection: createModelSelection(instanceId, model, modelOptions),
                   }));
                 }}
               />

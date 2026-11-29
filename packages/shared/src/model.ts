@@ -82,6 +82,58 @@ export function getModelSelectionBooleanOptionValue(
   return getProviderOptionBooleanSelectionValue(modelSelection?.options, id);
 }
 
+export function normalizeProviderOptionSelections(
+  options: ReadonlyArray<ProviderOptionSelection>,
+): Array<ProviderOptionSelection> {
+  const byId = new Map<string, ProviderOptionSelection["value"]>();
+  for (const selection of options) {
+    byId.set(selection.id, selection.value);
+  }
+  return copySorted(
+    [...byId.entries()].map(([id, value]): ProviderOptionSelection => ({ id, value })),
+    (left, right) => left.id.localeCompare(right.id),
+  );
+}
+
+export function providerOptionSelectionsEqual(
+  left: ReadonlyArray<ProviderOptionSelection> | undefined,
+  right: ReadonlyArray<ProviderOptionSelection> | undefined,
+): boolean {
+  if (left === undefined || right === undefined) {
+    return left === right;
+  }
+  const normalizedLeft = normalizeProviderOptionSelections(left);
+  const normalizedRight = normalizeProviderOptionSelections(right);
+  return (
+    normalizedLeft.length === normalizedRight.length &&
+    normalizedLeft.every(
+      (selection, index) =>
+        selection.id === normalizedRight[index]?.id &&
+        selection.value === normalizedRight[index]?.value,
+    )
+  );
+}
+
+type ModelFavoriteLike = {
+  readonly provider: ProviderInstanceId;
+  readonly model: string;
+  readonly options?: ReadonlyArray<ProviderOptionSelection> | undefined;
+};
+
+export function modelFavoritesEqual(left: ModelFavoriteLike, right: ModelFavoriteLike): boolean {
+  return (
+    left.provider === right.provider &&
+    left.model === right.model &&
+    providerOptionSelectionsEqual(left.options, right.options)
+  );
+}
+
+export function modelFavoriteIdentityKey(favorite: ModelFavoriteLike): string {
+  const normalizedOptions =
+    favorite.options === undefined ? null : normalizeProviderOptionSelections(favorite.options);
+  return JSON.stringify([favorite.provider, favorite.model, normalizedOptions]);
+}
+
 function canonicalModelSelectionOptions(
   modelSelection: ModelSelection,
 ): ReadonlyArray<readonly [id: string, value: string | boolean]> {
@@ -551,12 +603,16 @@ export function createModelSelection(
   return selections.length > 0 ? { ...base, options: selections } : base;
 }
 
-/** A model picker's pick: re-picking the current model keeps its options, another model starts without any. */
+/** A model picker's pick: explicit options replace them; otherwise re-picking keeps them and another model starts clean. */
 export function pickModelSelection(
   current: ModelSelection | null | undefined,
   instanceId: ProviderInstanceId,
   model: string,
+  options?: ReadonlyArray<ProviderOptionSelection>,
 ): ModelSelection {
+  if (options !== undefined) {
+    return createModelSelection(instanceId, model, options);
+  }
   return current?.instanceId === instanceId && current.model === model
     ? current
     : createModelSelection(instanceId, model);
