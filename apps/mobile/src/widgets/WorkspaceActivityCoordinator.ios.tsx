@@ -11,12 +11,29 @@ import { connectedEnvironmentIdsAtom } from "../state/presentation";
 import { useWorkspaceStatusGroups } from "../features/layout/workspace/WorkspaceStatusControls";
 import { buildWorkspaceActivitySnapshot } from "./workspaceActivitySnapshot";
 import { createLocalWorkspaceActivityController } from "./localWorkspaceActivity";
+import {
+  buildWorkspaceStatusWidgetSnapshot,
+  workspaceStatusWidgetTimeline,
+} from "./workspaceStatusWidgetTimeline";
+import type { WorkspaceStatusWidgetSnapshot } from "./workspaceStatusWidgetTimeline";
 import type { SubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
 
 const controller = createLocalWorkspaceActivityController(
   async () => (await import("./WorkspaceActivity")).default,
   (error) => console.warn("Could not update workspace Live Activity", error),
 );
+let lastWidgetData = "";
+let lastWidgetWrite = 0;
+async function publishWorkspaceStatus(snapshot: WorkspaceStatusWidgetSnapshot, now: number) {
+  const { default: widget } = await import("./WorkspaceStatusWidget");
+  const data = JSON.stringify(snapshot);
+  if (now < lastWidgetWrite || (data === lastWidgetData && now - lastWidgetWrite < 5 * 60_000))
+    return;
+  widget.updateTimeline(workspaceStatusWidgetTimeline(snapshot, now));
+  lastWidgetData = data;
+  lastWidgetWrite = now;
+}
+
 export function supportsLocalWorkspaceActivity() {
   return (
     Constants.expoConfig?.extra?.iosWorkspaceWidgetsEnabled === true &&
@@ -58,5 +75,13 @@ function EnabledWorkspaceActivityCoordinator(props: {
     if (props.ready && loaded)
       void controller.sync({ enabled, appActive, snapshot, now: Date.now() });
   }, [props.ready, loaded, enabled, appActive, snapshot]);
+  const widgetSnapshot = buildWorkspaceStatusWidgetSnapshot(snapshot, groups, props.snapshot, m);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the persistent system widget independently of the Live Activity preference
+  useEffect(() => {
+    if (!props.ready || !appActive) return;
+    void publishWorkspaceStatus(widgetSnapshot, Date.now()).catch((error: unknown) => {
+      console.warn("Could not update workspace status widget", error);
+    });
+  }, [props.ready, appActive, widgetSnapshot]);
   return null;
 }

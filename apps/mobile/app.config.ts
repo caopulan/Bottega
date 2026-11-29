@@ -188,6 +188,16 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
           initialLayout: "./src/widgets/SubscriptionUsage.android.tsx",
         },
       },
+      {
+        name: "WorkspaceStatus",
+        displayName: "Workspace status",
+        description: "Running and attention session counts with remaining subscription quotas.",
+        ios: {
+          initialLayout: "./src/widgets/WorkspaceStatusWidget.tsx",
+          supportedFamilies: ["accessoryRectangular"],
+        },
+        android: null,
+      },
     ],
   },
 ];

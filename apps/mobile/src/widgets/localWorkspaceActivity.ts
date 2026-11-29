@@ -55,7 +55,7 @@ export function createLocalWorkspaceActivityController(
     previousAttention = input.snapshot.attentionCount;
     // Never create activities in the background, or revive a card repeatedly after dismissal.
     if (!input.appActive) return;
-    const hasData = input.snapshot.quotas.length > 0 || input.snapshot.attentionCount > 0;
+    const hasData = input.snapshot.attentionCount > 0;
     if (!hasData) {
       for (const instance of active) await instance.end("immediate");
       lastData = "";

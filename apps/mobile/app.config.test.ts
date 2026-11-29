@@ -46,7 +46,14 @@ it("enables the paid-team widget extension without enabling T3 Connect or changi
       bundleIdentifier: "app.showai.t3.mobile.widgets",
       groupIdentifier: "group.app.showai.t3.mobile",
       enablePushNotifications: false,
-      widgets: [{ name: "SubscriptionUsage" }],
+      widgets: [
+        { name: "SubscriptionUsage" },
+        {
+          name: "WorkspaceStatus",
+          ios: { supportedFamilies: ["accessoryRectangular"] },
+          android: null,
+        },
+      ],
     },
   ]);
 });

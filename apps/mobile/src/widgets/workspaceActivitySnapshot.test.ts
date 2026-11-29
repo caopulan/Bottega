@@ -1,8 +1,12 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { buildSidebarStatusGroups } from "@t3tools/client-runtime/state/sidebar-status-summary";
 import { expect, it } from "vite-plus/test";
 import { makeThreadShellFixture } from "../test-fixtures";
 import { buildWorkspaceActivitySnapshot } from "./workspaceActivitySnapshot";
+import {
+  buildWorkspaceStatusWidgetSnapshot,
+  workspaceStatusWidgetTimeline,
+} from "./workspaceStatusWidgetTimeline";
 import type { SubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
 
 const now = "2026-11-29T07:00:00.000Z";
@@ -25,7 +29,7 @@ const usage: SubscriptionUsageSnapshot = {
       name: "Kimi Code",
       colors: { light: "#0284c7", dark: "#38bdf8" },
       detail: "",
-      expiresAt: Date.parse(now) + 600000,
+      expiresAt: Date.parse(now) + 300000,
       totalWindows: 1,
       windows: [{ label: "Weekly", remaining: 10, reset: "" }],
     },
@@ -46,6 +50,20 @@ it("combines the tightest quotas and only sessions that need the user", () => {
       projectId: project,
       title: "Choose option",
       hasPendingUserInput: true,
+    }),
+    makeThreadShellFixture({
+      environmentId: env,
+      id: ThreadId.make("working"),
+      projectId: project,
+      title: "Running",
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: now,
+      },
     }),
     makeThreadShellFixture({
       environmentId: env,
@@ -81,5 +99,19 @@ it("combines the tightest quotas and only sessions that need the user", () => {
     "Choose option",
   ]);
   expect(snapshot.attentionUrl).toBe("t3-showai://threads/mac/approval");
+  const widget = buildWorkspaceStatusWidgetSnapshot(snapshot, groups, usage);
+  expect(widget).toMatchObject({ attentionCount: 2, workingCount: 1, url: snapshot.attentionUrl });
+  expect(widget.quotas.map(({ name, remaining }) => [name, remaining])).toEqual([
+    ["Kimi Code", 10],
+    ["Codex", 40],
+  ]);
+  const observedAt = Date.parse(now);
+  const timeline = workspaceStatusWidgetTimeline(widget, observedAt);
+  expect(timeline.map((entry) => entry.date.getTime())).toEqual([
+    observedAt,
+    observedAt + 300000,
+    observedAt + 600000,
+  ]);
+  expect(timeline[1]?.props.observedAt).toBe(observedAt);
   expect(new TextEncoder().encode(JSON.stringify(snapshot)).length).toBeLessThan(4000);
 });

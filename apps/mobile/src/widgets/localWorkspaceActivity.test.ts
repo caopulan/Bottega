@@ -50,17 +50,28 @@ it("starts once, updates on changed quotas or attention, never starts in backgro
   await sync(snapshot, false);
   expect(starts).toBe(0);
   await sync(snapshot);
-  expect(starts).toBe(1);
-  await sync(snapshot);
-  expect(writes.length).toBe(1);
+  expect(starts).toBe(0);
   const next = { ...snapshot, attentionCount: 1 };
   await sync(next);
+  expect(starts).toBe(1);
+  await sync(next);
+  expect(writes.length).toBe(1);
   expect(writes.at(-1)?.attentionCount).toBe(1);
+  const updated = {
+    ...next,
+    quotas: [{ ...next.quotas[0]!, windows: [{ label: "5h", remaining: 45 }] }],
+  };
+  await sync(updated);
+  expect(writes.at(-1)?.quotas[0]?.windows[0]?.remaining).toBe(45);
   active = [];
   await sync(next);
   expect(starts).toBe(1); // Dismissed by user.
   await sync({ ...next, attentionCount: 2 });
   expect(starts).toBe(2);
-  await sync(next, true, false);
+  await sync(snapshot);
   expect(ends).toBe(1);
+  await sync(next);
+  expect(starts).toBe(3);
+  await sync(next, true, false);
+  expect(ends).toBe(2);
 });
