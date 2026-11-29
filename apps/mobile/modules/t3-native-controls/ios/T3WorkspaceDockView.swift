@@ -81,7 +81,7 @@ private final class WorkspaceStatusRingButton: UIButton {
 }
 
 /// One glass navigation surface contains both the session counters and the existing tab actions.
-/// In window mode it attaches at UIKit's rail edge, outside the React content safe area.
+/// Only the horizontal workspace dock uses a custom view; UIKit owns its vertical rail.
 final class T3WorkspaceDockView: ExpoView {
   let onSelectionChange = EventDispatcher()
   let onSessionSelect = EventDispatcher()
@@ -93,8 +93,6 @@ final class T3WorkspaceDockView: ExpoView {
   var appearance = "light" { didSet { capsule.overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light; invalidate() } }
   var showsCompose = false { didSet { if showsCompose != oldValue { schedule() } } }
   var reservesCompose = false { didSet { if reservesCompose != oldValue { schedule() } } }
-  var windowMode = false { didSet { if windowMode != oldValue { schedule() } } }
-  var preferredEdge = "none" { didSet { if preferredEdge != oldValue { schedule() } } }
   var serializedGroups = "[]" { didSet { if serializedGroups != oldValue { updateGroups() } } }
   var emptyLabel = "" { didSet { if emptyLabel != oldValue { invalidate() } } }
   var composeLabel = "" { didSet { composeButton.accessibilityLabel = composeLabel } }
@@ -103,13 +101,8 @@ final class T3WorkspaceDockView: ExpoView {
   private let capsule: UIVisualEffectView
   private let composeButton = UIButton(type: .system)
   private var renderedMetrics: T3WorkspaceDockMetrics?
-  private var renderedVertical = false
   private var scheduled = false
   private var notificationTokens: [NSObjectProtocol] = []
-  private weak var reservedController: UIViewController?
-  private var reservedBaseInsets: UIEdgeInsets?
-  private var ownedSideInset: CGFloat = 0
-  private var reservedEdge: T3WorkspaceStatusEdge?
   private var reportedDock: String?
 
   required init(appContext: AppContext? = nil) {
@@ -158,9 +151,13 @@ final class T3WorkspaceDockView: ExpoView {
   override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); schedule() }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    if windowMode { return nil }
-    if showsCompose, let target = composeButton.hitTest(composeButton.convert(point, from: self), with: event) { return target }
-    return capsule.hitTest(capsule.convert(point, from: self), with: event)
+    if showsCompose, composeButton.frame.contains(point), let target = composeButton.hitTest(composeButton.convert(point, from: self), with: event) { return target }
+    guard capsule.frame.contains(point) else { return nil }
+    // Only the actual controls receive touches, never the empty glass or the full-height host.
+    for control in capsule.contentView.subviews.reversed() {
+      if let target = control.hitTest(control.convert(point, from: self), with: event) { return target }
+    }
+    return nil
   }
 
   private func updateGroups() {
@@ -185,139 +182,37 @@ final class T3WorkspaceDockView: ExpoView {
   private func detach() {
     capsule.removeFromSuperview()
     composeButton.removeFromSuperview()
-    restoreReservation()
   }
 
-  private func edge(in window: UIWindow) -> T3WorkspaceStatusEdge {
+  private func bottomInset() -> CGFloat {
     #if canImport(UIKit, _version: 9127.0.85)
     if #available(iOS 27.1, *) {
-      let rtl = window.effectiveUserInterfaceLayoutDirection == .rightToLeft
-      for traits in [window.rootViewController?.traitCollection, Optional(traitCollection), Optional(window.traitCollection)].compactMap({ $0 }) {
-        switch traits.verticalBarEdge {
-        case .leading: return rtl ? .right : .left
-        case .trailing: return rtl ? .left : .right
-        default: break
-        }
-      }
+      return max(8, edgeInsets(for: .bar(onEdge: UIRectEdge.bottom, extent: T3WorkspaceStatusGeometry.thickness)).bottom)
     }
     #endif
-    return preferredEdge == "left" ? .left : preferredEdge == "right" ? .right : .bottom
-  }
-
-  private func safeInsets(in window: UIWindow) -> UIEdgeInsets {
-    let root = window.rootViewController?.viewIfLoaded?.safeAreaInsets ?? .zero
-    return UIEdgeInsets(top: max(root.top, window.safeAreaInsets.top), left: max(root.left, window.safeAreaInsets.left), bottom: max(root.bottom, window.safeAreaInsets.bottom), right: max(root.right, window.safeAreaInsets.right))
-  }
-
-  private func systemBarInsets(in view: UIView, edge: T3WorkspaceStatusEdge) -> (side: CGFloat, bottom: CGFloat) {
-    var side: CGFloat = 16
-    var bottom = max(8, view.safeAreaInsets.bottom)
-    #if canImport(UIKit, _version: 9127.0.85)
-    if #available(iOS 27.1, *) {
-      let rectEdge: UIRectEdge = edge == .left ? .left : .right
-      let insets = view.edgeInsets(for: .bar(onEdge: rectEdge, extent: T3WorkspaceStatusGeometry.thickness))
-      side = edge == .left ? insets.left : insets.right
-      bottom = max(8, view.edgeInsets(for: .bar(onEdge: UIRectEdge.bottom, extent: T3WorkspaceStatusGeometry.thickness)).bottom)
-    }
-    #endif
-    return (side, bottom)
-  }
-
-  private func controlFrames(in view: UIView, window: UIWindow) -> [CGRect] {
-    guard !view.isHidden, view.alpha > 0.01, view !== capsule, view !== composeButton else { return [] }
-    if view is UIControl, view.bounds.width >= 16, view.bounds.height >= 16 {
-      let frame = window.convert(view.bounds, from: view).intersection(window.bounds)
-      if !frame.isNull, !frame.isEmpty, frame.width <= 150, frame.height <= 150 { return [frame] }
-    }
-    return view.subviews.flatMap { controlFrames(in: $0, window: window) }
-  }
-
-  private func restoreReservation() {
-    if let controller = reservedController, let base = reservedBaseInsets { controller.additionalSafeAreaInsets = base }
-    reservedController = nil
-    reservedBaseInsets = nil
-    reservedEdge = nil
-    ownedSideInset = 0
-  }
-
-  private func reserveRail(in window: UIWindow, edge: T3WorkspaceStatusEdge, frame: CGRect) {
-    guard let controller = window.rootViewController else { return }
-    if reservedController !== controller || reservedEdge != edge {
-      restoreReservation()
-      reservedController = controller
-      reservedBaseInsets = controller.additionalSafeAreaInsets
-      reservedEdge = edge
-    }
-    guard let base = reservedBaseInsets else { return }
-    let actual = edge == .left ? controller.view.safeAreaInsets.left : controller.view.safeAreaInsets.right
-    let desired = edge == .left ? frame.maxX + 5 - window.bounds.minX : window.bounds.maxX - frame.minX + 5
-    let amount = max(0, desired - max(0, actual - ownedSideInset))
-    if abs(amount-ownedSideInset) < 0.5 { return }
-    ownedSideInset = amount
-    var next = base
-    if edge == .left { next.left += amount } else { next.right += amount }
-    controller.additionalSafeAreaInsets = next
+    return max(8, safeAreaInsets.bottom)
   }
 
   private func layoutDock() {
-    guard let window, !isHidden, !tabs.isEmpty else { detach(); return }
-    if windowMode, let presented = window.rootViewController?.presentedViewController,
-       let view = presented.viewIfLoaded, view.window === window, !isDescendant(of: view), !presented.isBeingDismissed {
-      detach(); return
-    }
+    guard window != nil, !isHidden, !tabs.isEmpty, bounds.width > 0 else { detach(); return }
     let thickness = T3WorkspaceStatusGeometry.thickness
-    let edge = windowMode ? edge(in: window) : .bottom
-    let host: UIView = windowMode ? window : self
-    if capsule.superview !== host { capsule.removeFromSuperview(); host.addSubview(capsule) }
-    var frame: CGRect
-    var metrics: T3WorkspaceDockMetrics
-    if edge != .bottom {
-      let safe = safeInsets(in: window)
-      let insets = systemBarInsets(in: window, edge: edge)
-      let anchor = T3WorkspaceStatusGeometry.railAnchor(bounds: window.bounds, edge: edge, sideInset: insets.side, reservedSide: max(0, (edge == .left ? safe.left : safe.right) - ownedSideInset), bottomInset: insets.bottom)
-      let rail = CGRect(x: anchor.x, y: window.bounds.minY, width: thickness, height: window.bounds.height)
-      // The existing navigation items occupy the bottom of the rail; grow upward, stopping
-      // below the separate native back/menu/compose controls.
-      let top = controlFrames(in: window, window: window).filter { rail.minX <= $0.midX && $0.midX <= rail.maxX && $0.maxY < anchor.y - CGFloat(tabs.count) * 38 }.map(\.maxY).max() ?? safe.top
-      let minimum = CGFloat(tabs.count) * 34 + 44
-      let available = max(min(anchor.y-safe.top, minimum), anchor.y - max(safe.top, top + 8))
-      metrics = T3WorkspaceStatusGeometry.dockMetrics(available: available, tabCount: tabs.count, statusCount: groups.count)
-      frame = CGRect(x: anchor.x, y: anchor.y-metrics.extent, width: thickness, height: metrics.extent)
-      reserveRail(in: window, edge: edge, frame: frame)
-    } else {
-      restoreReservation()
-      let safe = windowMode ? safeInsets(in: window) : safeAreaInsets
-      let bottom = systemBarInsets(in: host, edge: .bottom).bottom
-      let y = host.bounds.maxY - max(8, bottom) - thickness
-      let composeSpace: CGFloat = !windowMode && reservesCompose ? 62 : 0
-      var left = host.bounds.minX + max(6, safe.left)
-      var right = host.bounds.maxX - max(6, safe.right) - composeSpace
-      if windowMode {
-        let band = CGRect(x: left, y: y, width: max(0, right-left), height: thickness)
-        let blockers = controlFrames(in: window, window: window).filter { $0.intersects(band) }.sorted { $0.minX < $1.minX }
-        var segments: [(CGFloat,CGFloat)] = []
-        var cursor = left
-        for blocker in blockers {
-          if blocker.minX > cursor { segments.append((cursor, blocker.minX-5)) }
-          cursor = max(cursor, blocker.maxX+5)
-        }
-        if cursor < right { segments.append((cursor,right)) }
-        if let free = segments.max(by: { $0.1-$0.0 < $1.1-$1.0 }), free.1-free.0 >= CGFloat(tabs.count)*34+38 { left=free.0; right=free.1 }
-      }
-      metrics = T3WorkspaceStatusGeometry.dockMetrics(available: max(0,right-left), tabCount: tabs.count, statusCount: groups.count)
-      frame = CGRect(x: left + max(0,(right-left-metrics.extent)/2), y: y, width: metrics.extent, height: thickness)
-    }
+    if capsule.superview !== self { capsule.removeFromSuperview(); addSubview(capsule) }
+    let y = bounds.maxY - bottomInset() - thickness
+    let composeSpace: CGFloat = reservesCompose ? 62 : 0
+    let left = bounds.minX + max(6, safeAreaInsets.left)
+    let right = bounds.maxX - max(6, safeAreaInsets.right) - composeSpace
+    let metrics = T3WorkspaceStatusGeometry.dockMetrics(available: max(0,right-left), tabCount: tabs.count, statusCount: groups.count)
+    let frame = CGRect(x: left + max(0,(right-left-metrics.extent)/2), y: y, width: metrics.extent, height: thickness)
     capsule.frame = frame
     capsule.layer.cornerRadius = thickness / 2
-    host.bringSubviewToFront(capsule)
-    let vertical = edge != .bottom
-    if renderedMetrics != metrics || renderedVertical != vertical { render(metrics, vertical: vertical) }
+    bringSubviewToFront(capsule)
+    if renderedMetrics != metrics { render(metrics) }
     if ProcessInfo.processInfo.environment["T3_WORKSPACE_DOCK_DIAGNOSTICS"] == "1" {
       let counts = groups.map { "\($0.kind)=\($0.items.count)" }.joined(separator: ",")
-      let report = "[workspace-dock] mode=\(windowMode ? "window" : "inline") edge=\(edge.rawValue) host=\(Int(host.bounds.width.rounded()))x\(Int(host.bounds.height.rounded())) frame=\(Int(frame.minX.rounded())),\(Int(frame.minY.rounded())),\(Int(frame.width.rounded())),\(Int(frame.height.rounded())) tabs=\(tabs.count) status=\(counts.isEmpty ? "0" : counts) compact=\(metrics.compactStatus) controls=\(capsule.contentView.subviews.count)"
+      let report = "[workspace-dock] mode=inline edge=bottom host=\(Int(bounds.width.rounded()))x\(Int(bounds.height.rounded())) frame=\(Int(frame.minX.rounded())),\(Int(frame.minY.rounded())),\(Int(frame.width.rounded())),\(Int(frame.height.rounded())) tabs=\(tabs.count) status=\(counts.isEmpty ? "0" : counts) compact=\(metrics.compactStatus) controls=\(capsule.contentView.subviews.count)"
       if report != reportedDock { reportedDock = report; print(report) }
     }
-    if !windowMode && showsCompose {
+    if showsCompose {
       if composeButton.superview !== self { addSubview(composeButton) }
       composeButton.frame = CGRect(x: frame.maxX+8, y: frame.midY-25, width: 50, height: 50)
       composeButton.isHidden = false
@@ -349,9 +244,8 @@ final class T3WorkspaceDockView: ExpoView {
     return UIImage(systemName: symbols[tab] ?? "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .medium))
   }
 
-  private func render(_ metrics: T3WorkspaceDockMetrics, vertical: Bool) {
+  private func render(_ metrics: T3WorkspaceDockMetrics) {
     renderedMetrics = metrics
-    renderedVertical = vertical
     capsule.contentView.subviews.forEach { $0.removeFromSuperview() }
     let thickness = T3WorkspaceStatusGeometry.thickness
     let ringSize = metrics.ringSize
@@ -369,7 +263,7 @@ final class T3WorkspaceDockView: ExpoView {
     }
     var cursor = T3WorkspaceStatusGeometry.padding
     for ring in rings {
-      ring.frame = CGRect(x: vertical ? (thickness-ringSize)/2 : cursor, y: vertical ? cursor : (thickness-ringSize)/2, width: ringSize, height: ringSize)
+      ring.frame = CGRect(x: cursor, y: (thickness-ringSize)/2, width: ringSize, height: ringSize)
       capsule.contentView.addSubview(ring)
       cursor += ringSize + T3WorkspaceStatusGeometry.ringSpacing
     }
@@ -386,7 +280,7 @@ final class T3WorkspaceDockView: ExpoView {
       button.imageView?.clipsToBounds = true
       button.imageEdgeInsets = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
       button.backgroundColor = selected ? UIColor.systemFill : .clear
-      button.frame = CGRect(x: vertical ? 3 : cursor, y: vertical ? cursor : 3, width: vertical ? thickness-6 : metrics.tabSize, height: vertical ? metrics.tabSize : thickness-6)
+      button.frame = CGRect(x: cursor, y: 3, width: metrics.tabSize, height: thickness-6)
       button.layer.cornerRadius = min(button.frame.width, button.frame.height)/2
       button.addAction(UIAction { [weak self] _ in self?.onSelectionChange(["tab": tab]) }, for: .touchUpInside)
       capsule.contentView.addSubview(button)

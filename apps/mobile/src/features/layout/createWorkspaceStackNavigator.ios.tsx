@@ -181,6 +181,7 @@ function ColumnScreen(props: {
               options={options}
               canGoBack={!props.primary}
               column={props.primary ? "primary" : "detail"}
+              showWorkspaceStatus={!layout.usesSplitView || !props.primary}
               onCompose={isNewTaskRoute(descriptor.route) ? undefined : props.onCompose}
             />
             <ColumnContent
@@ -214,6 +215,7 @@ function EmptyDetailHeader(props: { readonly onCompose: (() => void) | undefined
       }}
       canGoBack={false}
       column="detail"
+      showWorkspaceStatus
       onCompose={props.onCompose}
     />
   );
@@ -585,6 +587,7 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
             />
           ) : (
             <V5CardStackView
+              showWorkspaceStatus
               {...props}
               onRootVisibilityChange={setPrimaryVisible}
               onNativePopChange={setNativelyPoppingWorkspaceRoute}

@@ -27,8 +27,6 @@ const NativeWorkspaceDock = requireNativeView<
     appearance: string;
     showsCompose: boolean;
     reservesCompose: boolean;
-    windowMode: boolean;
-    preferredEdge: string;
     serializedGroups: string;
     emptyLabel: string;
     composeLabel: string;
@@ -39,7 +37,7 @@ const NativeWorkspaceDock = requireNativeView<
   }
 >("T3NativeControls", "WorkspaceDock");
 
-export function WorkspaceTabDock(props: { readonly placement: "column" | "window" | "system" }) {
+export function WorkspaceTabDock(props: { readonly placement: "column" | "window" }) {
   const gt = useGT();
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
@@ -56,11 +54,10 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const { colors, colorScheme } = useControlTheme();
   const compose = useWorkspaceCompose();
   const floating = useFloatingWorkspaceTabs();
-  const system = props.placement === "system";
-  const compact = !system && floating;
+  const compact = floating;
   const onCompose = compact ? compose?.onPress : undefined;
   const width =
-    props.placement === "column" || system
+    props.placement === "column"
       ? undefined
       : deviceType === "pad" && compact
         ? Math.min(340, windowWidth)
@@ -94,8 +91,6 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
       appearance={colorScheme}
       showsCompose={onCompose !== undefined}
       reservesCompose={compact}
-      windowMode={system}
-      preferredEdge={nativeMetrics?.verticalBarEdge ?? "none"}
       serializedGroups={serializedGroups}
       emptyLabel={gt("No active sessions")}
       composeLabel={gt("New task")}
@@ -124,17 +119,13 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   return (
     <View
       pointerEvents="box-none"
-      style={
-        system
-          ? { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }
-          : {
-              position: "absolute",
-              left: 0,
-              bottom: 0,
-              height: 128,
-              ...(width === undefined ? { right: 0 } : { width }),
-            }
-      }
+      style={{
+        position: "absolute",
+        left: 0,
+        bottom: 0,
+        height: 128,
+        ...(width === undefined ? { right: 0 } : { width }),
+      }}
     >
       {native}
     </View>

@@ -1,10 +1,6 @@
 import Foundation
 import CoreGraphics
 
-enum T3WorkspaceStatusEdge: String {
-  case left, right, bottom
-}
-
 struct T3WorkspaceDockMetrics: Equatable {
   let extent: CGFloat
   let tabSize: CGFloat
@@ -37,12 +33,4 @@ enum T3WorkspaceStatusGeometry {
     return T3WorkspaceDockMetrics(extent: extent, tabSize: tab, ringSize: ring, compactStatus: compact, statusCount: visibleGroups)
   }
 
-  /// The public UIKit bar layout region keeps the original bottom/edge anchor. The enlarged
-  /// dock uses precisely that anchor and expands upward on a vertical rail.
-  static func railAnchor(bounds: CGRect, edge: T3WorkspaceStatusEdge, sideInset: CGFloat, reservedSide: CGFloat, bottomInset: CGFloat) -> CGPoint {
-    let maxPadding = max(16, reservedSide - thickness - 2)
-    let padding = min(max(8, sideInset), maxPadding)
-    let x = edge == .left ? bounds.minX + padding : bounds.maxX - padding - thickness
-    return CGPoint(x: x, y: bounds.maxY - max(16, bottomInset))
-  }
 }

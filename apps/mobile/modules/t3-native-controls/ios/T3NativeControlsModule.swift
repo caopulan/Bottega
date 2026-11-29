@@ -53,8 +53,6 @@ public final class T3NativeControlsModule: Module {
       Prop("appearance") { (view: T3WorkspaceDockView, value: String) in view.appearance = value }
       Prop("showsCompose") { (view: T3WorkspaceDockView, value: Bool) in view.showsCompose = value }
       Prop("reservesCompose") { (view: T3WorkspaceDockView, value: Bool) in view.reservesCompose = value }
-      Prop("windowMode") { (view: T3WorkspaceDockView, value: Bool) in view.windowMode = value }
-      Prop("preferredEdge") { (view: T3WorkspaceDockView, value: String) in view.preferredEdge = value }
       Prop("serializedGroups") { (view: T3WorkspaceDockView, value: String) in view.serializedGroups = value }
       Prop("emptyLabel") { (view: T3WorkspaceDockView, value: String) in view.emptyLabel = value }
       Prop("composeLabel") { (view: T3WorkspaceDockView, value: String) in view.composeLabel = value }
