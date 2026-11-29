@@ -335,11 +335,7 @@ describe("useQueuedRunEdit", () => {
   it("ends the edit and removes the queued message once it moved to the stash", async () => {
     const { hook } = setup();
     mocks.cancelQueuedRun.mockResolvedValue({ _tag: "Success" });
-    const composer: ComposerRefs = {
-      promptRef: { current: "changed" },
-      composerRef: { current: null },
-    };
-    await using _screen = await render(view(THREAD_A, "queued", hook, [], composer));
+    await using _screen = await render(view(THREAD_A, "queued", hook));
     await beginChangedEdit(hook);
     const editTarget = requireHook(hook).draftTarget;
 

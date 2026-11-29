@@ -31,10 +31,6 @@ vi.mock("../../state/server", async (importOriginal) => {
     },
   };
 });
-vi.mock("../../state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/entities")>()),
-  useServerConfigs: () => new Map(),
-}));
 vi.mock("@effect/atom-react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@effect/atom-react")>();
   return {
@@ -62,6 +58,8 @@ const sample = (cpuUtilization: number) =>
     cpuCount: 8,
     totalMemoryBytes: 16 * GiB,
     availableMemoryBytes: 8 * GiB,
+    diskFreeBytes: 32 * GiB,
+    diskTotalBytes: 64 * GiB,
   }) as HostResourcesSnapshot;
 
 describe("ThreadDetailsMachineLoad", () => {
@@ -70,6 +68,8 @@ describe("ThreadDetailsMachineLoad", () => {
     state.sample = sample(0.42);
     await using screen = await render(<ThreadDetailsMachineLoad environmentId={environmentId} />);
     expect(screen.container.textContent).toContain("42%");
+    expect(screen.container.textContent).toContain("Disk");
+    expect(screen.container.textContent).toContain("free");
 
     state.phase = "backoff";
     await screen.rerender(<ThreadDetailsMachineLoad environmentId={environmentId} />);
