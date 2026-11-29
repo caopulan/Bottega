@@ -12,7 +12,7 @@ The workspace's panels contain work items, memory, files, connectors, automation
 
 ## Keep instructions, memory and files in the bot's workspace
 
-Open the bot and select **Files**. The path at the top is under `bots/` in the environment's T3 home. The default T3 ShowAI installation keeps these folders in `~/.t3-showai/bots/`. On desktop or web, **Open folder** opens it on that machine. You can also browse and edit Markdown or text from a connected client. The workspace keeps its path when the bot is renamed.
+Open the bot and select **Files**. The path at the top is under `bots/` in the environment's T3 home. The default T3 Chunqiu installation keeps these folders in `~/.t3-chunqiu/bots/`. On desktop or web, **Open folder** opens it on that machine. You can also browse and edit Markdown or text from a connected client. The workspace keeps its path when the bot is renamed.
 
 | File or folder           | What belongs there                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------------- |

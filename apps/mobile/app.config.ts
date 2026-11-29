@@ -20,7 +20,7 @@ const runtimeVersionPolicy =
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
 
 const personalTeamBundleIdentifier =
-  repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim() || "app.showai.t3.mobile";
+  repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim() || "app.chunqiu.t3.mobile";
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 
 // Compiled into the native project. Without a relay, Observe's native side could dispatch to
@@ -229,10 +229,10 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
 const config: ExpoConfig = {
-  name: "T3 ShowAI",
-  slug: "t3-showai",
+  name: "T3 Chunqiu",
+  slug: "t3-chunqiu",
   platforms: ["ios", "android"],
-  scheme: "t3-showai",
+  scheme: "t3-chunqiu",
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.3.0",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
@@ -287,7 +287,7 @@ const config: ExpoConfig = {
   },
   android: {
     icon: variant.assets.appIcon,
-    package: "app.showai.t3.mobile",
+    package: "app.chunqiu.t3.mobile",
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),

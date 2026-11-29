@@ -13,7 +13,7 @@ describe("isScratchProject", () => {
   );
 
   it("recognises a migrated scratch project alongside the current scratch root", () => {
-    const scratchWorkspaceRoot = "/Users/dev/.t3-showai/scratch";
+    const scratchWorkspaceRoot = "/Users/dev/.t3-chunqiu/scratch";
     expect(
       isScratchProject(
         { title: "No project", workspaceRoot: "/Users/dev/.t3/scratch" },

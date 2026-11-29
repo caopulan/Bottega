@@ -247,9 +247,9 @@ function EnabledPrivatePushCoordinator() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes iOS push tokens and minimal widget snapshot credentials with connected Mac servers
   useEffect(() => {
     if (!deviceId || !loadedPrefs) return;
-    const bundleId = Constants.expoConfig?.ios?.bundleIdentifier ?? "app.showai.t3.mobile";
+    const bundleId = Constants.expoConfig?.ios?.bundleIdentifier ?? "app.chunqiu.t3.mobile";
     const urlScheme =
-      typeof Constants.expoConfig?.scheme === "string" ? Constants.expoConfig.scheme : "t3-showai";
+      typeof Constants.expoConfig?.scheme === "string" ? Constants.expoConfig.scheme : "t3-chunqiu";
     const apsEnvironment = resolveApsEnvironment(Constants.expoConfig?.extra?.appVariant);
     const appVersion = Constants.expoConfig?.version ?? "2.3.0";
     const deviceLabel = Constants.deviceName?.trim() || "iPhone";

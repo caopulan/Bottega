@@ -5,8 +5,8 @@ import {
 } from "./localWorkspaceActivity";
 import type { WorkspaceActivityProps } from "./workspaceActivitySnapshot";
 const snapshot: WorkspaceActivityProps = {
-  usageUrl: "t3-showai://usage",
-  attentionUrl: "t3-showai://",
+  usageUrl: "t3-chunqiu://usage",
+  attentionUrl: "t3-chunqiu://",
   checkedAt: 1000,
   connected: true,
   quotas: [{ name: "Codex", expiresAt: 600000, windows: [{ label: "5h", remaining: 70 }] }],

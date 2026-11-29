@@ -102,7 +102,7 @@ function ConnectedPrivatePushSettings({
 
   const teamId = teamIdDraft ?? config?.teamId ?? "";
   const keyId = keyIdDraft ?? config?.keyId ?? "";
-  const bundleId = bundleIdDraft ?? config?.bundleId ?? "app.showai.t3.mobile";
+  const bundleId = bundleIdDraft ?? config?.bundleId ?? "app.chunqiu.t3.mobile";
   const apsEnvironment = apsEnvironmentDraft ?? config?.apsEnvironment ?? "production";
 
   const applyConfigUpdate = async (
@@ -327,7 +327,7 @@ function ConnectedPrivatePushSettings({
             <Input
               value={bundleId}
               disabled={busy || !canWriteSettings}
-              placeholder="app.showai.t3.mobile"
+              placeholder="app.chunqiu.t3.mobile"
               onChange={(event) => setBundleIdDraft(event.target.value)}
             />
           </label>
@@ -458,7 +458,7 @@ function ConnectedPrivatePushSettings({
         {devices.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             <T>
-              No iOS devices have registered for private push yet. Open T3 ShowAI on your paired
+              No iOS devices have registered for private push yet. Open T3 Chunqiu on your paired
               iPhone while connected over LAN or Tailscale.
             </T>
           </p>

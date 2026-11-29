@@ -1,6 +1,6 @@
 {
   "$schema": "https://t3.codes/schema/t3.json",
-  "iconPath": "assets/t3-showai-project.png",
+  "iconPath": "assets/t3-chunqiu-project.png",
   "scripts": [
     {
       "name": "Dev",

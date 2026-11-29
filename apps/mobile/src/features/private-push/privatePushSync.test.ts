@@ -53,7 +53,7 @@ describe("privatePushSync", () => {
       device: {
         deviceId: "dev-1",
         label: "iPhone",
-        bundleId: "app.showai.t3.mobile",
+        bundleId: "app.chunqiu.t3.mobile",
         apsEnvironment: "production" as const,
         iosMajorVersion: 26,
         appVersion: "2.3.0",
@@ -97,8 +97,8 @@ describe("privatePushSync", () => {
     const baseInput = {
       deviceId: "dev-1",
       deviceLabel: "iPhone",
-      bundleId: "app.showai.t3.mobile",
-      urlScheme: "t3-showai",
+      bundleId: "app.chunqiu.t3.mobile",
+      urlScheme: "t3-chunqiu",
       apsEnvironment: "production" as const,
       iosMajorVersion: 26,
       appVersion: "2.3.0",

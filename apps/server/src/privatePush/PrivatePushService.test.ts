@@ -200,7 +200,7 @@ describe("PrivatePushService", () => {
             enabled: true,
             teamId: "ab12cd34ef",
             keyId: "xy98zw76vu",
-            bundleId: "app.showai.t3.mobile",
+            bundleId: "app.chunqiu.t3.mobile",
             apsEnvironment: "sandbox",
             alertsEnabled: true,
             privateKeyPem: pem,
@@ -222,7 +222,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "My iPhone",
-              bundleId: "app.showai.t3.mobile",
+              bundleId: "app.chunqiu.t3.mobile",
               apsEnvironment: "sandbox",
               iosMajorVersion: 26,
               widgetPushToken: widgetToken,
@@ -248,7 +248,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "My iPhone",
-              bundleId: "app.showai.t3.mobile",
+              bundleId: "app.chunqiu.t3.mobile",
               apsEnvironment: "sandbox",
               issueWidgetSnapshotCredential: true,
             },
@@ -301,7 +301,7 @@ describe("PrivatePushService", () => {
             enabled: true,
             teamId: "TEAM123456",
             keyId: "KEY1234567",
-            bundleId: "app.showai.t3.mobile",
+            bundleId: "app.chunqiu.t3.mobile",
             apsEnvironment: "production",
             alertsEnabled: true,
             privateKeyPem: makeP256Pem(),
@@ -311,7 +311,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "iPhone 16 Pro",
-              bundleId: "app.showai.t3.mobile",
+              bundleId: "app.chunqiu.t3.mobile",
               apsEnvironment: "production",
               iosMajorVersion: 26,
               widgetPushToken: "11".repeat(32),
@@ -366,7 +366,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "iPhone 16 Pro",
-              bundleId: "app.showai.t3.mobile",
+              bundleId: "app.chunqiu.t3.mobile",
               apsEnvironment: "production",
               liveActivityUpdateToken: "44".repeat(32),
               activeActivityId: "act-1",
@@ -420,7 +420,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "iPhone 16 Pro",
-              bundleId: "app.showai.t3.mobile",
+              bundleId: "app.chunqiu.t3.mobile",
               apsEnvironment: "production",
               liveActivityUpdateToken: "55".repeat(32),
             },

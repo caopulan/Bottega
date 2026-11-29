@@ -124,7 +124,7 @@ describe("ApnsClient", () => {
         environment: "sandbox",
         deviceToken: "a".repeat(64),
         pushType: "widgets",
-        topic: ApnsClient.apnsTopicForPushType("app.showai.t3.mobile", "widgets"),
+        topic: ApnsClient.apnsTopicForPushType("app.chunqiu.t3.mobile", "widgets"),
         priority: 5,
         collapseId: "t3-widget-refresh",
         payload: ApnsClient.buildWidgetRefreshPushPayload(),
@@ -134,7 +134,9 @@ describe("ApnsClient", () => {
       expect(first.ok).toBe(true);
       expect(seenRequests[0]?.authority).toBe("https://api.sandbox.push.apple.com");
       expect(seenRequests[0]?.headers["apns-push-type"]).toBe("widgets");
-      expect(seenRequests[0]?.headers["apns-topic"]).toBe("app.showai.t3.mobile.push-type.widgets");
+      expect(seenRequests[0]?.headers["apns-topic"]).toBe(
+        "app.chunqiu.t3.mobile.push-type.widgets",
+      );
       expect(JSON.parse(new TextDecoder().decode(seenRequests[0]!.body))).toEqual({
         aps: { "content-changed": true },
       });

@@ -39,13 +39,13 @@ function withPrivateWidgetFiles(config) {
         fs.writeFileSync(subscriptionUsagePath, patchSubscriptionUsageSwift(current));
       }
 
-      const bundleIdentifier = cfg.ios?.bundleIdentifier ?? "app.showai.t3.mobile";
+      const bundleIdentifier = cfg.ios?.bundleIdentifier ?? "app.chunqiu.t3.mobile";
       const scheme =
         typeof cfg.scheme === "string"
           ? cfg.scheme
           : Array.isArray(cfg.scheme)
-            ? (cfg.scheme[0] ?? "t3-showai")
-            : "t3-showai";
+            ? (cfg.scheme[0] ?? "t3-chunqiu")
+            : "t3-chunqiu";
 
       // Allow LAN/Tailscale HTTP/HTTPS snapshot fetches from the widget extension.
       const infoPlistPath = path.join(targetDir, "Info.plist");

@@ -16,7 +16,7 @@ Notification permission and Android notification channels are controlled in syst
 
 ## Private direct-connected iOS builds
 
-In T3 ShowAI, open **Settings → Live Activity Updates** to display the workspace's subscription
+In T3 Chunqiu, open **Settings → Live Activity Updates** to display the workspace's subscription
 limits and sessions requiring your attention. The card links to Usage or the relevant conversation.
 The app updates it while connected and marks old readings as stale. For updates while iOS has
 suspended the app, a private server must send ActivityKit push notifications using Apple APNs.

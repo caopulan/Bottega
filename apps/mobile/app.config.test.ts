@@ -24,16 +24,16 @@ it.each([undefined, "development", "preview", "production"])(
   "maintains private app identity for APP_VARIANT=%j",
   async (value) => {
     const config = await loadConfig(value);
-    expect(config.ios?.bundleIdentifier).toBe("app.showai.t3.mobile");
-    expect(config.android?.package).toBe("app.showai.t3.mobile");
-    expect(config.scheme).toBe("t3-showai");
+    expect(config.ios?.bundleIdentifier).toBe("app.chunqiu.t3.mobile");
+    expect(config.android?.package).toBe("app.chunqiu.t3.mobile");
+    expect(config.scheme).toBe("t3-chunqiu");
     expect(config.extra?.relay.url).toBeNull();
     expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(false);
   },
 );
 it("enables the paid-team widget extension without enabling T3 Connect or changing the bundle id", async () => {
   const config = await loadConfig("production", "0");
-  expect(config.ios?.bundleIdentifier).toBe("app.showai.t3.mobile");
+  expect(config.ios?.bundleIdentifier).toBe("app.chunqiu.t3.mobile");
   expect(config.ios?.entitlements?.["aps-environment"]).toBe("production");
   expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(true);
   expect(config.extra?.relay.url).toBeNull();
@@ -45,8 +45,8 @@ it("enables the paid-team widget extension without enabling T3 Connect or changi
   expect(widget).toMatchObject([
     "expo-widgets",
     {
-      bundleIdentifier: "app.showai.t3.mobile.widgets",
-      groupIdentifier: "group.app.showai.t3.mobile",
+      bundleIdentifier: "app.chunqiu.t3.mobile.widgets",
+      groupIdentifier: "group.app.chunqiu.t3.mobile",
       enablePushNotifications: true,
       widgets: [
         { name: "SubscriptionUsage" },

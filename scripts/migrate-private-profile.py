@@ -94,7 +94,7 @@ def stage_provider_tools(source_root, target_root, final_root):
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--source", type=Path, default=Path.home() / ".t3")
-parser.add_argument("--destination", type=Path, default=Path.home() / ".t3-showai")
+parser.add_argument("--destination", type=Path, default=Path.home() / ".t3-chunqiu")
 parser.add_argument("--providers-only", action="store_true", help="Fill missing local provider tools without updating the database")
 parser.add_argument("--showai-cli", type=Path)
 parser.add_argument("--showai-node", type=Path)
@@ -120,7 +120,7 @@ if args.showai_cli and (not args.showai_cli.is_file() or not args.showai_node or
     parser.error("Supply a local ShowAI CLI and Node executable together")
 
 destination.parent.mkdir(parents=True, exist_ok=True)
-with tempfile.TemporaryDirectory(prefix=".t3-showai-migration-", dir=destination.parent) as temporary:
+with tempfile.TemporaryDirectory(prefix=".t3-chunqiu-migration-", dir=destination.parent) as temporary:
     stage = Path(temporary) / "profile"
     userdata = stage / "userdata"
     userdata.mkdir(parents=True, mode=0o700)

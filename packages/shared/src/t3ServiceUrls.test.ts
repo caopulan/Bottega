@@ -18,7 +18,7 @@ describe("T3 service URLs", () => {
     for (const url of [
       "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
       "https://oauth2.googleapis.com/token",
-      "https://api.github.com/repos/caopulan/t3-showai/releases",
+      "https://api.github.com/repos/caopulan/t3-chunqiu/releases",
       "wss://environment.example.org/ws",
       "https://t3.codes.example.org/",
       "https://t3.codes@example.org/",

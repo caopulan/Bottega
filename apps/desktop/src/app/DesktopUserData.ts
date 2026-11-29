@@ -40,8 +40,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const names = input.isDevelopment
-      ? { current: "t3-showai-dev", legacy: "T3 ShowAI (Dev)" }
-      : { current: "t3-showai", legacy: "T3 ShowAI (Alpha)" };
+      ? { current: "t3-chunqiu-dev", legacy: "T3 Chunqiu (Dev)" }
+      : { current: "t3-chunqiu", legacy: "T3 Chunqiu (Alpha)" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
@@ -62,7 +62,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const legacyState = path.join(legacyPath, "Local State");
     const sourceState = (yield* inspect(legacyState))
       ? legacyState
-      : path.join(input.appDataDirectory, "t3-showai-legacy", "Local State");
+      : path.join(input.appDataDirectory, "t3-chunqiu-legacy", "Local State");
     if (!(yield* inspect(sourceState))) return destinationPath;
     // Windows safeStorage keys live here. Copy only these preferences, never locked databases.
     const state = yield* fs

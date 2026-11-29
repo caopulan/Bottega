@@ -1,6 +1,6 @@
 # Private APNs Push & Widget Sync
 
-T3 ShowAI can send Apple Push Notification service (APNs) triggers directly from your Mac's background T3 Server to your paired iPhone—without T3 Connect or any third-party push relay.
+T3 Chunqiu can send Apple Push Notification service (APNs) triggers directly from your Mac's background T3 Server to your paired iPhone—without T3 Connect or any third-party push relay.
 
 ## How it works
 
@@ -22,13 +22,13 @@ T3 ShowAI can send Apple Push Notification service (APNs) triggers directly from
 ### 1. Create an Apple Developer APNs Key
 
 1. Sign in to the Apple Developer portal with a **paid** Apple Developer account (Personal Teams cannot sign App Groups, Push Notifications, or WidgetKit extensions).
-2. Enable **Push Notifications** and **App Groups** (`group.<bundleId>`) on your iOS App ID (`app.showai.t3.mobile`), and **App Groups** on the widget extension App ID (`app.showai.t3.mobile.widgets`).
+2. Enable **Push Notifications** and **App Groups** (`group.<bundleId>`) on your iOS App ID (`app.chunqiu.t3.mobile`), and **App Groups** on the widget extension App ID (`app.chunqiu.t3.mobile.widgets`).
 3. Under **Certificates, Identifiers & Profiles → Keys**, create an **Apple Push Notifications service (APNs)** key and download the `.p8` file. Note your **Team ID** (10 characters) and **Key ID** (10 characters).
 
 ### 2. Configure Desktop Server Settings
 
 1. Open **Settings → General → Private iOS push & widget sync** on your Mac.
-2. Enter your **Team ID**, **Key ID**, **iOS Bundle ID** (default `app.showai.t3.mobile`), and choose **Production** (TestFlight / Ad Hoc / App Store) or **Sandbox** (Xcode debug builds).
+2. Enter your **Team ID**, **Key ID**, **iOS Bundle ID** (default `app.chunqiu.t3.mobile`), and choose **Production** (TestFlight / Ad Hoc / App Store) or **Sandbox** (Xcode debug builds).
 3. Load or paste your `.p8` private key and click **Save credentials**, then enable **Private iOS push & widget sync**.
 
 ### 3. Pair & Enable on iPhone

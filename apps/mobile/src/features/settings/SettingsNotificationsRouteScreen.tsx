@@ -241,7 +241,9 @@ function LocalWorkspaceActivitySettings() {
       return;
     }
     setAlertPermissionNote(
-      gt("Allow notifications for T3 ShowAI in iOS Settings to receive critical attention alerts."),
+      gt(
+        "Allow notifications for T3 Chunqiu in iOS Settings to receive critical attention alerts.",
+      ),
     );
     await save({ privatePushAlertsEnabled: false });
   };

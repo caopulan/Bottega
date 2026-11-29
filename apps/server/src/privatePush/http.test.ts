@@ -141,7 +141,7 @@ describe("PrivatePush HTTP routes", () => {
             widgetPushToken: "ab".repeat(32),
             widgetKinds: ["WorkspaceStatus", "SubscriptionUsage"],
             apsEnvironment: "production",
-            bundleId: "app.showai.t3.mobile",
+            bundleId: "app.chunqiu.t3.mobile",
           }),
         }),
       );
@@ -153,7 +153,7 @@ describe("PrivatePush HTTP routes", () => {
             widgetPushToken: "ab".repeat(32),
             widgetKinds: ["WorkspaceStatus", "SubscriptionUsage"],
             apsEnvironment: "production",
-            bundleId: "app.showai.t3.mobile",
+            bundleId: "app.chunqiu.t3.mobile",
           },
         },
       ]);

@@ -236,7 +236,7 @@ const make = Effect.gen(function* () {
       return yield* new PrivatePushRpcError({
         code: "invalid_config",
         message:
-          "iOS Bundle ID must be a valid reverse-DNS identifier (e.g. app.showai.t3.mobile).",
+          "iOS Bundle ID must be a valid reverse-DNS identifier (e.g. app.chunqiu.t3.mobile).",
       });
     }
 
@@ -601,7 +601,7 @@ const make = Effect.gen(function* () {
     const errors: string[] = [];
 
     for (const device of targetDevices) {
-      const bundleId = device.bundleId || config.bundleId || "app.showai.t3.mobile";
+      const bundleId = device.bundleId || config.bundleId || "app.chunqiu.t3.mobile";
       const env = device.apsEnvironment;
       if (device.widgetPushToken) {
         attempted += 1;
@@ -646,7 +646,7 @@ const make = Effect.gen(function* () {
               body: "Direct Mac-to-iPhone push delivery is active.",
               environmentId: descriptor.environmentId,
               threadId: "test",
-              deepLink: "t3-showai://",
+              deepLink: "t3-chunqiu://",
             }),
           },
         });
@@ -690,7 +690,7 @@ const make = Effect.gen(function* () {
       const state = getOrCreateDeviceState(device.deviceId);
       if (state.backoffUntilMs > nowMs) continue;
 
-      const bundleId = device.bundleId || loaded.config.bundleId || "app.showai.t3.mobile";
+      const bundleId = device.bundleId || loaded.config.bundleId || "app.chunqiu.t3.mobile";
       const env = device.apsEnvironment;
 
       // 1. WidgetKit push-triggered timeline reload (no business payload in push).
@@ -868,7 +868,7 @@ const make = Effect.gen(function* () {
                 body: copy.body,
                 environmentId: snapshot.environmentId,
                 threadId: item.threadId,
-                deepLink: `t3-showai://threads/${encodeURIComponent(snapshot.environmentId)}/${encodeURIComponent(item.threadId)}`,
+                deepLink: `t3-chunqiu://threads/${encodeURIComponent(snapshot.environmentId)}/${encodeURIComponent(item.threadId)}`,
               }),
             },
           });

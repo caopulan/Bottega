@@ -8,7 +8,7 @@ private enum T3PrivatePushStorageKeys {
   static let widgetPushToken = "t3.privatePush.widgetPushToken"
   static let widgetKinds = "t3.privatePush.widgetKinds"
   static let widgetPushTokenUpdatedAt = "t3.privatePush.widgetPushTokenUpdatedAt"
-  static let keychainService = "app.showai.t3.widget-snapshot"
+  static let keychainService = "app.chunqiu.t3.widget-snapshot"
   static let keychainAccount = "tokens-by-env-json"
 }
 

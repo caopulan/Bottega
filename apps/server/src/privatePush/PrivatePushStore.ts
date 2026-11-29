@@ -176,7 +176,7 @@ const DEFAULT_CONFIG: StoredPrivatePushConfig = {
   enabled: false,
   teamId: null,
   keyId: null,
-  bundleId: "app.showai.t3.mobile",
+  bundleId: "app.chunqiu.t3.mobile",
   apsEnvironment: "production",
   alertsEnabled: true,
   keyFingerprint: null,

@@ -84,9 +84,9 @@ it("combines the tightest quotas and only sessions that need the user", () => {
     usage,
     groups,
     connected: true,
-    usageUrl: "t3-showai://settings/usage?tab=limits",
-    homeUrl: "t3-showai://",
-    threadUrl: (item) => `t3-showai://threads/${item.thread.environmentId}/${item.thread.id}`,
+    usageUrl: "t3-chunqiu://settings/usage?tab=limits",
+    homeUrl: "t3-chunqiu://",
+    threadUrl: (item) => `t3-chunqiu://threads/${item.thread.environmentId}/${item.thread.id}`,
   });
   expect(snapshot.quotas.map((entry) => entry.name)).toEqual(["Kimi Code", "Codex"]);
   expect(snapshot.quotas[0]).toMatchObject({
@@ -98,7 +98,7 @@ it("combines the tightest quotas and only sessions that need the user", () => {
     "Approve changes",
     "Choose option",
   ]);
-  expect(snapshot.attentionUrl).toBe("t3-showai://threads/mac/approval");
+  expect(snapshot.attentionUrl).toBe("t3-chunqiu://threads/mac/approval");
   const widget = buildWorkspaceStatusWidgetSnapshot(snapshot, groups, usage);
   expect(widget).toMatchObject({ attentionCount: 2, workingCount: 1, url: snapshot.attentionUrl });
   expect(widget.quotas.map(({ name, remaining }) => [name, remaining])).toEqual([
