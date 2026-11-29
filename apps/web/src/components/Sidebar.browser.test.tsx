@@ -715,3 +715,94 @@ describe("sidebar custom project groups and pinned settle guard", () => {
       .not.toBeInTheDocument();
   });
 });
+
+describe("sidebar projectless pinned thread row", () => {
+  it("renders a single-line compact row with agent logo, title, and status without project or environment chrome", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: true,
+    });
+
+    const envId = EnvironmentId.make("local");
+    const scratchProject: Project = {
+      ...project("scratch"),
+      title: "No project",
+      workspaceRoot: "/Users/test/.t3/scratch",
+      isScratch: true,
+    };
+    const repoProject = project("repo");
+    const pinnedProjectless = makeThreadFixture({
+      environmentId: envId,
+      projectId: scratchProject.id,
+      id: ThreadId.make("thread-scratch-pinned"),
+      title: "Quick scratch note",
+      pinnedAt: "2026-01-02T00:00:00.000Z",
+      pinOrderKey: "a",
+      runtime: {
+        status: "running",
+        providerName: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        activeRunId: RunId.make("run-scratch"),
+        activityStartedAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        lastError: null,
+      },
+    });
+    const normalProjectThread = makeThreadFixture({
+      environmentId: envId,
+      projectId: repoProject.id,
+      id: ThreadId.make("thread-repo-active"),
+      title: "Repo work",
+    });
+
+    vi.mocked(useProjects).mockReturnValue([scratchProject, repoProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([pinnedProjectless, normalProjectThread]);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([envId]);
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(envId);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(envId, pinnedProjectless.id),
+    });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(envId, scratchProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: scopeThreadRef(envId, pinnedProjectless.id),
+    });
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          envId,
+          {
+            scratchWorkspaceRoot: scratchProject.workspaceRoot,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const compactRow = screen.getByTestId("sidebar-row-compact");
+    await expect.element(compactRow).toBeInTheDocument();
+    await expect.element(compactRow.getByText("Quick scratch note")).toBeVisible();
+    await expect.element(compactRow.getByText("Working")).toBeVisible();
+    expect(compactRow.element().textContent).not.toContain("No project");
+    expect(compactRow.element().className).not.toContain("ps-9");
+    expect(compactRow.element().querySelector("svg")).not.toBeNull();
+    expect(screen.container.querySelector('[data-testid="sidebar-row-card"]')).toBeNull();
+    await expect
+      .element(screen.getByTestId("sidebar-row-folder").getByText("Repo work"))
+      .toBeVisible();
+  });
+});

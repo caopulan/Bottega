@@ -606,8 +606,9 @@ export type SidebarThreadSubagents = SidebarSubagentDisclosure & { readonly list
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
-  // "folder-multiline" adds the card's environment and PR line under it.
-  variant: "card" | "slim" | "folder" | "folder-multiline";
+  // "folder-multiline" adds the card's environment and PR line under it;
+  // "compact" is a root-level one-line row (agent logo, title, status) without folder indentation.
+  variant: "card" | "slim" | "compact" | "folder" | "folder-multiline";
   navigationParent?: string | undefined;
   subagents?: SidebarThreadSubagents | undefined;
   variantAction: SidebarSweepAction;
@@ -1327,7 +1328,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       providerEntryByInstanceId={props.providerEntryByInstanceId}
     />
   );
-  const subagentPlacement = variant === "folder-multiline" ? "folder" : variant;
+  const subagentPlacement =
+    variant === "folder-multiline" ? "folder" : variant === "compact" ? "slim" : variant;
   const subagentToggle = props.subagents ? (
     <SidebarSubagentToggle
       threadKey={threadKey}
@@ -1345,7 +1347,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     <li
       hidden={!props.subagents.expanded}
       className={cn(
-        variant === "card" ? "ps-1" : variant === "slim" && !props.project ? "ps-3.5" : "ps-7.5",
+        variant === "card"
+          ? "ps-1"
+          : variant === "compact" || (variant === "slim" && !props.project)
+            ? "ps-3.5"
+            : "ps-7.5",
         variant !== "card" && hasUnsentDraft && "ms-5.5",
       )}
     >
@@ -1368,6 +1374,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || multiline;
+    const compact = variant === "compact";
+    const showsInlineStatus = inFolder || compact;
     const row = (
       <li
         data-thread-item={threadKey}
@@ -1394,7 +1402,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 data-sidebar-located={locateHighlight?.tone}
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
-                data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
+                data-testid={
+                  inFolder
+                    ? "sidebar-row-folder"
+                    : compact
+                      ? "sidebar-row-compact"
+                      : "sidebar-row-slim"
+                }
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(
                   rowSurfaceClassName,
@@ -1417,7 +1431,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             {locateMark}
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-              {inFolder ? null : (
+              {inFolder || compact ? null : (
                 <span
                   className={cn(
                     "flex shrink-0 items-center transition-opacity",
@@ -1467,7 +1481,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         <AlarmClockIcon aria-hidden className="size-3" />
                         {props.snoozeWakeLabelText}
                       </span>
-                    ) : (inFolder ? isWokeStatus : isWoke) ? (
+                    ) : (showsInlineStatus ? isWokeStatus : isWoke) ? (
                       <Tooltip>
                         <TooltipTrigger
                           render={
@@ -1488,8 +1502,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           <T>Dismiss Woke notification</T>
                         </TooltipPopup>
                       </Tooltip>
-                    ) : inFolder && topStatus ? (
-                      // Folder rows have no status line, so the status takes the time slot.
+                    ) : showsInlineStatus && topStatus ? (
+                      // One-line active rows have no status line, so the status takes the time slot.
                       <span
                         className={cn(
                           "inline-flex items-center gap-1 text-xs font-medium",
