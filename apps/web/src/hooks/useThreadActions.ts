@@ -865,6 +865,7 @@ export function useThreadActions() {
       );
     }
     const resolved = resolveThreadTarget(target);
+    if (resolved?.thread.pinnedAt != null) return AsyncResult.success(undefined);
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
     const undoPlan = ThreadUndo.planThreadUndo("settle", resolved?.thread);

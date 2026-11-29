@@ -47,12 +47,14 @@ export function ProjectIconPickerDialog({
   open,
   onOpenChange,
   onSelect,
+  subject = "project",
 }: {
   readonly current: ProjectIconOverride | null;
   readonly projectName: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSelect: (icon: ProjectIconOverride) => void;
+  readonly subject?: "project" | "group";
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -61,6 +63,7 @@ export function ProjectIconPickerDialog({
         <ProjectIconPickerBody
           current={current}
           projectName={projectName}
+          subject={subject}
           onClose={() => onOpenChange(false)}
           onSelect={onSelect}
         />
@@ -74,11 +77,13 @@ function ProjectIconPickerBody({
   projectName,
   onClose,
   onSelect,
+  subject,
 }: {
   readonly current: ProjectIconOverride | null;
   readonly projectName: string;
   readonly onClose: () => void;
   readonly onSelect: (icon: ProjectIconOverride) => void;
+  readonly subject: "project" | "group";
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -117,7 +122,7 @@ function ProjectIconPickerBody({
     <>
       <DialogHeader>
         <DialogTitle>
-          <T>Choose project icon</T>
+          {subject === "group" ? <T>Choose group icon</T> : <T>Choose project icon</T>}
         </DialogTitle>
         <DialogDescription>
           <T>Choose an icon, emoji, or monogram.</T>

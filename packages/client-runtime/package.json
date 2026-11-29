@@ -351,6 +351,10 @@
       "types": "./src/state/projectGrouping.ts",
       "default": "./src/state/projectGrouping.ts"
     },
+    "./state/custom-project-groups": {
+      "types": "./src/state/customProjectGroups.ts",
+      "default": "./src/state/customProjectGroups.ts"
+    },
     "./state/relay": {
       "types": "./src/state/relayDiscovery.ts",
       "default": "./src/state/relayDiscovery.ts"

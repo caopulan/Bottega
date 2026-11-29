@@ -9,6 +9,7 @@ import {
   EnvironmentId,
   type LocalApi,
   ProjectId,
+  RunId,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -29,6 +30,7 @@ import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/en
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { useUiStateStore } from "../uiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
@@ -572,5 +574,143 @@ describe("sidebar settled pagination", () => {
     const loadedRows = screen.container.querySelectorAll("[data-thread-item]").length;
     await act(() => moreButton.click());
     expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(loadedRows);
+  });
+});
+
+describe("sidebar custom project groups and pinned settle guard", () => {
+  it("filters threads across multiple environments by shared custom group and hides settle on pinned rows", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    const previousCustomGroupId = useUiStateStore.getState().sidebarCustomGroupId;
+    stack.defer(() => {
+      __setClientSettingsForTests(previousSettings);
+      useUiStateStore.getState().setSidebarCustomGroupId(previousCustomGroupId);
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: false,
+    });
+    useUiStateStore.getState().setSidebarCustomGroupId(null);
+
+    const envA = EnvironmentId.make("env-a");
+    const envB = EnvironmentId.make("env-b");
+    const groupA = { id: "group-a", name: "Group A", icon: null } as const;
+    const groupB = { id: "group-b", name: "Group B", icon: null } as const;
+    const projectA: Project = {
+      ...project("repo-a"),
+      environmentId: envA,
+      customGroup: groupA,
+    };
+    const projectB: Project = {
+      ...project("repo-b"),
+      environmentId: envB,
+      customGroup: groupA,
+    };
+    const projectOther: Project = {
+      ...project("repo-other"),
+      environmentId: envB,
+      customGroup: groupB,
+    };
+
+    const pinnedInA = makeThreadFixture({
+      environmentId: envA,
+      projectId: projectA.id,
+      id: ThreadId.make("thread-a-pinned"),
+      title: "Env A Pinned",
+      pinnedAt: "2026-01-02T00:00:00.000Z",
+      pinOrderKey: "a",
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-a"),
+        activeRunStartedAt: "2026-01-02T00:00:00.000Z",
+        activeRunStatus: "running",
+        hasPendingApproval: false,
+        hasPendingUserInput: false,
+        pendingRuntimeRequest: null,
+      },
+    });
+    const activeInB = makeThreadFixture({
+      environmentId: envB,
+      projectId: projectB.id,
+      id: ThreadId.make("thread-b-active"),
+      title: "Env B Active",
+    });
+    const otherThread = makeThreadFixture({
+      environmentId: envB,
+      projectId: projectOther.id,
+      id: ThreadId.make("thread-other"),
+      title: "Group B Thread",
+    });
+
+    vi.mocked(useProjects).mockReturnValue([projectA, projectB, projectOther]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([pinnedInA, activeInB, otherThread]);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([envA, envB]);
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(envA);
+    vi.mocked(readEnvironmentScope).mockReturnValue(false);
+    vi.mocked(useEnvironmentScope).mockReturnValue(false);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(envA, pinnedInA.id),
+    });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(envA, projectA.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: scopeThreadRef(envA, pinnedInA.id),
+    });
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          envA,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+            environment: { capabilities: { projectCustomGroups: true } },
+          } as unknown as EnvironmentServerConfig,
+        ],
+        [
+          envB,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+            environment: { capabilities: { projectCustomGroups: true } },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+
+    await using screen = await render(
+      <SidebarProvider
+        {...workspaceAreaProps("sidebar", 0, "Threads")}
+        style={{ height: 500, minHeight: 500 }}
+      >
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const toolbar = screen.getByRole("toolbar", { name: "Project groups" });
+    await expect.element(toolbar).toBeInTheDocument();
+    const allTag = screen.getByRole("button", { name: "All, 1 working" });
+    const groupATag = screen.getByRole("button", { name: "Group A, 1 working" });
+    await expect.element(allTag).toHaveAttribute("aria-pressed", "true");
+    await expect.element(groupATag).toBeInTheDocument();
+
+    // Pinned thread row omits the hover Settle button, while active thread keeps it.
+    const pinnedRow = screen.getByRole("button", { name: /Env A Pinned/ }).element();
+    const activeRow = screen.getByRole("button", { name: /Env B Active/ }).element();
+    expect(pinnedRow.querySelector('button[aria-label="Settle thread"]')).toBeNull();
+    expect(activeRow.querySelector('button[aria-label="Settle thread"]')).not.toBeNull();
+
+    // Selecting Group A shows threads from both env-a and env-b and hides Group B.
+    await userEvent.click(groupATag);
+    await expect.element(groupATag).toHaveAttribute("aria-pressed", "true");
+    await expect.element(screen.getByRole("button", { name: /Env A Pinned/ })).toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: /Env B Active/ })).toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: /Group B Thread/ }))
+      .not.toBeInTheDocument();
   });
 });

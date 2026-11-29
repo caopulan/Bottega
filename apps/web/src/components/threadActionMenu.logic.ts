@@ -184,7 +184,7 @@ export function buildThreadActionMenuItems(
             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
         ]
       : []),
-    ...(state.supports.settlement
+    ...(state.supports.settlement && (!state.isPinned || state.isSettled)
       ? [
           state.isSettled
             ? {

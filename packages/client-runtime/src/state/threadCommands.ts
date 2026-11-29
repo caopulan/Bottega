@@ -85,7 +85,8 @@ function applySettle(
   accepted: boolean,
 ): OrchestrationV2ThreadShell {
   return !accepted &&
-    (thread.pendingRuntimeRequest !== null ||
+    (thread.pinnedAt != null ||
+      thread.pendingRuntimeRequest !== null ||
       ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
     ? thread
     : {

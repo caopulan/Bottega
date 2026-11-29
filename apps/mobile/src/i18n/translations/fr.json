@@ -5818,5 +5818,10 @@
   "00fcdba5017ad845": "Conversation source",
   "5401d24716272542": "Identité",
   "894f1ed8069718a1": "Espace de travail du bot",
-  "ac129fc958605c1d": "Mentionner le bot"
+  "ac129fc958605c1d": "Mentionner le bot",
+  "dfb337943848a23b": "All",
+  "fabd1599ace04bac": "Group",
+  "c000890c919866d1": "Group name",
+  "2225da677e340241": "No group",
+  "2f7efbb8ab25dffb": "No threads in {group}"
 }

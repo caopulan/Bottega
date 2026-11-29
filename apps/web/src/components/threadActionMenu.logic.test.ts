@@ -69,6 +69,19 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
+  it("omits settle for a pinned thread but keeps un-settle for a legacy settled pin", () => {
+    const pinned = buildThreadActionMenuItems({ ...baseState, isPinned: true });
+    expect(pinned.map((item) => item.id)).not.toContain("settle");
+    expect(pinned.map((item) => item.id)).toContain("unpin");
+
+    const settledPin = buildThreadActionMenuItems({
+      ...baseState,
+      isPinned: true,
+      isSettled: true,
+    });
+    expect(settledPin.map((item) => item.id)).toContain("unsettle");
+  });
+
   it("disables archive and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,

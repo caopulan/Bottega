@@ -989,6 +989,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     snoozeSupported: props.snoozeSupported,
     snoozable: canSnooze(thread, { now: snoozeGateNow }),
     snoozed: snoozedRow,
+    pinned: thread.pinnedAt != null,
   });
   const snoozePresets = resolveThreadListV2SnoozePresets(
     {
@@ -1181,7 +1182,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         nested,
         direct: [
           ...direct,
-          localized(CARD_MENU_ACTIONS[0]!),
+          ...(thread.pinnedAt == null ? [localized(CARD_MENU_ACTIONS[0]!)] : []),
           ...(swipeActions.secondary === "snooze"
             ? [
                 {
@@ -1217,6 +1218,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     m,
     swipeActions.secondary,
     thread.branch,
+    thread.pinnedAt,
     titleMenuItems,
   ]);
   const handleMenuAction = useCallback(

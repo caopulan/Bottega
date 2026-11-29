@@ -27,6 +27,7 @@ const row = (overrides: Partial<ProjectRow> = {}): ProjectRow => ({
   trackedFolders: [],
   pinnedAt: null,
   archivedAt: null,
+  customGroup: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
   deletedAt: null,
@@ -111,6 +112,28 @@ describe("planProjectCommand", () => {
     const untouched = update(organized, {});
     assert.notProperty(untouched, "pinnedAt");
     assert.notProperty(untouched, "archivedAt");
+  });
+
+  it("updates and clears a project's custom group", () => {
+    const customGroup = {
+      id: "group-shared",
+      name: "Group A",
+      icon: { kind: "lucide", name: "folder", color: "blue" },
+    } as const;
+    const update = (group: typeof customGroup | null) =>
+      payloadOf(
+        plan(
+          {
+            type: "project.meta.update",
+            commandId: CommandId.make("cmd-custom-group"),
+            projectId,
+            customGroup: group,
+          },
+          { project: row({ customGroup }) },
+        ),
+      );
+    assert.deepEqual(update(customGroup).customGroup, customGroup);
+    assert.deepEqual(update(null).customGroup, null);
   });
 
   it("records tracked folders on create and replaces them on update", () => {

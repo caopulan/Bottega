@@ -194,6 +194,42 @@ describe("home project scopes", () => {
     ).toHaveLength(2);
   });
 
+  it("keeps every environment in a shared custom group filter", () => {
+    const localEnvironmentId = EnvironmentId.make("local");
+    const remoteEnvironmentId = EnvironmentId.make("remote");
+    const customGroup = { id: "group-a", name: "Group A", icon: null };
+    const local = makeProject({
+      environmentId: localEnvironmentId,
+      id: ProjectId.make("project-local"),
+      title: "Local",
+      customGroup,
+    });
+    const remote = makeProject({
+      environmentId: remoteEnvironmentId,
+      id: ProjectId.make("project-remote"),
+      title: "Remote",
+      customGroup,
+    });
+    const other = makeProject({
+      environmentId: remoteEnvironmentId,
+      id: ProjectId.make("project-other"),
+      title: "Other",
+    });
+
+    const scopes = buildHomeProjectScopes({
+      projects: [local, remote, other],
+      environmentId: null,
+      projectGroupingMode: "separate",
+      customGroupId: customGroup.id,
+    });
+
+    expect(scopes).toHaveLength(2);
+    expect(scopes.flatMap((scope) => scope.projectRefs)).toEqual([
+      { environmentId: localEnvironmentId, projectId: local.id },
+      { environmentId: remoteEnvironmentId, projectId: remote.id },
+    ]);
+  });
+
   it("prefers an exact scope key over a project ID that collides with it", () => {
     const environmentId = EnvironmentId.make("environment-local");
     const collidingProject = makeProject({

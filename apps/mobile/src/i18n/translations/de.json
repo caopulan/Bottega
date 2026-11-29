@@ -5824,5 +5824,10 @@
   "00fcdba5017ad845": "Ursprungs-Thread",
   "5401d24716272542": "Identität",
   "894f1ed8069718a1": "Bot-Arbeitsbereich",
-  "ac129fc958605c1d": "Bot erwähnen"
+  "ac129fc958605c1d": "Bot erwähnen",
+  "dfb337943848a23b": "All",
+  "fabd1599ace04bac": "Group",
+  "c000890c919866d1": "Group name",
+  "2225da677e340241": "No group",
+  "2f7efbb8ab25dffb": "No threads in {group}"
 }

@@ -278,6 +278,27 @@ describe("threadListV2RowAccessibilityLabel", () => {
 });
 
 describe("resolveThreadListV2SwipeActions", () => {
+  it("uses archive instead of settle for a pinned thread's primary swipe, while keeping unsettle on legacy settled pins", () => {
+    expect(
+      resolveThreadListV2SwipeActions({
+        variant: "card",
+        settlementSupported: true,
+        snoozeSupported: true,
+        snoozable: true,
+        pinned: true,
+      }).primary,
+    ).toBe("archive");
+    expect(
+      resolveThreadListV2SwipeActions({
+        variant: "slim",
+        settlementSupported: true,
+        snoozeSupported: true,
+        snoozable: false,
+        pinned: true,
+      }).primary,
+    ).toBe("unsettle");
+  });
+
   it("offers snooze for a presented input request and moves it onto the snoozed shelf", () => {
     const raw = makeRawThreadShell({
       pendingRuntimeRequest: {

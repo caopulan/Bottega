@@ -493,10 +493,18 @@ describe("thread action undo", () => {
     expect(state.requests.map(({ action }) => action)).toEqual(["settle", "unsettle", "settle"]);
   });
 
-  it("restores pin placement and snooze after settling, only once", async () => {
+  it("refuses to settle a pinned thread", async () => {
     const thread = makeThread({
       pinnedAt: "2026-09-02T00:00:00.000Z",
       pinOrderKey: "m",
+    });
+    expect(await useThreadListActions().settleThread(thread)).toBe(false);
+    expect(state.requests).toEqual([]);
+    expect(readThreadUndoNotice()).toBeNull();
+  });
+
+  it("restores snooze after settling, only once", async () => {
+    const thread = makeThread({
       snoozedUntil: "2099-01-01T09:00:00.000Z",
     });
     expect(await useThreadListActions().settleThread(thread)).toBe(true);
@@ -504,14 +512,8 @@ describe("thread action undo", () => {
     expect(readThreadUndoNotice()?.action).toBe("Settled");
     await undo();
     await undo();
-    expect(state.requests.map(({ action }) => action)).toEqual([
-      "settle",
-      "unsettle",
-      "pin",
-      "snooze",
-    ]);
-    expect(state.requests[2]?.input).toEqual({ threadId: thread.id, orderKey: "m" });
-    expect(state.requests[3]?.input).toEqual({
+    expect(state.requests.map(({ action }) => action)).toEqual(["settle", "unsettle", "snooze"]);
+    expect(state.requests[2]?.input).toEqual({
       threadId: thread.id,
       snoozedUntil: thread.snoozedUntil,
     });
@@ -561,24 +563,35 @@ describe("thread action undo", () => {
     },
   );
 
-  it.each(["settleThread", "unpinThread"] as const)(
-    "%s plans its undo from the live row when the list holds an older one",
-    async (handler) => {
-      const held = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: "m" });
-      const live = makeThread({
-        pinnedAt: "2026-09-02T00:00:00.000Z",
-        pinOrderKey: "t",
-        snoozedUntil: "2099-01-01T09:00:00.000Z",
-      });
-      state.shells = [live];
-      await useThreadListActions()[handler](held);
-      await readThreadUndoNotice()!.undo();
-      expect(state.requests.slice(-2)).toMatchObject([
-        { action: "pin", input: { threadId: live.id, orderKey: "t" } },
-        { action: "snooze", input: { threadId: live.id, snoozedUntil: live.snoozedUntil } },
-      ]);
-    },
-  );
+  it("settleThread plans its undo from the live row when the list holds an older one", async () => {
+    const held = makeThread();
+    const live = makeThread({
+      snoozedUntil: "2099-01-01T09:00:00.000Z",
+    });
+    state.shells = [live];
+    await useThreadListActions().settleThread(held);
+    await readThreadUndoNotice()!.undo();
+    expect(state.requests.slice(-2)).toMatchObject([
+      { action: "unsettle", input: { threadId: live.id } },
+      { action: "snooze", input: { threadId: live.id, snoozedUntil: live.snoozedUntil } },
+    ]);
+  });
+
+  it("unpinThread plans its undo from the live row when the list holds an older one", async () => {
+    const held = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: "m" });
+    const live = makeThread({
+      pinnedAt: "2026-09-02T00:00:00.000Z",
+      pinOrderKey: "t",
+      snoozedUntil: "2099-01-01T09:00:00.000Z",
+    });
+    state.shells = [live];
+    await useThreadListActions().unpinThread(held);
+    await readThreadUndoNotice()!.undo();
+    expect(state.requests.slice(-2)).toMatchObject([
+      { action: "pin", input: { threadId: live.id, orderKey: "t" } },
+      { action: "snooze", input: { threadId: live.id, snoozedUntil: live.snoozedUntil } },
+    ]);
+  });
 
   // regression: #21401 restore archive and thread action undo
   it("does not restore snooze if undoing an unpin fails", async () => {
@@ -611,7 +624,6 @@ describe("thread action undo", () => {
 
   it("stops restoring after a failed inverse command", async () => {
     const thread = makeThread({
-      pinnedAt: "2026-09-02T00:00:00.000Z",
       snoozedUntil: "2099-01-01T09:00:00.000Z",
     });
     await useThreadListActions().settleThread(thread);

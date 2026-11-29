@@ -3,6 +3,7 @@ import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { buildCustomProjectGroups } from "@t3tools/client-runtime/state/custom-project-groups";
 import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
@@ -81,6 +82,7 @@ import {
 } from "./threadListV2";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { CustomProjectGroupFilter } from "../home/CustomProjectGroupFilter";
 
 type SidebarListItem =
   | ThreadListV2ListItem
@@ -162,8 +164,20 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
   );
-  const { options, setSelectedEnvironmentId, setSelectedProjectKey } =
+  const { options, setSelectedEnvironmentId, setSelectedProjectKey, setSelectedCustomGroupId } =
     useHomeListOptions(availableEnvironmentIds);
+  const customGroups = buildCustomProjectGroups(
+    projects.filter(
+      (project) =>
+        options.selectedEnvironmentId === null ||
+        project.environmentId === options.selectedEnvironmentId,
+    ),
+  );
+  const selectedCustomGroupId = customGroups.some(
+    (group) => group.id === options.selectedCustomGroupId,
+  )
+    ? options.selectedCustomGroupId
+    : null;
   const searchEnvironmentIds =
     options.selectedEnvironmentId === null
       ? workspaceEnvironments
@@ -183,10 +197,17 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           projects,
           environmentId: options.selectedEnvironmentId,
           projectGroupingMode: options.projectGroupingMode,
+          customGroupId: selectedCustomGroupId,
         },
         messages,
       ),
-    [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
+    [
+      projects,
+      options.selectedEnvironmentId,
+      options.projectGroupingMode,
+      selectedCustomGroupId,
+      messages,
+    ],
   );
   const projectFilterOptions = pickableProjectGroups(
     sortHomeProjectScopes({
@@ -215,12 +236,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     [projectScopes],
   );
   const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, options);
+  const selectedProjectRefs =
+    selectedProjectScope?.projectRefs ??
+    (selectedCustomGroupId === null ? null : projectScopes.flatMap((scope) => scope.projectRefs));
   const threadSearch = useThreadSearch(
     searchEnvironmentIds,
     props.searchQuery,
-    selectedProjectScope === null
+    selectedProjectRefs === null
       ? {}
-      : { projectIds: selectedProjectScope.projectRefs.map((ref) => ref.projectId) },
+      : { projectIds: selectedProjectRefs.map((ref) => ref.projectId) },
   );
   // This map reaches LegendList's extraData, which re-renders every row whenever it changes
   // identity; the hook keeps it stable.
@@ -280,7 +304,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     threads: launchingThreads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
-    projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
+    projectRefs: selectedProjectRefs,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
@@ -534,6 +558,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
     }
   };
+  const customGroupFilter = (
+    <CustomProjectGroupFilter
+      groups={customGroups}
+      projects={projects}
+      threads={threads}
+      selectedGroupId={selectedCustomGroupId}
+      onSelect={setSelectedCustomGroupId}
+    />
+  );
   const header = (
     <WorkspaceListHeader
       accessibilityLabel={gt("{appName}, Threads", { appName: "T3 Code" })}
@@ -546,7 +579,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         accessibilityLabel: gt("Search threads"),
       }}
       filter={{
-        customized: options.selectedEnvironmentId !== null || selectedProjectKey !== null,
+        customized:
+          options.selectedEnvironmentId !== null ||
+          selectedProjectKey !== null ||
+          selectedCustomGroupId !== null,
         items: buildHomeListFilterMenuItems(
           {
             environments,
@@ -591,7 +627,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   : gt("No matching threads")
               : selectedProjectScope !== null
                 ? gt("No threads in {project}", { project: selectedProjectScope.title })
-                : gt("No threads yet")}
+                : selectedCustomGroupId !== null
+                  ? gt("No threads in {group}", {
+                      group:
+                        customGroups.find((group) => group.id === selectedCustomGroupId)?.name ??
+                        selectedCustomGroupId,
+                    })
+                  : gt("No threads yet")}
       </Text>
       {showAddEnvironment ? (
         <View className={Platform.OS === "android" ? "self-center" : "px-2"}>
@@ -611,6 +653,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
+        {customGroupFilter}
         <View className="flex-1">
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -701,6 +744,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           </SwipeableScrollGateProvider>
         )}
       </View>
+      {customGroupFilter}
       {header}
       <ThreadUndoNotice visible={props.visible} />
     </View>

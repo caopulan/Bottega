@@ -3,7 +3,15 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProjectCustomGroup,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
+import {
+  buildCustomProjectGroups,
+  type CustomProjectGroupSummary,
+} from "@t3tools/client-runtime/state/custom-project-groups";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -107,7 +115,6 @@ import {
   threadTraversalDirectionFromCommand,
 } from "../keybindings";
 import { isModelPickerOpen } from "../modelPickerVisibility";
-import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
@@ -135,8 +142,15 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
-import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import {
+  type ProjectGroupMember,
+  useCustomProjectGroupUpdate,
+  useProjectPin,
+} from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
+import { useProjectSelectionStore } from "../projectSelectionStore";
+import { CustomProjectGroupDialog } from "./sidebar/CustomProjectGroupDialog";
+import { CustomProjectGroupFilter } from "./sidebar/CustomProjectGroupFilter";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
@@ -176,7 +190,7 @@ import {
   resolveThreadRouteTarget,
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
@@ -1040,7 +1054,12 @@ function useSidebarLookups() {
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
-  const projectGroups = useSidebarProjectGroups();
+  const customGroups = buildCustomProjectGroups(projects);
+  const storedCustomGroupId = useUiStateStore((store) => store.sidebarCustomGroupId);
+  const selectedCustomGroupId = customGroups.some((group) => group.id === storedCustomGroupId)
+    ? storedCustomGroupId
+    : null;
+  const projectGroups = useSidebarProjectGroups(selectedCustomGroupId);
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
@@ -1069,6 +1088,8 @@ function useSidebarLookups() {
     projects,
     serverConfigs,
     projectGroups,
+    customGroups,
+    selectedCustomGroupId,
     environmentLabelById,
     providerEntriesByEnvironment,
     projectByKey,
@@ -1142,6 +1163,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projects,
     serverConfigs,
     projectGroups,
+    customGroups,
+    selectedCustomGroupId,
     environmentLabelById,
     providerEntriesByEnvironment,
     projectByKey,
@@ -1225,6 +1248,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const { handleNewThread } = newThreadContext;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
+  const selectedProjectKeys = useProjectSelectionStore((s) => s.selectedProjectKeys);
+  const toggleProjectSelection = useProjectSelectionStore((s) => s.toggleProject);
+  const rangeSelectProjectsTo = useProjectSelectionStore((s) => s.rangeSelectTo);
+  const clearProjectSelection = useProjectSelectionStore((s) => s.clearSelection);
+  const setSelectedCustomGroupId = useUiStateStore((store) => store.setSidebarCustomGroupId);
+  const { setCustomGroup, canUseCustomGroups } = useCustomProjectGroupUpdate();
+  const [customGroupDialog, setCustomGroupDialog] = useState<
+    | { readonly kind: "assign"; readonly targets: readonly SidebarProjectSnapshot[] }
+    | { readonly kind: "edit"; readonly group: CustomProjectGroupSummary }
+    | null
+  >(null);
   const setSelectionAnchor = useThreadSelectionStore((s) => s.setAnchor);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
@@ -1309,7 +1343,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
   const setProjectScopeKeys = (keys: readonly string[]) => {
     clearSelection();
+    clearProjectSelection();
     setPersistedProjectScopeKeys(keys);
+    scrollSidebarToTop(sidebarContentRef.current);
+  };
+  const selectCustomGroup = (groupId: string | null) => {
+    clearSelection();
+    clearProjectSelection();
+    setSelectedCustomGroupId(groupId);
     scrollSidebarToTop(sidebarContentRef.current);
   };
   // A scope whose project is gone reads as all projects once every snapshot has
@@ -1329,15 +1370,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     chosenProjectScopeKeys.includes(project.projectKey),
   );
   const chosenScopeProjectKeys =
-    chosenProjectGroups.length === 0
-      ? null
-      : new Set(
-          chosenProjectGroups.flatMap((project) =>
+    selectedCustomGroupId !== null
+      ? new Set(
+          projectGroups.flatMap((project) =>
             project.memberProjectRefs.map(
               (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
             ),
           ),
-        );
+        )
+      : chosenProjectGroups.length === 0
+        ? null
+        : new Set(
+            chosenProjectGroups.flatMap((project) =>
+              project.memberProjectRefs.map(
+                (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
+              ),
+            ),
+          );
   const allThreads = useQuietThreadShells();
   const [botProjectFilters, setBotProjectFilters] = useState<ReadonlySet<string>>(() => new Set());
   const threads = allThreads.filter(
@@ -1421,7 +1470,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     matches: (item, query) =>
       projectScopeFilter.contains(item, query, (candidate) => candidate.label),
   });
-  const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
+  const scopedProjectGroups = revealWidensScope
+    ? []
+    : chosenProjectGroups.length > 0
+      ? chosenProjectGroups
+      : selectedCustomGroupId !== null
+        ? scopeGroups
+        : [];
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const threadSearch = useThreadSearch(
@@ -1503,9 +1558,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
-  const handleProjectFolderContextMenu = useStableCallback(
+  const writeCustomGroup = async (
+    members: ReadonlyArray<ProjectGroupMember>,
+    customGroup: ProjectCustomGroup | null,
+  ) => {
+    const result = await setCustomGroup(members, customGroup);
+    if (result._tag === "Success") clearProjectSelection();
+    return result._tag === "Success";
+  };
+  const selectProjectFolder = useStableCallback((group: SidebarProjectSnapshot, range: boolean) => {
+    if (range) {
+      rangeSelectProjectsTo(
+        group.projectKey,
+        scopeGroups.map((candidate) => candidate.projectKey),
+      );
+    } else {
+      toggleProjectSelection(group.projectKey);
+    }
+  });
+  const handleCustomGroupContextMenu = useStableCallback(
     (
-      group: SidebarProjectSnapshot,
+      customGroup: CustomProjectGroupSummary,
       position: { x: number; y: number },
       source: ContextMenuSource,
     ) => {
@@ -1515,8 +1588,90 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
+              { id: "edit", label: gt("Edit group"), icon: "settings" },
+              {
+                id: "delete",
+                label: gt("Remove group"),
+                destructive: true,
+                disabled: !canUseCustomGroups(customGroup.projects),
+              },
+            ],
+            position,
+            source,
+          ),
+        );
+        if (clicked._tag === "Failure") return;
+        if (clicked.value === "edit") {
+          setCustomGroupDialog({ kind: "edit", group: customGroup });
+          return;
+        }
+        const confirmed = await settlePromise(() =>
+          api.dialogs.confirm(
+            [
+              gt('Remove "{group}"?', { group: customGroup.name }),
+              gt(
+                "Projects stay open and their threads are kept. They will no longer be in this group.",
+              ),
+            ].join("\n"),
+            { variant: "destructive" },
+          ),
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) return;
+        const removed = await writeCustomGroup(customGroup.projects, null);
+        if (removed && selectedCustomGroupId === customGroup.id) selectCustomGroup(null);
+      })();
+    },
+  );
+  const handleProjectFolderContextMenu = useStableCallback(
+    (
+      group: SidebarProjectSnapshot,
+      position: { x: number; y: number },
+      source: ContextMenuSource,
+    ) => {
+      const api = readLocalApi();
+      if (!api) return;
+      const selection = useProjectSelectionStore.getState().selectedProjectKeys;
+      const targets = selection.has(group.projectKey)
+        ? scopeGroups.filter((candidate) => selection.has(candidate.projectKey))
+        : [group];
+      if (!selection.has(group.projectKey)) clearProjectSelection();
+      const members = targets.flatMap((target) => target.memberProjects);
+      const supportsCustomGroups = canUseCustomGroups(members);
+      void (async () => {
+        const clicked = await settlePromise(() =>
+          api.contextMenu.show(
+            [
               { id: "new-thread", label: gt("New thread") },
               { id: "copy-path", label: gt("Copy path") },
+              {
+                id: "custom-group",
+                label:
+                  targets.length > 1
+                    ? gt("Add {count} projects to group", { count: targets.length })
+                    : gt("Project group"),
+                children: [
+                  {
+                    id: "custom-group:new",
+                    label: gt("New group…"),
+                    icon: "plus",
+                    disabled: !supportsCustomGroups,
+                  },
+                  ...customGroups.map((customGroup) => ({
+                    id: `custom-group:set:${customGroup.id}`,
+                    label: customGroup.name,
+                    checked: members.every((project) => project.customGroup?.id === customGroup.id),
+                    disabled: !supportsCustomGroups,
+                  })),
+                  {
+                    id: "custom-group:remove",
+                    label: gt("Remove from group"),
+                    separatorBefore: customGroups.length > 0,
+                    disabled:
+                      !supportsCustomGroups ||
+                      !members.some((project) => project.customGroup != null),
+                  },
+                ],
+              },
               {
                 id: "bot-threads",
                 label: group.memberProjectRefs.some((p) =>
@@ -1538,7 +1693,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             source,
           ),
         );
-        if (clicked._tag === "Failure") return;
+        if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (clicked.value === "custom-group:new") {
+          setCustomGroupDialog({ kind: "assign", targets });
+          return;
+        }
+        if (clicked.value.startsWith("custom-group:set:")) {
+          const groupId = clicked.value.slice("custom-group:set:".length);
+          const customGroup = customGroups.find((candidate) => candidate.id === groupId);
+          if (customGroup) {
+            await writeCustomGroup(members, {
+              id: customGroup.id,
+              name: customGroup.name,
+              icon: customGroup.icon,
+            });
+          }
+          return;
+        }
+        if (clicked.value === "custom-group:remove") {
+          await writeCustomGroup(members, null);
+          return;
+        }
         switch (clicked.value) {
           case "bot-threads": {
             const keys = group.memberProjectRefs.map((p) => p.environmentId + ":" + p.projectId);
@@ -1972,6 +2147,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   ) => {
     void (async () => {
       const threadKey = scopedThreadKey(threadRef);
+      if (threadByKeyRef.current.get(threadKey)?.pinnedAt != null) return;
       if (settlingThreadKeysRef.current.has(threadKey)) return;
       settlingThreadKeysRef.current.add(threadKey);
       const navigateAfterSettle = planForwardNavigation(threadKey, opts.coSettlingKeys);
@@ -2013,7 +2189,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const coSettlingKeys = new Set(threadKeys);
     for (const threadKey of threadKeys) {
       const thread = threadByKeyRef.current.get(threadKey);
-      if (!thread || thread.settledOverride === "settled") continue;
+      if (!thread || thread.settledOverride === "settled" || thread.pinnedAt != null) continue;
       attemptSettle(scopeThreadRef(thread.environmentId, thread.id), { coSettlingKeys });
     }
   };
@@ -2178,7 +2354,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return (
           thread !== undefined &&
           sectionByThreadKeyRef.current.get(key) === originSection &&
-          serverConfigs.has(thread.environmentId)
+          serverConfigs.has(thread.environmentId) &&
+          !(action === "settle" && thread.pinnedAt != null)
         );
       };
       let targetKey: string | null = null;
@@ -2685,7 +2862,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return thread ? [thread] : [];
       });
       const settlingThreads = selectedThreads.filter(
-        (thread) => thread.settledOverride !== "settled",
+        (thread) => thread.settledOverride !== "settled" && thread.pinnedAt == null,
       );
       const canSnoozeSelection = selectedThreads.every(
         (thread) =>
@@ -2782,7 +2959,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   const current = threadByKeyRef.current.get(
                     scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
                   );
-                  return current && current.settledOverride !== "settled" ? [current] : [];
+                  return current &&
+                    current.settledOverride !== "settled" &&
+                    current.pinnedAt == null
+                    ? [current]
+                    : [];
                 })
               : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
@@ -3414,6 +3595,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            <CustomProjectGroupFilter
+              groups={customGroups}
+              threads={allThreads}
+              projects={projects}
+              delegatedUnderParent={delegatedUnderParent}
+              selectedGroupId={selectedCustomGroupId}
+              onSelect={selectCustomGroup}
+              onGroupContextMenu={handleCustomGroupContextMenu}
+            />
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
@@ -4088,7 +4278,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 group={folder.group}
                                 collapsed={folder.collapsed}
                                 hiddenThreads={folder.hiddenThreads}
+                                selected={selectedProjectKeys.has(folder.group.projectKey)}
                                 onToggle={toggleProjectFolder}
+                                onSelect={selectProjectFolder}
                                 onNewThread={startThreadInProjectFolder}
                                 onContextMenu={handleProjectFolderContextMenu}
                               />,
@@ -4273,6 +4465,46 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter onLocateThread={handleLocateThread} />
+      {customGroupDialog ? (
+        <CustomProjectGroupDialog
+          key={customGroupDialog.kind === "edit" ? customGroupDialog.group.id : "new-group"}
+          initial={customGroupDialog.kind === "edit" ? customGroupDialog.group : null}
+          onClose={() => setCustomGroupDialog(null)}
+          onSave={async (draft) => {
+            const existing =
+              customGroupDialog.kind === "assign"
+                ? customGroups.find(
+                    (group) => group.name.toLocaleLowerCase() === draft.name.toLocaleLowerCase(),
+                  )
+                : undefined;
+            const customGroup: ProjectCustomGroup = {
+              id:
+                customGroupDialog.kind === "edit"
+                  ? customGroupDialog.group.id
+                  : (existing?.id ?? `group-${randomUUID()}`),
+              name: draft.name,
+              icon: draft.icon,
+            };
+            const members =
+              customGroupDialog.kind === "edit"
+                ? customGroupDialog.group.projects
+                : [
+                    ...(existing?.projects ?? []),
+                    ...customGroupDialog.targets.flatMap((target) => target.memberProjects),
+                  ];
+            const uniqueMembers = [
+              ...new Map(
+                members.map(
+                  (project) => [`${project.environmentId}:${project.id}`, project] as const,
+                ),
+              ).values(),
+            ];
+            const saved = await writeCustomGroup(uniqueMembers, customGroup);
+            if (saved && customGroupDialog.kind === "assign") selectCustomGroup(customGroup.id);
+            return saved;
+          }}
+        />
+      ) : null}
     </SidebarFolderDrop>
   );
 }

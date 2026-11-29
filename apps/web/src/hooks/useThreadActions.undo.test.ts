@@ -300,15 +300,23 @@ describe("settle and snooze Undo", () => {
     expect(commands.unsettle).toHaveBeenCalledOnce();
   });
 
-  it("re-pins and re-snoozes a thread that settling had cleared", async () => {
-    const snoozedUntil = "2030-01-01T09:00:00.000Z";
+  it("refuses to settle a pinned thread", async () => {
     threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";
+    const actions = useThreadActions();
+    await actions.settleThread(target);
+    expect(commands.settle).not.toHaveBeenCalled();
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+  });
+
+  it("re-orders and re-snoozes a thread that settling had cleared", async () => {
+    const snoozedUntil = "2030-01-01T09:00:00.000Z";
+    threadShell.activeOrderKey = "a0";
     threadShell.snoozedUntil = snoozedUntil;
     const actions = useThreadActions();
     await actions.settleThread(target);
     await currentUndo()();
     expect(commands.unsettle).toHaveBeenCalledOnce();
-    expect(commands.pin).toHaveBeenCalledExactlyOnceWith({
+    expect(commands.reorderActive).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, orderKey: "a0" },
     });
@@ -347,15 +355,18 @@ describe("settle and snooze Undo", () => {
     expect(commands.reorderActive).not.toHaveBeenCalled();
   });
 
-  it("stops settle restoration if restoring the pin fails", async () => {
-    threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";
+  it("stops settle restoration if restoring the active order fails", async () => {
+    threadShell.activeOrderKey = "a0";
     threadShell.snoozedUntil = "2030-01-01T09:00:00.000Z";
-    commands.pin.mockResolvedValue({ _tag: "Failure", cause: Cause.fail(new Error("Pin failed")) });
+    commands.reorderActive.mockResolvedValue({
+      _tag: "Failure",
+      cause: Cause.fail(new Error("Reorder failed")),
+    });
     vi.spyOn(toastManager, "add").mockReturnValue("toast");
     await useThreadActions().settleThread(target);
     await currentUndo()();
     expect(commands.unsettle).toHaveBeenCalledOnce();
-    expect(commands.pin).toHaveBeenCalledOnce();
+    expect(commands.reorderActive).toHaveBeenCalledOnce();
     expect(commands.snooze).not.toHaveBeenCalled();
   });
 

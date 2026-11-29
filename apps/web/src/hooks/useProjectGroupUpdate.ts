@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ProjectCustomGroup,
+  type ProjectIconOverride,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -25,12 +29,11 @@ export type ProjectGroupUpdate = Partial<{
   projectIcon: ProjectIconOverride | null;
   pinned: boolean;
   archived: boolean;
+  customGroup: ProjectCustomGroup | null;
 }>;
 
-type ProjectGroupMember = Pick<
-  SidebarProjectGroupMember,
-  "environmentId" | "id" | "environmentLabel"
->;
+export type ProjectGroupMember = Pick<SidebarProjectGroupMember, "environmentId" | "id"> &
+  Partial<Pick<SidebarProjectGroupMember, "environmentLabel">>;
 
 /**
  * Writes one update to each checkout of a project, one machine at a time, and
@@ -99,6 +102,13 @@ export function useProjectGroupUpdate() {
     return AsyncResult.success(undefined);
   };
 
+  const canUseCustomGroups = (members: ReadonlyArray<ProjectGroupMember>) =>
+    members.every(
+      (member) =>
+        serverConfigs.get(member.environmentId)?.environment.capabilities.projectCustomGroups ===
+        true,
+    );
+
   /** Older servers drop pin and archive, so their projects do not offer them. */
   const canOrganizeProjectGroup = (members: ReadonlyArray<ProjectGroupMember>) =>
     members.every(
@@ -107,7 +117,7 @@ export function useProjectGroupUpdate() {
         true,
     );
 
-  return { updateProjectGroup, canOrganizeProjectGroup };
+  return { updateProjectGroup, canOrganizeProjectGroup, canUseCustomGroups };
 }
 
 /** Pin state for a project group, shared by every list that can pin or unpin a project. */
@@ -139,6 +149,22 @@ export function useProjectPin() {
     setProjectGroupPinned,
     toggleProjectGroupPin: (group: PinnableGroup) => setProjectGroupPinned(group, !group.pinned),
   };
+}
+
+export function useCustomProjectGroupUpdate() {
+  const { updateProjectGroup, canUseCustomGroups } = useProjectGroupUpdate();
+  const setCustomGroup = <TMember extends ProjectGroupMember>(
+    members: ReadonlyArray<TMember>,
+    customGroup: ProjectCustomGroup | null,
+  ) =>
+    updateProjectGroup(
+      members,
+      { customGroup },
+      customGroup === null
+        ? m(msg("Failed to remove projects from group"))
+        : m(msg("Failed to update project group")),
+    );
+  return { setCustomGroup, canUseCustomGroups };
 }
 
 /** Reports the first member this connection cannot change, and returns that failure. */

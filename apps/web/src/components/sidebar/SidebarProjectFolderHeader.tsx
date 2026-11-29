@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, PinIcon, SquarePenIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, PinIcon, SquarePenIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
 
@@ -76,7 +76,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  selected: boolean;
   onToggle: (group: SidebarProjectSnapshot) => void;
+  onSelect: (group: SidebarProjectSnapshot, range: boolean) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
     group: SidebarProjectSnapshot,
@@ -86,7 +88,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { group, collapsed, hiddenThreads } = props;
+  const { group, collapsed, hiddenThreads, selected } = props;
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const dot = collapsed
@@ -111,7 +113,15 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         type="button"
         data-sidebar-row={rowId}
         aria-expanded={!collapsed}
-        onClick={() => props.onToggle(group)}
+        aria-selected={selected}
+        onClick={(event) => {
+          const selectionTarget = (event.target as Element).closest("[data-project-select]");
+          if (event.metaKey || event.ctrlKey || event.shiftKey || selectionTarget) {
+            props.onSelect(group, event.shiftKey);
+          } else {
+            props.onToggle(group);
+          }
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(
@@ -120,8 +130,23 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          selected && "bg-sidebar-row-active",
+        )}
       >
+        <span
+          data-project-select
+          aria-hidden="true"
+          className={cn(
+            "flex size-3.5 shrink-0 items-center justify-center rounded-xs border border-sidebar-muted-foreground/50",
+            selected
+              ? "border-primary bg-primary text-primary-foreground"
+              : "text-transparent group-hover/project-folder:border-sidebar-muted-foreground",
+          )}
+        >
+          <CheckIcon className="size-2.5" strokeWidth={3} />
+        </span>
         <ProjectFavicon project={group} className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">
           {group.displayName}

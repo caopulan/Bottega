@@ -323,7 +323,7 @@ export function resolveSidebarDropVerb(
 ): SidebarDropVerb | null {
   if (to === null || to === from || to === "working" || to === "snoozed") return null;
   if (to === "pinned") return "pin";
-  if (to === "settled") return "settle";
+  if (to === "settled") return from === "pinned" ? null : "settle";
   if (from === "pinned") return "unpin";
   if (from === "settled") return "unsettle";
   return "wake";
@@ -479,7 +479,7 @@ export function planSidebarThreadDrop(input: {
       };
     }
     case "settled":
-      return activeSection === "settled" ? { kind: "none" } : { kind: "settle" };
+      return activeSection === "settled" || activePinned ? { kind: "none" } : { kind: "settle" };
     case "pinned": {
       const order = target.pinnedOrder;
       if (
@@ -524,6 +524,7 @@ export function applySidebarThreadDrop<
   const wasSettled = thread.settledOverride === "settled";
   const awake = { ...thread, snoozedAt: null, snoozedUntil: null };
   if (section === "settled") {
+    if (thread.pinnedAt != null) return thread;
     return {
       ...awake,
       pinnedAt: null,

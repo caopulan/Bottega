@@ -473,9 +473,7 @@ describe("remote thread lifecycle commands", () => {
               ...(action === "unsnooze" || action === "settle" || action === "pin"
                 ? { snoozedUntil: FUTURE, snoozedAt: NOW }
                 : {}),
-              ...(action === "unpin" || action === "settle"
-                ? { pinnedAt: NOW, pinOrderKey: "a" }
-                : {}),
+              ...(action === "unpin" ? { pinnedAt: NOW, pinOrderKey: "a" } : {}),
             },
           ],
         };
@@ -504,6 +502,35 @@ describe("remote thread lifecycle commands", () => {
         expect((yield* Fiber.join(result))._tag).toBe("Failure");
         expect(h.registry.get(h.visibleAtom)).toBe(initial);
       }),
+  );
+
+  it.effect("does not optimistically settle a pinned thread", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const source = h.snapshotAtom(ENVIRONMENT_ID);
+      const initial = {
+        ...SNAPSHOT,
+        threads: [{ ...SNAPSHOT.threads[0]!, pinnedAt: NOW, pinOrderKey: "a" }],
+      };
+      h.registry.set(source, initial);
+      const result = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.settle.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, commandId: CommandId.make("settle-pinned") },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject({
+        settledOverride: null,
+        pinnedAt: NOW,
+        pinOrderKey: "a",
+      });
+      const request = yield* Queue.take(h.requests);
+      yield* Deferred.fail(request.reply, new Error("Pinned thread cannot be settled"));
+      expect((yield* Fiber.join(result))._tag).toBe("Failure");
+    }),
   );
 
   it.effect("restamps snoozedAt when re-snoozing to the same wake time", () =>

@@ -135,6 +135,13 @@ export const ProjectIconOverride = Schema.Union([
 ]);
 export type ProjectIconOverride = typeof ProjectIconOverride.Type;
 
+export const ProjectCustomGroup = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  icon: Schema.NullOr(ProjectIconOverride),
+});
+export type ProjectCustomGroup = typeof ProjectCustomGroup.Type;
+
 const ProjectLucideIconWithLegacyMonogram = Schema.Struct({
   ...ProjectLucideIcon.fields,
   monogramText: Schema.optional(ProjectMonogramText),
@@ -178,6 +185,12 @@ export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, "k
   ),
 );
 
+export const ReceivedProjectCustomGroup = Schema.Struct({
+  id: ProjectCustomGroup.fields.id,
+  name: ProjectCustomGroup.fields.name,
+  icon: ReceivedProjectIcon,
+});
+
 export const Project = Schema.Struct({
   id: ProjectId,
   title: TrimmedNonEmptyString,
@@ -194,6 +207,7 @@ export const Project = Schema.Struct({
   trackedFolders: Schema.optional(ProjectTrackedFolders),
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  customGroup: Schema.optional(Schema.NullOr(ReceivedProjectCustomGroup)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
@@ -236,6 +250,7 @@ export const ProjectUpdatePayload = Schema.Struct({
       description: "Threads and files are kept.",
     }),
   ),
+  customGroup: Schema.optional(Schema.NullOr(ProjectCustomGroup)),
 });
 export type ProjectUpdatePayload = typeof ProjectUpdatePayload.Type;
 

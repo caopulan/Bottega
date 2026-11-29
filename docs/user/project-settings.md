@@ -69,6 +69,14 @@ back. On mobile, both are in **Settings → Projects → Organize**.
 
 A project on several machines must have every machine connected to pin or archive it.
 
+## Custom groups
+
+Custom groups collect different projects across connected environments. Right-click a project folder to create a group or add it to an existing one. Select several project folders with their checkboxes, Cmd/Ctrl-click, or Shift-click to change all of them together. Every checkout of a repository-grouped project moves together, and its threads follow that project's group.
+
+The group tags above the project filter scroll horizontally. **All** shows every project; another tag shows only its projects and their threads. A small count on a tag reports sessions that need attention, failed, are working, or completed. Right-click a tag to rename it, change its icon, or remove the group. Removing a group keeps its projects and threads.
+
+On mobile, group tags appear beside the thread list header. Choose **Settings → Projects**, select a project, and edit **Group** to create or join a group; clearing the name removes the project from its group.
+
 ## Worktree branch names
 
 In **Settings → Worktrees → Worktree branch naming**, choose a static prefix,

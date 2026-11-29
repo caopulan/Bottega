@@ -127,6 +127,7 @@ export function resolveThreadListV2SwipeActions(input: {
   readonly snoozeSupported: boolean;
   readonly snoozable: boolean;
   readonly snoozed?: boolean;
+  readonly pinned?: boolean;
 }): {
   readonly primary: Exclude<ThreadListV2SwipeAction, "snooze">;
   readonly secondary: "snooze" | null;
@@ -137,7 +138,9 @@ export function resolveThreadListV2SwipeActions(input: {
   const primary = input.settlementSupported
     ? input.variant === "slim"
       ? "unsettle"
-      : "settle"
+      : input.pinned === true
+        ? "archive"
+        : "settle"
     : "archive";
   return {
     primary,

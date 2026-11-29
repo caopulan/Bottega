@@ -3920,6 +3920,18 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const pinnedProjection = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(pinnedProjection.thread.settledOverride, "active");
       assert.isNotNull(pinnedProjection.thread.unsettledAt);
+      const pinnedSettle = yield* orchestrator
+        .dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make("runtime-layer-lifecycle-settle-pinned"),
+          threadId,
+        })
+        .pipe(Effect.flip);
+      assert.instanceOf(pinnedSettle, Orchestrator.OrchestratorDispatchError);
+      assert.include(pinnedSettle.message, "pinned");
+      const stillPinnedProjection = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(stillPinnedProjection.thread.settledOverride, "active");
+      assert.isNotNull(stillPinnedProjection.thread.pinnedAt);
 
       const archive = yield* orchestrator.dispatch({
         type: "thread.archive",

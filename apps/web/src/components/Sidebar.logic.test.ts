@@ -1189,6 +1189,27 @@ describe("Working shelf (beta)", () => {
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
     });
 
+    it("does not settle a pinned thread by dragging it into the settled shelf", () => {
+      expect(resolveSidebarDropVerb("pinned", "settled")).toBeNull();
+      const target = resolveSidebarDropTarget(items, "p1", "s1");
+      expect(target?.section).toBe("settled");
+      expect(
+        planSidebarThreadDrop({
+          activeKey: "p1",
+          activeSection: "pinned",
+          activePinned: true,
+          target: target!,
+          pinnedOrder: ["p1"],
+          pinnedKeysById: new Map([["p1", "m"]]),
+          activeOrder: ["a1", "a2"],
+          activeKeysById: new Map([
+            ["a1", "f"],
+            ["a2", "t"],
+          ]),
+        }),
+      ).toEqual({ kind: "none" });
+    });
+
     it.each([
       ["pinned", "p1"],
       ["active", "a2"],

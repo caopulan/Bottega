@@ -8,7 +8,12 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { visibleBotThreadProjects } from "../../state/threads";
-import { AuthOrchestrationOperateScope, offersBots } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  offersBots,
+  type ProjectCustomGroup,
+} from "@t3tools/contracts";
+import { buildCustomProjectGroups } from "@t3tools/client-runtime/state/custom-project-groups";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -25,7 +30,8 @@ import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { projectEnvironment } from "../../state/projects";
-import { useThreadShells, useServerConfigs } from "../../state/entities";
+import { useProjects, useThreadShells, useServerConfigs } from "../../state/entities";
+import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   clearComposerDraft,
@@ -162,7 +168,13 @@ function ProjectOverviewContent(props: {
   const [draftName, setDraftName] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const threads = useThreadShells();
+  const allProjects = useProjects();
+  const customGroups = buildCustomProjectGroups(allProjects);
   const allMembers = props.group.members.map((member) => member.project);
+  const customGroupNames = new Set(allMembers.flatMap((member) => member.customGroup?.name ?? []));
+  const currentCustomGroupName =
+    customGroupNames.size === 1 ? (allMembers[0]?.customGroup?.name ?? "") : "";
+  const [draftCustomGroupName, setDraftCustomGroupName] = useState(currentCustomGroupName);
   const removableEnvironments = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
   const canRemoveGroup = props.members.every((member) =>
     removableEnvironments.has(member.environmentId),
@@ -193,8 +205,19 @@ function ProjectOverviewContent(props: {
         target === undefined ||
         target.serverConfig.environment.capabilities.projectOrganization === true,
     );
+  const canCustomizeGroups =
+    allMembers.every((member) => removableEnvironments.has(member.environmentId)) &&
+    memberTargets.every(
+      (target) =>
+        target !== undefined &&
+        target.serverConfig.environment.capabilities.projectCustomGroups === true,
+    );
   // One machine at a time, stopping at the first failure, as web does.
-  const organize = async (input: { readonly pinned?: boolean; readonly archived?: boolean }) => {
+  const organize = async (input: {
+    readonly pinned?: boolean;
+    readonly archived?: boolean;
+    readonly customGroup?: ProjectCustomGroup | null;
+  }) => {
     setIsOrganizing(true);
     for (const member of allMembers) {
       if (!readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope)) {
@@ -225,6 +248,22 @@ function ProjectOverviewContent(props: {
   };
   const nextName = (draftName ?? displayName).trim();
   const canSave = !isSaving && nextName.length > 0 && nextName !== displayName;
+  const nextCustomGroupName = draftCustomGroupName.trim();
+  const canSaveCustomGroup = !isOrganizing && nextCustomGroupName !== currentCustomGroupName.trim();
+  const saveCustomGroup = () => {
+    if (!canSaveCustomGroup) return;
+    const existing = customGroups.find(
+      (group) => group.name.toLocaleLowerCase() === nextCustomGroupName.toLocaleLowerCase(),
+    );
+    const customGroup: ProjectCustomGroup | null = nextCustomGroupName
+      ? {
+          id: existing?.id ?? `group-${uuidv4()}`,
+          name: nextCustomGroupName,
+          icon: existing?.icon ?? { kind: "lucide", name: "folder", color: "blue" },
+        }
+      : null;
+    void organize({ customGroup });
+  };
 
   const checkRemovalAccess = (members: readonly EnvironmentProject[]) => {
     const denied = members.find(
@@ -381,6 +420,52 @@ function ProjectOverviewContent(props: {
           </View>
         </View>
       </SettingsSection>
+
+      {canCustomizeGroups ? (
+        <SettingsSection title={gt("Group", { $context: "custom project group" })}>
+          <View className="gap-3 p-4">
+            <View className="flex-row items-center gap-3">
+              <AppTextInput
+                accessibilityLabel={gt("Group name")}
+                className="min-h-11 min-w-0 flex-1 rounded-xl border-continuous bg-card px-3 text-base text-foreground"
+                value={draftCustomGroupName}
+                placeholder={gt("No group")}
+                onChangeText={setDraftCustomGroupName}
+                onSubmitEditing={saveCustomGroup}
+                returnKeyType="done"
+                editable={!isOrganizing && !offline}
+              />
+              {canSaveCustomGroup ? (
+                <Button
+                  label={gt("Save")}
+                  tone="secondary"
+                  disabled={offline}
+                  onPress={saveCustomGroup}
+                />
+              ) : null}
+            </View>
+            {customGroups.length > 0 ? (
+              <View className="flex-row flex-wrap gap-2">
+                {customGroups.map((group) => (
+                  <Pressable
+                    key={group.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: nextCustomGroupName === group.name }}
+                    onPress={() => setDraftCustomGroupName(group.name)}
+                    className={`rounded-full border px-2.5 py-1 ${
+                      nextCustomGroupName === group.name
+                        ? "border-primary bg-primary/10"
+                        : "border-border bg-card"
+                    }`}
+                  >
+                    <Text className="text-xs text-foreground">{group.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        </SettingsSection>
+      ) : null}
 
       {botProjects.length > 0 && (
         <SettingsSection title={gt("Bots")}>
