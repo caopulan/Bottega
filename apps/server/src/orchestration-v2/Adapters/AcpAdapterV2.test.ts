@@ -1745,6 +1745,128 @@ describe("AcpAdapterV2", () => {
       assert.deepEqual(promptTexts.slice(3), ["continue"], "a turn resumes only once");
     }).pipe(Effect.provide(layerTest)),
   );
+  it.live(
+    "restarts runtime and reloads session mid-turn when restartRuntimeBeforeResume is returned",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-prompt-restart-resume");
+        const threadId = ThreadId.make("thread-acp-prompt-restart-resume");
+        const splitContinuation = {
+          class: "provider_error",
+          message: "Split turn for background notification.",
+          code: "turn.split_continuation",
+          retryable: true,
+        } as const;
+        const promptCalls: Array<{ readonly runtimeOrdinal: number; readonly text: string }> = [];
+        const loadedSessions: Array<{
+          readonly runtimeOrdinal: number;
+          readonly sessionId: string;
+        }> = [];
+        let checks = 0;
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            watchPromptOutcome: () =>
+              Effect.sync(() => {
+                checks += 1;
+                const outcome =
+                  checks <= 2
+                    ? {
+                        failure: splitContinuation,
+                        threadDisposition: "reusable" as const,
+                        resumeWith: "continue after notification",
+                        restartRuntimeBeforeResume: true,
+                        maxResumes: 2,
+                        silentResume: true,
+                      }
+                    : undefined;
+                return () => Effect.succeed(outcome);
+              }),
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+              mockAgentPath: yield* bundledMockAgentPath,
+              wrapRuntime: (runtime, runtimeOrdinal) => ({
+                ...runtime,
+                loadSession: (sessionId, options) =>
+                  Effect.tap(runtime.loadSession(sessionId, options), () =>
+                    Effect.sync(() => {
+                      loadedSessions.push({ runtimeOrdinal, sessionId });
+                    }),
+                  ),
+                prompt: (payload) =>
+                  Effect.sync(() => {
+                    promptCalls.push({
+                      runtimeOrdinal,
+                      text: payload.prompt
+                        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                        .join("\n"),
+                    });
+                    return { stopReason: "end_turn" as const };
+                  }),
+              }),
+            }),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-restart-resume"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* runtime.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal: 1,
+            messageText: "start work",
+          }),
+        );
+        const events = Array.from(
+          yield* runtime.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
+          ),
+        );
+        const terminal = events.at(-1);
+        assert.equal(terminal?.type === "turn.terminal" ? terminal.status : null, "completed");
+        assert.deepEqual(
+          promptCalls.map((call) => call.runtimeOrdinal),
+          [1, 2, 3],
+        );
+        assert.deepEqual(
+          promptCalls.slice(1).map((call) => call.text),
+          ["continue after notification", "continue after notification"],
+        );
+        assert.deepEqual(
+          loadedSessions.map((entry) => entry.runtimeOrdinal),
+          [2, 3],
+        );
+        const retryErrors = events.filter(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "error" &&
+            event.turnItem.retry !== undefined,
+        );
+        assert.deepEqual(retryErrors, [], "silentResume should not emit visible retry error items");
+      }).pipe(Effect.provide(layerTest)),
+  );
   it.live("retains returned usage when Stop finalizes before the prompt callback", () =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("acp-test-prompt-usage-stop");

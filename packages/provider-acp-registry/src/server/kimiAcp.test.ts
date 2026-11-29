@@ -7,10 +7,12 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
-import { makeKimiSessionWatch } from "./kimiAcp.ts";
+import { kimiStreamsBackgroundTurns, makeKimiSessionWatch } from "./kimiAcp.ts";
 
 const SESSION_ID = "session_06abd65a-ab8c-4f7a-a504-9b105fc7cd0d";
 const endTurn = { stopReason: "end_turn" } as const;
+const initWithVersion = (version: string) =>
+  ({ protocolVersion: 1, agentInfo: { name: "Kimi Code CLI", version } }) as const;
 // Records trimmed from Kimi Code 2.5.3's wire.jsonl after the follow-up model request failed.
 const failedTurn = (turnId: number) =>
   JSON.stringify({
@@ -28,8 +30,14 @@ const failedTurn = (turnId: number) =>
     durationMs: 138873,
     time: 1794813146537,
   }) + "\n";
-const completedTurn = (turnId: number) =>
-  JSON.stringify({ type: "turn.ended", agentId: "main", turnId, reason: "completed" }) + "\n";
+const completedTurn = (turnId: number, continuation?: "turn" | "background" | "none") =>
+  JSON.stringify({
+    type: "turn.ended",
+    agentId: "main",
+    turnId,
+    reason: "completed",
+    ...(continuation === undefined ? {} : { continuation }),
+  }) + "\n";
 const backgroundTaskPrompt = (taskId: string) =>
   JSON.stringify({
     type: "turn.prompt",
@@ -40,6 +48,12 @@ const backgroundTaskPrompt = (taskId: string) =>
         text: `<notification id="task:${taskId}:failed" category="task" type="task.failed">`,
       },
     ],
+  }) + "\n";
+const appendedUserMessage = (text: string) =>
+  JSON.stringify({
+    type: "context.append_message",
+    agentId: "main",
+    message: { role: "user", content: [{ type: "text", text }] },
   }) + "\n";
 const stepBegin = (turnId: number, step: number) =>
   JSON.stringify({
@@ -86,10 +100,12 @@ it.layer(NodeServices.layer)("makeKimiSessionWatch", (it) => {
       yield* append(failedTurn(2).slice(40));
       yield* TestClock.adjust("50 millis");
       assert.deepStrictEqual(yield* Fiber.join(pending), {
-        class: "provider_error",
-        message: "upstream overloaded",
-        code: "provider.overloaded",
-        retryable: true,
+        failure: {
+          class: "provider_error",
+          message: "upstream overloaded",
+          code: "provider.overloaded",
+          retryable: true,
+        },
       });
     }),
   );
@@ -189,10 +205,10 @@ it.layer(NodeServices.layer)("makeKimiSessionWatch", (it) => {
         yield* Queue.take(polls);
         yield* append(backgroundTaskPrompt("bash-race") + stepBegin(1, 1));
         const pending = yield* turn1(endTurn).pipe(Effect.forkChild);
-        const failure = yield* exhaustOutcomePolls(pending);
-        assert.isDefined(failure);
-        assert.strictEqual(failure?.code, "turn.agent_busy");
-        assert.strictEqual(failure?.retryable, true);
+        const outcome = yield* exhaustOutcomePolls(pending);
+        assert.isDefined(outcome);
+        assert.strictEqual(outcome?.failure.code, "turn.agent_busy");
+        assert.strictEqual(outcome?.failure.retryable, true);
 
         // Inactivity retirement (`retired: true`) leaves the watchdog's own timeout message intact.
         const turn2 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
@@ -204,6 +220,82 @@ it.layer(NodeServices.layer)("makeKimiSessionWatch", (it) => {
         const turn3 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, { freshSession: true });
         const slashPending = yield* turn3(endTurn).pipe(Effect.forkChild);
         assert.isUndefined(yield* exhaustOutcomePolls(slashPending));
+      }),
+  );
+
+  it.effect(
+    "requests runtime restart and resume on Kimi < 2.9.0 when turn.ended has continuation=turn",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fileSystem.makeTempDirectoryScoped();
+        const agentDirectory = path.join(
+          home,
+          "sessions",
+          "wd_proj_1",
+          SESSION_ID,
+          "agents",
+          "main",
+        );
+        yield* fileSystem.makeDirectory(agentDirectory, { recursive: true });
+        const wire = path.join(agentDirectory, "wire.jsonl");
+        const append = (text: string) => fileSystem.writeFileString(wire, text, { flag: "a" });
+        const polls = yield* Queue.unbounded<void>();
+        const sessionWatch = yield* makeKimiSessionWatch(home).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fileSystem,
+            open: (filePath, options) =>
+              Effect.addFinalizer(() => Queue.offer(polls, undefined)).pipe(
+                Effect.andThen(fileSystem.open(filePath, options)),
+              ),
+          }),
+        );
+
+        assert.isFalse(kimiStreamsBackgroundTurns(initWithVersion("2.8.1")));
+        assert.isTrue(kimiStreamsBackgroundTurns(initWithVersion("2.9.0-canary.20261127")));
+        assert.isTrue(kimiStreamsBackgroundTurns(initWithVersion("2.9.0")));
+        assert.isTrue(kimiStreamsBackgroundTurns(initWithVersion("3.0.0")));
+
+        // Kimi 2.8.1 splits the turn for a completed background task notification.
+        const turn0 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, {
+          freshSession: true,
+          initializeResult: initWithVersion("2.8.1"),
+        });
+        yield* append(completedTurn(0, "turn"));
+        const pending = yield* turn0(endTurn).pipe(Effect.forkChild);
+        // Poll 1 sees turn.ended(continuation=turn) and waits until the notification is persisted.
+        yield* Queue.take(polls);
+        yield* append(
+          backgroundTaskPrompt("bash-1") + appendedUserMessage('<notification id="task:bash-1">'),
+        );
+        yield* TestClock.adjust("50 millis");
+        const splitOutcome = yield* Fiber.join(pending);
+        assert.isDefined(splitOutcome);
+        assert.strictEqual(splitOutcome?.failure.code, "turn.split_continuation");
+        assert.strictEqual(splitOutcome?.restartRuntimeBeforeResume, true);
+        assert.strictEqual(splitOutcome?.silentResume, true);
+        assert.isDefined(splitOutcome?.resumeWith);
+
+        // continuation=background keeps the background process alive and settles cleanly.
+        const turn1 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, {
+          freshSession: true,
+          initializeResult: initWithVersion("2.8.1"),
+        });
+        yield* append(completedTurn(1, "background"));
+        assert.isUndefined(yield* turn1(endTurn));
+
+        // Kimi >= 2.9.0 streams background turns natively, so it does not restart-resume;
+        // hasPendingReply reports the open continuation turn instead.
+        const turn2 = yield* sessionWatch.watchPromptOutcome(SESSION_ID, {
+          freshSession: true,
+          initializeResult: initWithVersion("2.9.0-canary.20261127"),
+        });
+        yield* append(completedTurn(2, "turn") + backgroundTaskPrompt("bash-2") + stepBegin(3, 1));
+        assert.isUndefined(yield* turn2(endTurn));
+        assert.isTrue(yield* sessionWatch.hasPendingReply(SESSION_ID));
+        yield* append(completedTurn(3, "none"));
+        assert.isFalse(yield* sessionWatch.hasPendingReply(SESSION_ID));
       }),
   );
 });

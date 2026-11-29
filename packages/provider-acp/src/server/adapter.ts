@@ -424,6 +424,15 @@ interface AcpPromptOutcomeFailure {
   readonly threadDisposition: "reusable" | "broken";
   /** The native session can carry on: the turn resends this prompt once before failing. */
   readonly resumeWith?: string;
+  /**
+   * Restart the runtime and reload the session before resending `resumeWith`,
+   * e.g. when the agent split the turn into an invisible internal continuation.
+   */
+  readonly restartRuntimeBeforeResume?: boolean;
+  /** Max automatic resumes allowed in one turn (default 1). */
+  readonly maxResumes?: number;
+  /** Skip emitting a visible provider retry error notice when resuming an internal continuation. */
+  readonly silentResume?: boolean;
 }
 
 export interface AcpAdapterV2Flavor {
@@ -449,7 +458,10 @@ export interface AcpAdapterV2Flavor {
    */
   readonly watchPromptOutcome?: (
     sessionId: string,
-    options?: { readonly freshSession?: boolean },
+    options?: {
+      readonly freshSession?: boolean;
+      readonly initializeResult?: EffectAcpSchema.InitializeResponse | undefined;
+    },
   ) => Effect.Effect<
     (
       result: EffectAcpSchema.PromptResponse,
@@ -1802,8 +1814,8 @@ interface ActiveAcpTurn {
   foregroundIdle: Deferred.Deferred<void>;
   /** Counts the turn's prompts; only the latest one settles the turn. */
   promptSequence: number;
-  /** The turn already resent a prompt after a resumable outcome failure. */
-  outcomeResumed: boolean;
+  /** Number of times the turn has resent a prompt after a resumable outcome failure. */
+  outcomeResumeCount: number;
   /** Clock millis just before `session/prompt` was handed to the runtime. */
   promptSentAt: number | null;
   /** Completed when an update after dispatch matches `cancelAfterPromptStarts.isStart`. */
@@ -6123,6 +6135,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             return;
           }
           if (yield* followNativeChild(notification, context)) return;
+          // Mid-turn runtime restart reloads the session; keep replayed history out of live items.
+          if (context !== null && notification.sessionId === (yield* Ref.get(loadingSessionId))) {
+            yield* recordLoadedHistory(notification, false);
+            return;
+          }
           if (
             followsAgentWorkState &&
             !(yield* Ref.get(stoppedRunQuarantine)) &&
@@ -9590,40 +9607,51 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       ? undefined
                       : yield* settle.checkPromptOutcome(result);
                   const resumeWith = hiddenFailure?.resumeWith;
+                  const restartResume = hiddenFailure?.restartRuntimeBeforeResume === true;
+                  const maxResumes = hiddenFailure?.maxResumes ?? 1;
                   if (
                     hiddenFailure !== undefined &&
                     resumeWith !== undefined &&
-                    steersWithPrompt &&
-                    !context.outcomeResumed
+                    context.outcomeResumeCount < maxResumes &&
+                    (restartResume ? canLoadSession || canResumeSession : steersWithPrompt)
                   ) {
-                    context.outcomeResumed = true;
-                    yield* reportProviderRetry({
-                      sessionId: context.nativeThreadId,
-                      failure: hiddenFailure.failure,
+                    context.outcomeResumeCount += 1;
+                    if (hiddenFailure.silentResume !== true) {
+                      yield* reportProviderRetry({
+                        sessionId: context.nativeThreadId,
+                        failure: hiddenFailure.failure,
+                      });
+                    }
+                    const failResume = Effect.gen(function* () {
+                      if (context.finalized || context.interrupted) return;
+                      yield* Ref.set(runtimeRestartRequired, true);
+                      yield* terminalizeOpenForegroundTools(context, "failed");
+                      yield* finalizeTurn(context, "failed", hiddenFailure.failure, {
+                        childTurnsContinue: hasSurvivingBackgroundWork(context),
+                        threadDisposition: hiddenFailure.threadDisposition,
+                      });
                     });
-                    yield* steerWithPrompt({
-                      threadId: context.input.threadId,
-                      runId: context.input.runId,
-                      providerThread: context.input.providerThread,
-                      providerTurnId: context.providerTurnId,
-                      message: { ...context.input.message, text: resumeWith, attachments: [] },
-                    }).pipe(
-                      Effect.catchCause(() =>
-                        runRuntimeCallbackAtGeneration(
-                          settle.generation,
-                          Effect.gen(function* () {
-                            if (context.finalized || context.interrupted) return;
-                            yield* Ref.set(runtimeRestartRequired, true);
-                            yield* terminalizeOpenForegroundTools(context, "failed");
-                            yield* finalizeTurn(context, "failed", hiddenFailure.failure, {
-                              childTurnsContinue: hasSurvivingBackgroundWork(context),
-                              threadDisposition: hiddenFailure.threadDisposition,
-                            });
-                          }),
-                        ),
-                      ),
-                      Effect.forkIn(sessionScope),
-                    );
+                    yield* (
+                      restartResume
+                        ? restartAndResumeWithPrompt(context, resumeWith).pipe(
+                            Effect.catchCause(() => runtimeCallbackPermit.withPermit(failResume)),
+                          )
+                        : steerWithPrompt({
+                            threadId: context.input.threadId,
+                            runId: context.input.runId,
+                            providerThread: context.input.providerThread,
+                            providerTurnId: context.providerTurnId,
+                            message: {
+                              ...context.input.message,
+                              text: resumeWith,
+                              attachments: [],
+                            },
+                          }).pipe(
+                            Effect.catchCause(() =>
+                              runRuntimeCallbackAtGeneration(settle.generation, failResume),
+                            ),
+                          )
+                    ).pipe(Effect.forkIn(sessionScope));
                     return;
                   }
                   if (hiddenFailure !== undefined) {
@@ -9714,7 +9742,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   // A resumed prompt stands in for an outcome failure, which always restarts.
                   if (
                     !interrupted &&
-                    (context.outcomeResumed ||
+                    (context.outcomeResumeCount > 0 ||
                       flavor.restartRuntimeAfterPromptError?.(failure) === true)
                   ) {
                     yield* Ref.set(runtimeRestartRequired, true);
@@ -9957,7 +9985,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               promptDispatched,
               foregroundIdle: yield* Deferred.make<void>(),
               promptSequence: 0,
-              outcomeResumed: false,
+              outcomeResumeCount: 0,
               promptSentAt: null,
               promptStarted,
               promptUsage: undefined,
@@ -10114,6 +10142,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 ? undefined
                 : yield* flavor.watchPromptOutcome(requestedSessionId, {
                     freshSession: needsSessionActivation,
+                    initializeResult: (yield* Ref.get(activeSessionSetup))?.initializeResult,
                   });
             const promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
             const promptOptions = {
@@ -10224,6 +10253,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ? undefined
                   : yield* flavor.watchPromptOutcome(context.nativeThreadId, {
                       freshSession: false,
+                      initializeResult: (yield* Ref.get(activeSessionSetup))?.initializeResult,
                     });
               const dispatched = yield* Deferred.make<void, never>();
               const steered = yield* runRuntimeCallbackAtGeneration(
@@ -10329,6 +10359,110 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           // A wake run sent no prompt, so its inactivity watchdog waits for this one.
           yield* Deferred.succeed(context.promptDispatched, undefined);
         });
+
+        const restartAndResumeWithPrompt = Effect.fn("AcpAdapterV2.restartAndResumeWithPrompt")(
+          function* (context: ActiveAcpTurn, resumeText: string) {
+            const dispatched = yield* runtimeTransitionPermit.withPermit(
+              Effect.gen(function* () {
+                if (
+                  context.finalized ||
+                  context.interrupted ||
+                  (yield* Ref.get(activeTurn)) !== context
+                ) {
+                  return undefined;
+                }
+                yield* runtimeCallbackPermit.withPermit(closeTextStreams(context));
+                yield* Ref.set(runtimeRestartRequired, true);
+                yield* restartRuntimeAfterTeardownIfRequired(context.input.threadId);
+                if (
+                  context.finalized ||
+                  context.interrupted ||
+                  (yield* Ref.get(activeTurn)) !== context
+                ) {
+                  return undefined;
+                }
+                const activated = yield* activateSession(
+                  context.nativeThreadId,
+                  context.input.threadId,
+                );
+                yield* Ref.set(activeSessionId, activated.sessionId);
+                yield* Ref.set(loadingSessionId, null);
+                yield* setActiveSessionSetup(activated);
+                yield* configureSession(
+                  activated,
+                  context.input.modelSelection,
+                  context.input.runtimePolicy,
+                );
+                yield* Ref.set(activeSelection, context.input.modelSelection);
+                yield* Ref.set(activeInteractionMode, context.input.runtimePolicy.interactionMode);
+                const generation = yield* Ref.get(runtimeCallbackGeneration);
+                const checkPromptOutcome =
+                  flavor.watchPromptOutcome === undefined
+                    ? undefined
+                    : yield* flavor.watchPromptOutcome(context.nativeThreadId, {
+                        freshSession: true,
+                        initializeResult: activated.initializeResult,
+                      });
+                const nextDispatched = yield* Deferred.make<void, never>();
+                const started = yield* runRuntimeCallbackAtGeneration(
+                  generation,
+                  Effect.gen(function* () {
+                    if (context.finalized || context.interrupted) return false;
+                    const released = context.foregroundIdle;
+                    context.foregroundIdle = yield* Deferred.make<void>();
+                    if (yield* Deferred.isDone(context.promptWireSettled)) {
+                      context.promptWireSettled = yield* Deferred.make<void, never>();
+                    }
+                    context.promptSettled = false;
+                    context.promptSettledStatus = null;
+                    context.backgroundFinalizeGeneration += 1;
+                    context.promptSentAt = yield* Clock.currentTimeMillis;
+                    context.lastProgressAt = context.promptSentAt;
+                    const watchdog = context.inactivityWatchdog;
+                    context.inactivityWatchdog = undefined;
+                    if (watchdog !== undefined) {
+                      yield* Fiber.interrupt(watchdog).pipe(Effect.forkDetach, Effect.asVoid);
+                    }
+                    if (promptInactivityTimeoutMillis !== undefined) {
+                      context.inactivityWatchdog = yield* watchPromptInactivity(
+                        context,
+                        generation,
+                        promptInactivityTimeoutMillis,
+                        checkPromptOutcome,
+                      ).pipe(Effect.forkIn(sessionScope));
+                    }
+                    const releasedForResume = context.foregroundIdle;
+                    yield* followPrompt(
+                      context,
+                      (superseded) =>
+                        sendPromptWhenIdle(
+                          context,
+                          () =>
+                            runtime.prompt(
+                              { prompt: [{ type: "text", text: resumeText }] },
+                              { dispatched: nextDispatched, released: releasedForResume },
+                            ),
+                          superseded,
+                        ),
+                      {
+                        generation,
+                        checkPromptOutcome,
+                        promptParts: null,
+                        compactSession: undefined,
+                      },
+                    ).pipe(Effect.forkIn(sessionScope));
+                    yield* Deferred.succeed(released, undefined);
+                    return true;
+                  }),
+                );
+                return Option.contains(started, true) ? nextDispatched : undefined;
+              }),
+            );
+            if (dispatched !== undefined) {
+              yield* Deferred.await(dispatched);
+            }
+          },
+        );
 
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {

@@ -11,12 +11,16 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 
 const NATIVE_SESSION_ID = /^[\w-]+$/;
 const READ_CHUNK_BYTES = 65_536;
+const KIMI_MAX_CONTINUATION_RESUMES = 8;
+const KIMI_CONTINUATION_RESUME_PROMPT =
+  "Continue from the latest tool result and background task notification above and complete your current task. Do not restart finished work.";
 
 const KimiWireRecord = Schema.fromJsonString(
   Schema.Struct({
     type: Schema.String,
     agentId: Schema.optional(Schema.String),
     reason: Schema.optional(Schema.String),
+    continuation: Schema.optional(Schema.String),
     error: Schema.optional(
       Schema.Struct({
         code: Schema.optional(Schema.String),
@@ -35,6 +39,7 @@ const decodeWireRecord = Schema.decodeUnknownOption(KimiWireRecord);
 
 interface KimiTurnEnded {
   readonly reason: string;
+  readonly continuation?: string | undefined;
   readonly error?:
     | {
         readonly code?: string | undefined;
@@ -42,6 +47,14 @@ interface KimiTurnEnded {
         readonly retryable?: boolean | undefined;
       }
     | undefined;
+}
+
+export interface KimiPromptOutcome {
+  readonly failure: OrchestrationV2ProviderFailure;
+  readonly resumeWith?: string;
+  readonly restartRuntimeBeforeResume?: boolean;
+  readonly maxResumes?: number;
+  readonly silentResume?: boolean;
 }
 
 interface TrackedKimiSession {
@@ -55,7 +68,20 @@ class KimiTurnNotEnded extends Schema.TaggedError<KimiTurnNotEnded>()("KimiTurnN
 const noOutcome = (
   _result: EffectAcpSchema.PromptResponse,
   _options?: { readonly retired?: boolean },
-) => Effect.succeed<OrchestrationV2ProviderFailure | undefined>(undefined);
+) => Effect.succeed<KimiPromptOutcome | undefined>(undefined);
+
+/** Kimi Code >= 2.9.0 streams background-task notification turns over ACP after end_turn. */
+export function kimiStreamsBackgroundTurns(
+  initializeResult: EffectAcpSchema.InitializeResponse | undefined,
+): boolean {
+  const version = initializeResult?.agentInfo?.version;
+  if (typeof version !== "string") return false;
+  const match = /^(\d+)\.(\d+)\./.exec(version.trim());
+  if (match === null) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major > 2 || (major === 2 && minor >= 9);
+}
 
 function turnFailure(ended: KimiTurnEnded): OrchestrationV2ProviderFailure | undefined {
   if (ended.reason !== "failed") return undefined;
@@ -83,11 +109,28 @@ function busyBackgroundTurnFailure(): OrchestrationV2ProviderFailure {
   });
 }
 
+function splitContinuationOutcome(): KimiPromptOutcome {
+  return {
+    failure: makeProviderFailure({
+      message:
+        "Kimi split this turn for an internal background task notification. Send a message to continue on a fresh Kimi runtime.",
+      code: "turn.split_continuation",
+      class: "provider_error",
+      retryable: true,
+    }),
+    resumeWith: KIMI_CONTINUATION_RESUME_PROMPT,
+    restartRuntimeBeforeResume: true,
+    maxResumes: KIMI_MAX_CONTINUATION_RESUMES,
+    silentResume: true,
+  };
+}
+
 function maybeTurnLifecycleLine(line: string): boolean {
   return (
     line.includes('"turn.ended"') ||
     line.includes('"turn.prompt"') ||
     line.includes('"step.begin"') ||
+    line.includes('"context.append_message"') ||
     line.includes('"context.clear"')
   );
 }
@@ -150,9 +193,10 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
       preexistingOpenTurn: boolean;
       sawTurnStart: boolean;
       ended: KimiTurnEnded | undefined;
+      continuationPersisted: boolean;
     },
   ) => {
-    let { turnOpen, preexistingOpenTurn, sawTurnStart, ended } = initial;
+    let { turnOpen, preexistingOpenTurn, sawTurnStart, ended, continuationPersisted } = initial;
     for (const line of text.split("\n")) {
       if (!maybeTurnLifecycleLine(line)) continue;
       const decoded = decodeWireRecord(line);
@@ -162,11 +206,18 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
       if (record.type === "turn.prompt") {
         turnOpen = true;
         sawTurnStart = true;
+      } else if (record.type === "context.append_message") {
+        if (ended?.continuation === "turn" && turnOpen) {
+          continuationPersisted = true;
+        }
       } else if (
         record.type === "context.append_loop_event" &&
         record.event?.type === "step.begin"
       ) {
         turnOpen = true;
+        if (ended?.continuation === "turn") {
+          continuationPersisted = true;
+        }
       } else if (record.type === "context.clear") {
         turnOpen = false;
         preexistingOpenTurn = false;
@@ -175,14 +226,16 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
         if (!preexistingOpenTurn || sawTurnStart) {
           ended = {
             reason: record.reason ?? "completed",
+            ...(record.continuation === undefined ? {} : { continuation: record.continuation }),
             ...(record.error === undefined ? {} : { error: record.error }),
           };
+          continuationPersisted = false;
         } else {
           preexistingOpenTurn = false;
         }
       }
     }
-    return { turnOpen, preexistingOpenTurn, sawTurnStart, ended };
+    return { turnOpen, preexistingOpenTurn, sawTurnStart, ended, continuationPersisted };
   };
 
   const syncTrackedSession = Effect.fnUntraced(function* (
@@ -202,6 +255,7 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
       preexistingOpenTurn: false,
       sawTurnStart: false,
       ended: undefined,
+      continuationPersisted: false,
     });
     tracked.offset = read.nextOffset;
     tracked.turnOpen = scanned.turnOpen;
@@ -226,9 +280,13 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
 
   const watchPromptOutcome = Effect.fn("KimiTurnOutcome.watch")(function* (
     sessionId: string,
-    options?: { readonly freshSession?: boolean },
+    options?: {
+      readonly freshSession?: boolean;
+      readonly initializeResult?: EffectAcpSchema.InitializeResponse | undefined;
+    },
   ) {
     if (!NATIVE_SESSION_ID.test(sessionId)) return noOutcome;
+    const streamsBackgroundTurns = kimiStreamsBackgroundTurns(options?.initializeResult);
     const existing = options?.freshSession === true ? undefined : trackedSessions.get(sessionId);
     const before =
       existing?.wirePath !== undefined
@@ -270,12 +328,19 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
       let preexistingOpenTurn = wasOpenAtStart;
       let sawTurnStart = false;
       let ended: KimiTurnEnded | undefined;
+      let continuationPersisted = false;
+      const isHiddenSplitContinuation = (candidate: KimiTurnEnded) =>
+        checkOptions?.retired !== true &&
+        !streamsBackgroundTurns &&
+        candidate.reason === "completed" &&
+        candidate.continuation === "turn";
       // Each poll decodes only the complete lines appended since the last one.
       const readAppended = Effect.gen(function* () {
         const read = yield* readCompleteLinesFrom(wire.value, offset);
         if (read.reset) {
           turnOpen = false;
           preexistingOpenTurn = false;
+          continuationPersisted = false;
         }
         offset = read.nextOffset;
         const scanned = scanWireTurnState(read.text, {
@@ -283,14 +348,18 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
           preexistingOpenTurn,
           sawTurnStart,
           ended,
+          continuationPersisted,
         });
         turnOpen = scanned.turnOpen;
         preexistingOpenTurn = scanned.preexistingOpenTurn;
         sawTurnStart = scanned.sawTurnStart;
         ended = scanned.ended;
+        continuationPersisted = scanned.continuationPersisted;
         tracked.offset = offset;
         tracked.turnOpen = turnOpen;
-        if (ended === undefined) return yield* new KimiTurnNotEnded();
+        if (ended === undefined || (isHiddenSplitContinuation(ended) && !continuationPersisted)) {
+          return yield* new KimiTurnNotEnded();
+        }
         return ended;
       });
       // Kimi writes `turn.ended` on a microtask after it answers the prompt.
@@ -300,20 +369,35 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
           schedule: Schedule.spaced("50 millis"),
           while: (error) => error._tag === "KimiTurnNotEnded",
         }),
-        Effect.map((outcome) => {
+        Effect.flatMap((outcome): Effect.Effect<KimiPromptOutcome | undefined> => {
           const failure = turnFailure(outcome);
           if (failure !== undefined) {
             trackedSessions.delete(sessionId);
+            return Effect.succeed({ failure });
           }
-          return failure;
+          if (isHiddenSplitContinuation(outcome)) {
+            trackedSessions.delete(sessionId);
+            return Effect.logInfo(
+              "Kimi ended turn with an invisible background-task continuation; restarting runtime to resume turn.",
+              { sessionId },
+            ).pipe(Effect.as(splitContinuationOutcome()));
+          }
+          return Effect.undefined;
         }),
-        Effect.catch(() => {
+        Effect.catch((): Effect.Effect<KimiPromptOutcome | undefined> => {
+          if (ended !== undefined && isHiddenSplitContinuation(ended)) {
+            trackedSessions.delete(sessionId);
+            return Effect.logWarning(
+              "Kimi ended turn with continuation=turn; restarting runtime to resume turn.",
+              { sessionId },
+            ).pipe(Effect.as(splitContinuationOutcome()));
+          }
           if (checkOptions?.retired !== true && (turnOpen || wasOpenAtStart)) {
             trackedSessions.delete(sessionId);
             return Effect.logWarning(
               "Kimi returned end_turn while a background turn remained open; marking turn failed so the runtime restarts.",
               { sessionId },
-            ).pipe(Effect.as(busyBackgroundTurnFailure()));
+            ).pipe(Effect.as({ failure: busyBackgroundTurnFailure() }));
           }
           return Effect.logWarning("Kimi's session log has no outcome for this turn.").pipe(
             Effect.as(undefined),
@@ -323,7 +407,18 @@ export const makeKimiSessionWatch = Effect.fn("KimiTurnOutcome.make")(function* 
     });
   });
 
+  const hasPendingReply = Effect.fn("KimiTurnOutcome.hasPendingReply")(function* (
+    sessionId: string,
+  ) {
+    if (!NATIVE_SESSION_ID.test(sessionId)) return false;
+    const tracked = trackedSessions.get(sessionId);
+    if (tracked === undefined) return false;
+    const updated = yield* syncTrackedSession(sessionId, tracked);
+    return updated.turnOpen;
+  });
+
   return {
+    hasPendingReply,
     shouldRestartBeforeTurn,
     watchPromptOutcome,
   };

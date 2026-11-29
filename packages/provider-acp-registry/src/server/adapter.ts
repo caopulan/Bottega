@@ -10,7 +10,7 @@ import {
   devinAnswerablePermissionOptions,
 } from "./devinAcp.ts";
 import { extractDroidElicitationForm } from "./droidAcp.ts";
-import { makeKimiSessionWatch } from "./kimiAcp.ts";
+import { kimiStreamsBackgroundTurns, makeKimiSessionWatch } from "./kimiAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
 import {
@@ -292,10 +292,15 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       ? {}
       : {
           promptInactivityTimeout: "15 minutes",
+          replyEndsWithUsageUpdate: true,
+          hasPendingReply: kimiSessionWatch.hasPendingReply,
           shouldRestartRuntimeBeforeTurn: kimiSessionWatch.shouldRestartBeforeTurn,
           watchPromptOutcome: (
             sessionId: string,
-            watchOptions?: { readonly freshSession?: boolean },
+            watchOptions?: {
+              readonly freshSession?: boolean;
+              readonly initializeResult?: EffectAcpSchema.InitializeResponse | undefined;
+            },
           ) =>
             Effect.map(
               kimiSessionWatch.watchPromptOutcome(sessionId, watchOptions),
@@ -304,10 +309,10 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
                   result: EffectAcpSchema.PromptResponse,
                   outcomeOptions?: { readonly retired?: boolean },
                 ) =>
-                  Effect.map(check(result, outcomeOptions), (failure) =>
-                    failure === undefined
+                  Effect.map(check(result, outcomeOptions), (outcome) =>
+                    outcome === undefined
                       ? undefined
-                      : { failure, threadDisposition: "reusable" as const },
+                      : { ...outcome, threadDisposition: "reusable" as const },
                   ),
             ),
         }),
@@ -320,14 +325,16 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           extractSubagentSessionEvent: extractClaudeSubagentSessionEvent,
         }
       : {}),
-    // Hermes replies on the root session when a background process it started exits; no
-    // prompt response follows, so the continuation ends on the deferred-finalize debounce.
-    // Hermes is not in the public registry and may run through a wrapper, so only its
-    // initialize reply identifies it. agy does the same and is known by its command.
+    // Hermes, agy, and Kimi Code >= 2.9.0 reply on the root session after a background
+    // task finishes with no new prompt response, so the turn ends on the deferred debounce.
     enablePostSettleContinuation: (initializeResult) =>
-      isAntigravityCli || isHermes(initializeResult),
+      isAntigravityCli ||
+      isHermes(initializeResult) ||
+      (isKimi && kimiStreamsBackgroundTurns(initializeResult)),
     deferFinalizeForBackgroundWork: (initializeResult) =>
-      isAntigravityCli || isHermes(initializeResult),
+      isAntigravityCli ||
+      isHermes(initializeResult) ||
+      (isKimi && kimiStreamsBackgroundTurns(initializeResult)),
     ...(isDevin
       ? {
           clientCapabilitiesMeta: {
