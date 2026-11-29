@@ -34,9 +34,11 @@ it.each([undefined, "development", "preview", "production"])(
 it("enables the paid-team widget extension without enabling T3 Connect or changing the bundle id", async () => {
   const config = await loadConfig("production", "0");
   expect(config.ios?.bundleIdentifier).toBe("app.showai.t3.mobile");
+  expect(config.ios?.entitlements?.["aps-environment"]).toBe("production");
   expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(true);
   expect(config.extra?.relay.url).toBeNull();
   expect(config.extra?.iosSharingEnabled).toBe(false);
+  expect(config.plugins).toContain("./plugins/withPrivateWidgetPushSync.cjs");
   const widget = config.plugins?.find(
     (entry) => Array.isArray(entry) && entry[0] === "expo-widgets",
   );
@@ -45,7 +47,7 @@ it("enables the paid-team widget extension without enabling T3 Connect or changi
     {
       bundleIdentifier: "app.showai.t3.mobile.widgets",
       groupIdentifier: "group.app.showai.t3.mobile",
-      enablePushNotifications: false,
+      enablePushNotifications: true,
       widgets: [
         { name: "SubscriptionUsage" },
         {

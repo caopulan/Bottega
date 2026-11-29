@@ -125,6 +125,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.privatePushSaveConfig]: AuthSettingsWriteScope,
+  [WS_METHODS.privatePushRemoveDevice]: AuthSettingsWriteScope,
+  [WS_METHODS.privatePushSendTest]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
@@ -191,6 +194,15 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
+  }
+  if (
+    method === WS_METHODS.privatePushSaveConfig &&
+    typeof input === "object" &&
+    input !== null &&
+    (("privateKeyPem" in input && input.privateKeyPem !== undefined) ||
+      ("clearPrivateKey" in input && input.clearPrivateKey === true))
+  ) {
+    return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

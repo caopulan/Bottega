@@ -414,6 +414,16 @@ import {
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
+  PrivatePushApnsConfigInput,
+  PrivatePushDeviceRegisterInput,
+  PrivatePushDeviceRegisterResult,
+  PrivatePushDeviceUnregisterInput,
+  PrivatePushRpcError,
+  PrivatePushStatusResult,
+  PrivatePushTestInput,
+  PrivatePushTestResult,
+} from "./privatePush.ts";
+import {
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -648,6 +658,13 @@ export const WS_METHODS = {
   deviceOpen: "device.open",
   deviceClose: "device.close",
   deviceShutdown: "device.shutdown",
+
+  privatePushGetStatus: "privatePush.getStatus",
+  privatePushSaveConfig: "privatePush.saveConfig",
+  privatePushRegisterDevice: "privatePush.registerDevice",
+  privatePushUnregisterDevice: "privatePush.unregisterDevice",
+  privatePushRemoveDevice: "privatePush.removeDevice",
+  privatePushSendTest: "privatePush.sendTest",
   deviceDetail: "device.detail",
   deviceAction: "device.action",
 
@@ -2707,6 +2724,42 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
+const WsPrivatePushGetStatusRpc = Rpc.make(WS_METHODS.privatePushGetStatus, {
+  payload: Schema.Struct({}),
+  success: PrivatePushStatusResult,
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivatePushSaveConfigRpc = Rpc.make(WS_METHODS.privatePushSaveConfig, {
+  payload: PrivatePushApnsConfigInput,
+  success: PrivatePushStatusResult,
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivatePushRegisterDeviceRpc = Rpc.make(WS_METHODS.privatePushRegisterDevice, {
+  payload: PrivatePushDeviceRegisterInput,
+  success: PrivatePushDeviceRegisterResult,
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivatePushUnregisterDeviceRpc = Rpc.make(WS_METHODS.privatePushUnregisterDevice, {
+  payload: PrivatePushDeviceUnregisterInput,
+  success: Schema.Struct({ ok: Schema.Boolean }),
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivatePushRemoveDeviceRpc = Rpc.make(WS_METHODS.privatePushRemoveDevice, {
+  payload: PrivatePushDeviceUnregisterInput,
+  success: PrivatePushStatusResult,
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivatePushSendTestRpc = Rpc.make(WS_METHODS.privatePushSendTest, {
+  payload: PrivatePushTestInput,
+  success: PrivatePushTestResult,
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
+
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
   { error: EnvironmentAuthorizationError },
@@ -2973,6 +3026,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceDetailRpc,
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
+  WsPrivatePushGetStatusRpc,
+  WsPrivatePushSaveConfigRpc,
+  WsPrivatePushRegisterDeviceRpc,
+  WsPrivatePushUnregisterDeviceRpc,
+  WsPrivatePushRemoveDeviceRpc,
+  WsPrivatePushSendTestRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

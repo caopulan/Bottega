@@ -9,6 +9,7 @@ import { useAppActive } from "../lib/appState";
 import { mobilePreferencesAtom } from "../state/preferences";
 import { connectedEnvironmentIdsAtom } from "../state/presentation";
 import { useWorkspaceStatusGroups } from "../features/layout/workspace/WorkspaceStatusControls";
+import { PrivatePushCoordinator } from "../features/private-push/PrivatePushCoordinator";
 import { buildWorkspaceActivitySnapshot } from "./workspaceActivitySnapshot";
 import { createLocalWorkspaceActivityController } from "./localWorkspaceActivity";
 import {
@@ -83,5 +84,5 @@ function EnabledWorkspaceActivityCoordinator(props: {
       console.warn("Could not update workspace status widget", error);
     });
   }, [props.ready, appActive, widgetSnapshot]);
-  return null;
+  return <PrivatePushCoordinator />;
 }

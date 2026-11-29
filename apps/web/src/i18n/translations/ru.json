@@ -3277,10 +3277,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "на компьютере, который открыл эту страницу"
-      ]
+      "c": [" ", "на компьютере, который открыл эту страницу"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3292,10 +3289,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· этот доступ получит любой, кто это запустит"
-      ]
+      "c": [" ", "· этот доступ получит любой, кто это запустит"]
     }
   ],
   "c54cc9c75db9dc58": "Подтверждайте только тот вход, который вы только что начали.",
@@ -9327,6 +9321,91 @@
   "dfabc4c20ab78d41": "Нет лицензий по этому запросу.",
   "a6f0345697704afa": "Загрузка уведомлений об открытом ПО…",
   "9268a10862868fe5": "Повторить предпросмотр анимации панели",
+  "dcef801ff7dcf9e1": "Sandbox",
+  "b1cb84e4eca5b06b": "Production",
+  "9a759a21b422c7e6": "Widget push",
+  "b6ff594766371017": "Live Activity start",
+  "78cac4731625853c": "Live Activity active",
+  "708398a6f59423f7": "Alerts",
+  "2b276d8adcbf8ec4": "Could not save private APNs settings",
+  "07c8ae390c8114d9": "Check the APNs credentials and try again.",
+  "b4da02726fad1a4e": "Private APNs credentials saved",
+  "442303b847d015da": "Could not remove iOS device",
+  "ae5973a63fc70c82": "iOS device removed",
+  "eedf86f9d6bc4e64": "Test push failed",
+  "8447dbf6fd060a53": "Verify APNs configuration first.",
+  "bffb22a482adb543": "No push tokens registered yet",
+  "e1782a24a5022bf4": "Open the paired iOS app so it can register its push tokens.",
+  "5a8cadd94ea33631": "Sent {delivered} test APNs request(s)",
+  "9b73665ec46a26cd": "Test push had {failed} failure(s)",
+  "f997ab2e83e13793": "Check APNs environment and key settings.",
+  "c47830589d0fd457": "Private iOS push & widget sync",
+  "187127eac4775395": "Private APNs enabled",
+  "a675413bd2f67920": "Private APNs disabled",
+  "2d377b081ce8a4b6": "Enable private APNs",
+  "597716fd9ef2fb67": "Critical attention push alerts",
+  "5bf5c3f44ef4eb24": "Attention alerts enabled",
+  "97ee1fa0e6cc3af7": "Attention alerts paused",
+  "3aec223cfcb67f81": "APNs environment",
+  "9750eb6fa9920e3a": "Apple Developer APNs credentials",
+  "085f1670ee8d2afa": "Incomplete",
+  "0351b9bd81a6cb42": "Team ID",
+  "a8e0a2c7e5a38250": "Key ID",
+  "4f669a9d2f16603b": "iOS Bundle ID",
+  "0fcf31d8f38ad81c": "APNs Auth Key (.p8 PEM)",
+  "515d59ec43d0111c": "Load .p8 file",
+  "2a1325136380f3df": "APNs private key removed",
+  "c1d3230602f0518d": "Clear key",
+  "44a4b14db430accd": "Paste a new .p8 key only to replace the stored key",
+  "448b25c04edd21b4": "No APNs deliveries recorded yet.",
+  "ddd76a99f4f4cf96": "Send test push",
+  "beb04a54b17bf296": "Save credentials",
+  "a6fa41056b713e0c": "Widget pull {time}",
+  "aa2955695d122422": "Last push {time}",
+  "2c5674665579a329": "Remove",
+  "086b136b37b2804e": "Send direct Apple Push Notification service (APNs) triggers from this Mac server to refresh paired iOS widgets, update Live Activities, and alert on pending approvals without T3 Connect.",
+  "7186f31b51b3e92a": "Deliver standard iOS alert notifications when a session enters approval, user input, or failure. Individual iOS devices can still opt out.",
+  "771d97c658353927": "Use Sandbox for Xcode debug builds and Production for TestFlight or Ad Hoc/App Store builds.",
+  "65f50798302992e8": "The .p8 private key is stored locally in this server's secret store (mode 0600) and is never sent to mobile clients or returned by the API.",
+  "1344593806644f77": [
+    "APNs Auth Key (.p8), saved key fingerprint:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    }
+  ],
+  "30e51893b5540699": [
+    "Last APNs error: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "c8e0fb470c498b43": [
+    "Last APNs delivery: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "411d42efc61cf063": [
+    "Registered iOS devices (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "8e8bb3066c059fc1": "No iOS devices have registered for private push yet. Open T3 ShowAI on your paired iPhone while connected over LAN or Tailscale.",
   "1c16849175c9fdd3": "Отправить {signal}",
   "3e2c2cacab23110c": [
     "Отправить ",
@@ -12144,6 +12223,7 @@
   "f1122dcb3209f91b": "тред тайм-аут активность боковая панель",
   "c62e6427de46783e": "уведомление звук сигнал завершение ввод подтверждение рабочий стол",
   "39267ba6064b8fac": "уведомление всплывающее окно завершение ввод подтверждение ошибка",
+  "a447162f31e789cd": "apns ios widget live activity push notification p8 tailscale",
   "c32fde5fa4e76709": "локаль перевод english английский deutsch немецкий español испанский français французский português португальский brasil бразильский chinese китайский 中文 japanese японский 日本語 korean корейский 한국어 russian русский шведский swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "отметка времени часы локаль система браузер ос 12 часов 24 часа",
   "23f7dd84f1f777f0": "вывод токен абзац буферизация ждать ход устаревший",

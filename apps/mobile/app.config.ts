@@ -132,8 +132,8 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   {
     bundleIdentifier: `${iosBundleIdentifier}.widgets`,
     groupIdentifier: `group.${iosBundleIdentifier}`,
-    // The private direct client updates ActivityKit locally; remote push requires an APNs sender.
-    enablePushNotifications: false,
+    // Paid-team builds enable direct Mac-to-APNs WidgetKit & ActivityKit remote pushes.
+    enablePushNotifications: iosWorkspaceWidgetsEnabled,
     frequentUpdates: false,
     enableAndroid: true,
     widgets: [
@@ -251,6 +251,9 @@ const config: ExpoConfig = {
     ...(repoEnv.T3CODE_APPLE_TEAM_ID ? { appleTeamId: repoEnv.T3CODE_APPLE_TEAM_ID } : {}),
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
+      ...(iosWorkspaceWidgetsEnabled
+        ? { "aps-environment": APP_VARIANT === "development" ? "development" : "production" }
+        : {}),
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [
@@ -307,7 +310,10 @@ const config: ExpoConfig = {
   plugins: [
     [
       "./plugins/withoutIosPersonalTeamCapabilities.cjs",
-      { keepAppGroups: iosWorkspaceWidgetsEnabled },
+      {
+        keepAppGroups: iosWorkspaceWidgetsEnabled,
+        keepPushNotifications: iosWorkspaceWidgetsEnabled,
+      },
     ],
     "expo-asset",
     [
@@ -436,8 +442,14 @@ const config: ExpoConfig = {
     "./plugins/withIosCocoaPodsUuidCache.cjs",
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
-    // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(iosWorkspaceWidgetsEnabled ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
+    // Mods run in reverse order; expo-widgets must create and wipe the target before assets and push sync are added.
+    ...(iosWorkspaceWidgetsEnabled
+      ? [
+          "./plugins/withWidgetLogoAsset.cjs",
+          "./plugins/withPrivateWidgetPushSync.cjs",
+          widgetsPlugin,
+        ]
+      : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
