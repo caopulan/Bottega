@@ -5,9 +5,11 @@ import * as Layer from "effect/Layer";
 import * as Settings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Store from "./BotStore.ts";
+import * as WorkspaceTest from "./testWorkspaceLayer.ts";
 import * as Feedback from "./BotFeedback.ts";
 
 const layer = Store.layer.pipe(
+  Layer.provide(WorkspaceTest.layer),
   Layer.provideMerge(Layer.merge(Sqlite.layerMemory, Settings.layerTest())),
 );
 it.effect(

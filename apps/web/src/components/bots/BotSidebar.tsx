@@ -83,27 +83,39 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
       {open && (
         <div className="space-y-0.5">
           {rows.map(({ bot, environmentId }) => (
-            <Link
-              key={environmentId + bot.id}
-              to="/bots"
-              search={{ env: environmentId, bot: bot.id }}
-              activeProps={{ className: "bg-accent text-accent-foreground" }}
-              className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent/60"
-            >
-              <BotIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{bot.name}</span>
-              {rows.some(
-                (row) => row.environmentId !== environmentId && row.bot.name === bot.name,
-              ) && (
-                <span className="truncate text-xs text-muted-foreground">
-                  {environments.find((e) => e.environmentId === environmentId)?.label ??
-                    environmentId}
-                </span>
+            <div key={environmentId + bot.id} className="flex items-center gap-1">
+              <Link
+                to="/bots"
+                search={{ env: environmentId, bot: bot.id }}
+                activeProps={{ className: "bg-accent text-accent-foreground" }}
+                className="flex flex-1 min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent/60"
+              >
+                <BotIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{bot.name}</span>
+                {rows.some(
+                  (row) => row.environmentId !== environmentId && row.bot.name === bot.name,
+                ) && (
+                  <span className="truncate text-xs text-muted-foreground">
+                    {environments.find((e) => e.environmentId === environmentId)?.label ??
+                      environmentId}
+                  </span>
+                )}
+              </Link>
+              {(bot.needsYou > 0 || (bot.connectorNeedsYou ?? 0) > 0) && (
+                <Link
+                  to="/bots"
+                  search={{
+                    env: environmentId,
+                    bot: bot.id,
+                    view: bot.needsYou > 0 ? "items" : "connectors",
+                  }}
+                  aria-label={gt("Needs you") + " · " + bot.name}
+                  className="rounded px-2 py-1 text-xs font-medium text-warning hover:bg-accent"
+                >
+                  {bot.needsYou + (bot.connectorNeedsYou ?? 0)}
+                </Link>
               )}
-              {bot.needsYou > 0 && (
-                <span className="ml-auto text-xs font-medium text-warning">{bot.needsYou}</span>
-              )}
-            </Link>
+            </div>
           ))}
           {total > 5 && (
             <Link to="/bots" className="block px-2 py-1 text-xs text-muted-foreground">

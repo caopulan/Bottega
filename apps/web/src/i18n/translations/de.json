@@ -3278,10 +3278,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "auf dem Computer, der diese Seite geöffnet hat"
-      ]
+      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3293,10 +3290,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· wer es ausführt, erhält diesen Zugriff"
-      ]
+      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -13124,5 +13118,32 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "8d11443738a07d48": "Löschen bestätigen",
+  "65b1d31fd5ed3cf3": "Datei löschen",
+  "985b46de1b2ba502": "Ordner öffnen",
+  "cb47b5907e24179f": "Neue Datei",
+  "aba01d5a09f22be5": "Im Dateimanager öffnen",
+  "ad9c63c936d63d49": "Leerer Ordner",
+  "6f72bfc2d0cef164": "Früherer Hauptchat",
+  "1f6fe89e791d0418": "Die Dateien des Arbeitsbereichs bleiben auf dem Datenträger.",
+  "0b8049c822eab04f": "Gedächtnis",
+  "857e609564db2202": "Verbindung prüfen",
+  "94d7f3dbf4dfdd07": "Schreibzugriffe erfordern eine Genehmigung",
+  "ae7a2a720042c147": "MCP-Endpunkt",
+  "7cb911ec8bf9b680": "Bearer-Token",
+  "319031ba39c4fb96": "Lassen Sie den Endpunkt leer, um eine vorhandene Verbindung oder die Serverkonfiguration zu verwenden.",
+  "5953b34130cfa0bf": "Schreibanfragen mit Genehmigung zulassen",
+  "c05e851afaf70fcd": "Verfügbare Werkzeuge",
+  "24f5b0c97905eafd": "Genehmigung erforderlich",
+  "4dccb48528cb04d2": "Blockiert",
+  "603ed6daba438352": "Diese Umgebung unterstützt keine Bot-App-Verbindungen.",
+  "43897f5bc2c1e321": "Verbindungen",
+  "e5ccb448c4e9520d": "Diese Anfrage genehmigen",
+  "6b48d2a4b5ca9667": "Ablehnen",
+  "48d706ef7f96790e": "Ergebnis unbekannt. Vor einem erneuten Versuch in der externen App prüfen.",
+  "d277228ee4ed6b56": "Der Eingang von Pull Requests über die GitHub App wird separat unter Automatisierungen eingerichtet.",
+  "00fcdba5017ad845": "Ursprungs-Thread",
+  "5401d24716272542": "Identität",
+  "ac129fc958605c1d": "Bot erwähnen"
 }

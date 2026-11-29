@@ -3277,10 +3277,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3292,10 +3289,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -13124,5 +13118,32 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "8d11443738a07d48": "Confirmer la suppression",
+  "65b1d31fd5ed3cf3": "Supprimer le fichier",
+  "985b46de1b2ba502": "Ouvrir le dossier",
+  "cb47b5907e24179f": "Nouveau fichier",
+  "aba01d5a09f22be5": "Ouvrir dans le gestionnaire de fichiers",
+  "ad9c63c936d63d49": "Dossier vide",
+  "6f72bfc2d0cef164": "Ancienne conversation principale",
+  "1f6fe89e791d0418": "Les fichiers de l’espace de travail sont conservés sur le disque.",
+  "0b8049c822eab04f": "Mémoire",
+  "857e609564db2202": "Vérifier la connexion",
+  "94d7f3dbf4dfdd07": "Les écritures nécessitent une approbation",
+  "ae7a2a720042c147": "Point de terminaison MCP",
+  "7cb911ec8bf9b680": "Jeton Bearer",
+  "319031ba39c4fb96": "Laissez le point de terminaison vide pour utiliser une connexion existante ou la configuration du serveur.",
+  "5953b34130cfa0bf": "Autoriser les demandes d’écriture avec approbation",
+  "c05e851afaf70fcd": "Outils disponibles",
+  "24f5b0c97905eafd": "Approbation requise",
+  "4dccb48528cb04d2": "Bloqué",
+  "603ed6daba438352": "Cet environnement ne prend pas en charge les connexions aux applications pour les bots.",
+  "43897f5bc2c1e321": "Connecteurs",
+  "e5ccb448c4e9520d": "Approuver cette demande",
+  "6b48d2a4b5ca9667": "Refuser",
+  "48d706ef7f96790e": "Résultat inconnu. Vérifiez dans l’application externe avant de réessayer.",
+  "d277228ee4ed6b56": "La réception des pull requests par GitHub App se configure séparément dans Automatisations.",
+  "00fcdba5017ad845": "Conversation source",
+  "5401d24716272542": "Identité",
+  "ac129fc958605c1d": "Mentionner le bot"
 }

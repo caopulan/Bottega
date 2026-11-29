@@ -227,15 +227,27 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
-        ...(botDirectory.data?.bots ?? [])
-          .filter((b) => b.lifecycle === "active")
-          .map((b) => ({
-            id: "bot:" + b.id,
-            type: "bot" as const,
-            botId: b.id,
-            label: b.name,
-            description: gt("Assign to bot"),
-          })),
+        ...(botDirectory.data?.bots ?? []).flatMap((b) =>
+          b.lifecycle !== "active"
+            ? []
+            : [
+                {
+                  id: "bot-mention:" + b.id,
+                  type: "bot" as const,
+                  botId: b.id,
+                  label: b.name,
+                  description: gt("Mention bot"),
+                  mentionOnly: true,
+                },
+                {
+                  id: "bot:" + b.id,
+                  type: "bot" as const,
+                  botId: b.id,
+                  label: b.name,
+                  description: gt("Assign to bot"),
+                },
+              ],
+        ),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

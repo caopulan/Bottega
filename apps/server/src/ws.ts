@@ -1976,6 +1976,8 @@ export const layerWsRpc = (
             : { managedPolicy: serverSettings.managedPolicy }),
           shellResumeCompletionMarker: true,
           bots: bots.available,
+          botWorkspaces: bots.available,
+          botChatWorkspaces: bots.available,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
           shellOlderSettled: true,
@@ -2448,11 +2450,21 @@ export const layerWsRpc = (
               .pipe(Effect.provideService(ScheduledTasks.ScheduledTaskService, scheduledTasks)),
           ),
         [WS_METHODS.botsDirectory]: (input) => bots.query((service) => service.directory(input)),
-        [WS_METHODS.botsProfile]: (input) => bots.query((service) => service.profile(input.botId)),
+        [WS_METHODS.botsProfile]: (input) => bots.stream((s) => s.watchProfile(input.botId)),
         [WS_METHODS.botRemovalPlan]: (input) =>
           bots.query((service) => service.removalPlan(input.botId)),
         [WS_METHODS.botsRemove]: (input) => bots.command((service) => service.remove(input)),
         [WS_METHODS.botsSave]: (input) => bots.command((service) => service.save(input)),
+        [WS_METHODS.botAppsList]: (input) =>
+          bots.query((service) => service.apps.list(input.botId)),
+        [WS_METHODS.botAppsConfigure]: (input) =>
+          bots.command((service) => service.apps.configure(input)),
+        [WS_METHODS.botAppsCheck]: (input) =>
+          bots.command((service) => service.apps.check(input.botId, input.appId)),
+        [WS_METHODS.botAppsRequests]: (input) =>
+          bots.query((service) => service.apps.requests(input.botId)),
+        [WS_METHODS.botAppsDecide]: (input) =>
+          bots.command((service) => service.apps.decide(input)),
         [WS_METHODS.botsHome]: (input) => bots.command((service) => service.home(input.botId)),
         [WS_METHODS.botWorkList]: (input) => bots.query((service) => service.list(input)),
         [WS_METHODS.botWorkDetail]: (input) => bots.query((service) => service.detail(input)),
@@ -2462,7 +2474,34 @@ export const layerWsRpc = (
         [WS_METHODS.botProposals]: (input) => bots.query((service) => service.proposals(input)),
         [WS_METHODS.botDecideMemory]: (input) =>
           bots.command((service) => service.decide(input, currentSessionId)),
-        [WS_METHODS.botMemoryRead]: (input) => bots.query((service) => service.memory(input)),
+        [WS_METHODS.botWorkspaceList]: (input) =>
+          bots.stream((s) =>
+            s.workspace.observe(
+              input.botId,
+              input.directory ?? "",
+              s.workspace.list(input),
+              undefined,
+              s.workspaceUpdates(input.botId),
+            ),
+          ),
+        [WS_METHODS.botWorkspaceRead]: (input) =>
+          bots.stream((s) =>
+            s.workspace.observe(
+              input.botId,
+              input.path.split("/").slice(0, -1).join("/"),
+              s.workspace.read(input),
+              input.path.split("/").at(-1),
+              s.workspaceUpdates(input.botId),
+            ),
+          ),
+        [WS_METHODS.botWorkspaceWrite]: (input) =>
+          bots.command((s) =>
+            s.requireEnabled.pipe(
+              Effect.andThen(s.workspace.write(input)),
+              Effect.andThen(s.changed),
+            ),
+          ),
+        [WS_METHODS.botMemoryRead]: (input) => bots.stream((s) => s.watchMemory(input)),
         [WS_METHODS.botMemorySave]: (input) =>
           bots.command((service) => service.saveMemory(input, currentSessionId)),
         [WS_METHODS.workflowsSubscribe]: (input) =>

@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Store from "./BotStore.ts";
+import * as WorkspaceTest from "./testWorkspaceLayer.ts";
 import * as Publication from "./BotPublication.ts";
 
 it.effect(
@@ -86,7 +87,10 @@ it.effect(
       assert.equal(done.revision, firstDone.revision);
     }).pipe(
       Effect.provide(
-        Store.layer.pipe(Layer.provideMerge(Layer.merge(Sqlite.layerMemory, Settings.layerTest()))),
+        Store.layer.pipe(
+          Layer.provide(WorkspaceTest.layer),
+          Layer.provideMerge(Layer.merge(Sqlite.layerMemory, Settings.layerTest())),
+        ),
       ),
     ),
 );

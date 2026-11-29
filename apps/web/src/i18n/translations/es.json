@@ -3277,10 +3277,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "en el ordenador que abrió esta página"
-      ]
+      "c": [" ", "en el ordenador que abrió esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3292,10 +3289,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quien lo ejecute obtiene este acceso"
-      ]
+      "c": [" ", "· quien lo ejecute obtiene este acceso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -13119,5 +13113,32 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "8d11443738a07d48": "Confirmar eliminación",
+  "65b1d31fd5ed3cf3": "Eliminar archivo",
+  "985b46de1b2ba502": "Abrir carpeta",
+  "cb47b5907e24179f": "Nuevo archivo",
+  "aba01d5a09f22be5": "Abrir en el gestor de archivos",
+  "ad9c63c936d63d49": "Carpeta vacía",
+  "6f72bfc2d0cef164": "Chat principal anterior",
+  "1f6fe89e791d0418": "Los archivos del espacio de trabajo se conservan en el disco.",
+  "0b8049c822eab04f": "Memoria",
+  "857e609564db2202": "Comprobar conexión",
+  "94d7f3dbf4dfdd07": "Las escrituras requieren aprobación",
+  "ae7a2a720042c147": "Punto de conexión MCP",
+  "7cb911ec8bf9b680": "Token Bearer",
+  "319031ba39c4fb96": "Deja el punto de conexión vacío para usar una conexión existente o la configuración del servidor.",
+  "5953b34130cfa0bf": "Permitir solicitudes de escritura con aprobación",
+  "c05e851afaf70fcd": "Herramientas disponibles",
+  "24f5b0c97905eafd": "Requiere aprobación",
+  "4dccb48528cb04d2": "Bloqueado",
+  "603ed6daba438352": "Este entorno no admite conexiones de aplicaciones para bots.",
+  "43897f5bc2c1e321": "Conectores",
+  "e5ccb448c4e9520d": "Aprobar esta solicitud",
+  "6b48d2a4b5ca9667": "Rechazar",
+  "48d706ef7f96790e": "Resultado desconocido. Compruébalo en la aplicación externa antes de reintentar.",
+  "d277228ee4ed6b56": "La recepción de solicitudes de extracción mediante GitHub App se configura por separado en Automatizaciones.",
+  "00fcdba5017ad845": "Conversación de origen",
+  "5401d24716272542": "Identidad",
+  "ac129fc958605c1d": "Mencionar bot"
 }

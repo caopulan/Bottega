@@ -177,6 +177,7 @@ function OpeningThreadLoadingScreen() {
 type ThreadRouteScreenRouteProps = StaticScreenProps<{
   readonly environmentId?: string;
   readonly threadId?: string;
+  readonly botId?: string;
   readonly draft?: NewTaskDraftRouteParams;
   readonly inspector?: ThreadInspectorTarget;
   readonly prompt?: string | string[];
@@ -1097,6 +1098,19 @@ function ThreadRouteContent(
             props.inspectorPresentation ? null : (
               <ThreadHeader
                 title={selectedThread.title}
+                onOpenBotWorkspace={
+                  params.botId
+                    ? () =>
+                        navigation.dispatch(
+                          StackActions.push("BotWorkspace", {
+                            environmentId,
+                            botId: params.botId,
+                            view: "items",
+                            fromChat: true,
+                          }),
+                        )
+                    : undefined
+                }
                 subtitle={threadStatusLabel ?? headerSubtitle}
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}

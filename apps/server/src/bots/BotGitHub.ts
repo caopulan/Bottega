@@ -432,7 +432,7 @@ const make = Effect.gen(function* () {
   const manualSubmit = Effect.fn("BotGitHub.manualSubmit")(function* (
     input: BotSubmitInput,
     ref: { repository: string; number: number },
-    origin?: { external: boolean; ceiling: RuntimeMode },
+    origin?: { external: boolean; ceiling: RuntimeMode; handoff?: boolean },
   ) {
     const serialized = yield* encodeDispatch(input);
     const fingerprint = NodeCrypto.createHash("sha256").update(serialized).digest("hex");
@@ -481,6 +481,9 @@ const make = Effect.gen(function* () {
           yield* sql`INSERT INTO bot_github_reviews(item_id,binding_id,bot_id,repository,repo_id,number,base_sha,head_sha,requires_publish)
         VALUES(${id},${b?.id ?? null},${input.botId},${ref.repository},${b?.repo_id ?? null},${ref.number},${remote.base.sha},${remote.head.sha},0)`;
         } else {
+          const source = input.sourceThreadId ? yield* store.turnOwner(input.sourceThreadId) : null;
+          if (origin?.handoff || (source && source.botId !== input.botId))
+            yield* store.validateHandoff(input);
           id = prior.item_id;
           if (
             prior.head_sha !== remote.head.sha ||

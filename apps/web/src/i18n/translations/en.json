@@ -3277,10 +3277,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3292,10 +3289,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -13133,5 +13127,32 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "8d11443738a07d48": "Confirm deletion",
+  "65b1d31fd5ed3cf3": "Delete file",
+  "985b46de1b2ba502": "Open folder",
+  "cb47b5907e24179f": "New file",
+  "aba01d5a09f22be5": "Open in file manager",
+  "ad9c63c936d63d49": "Empty folder",
+  "6f72bfc2d0cef164": "Previous home chat",
+  "1f6fe89e791d0418": "Workspace files stay on disk.",
+  "0b8049c822eab04f": "Memory",
+  "857e609564db2202": "Check connection",
+  "94d7f3dbf4dfdd07": "Writes require approval",
+  "ae7a2a720042c147": "MCP endpoint",
+  "7cb911ec8bf9b680": "Bearer token",
+  "319031ba39c4fb96": "Leave the endpoint blank to use an existing connection or the server environment configuration.",
+  "5953b34130cfa0bf": "Allow write requests with approval",
+  "c05e851afaf70fcd": "Available tools",
+  "24f5b0c97905eafd": "Requires approval",
+  "4dccb48528cb04d2": "Blocked",
+  "603ed6daba438352": "This environment does not support bot app connections.",
+  "43897f5bc2c1e321": "Connectors",
+  "e5ccb448c4e9520d": "Approve this request",
+  "6b48d2a4b5ca9667": "Reject",
+  "48d706ef7f96790e": "Outcome unknown. Verify in the external app before retrying.",
+  "d277228ee4ed6b56": "GitHub App pull request intake is configured separately under Automations.",
+  "00fcdba5017ad845": "Source thread",
+  "5401d24716272542": "Identity",
+  "ac129fc958605c1d": "Mention bot"
 }

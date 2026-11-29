@@ -21,6 +21,7 @@ import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts";
 import {
   formatComposerContextReference,
   threadContextRecord,
+  toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { environmentComposerContext, pullRequestComposerContext } from "../../lib/composerContext";
 import { uuidv4 } from "../../lib/uuid";
@@ -554,15 +555,27 @@ export function useComposerCommandMenu({
           ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
           : [];
       return [
-        ...(botDirectory.data?.bots ?? [])
-          .filter((b) => b.lifecycle === "active")
-          .map((b) => ({
-            id: "bot:" + b.id,
-            type: "bot" as const,
-            botId: b.id,
-            label: b.name,
-            description: gt("Assign to bot"),
-          })),
+        ...(botDirectory.data?.bots ?? []).flatMap((b) =>
+          b.lifecycle !== "active"
+            ? []
+            : [
+                {
+                  id: "bot-mention:" + b.id,
+                  type: "bot" as const,
+                  botId: b.id,
+                  label: b.name,
+                  description: gt("Mention bot"),
+                  mentionOnly: true,
+                },
+                {
+                  id: "bot:" + b.id,
+                  type: "bot" as const,
+                  botId: b.id,
+                  label: b.name,
+                  description: gt("Assign to bot"),
+                },
+              ],
+        ),
         ...threadItems,
         ...environmentItems,
         ...modelItems,
@@ -586,6 +599,20 @@ export function useComposerCommandMenu({
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
     if (item.type === "bot") {
+      if (item.mentionOnly) {
+        const result = replaceTextRange(
+          draftMessage,
+          trigger.rangeStart,
+          trigger.rangeEnd,
+          formatComposerContextReference({
+            kind: "bot",
+            contextId: toKindScopedComposerContextId("bot", item.botId),
+            label: item.label,
+          }) + " ",
+        );
+        onChangeDraftMessage(result.text);
+        return;
+      }
       onBot?.(
         item.botId,
         item.label,

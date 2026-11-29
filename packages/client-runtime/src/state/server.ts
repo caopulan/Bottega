@@ -1726,6 +1726,28 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:bots.save",
       tag: WS_METHODS.botsSave,
     }),
+    botAppsList: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botApps.list",
+      tag: WS_METHODS.botAppsList,
+      idleTtlMs: 0,
+    }),
+    botAppsRequests: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botApps.requests",
+      tag: WS_METHODS.botAppsRequests,
+      idleTtlMs: 0,
+    }),
+    botAppsConfigure: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botApps.configure",
+      tag: WS_METHODS.botAppsConfigure,
+    }),
+    botAppsCheck: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botApps.check",
+      tag: WS_METHODS.botAppsCheck,
+    }),
+    botAppsDecide: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botApps.decide",
+      tag: WS_METHODS.botAppsDecide,
+    }),
     botsHome: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots.home",
       tag: WS_METHODS.botsHome,
@@ -1760,6 +1782,20 @@ export function createServerEnvironmentAtoms<R, E>(
     botDecideMemory: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:botMemory.decide",
       tag: WS_METHODS.botDecideMemory,
+    }),
+    botWorkspaceList: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botWorkspace.list",
+      tag: WS_METHODS.botWorkspaceList,
+      idleTtlMs: 0,
+    }),
+    botWorkspaceRead: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botWorkspace.read",
+      tag: WS_METHODS.botWorkspaceRead,
+      idleTtlMs: 0,
+    }),
+    botWorkspaceWrite: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botWorkspace.write",
+      tag: WS_METHODS.botWorkspaceWrite,
     }),
     botMemoryRead: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:botMemory.read",

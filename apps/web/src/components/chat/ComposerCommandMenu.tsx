@@ -39,7 +39,14 @@ import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
-  | { id: string; type: "bot"; botId: string; label: string; description: string }
+  | {
+      id: string;
+      type: "bot";
+      botId: string;
+      label: string;
+      description: string;
+      mentionOnly?: boolean;
+    }
   | {
       id: string;
       type: "path";

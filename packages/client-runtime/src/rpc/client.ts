@@ -73,6 +73,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.scheduledTasksSubscribe
   | typeof WS_METHODS.botGitHubList
   | typeof WS_METHODS.botGitHubReview
+  | typeof WS_METHODS.botAppsList
+  | typeof WS_METHODS.botAppsRequests
   | typeof WS_METHODS.botWorkSource
   | typeof WS_METHODS.botRemovalPlan
   | typeof WS_METHODS.botsDirectory
@@ -80,6 +82,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.botWorkList
   | typeof WS_METHODS.botWorkDetail
   | typeof WS_METHODS.botProposals
+  | typeof WS_METHODS.botWorkspaceRead
+  | typeof WS_METHODS.botWorkspaceList
   | typeof WS_METHODS.botMemoryRead
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
