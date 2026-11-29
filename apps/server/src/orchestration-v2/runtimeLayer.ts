@@ -191,6 +191,7 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      BotStore.layer,
       layerContextHandoffServiceProvided,
       layerEventSink,
       IdAllocator.layer,
@@ -209,6 +210,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
 const layerProviderTurnControlServiceProvided = ProviderTurnControlService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      BotStore.layer,
       layerEventSink,
       McpAppModelContext.layer,
       ProjectionStore.layer,
@@ -360,6 +362,7 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
 const layerBotsProvided = BotService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ProjectionStore.layer,
       layerScheduledTaskProvided,
       layerBotGitHubProvided,
       layerThreadLaunchProvided,

@@ -15,6 +15,8 @@ export function botRpc<S extends BotSubscriptions, Failure>(
   const get = Effect.fromOption(service);
   return {
     available,
+    stream: <A, E>(read: (service: S) => Stream.Stream<A, E>) =>
+      Stream.unwrap(get.pipe(Effect.map(read))).pipe(Stream.mapError(mapError)),
     command: <A, E>(run: (service: S) => Effect.Effect<A, E>) =>
       Effect.flatMap(get, run).pipe(Effect.mapError(mapError)),
     query: <A, E>(read: (service: S) => Effect.Effect<A, E>) =>

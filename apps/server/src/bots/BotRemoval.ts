@@ -30,7 +30,7 @@ export const make = Effect.gen(function* () {
       schedules: number;
     }>`SELECT
        (SELECT count(*) FROM bot_items WHERE bot_id=${botId}) AS items,
-       (SELECT count(*) FROM bot_attempts a JOIN bot_items i ON i.id=a.item_id WHERE i.bot_id=${botId} AND a.phase IN ('running','finished','stopping'))+(SELECT home_thread_id IS NOT NULL FROM bots WHERE id=${botId}) AS threads,
+       (SELECT count(*) FROM bot_attempts a JOIN bot_items i ON i.id=a.item_id WHERE i.bot_id=${botId} AND a.phase IN ('running','finished','stopping'))+(SELECT home_thread_id IS NOT NULL FROM bots WHERE id=${botId})+(SELECT count(*) FROM bot_previous_homes WHERE bot_id=${botId}) AS threads,
        (SELECT count(*) FROM bot_memory WHERE bot_id=${botId}) AS memory,(SELECT count(*) FROM scheduled_tasks WHERE bot_id=${botId}) AS schedules,
        (SELECT count(*) FROM bot_github_publications p JOIN bot_items i ON i.id=p.item_id WHERE i.bot_id=${botId}) AS publications`;
     return row!;
@@ -39,7 +39,7 @@ export const make = Effect.gen(function* () {
     if (removeThreads) {
       const roots = yield* sql<{
         id: ThreadId;
-      }>`SELECT home_thread_id AS id FROM bots WHERE id=${id} AND home_thread_id IS NOT NULL UNION SELECT a.thread_id AS id FROM bot_attempts a JOIN bot_items i ON i.id=a.item_id WHERE i.bot_id=${id}`;
+      }>`SELECT home_thread_id AS id FROM bots WHERE id=${id} AND home_thread_id IS NOT NULL UNION SELECT thread_id FROM bot_previous_homes WHERE bot_id=${id} UNION SELECT a.thread_id AS id FROM bot_attempts a JOIN bot_items i ON i.id=a.item_id WHERE i.bot_id=${id}`;
       for (const root of roots) {
         const thread = yield* threads.getThreadShell(root.id);
         if (thread && thread.deletedAt === null)
@@ -58,6 +58,10 @@ export const make = Effect.gen(function* () {
       id: string;
       text_key_id: string | null;
     }>`SELECT id,text_key_id FROM bot_github_bindings WHERE bot_id=${id}`;
+    const connectors = yield* sql<{
+      secret_name: string;
+    }>`SELECT secret_name FROM bot_app_bindings WHERE bot_id=${id} AND secret_name IS NOT NULL`;
+    for (const connector of connectors) yield* secrets.remove(connector.secret_name);
     for (const b of bindings) {
       yield* secrets.remove("bot-app-" + b.id);
       yield* secrets.remove(hookKey(b.id));

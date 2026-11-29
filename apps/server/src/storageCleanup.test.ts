@@ -2977,6 +2977,35 @@ describe("storage cleanup reports and local file policies", () => {
       }),
     ),
   );
+  it.effect("retains a bot home when its chat qualifies for worktree cleanup", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* cleanupFixture();
+        const root = `${fixture.config.baseDir}/bots/review`;
+        yield* fixture.fs.makeDirectory(root, { recursive: true });
+        yield* fixture.fs.writeFileString(root + "/MEMORY.md", "Keep these notes");
+        fixture.setPolicy("tracked-changes");
+        fixture.setThreads([
+          shell({
+            id: ThreadId.make("bot-home:review"),
+            worktreePath: root,
+            settledAt: at(-20 * DAY_MS),
+            status: "completed",
+          }),
+        ]);
+        const report = yield* fixture.service.runNow;
+        expect(report.entries).toContainEqual(
+          expect.objectContaining({
+            path: root,
+            outcome: "kept",
+            reason: "Persistent bot workspace",
+          }),
+        );
+        expect(yield* fixture.fs.readFileString(root + "/MEMORY.md")).toBe("Keep these notes");
+      }),
+    ),
+  );
   it.effect("removes an idle No project thread's scratch folder past the retention", () =>
     runCleanupTest(
       Effect.gen(function* () {

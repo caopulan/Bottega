@@ -38,6 +38,7 @@ export function BotRemoval({
           plan.data,
         )}
       </Text>
+      <Text>{gt("Workspace files stay on disk.")}</Text>
       <Button
         label={removeThreads ? gt("Delete associated threads") : gt("Keep associated threads")}
         onPress={() => setRemoveThreads(!removeThreads)}

@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   offersBots,
+  AuthFilesystemReadScope,
   type BotWorkCursor,
   type BotProfile,
   type BotWorkState,
@@ -12,12 +13,16 @@ import {
   ProjectId,
   ProviderInstanceId,
   type RuntimeMode,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
 import { ArrowLeftIcon, BotIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ThreadRouteView } from "../ThreadRouteView";
+import { BotConnectors } from "./BotConnectors";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { randomUUID } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
@@ -32,10 +37,20 @@ import { GitHubReview } from "./BotGitHub";
 import { BotRemoval } from "./BotRemoval";
 import { BotMarkdownFile } from "./BotMarkdownFile";
 import { BotAutomations } from "./BotAutomations";
+import { BotFiles } from "./BotFiles";
+import { useEnvironmentScope } from "../../state/session";
 import { BotSelect } from "./BotSelect";
 import { useBotEnvironmentIds } from "./BotSidebar";
 
-type View = "create" | "settings" | "memory" | "automation";
+type View =
+  | "create"
+  | "settings"
+  | "memory"
+  | "automation"
+  | "files"
+  | "items"
+  | "connectors"
+  | "chat";
 type Search = { env?: string; bot?: string; item?: string; view?: View };
 const stateOrder: BotWorkState[] = [
   "needs_you",
@@ -95,6 +110,9 @@ export function BotsPage() {
     ) : (
       <BotDirectory key={env} env={env} />
     );
+  if (env && search.bot && search.view !== "create" && !offline) {
+    return <SidebarInset className="h-dvh min-h-0 overflow-hidden">{content}</SidebarInset>;
+  }
   return (
     <SidebarInset>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
@@ -411,54 +429,164 @@ function BotWorkplace({ env, id, search }: { env: EnvironmentId; id: string; sea
   const q = useEnvironmentQuery(
     serverEnvironment.botsProfile({ environmentId: env, input: { botId: id } }),
   );
-  const can = useAtomValue(serverEnvironment.botsHome.permissionAtom(env)),
-    home = useAtomCommand(serverEnvironment.botsHome),
-    [err, setErr] = useState("");
-  if (!q.data) return <Notice message={q.error ?? gt("Loading…")} />;
+  const config = useAtomValue(serverEnvironment.configValueAtom(env));
+  const readFiles = useEnvironmentScope(env, AuthFilesystemReadScope);
+  const hasWorkspace = config?.botWorkspaces === true && readFiles;
+  const chatWorkspace = config?.botChatWorkspaces === true;
+  const can = useAtomValue(serverEnvironment.botsHome.permissionAtom(env));
+  const home = useStableCallback(useAtomCommand(serverEnvironment.botsHome));
+  const [threadId, setThreadId] = useState<ThreadId | null>(null);
+  const [err, setErr] = useState("");
   const b = q.data;
-  if (search.view === "settings") return <BotEditor env={env} profile={b} />;
-  if (search.item) return <BotItem env={env} botId={id} itemId={search.item} />;
+  const ready =
+    chatWorkspace &&
+    can &&
+    !!b &&
+    b.lifecycle === "active" &&
+    !search.item &&
+    (search.view === undefined || search.view === "chat");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the durable empty chat only when the user enters it; never sends a message
+  useEffect(() => {
+    if (!ready || threadId) return;
+    let current = true;
+    void home({ environmentId: env, input: { botId: id } }).then((r) => {
+      if (!current) return;
+      if (r._tag === "Success") setThreadId(r.value);
+      else setErr(failure(r));
+    });
+    return () => {
+      current = false;
+    };
+  }, [ready, threadId, env, id, home]);
+  if (!b)
+    return (
+      <div className="p-5">
+        <Notice message={q.error ?? gt("Loading…")} />
+      </div>
+    );
+  const selectedThread = threadId ?? (ready ? null : b.homeThreadId);
+  const panel = search.item ? "items" : search.view;
+  const showPanel = panel !== "chat";
+  const explicitPanel = showPanel && (panel !== undefined || !!search.item);
+  const controls = [
+    {
+      view: "items" as const,
+      label: b.needsYou ? gt("Work items") + " · " + b.needsYou : gt("Work items"),
+    },
+    { view: "memory" as const, label: gt("Memory", { $context: "bot long-term memory" }) },
+    ...(hasWorkspace ? [{ view: "files" as const, label: gt("Files") }] : []),
+    {
+      view: "connectors" as const,
+      label: b.connectorNeedsYou
+        ? gt("Connectors") + " · " + b.connectorNeedsYou
+        : gt("Connectors"),
+    },
+    { view: "automation" as const, label: gt("Automations") },
+    { view: "settings" as const, label: gt("Settings") },
+  ];
+  const body = search.item ? (
+    <BotItem env={env} botId={id} itemId={search.item} />
+  ) : panel === "settings" ? (
+    <BotEditor env={env} profile={b} />
+  ) : panel === "files" && hasWorkspace ? (
+    <BotFiles key={id} env={env} bot={b} />
+  ) : panel === "memory" ? (
+    <BotMemory key={id} env={env} bot={b} />
+  ) : panel === "automation" ? (
+    <BotAutomations env={env} bot={b} />
+  ) : panel === "connectors" ? (
+    <BotConnectors env={env} bot={b} />
+  ) : (
+    <BotItems env={env} bot={b} />
+  );
   return (
-    <>
-      <h1 className="text-2xl font-semibold">{b.name}</h1>
-      <nav className="flex flex-wrap gap-1 border-b pb-2">
-        <Button variant="ghost" onClick={() => open({ bot: id })}>
-          {gt("Work items")}
-        </Button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
+        <Link to="/bots" aria-label={gt("Bots")} className="p-1.5">
+          <BotIcon className="size-4" />
+        </Link>
+        <h1 className="mr-auto truncate text-sm font-semibold">{b.name}</h1>
         <Button
-          variant="ghost"
-          disabled={!can}
-          onClick={async () => {
-            const r = await home({ environmentId: env, input: { botId: id } });
-            if (r._tag === "Success")
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: { environmentId: env, threadId: r.value },
-              });
-            else setErr(failure(r));
-          }}
+          size="sm"
+          variant={!explicitPanel ? "secondary" : "ghost"}
+          onClick={() => open({ bot: id, view: "chat" })}
         >
           {gt("Home chat")}
         </Button>
-        <Button variant="ghost" onClick={() => open({ bot: id, view: "memory" })}>
-          {gt("Memory")}
-        </Button>
-        <Button variant="ghost" onClick={() => open({ bot: id, view: "automation" })}>
-          {gt("Automations")}
-        </Button>
-        <Button variant="ghost" onClick={() => open({ bot: id, view: "settings" })}>
-          {gt("Settings")}
-        </Button>
-      </nav>
-      <Notice message={err} />
-      {search.view === "memory" ? (
-        <BotMemory key={id} env={env} bot={b} />
-      ) : search.view === "automation" ? (
-        <BotAutomations env={env} bot={b} />
-      ) : (
-        <BotItems env={env} bot={b} />
-      )}
-    </>
+        {controls.map(({ view, label }) => (
+          <Button
+            key={view}
+            size="sm"
+            variant={panel === view ? "secondary" : "ghost"}
+            onClick={() => open({ bot: id, view })}
+          >
+            {label}
+          </Button>
+        ))}
+      </header>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div
+          className={
+            explicitPanel
+              ? "hidden min-h-0 min-w-0 flex-1 xl:flex xl:flex-col"
+              : "flex min-h-0 min-w-0 flex-1 flex-col"
+          }
+        >
+          {selectedThread ? (
+            <ThreadRouteView
+              target={{
+                kind: "server",
+                threadRef: { environmentId: env, threadId: selectedThread },
+              }}
+              inWorkspace
+            />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4">
+              <Notice message={err || (ready ? gt("Loading…") : undefined)} />
+              {err && (
+                <Button
+                  variant="outline"
+                  onClick={async () => {
+                    setErr("");
+                    const result = await home({ environmentId: env, input: { botId: id } });
+                    if (result._tag === "Success") setThreadId(result.value);
+                    else setErr(failure(result));
+                  }}
+                >
+                  {gt("Retry")}
+                </Button>
+              )}
+              {!chatWorkspace && (
+                <Button
+                  disabled={!can}
+                  onClick={async () => {
+                    const r = await home({ environmentId: env, input: { botId: id } });
+                    if (r._tag === "Success")
+                      void navigate({
+                        to: "/$environmentId/$threadId",
+                        params: { environmentId: env, threadId: r.value },
+                      });
+                    else setErr(failure(r));
+                  }}
+                >
+                  {gt("Home chat")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        {showPanel && (
+          <aside
+            className={
+              (explicitPanel ? "flex w-full xl:w-[25rem]" : "hidden xl:flex xl:w-[25rem]") +
+              " min-h-0 shrink-0 flex-col overflow-y-auto border-l p-4"
+            }
+          >
+            <div className="flex min-w-0 flex-col gap-4">{body}</div>
+          </aside>
+        )}
+      </div>
+    </div>
   );
 }
 function BotItems({ env, bot }: { env: EnvironmentId; bot: BotProfile }) {
@@ -492,77 +620,82 @@ function BotItems({ env, bot }: { env: EnvironmentId; bot: BotProfile }) {
   );
   return (
     <>
-      {can && bot.lifecycle === "active" && (
-        <form
-          className="grid gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (busy || !pid) return;
-            setBusy(true);
-            const r = await send({
-              environmentId: env,
-              input: {
-                botId: bot.id,
-                projectId: ProjectId.make(pid),
-                requestId: request,
-                instruction: text,
-                completion,
-                isolated,
-              },
-            });
-            setBusy(false);
-            setError(failure(r));
-            if (r._tag === "Success") {
-              setRequest(randomUUID());
-              setText("");
-              open({ bot: bot.id, item: r.value.id });
-            }
-          }}
-        >
-          <Textarea
-            aria-label={gt("Assign work")}
-            placeholder={gt("Assign work or paste a pull request link")}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setRequest(randomUUID());
+      <h2 className="text-base font-semibold">{gt("Work items")}</h2>
+      {can && bot.lifecycle === "active" && projects.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium text-sm">{gt("Assign work")}</summary>
+          <form
+            className="mt-3 grid gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busy || !pid) return;
+              setBusy(true);
+              const r = await send({
+                environmentId: env,
+                input: {
+                  botId: bot.id,
+                  projectId: ProjectId.make(pid),
+                  requestId: request,
+                  instruction: text,
+                  completion,
+                  isolated,
+                  ...(bot.homeThreadId ? { sourceThreadId: bot.homeThreadId } : {}),
+                },
+              });
+              setBusy(false);
+              setError(failure(r));
+              if (r._tag === "Success") {
+                setRequest(randomUUID());
+                setText("");
+                open({ bot: bot.id, item: r.value.id });
+              }
             }}
-          />
-          <Input
-            aria-label={gt("Completion condition")}
-            placeholder={gt("Completion condition (optional)")}
-            value={completion}
-            onChange={(e) => {
-              setCompletion(e.target.value);
-              setRequest(randomUUID());
-            }}
-          />
-          <div className="flex flex-wrap gap-2">
-            <BotSelect
-              label={gt("Project")}
-              value={pid}
-              options={projects.map((p) => ({ value: p.id, label: p.title }))}
-              onChange={(v) => {
-                setPid(v);
+          >
+            <Textarea
+              aria-label={gt("Assign work")}
+              placeholder={gt("Assign work or paste a pull request link")}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
                 setRequest(randomUUID());
               }}
             />
-            <Button
-              type="button"
-              variant="outline"
-              aria-pressed={isolated}
-              onClick={() => {
-                setIsolated(!isolated);
+            <Input
+              aria-label={gt("Completion condition")}
+              placeholder={gt("Completion condition (optional)")}
+              value={completion}
+              onChange={(e) => {
+                setCompletion(e.target.value);
                 setRequest(randomUUID());
               }}
-            >
-              {isolated ? gt("New worktree") : gt("Project checkout")}
-            </Button>
-            <Button type="submit" disabled={!text.trim() || !pid || busy}>
-              {gt("Assign")}
-            </Button>
-          </div>
-        </form>
+            />
+            <div className="flex flex-wrap gap-2">
+              <BotSelect
+                label={gt("Project")}
+                value={pid}
+                options={projects.map((p) => ({ value: p.id, label: p.title }))}
+                onChange={(v) => {
+                  setPid(v);
+                  setRequest(randomUUID());
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                aria-pressed={isolated}
+                onClick={() => {
+                  setIsolated(!isolated);
+                  setRequest(randomUUID());
+                }}
+              >
+                {isolated ? gt("New worktree") : gt("Project checkout")}
+              </Button>
+              <Button type="submit" disabled={!text.trim() || !pid || busy}>
+                {gt("Assign")}
+              </Button>
+            </div>
+          </form>
+        </details>
       )}
       <Button
         variant={needsYou ? "default" : "outline"}
@@ -663,7 +796,7 @@ function BotItem({ env, botId, itemId }: { env: EnvironmentId; botId: string; it
   return (
     <>
       <div>
-        <Button variant="ghost" onClick={() => open({ bot: botId })}>
+        <Button variant="ghost" onClick={() => open({ bot: botId, view: "items" })}>
           <ArrowLeftIcon />
           {gt("Work items")}
         </Button>
@@ -686,6 +819,16 @@ function BotItem({ env, botId, itemId }: { env: EnvironmentId; botId: string; it
         </section>
       )}
       <div className="flex flex-wrap gap-2">
+        {i.sourceThreadId && (
+          <Link
+            to="/$environmentId/$threadId"
+            params={{ environmentId: env, threadId: i.sourceThreadId }}
+            className="text-sm underline"
+          >
+            {i.sourceBotName ? i.sourceBotName + " · " : ""}
+            {gt("Source thread")}
+          </Link>
+        )}
         {i.threadId && (
           <Link
             to="/$environmentId/$threadId"
@@ -792,23 +935,62 @@ function BotMemory({ env, bot }: { env: EnvironmentId; bot: BotProfile }) {
       (p) => p.environmentId === env && bot.projectIds.includes(p.id),
     ),
     [scope, setScope] = useState("");
+  const config = useAtomValue(serverEnvironment.configValueAtom(env));
+  const canRead = useEnvironmentScope(env, AuthFilesystemReadScope);
+  const [document, setDocument] = useState<"identity" | "soul" | "memory">("memory");
   return (
     <>
-      <BotSelect
-        label={gt("Memory scope")}
-        value={scope}
-        options={[
-          { value: "", label: gt("Shared memory") },
-          ...projects.map((p) => ({ value: p.id, label: p.title })),
-        ]}
-        onChange={setScope}
-      />
-      <MemoryScope
-        key={scope}
-        env={env}
-        botId={bot.id}
-        projectId={scope ? ProjectId.make(scope) : null}
-      />
+      {config?.botChatWorkspaces && canRead && (
+        <nav className="flex flex-wrap gap-1">
+          <Button
+            size="sm"
+            variant={document === "identity" ? "secondary" : "ghost"}
+            onClick={() => setDocument("identity")}
+          >
+            {gt("Identity")}
+          </Button>
+          <Button
+            size="sm"
+            variant={document === "soul" ? "secondary" : "ghost"}
+            onClick={() => setDocument("soul")}
+          >
+            {gt("Responsibilities")}
+          </Button>
+          <Button
+            size="sm"
+            variant={document === "memory" ? "secondary" : "ghost"}
+            onClick={() => setDocument("memory")}
+          >
+            {gt("Memory", { $context: "bot long-term memory" })}
+          </Button>
+        </nav>
+      )}
+      {document !== "memory" ? (
+        <BotFiles
+          key={document}
+          env={env}
+          bot={bot}
+          initialFile={document === "identity" ? "IDENTITY.md" : "SOUL.md"}
+        />
+      ) : (
+        <>
+          <BotSelect
+            label={gt("Memory scope")}
+            value={scope}
+            options={[
+              { value: "", label: gt("Shared memory") },
+              ...projects.map((p) => ({ value: p.id, label: p.title })),
+            ]}
+            onChange={setScope}
+          />
+          <MemoryScope
+            key={scope}
+            env={env}
+            botId={bot.id}
+            projectId={scope ? ProjectId.make(scope) : null}
+          />
+        </>
+      )}
     </>
   );
 }
