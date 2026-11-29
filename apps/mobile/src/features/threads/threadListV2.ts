@@ -762,8 +762,7 @@ export function buildThreadListV2Items(input: {
       continue;
     }
     if (section === "settled") {
-      if (!input.excludedParkedProjectKeys?.has(`${thread.environmentId}:${thread.projectId}`))
-        settled.push(thread);
+      settled.push(thread);
     } else if (section === "pinned") {
       pinned.push(thread);
     } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {

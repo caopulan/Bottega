@@ -75,7 +75,6 @@ import {
 } from "@t3tools/contracts";
 import {
   resolveListedAncestorThreadRef,
-  unloadedOlderSettledCount,
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 
@@ -589,17 +588,12 @@ function useSidebarThreads(input: {
   const environmentIds = [...serverConfigs.keys()];
   const projectHistoryShelf = useOlderSettledShelf({
     scopes: olderSettledScopes(environmentIds, expandedHistoryProjectKeys),
-    expanded: expandedHistoryProjectKeys.size > 0,
-    visibleCount: requestedHistoryCount,
+    expanded: false,
+    visibleCount: 0,
   });
-  const projectSettledHistory = settledThreads.filter(
-    (thread) =>
-      inExpandedProject(thread) &&
-      (threadShellKey(thread) === shelfRouteThreadKey || projectHistoryShelf.isListed(thread)),
-  );
-  const projectHistory = [...snoozedThreads.filter(inExpandedProject), ...projectSettledHistory];
+  const projectHistory = snoozedThreads.filter(inExpandedProject);
   const snoozedShelfThreads = snoozedThreads.filter((thread) => !inExpandedProject(thread));
-  const settledShelfThreads = settledThreads.filter((thread) => !inExpandedProject(thread));
+  const settledShelfThreads = settledThreads;
 
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
@@ -610,12 +604,7 @@ function useSidebarThreads(input: {
   const listedSettledThreads = settledShelfThreads.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads.length);
   const settledCount =
-    settledShelfThreads.length +
-    Math.max(
-      0,
-      olderSettledShelf.unloadedCount(partition.visibleThreads) -
-        projectHistoryShelf.unloadedCount(partition.visibleThreads),
-    );
+    settledShelfThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
     if (
@@ -670,7 +659,7 @@ function useSidebarThreads(input: {
   const rootPinnedThreads = groupedThreads?.rootPinnedThreads ?? pinnedThreads;
   const rootActiveThreads = groupedThreads?.rootActiveThreads ?? activeThreads;
   const parkedCountByProject = new Map<string, number>();
-  for (const thread of [...snoozedThreads, ...settledThreads]) {
+  for (const thread of snoozedThreads) {
     const key = `${thread.environmentId}:${thread.projectId}`;
     parkedCountByProject.set(key, (parkedCountByProject.get(key) ?? 0) + 1);
   }
@@ -702,20 +691,9 @@ function useSidebarThreads(input: {
           (total, key) => total + (parkedCountByProject.get(key) ?? 0),
           0,
         );
-        const unloaded = unloadedOlderSettledCount({
-          scopes: olderSettledScopes(environmentIds, projectKeys),
-          threads: partition.visibleThreads,
-          olderSettled: (id) => {
-            const pages = projectHistoryShelf.environments.get(id)?.pages;
-            if (historyLimit > 0 && pages?.status === "ready" && pages.frontier === null) {
-              return null;
-            }
-            return olderSettledShelf.environments.get(id)?.older ?? null;
-          },
-        });
         unlistedHistoryCount = Math.max(
           0,
-          parkedCount + unloaded - folder.threads.filter(isParkedThread).length,
+          parkedCount - folder.threads.filter(isParkedThread).length,
         );
       }
       return {
@@ -4057,7 +4035,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
-                          : section === "pinned" && isProjectless
+                          : isCard && isProjectless
                             ? "compact"
                             : isCard
                               ? "card"

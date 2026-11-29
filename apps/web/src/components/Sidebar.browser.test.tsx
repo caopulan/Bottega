@@ -855,6 +855,21 @@ describe("sidebar projectless pinned thread row", () => {
         lastError: null,
       },
     });
+    const unpinnedProjectless = makeThreadFixture({
+      environmentId: envId,
+      projectId: scratchProject.id,
+      id: ThreadId.make("thread-scratch-active"),
+      title: "Unpinned scratch note",
+      runtime: {
+        status: "running",
+        providerName: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        activeRunId: RunId.make("run-scratch-active"),
+        activityStartedAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        lastError: null,
+      },
+    });
     const normalProjectThread = makeThreadFixture({
       environmentId: envId,
       projectId: repoProject.id,
@@ -863,7 +878,11 @@ describe("sidebar projectless pinned thread row", () => {
     });
 
     vi.mocked(useProjects).mockReturnValue([scratchProject, repoProject]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([pinnedProjectless, normalProjectThread]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      pinnedProjectless,
+      unpinnedProjectless,
+      normalProjectThread,
+    ]);
     vi.mocked(useConnectedEnvironmentIds).mockReturnValue([envId]);
     vi.mocked(usePrimaryEnvironmentId).mockReturnValue(envId);
     vi.mocked(useThreadRouteTarget).mockReturnValue({
@@ -897,13 +916,18 @@ describe("sidebar projectless pinned thread row", () => {
       </SidebarProvider>,
     );
 
-    const compactRow = screen.getByTestId("sidebar-row-compact");
-    await expect.element(compactRow).toBeInTheDocument();
-    await expect.element(compactRow.getByText("Quick scratch note")).toBeVisible();
-    await expect.element(compactRow.getByText("Working")).toBeVisible();
-    expect(compactRow.element().textContent).not.toContain("No project");
-    expect(compactRow.element().className).not.toContain("ps-9");
-    expect(compactRow.element().querySelector("svg")).not.toBeNull();
+    const compactRows = screen.getByTestId("sidebar-row-compact");
+    const pinnedCompactRow = compactRows.nth(0);
+    const unpinnedCompactRow = compactRows.nth(1);
+    await expect.element(pinnedCompactRow).toBeInTheDocument();
+    await expect.element(pinnedCompactRow.getByText("Quick scratch note")).toBeVisible();
+    await expect.element(pinnedCompactRow.getByText("Working")).toBeVisible();
+    expect(pinnedCompactRow.element().textContent).not.toContain("No project");
+    expect(pinnedCompactRow.element().className).not.toContain("ps-9");
+    expect(pinnedCompactRow.element().querySelector("svg")).not.toBeNull();
+    await expect.element(unpinnedCompactRow).toBeInTheDocument();
+    await expect.element(unpinnedCompactRow.getByText("Unpinned scratch note")).toBeVisible();
+    expect(unpinnedCompactRow.element().textContent).not.toContain("No project");
     expect(screen.container.querySelector('[data-testid="sidebar-row-card"]')).toBeNull();
     await expect
       .element(screen.getByTestId("sidebar-row-folder").getByText("Repo work"))

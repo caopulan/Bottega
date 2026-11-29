@@ -1,5 +1,4 @@
 import {
-  unloadedOlderSettledCount,
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
@@ -181,11 +180,8 @@ export function useThreadListV2(input: {
   );
   const historyShelf = useOlderSettledShelf({
     scopes: historyScopes,
-    expanded: expandedHistory.length > 0,
-    visibleCount: expandedHistory.reduce(
-      (count, project) => count + (projectHistoryLimits?.get(project.key) ?? 0),
-      0,
-    ),
+    expanded: false,
+    visibleCount: 0,
   });
   const historyLayout = useMemo(
     () =>
@@ -201,7 +197,8 @@ export function useThreadListV2(input: {
             queuedThreadKeys: input.queuedThreadKeys,
             now: layoutTime,
             snoozedShelfExpanded: true,
-            settledShelfExpanded: true,
+            settledShelfExpanded: false,
+            settledLimit: 0,
             selectedThreadKey: input.selectedThreadKey,
             isListedSettled: historyShelf.isListed,
           }),
@@ -218,11 +215,14 @@ export function useThreadListV2(input: {
       historyShelf.isListed,
     ],
   );
-  useOlderSettledShelfGrowth(historyShelf, historyLayout?.listedSettledThreads ?? []);
+  useOlderSettledShelfGrowth(historyShelf, []);
   const parkedHistoryRows = useMemo(
     () =>
       buildThreadListV2ListItems({
-        items: historyLayout?.items.filter((item) => item.variant === "slim") ?? [],
+        items:
+          historyLayout?.items.filter(
+            (item) => item.variant === "slim" && item.thread.settledOverride !== "settled",
+          ) ?? [],
         pendingTasks: [],
         snoozeLabelNow: input.now,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
@@ -239,25 +239,15 @@ export function useThreadListV2(input: {
         refs.has(scopedProjectKey(thread.environmentId, thread.projectId)),
       );
       const parkedCount = projectThreads.filter(
-        (thread) =>
-          thread.archivedAt === null &&
-          (effectiveSnoozed(thread, { now: input.now }) || thread.settledOverride === "settled"),
+        (thread) => thread.archivedAt === null && effectiveSnoozed(thread, { now: input.now }),
       ).length;
-      const unloaded = unloadedOlderSettledCount({
-        scopes: olderSettledScopes({ ...input, projectRefs: project.projectRefs }),
-        threads: projectThreads,
-        olderSettled: (id) => olderSettledShelf.environments.get(id)?.older ?? null,
-      });
       const listed = parkedHistoryRows.filter((row) =>
         refs.has(scopedProjectKey(row.item.thread.environmentId, row.item.thread.projectId)),
       ).length;
-      return [project.key, Math.max(0, parkedCount + unloaded - listed)] as const;
+      return [project.key, Math.max(0, parkedCount - listed)] as const;
     }),
   );
-  const globalUnloadedCount = Math.max(
-    0,
-    unloadedCount(threads) - historyShelf.unloadedCount(threads),
-  );
+  const globalUnloadedCount = unloadedCount(threads);
   const layout = useMemo(
     () =>
       buildThreadListV2Items({
