@@ -1,0 +1,166 @@
+import { useAtomValue } from "@effect/atom-react";
+import { steadyNavigationThreadShellsAtom } from "../../../state/threads";
+import { useProjects } from "../../../state/entities";
+import { useThreadListNow } from "../../threads/use-thread-list-now";
+import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
+import {
+  buildSidebarStatusGroups,
+  type SidebarStatusGroupKind,
+  type SidebarStatusGroup,
+  type SidebarStatusSessionItem,
+} from "@t3tools/client-runtime/state/sidebar-status-summary";
+import { msg, useMessages } from "gt-react-native";
+import { useMemo } from "react";
+import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { AppText as Text } from "../../../components/ui/AppText";
+import { Menu } from "../../../components/ui/Menu";
+import { cn } from "../../../lib/cn";
+import { SidebarSessionFrame } from "../../threads/SidebarSessionFrame";
+
+const groups = {
+  working: {
+    label: msg("Working", { $context: "thread status" }),
+    frame: "working",
+    text: "text-adaptive-sky-600-400",
+  },
+  attention: { label: msg("Needs attention"), frame: "approval", text: "text-warning-foreground" },
+  failed: {
+    label: msg("Failed", { $context: "thread status" }),
+    frame: "failed",
+    text: "text-danger-foreground",
+  },
+  done: {
+    label: msg("Done", { $context: "thread status, turn finished" }),
+    frame: "done",
+    text: "text-adaptive-emerald-700-300",
+  },
+} as const satisfies Record<
+  SidebarStatusGroupKind,
+  { label: string; frame: "working" | "approval" | "failed" | "done"; text: string }
+>;
+
+export function useWorkspaceStatusGroups() {
+  const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const projects = useProjects();
+  const now = useThreadListNow(threads);
+  const projectByKey = useMemo(
+    () => new Map(projects.map((project) => [`${project.environmentId}:${project.id}`, project])),
+    [projects],
+  );
+  return useMemo(
+    () =>
+      buildSidebarStatusGroups({
+        threads,
+        delegatedUnderParent: new Set(),
+        localLastVisitedAtById: {},
+        projectByKey,
+        projectDisplayNameByKey: new Map(),
+        now,
+      }),
+    [threads, projectByKey, now],
+  );
+}
+
+export function WorkspaceStatusControls(props: {
+  readonly statusGroups: ReadonlyArray<SidebarStatusGroup>;
+  readonly compact?: boolean;
+  readonly direction?: "row" | "column";
+  readonly size?: number;
+  readonly active?: boolean;
+  readonly style?: StyleProp<ViewStyle>;
+}) {
+  const m = useMessages();
+  const selectDetail = useSelectWorkspaceDetail();
+  const size = props.size ?? 30;
+  const statusGroups = props.statusGroups;
+  if (statusGroups.length === 0) return null;
+  const select = (id: string) => {
+    const item = statusGroups
+      .flatMap((group) => group.items)
+      .find((candidate) => candidate.threadKey === id);
+    if (item)
+      selectDetail({
+        name: "Thread",
+        params: {
+          environmentId: String(item.thread.environmentId),
+          threadId: String(item.thread.id),
+        },
+      });
+  };
+  const action = (item: SidebarStatusSessionItem) => ({
+    id: item.threadKey,
+    title: item.thread.title,
+    subtitle: item.projectDisplayName ?? undefined,
+  });
+  const count = statusGroups.reduce((sum, group) => sum + group.items.length, 0);
+  const summary = statusGroups
+    .map((group) => `${m(groups[group.kind].label)}, ${group.items.length}`)
+    .join(", ");
+  const renderCounter = (
+    meta: (typeof groups)[SidebarStatusGroupKind],
+    count: number,
+    label: string,
+  ) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}
+      hitSlop={3}
+    >
+      <SidebarSessionFrame kind={meta.frame} active={props.active !== false} round />
+      <Text
+        className={cn("font-t3-semibold tabular-nums", meta.text)}
+        style={{ fontSize: Math.min(13, size * 0.44) }}
+      >
+        {count}
+      </Text>
+    </Pressable>
+  );
+  if (props.compact) {
+    const kind =
+      (["attention", "failed", "working", "done"] as const).find((kind) =>
+        statusGroups.some((group) => group.kind === kind),
+      ) ?? "working";
+    return (
+      <View style={props.style}>
+        <Menu
+          title={summary}
+          accessibilityLabel={summary}
+          actions={statusGroups.map((group) => ({
+            id: group.kind,
+            title: `${m(groups[group.kind].label)} (${group.items.length})`,
+            subactions: group.items.map(action),
+          }))}
+          onPressAction={({ nativeEvent }) => select(nativeEvent.event)}
+        >
+          {renderCounter(groups[kind], count, summary)}
+        </Menu>
+      </View>
+    );
+  }
+  return (
+    <View
+      style={[
+        { flexDirection: props.direction ?? "row", alignItems: "center", gap: 4 },
+        props.style,
+      ]}
+    >
+      {statusGroups.map((group) => {
+        const meta = groups[group.kind];
+        const title = m(meta.label);
+        const label = `${title}, ${group.items.length}`;
+        return (
+          <Menu
+            key={group.kind}
+            title={title}
+            accessibilityLabel={label}
+            actions={group.items.map(action)}
+            onPressAction={({ nativeEvent }) => select(nativeEvent.event)}
+          >
+            {renderCounter(meta, group.items.length, label)}
+          </Menu>
+        );
+      })}
+    </View>
+  );
+}

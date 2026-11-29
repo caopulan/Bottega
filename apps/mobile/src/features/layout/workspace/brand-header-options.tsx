@@ -3,6 +3,7 @@ import { msg } from "gt-react-native";
 import { Platform } from "react-native";
 
 import { brandTitleOffset, CompactBrandTitle } from "../../../components/CompactBrandTitle";
+import { WorkspaceEnvironmentFilter } from "./WorkspaceEnvironmentFilter";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { m, type MessageResolver } from "../../../i18n/messages";
 
@@ -35,7 +36,13 @@ export function getConnectionAwareBrandHeaderOptions(opts: {
     ...getCompactBrandHeaderOptions(opts.fallbackTitleStyle, opts.resolve),
     headerTitle: () => (
       <WorkspaceConnectionTitle
-        brand={<CompactBrandTitle />}
+        brand={<CompactBrandTitle fit />}
+        trailing={
+          <WorkspaceEnvironmentFilter
+            onOpenEnvironments={opts.onOpenEnvironments}
+            compact={maxWidth < 200}
+          />
+        }
         maxWidth={maxWidth}
         onPress={opts.onOpenEnvironments}
         statusOffset={brandTitleOffset()}

@@ -18,7 +18,7 @@ import { HomeListOptionsProvider, useHomeListOptions } from "./home-list-options
 const ENVIRONMENT = "env-1" as EnvironmentId;
 const AVAILABLE = new Set([ENVIRONMENT]);
 
-it("saves the scope from every update made in one event", async () => {
+it("saves the environment and clears legacy project scope", async () => {
   harness.saved = [];
   let controls: ReturnType<typeof useHomeListOptions> | undefined;
   function Probe() {
@@ -32,20 +32,21 @@ it("saves the scope from every update made in one event", async () => {
   const root = createRoot(document.createElement("div"));
   await act(async () =>
     root.render(
-      <HomeListOptionsProvider projectGroupingMode="repository">
+      <HomeListOptionsProvider
+        projectGroupingMode="repository"
+        savedFilters={{ environmentId: null, projectKey: "env-1:old-project" }}
+      >
         <Probe />
       </HomeListOptionsProvider>,
     ),
   );
   act(() => {
     controls!.setSelectedEnvironmentId(ENVIRONMENT);
-    controls!.setSelectedProjectKey("env-1:project-1");
   });
 
   expect(harness.saved.at(-1)).toEqual({
-    threadListFilters: { environmentId: ENVIRONMENT, projectKey: "env-1:project-1" },
+    threadListFilters: { environmentId: ENVIRONMENT, projectKey: null },
   });
   expect(controls!.options.selectedEnvironmentId).toBe(ENVIRONMENT);
-  expect(controls!.options.selectedProjectKey).toBe("env-1:project-1");
   act(() => root.unmount());
 });

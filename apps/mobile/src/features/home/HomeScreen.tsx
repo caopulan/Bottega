@@ -14,7 +14,6 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -91,7 +90,6 @@ import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-s
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
-  findHomeProjectScope,
   type HomeProjectSortOrder,
   sortHomeProjectScopes,
 } from "./homeThreadList";
@@ -100,7 +98,6 @@ import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-sw
 import { useFabScroll } from "./FabScrollContext";
 import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-launch-splash";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
-import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import {
   buildHomeProjectFolderItems,
@@ -109,7 +106,6 @@ import {
 } from "./homeProjectFolders";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "./HomeProjectFolderRow";
 import { useHomeProjectFolderPreferences } from "./useHomeProjectFolderPreferences";
-import { SidebarStatusStrip } from "../threads/SidebarStatusStrip";
 import { BotSidebar } from "../bots/BotSidebar";
 
 interface HomeScreenProps {
@@ -125,12 +121,9 @@ interface HomeScreenProps {
   >;
   readonly searchQuery: string;
   readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
   readonly onSearchQueryChange: (query: string) => void;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
@@ -350,19 +343,7 @@ export function HomeScreen(props: HomeScreenProps) {
     return map;
   })();
 
-  const v2ProjectScopeKey = props.selectedProjectKey;
-  // An archived project's filter reads as all projects, matching the filter menu.
-  const v2ScopedProjectGroup = findHomeProjectScope(
-    pickableProjectGroups(projectScopes),
-    v2ProjectScopeKey,
-  );
-  const threadSearch = useThreadSearch(
-    searchEnvironmentIds,
-    props.searchQuery,
-    v2ScopedProjectGroup === null
-      ? {}
-      : { projectIds: v2ScopedProjectGroup.projectRefs.map((ref) => ref.projectId) },
-  );
+  const threadSearch = useThreadSearch(searchEnvironmentIds, props.searchQuery, {});
   const threadSearchMatchByKey = useThreadListSearchMatches(props.threads, threadSearch);
   const v2ProjectTitleByProjectKey = new Map(
     projectScopes.flatMap((scope) =>
@@ -386,7 +367,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
-  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${v2ProjectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
+  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
@@ -436,10 +417,7 @@ export function HomeScreen(props: HomeScreenProps) {
       }),
     [projectScopes, props.threads, props.projectSortOrder],
   );
-  const folderProjects = useMemo(
-    () => (v2ScopedProjectGroup === null ? orderedProjectScopes : [v2ScopedProjectGroup]),
-    [v2ScopedProjectGroup, orderedProjectScopes],
-  );
+  const folderProjects = orderedProjectScopes;
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -451,7 +429,7 @@ export function HomeScreen(props: HomeScreenProps) {
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
-    projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
+    projectRefs: null,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
@@ -482,7 +460,7 @@ export function HomeScreen(props: HomeScreenProps) {
         parkedHistoryRows,
         unloadedHistoryCounts,
         collapsedProjectKeys,
-        selectedProjectKey: v2ScopedProjectGroup?.key ?? null,
+        selectedProjectKey: null,
         selectedThreadKey,
         searching: hasSearchQuery || workingShelfEnabled,
       }),
@@ -493,7 +471,6 @@ export function HomeScreen(props: HomeScreenProps) {
       historyLimits,
       parkedHistoryRows,
       unloadedHistoryCounts,
-      v2ScopedProjectGroup,
       collapsedProjectKeys,
       selectedThreadKey,
       hasSearchQuery,
@@ -785,26 +762,6 @@ export function HomeScreen(props: HomeScreenProps) {
     <>
       <BotSidebar sidebar={sidebarSurface} />
       {listHeader}
-      {Platform.OS === "ios" && workspace ? (
-        <ThreadListFilters
-          gutter={sidebarSurface ? 8 : 0}
-          environments={props.environments}
-          projects={pickableProjectGroups(
-            sortHomeProjectScopes({
-              scopes: projectScopes,
-              threads: props.threads,
-              projectSortOrder: props.projectSortOrder,
-            }),
-          ).map((scope) => ({
-            key: scope.key,
-            label: scope.title,
-          }))}
-          selectedEnvironmentId={props.selectedEnvironmentId}
-          selectedProjectKey={props.selectedProjectKey}
-          onEnvironmentChange={props.onEnvironmentChange}
-          onProjectChange={props.onProjectChange}
-        />
-      ) : null}
     </>
   );
 
@@ -827,12 +784,6 @@ export function HomeScreen(props: HomeScreenProps) {
       <EmptyState
         title={gt("No results")}
         detail={gt('No threads matching "{query}".', { query: props.searchQuery })}
-        variant={Platform.OS === "android" ? "plain" : undefined}
-      />
-    ) : v2ScopedProjectGroup !== null ? (
-      <EmptyState
-        title={gt("No threads in {name}", { name: v2ScopedProjectGroup.title })}
-        detail={gt("Choose another project or create a new task.")}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : selectedEnvironmentLabel ? (
@@ -927,32 +878,14 @@ export function HomeScreen(props: HomeScreenProps) {
                     (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
                   paddingBottom:
                     Platform.OS === "ios"
-                      ? iosBottomClearance + 48
-                      : 48 +
-                        (workspace?.bottomClearance ??
-                          Math.max(insets.bottom, 16) +
-                            (Platform.OS === "android" ? fabClearance : 88)),
+                      ? iosBottomClearance
+                      : (workspace?.bottomClearance ??
+                        Math.max(insets.bottom, 16) +
+                          (Platform.OS === "android" ? fabClearance : 88)),
                 }}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
-          <SidebarStatusStrip
-            threads={props.threads}
-            projects={props.projects}
-            onSelectThread={selectThread}
-            now={now}
-            active={props.visible}
-            sidebar={sidebarSurface}
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom:
-                Platform.OS === "ios"
-                  ? iosBottomClearance
-                  : (workspace?.bottomClearance ?? Math.max(insets.bottom, 16) + fabClearance),
-            }}
-          />
         </View>
       </ScreenContent>
     </View>

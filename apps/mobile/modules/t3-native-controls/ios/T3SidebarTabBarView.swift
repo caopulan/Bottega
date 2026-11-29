@@ -36,6 +36,8 @@ private final class WorkspaceTabBar: UITabBar {
 final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   let onSelectionChange = EventDispatcher()
   let onCompose = EventDispatcher()
+  let onBarLayout = EventDispatcher()
+  private var lastBarFrame = CGRect.null
   private let tabBar = WorkspaceTabBar()
   private let composeButton = UIButton(type: .system)
   private lazy var tabBarTrailing = tabBar.trailingAnchor.constraint(equalTo: trailingAnchor)
@@ -83,7 +85,15 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     ])
     // UIKit's floating row changes with window geometry. Follow its laid-out items
     // instead of estimating their position from a second set of safe-area updates.
-    tabBar.onContentLayout = { [weak self] frame in self?.layoutCompose(alongside: frame) }
+    tabBar.onContentLayout = { [weak self] frame in
+      guard let self else { return }
+      self.layoutCompose(alongside: frame)
+      let row = self.convert(frame, from: self.tabBar)
+      if row != self.lastBarFrame {
+        self.lastBarFrame = row
+        self.onBarLayout(["x": row.minX, "y": row.minY, "width": row.width, "height": row.height])
+      }
+    }
     composeButton.accessibilityLabel = "New chat"
     composeButton.addAction(UIAction { [weak self] _ in self?.onCompose() }, for: .touchUpInside)
     composeButton.isHidden = true

@@ -1,5 +1,7 @@
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
+import { useState } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { View, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from "react-native";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { nativeSidebarColumnWidth } from "../../../lib/layout";
@@ -10,6 +12,8 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
+import { WorkspaceStatusControls, useWorkspaceStatusGroups } from "./WorkspaceStatusControls";
+import { fitStatusAccessory, type WorkspaceBarRect } from "./workspace-status-placement";
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
@@ -21,6 +25,7 @@ const NativeSidebarTabBar = requireNativeView<
     compact?: boolean;
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
     onCompose: () => void;
+    onBarLayout: (event: NativeSyntheticEvent<WorkspaceBarRect>) => void;
   }
 >("T3NativeControls", "SidebarTabBar");
 
@@ -28,8 +33,15 @@ const NativeSidebarTabBar = requireNativeView<
  * The workspace tab bar wherever it's drawn. A sidebar column hosts it so it slides with the
  * column; over a page the window hosts it at the column's width, so both draw the same bar.
  */
-export function WorkspaceTabDock(props: { readonly placement: "column" | "window" }) {
+export function WorkspaceTabDock(props: {
+  readonly placement: "column" | "window";
+  readonly region?: { readonly left: number; readonly width: number };
+}) {
   const workspace = useWorkspaceTabs()!;
+  const groups = useWorkspaceStatusGroups();
+  const insets = useSafeAreaInsets();
+  const [barFrame, setBarFrame] = useState<WorkspaceBarRect | null>(null);
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const { width: windowWidth } = useWindowDimensions();
@@ -45,19 +57,28 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const width =
     props.placement === "column"
       ? undefined
-      : deviceType === "pad" && compact
-        ? Math.min(280, windowWidth)
-        : layout.usesSplitView
-          ? nativeSidebarColumnWidth(layout)
-          : windowWidth;
+      : props.region
+        ? props.region.width
+        : deviceType === "pad" && compact
+          ? Math.min(280, windowWidth)
+          : layout.usesSplitView
+            ? nativeSidebarColumnWidth(layout)
+            : windowWidth;
+  const dockWidth = measuredWidth ?? width ?? nativeSidebarColumnWidth(layout);
+  const baseLeft = compact ? 8 : 0;
+  const baseRight = compact ? 12 + (onCompose ? 0 : 64) : 0;
+  const available = dockWidth - baseLeft - baseRight - (onCompose ? 64 : 0) - tabs.length * 40 - 6;
+  const fit = fitStatusAccessory(groups.length, Math.max(30, available));
+  const statusExtent = fit ? fit.extent + 6 : 0;
   // UIKit loses accessible names when updating nil-titled items in place.
   const tabBarKey = tabs.join(":");
   return (
     <View
       pointerEvents="box-none"
+      onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
       style={{
         position: "absolute",
-        left: 0,
+        left: props.region?.left ?? 0,
         bottom: 0,
         height: 128,
         ...(width === undefined ? { right: 0 } : { width }),
@@ -77,6 +98,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         showsCompose={onCompose !== undefined}
         compact={compact}
         onCompose={() => onCompose?.()}
+        onBarLayout={({ nativeEvent }) => setBarFrame(nativeEvent)}
         onSelectionChange={({ nativeEvent }) => {
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);
           if (tab) selectTab(tab);
@@ -85,12 +107,26 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         style={{
           position: "absolute",
           bottom: 0,
-          left: compact ? 8 : 0,
+          left: baseLeft + statusExtent,
           maxWidth: layout.variant === "medium" ? 280 : undefined,
-          right: compact ? 12 + (onCompose ? 0 : 64) : 0,
+          right: baseRight,
           height: 128,
         }}
       />
+      {fit ? (
+        <WorkspaceStatusControls
+          statusGroups={groups}
+          compact={fit.compact}
+          size={fit.size}
+          style={{
+            position: "absolute",
+            left: baseLeft,
+            top:
+              (barFrame ? barFrame.y + barFrame.height / 2 : 128 - insets.bottom - 24) -
+              fit.size / 2,
+          }}
+        />
+      ) : null}
     </View>
   );
 }
