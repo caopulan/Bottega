@@ -1,9 +1,10 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { LegendList } from "@legendapp/list/react";
-import type { KeyboardEventHandler } from "react";
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import { useRef, type KeyboardEventHandler } from "react";
 
 import { Spinner } from "~/components/ui/spinner";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
+import { createPositionMemory, previewPositionKey } from "./previewPosition";
 import {
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
   type MarkdownChunk,
@@ -11,6 +12,10 @@ import {
 } from "@t3tools/shared/markdownChunks";
 
 const ESTIMATED_LINE_PX = 24;
+const savedPositions = createPositionMemory<{
+  readonly index: number;
+  readonly viewOffset: number;
+}>();
 
 interface ChunkItem {
   readonly index: number;
@@ -43,6 +48,22 @@ export function ChunkedMarkdown(props: {
     lines += chunk.lines;
     start += chunk.text.length + 1;
   }
+  const listRef = useRef<LegendListRef | null>(null);
+  const positionKey = previewPositionKey(
+    props.threadRef.environmentId,
+    props.threadRef.threadId,
+    props.cwd,
+    props.relativePath,
+  );
+  const saved = savedPositions.get(positionKey);
+  // The initial scroll index is applied when the saved chunk is present.
+  if (props.loading && saved !== undefined && saved.index >= items.length) {
+    return (
+      <div className="flex justify-center py-4">
+        <Spinner size="md" tone="muted" />
+      </div>
+    );
+  }
   return (
     <div
       // Clicking the text focuses the preview, so Select All stays inside it.
@@ -58,7 +79,23 @@ export function ChunkedMarkdown(props: {
       }}
     >
       <LegendList<ChunkItem>
+        key={positionKey}
+        ref={listRef}
         data={items}
+        {...(saved && {
+          initialScrollIndex: {
+            index: Math.min(saved.index, Math.max(items.length - 1, 0)),
+            viewOffset: saved.viewOffset,
+          },
+        })}
+        onScroll={() => {
+          const list = listRef.current?.getState();
+          if (!list) return;
+          savedPositions.set(positionKey, {
+            index: list.start,
+            viewOffset: list.positionAtIndex(list.start) - list.scroll,
+          });
+        }}
         extraData={props.definitions}
         keyExtractor={(item) => String(item.index)}
         estimatedItemSize={(lines / Math.max(items.length, 1)) * ESTIMATED_LINE_PX}

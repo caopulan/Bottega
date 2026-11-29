@@ -224,6 +224,24 @@ describe("hosted thread links", () => {
     );
   });
 
+  it("preserves dotted hosted thread identifiers without capturing trailing punctuation", () => {
+    expect(parseThreadLinkHref("https://app.t3.codes/threads/env.1/task.foo")).toEqual(
+      ref("env.1", "task.foo"),
+    );
+    expect(
+      threadLinkRefs(
+        "See https://app.t3.codes/threads/env.1/task.foo.",
+        EnvironmentId.make("local"),
+      ),
+    ).toEqual([ref("env.1", "task.foo")]);
+    expect(
+      threadLinkRefs(
+        "https://app.t3.codes/threads/env.1/task.foo?prompt=go",
+        EnvironmentId.make("local"),
+      ),
+    ).toEqual([]);
+  });
+
   it("reads only a bare thread path on the hosted app", () => {
     expect(parseThreadLinkHref("https://app.t3.codes/threads/env-1/thread-1")).toEqual(
       ref("env-1", "thread-1"),
