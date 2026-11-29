@@ -38,7 +38,7 @@ function SubscriptionUsage(
   const compact =
     family === "systemSmall" || accessory || widgetEnvironment.levelOfDetail === "simplified";
   const dense = family === "systemSmall" || family === "systemMedium";
-  const limit = family === "systemExtraLarge" ? 6 : family === "systemLarge" ? 4 : 2;
+  const limit = 2;
   const monochrome =
     widgetEnvironment.widgetRenderingMode !== "fullColor" || widgetEnvironment.isLuminanceReduced;
   const mode = props.theme?.mode;
@@ -72,21 +72,45 @@ function SubscriptionUsage(
     windowAccessibility: "{provider}, {window}, {remaining} percent remaining. {reset}. {detail}.",
     moreInApp: {} as Record<string, string>,
   };
-  const providers = props.providers ?? [
+  const allProviders = props.providers ?? [
     // oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text
     { name: "Codex", detail: "Open T3 to connect", windows: [], expiresAt: 0 },
     // oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text
     { name: "Claude", detail: "Open T3 to connect", windows: [], expiresAt: 0 },
   ];
+  const maxProviders =
+    family === "systemExtraLarge"
+      ? 6
+      : family === "systemLarge"
+        ? 4
+        : family === "systemMedium"
+          ? 3
+          : 2;
+  const providers =
+    allProviders.length <= maxProviders
+      ? allProviders
+      : [...allProviders]
+          .sort(
+            (a, b) =>
+              Math.min(...a.windows.map((w) => w.remaining), 101) -
+              Math.min(...b.windows.map((w) => w.remaining), 101),
+          )
+          .slice(0, maxProviders);
+  const hiddenProviders = allProviders.length - providers.length;
+  const anyStale = providers.some(
+    (provider) => provider.windows.length > 0 && now >= provider.expiresAt,
+  );
   const columns = providers.map((provider) => {
     const stale = provider.windows.length > 0 && now >= provider.expiresAt;
     const period =
-      widgetEnvironment.configuration?.[
-        provider.name === "Claude" ? "claudePeriod" : "codexPeriod"
-      ] ?? "auto";
-    const windows = stale
-      ? []
-      : provider.windows.filter((window) => period === "auto" || window.kind === period);
+      provider.name === "Claude"
+        ? (widgetEnvironment.configuration?.claudePeriod ?? "auto")
+        : provider.name === "Codex"
+          ? (widgetEnvironment.configuration?.codexPeriod ?? "auto")
+          : "auto";
+    const windows = provider.windows.filter(
+      (window) => period === "auto" || window.kind === period,
+    );
     const tightest = windows.reduce<(typeof windows)[number] | undefined>(
       (result, window) => (!result || window.remaining < result.remaining ? window : result),
       undefined,
@@ -120,7 +144,16 @@ function SubscriptionUsage(
     const barModifiers = [
       progressViewStyle("linear"),
       frame({ height: 4 }),
-      ...(monochrome ? [] : [tint(provider.name === "Claude" ? "#d97757" : "#8e8e93")]),
+      ...(monochrome
+        ? []
+        : [
+            tint(
+              stale
+                ? "#8e8e93"
+                : (("colors" in provider ? provider.colors?.[appearance] : undefined) ??
+                    (provider.name === "Claude" ? "#d97757" : "#8e8e93")),
+            ),
+          ]),
     ];
     if (accessory) {
       return (
@@ -196,7 +229,7 @@ function SubscriptionUsage(
         >
           {provider.name}
         </Text>
-        {!compact || shown.length === 0 ? (
+        {!compact || shown.length === 0 || stale ? (
           <Text
             modifiers={[font({ textStyle: "caption2" }), foregroundStyle(secondary), lineLimit(1)]}
           >
@@ -291,11 +324,34 @@ function SubscriptionUsage(
         <VStack alignment="leading" spacing={accessory || dense ? 4 : 8}>
           {columns}
         </VStack>
+      ) : family === "systemLarge" || family === "systemExtraLarge" ? (
+        <VStack alignment="leading" spacing={10}>
+          <HStack alignment="top" spacing={12}>
+            {columns.slice(0, family === "systemExtraLarge" ? 3 : 2)}
+          </HStack>
+          {columns.length > (family === "systemExtraLarge" ? 3 : 2) ? (
+            <HStack alignment="top" spacing={12}>
+              {columns.slice(family === "systemExtraLarge" ? 3 : 2)}
+            </HStack>
+          ) : null}
+        </VStack>
       ) : (
-        <HStack alignment="top" spacing={16}>
+        <HStack alignment="top" spacing={10}>
           {columns}
         </HStack>
       )}
+      {hiddenProviders > 0 ? (
+        <Text
+          modifiers={[font({ textStyle: "caption2" }), foregroundStyle(secondary), lineLimit(1)]}
+        >
+          {text.moreInApp[String(hiddenProviders)] ?? text.openApp}
+        </Text>
+      ) : null}
+      {anyStale && accessory ? (
+        <Text modifiers={[font({ size: 10 }), foregroundStyle(secondary), lineLimit(1)]}>
+          {text.refresh}
+        </Text>
+      ) : null}
       {!accessory ? <Spacer /> : null}
       {!accessory ? (
         <Text

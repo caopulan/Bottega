@@ -31,7 +31,10 @@ import {
 import type { NativeLayoutMetrics } from "../../../lib/reserved-regions";
 import { useCompactWorkspaceTabs, useSystemWorkspaceTabBar } from "./useSystemWorkspaceTabBar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
-import { useDeviceType } from "../../../native/native-layout-metrics";
+import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
+import { WorkspaceDockFallbackContext } from "./WorkspaceDockFallbackContext";
+import { WorkspaceRailStatusContext } from "../../../native/workspace-rail-status-context";
+import { useWorkspaceRailStatusItems } from "./useWorkspaceRailStatusItems";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
@@ -152,6 +155,10 @@ export function WorkspaceNativeTabs(props: {
   const selectTab = useSelectWorkspaceTab();
   const [provenance, setProvenance] = useState(0);
   const systemTabBar = useSystemWorkspaceTabBar();
+  const nativeMetrics = useNativeLayoutMetrics();
+  const nativeRail = systemTabBar && (nativeMetrics?.verticalBarEdge ?? "none") !== "none";
+  const customSystemDock = systemTabBar && !nativeRail;
+  const railStatusItems = useWorkspaceRailStatusItems(nativeRail && !props.hidden);
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -198,87 +205,93 @@ export function WorkspaceNativeTabs(props: {
   const request = { selectedScreenKey, baseProvenance: provenance };
   return (
     <View style={{ flex: 1 }}>
-      <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
-        <Tabs.Host
-          navStateRequest={request}
-          tabBarHidden={props.hidden || !systemTabBar}
-          ios={{
-            tabBarControllerMode: "tabBar",
-            tabBarMinimizeBehavior: "never",
-            tabBarTintColor: colors["--color-primary"],
-          }}
-          onTabSelectionRejected={({
-            nativeEvent,
-          }: NativeSyntheticEvent<TabSelectionRejectedEvent>) =>
-            setProvenance(nativeEvent.provenance)
-          }
-          onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
-            setProvenance(nativeEvent.provenance);
-            if (nativeEvent.actionOrigin === "programmaticJs") return;
-            const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
-            if (tab) selectTab(tab);
-          }}
-        >
-          {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
-            const settings = slot === "settings";
-            const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
-            if (!tab) return null;
-            return (
-              <Tabs.Screen
-                // Stable slot controllers keep UIKit's stacks attached when a section moves into Settings.
-                key={slot}
-                screenKey={slot}
-                title=""
-                tabBarItemAccessibilityLabel={
-                  settings ? gt("Settings") : m(WORKSPACE_TAB_LABELS[tab])
-                }
-                ios={{
-                  prewarmRequest: prewarmRequests.get(slot) ?? 0,
-                  contentReady: mountedSlots.has(slot),
-                  icon: settings
-                    ? { type: "sfSymbol", name: "gearshape" }
-                    : tab === "pullRequests"
-                      ? {
-                          type: "imageSource",
-                          imageSource: PULL_REQUEST_ICON,
-                          renderingMode: "template",
-                        }
-                      : tab === "issues"
-                        ? {
-                            type: "imageSource",
-                            imageSource: ISSUE_ICON,
-                            renderingMode: "template",
-                          }
-                        : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
-                  selectedIcon:
-                    !settings && tab === "threads"
-                      ? { type: "sfSymbol", name: "text.bubble.fill" }
-                      : undefined,
-                  overrideScrollViewContentInsetAdjustmentBehavior: false,
-                }}
-              >
-                <RetainedWorkspaceTab
-                  slot={slot}
-                  tab={tab}
-                  prewarm={prewarm}
-                  setMountedSlots={setMountedSlots}
-                  setPrewarmRequests={setPrewarmRequests}
-                  active={settings ? selectedSlot === -1 : selectedSlot === index}
-                >
-                  {props.children}
-                </RetainedWorkspaceTab>
-              </Tabs.Screen>
-            );
-          })}
-        </Tabs.Host>
-      </WorkspaceColumnMetricsContext>
+      <WorkspaceRailStatusContext value={railStatusItems}>
+        <WorkspaceDockFallbackContext value={customSystemDock}>
+          <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
+            <Tabs.Host
+              navStateRequest={request}
+              tabBarHidden={props.hidden || !nativeRail}
+              ios={{
+                tabBarControllerMode: "tabBar",
+                tabBarMinimizeBehavior: "never",
+                tabBarTintColor: colors["--color-primary"],
+              }}
+              onTabSelectionRejected={({
+                nativeEvent,
+              }: NativeSyntheticEvent<TabSelectionRejectedEvent>) =>
+                setProvenance(nativeEvent.provenance)
+              }
+              onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
+                setProvenance(nativeEvent.provenance);
+                if (nativeEvent.actionOrigin === "programmaticJs") return;
+                const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
+                if (tab) selectTab(tab);
+              }}
+            >
+              {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
+                const settings = slot === "settings";
+                const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
+                if (!tab) return null;
+                return (
+                  <Tabs.Screen
+                    // Stable slot controllers keep UIKit's stacks attached when a section moves into Settings.
+                    key={slot}
+                    screenKey={slot}
+                    title=""
+                    tabBarItemAccessibilityLabel={
+                      settings ? gt("Settings") : m(WORKSPACE_TAB_LABELS[tab])
+                    }
+                    ios={{
+                      prewarmRequest: prewarmRequests.get(slot) ?? 0,
+                      contentReady: mountedSlots.has(slot),
+                      icon: settings
+                        ? { type: "sfSymbol", name: "gearshape" }
+                        : tab === "pullRequests"
+                          ? {
+                              type: "imageSource",
+                              imageSource: PULL_REQUEST_ICON,
+                              renderingMode: "template",
+                            }
+                          : tab === "issues"
+                            ? {
+                                type: "imageSource",
+                                imageSource: ISSUE_ICON,
+                                renderingMode: "template",
+                              }
+                            : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
+                      selectedIcon:
+                        !settings && tab === "threads"
+                          ? { type: "sfSymbol", name: "text.bubble.fill" }
+                          : undefined,
+                      overrideScrollViewContentInsetAdjustmentBehavior: false,
+                    }}
+                  >
+                    <RetainedWorkspaceTab
+                      slot={slot}
+                      tab={tab}
+                      prewarm={prewarm}
+                      setMountedSlots={setMountedSlots}
+                      setPrewarmRequests={setPrewarmRequests}
+                      active={settings ? selectedSlot === -1 : selectedSlot === index}
+                    >
+                      {props.children}
+                    </RetainedWorkspaceTab>
+                  </Tabs.Screen>
+                );
+              })}
+            </Tabs.Host>
+          </WorkspaceColumnMetricsContext>
+        </WorkspaceDockFallbackContext>
+      </WorkspaceRailStatusContext>
+      {customSystemDock && !props.hidden ? <WorkspaceTabDock placement="window" /> : null}
       {(deviceType === "pad" ||
         compactTabs ||
         (layout.variant === "medium" &&
           !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&
       !props.hidden &&
       !props.tabsInSidebarColumn &&
-      !hiddenWithSidebar ? (
+      !hiddenWithSidebar &&
+      !systemTabBar ? (
         <WorkspaceTabDock placement="window" />
       ) : null}
     </View>

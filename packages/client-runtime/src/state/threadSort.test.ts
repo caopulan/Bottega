@@ -340,3 +340,27 @@ describe("sortActiveThreadsByOrderKey", () => {
     expect(sortActiveThreadsByOrderKey(updated).map((thread) => thread.id)).toEqual(orderedIds);
   });
 });
+
+it("shares desktop send ranking and saved active order on every client", () => {
+  const old = {
+    id: "old",
+    createdAt: "2026-03-09T10:00:00.000Z",
+    latestUserAuthoredMessageAt: "2026-03-09T14:00:00.000Z",
+  };
+  const recent = {
+    id: "recent",
+    createdAt: "2026-03-09T13:00:00.000Z",
+    latestUserAuthoredMessageAt: null,
+  };
+  expect(sortActiveThreadsByOrderKey([recent, old]).map((thread) => thread.id)).toEqual([
+    "old",
+    "recent",
+  ]);
+  const key = pinOrderKeyBetween(null, activeThreadSortKey(old));
+  expect(key).not.toBeNull();
+  expect(
+    sortActiveThreadsByOrderKey([{ ...recent, activeOrderKey: key }, old]).map(
+      (thread) => thread.id,
+    ),
+  ).toEqual(["recent", "old"]);
+});

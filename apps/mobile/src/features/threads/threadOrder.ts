@@ -1,6 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   activeThreadSortKey,
+  activeThreadAnchorTimestampMs,
   generateSpreadPinOrderKeys,
   pinOrderKeyBetween,
   planPinnedReorder,
@@ -58,7 +59,9 @@ export type OrderRow = Pick<
   | "createdAt"
   | "unsettledAt"
   | "pinnedAt"
->;
+  | "latestUserAuthoredMessageAt"
+> &
+  Partial<Pick<EnvironmentThreadShell, "latestRun">>;
 
 export interface PendingThreadOrder {
   readonly section: "pinned" | "active";
@@ -80,7 +83,8 @@ function storedKey(row: OrderRow, section: PendingThreadOrder["section"]) {
 function rowOrder(row: OrderRow, section: PendingThreadOrder["section"]) {
   return {
     key: section === "pinned" ? storedKey(row, section) : activeThreadSortKey(row),
-    anchor: section === "pinned" ? (row.pinnedAt ?? "") : (row.unsettledAt ?? row.createdAt),
+    anchor:
+      section === "pinned" ? (row.pinnedAt ?? "") : String(activeThreadAnchorTimestampMs(row)),
   };
 }
 

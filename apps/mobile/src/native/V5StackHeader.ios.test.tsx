@@ -4,7 +4,10 @@ import { createRoot } from "react-dom/client";
 import type { StackHeaderConfigProps } from "react-native-screens";
 import { expect, it, vi } from "vite-plus/test";
 
-const bridge = vi.hoisted(() => ({ ios: undefined as StackHeaderConfigProps["ios"] }));
+const bridge = vi.hoisted(() => ({
+  ios: undefined as StackHeaderConfigProps["ios"],
+  vertical: false,
+}));
 
 vi.mock("react-native", () => ({ StyleSheet: { flatten: (style: unknown) => style } }));
 vi.mock("react-native-keyboard-controller", () => ({
@@ -15,8 +18,11 @@ vi.mock("../lib/useMobileNavigationTheme", () => ({
   useMobileNavigationTheme: () => ({ colors: { card: "white" } }),
 }));
 vi.mock("./native-layout-metrics", () => ({
-  useDeviceType: () => "phone",
-  useNativeLayoutMetrics: () => null,
+  useDeviceType: () => (bridge.vertical ? "duo-folded" : "phone"),
+  useNativeLayoutMetrics: () =>
+    bridge.vertical
+      ? { verticalBarEdge: "right", horizontalSizeClass: "compact", width: 458, height: 667 }
+      : null,
 }));
 vi.mock("react-native-screens", () => ({
   Stack: {
@@ -74,3 +80,102 @@ it.each(["leadingItems", "trailingItems", "toolbarItems"] as const)(
     }
   },
 );
+
+import { WorkspaceRailStatusContext } from "./workspace-rail-status-context";
+import { buildWorkspaceRailStatusItems } from "../features/layout/workspace/workspace-rail-status-items";
+
+it("preserves native back and menu actions alongside the low-priority rail status button", () => {
+  bridge.vertical = true;
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  let existing = 0,
+    selected = 0;
+  try {
+    const items = buildWorkspaceRailStatusItems({
+      groups: [
+        {
+          kind: "working",
+          label: "Working",
+          items: [
+            {
+              id: "thread",
+              title: "Thread",
+              onPress: () => {
+                selected++;
+              },
+            },
+          ],
+        },
+      ],
+      dark: false,
+      emptyLabel: "No active sessions",
+      maxSeparate: 1,
+    });
+    act(() =>
+      root.render(
+        <WorkspaceRailStatusContext value={items}>
+          <V5StackHeader
+            showWorkspaceStatus
+            canGoBack
+            options={{
+              unstable_headerRightItems: () => [
+                {
+                  type: "button",
+                  label: "Existing",
+                  identifier: "existing",
+                  onPress: () => {
+                    existing++;
+                  },
+                },
+                {
+                  type: "menu",
+                  label: "More",
+                  identifier: "more",
+                  menu: {
+                    items: [
+                      {
+                        type: "action",
+                        label: "Details",
+                        onPress: () => {
+                          existing++;
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }}
+          />
+        </WorkspaceRailStatusContext>,
+      ),
+    );
+    const trailing = bridge.ios?.trailingItems ?? [];
+    expect(trailing.map((item) => item.id)).toEqual([
+      "existing",
+      "more",
+      "workspace-status-gap",
+      "workspace-status-working",
+    ]);
+    const first = trailing[0]!,
+      status = trailing[3]!;
+    if (
+      first.type !== "item" ||
+      "render" in first ||
+      status.type !== "item" ||
+      "render" in status ||
+      !status.menu
+    )
+      throw Error("Expected native bar items");
+    expect(first.disabled).not.toBe(true);
+    first.onPress?.();
+    const action = status.menu.children[0]!;
+    if (action.type !== "menuItem") throw Error("Expected native menu action");
+    action.onPress?.();
+    expect(existing).toBe(1);
+    expect(selected).toBe(1);
+  } finally {
+    act(() => root.unmount());
+    bridge.vertical = false;
+    vi.unstubAllGlobals();
+  }
+});

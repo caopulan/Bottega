@@ -9,6 +9,7 @@ import {
   EnvironmentId,
   type LocalApi,
   ProjectId,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   type ScopedThreadRef,
@@ -621,12 +622,12 @@ describe("sidebar custom project groups and pinned settle guard", () => {
       pinOrderKey: "a",
       runtime: {
         status: "running",
+        providerName: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
         activeRunId: RunId.make("run-a"),
-        activeRunStartedAt: "2026-01-02T00:00:00.000Z",
-        activeRunStatus: "running",
-        hasPendingApproval: false,
-        hasPendingUserInput: false,
-        pendingRuntimeRequest: null,
+        activityStartedAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        lastError: null,
       },
     });
     const activeInB = makeThreadFixture({

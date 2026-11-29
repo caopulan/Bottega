@@ -27,6 +27,7 @@ import {
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
+import { WorkspaceEnvironmentFilter } from "./WorkspaceEnvironmentFilter";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
@@ -42,6 +43,7 @@ import {
   workspaceDockBottomClearance,
   workspaceUsesColumns,
 } from "./workspace-tabs-state";
+import { WorkspaceDockFallbackContext } from "./WorkspaceDockFallbackContext";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import {
   useCompactWorkspaceTabs,
@@ -59,7 +61,10 @@ function WorkspaceRootTitle(props: {
   const gt = useGT();
   const m = useMessages();
   const { state, settingsOpen } = useWorkspaceTabs()!;
-  const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
+  const maxWidth = Math.max(
+    0,
+    Math.min(props.columnWidth - (use(HeaderItemsWidthContext) ?? 160), props.columnWidth - 64),
+  );
   const enabled = useEnabledNavigationTabs();
   const tabTitle = settingsOpen
     ? gt("Settings")
@@ -76,10 +81,20 @@ function WorkspaceRootTitle(props: {
             <CompactBrandTitle
               accessibilityLabel={gt("{product}, {title}", { product: "T3 Code", title: tabTitle })}
               fit
+              hideStage={maxWidth < 240}
             />
           )
         }
         maxWidth={maxWidth}
+        trailing={
+          !settingsOpen && state.selectedTab === "threads" ? (
+            <WorkspaceEnvironmentFilter
+              onOpenEnvironments={props.onOpenEnvironments}
+              compact={maxWidth < 155}
+              maxWidth={Math.max(30, maxWidth - 86)}
+            />
+          ) : undefined
+        }
         onPress={props.onOpenEnvironments}
       />
     </View>
@@ -97,6 +112,7 @@ function WorkspaceRootContent() {
   const nativeMetrics = useNativeLayoutMetrics();
   const deviceType = useDeviceType();
   const systemTabBar = useSystemWorkspaceTabBar();
+  const customSystemDock = use(WorkspaceDockFallbackContext);
   const compactTabs = useCompactWorkspaceTabs();
   const enabled = useEnabledNavigationTabs();
   const sidebarTabs = useSidebarWorkspaceTabs();
@@ -126,7 +142,8 @@ function WorkspaceRootContent() {
       ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
       : isDuoDevice(deviceType)
         ? // The column's safe area holds the Duo's search toolbar, but not the sidebar's own tab bar.
-          Math.max(insets.bottom + (sidebarPicker ? 64 : 0), keyboardHeight) + 16
+          Math.max(insets.bottom + (sidebarPicker || customSystemDock ? 64 : 0), keyboardHeight) +
+          16
         : compactTabs || deviceType === "pad"
           ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
           : Math.max(insets.bottom, keyboardHeight) +

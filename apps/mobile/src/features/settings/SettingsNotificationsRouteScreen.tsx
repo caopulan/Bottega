@@ -34,6 +34,8 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { supportsLocalWorkspaceActivity } from "../../widgets/WorkspaceActivityCoordinator";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import {
   openAndroidLiveUpdateSettings,
@@ -44,6 +46,10 @@ import {
   setLiveActivityUpdatesEnabled,
 } from "../agent-awareness/liveActivityPreferences";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
+import {
+  getPrivatePushSyncStatus,
+  subscribePrivatePushSyncStatus,
+} from "../private-push/privatePushSync";
 import {
   agentAwarenessNotificationsReady,
   getAgentAwarenessRegistrationStatus,
@@ -190,6 +196,7 @@ function useNotificationsReady(): boolean {
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
   if (!hasCloudPublicConfig()) {
+    if (supportsLocalWorkspaceActivity()) return <LocalWorkspaceActivitySettings />;
     return (
       <SettingsScreen title={gt("Notifications")}>
         <ScrollView
@@ -205,6 +212,112 @@ export function SettingsNotificationsRouteScreen() {
   }
 
   return <ConfiguredSettingsNotificationsRouteScreen />;
+}
+
+function LocalWorkspaceActivitySettings() {
+  const gt = useGT();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
+  const ready = AsyncResult.isSuccess(preferences);
+  const pushSyncStatus = useSyncExternalStore(
+    subscribePrivatePushSyncStatus,
+    getPrivatePushSyncStatus,
+    getPrivatePushSyncStatus,
+  );
+  const [alertPermissionNote, setAlertPermissionNote] = useState<string | null>(null);
+  const alertsEnabled = ready && preferences.value.privatePushAlertsEnabled === true;
+
+  const handleToggleAlerts = async (enabled: boolean) => {
+    setAlertPermissionNote(null);
+    if (!enabled) {
+      await save({ privatePushAlertsEnabled: false });
+      return;
+    }
+    const result = await runtime
+      .runPromise(requestAgentNotificationPermission)
+      .catch(() => ({ type: "denied" as const, canAskAgain: false }));
+    if (result.type === "granted") {
+      await save({ privatePushAlertsEnabled: true });
+      return;
+    }
+    setAlertPermissionNote(
+      gt("Allow notifications for T3 ShowAI in iOS Settings to receive critical attention alerts."),
+    );
+    await save({ privatePushAlertsEnabled: false });
+  };
+
+  return (
+    <SettingsScreen title={gt("Notifications")}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-6 px-5 pt-4"
+      >
+        <SettingsSection title={gt("Live Activity Updates")}>
+          <SettingsSwitchRow
+            icon="bolt.circle"
+            label={gt("Usage and pending sessions")}
+            disabled={!ready}
+            value={ready && preferences.value.liveActivitiesEnabled !== false}
+            onValueChange={(enabled) => {
+              void save({ liveActivitiesEnabled: enabled });
+            }}
+            subtitle={gt(
+              "Shows active Live Activities when sessions need attention. Your Mac server pushes updates over private APNs when configured.",
+            )}
+          />
+        </SettingsSection>
+
+        <SettingsSection title={gt("Critical Attention Alerts")}>
+          <SettingsSwitchRow
+            icon="bell.badge"
+            label={gt("Approval, input, and failure alerts")}
+            disabled={!ready}
+            value={alertsEnabled}
+            onValueChange={(enabled) => {
+              void handleToggleAlerts(enabled);
+            }}
+            subtitle={
+              alertPermissionNote ??
+              gt(
+                "Sends a standard push notification from your paired Mac server when a session needs approval, input, or fails.",
+              )
+            }
+          />
+        </SettingsSection>
+
+        <SettingsSection title={gt("Private APNs Sync")}>
+          <SettingsRow
+            icon="bolt.circle"
+            label={gt("Paired Mac APNs sender")}
+            valuePosition="below"
+            value={
+              pushSyncStatus.configuredServerCount > 0
+                ? gt(
+                    "Connected to {count} Mac server(s) with private APNs enabled. Widgets refresh over LAN/Tailscale on push triggers and system schedules.",
+                    { count: pushSyncStatus.configuredServerCount },
+                  )
+                : gt(
+                    "Configure your Apple Developer APNs .p8 key in Desktop Settings → General → Private iOS push & widget sync.",
+                  )
+            }
+          />
+          <SettingsRow
+            icon="bell.badge"
+            label={gt("Registered push channels")}
+            valuePosition="below"
+            value={gt(
+              "Widget push: {widget} · Live Activity start: {start} · Alerts: {alerts}. iOS manages widget reload budgets and does not guarantee immediate background delivery.",
+              {
+                widget: pushSyncStatus.hasWidgetPushToken ? gt("Ready") : gt("Waiting"),
+                start: pushSyncStatus.hasLiveActivityPushToStartToken ? gt("Ready") : gt("Waiting"),
+                alerts: pushSyncStatus.hasAlertToken ? gt("Ready") : gt("Off"),
+              },
+            )}
+          />
+        </SettingsSection>
+      </ScrollView>
+    </SettingsScreen>
+  );
 }
 
 function ConfiguredSettingsNotificationsRouteScreen() {

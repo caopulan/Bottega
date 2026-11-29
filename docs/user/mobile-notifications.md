@@ -13,3 +13,10 @@ Ordinary alerts stay quiet while the mobile app is in the foreground. Ongoing ac
 Android notifications require Android 7.0 or newer and Google Play services. Android 16 and newer can promote ongoing activity to a Live Update, subject to system settings and device support. Other devices show a regular ongoing notification. If Live Updates don't appear on Android 16 or newer, check **Live Update Settings** in T3 Code's **Settings → Notifications**. Android 7's battery-saving modes can delay removal of expired cards.
 
 Notification permission and Android notification channels are controlled in system Settings. Background delivery requires T3 Connect; a direct or Tailscale connection alone does not enable push notifications. The mobile app does not need to maintain a connection to your environment. Force-stopping the Android app in system Settings prevents push delivery until you open it again.
+
+## Private direct-connected iOS builds
+
+In T3 ShowAI, open **Settings → Live Activity Updates** to display the workspace's subscription
+limits and sessions requiring your attention. The card links to Usage or the relevant conversation.
+The app updates it while connected and marks old readings as stale. For updates while iOS has
+suspended the app, a private server must send ActivityKit push notifications using Apple APNs.

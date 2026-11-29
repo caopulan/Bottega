@@ -1,0 +1,192 @@
+import * as Schema from "effect/Schema";
+
+import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+export const ApnsEnvironment = Schema.Literals(["sandbox", "production"]);
+export type ApnsEnvironment = typeof ApnsEnvironment.Type;
+
+export const PrivatePushAttentionSubStatus = Schema.Literals([
+  "approval",
+  "input",
+  "request",
+  "limited",
+  "failed",
+  "woke",
+]);
+export type PrivatePushAttentionSubStatus = typeof PrivatePushAttentionSubStatus.Type;
+
+export const PrivatePushApnsStatus = Schema.Struct({
+  enabled: Schema.Boolean,
+  configured: Schema.Boolean,
+  teamId: Schema.NullOr(Schema.String),
+  keyId: Schema.NullOr(Schema.String),
+  bundleId: Schema.NullOr(Schema.String),
+  apsEnvironment: ApnsEnvironment,
+  alertsEnabled: Schema.Boolean,
+  keyFingerprint: Schema.NullOr(Schema.String),
+  updatedAt: Schema.NullOr(Schema.String),
+  lastDeliveryAt: Schema.NullOr(Schema.String),
+  lastError: Schema.NullOr(Schema.String),
+});
+export type PrivatePushApnsStatus = typeof PrivatePushApnsStatus.Type;
+
+export const PrivatePushApnsConfigInput = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  teamId: Schema.optionalKey(Schema.String),
+  keyId: Schema.optionalKey(Schema.String),
+  bundleId: Schema.optionalKey(Schema.String),
+  apsEnvironment: Schema.optionalKey(ApnsEnvironment),
+  alertsEnabled: Schema.optionalKey(Schema.Boolean),
+  privateKeyPem: Schema.optionalKey(Schema.String),
+  clearPrivateKey: Schema.optionalKey(Schema.Boolean),
+});
+export type PrivatePushApnsConfigInput = typeof PrivatePushApnsConfigInput.Type;
+
+export const PrivatePushDeviceSummary = Schema.Struct({
+  deviceId: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  bundleId: TrimmedNonEmptyString,
+  apsEnvironment: ApnsEnvironment,
+  iosMajorVersion: Schema.NullOr(Schema.Number),
+  appVersion: Schema.NullOr(Schema.String),
+  hasAlertToken: Schema.Boolean,
+  hasWidgetPushToken: Schema.Boolean,
+  hasLiveActivityPushToStartToken: Schema.Boolean,
+  hasLiveActivityUpdateToken: Schema.Boolean,
+  activeActivityId: Schema.NullOr(Schema.String),
+  widgetKinds: Schema.Array(Schema.String),
+  alertsEnabled: Schema.Boolean,
+  liveActivitiesEnabled: Schema.Boolean,
+  widgetsEnabled: Schema.Boolean,
+  lastRegisteredAt: Schema.String,
+  lastPushAt: Schema.NullOr(Schema.String),
+  lastPushError: Schema.NullOr(Schema.String),
+  lastWidgetRefreshAt: Schema.NullOr(Schema.String),
+});
+export type PrivatePushDeviceSummary = typeof PrivatePushDeviceSummary.Type;
+
+export const PrivatePushDeviceRegisterInput = Schema.Struct({
+  deviceId: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  bundleId: TrimmedNonEmptyString,
+  apsEnvironment: ApnsEnvironment,
+  iosMajorVersion: Schema.optionalKey(Schema.Number),
+  appVersion: Schema.optionalKey(Schema.String),
+  alertToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  widgetPushToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  widgetKinds: Schema.optionalKey(Schema.Array(Schema.String)),
+  liveActivityPushToStartToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  liveActivityUpdateToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  activeActivityId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  alertsEnabled: Schema.optionalKey(Schema.Boolean),
+  liveActivitiesEnabled: Schema.optionalKey(Schema.Boolean),
+  widgetsEnabled: Schema.optionalKey(Schema.Boolean),
+  issueWidgetSnapshotCredential: Schema.optionalKey(Schema.Boolean),
+});
+export type PrivatePushDeviceRegisterInput = typeof PrivatePushDeviceRegisterInput.Type;
+
+export const PrivatePushDeviceRegisterResult = Schema.Struct({
+  device: PrivatePushDeviceSummary,
+  apnsConfigured: Schema.Boolean,
+  widgetSnapshotToken: Schema.optionalKey(TrimmedNonEmptyString),
+  widgetSnapshotTokenExpiresAt: Schema.optionalKey(Schema.String),
+});
+export type PrivatePushDeviceRegisterResult = typeof PrivatePushDeviceRegisterResult.Type;
+
+export const PrivatePushDeviceUnregisterInput = Schema.Struct({
+  deviceId: TrimmedNonEmptyString,
+});
+export type PrivatePushDeviceUnregisterInput = typeof PrivatePushDeviceUnregisterInput.Type;
+
+export const PrivatePushStatusResult = Schema.Struct({
+  config: PrivatePushApnsStatus,
+  devices: Schema.Array(PrivatePushDeviceSummary),
+});
+export type PrivatePushStatusResult = typeof PrivatePushStatusResult.Type;
+
+export const PrivatePushTestInput = Schema.Struct({
+  deviceId: Schema.optionalKey(TrimmedNonEmptyString),
+  includeAlert: Schema.optionalKey(Schema.Boolean),
+});
+export type PrivatePushTestInput = typeof PrivatePushTestInput.Type;
+
+export const PrivatePushTestResult = Schema.Struct({
+  attempted: Schema.Number,
+  delivered: Schema.Number,
+  failed: Schema.Number,
+  errors: Schema.Array(Schema.String),
+});
+export type PrivatePushTestResult = typeof PrivatePushTestResult.Type;
+
+export const PrivateWidgetSnapshotWindow = Schema.Struct({
+  kind: Schema.optionalKey(Schema.String),
+  label: Schema.String,
+  remaining: Schema.Number,
+  reset: Schema.String,
+});
+export type PrivateWidgetSnapshotWindow = typeof PrivateWidgetSnapshotWindow.Type;
+
+export const PrivateWidgetSnapshotProvider = Schema.Struct({
+  name: Schema.String,
+  driver: Schema.String,
+  colors: Schema.optionalKey(
+    Schema.Struct({
+      light: Schema.String,
+      dark: Schema.String,
+    }),
+  ),
+  detail: Schema.String,
+  expiresAt: Schema.Number,
+  totalWindows: Schema.Number,
+  windows: Schema.Array(PrivateWidgetSnapshotWindow),
+});
+export type PrivateWidgetSnapshotProvider = typeof PrivateWidgetSnapshotProvider.Type;
+
+export const PrivateWidgetSnapshotAttentionItem = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  project: Schema.String,
+  subStatus: PrivatePushAttentionSubStatus,
+  failed: Schema.Boolean,
+  updatedAt: Schema.Number,
+});
+export type PrivateWidgetSnapshotAttentionItem = typeof PrivateWidgetSnapshotAttentionItem.Type;
+
+export const PrivateWidgetSnapshotResponse = Schema.Struct({
+  version: Schema.Literal(1),
+  environmentId: EnvironmentId,
+  environmentLabel: Schema.String,
+  generatedAt: Schema.Number,
+  staleAfterMs: Schema.Number,
+  workingCount: Schema.Number,
+  attentionCount: Schema.Number,
+  attention: Schema.Array(PrivateWidgetSnapshotAttentionItem),
+  providers: Schema.Array(PrivateWidgetSnapshotProvider),
+});
+export type PrivateWidgetSnapshotResponse = typeof PrivateWidgetSnapshotResponse.Type;
+
+export const PrivateWidgetTokenUpdateInput = Schema.Struct({
+  widgetPushToken: Schema.NullOr(Schema.String),
+  widgetKinds: Schema.optionalKey(Schema.Array(Schema.String)),
+  apsEnvironment: Schema.optionalKey(ApnsEnvironment),
+  bundleId: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type PrivateWidgetTokenUpdateInput = typeof PrivateWidgetTokenUpdateInput.Type;
+
+export const PrivateWidgetTokenUpdateResult = Schema.Struct({
+  ok: Schema.Boolean,
+});
+export type PrivateWidgetTokenUpdateResult = typeof PrivateWidgetTokenUpdateResult.Type;
+
+export class PrivatePushRpcError extends Schema.TaggedError<PrivatePushRpcError>()(
+  "PrivatePushRpcError",
+  {
+    code: Schema.Literals([
+      "invalid_config",
+      "not_configured",
+      "storage_failed",
+      "delivery_failed",
+    ]),
+    message: Schema.String,
+  },
+) {}

@@ -47,6 +47,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -119,7 +121,10 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("actionContentColor") { view: T3WorkspaceNavigationView, value: Int ->
         view.actionContentColor = value
       }
-      Events("onTabSelected", "onNewThread", "onOverlayChange")
+      Prop("statusAccessoryHeight") { view: T3WorkspaceNavigationView, value: Float ->
+        view.statusAccessoryHeight = value
+      }
+      Events("onTabSelected", "onNewThread", "onOverlayChange", "onStatusAccessoryLayout")
     }
   }
 }
@@ -135,6 +140,7 @@ class T3WorkspaceNavigationView(
   private val onTabSelected by EventDispatcher()
   private val onNewThread by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
+  private val onStatusAccessoryLayout by EventDispatcher()
   var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
   var tabTitles by mutableStateOf(emptyMap<String, String>())
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
@@ -148,6 +154,7 @@ class T3WorkspaceNavigationView(
   var safeAreaTop by mutableStateOf(0f)
   var safeAreaBottom by mutableStateOf(0f)
   var headerHeight by mutableStateOf(56f)
+  var statusAccessoryHeight by mutableStateOf(0f)
   var containerColor by mutableStateOf(0)
   var selectedColor by mutableStateOf(0)
   var indicatorColor by mutableStateOf(0)
@@ -342,6 +349,11 @@ class T3WorkspaceNavigationView(
           Spacer(Modifier.padding(top = 12.dp).height(FAB_SIZE))
         }
         Spacer(Modifier.weight(1f))
+        if (statusAccessoryHeight > 0f) {
+          Box(Modifier.width(RAIL_WIDTH).height(statusAccessoryHeight.dp).onGloballyPositioned { coordinates ->
+            onStatusAccessoryLayout(mapOf("top" to with(density) { coordinates.positionInRoot().y.toDp().value }))
+          })
+        }
         tabs.forEach { tab ->
           railItem(tab, fraction) {
             expanded = false

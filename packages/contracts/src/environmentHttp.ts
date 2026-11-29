@@ -71,6 +71,11 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
+import {
+  PrivateWidgetSnapshotResponse,
+  PrivateWidgetTokenUpdateInput,
+  PrivateWidgetTokenUpdateResult,
+} from "./privatePush.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -1100,6 +1105,32 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
+/**
+ * Minimal read-only widget snapshot and widget push token rotation routes for paired iOS widgets.
+ * Accepts either a device-scoped widget snapshot bearer token or an authenticated session.
+ */
+class EnvironmentPrivatePushHttpApi extends HttpApiGroup.make("privatePush")
+  .add(
+    HttpApiEndpoint.get("widgetSnapshot", "/api/private-push/widget-snapshot", {
+      headers: OptionalBearerHeaders,
+      success: PrivateWidgetSnapshotResponse,
+      error: [EnvironmentAuthInvalidError, EnvironmentScopeRequiredError, EnvironmentInternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("updateWidgetToken", "/api/private-push/widget-token", {
+      headers: OptionalBearerHeaders,
+      payload: PrivateWidgetTokenUpdateInput,
+      success: PrivateWidgetTokenUpdateResult,
+      error: [
+        EnvironmentRequestInvalidError,
+        EnvironmentAuthInvalidError,
+        EnvironmentScopeRequiredError,
+        EnvironmentInternalError,
+      ],
+    }),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1110,4 +1141,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentPeerLinkHttpApi) {}
+  .add(EnvironmentPeerLinkHttpApi)
+  .add(EnvironmentPrivatePushHttpApi) {}

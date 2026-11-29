@@ -55,6 +55,7 @@ export function modalEnvelopeOptions(options: NativeStackNavigationOptions) {
 export function V5CardStackView(
   props: V5StackViewProps & {
     readonly onRootVisibilityChange?: (visible: boolean) => void;
+    readonly showWorkspaceStatus?: boolean;
     /** The card native Back is popping, which the router still shows until the pop finishes. */
     readonly onNativePopChange?: (key: string | null) => void;
   },
@@ -244,6 +245,7 @@ export function V5CardStackView(
                 <NavigationRouteContext value={descriptor.route}>
                   <V5StackHeader
                     options={options}
+                    showWorkspaceStatus={props.showWorkspaceStatus === true}
                     canGoBack={
                       attached
                         ? props.state.routes.findIndex((current) => current.key === route.key) > 0

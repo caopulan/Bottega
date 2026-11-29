@@ -261,3 +261,30 @@ describe("widget refresh probes", () => {
     await first;
   });
 });
+
+it("includes additional provider quotas and preserves a visibly stale last reading", async () => {
+  const { subscriptionUsageTimeline } = await import("./subscriptionUsageSnapshot");
+  const snapshot = buildSubscriptionUsageSnapshot(
+    presentations([
+      provider(),
+      provider({
+        instanceId: ProviderInstanceId.make("kimi-code"),
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "Kimi Code",
+        auth: { status: "authenticated", email: "secret@provider.example" },
+        usageLimits: { checkedAt, windows: [{ ...window, usedPercent: 80 }] },
+      }),
+    ]),
+    deepLink,
+  );
+  expect(snapshot.providers.map((entry) => entry.name)).toContain("Kimi Code");
+  expect(
+    snapshot.providers.find((entry) => entry.name === "Kimi Code")?.windows[0]?.remaining,
+  ).toBe(20);
+  expect(JSON.stringify(snapshot)).not.toContain("secret@provider.example");
+  const stale = subscriptionUsageTimeline(snapshot, now + 16 * 60_000)[0]!.props;
+  expect(stale.providers.find((entry) => entry.name === "Kimi Code")?.windows[0]?.remaining).toBe(
+    20,
+  );
+  expect(stale.providers.find((entry) => entry.name === "Kimi Code")?.detail).toMatch(/refresh/i);
+});

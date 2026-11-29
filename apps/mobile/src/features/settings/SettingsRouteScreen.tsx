@@ -1,3 +1,4 @@
+import { supportsLocalWorkspaceActivity } from "../../widgets/WorkspaceActivityCoordinator";
 import {
   navigationCustomizationAvailable,
   overflowNavigationTabs,
@@ -149,7 +150,19 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        ...(supportsLocalWorkspaceActivity()
+          ? [
+              {
+                id: "SettingsNotifications",
+                icon: "bolt.circle" as const,
+                label: gt("Live Activity Updates"),
+                target: "SettingsNotifications" as const,
+              },
+            ]
+          : []),
+      ]}
     />
   );
 }

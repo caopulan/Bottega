@@ -1,3 +1,4 @@
+import { resolveSidebarSessionFrame } from "@t3tools/client-runtime/state/sidebar-presentation";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
@@ -911,20 +912,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         }
                       : null;
   const isWokeStatus = topStatus?.icon === "woke";
-  const sessionStatusFrame =
-    status === "approval" || status === "limited"
-      ? "approval"
-      : status === "input"
-        ? "input"
-        : status === "request"
-          ? "request"
-          : status === "failed"
-            ? "failed"
-            : isWoke
-              ? "woke"
-              : isUnread
-                ? "done"
-                : undefined;
+  const sessionStatusFrame = resolveSidebarSessionFrame({ status, woke: isWoke, unread: isUnread });
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",

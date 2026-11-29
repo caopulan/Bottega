@@ -96,6 +96,7 @@ function StatusFadeIn(props: {
 
 export function WorkspaceConnectionTitle(props: {
   readonly brand: ReactNode;
+  readonly trailing?: ReactNode;
   readonly onPress?: () => void;
   readonly grow?: boolean;
   readonly size?: "navbar" | "pageTitle";
@@ -107,10 +108,21 @@ export function WorkspaceConnectionTitle(props: {
   const size = props.size ?? "navbar";
   const { scale } = useAndroidControlSizing();
 
-  if (status === null) {
-    return props.grow ? (
-      <View style={{ alignItems: "center", flex: 1, flexDirection: "row", minWidth: 0 }}>
+  if (status === null || props.trailing !== undefined) {
+    return props.grow || props.trailing !== undefined ? (
+      <View
+        style={{
+          alignItems: "center",
+          flex: props.grow ? 1 : undefined,
+          flexDirection: "row",
+          minWidth: 0,
+          maxWidth: props.maxWidth,
+          width: props.trailing !== undefined ? props.maxWidth : undefined,
+          gap: 8,
+        }}
+      >
         {props.brand}
+        {props.trailing}
       </View>
     ) : (
       <>{props.brand}</>

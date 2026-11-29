@@ -2,12 +2,14 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
-import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items } from "../threads/threadListV2";
+import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
+import { buildThreadListV2Items, buildThreadListV2ListItems } from "../threads/threadListV2";
+import { presentThreadShell } from "@t3tools/client-runtime/state/models";
+import { buildHomeProjectFolderItems, resolveHomeProjectFolderStatus } from "./homeProjectFolders";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -257,5 +259,267 @@ describe("home project scopes", () => {
     expect(findHomeProjectScope(scopes, "environment-local:project-target")).toBe(targetScope);
     expect(findHomeProjectScope(scopes, "environment-local:missing")).toBeNull();
     expect(findHomeProjectScope(scopes, null)).toBeNull();
+  });
+});
+
+describe("home project folders", () => {
+  it("collapses a project without hiding the selected thread, and leaves search results flat", () => {
+    const environmentId = EnvironmentId.make("environment-folders");
+    const projects = buildHomeProjectScopes({
+      projects: [
+        makeProject({
+          environmentId,
+          id: ProjectId.make("project-alpha"),
+          title: "Alpha",
+        }),
+        makeProject({ environmentId, id: ProjectId.make("project-beta"), title: "Beta" }),
+      ],
+      environmentId: null,
+      projectGroupingMode: "separate",
+    });
+    const [alpha, beta] = projects;
+    if (!alpha || !beta) throw new Error("Expected two projects");
+    const selected = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-selected"),
+      projectId: alpha.representative.id,
+      title: "Selected",
+    });
+    const hidden = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-needs-you"),
+      projectId: alpha.representative.id,
+      title: "Needs you",
+      hasPendingApprovals: true,
+    });
+    const other = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-beta"),
+      projectId: beta.representative.id,
+      title: "Beta thread",
+    });
+    const layout = buildThreadListV2Items({
+      threads: [selected, hidden, other],
+      environmentId: null,
+      searchQuery: "",
+      now: "2026-06-02T00:00:00.000Z",
+    });
+    const items = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+    });
+    const selectedThreadKey = `${environmentId}:${selected.id}`;
+    const collapsed = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
+      items,
+      projects,
+      collapsedProjectKeys: new Set([alpha.key]),
+      selectedProjectKey: null,
+      selectedThreadKey,
+      searching: false,
+    });
+
+    const alphaFolder = collapsed.find(
+      (item) => item.type === "v2-project-folder" && item.project.key === alpha.key,
+    );
+    expect(alphaFolder).toMatchObject({
+      collapsed: true,
+      hiddenCount: 1,
+      status: "attention",
+    });
+    expect(
+      collapsed.flatMap((item) => (item.type === "v2-thread" ? [item.item.thread.id] : [])),
+    ).toEqual([selected.id, other.id]);
+    expect(
+      collapsed.find((item) => item.type === "v2-thread" && item.item.thread === selected),
+    ).toMatchObject({ projectFolderKey: alpha.key });
+
+    const expanded = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
+      items,
+      projects,
+      collapsedProjectKeys: new Set(),
+      selectedProjectKey: null,
+      selectedThreadKey,
+      searching: false,
+    });
+    expect(
+      expanded
+        .flatMap((item) => (item.type === "v2-thread" ? [item.item.thread.id] : []))
+        .toSorted(),
+    ).toEqual([selected.id, hidden.id, other.id].toSorted());
+    expect(
+      expanded.find((item) => item.type === "v2-project-folder" && item.project === alpha),
+    ).toMatchObject({ collapsed: false, hiddenCount: 0, status: null });
+
+    const search = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
+      items,
+      projects,
+      collapsedProjectKeys: new Set([alpha.key, beta.key]),
+      selectedProjectKey: null,
+      selectedThreadKey,
+      searching: true,
+    });
+    expect(search).toEqual(items);
+    expect(search.some((item) => item.type === "v2-project-folder")).toBe(false);
+  });
+
+  it("keeps a selected project available when it has no listed threads", () => {
+    const project = buildHomeProjectScopes({
+      projects: [
+        makeProject({
+          environmentId: EnvironmentId.make("environment-empty"),
+          id: ProjectId.make("project-empty"),
+          title: "Empty",
+        }),
+      ],
+      environmentId: null,
+      projectGroupingMode: "separate",
+    })[0]!;
+    const result = buildHomeProjectFolderItems({
+      now: "2026-06-02T00:00:00.000Z",
+      items: [],
+      projects: [project],
+      collapsedProjectKeys: new Set(),
+      selectedProjectKey: project.key,
+      selectedThreadKey: null,
+      searching: false,
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      type: "v2-project-folder",
+      project,
+      collapsed: false,
+      hiddenCount: 0,
+      status: null,
+    });
+  });
+
+  it("uses the most urgent hidden thread state for the project status", () => {
+    const environmentId = EnvironmentId.make("environment-status");
+    const working = presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        id: ThreadId.make("thread-working"),
+        status: "running",
+        activeRunId: RunId.make("run-working"),
+        latestRunId: RunId.make("run-working"),
+      }),
+    );
+    const failed = presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        id: ThreadId.make("thread-failed"),
+        status: "failed",
+        latestRunId: RunId.make("run-failed"),
+      }),
+    );
+    const unread = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-unread"),
+      projectId: ProjectId.make("project-status"),
+      title: "Unread",
+      latestRun: {
+        runId: RunId.make("run-unread"),
+        status: "completed",
+        requestedAt: "2026-06-01T00:00:00.000Z",
+        startedAt: "2026-06-01T00:00:00.000Z",
+        completedAt: "2026-06-02T00:00:00.000Z",
+        assistantMessageId: null,
+      },
+      lastVisitedAt: "2026-06-01T00:00:00.000Z",
+    });
+    const approval = makeThread({
+      environmentId,
+      id: ThreadId.make("thread-approval"),
+      projectId: ProjectId.make("project-status"),
+      title: "Approval",
+      hasPendingApprovals: true,
+    });
+
+    expect(resolveHomeProjectFolderStatus([working])).toBe("working");
+    expect(resolveHomeProjectFolderStatus([unread])).toBe("unread");
+    expect(resolveHomeProjectFolderStatus([working, failed])).toBe("failed");
+    expect(resolveHomeProjectFolderStatus([failed, approval])).toBe("attention");
+  });
+});
+
+describe("desktop sidebar session parity", () => {
+  const environmentId = EnvironmentId.make("parity-env");
+  const projectId = ProjectId.make("parity-project");
+  const now = "2026-06-02T12:00:00.000Z";
+  const projects = buildHomeProjectScopes({
+    projects: [makeProject({ environmentId, id: projectId, title: "Project", pinnedAt: now })],
+    environmentId: null,
+    projectGroupingMode: "repository",
+  });
+  const session = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) =>
+    makeThread({
+      environmentId,
+      projectId,
+      id: ThreadId.make(id),
+      title: id,
+      createdAt: "2026-06-01T00:00:00.000Z",
+      updatedAt: "2026-06-02T11:50:00.000Z",
+      latestUserAuthoredMessageAt: "2026-06-02T11:50:00.000Z",
+      ...overrides,
+    });
+  const projectLayout = (threads: EnvironmentThreadShell[], expanded = false, historyLimit = 0) => {
+    const layout = buildThreadListV2Items({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now,
+      settledShelfExpanded: expanded,
+    });
+    return buildHomeProjectFolderItems({
+      items: buildThreadListV2ListItems({
+        items: layout.items,
+        pendingTasks: [],
+        settledCount: layout.settledCount,
+        settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+        settledShelfExpanded: expanded,
+      }),
+      projects,
+      collapsedProjectKeys: new Set(),
+      selectedProjectKey: null,
+      selectedThreadKey: null,
+      searching: false,
+      now,
+      historyLimits: new Map([[projects[0]!.key, historyLimit]]),
+    });
+  };
+  const ids = (rows: ReturnType<typeof projectLayout>) =>
+    rows.flatMap((row) => (row.type === "v2-thread" ? [String(row.item.thread.id)] : []));
+
+  it("uses desktop send ordering by default, then follows host pin, manual order and settlement updates", () => {
+    const old = session("old", {
+      updatedAt: "2026-06-01T00:00:00.000Z",
+      latestUserAuthoredMessageAt: null,
+    });
+    const a = session("a", { latestUserAuthoredMessageAt: "2026-06-02T11:55:00.000Z" });
+    const b = session("b");
+    const pin = session("pin", {
+      pinnedAt: now,
+      pinOrderKey: "a",
+      updatedAt: "2026-06-01T00:00:00.000Z",
+      latestUserAuthoredMessageAt: null,
+    });
+    expect(ids(projectLayout([a, b, old, pin]))).toEqual(["pin", "a", "b"]);
+    expect(
+      projectLayout([a, b, old, pin]).find((row) => row.type === "v2-project-history"),
+    ).toMatchObject({ hiddenCount: 1 });
+    // The same server shells can arrive in any order over either client connection.
+    const changed = [{ ...b, activeOrderKey: "f" }, { ...a, activeOrderKey: "t" }, pin, old];
+    expect(ids(projectLayout(changed))).toEqual(["pin", "b", "a"]);
+    expect(ids(projectLayout(changed.toReversed()))).toEqual(["pin", "b", "a"]);
+    const settled = changed.map((thread): EnvironmentThreadShell =>
+      thread.id === b.id ? { ...thread, settledOverride: "settled", settledAt: now } : thread,
+    );
+    expect(ids(projectLayout(settled))).toEqual(["pin", "a"]);
+    expect(ids(projectLayout(settled, true))).toEqual(["pin", "a", "b"]);
+    expect(ids(projectLayout(settled, false, 10))).toContain("old");
   });
 });

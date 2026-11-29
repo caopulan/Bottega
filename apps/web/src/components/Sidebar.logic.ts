@@ -1,9 +1,27 @@
+import {
+  hasUnseenCompletion,
+  resolveSidebarThreadStatus,
+  type SidebarSection,
+} from "@t3tools/client-runtime/state/sidebar-presentation";
+export {
+  filterSidebarV2VisibleThreads,
+  groupSidebarThreadsByProject,
+  hasUnseenCompletion,
+  isSidebarThreadActive,
+  resolveSidebarFolderDot,
+  resolveSidebarRowStatus,
+  resolveSidebarThreadSection,
+  resolveSidebarThreadStatus,
+  selectSidebarProjectThreadPage,
+  sortSidebarV2ProjectGroups,
+  sortScopedProjectsForSidebar,
+  sortLogicalProjectsForSidebar,
+  type SidebarSection,
+  type SidebarThreadStatus,
+} from "@t3tools/client-runtime/state/sidebar-presentation";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  resolveThreadWorkingStartedAt,
-  threadRuntimeIsActive,
-} from "@t3tools/client-runtime/state/models";
+import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
@@ -28,7 +46,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
-import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
+import type { SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { AsyncResult } from "effect/reactivity";
 import {
   effectiveSnoozed,
@@ -36,11 +54,8 @@ import {
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
-  getThreadSortTimestamp,
   planPinnedReorder,
-  resolveThreadActivityTimestamp,
   sortThreads,
-  toSortableTimestamp,
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
@@ -201,19 +216,6 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
   args.isSorting ? defaultAnimateLayoutChanges(args) : false;
 
 // Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
-
-export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
-
-export function resolveSidebarThreadSection(input: {
-  readonly snoozed: boolean;
-  readonly settled: boolean;
-  readonly pinned: boolean;
-}): SidebarSection {
-  if (input.snoozed) return "snoozed";
-  if (input.settled) return "settled";
-  if (input.pinned) return "pinned";
-  return "active";
-}
 
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
@@ -546,31 +548,6 @@ export function applySidebarThreadDrop<
   };
 }
 
-type SidebarProject = {
-  id: string;
-  title: string;
-  createdAt?: string | undefined;
-  updatedAt?: string | undefined;
-};
-
-type ScopedSidebarProject = SidebarProject & {
-  environmentId: string;
-};
-
-type ScopedSidebarThread = ThreadSortInput & {
-  environmentId: string;
-  projectId: string;
-  archivedAt: string | null;
-};
-
-type LogicalSidebarProject = SidebarProject & {
-  projectKey: string;
-  memberProjectRefs: readonly {
-    environmentId: string;
-    projectId: string;
-  }[];
-};
-
 type ThreadTraversalDirection = "previous" | "next";
 
 /** Exclude only successful deletions from shared-worktree checks. */
@@ -604,28 +581,6 @@ export async function deleteSelectedThreadEntries<
  * `delegatedUnderParent` holds the tasks linked environments run for a thread
  * the sidebar lists, by thread key; they show under that thread, as subagents do.
  */
-export function filterSidebarV2VisibleThreads<
-  T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
-    projectId: string;
-  },
->(
-  threads: readonly T[],
-  scopedProjectKeys: ReadonlySet<string> | null,
-  delegatedUnderParent: ReadonlySet<string>,
-): T[] {
-  return threads.filter(
-    (thread) =>
-      thread.archivedAt === null &&
-      !isShownUnderParent(
-        { environmentId: thread.environmentId, threadId: thread.id },
-        thread.lineage,
-        delegatedUnderParent,
-      ) &&
-      (scopedProjectKeys === null ||
-        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
-  );
-}
-
 export function buildBulkTitleRegenerationContextMenuItem(input: {
   supportedCount: number;
   actionableCount: number;
@@ -786,35 +741,6 @@ export function resolveThreadLastVisitedAt(
   return serverLastVisitedAt ?? undefined;
 }
 
-export function hasUnseenCompletion(
-  thread: Pick<ThreadStatusInput, "latestRun" | "lastVisitedAt">,
-): boolean {
-  if (!thread.latestRun?.completedAt) return false;
-  if (thread.latestRun.status === "interrupted" || thread.latestRun.status === "cancelled") {
-    return false;
-  }
-  const completedAt = Date.parse(thread.latestRun.completedAt);
-  if (Number.isNaN(completedAt)) return false;
-  if (!thread.lastVisitedAt) return false;
-
-  const lastVisitedAt = Date.parse(thread.lastVisitedAt);
-  if (Number.isNaN(lastVisitedAt)) return true;
-  return completedAt > lastVisitedAt;
-}
-
-export function isSidebarThreadActive(
-  thread: Pick<SidebarThreadSummary, "latestUserMessageAt" | "latestRun" | "updatedAt" | "runtime">,
-  lastVisitedAt: string | undefined,
-  nowMs: number,
-): boolean {
-  const activityAt = resolveThreadActivityTimestamp(thread);
-  return (
-    threadRuntimeIsActive(thread.runtime) ||
-    hasUnseenCompletion({ latestRun: thread.latestRun, lastVisitedAt }) ||
-    (activityAt !== null && Date.parse(activityAt) >= nowMs - 60 * 60_000)
-  );
-}
-
 // Suppress trailing double-click navigation; keyboard and synthetic clicks use detail 0.
 export function isTrailingDoubleClick(detail: number): boolean {
   return detail > 1;
@@ -941,72 +867,9 @@ export function resolveAdjacentThreadId<T>(input: {
   return currentIndex < threadIds.length - 1 ? (threadIds[currentIndex + 1] ?? null) : null;
 }
 
-export type SidebarThreadStatus =
-  | "approval"
-  | "input"
-  | "request"
-  | "preparing"
-  | "working"
-  | "waiting"
-  | "failed"
-  | "limited"
-  | "ready";
-
-type SidebarThreadStatusInput = Pick<
-  SidebarThreadSummary,
-  | "hasPendingApprovals"
-  | "hasPendingUserInput"
-  | "pendingSubagentRequest"
-  | "pendingGuestMessageCount"
-  | "runtime"
-  | "blockedOnThreadWait"
->;
-
-export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
-    return "approval";
-  }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-    return "input";
-  }
-  // A guest is waiting on the owner; the agent's own requests come first.
-  if ((thread.pendingGuestMessageCount ?? 0) > 0) {
-    return "request";
-  }
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
-    return "waiting";
-  }
-  if (thread.runtime?.status === "preparing") {
-    return "preparing";
-  }
-  if (
-    thread.runtime !== null &&
-    ["queued", "starting", "running", "waiting"].includes(thread.runtime.status)
-  ) {
-    return "working";
-  }
-  if (thread.runtime?.status === "idle") {
-    return "waiting";
-  }
-  if (thread.runtime?.status === "failed") {
-    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
-  }
-  return "ready";
-}
-
-/** Sidebar row status: a failure the user has already opened settles to ready, like Done. */
-export function resolveSidebarRowStatus(
-  thread: ThreadStatusInput & SidebarThreadStatusInput,
-): SidebarThreadStatus {
-  const status = resolveSidebarThreadStatus(thread);
-  // A runtime failure without a failed run has nothing to date it, so it stays.
-  if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
-  return hasUnseenRunFailure(thread) ? status : "ready";
-}
-
 /** What the window title says the open thread is doing, in the words its announcer uses. */
 export function resolveWindowTitleThreadStatus(
-  thread: SidebarThreadStatusInput,
+  thread: Parameters<typeof resolveSidebarThreadStatus>[0],
   resolve: MessageResolver = m,
 ): string | null {
   // A guest waiting doesn't hide that the agent is still working.
@@ -1030,28 +893,6 @@ export function resolveWindowTitleThreadStatus(
  * The dot on a closed boring-sidebar folder: the most urgent state among its
  * hidden threads. Waiting threads stay quiet, like their rows.
  */
-export function resolveSidebarFolderDot(
-  threads: ReadonlyArray<ThreadStatusInput & SidebarThreadStatusInput>,
-): "attention" | "failed" | "unread" | "working" | null {
-  const statuses = new Set(threads.map(resolveSidebarRowStatus));
-  if (
-    statuses.has("input") ||
-    statuses.has("approval") ||
-    statuses.has("request") ||
-    statuses.has("limited")
-  ) {
-    return "attention";
-  }
-  if (statuses.has("failed")) return "failed";
-  // Rows show Done only for ready threads, so the dot follows the same rule.
-  const hasUnread = threads.some(
-    (thread) => resolveSidebarRowStatus(thread) === "ready" && hasUnseenCompletion(thread),
-  );
-  if (hasUnread) return "unread";
-  if (statuses.has("working") || statuses.has("preparing")) return "working";
-  return null;
-}
-
 /**
  * Keys the old per-project sidebar saved folder open state under, most
  * specific first, for `resolveProjectExpanded`. Boring folders read and write
@@ -1075,86 +916,6 @@ export function sidebarFolderExpansionKeys(group: {
  * Project pins lead their own folder. Scratch pins and active scratch threads
  * lead the sidebar. Older scratch threads keep a folder below the projects.
  */
-export function groupSidebarThreadsByProject<
-  TGroup extends {
-    readonly isScratch?: boolean | undefined;
-    readonly memberProjectRefs: ReadonlyArray<{
-      readonly environmentId: EnvironmentId;
-      readonly projectId: string;
-    }>;
-  },
-  TThread extends Pick<SidebarThreadSummary, "environmentId" | "projectId">,
->(input: {
-  groups: readonly TGroup[];
-  pinnedThreads: readonly TThread[];
-  activeThreads: readonly TThread[];
-  isActive: (thread: TThread) => boolean;
-  keepEmpty: (group: TGroup) => boolean;
-}) {
-  const { groups, pinnedThreads, activeThreads, isActive, keepEmpty } = input;
-  const folders = groups.map((group) => ({ group, threads: [] as TThread[] }));
-  const folderByProject = new Map<string, (typeof folders)[number]>();
-  for (const folder of folders) {
-    for (const ref of folder.group.memberProjectRefs) {
-      folderByProject.set(`${ref.environmentId}:${ref.projectId}`, folder);
-    }
-  }
-  const rootPinnedThreads: TThread[] = [];
-  const rootActiveThreads: TThread[] = [];
-  for (const thread of pinnedThreads) {
-    const folder = folderByProject.get(`${thread.environmentId}:${thread.projectId}`);
-    if (folder && !folder.group.isScratch) folder.threads.push(thread);
-    else rootPinnedThreads.push(thread);
-  }
-  for (const thread of activeThreads) {
-    const folder = folderByProject.get(`${thread.environmentId}:${thread.projectId}`);
-    if (!folder || (folder.group.isScratch && isActive(thread))) rootActiveThreads.push(thread);
-    else folder.threads.push(thread);
-  }
-  const visibleFolders = folders.filter(
-    (folder) => folder.threads.length > 0 || keepEmpty(folder.group),
-  );
-  return {
-    rootPinnedThreads,
-    rootActiveThreads,
-    folders: [
-      ...visibleFolders.filter((folder) => !folder.group.isScratch),
-      ...visibleFolders.filter((folder) => folder.group.isScratch),
-    ],
-  };
-}
-
-export function selectSidebarProjectThreadPage<T>(input: {
-  threads: readonly T[];
-  isDefaultVisible: (thread: T) => boolean;
-  isOpenThread: (thread: T) => boolean;
-  historyLimit: number;
-}) {
-  const { threads, isDefaultVisible, isOpenThread, historyLimit } = input;
-  const defaultThreads = new Set<T>();
-  const history: T[] = [];
-  for (const thread of threads) {
-    if (isDefaultVisible(thread)) defaultThreads.add(thread);
-    else history.push(thread);
-  }
-  const visibleHistory = history.slice(0, historyLimit);
-  const openThread = history.find(isOpenThread);
-  // Keep the open thread accessible within the requested number of history rows.
-  if (
-    visibleHistory.length > 0 &&
-    openThread !== undefined &&
-    !visibleHistory.includes(openThread)
-  ) {
-    visibleHistory[visibleHistory.length - 1] = openThread;
-  }
-  const visible = new Set([...defaultThreads, ...visibleHistory]);
-  return {
-    threads: threads.filter((thread) => visible.has(thread)),
-    visibleHistoryCount: visibleHistory.length,
-    hiddenHistoryCount: history.length - visibleHistory.length,
-  };
-}
-
 export type SidebarV2TopStatusKind =
   | "approval"
   | "done"
@@ -1427,133 +1188,5 @@ export function getFallbackThreadIdAfterDelete<
       ),
       sortOrder,
     )[0]?.id ?? null
-  );
-}
-function getProjectSortTimestamp(
-  project: SidebarProject,
-  projectThreads: readonly ThreadSortInput[],
-  sortOrder: Exclude<SidebarProjectSortOrder, "manual">,
-): number {
-  if (projectThreads.length > 0) {
-    return projectThreads.reduce(
-      (latest, thread) => Math.max(latest, getThreadSortTimestamp(thread, sortOrder)),
-      Number.NEGATIVE_INFINITY,
-    );
-  }
-
-  if (sortOrder === "created_at") {
-    return toSortableTimestamp(project.createdAt) ?? Number.NEGATIVE_INFINITY;
-  }
-  return toSortableTimestamp(project.updatedAt ?? project.createdAt) ?? Number.NEGATIVE_INFINITY;
-}
-
-function sortProjectsByActivity<TProject extends SidebarProject>(
-  projects: readonly TProject[],
-  sortOrder: SidebarProjectSortOrder,
-  getProjectThreads: (project: TProject) => readonly ThreadSortInput[],
-  compareTies: (left: TProject, right: TProject) => number,
-): TProject[] {
-  if (sortOrder === "manual") {
-    return [...projects];
-  }
-
-  // Project timestamps scan all threads; compute once per project instead of per comparison.
-  return projects
-    .map((project) => ({
-      project,
-      timestamp: getProjectSortTimestamp(project, getProjectThreads(project), sortOrder),
-    }))
-    .sort((left, right) => {
-      const byTimestamp =
-        right.timestamp === left.timestamp ? 0 : right.timestamp > left.timestamp ? 1 : -1;
-      return byTimestamp || compareTies(left.project, right.project);
-    })
-    .map(({ project }) => project);
-}
-
-export function sortLogicalProjectsForSidebar<
-  TProject extends LogicalSidebarProject,
-  TThread extends ScopedSidebarThread,
->(
-  projects: readonly TProject[],
-  threads: readonly TThread[],
-  sortOrder: SidebarProjectSortOrder,
-): TProject[] {
-  const groupKeyByProjectRef = new Map(
-    projects.flatMap((project) =>
-      project.memberProjectRefs.map(
-        (projectRef) =>
-          [`${projectRef.environmentId}\0${projectRef.projectId}`, project.projectKey] as const,
-      ),
-    ),
-  );
-  const threadsByProjectKey = new Map<string, TThread[]>();
-  for (const thread of threads) {
-    if (thread.archivedAt !== null) continue;
-    const projectKey = groupKeyByProjectRef.get(`${thread.environmentId}\0${thread.projectId}`);
-    if (!projectKey) continue;
-    const existing = threadsByProjectKey.get(projectKey);
-    if (existing) {
-      existing.push(thread);
-    } else {
-      threadsByProjectKey.set(projectKey, [thread]);
-    }
-  }
-
-  return sortProjectsByActivity(
-    projects,
-    sortOrder,
-    (project) => threadsByProjectKey.get(project.projectKey) ?? [],
-    (left, right) =>
-      left.title.localeCompare(right.title) || left.projectKey.localeCompare(right.projectKey),
-  );
-}
-
-export function sortSidebarV2ProjectGroups<
-  TProject extends LogicalSidebarProject,
-  TThread extends ScopedSidebarThread &
-    Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage">,
->(
-  projects: readonly TProject[],
-  threads: readonly TThread[],
-  sortOrder: SidebarProjectSortOrder,
-  delegatedUnderParent: ReadonlySet<string>,
-): TProject[] {
-  return sortLogicalProjectsForSidebar(
-    projects,
-    filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent),
-    sortOrder,
-  );
-}
-
-export function sortScopedProjectsForSidebar<
-  TProject extends ScopedSidebarProject,
-  TThread extends ScopedSidebarThread,
->(
-  projects: readonly TProject[],
-  threads: readonly TThread[],
-  sortOrder: SidebarProjectSortOrder,
-): TProject[] {
-  const scopedKey = (environmentId: string, projectId: string) =>
-    `${environmentId}\u0000${projectId}`;
-  const threadsByProject = new Map<string, TThread[]>();
-  for (const thread of threads) {
-    if (thread.archivedAt !== null) {
-      continue;
-    }
-    const key = scopedKey(thread.environmentId, thread.projectId);
-    const existing = threadsByProject.get(key) ?? [];
-    existing.push(thread);
-    threadsByProject.set(key, existing);
-  }
-
-  return sortProjectsByActivity(
-    projects,
-    sortOrder,
-    (project) => threadsByProject.get(scopedKey(project.environmentId, project.id)) ?? [],
-    (left, right) =>
-      left.title.localeCompare(right.title) ||
-      left.environmentId.localeCompare(right.environmentId) ||
-      left.id.localeCompare(right.id),
   );
 }

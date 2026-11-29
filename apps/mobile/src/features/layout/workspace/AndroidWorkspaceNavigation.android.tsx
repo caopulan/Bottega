@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { WorkspaceStatusControls, useWorkspaceStatusGroups } from "./WorkspaceStatusControls";
+import { fitStatusAccessory } from "./workspace-status-placement";
 import {
   NAVIGATION_TAB_LABELS,
   selectedNavigationTab,
@@ -38,6 +41,8 @@ export const ANDROID_WORKSPACE_RAIL_WIDTH = 72;
 
 interface NativeNavigationProps extends ViewProps {
   readonly rail: boolean;
+  readonly statusAccessoryHeight: number;
+  readonly onStatusAccessoryLayout: (event: NativeSyntheticEvent<{ readonly top: number }>) => void;
   readonly floating: boolean;
   readonly tabs: readonly string[];
   readonly tabTitles: Readonly<Record<string, string>>;
@@ -87,6 +92,8 @@ export function AndroidWorkspaceNavigation(props: {
   readonly onOverlayChange?: (overlay: boolean) => void;
 }) {
   const workspace = useWorkspaceTabs()!;
+  const statusGroups = useWorkspaceStatusGroups();
+  const [statusTop, setStatusTop] = useState<number | null>(null);
   const gt = useGT();
   const m = useMessages();
   const order = useNavigationTabOrder();
@@ -117,7 +124,18 @@ export function AndroidWorkspaceNavigation(props: {
   const barWidth =
     (props.paneWidth ?? window.width) -
     (Math.max(insets.left, FLOATING_TABS.edge) - FLOATING_TABS.edge);
-  const metrics = floatingTabsMetrics(tabs.length, scale, fabSize, barWidth, props.fillWidth);
+  const fit = fitStatusAccessory(
+    statusGroups.length,
+    rail ? 30 : Math.max(30, barWidth - tabs.length * 48 - (floating ? 86 : 16)),
+  );
+  const statusExtent = fit ? fit.extent + 6 : 0;
+  const metrics = floatingTabsMetrics(
+    tabs.length,
+    scale,
+    fabSize,
+    barWidth - (rail ? 0 : statusExtent),
+    props.fillWidth,
+  );
   if (!rail && keyboardVisible) return null;
 
   return (
@@ -132,60 +150,84 @@ export function AndroidWorkspaceNavigation(props: {
             : { backgroundColor: containerColor, paddingBottom: insets.bottom }
       }
     >
-      <NativeNavigation
-        rail={rail}
-        floating={floating}
-        tabs={tabs}
-        tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
-        expandedTabTitles={{ pullRequests: gt("Pull requests") }}
-        newThreadTitle={gt("New thread")}
-        selectedTab={selectedTab}
-        dark={themeAppearance === "dark"}
-        textScale={scale}
-        newEnabled={connectionState.hasConnections}
-        safeAreaTop={toolbar.paddingTop}
-        safeAreaBottom={insets.bottom}
-        headerHeight={toolbar.height}
-        containerColor={nativeColor(containerColor)}
-        selectedColor={nativeColor(selectedColor)}
-        indicatorColor={nativeColor(indicatorColor)}
-        unselectedColor={nativeColor(unselectedColor)}
-        actionColor={nativeColor(colors["--color-primary"])}
-        actionContentColor={nativeColor(colors["--color-primary-foreground"])}
-        onTabSelected={(event) => {
-          Keyboard.dismiss();
-          const tab = event.nativeEvent.tab;
-          if (tab !== "settings") workspace.dispatch({ type: "select", tab });
-          // Reset the root stack even when a nested settings navigator has focus.
-          // The provider renders inside the root stack's layout, so the container's root state is
-          // that stack's current state.
-          const rootState = rootNavigationRef.getRootState();
-          if (root && rootState) {
-            navigation.dispatch({
-              ...CommonActions.reset(
-                androidWorkspaceTabNavigationState(rootState, tab, layout.usesSplitView),
-              ),
-              target: root.key,
-            });
+      <View style={rail ? { flex: 1 } : { flexDirection: "row", alignItems: "center" }}>
+        {!rail && fit ? (
+          <WorkspaceStatusControls
+            statusGroups={statusGroups}
+            compact={fit.compact}
+            size={fit.size}
+            style={{ marginLeft: 6, marginRight: 0 }}
+          />
+        ) : null}
+        <NativeNavigation
+          rail={rail}
+          statusAccessoryHeight={rail && fit ? fit.size + 6 : 0}
+          onStatusAccessoryLayout={({ nativeEvent }) => setStatusTop(nativeEvent.top)}
+          floating={floating}
+          tabs={tabs}
+          tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
+          expandedTabTitles={{ pullRequests: gt("Pull requests") }}
+          newThreadTitle={gt("New thread")}
+          selectedTab={selectedTab}
+          dark={themeAppearance === "dark"}
+          textScale={scale}
+          newEnabled={connectionState.hasConnections}
+          safeAreaTop={toolbar.paddingTop}
+          safeAreaBottom={insets.bottom}
+          headerHeight={toolbar.height}
+          containerColor={nativeColor(containerColor)}
+          selectedColor={nativeColor(selectedColor)}
+          indicatorColor={nativeColor(indicatorColor)}
+          unselectedColor={nativeColor(unselectedColor)}
+          actionColor={nativeColor(colors["--color-primary"])}
+          actionContentColor={nativeColor(colors["--color-primary-foreground"])}
+          onTabSelected={(event) => {
+            Keyboard.dismiss();
+            const tab = event.nativeEvent.tab;
+            if (tab !== "settings") workspace.dispatch({ type: "select", tab });
+            // Reset the root stack even when a nested settings navigator has focus.
+            // The provider renders inside the root stack's layout, so the container's root state is
+            // that stack's current state.
+            const rootState = rootNavigationRef.getRootState();
+            if (root && rootState) {
+              navigation.dispatch({
+                ...CommonActions.reset(
+                  androidWorkspaceTabNavigationState(rootState, tab, layout.usesSplitView),
+                ),
+                target: root.key,
+              });
+            }
+            props.onSelect?.();
+          }}
+          onNewThread={() => {
+            Keyboard.dismiss();
+            props.onNewThread();
+          }}
+          onOverlayChange={(event) => props.onOverlayChange?.(event.nativeEvent.overlay)}
+          style={
+            rail
+              ? { flex: 1 }
+              : floating
+                ? {
+                    width: metrics.pill + 2 * FLOATING_TABS.shadow,
+                    height: metrics.height + 2 * FLOATING_TABS.shadow,
+                  }
+                : { height: 80 * Math.max(1, scale), flex: 1 }
           }
-          props.onSelect?.();
-        }}
-        onNewThread={() => {
-          Keyboard.dismiss();
-          props.onNewThread();
-        }}
-        onOverlayChange={(event) => props.onOverlayChange?.(event.nativeEvent.overlay)}
-        style={
-          rail
-            ? { flex: 1 }
-            : floating
-              ? {
-                  width: metrics.pill + 2 * FLOATING_TABS.shadow,
-                  height: metrics.height + 2 * FLOATING_TABS.shadow,
-                }
-              : { height: 80 * Math.max(1, scale) }
-        }
-      />
+        />
+        {rail && fit && statusTop !== null ? (
+          <WorkspaceStatusControls
+            statusGroups={statusGroups}
+            compact={fit.compact}
+            size={fit.size}
+            style={{
+              position: "absolute",
+              top: statusTop,
+              left: (ANDROID_WORKSPACE_RAIL_WIDTH - fit.size) / 2,
+            }}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }

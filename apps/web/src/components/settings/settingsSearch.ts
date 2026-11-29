@@ -776,6 +776,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "private-push",
+    title: msg("Private iOS push & widget sync"),
+    to: "/settings/general",
+    searchTerms: [msg("apns ios widget live activity push notification p8 tailscale")],
+  },
+  {
     id: "language",
     title: msg("Language"),
     to: "/settings/general",

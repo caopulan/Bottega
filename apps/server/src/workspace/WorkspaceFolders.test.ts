@@ -32,6 +32,7 @@ const layerFor = (project?: {
                 autoPull: false,
                 faviconPath: null,
                 projectIcon: null,
+                customGroup: null,
                 scripts: [],
                 pinnedAt: null,
                 archivedAt: null,

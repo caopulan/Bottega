@@ -17,6 +17,7 @@ import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
+import * as PrivatePushService from "./privatePush/PrivatePushService.ts";
 
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -114,6 +115,7 @@ import {
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
+  PrivatePushRpcError,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -1539,6 +1541,22 @@ export const layerWsRpc = (
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
+      const privatePushOption = yield* Effect.serviceOption(PrivatePushService.PrivatePushService);
+      const withPrivatePush = <A>(
+        run: (
+          service: PrivatePushService.PrivatePushService["Service"],
+        ) => Effect.Effect<A, PrivatePushRpcError>,
+      ) =>
+        Option.match(privatePushOption, {
+          onNone: () =>
+            Effect.fail(
+              new PrivatePushRpcError({
+                code: "not_configured",
+                message: "Private APNs push service is unavailable.",
+              }),
+            ),
+          onSome: run,
+        });
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3638,6 +3656,17 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+        [WS_METHODS.privatePushGetStatus]: () => withPrivatePush((service) => service.getStatus),
+        [WS_METHODS.privatePushSaveConfig]: (input) =>
+          withPrivatePush((service) => service.saveConfig(input)),
+        [WS_METHODS.privatePushRegisterDevice]: (input) =>
+          withPrivatePush((service) => service.registerDevice(input, currentSessionId)),
+        [WS_METHODS.privatePushUnregisterDevice]: (input) =>
+          withPrivatePush((service) => service.unregisterDevice(input.deviceId)),
+        [WS_METHODS.privatePushRemoveDevice]: (input) =>
+          withPrivatePush((service) => service.removeDevice(input.deviceId)),
+        [WS_METHODS.privatePushSendTest]: (input) =>
+          withPrivatePush((service) => service.sendTestPush(input)),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>

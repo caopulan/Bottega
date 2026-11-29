@@ -4,12 +4,14 @@ import type {
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
 import { useGT } from "gt-react-native";
-import { isValidElement, useEffect, useRef } from "react";
+import { isValidElement, use, useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
 import { isDuoDevice } from "../lib/device-type";
 import { useMobileNavigationTheme } from "../lib/useMobileNavigationTheme";
 import { useDeviceType, useNativeLayoutMetrics } from "./native-layout-metrics";
+import { WorkspaceRailStatusContext } from "./workspace-rail-status-context";
+import { NativeWorkspaceTabActivityContext } from "./v5-workspace-context";
 import { HeaderItemsWidthContext } from "./header-items-width";
 import {
   SearchBar,
@@ -155,6 +157,7 @@ export function V5StackHeader(props: {
   readonly canGoBack: boolean;
   /** Workspace split columns share the vertical bar with the workspace tab bar. */
   readonly column?: "primary" | "detail";
+  readonly showWorkspaceStatus?: boolean;
   /** The workspace's compose action, shown as its own group in this column's bar. */
   readonly onCompose?: () => void;
   /** UIKit morphs search items that share an identifier between bars as columns change. */
@@ -165,6 +168,8 @@ export function V5StackHeader(props: {
   const theme = useMobileNavigationTheme();
   const nativeMetrics = useNativeLayoutMetrics();
   const deviceType = useDeviceType();
+  const railStatusItems = use(WorkspaceRailStatusContext);
+  const activity = use(NativeWorkspaceTabActivityContext);
   const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const searchRef = useRef<SearchBarCommands>(null);
   const itemProps = { tintColor: options.headerTintColor, canGoBack: props.canGoBack };
@@ -284,6 +289,20 @@ export function V5StackHeader(props: {
     leading.push({ type: "item", id: "custom-left", render: () => left });
   if (!options.unstable_headerRightItems && isValidElement(right))
     trailing.push({ type: "item", id: "custom-right", render: () => right });
+  if (
+    railStatusItems.length > 0 &&
+    props.showWorkspaceStatus === true &&
+    (activity?.active ?? true) &&
+    !activity?.headerOnly &&
+    (nativeMetrics?.verticalBarEdge ?? "none") !== "none" &&
+    options.headerShown !== false &&
+    (options.presentation === undefined || options.presentation === "card")
+  ) {
+    // Separate the low-priority status group so its overflow priority cannot be inherited by function keys.
+    if (trailing.length > 0)
+      trailing.push({ type: "spacer", id: "workspace-status-gap", sizing: "fixed", width: 8 });
+    trailing.push(...railStatusItems);
+  }
   const title = typeof options.headerTitle === "string" ? options.headerTitle : options.title;
   const titleElement =
     typeof options.headerTitle === "function"
@@ -304,19 +323,14 @@ export function V5StackHeader(props: {
     BAR_MARGINS +
     (props.canGoBack && options.headerBackVisible !== false ? BAR_BUTTON_WIDTH : 0) +
     (searchButton ? BAR_BUTTON_WIDTH : 0) +
-    [...leading, ...trailing].reduce(
-      (width, item) =>
+    [...leading, ...trailing].reduce((width, item) => {
+      // The status group and keyboard dismiss use the vertical bar, not the title row.
+      if (item.id === "dismiss-keyboard" || item.id.startsWith("workspace-status-")) return width;
+      return (
         width +
-        (item.type === "spacer"
-          ? item.sizing === "fixed"
-            ? item.width
-            : 0
-          : // The keyboard dismiss rides the vertical bar, not beside the title.
-            item.id === "dismiss-keyboard"
-            ? 0
-            : BAR_BUTTON_WIDTH),
-      0,
-    );
+        (item.type === "spacer" ? (item.sizing === "fixed" ? item.width : 0) : BAR_BUTTON_WIDTH)
+      );
+    }, 0);
   const titleStyle = StyleSheet.flatten(options.headerTitleStyle);
   const headerStyle = StyleSheet.flatten(options.headerStyle);
   const appearance = {
