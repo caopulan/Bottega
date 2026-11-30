@@ -4,10 +4,10 @@ import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource"
 import { getBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { View } from "react-native";
-import { LegendList } from "@legendapp/list/react-native";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import {
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
   splitMarkdown,
@@ -43,6 +43,12 @@ import {
 } from "../../native/SelectableMarkdownText";
 import { fileRoutePathSegments, resolveWorkspaceFilePath } from "./filePath";
 import { SourceFileSurface } from "./SourceFileSurface";
+import { createFilePreviewPositionMemory } from "./filePreviewPositions";
+
+const savedPositions = createFilePreviewPositionMemory<{
+  readonly index: number;
+  readonly viewOffset: number;
+}>();
 
 interface MarkdownPreviewStyles {
   readonly nativeTextStyle: NativeMarkdownTextStyle;
@@ -91,6 +97,7 @@ export function FileMarkdownPreview(props: {
   readonly environmentId: EnvironmentId;
   readonly markdown: string;
   readonly relativePath: string;
+  readonly positionKey?: string;
   readonly threadId: ThreadId | null;
   readonly onRefresh?: () => Promise<void> | void;
 }) {
@@ -263,6 +270,8 @@ export function FileMarkdownPreview(props: {
     </>
   );
   const markdown = maskMarkdownFrontmatter(props.markdown);
+  const listRef = useRef<LegendListRef>(null);
+  const saved = savedPositions.get(props.positionKey ?? null);
 
   // Only chunks near the viewport mount, so only they pay for the JS rewrites and native parse.
   const { chunks, definitions } = splitMarkdown(markdown);
@@ -278,8 +287,25 @@ export function FileMarkdownPreview(props: {
   return (
     <View className="flex-1 bg-sheet">
       <LegendList
+        ref={listRef}
         renderScrollComponent={NativeScrollView}
         contentInsetAdjustmentBehavior="automatic"
+        {...(saved
+          ? {
+              initialScrollIndex: {
+                index: Math.min(saved.index, Math.max(chunks.length - 1, 0)),
+                viewOffset: saved.viewOffset,
+              },
+            }
+          : {})}
+        onScroll={() => {
+          const state = listRef.current?.getState();
+          if (!state) return;
+          savedPositions.set(props.positionKey ?? null, {
+            index: state.start,
+            viewOffset: state.positionAtIndex(state.start) - state.scroll,
+          });
+        }}
         refreshControl={refreshControl}
         data={chunks}
         keyExtractor={(_chunk, index) => String(index)}

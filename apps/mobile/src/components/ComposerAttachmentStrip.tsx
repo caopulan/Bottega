@@ -42,6 +42,7 @@ export interface ComposerAttachmentStripProps {
     sourceIdentifier: string,
   ) => void;
   readonly onPressDocument?: (attachment: DraftComposerFileAttachment) => void;
+  readonly onAnnotate?: (attachment: DraftComposerImageAttachment) => void;
   readonly imageSize?: number;
   readonly imageBorderRadius?: number;
   readonly removeButtonPlacement?: "overlay" | "gutter";
@@ -61,6 +62,7 @@ type ComposerAttachmentThumbnailProps = {
     sourceIdentifier: string,
   ) => void;
   readonly onPressDocument?: (attachment: DraftComposerFileAttachment) => void;
+  readonly onAnnotate?: (attachment: DraftComposerImageAttachment) => void;
 };
 
 export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailProps) {
@@ -193,18 +195,28 @@ function ComposerImageAttachment(
 
 function ComposerAttachmentContent(props: ComposerAttachmentThumbnailProps) {
   const { attachment } = props;
+  const gt = useGT();
   // The document picker types every pick as a plain file, so a picture arrives here as one.
   if (attachment.type === "image" || imageMimeType(attachment) !== null) {
     const { source: _droppedSource, ...rest } = attachment;
+    const imageAttachment =
+      attachment.type === "image"
+        ? attachment
+        : { ...rest, type: "image" as const, previewUri: attachment.fileUri };
     return (
-      <ComposerImageAttachment
-        {...props}
-        attachment={
-          attachment.type === "image"
-            ? attachment
-            : { ...rest, type: "image", previewUri: attachment.fileUri }
-        }
-      />
+      <>
+        <ComposerImageAttachment {...props} attachment={imageAttachment} />
+        {props.onAnnotate ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Annotate {name}", { name: attachment.name })}
+            className="absolute bottom-1 right-1 size-7 items-center justify-center rounded-full bg-black/60"
+            onPress={() => props.onAnnotate?.(imageAttachment)}
+          >
+            <SymbolView name="pencil" size={13} tintColor="#ffffff" type="monochrome" />
+          </Pressable>
+        ) : null}
+      </>
     );
   }
   const onPressVideo = props.onPressVideo;
@@ -335,6 +347,7 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
                 onPressPreview={props.onPressPreview}
                 onPressVideo={props.onPressVideo}
                 onPressDocument={props.onPressDocument}
+                onAnnotate={props.onAnnotate}
               />
               <Pressable
                 accessibilityRole="button"

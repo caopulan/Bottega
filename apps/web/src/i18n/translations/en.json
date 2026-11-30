@@ -3294,10 +3294,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3309,10 +3306,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -8824,9 +8818,11 @@
   "a0115a6c72e4a254": "Sessions bill the project's Expo account. \"From the thread's project\" reads extra.eas.projectId from the project's app config.",
   "0e195fc3051aab63": "Expo Simulators needs a paid Expo account. A session runs for up to 115 minutes and stops early when it is idle for the idle minutes, so idle minutes must be less than session minutes.",
   "51871067d54921fa": "Saving restarts this host and stops its running sessions.",
+  "9ebfc83cc0465feb": "Could not save the environment avatar.",
   "d0bb4a98c15e4184": "Environment avatar",
   "a87212dee280b4c9": "None",
-  "9ebfc83cc0465feb": "Could not save the environment avatar.",
+  "b6cd95e8f29bcbe0": "Replace image",
+  "3b94d2f786e8ad58": "Upload image",
   "1d6c983879a0dfa5": "Connect to this environment to change its icon.",
   "cd60131716f88bfa": "Your session on this environment cannot change its settings.",
   "fff2176c30964955": "detected",
@@ -9602,8 +9598,6 @@
   "b0cbc9acb4698e63": "Color",
   "91547f3c1c36c209": "No icons found.",
   "8214922002800864": "Upload or drop a PNG, JPEG, WebP, GIF, AVIF, or SVG image.",
-  "b6cd95e8f29bcbe0": "Replace image",
-  "3b94d2f786e8ad58": "Upload image",
   "236f83dec2ef4eba": "Letters",
   "cd2acbace965052d": "One or two letters or numbers.",
   "fc10b8da35c8560e": "Or paste any emoji",

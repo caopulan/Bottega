@@ -24,10 +24,12 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { videoMimeType } from "@t3tools/shared/video";
 import {
+  documentPreviewUrl,
   filePreviewKind,
+  hostPreviewMimeTypeFromExtension,
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,
-  mediaMimeTypeFromExtension,
+  richDocumentPreviewKind,
 } from "@t3tools/shared/filePreview";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 
@@ -74,6 +76,7 @@ import { WorkspaceFileImagePreview } from "./WorkspaceFileImagePreview";
 import { WorkspaceFilePreviewError } from "./WorkspaceFilePreviewError";
 import { WorkspaceFileVideoPreview } from "./WorkspaceFileVideoPreview";
 import { WorkspaceFileWebPreview } from "./WorkspaceFileWebPreview";
+import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
 import {
   basename,
   fileHeaderSubtitle,
@@ -87,6 +90,7 @@ import {
   needsWorkspaceFileContents,
 } from "./filePath";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
+import { filePreviewPositionKey } from "./filePreviewPositions";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
 
 function FilesBrowserHeader(props: {
@@ -222,6 +226,7 @@ function defaultViewMode(path: string | null): FileViewMode {
       isVideoPreviewFile(path) ||
       isAudioPreviewFile(path) ||
       filePreviewKind({ name: path }) === "epub" ||
+      richDocumentPreviewKind({ name: path }) !== null ||
       filePreviewDelimiter({ name: path }) !== null)
     ? "preview"
     : "source";
@@ -267,6 +272,7 @@ function FileContent(props: {
   readonly fileContents: string | null;
   readonly fileError: string | null;
   readonly relativePath: string;
+  readonly positionKey: string | null;
   readonly threadId: ThreadId | null;
   readonly initialLine: number | null;
   readonly truncated: boolean;
@@ -286,10 +292,12 @@ function FileContent(props: {
   const isVideoFile = isVideoPreviewFile(props.relativePath);
   const isAudioFile = isAudioPreviewFile(props.relativePath);
   const isEpubFile = filePreviewKind({ name: props.relativePath }) === "epub";
+  const richDocumentKind = richDocumentPreviewKind({ name: props.relativePath });
   const needsAssetUrl =
     isVideoFile ||
     isAudioFile ||
     isEpubFile ||
+    richDocumentKind !== null ||
     (props.activeMode === "preview" && (isImageFile || isBrowserFile));
 
   if (needsAssetUrl && props.previewFailure !== null) {
@@ -324,6 +332,13 @@ function FileContent(props: {
 
   if (isEpubFile)
     return <EpubFilePreview uri={props.previewUri} name={basename(props.relativePath)} />;
+
+  if (richDocumentKind !== null) {
+    const documentUri = props.previewUri
+      ? documentPreviewUrl(props.previewUri, basename(props.relativePath))
+      : null;
+    return <WorkspaceFileWebPreview uri={documentUri} />;
+  }
 
   if (props.activeMode === "preview" && isImageFile) {
     if (isSvgImagePreviewFile(props.relativePath)) {
@@ -362,13 +377,17 @@ function FileContent(props: {
         </FilePreviewNotice>
       ) : null}
       {props.activeMode === "preview" && delimiter ? (
-        <DelimitedFilePreview table={parseDelimitedPreview(props.fileContents, delimiter)} />
+        <DelimitedFilePreview
+          table={parseDelimitedPreview(props.fileContents, delimiter)}
+          {...(props.positionKey ? { positionKey: props.positionKey } : {})}
+        />
       ) : props.activeMode === "preview" && isMarkdown ? (
         <FileMarkdownPreview
           cwd={props.cwd}
           environmentId={props.environmentId}
           markdown={props.fileContents}
           relativePath={props.relativePath}
+          {...(props.positionKey ? { positionKey: props.positionKey } : {})}
           threadId={props.threadId}
           onRefresh={props.onRefresh}
         />
@@ -707,6 +726,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const isVideoFile = relativePath !== null && isVideoPreviewFile(relativePath);
   const isAudioFile = relativePath !== null && !isVideoFile && isAudioPreviewFile(relativePath);
   const isEpubFile = relativePath !== null && filePreviewKind({ name: relativePath }) === "epub";
+  const richDocumentKind = relativePath ? richDocumentPreviewKind({ name: relativePath }) : null;
+  const isZipArchive = relativePath ? isZipFile({ name: relativePath, mimeType: "" }) : false;
   const isBrowserFile =
     relativePath !== null && !isVideoFile && isWorkspaceBrowserPreviewPath(relativePath);
   const isImageFile =
@@ -719,6 +740,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       isVideoFile ||
       isAudioFile ||
       isEpubFile ||
+      richDocumentKind !== null ||
       filePreviewDelimiter({ name: relativePath }) !== null);
   const activeMode =
     relativePath !== null && modeOverride?.path === relativePath
@@ -727,7 +749,11 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         ? "source"
         : defaultViewMode(relativePath);
   const resolvedActiveMode =
-    isVideoFile || isAudioFile || isEpubFile ? "preview" : canPreview ? activeMode : "source";
+    isVideoFile || isAudioFile || isEpubFile || richDocumentKind !== null
+      ? "preview"
+      : canPreview
+        ? activeMode
+        : "source";
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
   const needsFileContents = needsWorkspaceFileContents({
     relativePath,
@@ -760,7 +786,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const assetPreviewPath =
     !metadataPending &&
     directoryPath === null &&
-    (isBrowserFile || isImageFile || isVideoFile || isAudioFile || isEpubFile)
+    (isBrowserFile || isImageFile || isVideoFile || isAudioFile || isEpubFile || richDocumentKind)
       ? relativePath
       : null;
   const assetPreview = useWorkspaceFileAssetUrlState({
@@ -811,22 +837,26 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const fileContents = fullText ?? fileData?.contents ?? decodedText?.text ?? null;
   const fileTruncated =
     (fileData?.truncated === true && fullText === null) || decodedText?.truncated === true;
+  const shareResource = useMemo<AssetResource | null>(() => {
+    if (targetPath === null || relativePath === null) return null;
+    if (threadId !== null) {
+      return { _tag: "media-file", threadId, path: targetPath, disposition: "attachment" };
+    }
+    return cwd === null
+      ? null
+      : { _tag: "draft-workspace-file", cwd, path: relativePath, disposition: "attachment" };
+  }, [cwd, relativePath, targetPath, threadId]);
   const mediaSource: MediaActionsSource | undefined =
-    environmentId !== null &&
-    relativePath !== null &&
-    assetPreview.resource !== null &&
-    "path" in assetPreview.resource &&
-    typeof assetPreview.resource.path === "string" &&
-    (isImageFile || isVideoFile)
+    environmentId !== null && relativePath !== null && targetPath !== null && shareResource !== null
       ? {
-          reference: mediaFileReference(assetPreview.resource.path, cwd),
+          reference: mediaFileReference(targetPath, cwd),
           name: basename(relativePath),
           mimeType:
-            mediaMimeTypeFromExtension(relativePath.slice(relativePath.lastIndexOf("."))) ??
+            hostPreviewMimeTypeFromExtension(relativePath.slice(relativePath.lastIndexOf("."))) ??
             "application/octet-stream",
           environmentId,
           ...(threadId === null ? {} : { threadId }),
-          resource: assetPreview.resource,
+          resource: shareResource,
         }
       : undefined;
   const mediaActions = useMediaActions(mediaSource);
@@ -919,7 +949,13 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
 
   const fileMenuActions = (() => {
     if (relativePath === null) return [];
-    const canToggleMode = canPreview && !isImageFile && !isVideoFile && !isAudioFile && !isEpubFile;
+    const canToggleMode =
+      canPreview &&
+      !isImageFile &&
+      !isVideoFile &&
+      !isAudioFile &&
+      !isEpubFile &&
+      richDocumentKind === null;
     return [
       canToggleMode
         ? ({
@@ -1028,14 +1064,15 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           } as const)
         : null,
       resolvedActiveMode === "preview" &&
-      (isBrowserFile || isImageFile || isVideoFile || isAudioFile || isEpubFile)
+      (isBrowserFile || isImageFile || isVideoFile || isAudioFile || isEpubFile || richDocumentKind)
         ? ({
             id: "refresh",
             title: gt("Refresh", { $context: "verb, reloads the file" }),
             icon: "arrow.clockwise",
             inline: false,
             onPress: async () => {
-              if (isVideoFile || isAudioFile || isEpubFile) await assetPreview.refresh();
+              if (isVideoFile || isAudioFile || isEpubFile || richDocumentKind !== null)
+                await assetPreview.refresh();
               setPreviewRevision((current) => current + 1);
             },
           } as const)
@@ -1138,6 +1175,34 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   }
 
   const headerSubtitle = fileHeaderSubtitle(projectName, relativePath);
+  const readingPositionKey =
+    environmentId === null
+      ? null
+      : filePreviewPositionKey({
+          environmentId,
+          threadId: threadId ? String(threadId) : null,
+          cwd: cwd ?? "",
+          path: relativePath,
+          mode: resolvedActiveMode,
+        });
+
+  if (isZipArchive) {
+    return withInspector(
+      <ZipArchiveView
+        name={basename(relativePath)}
+        subtitle={headerSubtitle}
+        sizeBytes={metadata.data?.byteLength ?? 0}
+        uri={previewUri}
+        isLocal={false}
+        refresh={assetPreview.refresh}
+        environmentId={environmentId}
+        draftKey={null}
+        maxAttachmentBytes={undefined}
+        onSave={() => void mediaActions.share()}
+        onRemove={null}
+      />,
+    );
+  }
 
   return withInspector(
     <View className="flex-1 bg-sheet">
@@ -1166,6 +1231,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           fileError={decodedTextPending ? null : fileQuery.error}
           initialLine={targetLine}
           relativePath={relativePath}
+          positionKey={readingPositionKey}
           threadId={threadId}
           truncated={fileTruncated}
           selectable={selectingText}

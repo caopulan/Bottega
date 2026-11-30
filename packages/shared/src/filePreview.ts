@@ -14,23 +14,60 @@ import { parseUrl } from "./url.ts";
 import { videoMimeType } from "./video.ts";
 
 const EPUB_PREVIEW_PATH = "/epub-preview.html";
+const DOCUMENT_PREVIEW_PATH = "/document-preview.html";
 
-export function epubPreviewRequest(url: URL): { src: string; name: string } | null {
+function signedPreviewAsset(url: URL): { src: string; name: string } | null {
   const params = new URLSearchParams(url.hash.slice(1));
   const path = params.get("file");
   if (!path?.startsWith("/api/assets/")) return null;
   const asset = parseUrl(path, url.origin);
   if (asset?.origin !== url.origin || !asset.pathname.startsWith("/api/assets/")) return null;
-  return { src: asset.href, name: params.get("name")?.slice(0, 300) || "EPUB" };
+  return { src: asset.href, name: params.get("name")?.slice(0, 300) || "Document" };
 }
 
-export function epubPreviewUrl(uri: string, name: string) {
+function signedPreviewUrl(uri: string, name: string, path: string): string | null {
   const asset = parseUrl(uri);
   if (!asset || (asset.protocol !== "https:" && asset.protocol !== "http:")) return null;
   if (!asset.pathname.startsWith("/api/assets/") || asset.username || asset.password) return null;
-  const viewer = new URL(EPUB_PREVIEW_PATH, asset.origin);
+  const viewer = new URL(path, asset.origin);
   viewer.hash = new URLSearchParams({ file: asset.pathname + asset.search, name }).toString();
   return viewer.href;
+}
+
+export function epubPreviewRequest(url: URL): { src: string; name: string } | null {
+  const preview = signedPreviewAsset(url);
+  return preview ? { ...preview, name: preview.name === "Document" ? "EPUB" : preview.name } : null;
+}
+
+export function epubPreviewUrl(uri: string, name: string) {
+  return signedPreviewUrl(uri, name, EPUB_PREVIEW_PATH);
+}
+
+export type RichDocumentPreviewKind = Exclude<OfficePreviewKind, "epub"> | "archive" | "sqlite";
+
+export function richDocumentPreviewKind(file: {
+  readonly name: string;
+  readonly mimeType?: string;
+}): RichDocumentPreviewKind | null {
+  const kind = filePreviewKind(file);
+  if (kind === "archive" || kind === "sqlite") return kind;
+  const office = officePreviewKind(file);
+  return office !== null && office !== "epub" ? office : null;
+}
+
+export function documentPreviewRequest(
+  url: URL,
+): { src: string; name: string; kind: RichDocumentPreviewKind } | null {
+  const preview = signedPreviewAsset(url);
+  if (!preview) return null;
+  const kind = richDocumentPreviewKind({ name: preview.name });
+  return kind ? { ...preview, kind } : null;
+}
+
+export function documentPreviewUrl(uri: string, name: string) {
+  return richDocumentPreviewKind({ name: name })
+    ? signedPreviewUrl(uri, name, DOCUMENT_PREVIEW_PATH)
+    : null;
 }
 
 export type FilePreviewKind =

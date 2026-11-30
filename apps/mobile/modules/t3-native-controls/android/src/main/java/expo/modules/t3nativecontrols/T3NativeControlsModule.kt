@@ -1,5 +1,6 @@
 package expo.modules.t3nativecontrols
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -17,9 +18,12 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.net.URI
+import kotlin.concurrent.thread
 
 class T3NativeControlsModule : Module() {
   private var filePreviewPromise: Promise? = null
+  private var folderPromise: Promise? = null
+  private var folderMaxFiles = 1
 
   @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
   override fun definition() = ModuleDefinition {
@@ -37,6 +41,24 @@ class T3NativeControlsModule : Module() {
     Function("is24HourFormat") {
       val context = appContext.reactContext ?: error("The app is not active.")
       DateFormat.is24HourFormat(context)
+    }
+
+    AsyncFunction("pickFolder") { maxFiles: Int, promise: Promise ->
+      val activity = appContext.currentActivity ?: error("The app is not active.")
+      check(folderPromise == null) { "A folder picker is already open." }
+      folderPromise = promise
+      folderMaxFiles = maxFiles
+      try {
+        activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 7344)
+      } catch (error: Exception) {
+        folderPromise = null
+        throw error
+      }
+    }
+
+    AsyncFunction("annotateImage") { uri: String, strokes: List<Map<String, Any>>, outputName: String ->
+      val context = appContext.reactContext ?: error("The app is not active.")
+      annotateImageToCache(context, uri, strokes, outputName)
     }
 
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
@@ -79,10 +101,27 @@ class T3NativeControlsModule : Module() {
       }
     }
 
-    OnActivityResult { _, (requestCode) ->
+    OnActivityResult { _, (requestCode, resultCode, data) ->
       if (requestCode == 7343) {
         filePreviewPromise?.resolve(null)
         filePreviewPromise = null
+      }
+      if (requestCode == 7344) {
+        val pending = folderPromise
+        folderPromise = null
+        val tree = data?.data
+        if (resultCode != Activity.RESULT_OK || tree == null) {
+          pending?.resolve(null)
+        } else {
+          val context = appContext.reactContext
+          thread {
+            try {
+              pending?.resolve(copyFolderToCache(context!!, tree, folderMaxFiles))
+            } catch (error: Exception) {
+              pending?.reject(error)
+            }
+          }
+        }
       }
     }
 

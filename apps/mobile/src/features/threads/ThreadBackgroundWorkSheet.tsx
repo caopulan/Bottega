@@ -16,6 +16,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { environmentThreadShells } from "../../state/threads";
+import { ThreadStatusSections } from "./ThreadStatusSections";
 
 const KIND_LABELS = {
   subagent: msg("Subagent"),
@@ -51,6 +52,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
       contentContainerClassName="px-5 pb-6"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
+      <ThreadStatusSections environmentId={target.environmentId} threadId={target.threadId} />
       {presentation === null ? (
         <Text className="pt-6 text-center text-sm text-foreground-muted">
           <T>Nothing running in the background.</T>

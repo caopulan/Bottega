@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   filePreviewKind,
   decodeFilePreviewText,
+  documentPreviewRequest,
+  documentPreviewUrl,
   epubPreviewRequest,
   epubPreviewUrl,
   FILE_TEXT_PREVIEW_MAX_BYTES,
@@ -24,6 +26,22 @@ describe("workspace file previews", () => {
     expect(epubPreviewUrl("file:///user/Example.epub", "Example.epub")).toBeNull();
     viewer.hash = new URLSearchParams({ file: "/api/assets/../../admin" }).toString();
     expect(epubPreviewRequest(viewer)).toBeNull();
+  });
+
+  it("passes a same-origin Office document to the shared rich preview", () => {
+    const source = "https://code.example/api/assets/signed/Report.docx?version=1";
+    const viewer = new URL(documentPreviewUrl(source, "Report #1.docx")!);
+    expect(viewer.pathname).toBe("/document-preview.html");
+    expect(viewer.search).toBe("");
+    expect(documentPreviewRequest(viewer)).toEqual({
+      src: source,
+      name: "Report #1.docx",
+      kind: "docx",
+    });
+    expect(documentPreviewUrl(source, "plain.txt")).toBeNull();
+    expect(documentPreviewUrl("file:///tmp/Report.docx", "Report.docx")).toBeNull();
+    viewer.hash = new URLSearchParams({ file: "/api/assets/file", name: "plain.txt" }).toString();
+    expect(documentPreviewRequest(viewer)).toBeNull();
   });
 
   it.each([

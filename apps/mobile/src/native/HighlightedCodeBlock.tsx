@@ -1,6 +1,6 @@
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
-import { Pressable, ScrollView, Text } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 
 import { Menu } from "../components/ui/Menu";
@@ -49,11 +49,14 @@ export function HighlightedCodeBlock(props: {
   readonly scheme: HighlightScheme;
   readonly textStyle: NativeMarkdownTextStyle;
   readonly codeStyle: NonNullable<MarkdownStyle["codeBlock"]>;
+  readonly renderPreview?: (code: string) => ReactNode;
 }) {
   const { code, codeStyle, textStyle } = props;
   const gt = useGT();
   const resolve = useMessages();
   const [wrapped, setWrapped] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const preview = showPreview && props.complete && props.renderPreview !== undefined;
   const lines = useMarkdownCodeHighlight({
     code,
     language: props.language,
@@ -107,6 +110,15 @@ export function HighlightedCodeBlock(props: {
       textStyle={textStyle}
       actions={
         <>
+          {props.renderPreview && props.complete ? (
+            <CodeBlockHeaderButton
+              icon={preview ? "chevron.left.forwardslash.chevron.right" : "eye"}
+              label={preview ? gt("Show markdown source") : gt("Show rendered markdown")}
+              textStyle={textStyle}
+              active={preview}
+              onPress={() => setShowPreview((value) => !value)}
+            />
+          ) : null}
           <CodeBlockHeaderButton
             icon="text.alignleft"
             label={wrapped ? gt("Disable line wrap") : gt("Wrap lines")}
@@ -123,7 +135,9 @@ export function HighlightedCodeBlock(props: {
         </>
       }
     >
-      {wrapped ? (
+      {preview ? (
+        <View style={{ padding: codeStyle.padding }}>{props.renderPreview?.(code)}</View>
+      ) : wrapped ? (
         content
       ) : (
         <ScrollView

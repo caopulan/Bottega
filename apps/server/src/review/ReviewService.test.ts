@@ -1,10 +1,32 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ProjectId } from "@t3tools/contracts";
+
+class TestGitError extends Schema.TaggedError<TestGitError>()("TestGitError", {
+  cwd: Schema.String,
+  args: Schema.Array(Schema.String),
+  exitCode: Schema.Number,
+}) {}
+
+const git = (cwd: string, args: readonly string[]) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const child = yield* spawner.spawn(
+      ChildProcess.make("git", ["-C", cwd, ...args], { cwd: process.cwd() }),
+    );
+    const [, , exitCode] = yield* Effect.all(
+      [Stream.runDrain(child.stdout), Stream.runDrain(child.stderr), child.exitCode],
+      { concurrency: "unbounded" },
+    );
+    if (exitCode !== 0) return yield* new TestGitError({ cwd, args, exitCode });
+  });
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -26,6 +48,7 @@ function layer(input: {
   readonly trackedFolders?: ReadonlyArray<string>;
   readonly threadWorktrees?: ReadonlyArray<{ worktreePath: string; deleted?: boolean }>;
   readonly gitWorktrees?: ReadonlyArray<string>;
+  readonly gitRepository?: boolean;
 }) {
   const projectRoots = input.projectRoots ?? [];
   return ReviewService.layer.pipe(
@@ -85,7 +108,7 @@ function layer(input: {
         detect: (request) =>
           Effect.sync(() => {
             input.detectCalls?.push({ cwd: request.cwd });
-            return null;
+            return input.gitRepository ? ({ kind: "git" } as never) : null;
           }),
       }),
     ),
@@ -285,6 +308,47 @@ describe("ReviewService", () => {
         const error = yield* review(cwd).pipe(Effect.flip);
         assert.strictEqual(error._tag, "VcsRepositoryDetectionError");
       }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reads committed and working-tree image versions", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-image-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-review-base-" });
+      const previous = Uint8Array.from([137, 80, 78, 71, 1]);
+      const current = Uint8Array.from([137, 80, 78, 71, 2]);
+      yield* git(workspaceRoot, ["init"]);
+      yield* git(workspaceRoot, ["config", "user.email", "test@example.com"]);
+      yield* git(workspaceRoot, ["config", "user.name", "Test"]);
+      yield* fs.writeFile(`${workspaceRoot}/pixel.png`, previous);
+      yield* git(workspaceRoot, ["add", "pixel.png"]);
+      yield* git(workspaceRoot, ["commit", "-m", "previous image"]);
+      yield* fs.writeFile(`${workspaceRoot}/pixel.png`, current);
+
+      const result = yield* Effect.gen(function* () {
+        const review = yield* ReviewService.ReviewService;
+        return yield* review.getDiffImageContents({
+          cwd: workspaceRoot,
+          sourceKind: "working-tree",
+          changeType: "change",
+          baseRef: null,
+          headRef: null,
+          oldPath: "pixel.png",
+          newPath: "pixel.png",
+        });
+      }).pipe(Effect.provide(layer({ workspaceRoot, baseDir, gitRepository: true })));
+
+      assert.strictEqual(result.oldImage?.mimeType, "image/png");
+      assert.strictEqual(result.newImage?.mimeType, "image/png");
+      assert.deepStrictEqual(
+        Buffer.from(result.oldImage!.dataUrl.split(",")[1]!, "base64"),
+        Buffer.from(previous),
+      );
+      assert.deepStrictEqual(
+        Buffer.from(result.newImage!.dataUrl.split(",")[1]!, "base64"),
+        Buffer.from(current),
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

@@ -8,6 +8,7 @@ const imageFiles = new Map<string, string>();
 const mocks = vi.hoisted(() => ({
   documentUri: "file:///documents",
   pickFile: vi.fn(),
+  pickFolder: vi.fn(),
   pickMedia: vi.fn(),
   copy: vi.fn(),
   delete: vi.fn(),
@@ -87,6 +88,7 @@ vi.mock("expo-file-system", () => {
 
 vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: mocks.pickMedia }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: mocks.pickFile }));
+vi.mock("./nativeControls", () => ({ pickNativeFolder: mocks.pickFolder }));
 vi.mock("expo-image-manipulator", () => ({
   SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" },
   ImageManipulator: { manipulate: mocks.manipulate },
@@ -97,6 +99,7 @@ import {
   persistComposerAttachmentFile,
   isComposerImageAttachment,
   pickComposerFiles,
+  pickComposerFolder,
   pickComposerImages,
   pickComposerMedia,
   removePersistedComposerAttachmentFile,
@@ -118,6 +121,7 @@ describe("composer file attachments", () => {
   beforeEach(() => {
     mocks.documentUri = "file:///documents";
     mocks.pickFile.mockReset();
+    mocks.pickFolder.mockReset();
     mocks.pickMedia.mockReset();
     mocks.copy.mockReset();
     mocks.delete.mockReset();
@@ -550,6 +554,33 @@ describe("composer file attachments", () => {
       });
       expect(mocks.manipulate).not.toHaveBeenCalled();
       expect(mocks.delete).not.toHaveBeenCalled();
+    });
+
+    it("preserves folder-relative paths and reports a truncated selection", async () => {
+      mocks.pickFolder.mockResolvedValue({
+        files: [
+          {
+            uri: "file:///cache/import/main.ts",
+            name: "Folder/src/main.ts",
+            mimeType: "text/typescript",
+            sizeBytes: 3,
+          },
+        ],
+        truncated: true,
+      });
+      sizeOtherFilesAs(3);
+
+      const result = await pickComposerFolder({ existingCount: 0 });
+
+      expect(mocks.pickFolder).toHaveBeenCalledWith(100);
+      expect(result.files).toEqual([
+        expect.objectContaining({
+          type: "file",
+          name: "Folder/src/main.ts",
+          fileUri: `${STORED}-Folder-src-main.ts`,
+        }),
+      ]);
+      expect(result.error).toContain("100");
     });
 
     it.each([

@@ -148,6 +148,11 @@ export function createReviewEnvironmentAtoms<R, E>(
           }),
         ),
     }),
+    diffImageContents: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:review:diff-image-contents",
+      tag: WS_METHODS.reviewGetDiffImageContents,
+      staleTimeMs: 60_000,
+    }),
     diffFileContents: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:review:diff-file-contents",
       tag: WS_METHODS.reviewGetDiffFileContents,

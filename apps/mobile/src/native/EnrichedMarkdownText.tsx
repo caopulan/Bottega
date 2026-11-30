@@ -25,7 +25,10 @@ import {
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
 import { codeFenceRenderer } from "./codeBlockMarkdown";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
+import { MarkdownTableView } from "./MarkdownTableView";
+import { splitMarkdownTables } from "../lib/markdownTables";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
@@ -192,6 +195,7 @@ function codeBlockElement(
   scheme: HighlightScheme,
   accessibilityLabels: AccessibilityLabels,
   selectionMenuConfig: TextSelectionMenuConfig,
+  renderMarkdownPreview: (code: string) => ReactElement,
 ): ReactElement | undefined {
   const renderer = codeFenceRenderer(block.language, mathRenderingEnabled);
   if (renderer.kind === "mermaid") {
@@ -226,6 +230,9 @@ function codeBlockElement(
         scheme={scheme}
         textStyle={textStyle}
         codeStyle={markdownStyle.codeBlock}
+        {...(/^(?:markdown|md)$/i.test(block.language)
+          ? { renderPreview: renderMarkdownPreview }
+          : {})}
       />
     );
   }
@@ -431,6 +438,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         themeAppearance,
         accessibilityLabels,
         selectionMenuConfig,
+        (code) => (
+          <MobileEnrichedMarkdownText {...props} markdown={maskMarkdownFrontmatter(code)} />
+        ),
       ),
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
@@ -460,55 +470,67 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           marginBottom: props.marginBottom,
         }}
       >
-        <EnrichedMarkdownText
-          markdown={markdown}
-          markdownStyle={markdownStyle}
-          writingDirection={props.writingDirection}
-          onLinksChange={onLinksChange}
-          renderers={renderers}
-          resolveImageSource={resolveNativeImageSource}
-          onImagePress={
-            props.onImagePress || props.onLinkPress
-              ? ({ url }) => (props.onImagePress ?? props.onLinkPress)?.(url)
-              : undefined
-          }
-          linkRecognition={linkRecognition}
-          containerStyle={{ flexShrink: 1, minWidth: 0 }}
-          flavor="github"
-          selectable
-          contextMenuItems={
-            props.onCiteText
-              ? [
-                  {
-                    text: gt("Cite", { $context: "verb, quote selected text" }),
-                    icon: "quote.bubble",
-                    onPress: ({ text }) => props.onCiteText?.(text),
-                  },
-                ]
-              : undefined
-          }
-          selectionClipboard={selectionClipboard}
-          selectionMenuConfig={selectionMenuConfig}
-          selectionColor={props.textStyle.selectionColor}
-          selectionHandleColor={props.textStyle.selectionHandleColor}
-          md4cFlags={{
-            latexMath: mathRenderingEnabled,
-            hardSoftBreaks: props.preserveSoftBreaks ?? false,
-            admonitions: true,
-            preserveWindowsPaths: true,
-          }}
-          enableTaskListItemToggle={props.onTaskListItemPress !== undefined}
-          onTaskListItemPress={props.onTaskListItemPress}
-          enableCodeBlockWrapToggle
-          spoilerOverlay="solid"
-          onLinkPress={
-            props.onLinkPress || props.onImagePress ? ({ url }) => onLinkPress(url) : undefined
-          }
-          onLinkLongPress={onLinkLongPress}
-          linkContextMenuItems={linkContextMenuItems}
-          linkPillContent={linkPillContent}
-          accessibilityLabels={accessibilityLabels}
-        />
+        {splitMarkdownTables(markdown).map((segment) =>
+          segment.kind === "table" ? (
+            <MarkdownTableView
+              key={`table:${segment.start}`}
+              table={segment.table}
+              textStyle={props.textStyle}
+              renderCell={(cell) => <MobileEnrichedMarkdownText {...props} markdown={cell} />}
+            />
+          ) : (
+            <EnrichedMarkdownText
+              key={`markdown:${segment.start}`}
+              markdown={segment.markdown}
+              markdownStyle={markdownStyle}
+              writingDirection={props.writingDirection}
+              onLinksChange={onLinksChange}
+              renderers={renderers}
+              resolveImageSource={resolveNativeImageSource}
+              onImagePress={
+                props.onImagePress || props.onLinkPress
+                  ? ({ url }) => (props.onImagePress ?? props.onLinkPress)?.(url)
+                  : undefined
+              }
+              linkRecognition={linkRecognition}
+              containerStyle={{ flexShrink: 1, minWidth: 0 }}
+              flavor="github"
+              selectable
+              contextMenuItems={
+                props.onCiteText
+                  ? [
+                      {
+                        text: gt("Cite", { $context: "verb, quote selected text" }),
+                        icon: "quote.bubble",
+                        onPress: ({ text }) => props.onCiteText?.(text),
+                      },
+                    ]
+                  : undefined
+              }
+              selectionClipboard={selectionClipboard}
+              selectionMenuConfig={selectionMenuConfig}
+              selectionColor={props.textStyle.selectionColor}
+              selectionHandleColor={props.textStyle.selectionHandleColor}
+              md4cFlags={{
+                latexMath: mathRenderingEnabled,
+                hardSoftBreaks: props.preserveSoftBreaks ?? false,
+                admonitions: true,
+                preserveWindowsPaths: true,
+              }}
+              enableTaskListItemToggle={props.onTaskListItemPress !== undefined}
+              onTaskListItemPress={props.onTaskListItemPress}
+              enableCodeBlockWrapToggle
+              spoilerOverlay="solid"
+              onLinkPress={
+                props.onLinkPress || props.onImagePress ? ({ url }) => onLinkPress(url) : undefined
+              }
+              onLinkLongPress={onLinkLongPress}
+              linkContextMenuItems={linkContextMenuItems}
+              linkPillContent={linkPillContent}
+              accessibilityLabels={accessibilityLabels}
+            />
+          ),
+        )}
       </View>
     );
   };

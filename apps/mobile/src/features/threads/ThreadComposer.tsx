@@ -61,6 +61,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
+import { ComposerImageAnnotationModal } from "../../components/ComposerImageAnnotationModal";
 import {
   ComposerAttachmentStrip,
   ComposerAttachmentThumbnail,
@@ -86,7 +87,9 @@ import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
   composerStripAttachments,
   type DraftComposerFileAttachment,
+  type DraftComposerImageAttachment,
 } from "../../lib/composerImages";
+import { appendComposerDraftAttachments } from "../../state/use-composer-drafts";
 import { composerAttachmentUploadKey } from "../../lib/composerAttachmentUploadQueue";
 import {
   buildModelOptions,
@@ -179,6 +182,7 @@ export interface ThreadComposerProps {
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onPickDraftMedia: () => Promise<void>;
   readonly onPickDraftFiles: () => Promise<void>;
+  readonly onPickDraftFolder: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
   readonly onRemoveDraftImage: (imageId: string) => void;
@@ -298,6 +302,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
+  const [annotationAttachment, setAnnotationAttachment] =
+    useState<DraftComposerImageAttachment | null>(null);
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
   const readResetGeneration = useComposerDraftResetGeneration(composerDraftKey);
@@ -682,6 +688,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             attachments={stripAttachments}
             pendingImageCount={pendingNativeImageCount}
             onRemove={isSubmissionLocked ? () => undefined : props.onRemoveDraftImage}
+            onAnnotate={isSubmissionLocked ? undefined : setAnnotationAttachment}
             onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
             onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
             onPressDocument={
@@ -880,6 +887,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 supportsFiles={props.serverConfig !== null}
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
+                onPickFolder={props.onPickDraftFolder}
               />
               <Animated.View
                 className="min-w-0 flex-1"
@@ -1196,6 +1204,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
       <VideoPreviewModal source={previewVideo} onRequestClose={closePreview} />
       <FilePreviewModal source={previewFile} onRequestClose={closePreview} />
+      {annotationAttachment ? (
+        <ComposerImageAnnotationModal
+          attachment={annotationAttachment}
+          onSave={(attachment) =>
+            appendComposerDraftAttachments(composerDraftKey, [attachment], {
+              appendReference: true,
+            }) === 0
+          }
+          onRequestClose={() => setAnnotationAttachment(null)}
+        />
+      ) : null}
     </Animated.View>
   );
 };

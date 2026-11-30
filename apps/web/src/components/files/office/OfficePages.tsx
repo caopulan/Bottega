@@ -2,6 +2,7 @@
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
 import {
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -9,6 +10,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPositionMemory, PreviewPositionKey } from "../previewPosition";
+
+const savedPositions = createPositionMemory<{ readonly index: number; readonly offset: number }>();
 
 export type PageSize = {
   readonly width: number;
@@ -34,6 +38,9 @@ export function OfficePages(props: {
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useRef(new Map<number, HTMLDivElement>());
+  const positionKey = useContext(PreviewPositionKey);
+  const [saved] = useState(() => savedPositions.get(positionKey));
+  const restored = useRef<string | null>(null);
   const [width, setWidth] = useState(0);
   const [settledWidth, setSettledWidth] = useState(0);
   const [mounted, setMounted] = useState(6);
@@ -60,6 +67,15 @@ export function OfficePages(props: {
     const timer = setTimeout(() => setMounted((n) => Math.min(props.pages.length, n + 50)), 0);
     return () => clearTimeout(timer);
   }, [mounted, props.pages.length]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore a reopened document after its saved page has mounted.
+  useEffect(() => {
+    if (!saved || saved.index >= mounted || restored.current === positionKey) return;
+    const root = scroller.current;
+    const row = rows.current.get(saved.index);
+    if (!root || !row) return;
+    root.scrollTo({ top: row.offsetTop + saved.offset - 24 });
+    restored.current = positionKey;
+  }, [mounted, positionKey, saved]);
   useImperativeHandle(
     props.scrollRef,
     () =>
@@ -80,7 +96,17 @@ export function OfficePages(props: {
       data-office-pages
       onScroll={() => {
         const root = scroller.current;
-        if (!root || !props.onPageChange) return;
+        if (!root) return;
+        const ordered = [...rows.current].sort(([a], [b]) => a - b);
+        const visible = ordered.find(
+          ([, row]) => row.offsetTop + row.offsetHeight > root.scrollTop + 24,
+        );
+        if (visible)
+          savedPositions.set(positionKey, {
+            index: visible[0],
+            offset: root.scrollTop + 24 - visible[1].offsetTop,
+          });
+        if (!props.onPageChange) return;
         if (
           root.scrollHeight > root.clientHeight &&
           root.scrollTop + root.clientHeight >= root.scrollHeight - 1
@@ -88,12 +114,7 @@ export function OfficePages(props: {
           props.onPageChange(Math.min(mounted, props.pages.length) - 1);
           return;
         }
-        for (const [index, row] of [...rows.current].sort(([a], [b]) => a - b)) {
-          if (row.offsetTop + row.offsetHeight > root.scrollTop + 24) {
-            props.onPageChange(index);
-            break;
-          }
-        }
+        if (visible) props.onPageChange(visible[0]);
       }}
     >
       <div className="flex flex-col items-center gap-4 py-6">

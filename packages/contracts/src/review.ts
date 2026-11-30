@@ -110,6 +110,24 @@ export const ReviewDiffFileContentsResult = Schema.Struct({
 });
 export type ReviewDiffFileContentsResult = typeof ReviewDiffFileContentsResult.Type;
 
+export const ReviewDiffImageContentsInput = Schema.Struct({
+  ...ReviewDiffFileContentsInput.fields,
+  headRevisionOnly: Schema.optionalKey(Schema.Boolean),
+});
+export type ReviewDiffImageContentsInput = typeof ReviewDiffImageContentsInput.Type;
+
+export const ReviewDiffImage = Schema.Struct({
+  dataUrl: TrimmedNonEmptyString,
+  mimeType: TrimmedNonEmptyString,
+});
+export type ReviewDiffImage = typeof ReviewDiffImage.Type;
+
+export const ReviewDiffImageContentsResult = Schema.Struct({
+  oldImage: Schema.NullOr(ReviewDiffImage),
+  newImage: Schema.NullOr(ReviewDiffImage),
+});
+export type ReviewDiffImageContentsResult = typeof ReviewDiffImageContentsResult.Type;
+
 export const ReviewDiffPreviewResult = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   generatedAt: Schema.DateTimeUtc,

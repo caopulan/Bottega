@@ -49,6 +49,8 @@ import {
 import { NATIVE_REVIEW_DIFF_CONTENT_WIDTH } from "./nativeReviewDiffAdapter";
 import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCodeSurface";
 import { useReviewDiffData } from "./useReviewDiffData";
+import { ReviewImageDiff } from "./ReviewImageDiff";
+import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
 import { useReviewDiffPrewarming } from "./useReviewDiffPrewarming";
 import { useReviewFileVisibility } from "./reviewFileVisibility";
 import { useReviewSections } from "./useReviewSections";
@@ -469,6 +471,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
   // Expo may return null before registration or in older binaries; use the fallback.
   const NativeReviewDiffView = resolveNativeReviewDiffView();
   const nativeReviewDiffViewRef = useRef<NativeReviewDiffViewHandle>(null);
+  const [visibleFileSelection, setVisibleFileSelection] = useState<{
+    readonly key: string | null;
+    readonly fileId: string | null;
+  } | null>(null);
   const showcasedReviewDrawRef = useRef<string | null>(null);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const handlePullToRefresh = async () => {
@@ -525,6 +531,28 @@ export function ReviewSheet(props: ReviewSheetProps) {
     SHOWCASE_ENABLED && parsedDiff.kind === "files" && selectedSection
       ? `${reviewCache.threadKey}:${selectedSection.id}:${nativeBridge.tokensResetKey}:${nativeBridge.themeId}`
       : null;
+  const visibleFileId =
+    visibleFileSelection?.key === reviewContentKey ? visibleFileSelection.fileId : null;
+  const visibleImageFile =
+    parsedDiff.kind === "files"
+      ? (parsedDiff.files.find(
+          (file) => file.id === visibleFileId && isWorkspaceImagePreviewPath(file.path),
+        ) ?? null)
+      : null;
+  const visibleImageSource = selectedSection?.source;
+  const reviewImageInput =
+    visibleImageFile && visibleImageSource && selectedThreadCwd
+      ? {
+          cwd: selectedThreadCwd,
+          sourceKind: visibleImageSource.kind,
+          changeType: visibleImageFile.changeType,
+          baseRef: visibleImageSource.baseRef,
+          headRef: visibleImageSource.headRef,
+          oldPath: visibleImageFile.previousPath ?? visibleImageFile.path,
+          newPath: visibleImageFile.path,
+        }
+      : null;
+
   const handleNativeDebug = (event: NativeSyntheticEvent<Record<string, unknown>>) => {
     nativeBridge.onDebug(event);
     if (
@@ -545,6 +573,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     );
   };
   const handleSelectFile = async (fileId: string | null) => {
+    setVisibleFileSelection({ key: reviewContentKey, fileId });
     loadVisibleFile(fileId, true);
     commentSelection.clearSelection();
     if (fileId !== null && collapsedFileIds.includes(fileId)) {
@@ -564,8 +593,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const handleVisibleFileChange = (
     event: NativeSyntheticEvent<{ readonly fileId?: string | null }>,
   ) => {
-    loadVisibleFile(event.nativeEvent.fileId ?? null);
-    reviewFileNavigatorRef.current?.setVisibleFile(event.nativeEvent.fileId ?? null);
+    const fileId = event.nativeEvent.fileId ?? null;
+    setVisibleFileSelection({ key: reviewContentKey, fileId });
+    loadVisibleFile(fileId);
+    reviewFileNavigatorRef.current?.setVisibleFile(fileId);
   };
   const renderInspector = () => (
     <ReviewFileNavigator
@@ -762,38 +793,42 @@ export function ReviewSheet(props: ReviewSheetProps) {
               >
                 {listHeader}
                 <View className="min-w-0 flex-1" collapsable={false}>
-                  {/* oxlint-disable-next-line react/static-components -- The resolver returns a cached native component with stable identity. */}
-                  <NativeReviewDiffView
-                    collapsable={false}
-                    testID="review-native-diff-view"
-                    refreshing={
-                      isPullRefreshing || isSelectedSectionPending || areFilePatchesPending
-                    }
-                    onPullToRefresh={() => void handlePullToRefresh()}
-                    style={StyleSheet.absoluteFill}
-                    appearanceScheme={selectedTheme}
-                    collapsedFileIdsJson={nativeBridge.collapsedFileIdsJson}
-                    collapsedCommentIdsJson={nativeBridge.collapsedCommentIdsJson}
-                    contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
-                    contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
-                    contentInsetTop={listHeader ? 0 : topContentInset}
-                    contentInsetBottom={bottomContentInset}
-                    nativeViewRef={nativeReviewDiffViewRef}
-                    rowHeight={nativeReviewDiffStyle.rowHeight}
-                    rowsJson={nativeBridge.rowsJson}
-                    selectedRowIdsJson={nativeBridge.selectedRowIdsJson}
-                    styleJson={nativeBridge.styleJson}
-                    themeJson={nativeBridge.themeJson}
-                    tokensPatchJson={nativeBridge.tokensPatchJson}
-                    tokensResetKey={nativeBridge.tokensResetKey}
-                    viewedFileIdsJson={nativeBridge.viewedFileIdsJson}
-                    onDebug={handleNativeDebug}
-                    onPressLine={commentSelection.onPressLine}
-                    onVisibleFileChange={handleVisibleFileChange}
-                    onToggleComment={nativeBridge.onToggleComment}
-                    onToggleFile={handleNativeToggleFile}
-                    onToggleViewedFile={handleNativeToggleViewedFile}
-                  />
+                  {reviewImageInput ? (
+                    <ReviewImageDiff environmentId={environmentId} input={reviewImageInput} />
+                  ) : (
+                    /* oxlint-disable-next-line react/static-components -- The resolver returns a cached native component with stable identity. */
+                    <NativeReviewDiffView
+                      collapsable={false}
+                      testID="review-native-diff-view"
+                      refreshing={
+                        isPullRefreshing || isSelectedSectionPending || areFilePatchesPending
+                      }
+                      onPullToRefresh={() => void handlePullToRefresh()}
+                      style={StyleSheet.absoluteFill}
+                      appearanceScheme={selectedTheme}
+                      collapsedFileIdsJson={nativeBridge.collapsedFileIdsJson}
+                      collapsedCommentIdsJson={nativeBridge.collapsedCommentIdsJson}
+                      contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
+                      contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
+                      contentInsetTop={listHeader ? 0 : topContentInset}
+                      contentInsetBottom={bottomContentInset}
+                      nativeViewRef={nativeReviewDiffViewRef}
+                      rowHeight={nativeReviewDiffStyle.rowHeight}
+                      rowsJson={nativeBridge.rowsJson}
+                      selectedRowIdsJson={nativeBridge.selectedRowIdsJson}
+                      styleJson={nativeBridge.styleJson}
+                      themeJson={nativeBridge.themeJson}
+                      tokensPatchJson={nativeBridge.tokensPatchJson}
+                      tokensResetKey={nativeBridge.tokensResetKey}
+                      viewedFileIdsJson={nativeBridge.viewedFileIdsJson}
+                      onDebug={handleNativeDebug}
+                      onPressLine={commentSelection.onPressLine}
+                      onVisibleFileChange={handleVisibleFileChange}
+                      onToggleComment={nativeBridge.onToggleComment}
+                      onToggleFile={handleNativeToggleFile}
+                      onToggleViewedFile={handleNativeToggleViewedFile}
+                    />
+                  )}
                 </View>
               </View>
             </View>

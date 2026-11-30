@@ -3294,10 +3294,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ]
+      "c": [" ", "no computador que abriu esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3309,10 +3306,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ]
+      "c": [" ", "· quem executar recebe este acesso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -8814,9 +8808,11 @@
   "a0115a6c72e4a254": "As sessões são cobradas na conta Expo do projeto. \"Do projeto da thread\" lê extra.eas.projectId da configuração do app do projeto.",
   "0e195fc3051aab63": "O Expo Simulators exige uma conta Expo paga. Uma sessão dura até 115 minutos e para antes quando fica inativa pelos minutos de inatividade, então os minutos de inatividade devem ser menores que os minutos de sessão.",
   "51871067d54921fa": "Salvar reinicia este host e encerra as sessões em execução.",
+  "9ebfc83cc0465feb": "Não foi possível salvar o avatar do ambiente.",
   "d0bb4a98c15e4184": "Avatar do ambiente",
   "a87212dee280b4c9": "Nenhum",
-  "9ebfc83cc0465feb": "Não foi possível salvar o avatar do ambiente.",
+  "b6cd95e8f29bcbe0": "Substituir imagem",
+  "3b94d2f786e8ad58": "Enviar imagem",
   "1d6c983879a0dfa5": "Conecte-se a este ambiente para alterar o ícone.",
   "cd60131716f88bfa": "Sua sessão neste ambiente não pode alterar as configurações.",
   "fff2176c30964955": "detectado",
@@ -9593,8 +9589,6 @@
   "b0cbc9acb4698e63": "Cor",
   "91547f3c1c36c209": "Nenhum ícone encontrado.",
   "8214922002800864": "Envie ou solte uma imagem PNG, JPEG, WebP, GIF, AVIF ou SVG.",
-  "b6cd95e8f29bcbe0": "Substituir imagem",
-  "3b94d2f786e8ad58": "Enviar imagem",
   "236f83dec2ef4eba": "Letras",
   "cd2acbace965052d": "Uma ou duas letras ou números.",
   "fc10b8da35c8560e": "Ou cole qualquer emoji",

@@ -411,6 +411,107 @@ export async function pickComposerFiles(input: {
   return { files: attachments, error };
 }
 
+export async function pickComposerFolder(input: {
+  readonly existingCount: number;
+  readonly maxBytes?: number;
+  readonly acceptSelection?: () => boolean;
+}): Promise<{
+  readonly files: ReadonlyArray<DraftComposerAttachment>;
+  readonly error: string | null;
+}> {
+  const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
+  if (remainingSlots <= 0) {
+    return {
+      files: [],
+      error: m(
+        msg("You can attach up to {max} files per message.", {
+          max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+        }),
+      ),
+    };
+  }
+  const { pickNativeFolder } = await import("./nativeControls");
+  const endHandoff = beginForegroundHandoff();
+  let result: Awaited<ReturnType<typeof pickNativeFolder>>;
+  try {
+    result = await pickNativeFolder(remainingSlots);
+  } catch (cause) {
+    return {
+      files: [],
+      error: errorDisplayMessage(cause, m) ?? m(msg("Could not open the folder picker.")),
+    };
+  } finally {
+    endHandoff();
+  }
+  if (result === null || input.acceptSelection?.() === false) return { files: [], error: null };
+  const maxBytes = clampFileAttachmentUploadBytes(
+    input.maxBytes ?? PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  );
+  const attachments: DraftComposerAttachment[] = [];
+  let error: string | null = null;
+  for (const file of result.files) {
+    try {
+      attachments.push(
+        await createComposerFileAttachment({
+          uri: file.uri,
+          name: file.name,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          maxBytes,
+        }),
+      );
+    } catch (cause) {
+      error =
+        errorDisplayMessage(cause, m) ?? m(msg("Could not read ''{name}''.", { name: file.name }));
+    }
+  }
+  if (result.truncated) {
+    error = m(
+      msg("You can attach up to {max} files per message.", {
+        max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+      }),
+    );
+  }
+  return { files: attachments, error };
+}
+
+export async function createAnnotatedComposerImageAttachment(input: {
+  readonly attachment: DraftComposerImageAttachment;
+  readonly strokes: ReadonlyArray<import("./nativeControls").NativeAnnotationStroke>;
+}): Promise<DraftComposerImageAttachment> {
+  const { attachment } = input;
+  const { annotateNativeImage } = await import("./nativeControls");
+  let sourceUri = attachment.fileUri ?? attachment.dataUrl ?? attachment.previewUri;
+  let temporarySource: string | null = null;
+  if (sourceUri.startsWith("data:")) {
+    const { File, Paths } = await import("expo-file-system");
+    const base64 = sourceUri.slice(sourceUri.indexOf(",") + 1);
+    const file = new File(Paths.cache, `annotation-${attachment.id}.png`);
+    await file.write(base64, { encoding: "base64" });
+    sourceUri = file.uri;
+    temporarySource = file.uri;
+  }
+  try {
+    const outputName = `${attachment.name.replace(/\.[^.]+$/, "")}-annotated.png`;
+    const rendered = await annotateNativeImage(sourceUri, input.strokes, "annotated");
+    const fileUri = await persistComposerAttachmentFile(
+      rendered.uri,
+      outputName,
+      PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+    );
+    return await ownedComposerImageAttachment({
+      fileUri,
+      name: outputName,
+      mimeType: rendered.mimeType,
+    });
+  } finally {
+    if (temporarySource !== null) {
+      const { File } = await import("expo-file-system");
+      new File(temporarySource).delete();
+    }
+  }
+}
+
 async function loadImagePicker() {
   try {
     return await import("expo-image-picker");

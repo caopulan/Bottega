@@ -38,6 +38,8 @@ import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
+import { WindowRow } from "../usage/UsageLimitsSection";
+import { useNowMinuteMs } from "../../lib/clock";
 
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
@@ -243,6 +245,7 @@ function ProviderAccount({
     );
   }
   const name = provider.displayName ?? provider.driver;
+  const readOnly = provider.loginRegion !== undefined;
   const email = signedIn && !active && provider.enabled ? provider.auth.email?.trim() : undefined;
   const methods = state?.methods ?? [];
   // The status line says why a provider that is missing or turned off can't sign in.
@@ -361,7 +364,7 @@ function ProviderAccount({
         ]
       : []),
   ];
-  const trailing = pending ? (
+  const trailing = readOnly ? null : pending ? (
     <View className="h-11 w-11 items-center justify-center">
       <AppActivityIndicator colorClassName="accent-icon" />
     </View>
@@ -439,12 +442,14 @@ function ProviderAccount({
         <ProviderAccountSummary key={email} name={name} status={status} email={email} />
         {trailing}
       </View>
-      {interaction?.type === "deviceCode" ||
-      interaction?.type === "terminal" ||
-      interaction?.type === "credentials" ||
-      showCallback ||
-      error ||
-      auth.error ? (
+      {readOnly ? <KimiAccountDetails provider={provider} /> : null}
+      {!readOnly &&
+      (interaction?.type === "deviceCode" ||
+        interaction?.type === "terminal" ||
+        interaction?.type === "credentials" ||
+        showCallback ||
+        error ||
+        auth.error) ? (
         <View className="gap-2 px-4 pb-3">
           {interaction?.type === "deviceCode" ? (
             <Text selectable className="text-foreground">
@@ -537,6 +542,25 @@ function ProviderAccount({
           }}
         />
       ) : null}
+    </View>
+  );
+}
+
+function KimiAccountDetails({ provider }: { readonly provider: ServerProvider }) {
+  const gt = useGT();
+  const now = useNowMinuteMs();
+  const region =
+    provider.loginRegion === "mainland-cn"
+      ? gt("China (kimi.com)")
+      : provider.loginRegion === "global"
+        ? gt("Global (kimi.ai)")
+        : gt("Automatic");
+  return (
+    <View className="gap-3 border-t border-border-subtle px-4 py-3">
+      <Text className="text-xs text-foreground-muted">{region}</Text>
+      {provider.usageLimits?.windows.map((window) => (
+        <WindowRow key={window.id} window={window} color={null} now={now} compact />
+      ))}
     </View>
   );
 }

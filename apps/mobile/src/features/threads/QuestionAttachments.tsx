@@ -5,7 +5,11 @@ import * as Dialog from "../../components/ui/Dialog";
 import { TextInputWrapper } from "expo-paste-input";
 import { AppTextInput as TextInput } from "../../components/ui/AppText";
 import { useNativePaste } from "../../lib/useNativePaste";
-import { convertPastedImagesToAttachments } from "../../lib/composerImages";
+import {
+  convertPastedImagesToAttachments,
+  type DraftComposerImageAttachment,
+} from "../../lib/composerImages";
+import { ComposerImageAnnotationModal } from "../../components/ComposerImageAnnotationModal";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type UserInputQuestion } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { View, type TextInputInstance } from "react-native";
@@ -45,6 +49,8 @@ export function QuestionAttachments(props: {
   const navigation = useNavigation();
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
+  const [annotationAttachment, setAnnotationAttachment] =
+    useState<DraftComposerImageAttachment | null>(null);
   const configs = useServerConfigs();
   const drafts = useAtomValue(composerDraftsAtom);
   const focusedRef = useRef(false);
@@ -140,7 +146,7 @@ export function QuestionAttachments(props: {
     props.question.id,
   );
   const attachments = drafts[key]?.attachments ?? [];
-  const pick = async (kind: "media" | "files") => {
+  const pick = async (kind: "media" | "files" | "folder") => {
     const scope = pickerScope.current;
     const picked = await settlePromise(async () => {
       const result = await pickQuestionAttachments({
@@ -166,6 +172,7 @@ export function QuestionAttachments(props: {
           supportsFiles
           onPickMedia={() => pick("media")}
           onPickFiles={() => pick("files")}
+          onPickFolder={() => pick("folder")}
         />
       ) : null}
       <ComposerAttachmentStrip
@@ -175,6 +182,7 @@ export function QuestionAttachments(props: {
           if (!props.disabled) removeComposerDraftAttachment(key, id);
         }}
         onPressPreview={setPreviewFile}
+        onAnnotate={props.disabled ? undefined : setAnnotationAttachment}
         onPressVideo={(attachment, sourceIdentifier) =>
           setPreviewVideo({ type: "local", attachment, sourceIdentifier })
         }
@@ -192,6 +200,15 @@ export function QuestionAttachments(props: {
       />
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
       <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />
+      {annotationAttachment ? (
+        <ComposerImageAnnotationModal
+          attachment={annotationAttachment}
+          onSave={(attachment) =>
+            appendComposerDraftAttachments(key, [attachment], { appendReference: true }) === 0
+          }
+          onRequestClose={() => setAnnotationAttachment(null)}
+        />
+      ) : null}
       <TextInputWrapper onPaste={paste}>
         <TextInput
           ref={inputRef}

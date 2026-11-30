@@ -29,6 +29,7 @@ import { BotMarkdownFile } from "./BotMarkdownFile";
 import { BotFiles } from "./BotFiles";
 import { useEnvironmentScope } from "../../state/session";
 import { BotAutomations } from "./BotAutomations";
+import { BotWeeklyUsage } from "./BotWeeklyUsage";
 import { uuidv4 } from "../../lib/uuid";
 import { useProjects, useServerConfigs } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
@@ -145,6 +146,7 @@ function Directory({ env }: { env: EnvironmentId }) {
   const can = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
   return (
     <>
+      <BotWeeklyUsage environmentId={env} />
       <Input
         accessibilityLabel={gt("Search bots")}
         placeholder={gt("Search bots")}

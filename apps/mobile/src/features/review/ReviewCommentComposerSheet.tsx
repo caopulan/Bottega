@@ -1,6 +1,10 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { TextInputWrapper } from "expo-paste-input";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
@@ -11,6 +15,7 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { KeyboardSheetBody } from "../../components/ui/KeyboardSheetBody";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
+import { ComposerImageAnnotationModal } from "../../components/ComposerImageAnnotationModal";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { cn } from "../../lib/cn";
 import type { DraftComposerImageAttachment } from "../../lib/composerImages";
@@ -76,6 +81,8 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
     }
   }
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
+  const [annotationAttachment, setAnnotationAttachment] =
+    useState<DraftComposerImageAttachment | null>(null);
 
   const { selectedLines, highlightedLinesById } = useMemo(() => {
     if (!target) return { selectedLines: NO_LINES, highlightedLinesById: NO_HIGHLIGHTS };
@@ -278,6 +285,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
                       imageBorderRadius={16}
                       imageSize={60}
                       onPressPreview={setPreviewFile}
+                      onAnnotate={setAnnotationAttachment}
                       removeButtonPlacement="gutter"
                       onRemove={(imageId) => {
                         const current = attachmentsRef.current;
@@ -296,6 +304,20 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
         )}
       </KeyboardSheetBody>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
+      {annotationAttachment ? (
+        <ComposerImageAnnotationModal
+          attachment={annotationAttachment}
+          onSave={(attachment) => {
+            if (attachmentsRef.current.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+              scheduleUnusedComposerAttachmentCleanup([attachment]);
+              return false;
+            }
+            appendImages([attachment]);
+            return true;
+          }}
+          onRequestClose={() => setAnnotationAttachment(null)}
+        />
+      ) : null}
     </View>
   );
 }

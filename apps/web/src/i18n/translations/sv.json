@@ -3294,10 +3294,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3309,10 +3306,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -8822,9 +8816,11 @@
   "a0115a6c72e4a254": "Sessioner debiteras projektets Expo-konto. ”Från trådens projekt” läser extra.eas.projectId från projektets appkonfiguration.",
   "0e195fc3051aab63": "Expo-simulatorer kräver ett betalt Expo-konto. En session körs i upp till 115 minuter och stoppas tidigare om den är inaktiv i det angivna antalet inaktiva minuter, så inaktiva minuter måste vara färre än sessionsminuterna.",
   "51871067d54921fa": "När du sparar startas värden om och dess pågående sessioner stoppas.",
+  "9ebfc83cc0465feb": "Det gick inte att spara miljöavataren.",
   "d0bb4a98c15e4184": "Miljöavatar",
   "a87212dee280b4c9": "Ingen",
-  "9ebfc83cc0465feb": "Det gick inte att spara miljöavataren.",
+  "b6cd95e8f29bcbe0": "Byt bild",
+  "3b94d2f786e8ad58": "Ladda upp bild",
   "1d6c983879a0dfa5": "Anslut till den här miljön för att ändra dess ikon.",
   "cd60131716f88bfa": "Din session i den här miljön kan inte ändra dess inställningar.",
   "fff2176c30964955": "identifierad",
@@ -9600,8 +9596,6 @@
   "b0cbc9acb4698e63": "Färg",
   "91547f3c1c36c209": "Inga ikoner hittades.",
   "8214922002800864": "Ladda upp eller släpp en PNG-, JPEG-, WebP-, GIF-, AVIF- eller SVG-bild.",
-  "b6cd95e8f29bcbe0": "Byt bild",
-  "3b94d2f786e8ad58": "Ladda upp bild",
   "236f83dec2ef4eba": "Bokstäver",
   "cd2acbace965052d": "En eller två bokstäver eller siffror.",
   "fc10b8da35c8560e": "Eller klistra in valfri emoji",

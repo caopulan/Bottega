@@ -3295,10 +3295,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "auf dem Computer, der diese Seite geöffnet hat"
-      ]
+      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3310,10 +3307,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· wer es ausführt, erhält diesen Zugriff"
-      ]
+      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -8816,9 +8810,11 @@
   "a0115a6c72e4a254": "Sitzungen werden über das Expo-Konto des Projekts abgerechnet. „Aus dem Projekt des Threads“ liest extra.eas.projectId aus der App-Konfiguration des Projekts.",
   "0e195fc3051aab63": "Expo-Simulatoren erfordern ein kostenpflichtiges Expo-Konto. Eine Sitzung läuft bis zu 115 Minuten und endet früher, wenn sie für die Leerlaufminuten inaktiv ist. Daher müssen die Leerlaufminuten kleiner als die Sitzungsminuten sein.",
   "51871067d54921fa": "Speichern startet diesen Host neu und beendet seine laufenden Sitzungen.",
+  "9ebfc83cc0465feb": "Umgebungsavatar konnte nicht gespeichert werden.",
   "d0bb4a98c15e4184": "Umgebungsavatar",
   "a87212dee280b4c9": "Kein Avatar",
-  "9ebfc83cc0465feb": "Umgebungsavatar konnte nicht gespeichert werden.",
+  "b6cd95e8f29bcbe0": "Bild ersetzen",
+  "3b94d2f786e8ad58": "Bild hochladen",
   "1d6c983879a0dfa5": "Verbinde dich mit dieser Umgebung, um ihr Symbol zu ändern.",
   "cd60131716f88bfa": "Deine Sitzung in dieser Umgebung kann ihre Einstellungen nicht ändern.",
   "fff2176c30964955": "erkannt",
@@ -9594,8 +9590,6 @@
   "b0cbc9acb4698e63": "Farbe",
   "91547f3c1c36c209": "Keine Symbole gefunden.",
   "8214922002800864": "PNG-, JPEG-, WebP-, GIF-, AVIF- oder SVG-Bild hochladen oder hierher ziehen.",
-  "b6cd95e8f29bcbe0": "Bild ersetzen",
-  "3b94d2f786e8ad58": "Bild hochladen",
   "236f83dec2ef4eba": "Buchstaben",
   "cd2acbace965052d": "Ein oder zwei Buchstaben oder Ziffern.",
   "fc10b8da35c8560e": "Oder füge ein beliebiges Emoji ein",

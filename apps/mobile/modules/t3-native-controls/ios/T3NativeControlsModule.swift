@@ -11,6 +11,8 @@ public final class T3NativeControlsModule: Module {
   private var videoPresentation: T3NativeVideoPresentation?
   private var filePresentation: T3NativeFilePresentation?
   private var imageViewer: T3NativeImageViewer?
+  private var folderPickerPromise: Promise?
+  private var folderPickerDelegate: T3FolderPickerDelegate?
   /// The last file preview that closed. Written on main, read synchronously from JS.
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
@@ -61,6 +63,40 @@ public final class T3NativeControlsModule: Module {
 
     View(T3ScrollEdgeBleedView.self) {
       ViewName("ScrollEdgeBleed")
+    }
+
+    AsyncFunction("pickFolder") { (maxFiles: Int, promise: Promise) in
+      guard self.folderPickerPromise == nil,
+        let presenter = self.appContext?.utilities?.currentViewController()
+      else {
+        promise.reject(URLError(.cannotOpenFile))
+        return
+      }
+      self.folderPickerPromise = promise
+      let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+      picker.allowsMultipleSelection = false
+      let delegate = T3FolderPickerDelegate { urls in
+        self.folderPickerDelegate = nil
+        self.folderPickerPromise = nil
+        guard let root = urls.first else {
+          promise.resolve(nil)
+          return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+          do {
+            promise.resolve(try T3DocumentInput.copyFolder(root, maxFiles: maxFiles))
+          } catch {
+            promise.reject(error)
+          }
+        }
+      }
+      self.folderPickerDelegate = delegate
+      picker.delegate = delegate
+      presenter.present(picker, animated: true)
+    }.runOnQueue(.main)
+
+    AsyncFunction("annotateImage") { (uri: String, strokes: [[String: Any]], outputName: String) in
+      try T3DocumentInput.annotateImage(uri: uri, strokes: strokes, outputName: outputName)
     }
 
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }

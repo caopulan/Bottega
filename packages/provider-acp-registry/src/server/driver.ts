@@ -293,6 +293,7 @@ function baseSnapshot(
     driver: DRIVER_KIND,
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
+    ...(input.settings.agentId === "kimi-code" ? { loginRegion: input.settings.loginRegion } : {}),
     ...(iconUrl ? { iconUrl } : {}),
     continuation: { groupKey: input.continuationKey },
     enabled: input.settings.enabled,

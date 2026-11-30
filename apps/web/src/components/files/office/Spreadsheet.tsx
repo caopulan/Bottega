@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { observeResize } from "~/lib/observeResize";
 import { msg, useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { m } from "~/i18n/messages";
 import {
   cellAtPoint,
@@ -37,6 +37,9 @@ import {
 } from "./sheet-paint";
 import { externalUrl } from "./links";
 import { bufferedViewport, cachedViewport, retainCachedViewport } from "./sheet-viewport";
+import { createPositionMemory, PreviewPositionKey } from "../previewPosition";
+
+const savedPositions = createPositionMemory<{ readonly x: number; readonly y: number }>();
 
 const isSupersededError = Schema.is(SupersededError);
 
@@ -54,6 +57,7 @@ export default function Spreadsheet(props: {
   onError: (cause: unknown) => void;
 }) {
   const { onError, bytes: source, onDetails, view } = props;
+  const positionKey = useContext(PreviewPositionKey);
   const gt = useGT();
   const [preview, setPreview] = useState<{ opened: Opened; error?: string }>();
   const picking = useRef<AbortController | null>(null);
@@ -118,6 +122,9 @@ export default function Spreadsheet(props: {
         key={opened.layout.info.activeSheet}
         engine={opened.engine}
         layout={opened.layout}
+        positionKey={
+          positionKey === null ? null : `${positionKey}:${opened.layout.info.activeSheet}`
+        }
         initialCell={opened.target}
         onNavigate={(name, cell) => {
           const tab = opened.tabs.find((tab) => tab.name.toLowerCase() === name.toLowerCase());
@@ -170,10 +177,11 @@ export default function Spreadsheet(props: {
 function SpreadsheetGrid(props: {
   engine: Client;
   layout: SheetLayout;
+  positionKey: string | null;
   initialCell: CellAddr | undefined;
   onNavigate: (sheet: string, cell: CellAddr) => void;
 }) {
-  const { onNavigate, layout, engine, initialCell } = props;
+  const { onNavigate, layout, engine, initialCell, positionKey } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const spacer = useRef<HTMLDivElement>(null);
@@ -226,8 +234,9 @@ function SpreadsheetGrid(props: {
     let header: "row" | "column" | "all" | undefined;
     let pressed: { row: number; col: number } | undefined;
     let end: { x: number; y: number } | undefined;
-    let left = info.initialScrollX;
-    let top = info.initialScrollY;
+    const saved = savedPositions.get(positionKey);
+    let left = saved?.x ?? info.initialScrollX;
+    let top = saved?.y ?? info.initialScrollY;
     let drawn = { x: left, y: top };
     let reachX = 0;
     let reachY = 0;
@@ -685,7 +694,10 @@ function SpreadsheetGrid(props: {
     const leave = () => {
       if (!drag && !resizing) root.style.cursor = "";
     };
+    const savePosition = () =>
+      savedPositions.set(positionKey, { x: root.scrollLeft, y: root.scrollTop });
     root.addEventListener("scroll", schedule);
+    root.addEventListener("scroll", savePosition);
     root.addEventListener("keydown", key);
     root.addEventListener("pointerdown", pointerDown);
     root.addEventListener("pointermove", pointerMove);
@@ -704,6 +716,7 @@ function SpreadsheetGrid(props: {
     read();
     schedule();
     return () => {
+      savePosition();
       controller.abort();
       readController?.abort();
       cancelAnimationFrame(raf);
@@ -711,6 +724,7 @@ function SpreadsheetGrid(props: {
       window.removeEventListener("resize", schedule);
       painted?.frame.bitmap.close();
       root.removeEventListener("scroll", schedule);
+      root.removeEventListener("scroll", savePosition);
       root.removeEventListener("keydown", key);
       root.removeEventListener("pointerdown", pointerDown);
       root.removeEventListener("pointermove", pointerMove);
@@ -719,7 +733,7 @@ function SpreadsheetGrid(props: {
       root.removeEventListener("lostpointercapture", cancel);
       root.removeEventListener("pointerleave", leave);
     };
-  }, [engine, layout, initialCell]);
+  }, [engine, layout, initialCell, positionKey]);
   return (
     <div className="relative flex min-h-0 flex-1">
       <div

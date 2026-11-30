@@ -8,7 +8,8 @@ import { Menu } from "../../components/ui/Menu";
 
 const ATTACHMENT_MENU_ACTIONS: MenuAction[] = [
   { id: "photos", title: msg("Photo Library"), image: "photo" },
-  { id: "files", title: msg("Choose Files"), image: "folder" },
+  { id: "files", title: msg("Choose Files"), image: "doc" },
+  { id: "folder", title: msg("Choose Folder"), image: "folder" },
 ];
 
 export function ComposerAttachmentButton(props: {
@@ -17,6 +18,7 @@ export function ComposerAttachmentButton(props: {
   readonly supportsFiles: boolean;
   readonly onPickMedia: () => Promise<void>;
   readonly onPickFiles: () => Promise<void>;
+  readonly onPickFolder: () => Promise<void>;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -55,6 +57,8 @@ export function ComposerAttachmentButton(props: {
           void props.onPickMedia();
         } else if (nativeEvent.event === "files") {
           void props.onPickFiles();
+        } else if (nativeEvent.event === "folder") {
+          void props.onPickFolder();
         }
       }}
     >

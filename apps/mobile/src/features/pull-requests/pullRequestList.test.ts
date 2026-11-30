@@ -486,6 +486,29 @@ describe("shown PR diff stats", () => {
     ]);
     expect(filled[1]).toBe(rows[1]);
   });
+
+  it("keeps same-numbered repository stats separate by host", () => {
+    const hostedRows = [
+      { ...entry(1), environmentId: cups },
+      {
+        ...entry(1, { host: "gitlab.com", provider: SourceControlProviderKind.make("gitlab") }),
+        environmentId: cups,
+      },
+    ];
+    const filled = withShownPullRequestStats(hostedRows, [
+      {
+        environmentId: cups,
+        stats: [
+          { ...stat(1, 3, 2), host: "github.com" },
+          { ...stat(1, 8, 5), host: "gitlab.com" },
+        ],
+      },
+    ]);
+    expect(filled.map(({ additions, deletions }) => [additions, deletions])).toEqual([
+      [3, 2],
+      [8, 5],
+    ]);
+  });
 });
 
 describe("cached PR diff stats", () => {

@@ -96,6 +96,9 @@ import { PullRequestReactions } from "./PullRequestReactions";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
 import { SourceControlAppAccessNotice } from "./SourceControlAppAccessNotice";
+import { ReviewImageDiff } from "../review/ReviewImageDiff";
+import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
+import { EnvironmentId } from "@t3tools/contracts";
 import { usePullToRefresh } from "../../state/use-pull-to-refresh";
 import {
   resolveNativeReviewDiffView,
@@ -1254,6 +1257,25 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     );
   };
   const visibleFile = data.files.find((file) => file.id === visibleFileId) ?? targetFile;
+  const visibleImageFile =
+    parsed.kind === "files"
+      ? (parsed.files.find(
+          (file) => file.id === visibleFile?.id && isWorkspaceImagePreviewPath(file.path),
+        ) ?? null)
+      : null;
+  const imageInput =
+    visibleImageFile && detail.data?.headSha && detail.data.workspaceRoot
+      ? {
+          cwd: detail.data.workspaceRoot,
+          sourceKind: "branch-range" as const,
+          changeType: visibleImageFile.changeType,
+          baseRef: detail.data.baseBranch,
+          headRef: detail.data.headSha,
+          headRevisionOnly: true,
+          oldPath: visibleImageFile.previousPath ?? visibleImageFile.path,
+          newPath: visibleImageFile.path,
+        }
+      : null;
   const toggleTestFiles = () => {
     setJumpPath(visibleFile?.path ?? route.params.path);
     setSelectedRowId(null);
@@ -1390,7 +1412,12 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
               />
             </View>
           ) : null}
-          {NativeDiffView && data.rows.length && !seekingFile ? (
+          {imageInput ? (
+            <ReviewImageDiff
+              environmentId={EnvironmentId.make(route.params.environmentId)}
+              input={imageInput}
+            />
+          ) : NativeDiffView && data.rows.length && !seekingFile ? (
             <View className="flex-1" collapsable={false}>
               <NativeDiffView
                 {...pullRequestDiffInitialPosition(targetFile?.id, focusIndex)}

@@ -11,6 +11,7 @@ import {
   convertPastedImagesToAttachments,
   createPastedTextComposerAttachment,
   pickComposerFiles,
+  pickComposerFolder,
   pickComposerMedia,
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
@@ -107,6 +108,31 @@ export function useComposerAttachmentActions(props: {
       );
     });
   };
+  const onPickDraftFolder = async () => {
+    const key = props.draftKey;
+    if (!key || props.locked) return;
+    const maxBytes = capabilities?.fileAttachments?.maxUploadBytes;
+    if (maxBytes === undefined) {
+      Dialog.alert(
+        m(msg("Could not attach folder")),
+        m(msg("This server does not support file attachments.")),
+      );
+      return;
+    }
+    const insertion = captureComposerDraftInsertion(key);
+    await withDraftOperation(key, async (signal) => {
+      const result = await pickComposerFolder({
+        existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
+        maxBytes,
+        acceptSelection: () => !signal.aborted,
+      });
+      report(
+        m(msg("Could not attach folder")),
+        result.error,
+        await append(key, signal, result.files, insertion),
+      );
+    });
+  };
   const onNativePasteImages = async (uris: ReadonlyArray<string>) => {
     const key = props.draftKey;
     if (!key || props.locked || !uris.length) return false;
@@ -160,5 +186,11 @@ export function useComposerAttachmentActions(props: {
       }
     });
   };
-  return { onPickDraftMedia, onPickDraftFiles, onNativePasteImages, onNativePasteText };
+  return {
+    onPickDraftMedia,
+    onPickDraftFiles,
+    onPickDraftFolder,
+    onNativePasteImages,
+    onNativePasteText,
+  };
 }
