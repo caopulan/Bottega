@@ -10,7 +10,7 @@ import {
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadBoundedSnapshot,
   OrchestrationV2ThreadTranscript,
-  type OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadHistoryPage,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -43,7 +43,7 @@ import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
 import { fetchEnvironmentBoundedThreadSnapshot } from "./boundedThreadSnapshotHttp.ts";
 import * as BoundedThreadSnapshotHttp from "./boundedThreadSnapshotHttp.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
-import { v2Projection } from "./orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Projection } from "./orchestrationV2TestFixtures.ts";
 
 const encodeBoundedSnapshot = Schema.encodeSync(OrchestrationV2ThreadBoundedSnapshot);
 const encodeThreadTranscript = Schema.encodeSync(OrchestrationV2ThreadTranscript);
@@ -109,6 +109,12 @@ const THREAD_HISTORY = {
   items: [],
   nextCursor: null,
   hasMoreHistory: false,
+} satisfies OrchestrationV2ThreadHistoryPage;
+const historyMatch = v2MessageRow("older message/1", 13);
+const DETACHED_HISTORY = {
+  ...THREAD_HISTORY,
+  items: [historyMatch],
+  detached: true,
 } satisfies OrchestrationV2ThreadHistoryPage;
 
 function credentialRejectedResponse(reason = "invalid_credential") {
@@ -259,6 +265,24 @@ const LOADERS: ReadonlyArray<{
         cursor: "older-page",
       }),
   },
+  {
+    name: "targeted thread history",
+    method: "GET",
+    path: `/api/orchestration/threads/${THREAD.projection.thread.id}/history`,
+    response: Schema.encodeSync(OrchestrationV2ThreadHistoryPage)({
+      ...DETACHED_HISTORY,
+      idTable: true,
+    }),
+    expected: DETACHED_HISTORY,
+    load: (input) =>
+      fetchEnvironmentThreadHistoryPage({
+        ...input,
+        threadId: THREAD.projection.thread.id,
+        cursor: "older-page",
+        throughEntryId: historyMatch.sourceItemId,
+        detach: true,
+      }),
+  },
 ];
 
 describe("authenticated environment HTTP requests", () => {
@@ -314,6 +338,11 @@ describe("authenticated environment HTTP requests", () => {
       ]);
       if (loader.name === "older thread history") {
         expect(url.searchParams.get("cursor")).toBe("older-page");
+        expect(url.searchParams.has("detach")).toBe(false);
+      }
+      if (loader.name === "targeted thread history") {
+        expect(url.searchParams.get("throughEntryId")).toBe(historyMatch.sourceItemId);
+        expect(url.searchParams.get("detach")).toBe("1");
       }
       expect(PREPARED.httpAuthorization).toMatchObject({ accessToken: "expired-token" });
     }),
