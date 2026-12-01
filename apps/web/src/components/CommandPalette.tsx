@@ -268,6 +268,7 @@ import {
   scrollCommandPaletteRowIntoView,
 } from "./CommandPaletteResults";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import { FinderIcon } from "./Icons";
 import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
@@ -471,6 +472,7 @@ function OpenCommandPaletteDialog(props: {
   const deferredQuery = useDeferredValue(query);
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
   // A pushed view drops the typed highlight until the user moves it again.
   const highlightClearedRef = useRef(viewStack.length > 0);
@@ -567,6 +569,7 @@ function OpenCommandPaletteDialog(props: {
     query: deferredQuery,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
+  const isNewThreadProjectPicker = currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
@@ -1926,7 +1929,7 @@ function OpenCommandPaletteDialog(props: {
         )
       : currentView?.groups[0]?.value === ADD_PROJECT_ENTRY_GROUP
         ? addProjectEntryGroups()
-        : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
+        : isNewThreadProjectPicker
           ? [
               {
                 value: NEW_THREAD_IN_GROUP,
@@ -2065,11 +2068,13 @@ function OpenCommandPaletteDialog(props: {
           input: { projectId: existing.id, archived: false },
         }).then((result) => reportProjectFailure(gt("Failed to unarchive project"), result));
       }
-      const latestThread = getLatestThreadForProject(
-        threads.filter((thread) => thread.environmentId === existing.environmentId),
-        existing.id,
-        clientSettings.sidebarThreadSortOrder,
-      );
+      const latestThread = isNewThreadProjectPicker
+        ? null
+        : getLatestThreadForProject(
+            threads.filter((thread) => thread.environmentId === existing.environmentId),
+            existing.id,
+            clientSettings.sidebarThreadSortOrder,
+          );
       if (latestThread && latestThread.settledOverride !== "settled") {
         await navigate({
           to: "/$environmentId/$threadId",
@@ -2650,8 +2655,8 @@ function OpenCommandPaletteDialog(props: {
     query.trim().length > 0 &&
     !hasHighlightedBrowseItem &&
     (hasTrailingPathSeparator(query) ? !browseResult : exactBrowseEntry === null);
-  const useMetaForMod = isMacPlatform(navigator.platform);
-  const submitModifierLabel = useMetaForMod ? "\u2318" : "Ctrl";
+  const isMac = isMacPlatform(navigator.platform);
+  const submitModifierLabel = isMac ? "\u2318" : "Ctrl";
   const submitActionLabel = isCloneDestinationStep
     ? willCreateProjectPath
       ? gt("Create & Clone")
@@ -2676,16 +2681,20 @@ function OpenCommandPaletteDialog(props: {
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase) &&
     !isRemoteProjectPending;
   const fileManagerName = getLocalFileManagerName(navigator.platform, messages);
+  const showFinderPicker = isNewThreadProjectPicker && isMac && canCreateProject;
   const canOpenProjectFromFileManager =
-    isBrowsing &&
+    (isBrowsing || showFinderPicker) &&
     browseEnvironmentId !== null &&
     (browseEnvironmentId === primaryEnvironmentId ||
       (browseEnvironmentIsDesktopLocal && browseDesktopInstanceId !== null)) &&
     typeof window !== "undefined" &&
-    window.desktopBridge !== undefined;
+    window.desktopBridge?.pickFolder !== undefined;
   const fileManagerInitialPath = (() => {
     if (!canOpenProjectFromFileManager) {
       return undefined;
+    }
+    if (!isBrowsing) {
+      return getAddProjectInitialQueryForEnvironment(browseEnvironmentId);
     }
 
     const trimmedQuery = query.trim();
@@ -2702,7 +2711,7 @@ function OpenCommandPaletteDialog(props: {
   })();
 
   function isPrimaryModifierPressed(event: KeyboardEvent<HTMLInputElement>): boolean {
-    return useMetaForMod ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    return isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
@@ -2908,44 +2917,32 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const handleOpenProjectFromFileManager = async () => {
-    if (!canOpenProjectFromFileManager || isPickingProjectFolder) {
-      return;
-    }
+  const pickProjectFolder = async () => {
     const api = readLocalApi();
     if (!api) {
       return;
     }
 
-    setIsPickingProjectFolder(true);
-    let pickedPath: string | null = null;
-    let desktopWslState: DesktopWslState | null = null;
-    try {
-      desktopWslState =
-        browseEnvironmentId === primaryEnvironmentId && browseEnvironmentPlatform === "Linux"
-          ? ((await window.desktopBridge?.getWslState().catch(() => null)) ?? null)
-          : null;
-      // WSL-only primaries need their pool id from desktop settings; the native picker converts WSL UNC
-      // paths.
-      const pickerTargetEnvironmentId = resolveProjectPickerTarget({
-        browseEnvironmentId,
-        primaryEnvironmentId,
-        desktopInstanceId: browseDesktopInstanceId,
-        wslConfiguration: desktopWslState,
-      });
-      const pickerOptions = {
-        ...(fileManagerInitialPath ? { initialPath: fileManagerInitialPath } : {}),
-        ...(pickerTargetEnvironmentId ? { targetEnvironmentId: pickerTargetEnvironmentId } : {}),
-      };
-      pickedPath = await api.dialogs.pickFolder(
-        Object.keys(pickerOptions).length > 0 ? pickerOptions : undefined,
-      );
-    } catch {
-      setIsPickingProjectFolder(false);
-      return;
-    }
-    setIsPickingProjectFolder(false);
+    let desktopWslState: DesktopWslState | null =
+      browseEnvironmentId === primaryEnvironmentId && browseEnvironmentPlatform === "Linux"
+        ? ((await window.desktopBridge?.getWslState().catch(() => null)) ?? null)
+        : null;
+    // WSL-only primaries need their pool id from desktop settings; the native picker converts WSL UNC paths.
+    const pickerTargetEnvironmentId = resolveProjectPickerTarget({
+      browseEnvironmentId,
+      primaryEnvironmentId,
+      desktopInstanceId: browseDesktopInstanceId,
+      wslConfiguration: desktopWslState,
+    });
+    const pickerOptions = {
+      ...(fileManagerInitialPath ? { initialPath: fileManagerInitialPath } : {}),
+      ...(pickerTargetEnvironmentId ? { targetEnvironmentId: pickerTargetEnvironmentId } : {}),
+    };
+    const pickedPath = await api.dialogs.pickFolder(
+      Object.keys(pickerOptions).length > 0 ? pickerOptions : undefined,
+    );
     if (!pickedPath) {
+      searchInputRef.current?.focus({ preventScroll: true });
       return;
     }
     if (parseWslUncPath(pickedPath)) {
@@ -3031,6 +3028,14 @@ function OpenCommandPaletteDialog(props: {
     await handleAddProject(pickedPath);
   };
 
+  const handleOpenProjectFromFileManager = async () => {
+    if (!canOpenProjectFromFileManager || isPickingProjectFolder) return;
+    setIsPickingProjectFolder(true);
+    const result = await settlePromise(pickProjectFolder);
+    setIsPickingProjectFolder(false);
+    reportProjectFailure(gt("Couldn't open the folder picker"), result);
+  };
+
   const submitButtonId = useId();
   const browseSubmitLabel =
     isCloneDestinationStep && !canCloneProject
@@ -3102,22 +3107,41 @@ function OpenCommandPaletteDialog(props: {
           ? gt("Select")
           : undefined;
 
-  const footerTrailing = canOpenProjectFromFileManager ? (
-    <CommandFooterAction
-      disabled={isPickingProjectFolder}
-      onClick={() => {
-        void handleOpenProjectFromFileManager();
-      }}
-    >
-      {gt("Open in {app}", { app: fileManagerName })}
-    </CommandFooterAction>
-  ) : isThreadSearchPending && !isLinkedThreadSearch && !isBrowsing ? (
-    // In the footer, so the list keeps its height while message results may
-    // still arrive below it.
-    <span className="text-muted-foreground text-xs">
-      <T>Searching messages…</T>
-    </span>
-  ) : null;
+  const finderPickerLabel = gt("Choose a folder in Finder");
+  const footerTrailing =
+    canOpenProjectFromFileManager && showFinderPicker ? (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ms-auto"
+              aria-label={finderPickerLabel}
+              disabled={isPickingProjectFolder}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={handleOpenProjectFromFileManager}
+            >
+              <FinderIcon aria-hidden="true" className="size-5" />
+            </Button>
+          }
+        />
+        <TooltipPopup side="top">{finderPickerLabel}</TooltipPopup>
+      </Tooltip>
+    ) : canOpenProjectFromFileManager ? (
+      <CommandFooterAction
+        disabled={isPickingProjectFolder}
+        onClick={handleOpenProjectFromFileManager}
+      >
+        {gt("Open in {app}", { app: fileManagerName })}
+      </CommandFooterAction>
+    ) : isThreadSearchPending && !isLinkedThreadSearch && !isBrowsing ? (
+      // In the footer, so the list keeps its height while message results may
+      // still arrive below it.
+      <span className="text-muted-foreground text-xs">
+        <T>Searching messages…</T>
+      </span>
+    ) : null;
 
   return (
     <CommandPaletteContent
@@ -3127,6 +3151,7 @@ function OpenCommandPaletteDialog(props: {
       footerActionLabel={footerActionLabel}
       footerTrailing={footerTrailing}
       inputAccessory={inputAccessory}
+      inputRef={searchInputRef}
       inputProps={{
         className: hasHighlightedNewProjectItem
           ? "*:data-[slot=autocomplete-input]:pe-38!"
