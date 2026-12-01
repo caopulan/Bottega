@@ -175,7 +175,9 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
   ]);
 
   const refresh = () => {
-    const paths = [...requested.current].filter((path) => reachableDirectories.has(path));
+    const paths = [...requested.current].filter(
+      (path) => reachableDirectories.has(path) || errors.has(path),
+    );
     for (const path of paths) {
       if (!active.current) break;
       void load(path, true);

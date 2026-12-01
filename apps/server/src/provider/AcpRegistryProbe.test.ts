@@ -120,6 +120,7 @@ describe("ACP Registry probe", () => {
           type: "select",
           options: [{ id: "ask", label: "Ask" }],
           currentValue: "ask",
+          role: "mode",
         },
       ],
       modelOptionIds: ["effort"],
@@ -470,6 +471,59 @@ describe("ACP Registry probe", () => {
           expect.objectContaining({ params: { sessionId: "mock-session-1" } }),
         ]);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.live("publishes the models while waiting for delayed commands and skills", () =>
+    Effect.gen(function* () {
+      const catalog = AcpRegistrySupport.AcpRegistryCatalog.of({
+        search: () => Effect.die("unused search"),
+        prepare: () => Effect.die("unused prepare"),
+        refreshIndex: () => Effect.succeed(false),
+        invalidateIndex: () => Effect.void,
+        inspect: () => Effect.die("unused inspect"),
+        uninstallManagedBinary: () => Effect.die("unused uninstall"),
+        resolve: () =>
+          Effect.succeed({
+            distribution: "local" as const,
+            spawn: {
+              command: "node",
+              args: [mockAgentPath],
+              env: {
+                ...process.env,
+                T3_ACP_AVAILABLE_COMMANDS: "review,$triage",
+                T3_ACP_AVAILABLE_COMMANDS_DELAY_MS: "1500",
+              },
+            },
+          }),
+      });
+
+      const firstCatalogs: Array<{ models: string[]; commands: string[] }> = [];
+      const result = yield* probeAcpRegistryConfiguration({
+        instanceId,
+        settings: decodeSettings({ agentId: "mock-agent" }),
+        cwd: process.cwd(),
+        environment: process.env,
+        onModelCatalog: (catalog) =>
+          Effect.sync(() => {
+            firstCatalogs.push({
+              models: catalog.probe.models.map((model) => model.id),
+              commands: catalog.slashCommands.map((command) => command.name),
+            });
+          }),
+      }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog));
+
+      expect(firstCatalogs).toEqual([
+        { models: result.probe.models.map((model) => model.id), commands: [] },
+      ]);
+      expect(firstCatalogs[0]?.models).toEqual([
+        "default",
+        "composer-2",
+        "composer-2[fast=true]",
+        "gpt-5.3-codex[reasoning=medium,fast=false]",
+      ]);
+      expect(result.slashCommands).toEqual([{ name: "review", description: "review command" }]);
+      expect(result.skills.map((skill) => skill.name)).toEqual(["triage"]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.live("keeps DeepSeek Harness probe history in a temporary directory", () =>

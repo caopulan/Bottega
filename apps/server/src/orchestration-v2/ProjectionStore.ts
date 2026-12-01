@@ -6,6 +6,7 @@ import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
@@ -387,6 +388,7 @@ export interface ProjectionRecordFilter {
   readonly providerTurnAttemptIds?: ReadonlyArray<RunAttemptId>;
   readonly attemptIds?: ReadonlyArray<RunAttemptId>;
   readonly messageRoles?: ReadonlyArray<OrchestrationV2ConversationMessage["role"]>;
+  readonly recentMessageLimit?: number;
   readonly monitorNotificationsOnly?: boolean;
   /** User messages that are monitor notifications or delegated-completion wakes, through their partial index. */
   readonly delegatedTaskMessagesOnly?: true;
@@ -1084,6 +1086,7 @@ export function applyToProjection(
     // Reordering and PR refreshes preserve the orchestrator's activity timestamp.
     case "thread.active-reordered":
     case "thread.tags-updated":
+    case "thread.tool-overrides-updated":
     case "thread.pull-request-synced":
     case "thread.issue-synced":
       return {
@@ -1986,6 +1989,7 @@ export function threadShellFromProjection(
     ...(projection.thread.workflowRun === undefined
       ? {}
       : { workflowRun: projection.thread.workflowRun }),
+    ...(projection.thread.handoff === undefined ? {} : { handoff: projection.thread.handoff }),
     latestRunId: latestRun?.id ?? null,
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
     latestRunStartedAt: latestRun?.startedAt ?? null,
@@ -2041,6 +2045,9 @@ export function threadShellFromProjection(
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
     ...(projection.thread.tags?.length ? { tags: projection.thread.tags } : {}),
+    ...(projection.thread.toolOverrides === undefined
+      ? {}
+      : { toolOverrides: projection.thread.toolOverrides }),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
@@ -2307,6 +2314,7 @@ function shellFromState(input: {
     ...(input.state.thread.workflowRun === undefined
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
+    ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,
@@ -2346,6 +2354,9 @@ function shellFromState(input: {
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
     ...(input.state.thread.tags?.length ? { tags: input.state.thread.tags } : {}),
+    ...(input.state.thread.toolOverrides === undefined
+      ? {}
+      : { toolOverrides: input.state.thread.toolOverrides }),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
@@ -2551,6 +2562,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             case "thread.pin-reordered":
             case "thread.active-reordered":
             case "thread.tags-updated":
+            case "thread.tool-overrides-updated":
             case "thread.visited":
             case "thread.marked-unread":
             case "thread.metadata-updated":
@@ -3422,6 +3434,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             event.type !== "thread.pin-reordered" &&
             event.type !== "thread.active-reordered" &&
             event.type !== "thread.tags-updated" &&
+            event.type !== "thread.tool-overrides-updated" &&
             event.type !== "thread.visited" &&
             event.type !== "thread.visit-recorded" &&
             event.type !== "thread.marked-unread" &&
@@ -3849,11 +3862,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           WITH compaction AS (
             SELECT run.ordinal, run.requested_at
             FROM orchestration_v2_projection_turn_items AS item
-              INDEXED BY orchestration_v2_projection_turn_items_conversation_idx
+              INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
             INNER JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
             WHERE item.thread_id = ${threadId}
               AND item.type = 'compaction' AND item.status = 'completed'
-              AND item.type NOT IN ${CONVERSATION_INDEX_EXCLUDED_TYPES}
               AND run.status <> 'rolled_back'
             ORDER BY item.ordinal DESC
             LIMIT 1
@@ -4564,8 +4576,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   ${filter?.monitorNotificationsOnly === true ? sql`AND json_extract(payload_json, '$.notification.source.kind') = 'monitor'` : sql``}
                   ${filter?.delegatedTaskMessagesOnly === true ? sql`AND ${sql.literal(DELEGATED_TASK_MESSAGE_CONDITION)}` : sql``}
                   ${filter?.messageRunIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageRunIds)}))`}
-                ORDER BY created_at ASC, message_id ASC
-              `
+                ${
+                  filter?.recentMessageLimit === undefined
+                    ? sql`ORDER BY created_at ASC, message_id ASC`
+                    : sql`ORDER BY created_at DESC, message_id DESC LIMIT ${filter.recentMessageLimit}`
+                }
+              `.pipe(
+                  Effect.map((rows) =>
+                    filter?.recentMessageLimit === undefined ? rows : rows.toReversed(),
+                  ),
+                )
               : sql<PayloadRow>`
                 -- Look the window's messages up by key and the live runs' by run. One filter
                 -- over the thread reads every message the thread ever had.
@@ -6875,6 +6895,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             ? Effect.succeed(null)
             : decodeTurnItemPayload(rows[0].payload_json),
         ),
+        Effect.flatMap((item) => {
+          if (item?.type !== "notification" || item.detail?.trim() || item.runId === null) {
+            return Effect.succeed(item);
+          }
+          const prefix = truncatedCommandNotificationPrefix(item);
+          if (prefix === undefined) return Effect.succeed(item);
+          // The legacy notice has no command ID. A unique prefix within the same run is enough.
+          return sql<{ command: string }>`
+            SELECT DISTINCT trim(json_extract(payload_json, '$.input'), ${JAVASCRIPT_TRIM_WHITESPACE}) AS command
+            FROM orchestration_v2_projection_turn_items
+            WHERE thread_id = ${threadId} AND run_id = ${item.runId}
+              AND ordinal < ${item.ordinal} AND type = 'command_execution'
+              AND provider_thread_id IS ${item.providerThreadId}
+              AND substr(ltrim(json_extract(payload_json, '$.input'), ${JAVASCRIPT_TRIM_WHITESPACE}), 1, length(${prefix})) = ${prefix}
+            LIMIT 2
+          `.pipe(
+            Effect.map((commands) =>
+              commands.length === 1 ? { ...item, detail: commands[0]!.command } : item,
+            ),
+          );
+        }),
         Effect.mapError(controlReadError(threadId)),
       );
 

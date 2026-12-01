@@ -262,6 +262,9 @@ function projectForPullRequest(
   return projects.find(matches);
 }
 
+const LABELS_NOT_ADDED =
+  "Its labels could not be added. Add them with pull_request_update, which says why if it fails.";
+
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -587,16 +590,20 @@ const make = Effect.gen(function* () {
 
   const readSections = Effect.fn("PullRequestsToolkit.readSections")(function* (
     ref: PullRequestRef,
+    cwd: string,
     sections: ReadonlyArray<PullRequestReadSection>,
     includeResolved: boolean,
     cursor: ReadCursor | undefined,
   ) {
     const wants = (section: PullRequestReadSection) => sections.includes(section);
     const diffCursor = cursor !== undefined && "diff" in cursor ? cursor.diff : undefined;
-    const [detail, activity, diff] = yield* Effect.all(
+    // Detail first: when the checkout's own push left its cached head behind, the read that
+    // refreshes it also clears the activity and diff read after it.
+    const detail = yield* git
+      .pullRequestDetail({ cwd, reference: ref })
+      .pipe(Effect.mapError(forgeFailure));
+    const [activity, diff] = yield* Effect.all(
       [
-        // Agents pin merges to this headSha, so it must not come from a stale snapshot.
-        pullRequests.detail({ ...ref, allowStale: false }),
         pullRequests.activity(ref),
         wants("diff")
           ? pullRequests
@@ -988,7 +995,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const cursor =
           input.cursor === undefined ? undefined : yield* readCursors.decode(input.cursor);
-        const { target, ref } = yield* locate(input);
+        const { thread, project, target, ref } = yield* locate(input);
         // A cursor continues the one section it came from, with that read's options.
         const sections: ReadonlyArray<PullRequestReadSection> =
           cursor === undefined
@@ -1005,7 +1012,13 @@ const make = Effect.gen(function* () {
             : input.includeResolved === true;
         return {
           ...identityOf(target),
-          ...(yield* readSections(ref, sections, includeResolved, cursor)),
+          ...(yield* readSections(
+            ref,
+            thread.worktreePath ?? project.workspaceRoot,
+            sections,
+            includeResolved,
+            cursor,
+          )),
         };
       }),
     ),
@@ -1066,6 +1079,7 @@ const make = Effect.gen(function* () {
             baseBranch: input.base,
             draft: input.draft,
             private: input.private,
+            labels: input.labels,
           })
           .pipe(Effect.mapError(forgeFailure));
         if (created.url === undefined) {
@@ -1079,6 +1093,7 @@ const make = Effect.gen(function* () {
         return {
           ...identityOf(target),
           created: created.status === "created",
+          ...(created.labelsAdded === false ? { note: LABELS_NOT_ADDED } : {}),
           ...(thread.lineage.relationshipToParent === "subagent"
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
             : {}),

@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  ThreadId,
   PeerLinkThreadReadError,
   WS_METHODS,
   type OrchestrationV2ThreadHistoryPage,
@@ -30,7 +31,11 @@ import type { LinkedThreadView } from "../linkedThread.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { v2MessageRow, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
-import { createPeerLinkEnvironmentAtoms, linkThroughRoutes } from "./peerLinks.ts";
+import {
+  createPeerLinkEnvironmentAtoms,
+  linkThroughRoutes,
+  threadCanStartHandoff,
+} from "./peerLinks.ts";
 
 // regression: #40544 earlier messages vanished when a linked thread's view opened again
 it.effect(
@@ -266,4 +271,32 @@ describe("refreshNamesLacking", () => {
       ).toEqual([id("known"), id("new")]);
     }).pipe(Effect.scoped),
   );
+});
+
+describe("thread handoff availability in the fork", () => {
+  it("keeps bot, nested and workflow conversations on their owning machine", () => {
+    const id = ThreadId.make("ordinary-thread");
+    const topLevel = { rootThreadId: id, parentThreadId: null, relationshipToParent: null };
+    expect(threadCanStartHandoff({ id, lineage: topLevel })).toBe(true);
+    expect(threadCanStartHandoff({ id: "bot-home:assistant", lineage: topLevel })).toBe(false);
+    expect(threadCanStartHandoff({ id: "bot-work:item", lineage: topLevel })).toBe(false);
+    expect(
+      threadCanStartHandoff({
+        id,
+        lineage: {
+          ...topLevel,
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "subagent",
+        },
+      }),
+    ).toBe(false);
+    expect(threadCanStartHandoff({ id, lineage: { ...topLevel, sideChat: true } })).toBe(false);
+    expect(threadCanStartHandoff({ id, lineage: { ...topLevel, workflowStep: true } })).toBe(false);
+    expect(
+      threadCanStartHandoff({
+        id,
+        lineage: { ...topLevel, promotedFromThreadId: ThreadId.make("parent") },
+      }),
+    ).toBe(true);
+  });
 });

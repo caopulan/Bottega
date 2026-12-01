@@ -252,17 +252,21 @@ const make = Effect.gen(function* () {
         cause: launched.failure,
       });
     }
-    // The thread is usable without its history, so a failed read only logs.
-    yield* agentSessionImporter.importNativeHistory({ threadId, workspaceRoot }).pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Could not import ACP session history", {
-          instanceId: input.instanceId,
-          sessionId: input.sessionId,
-          cause,
-        }),
-      ),
-    );
-    return { threadId, imported: true } as const;
+    const launchedThreadId = launched.success.threadId;
+    // The launched thread stays history-pending, so importing this session again repairs it.
+    yield* agentSessionImporter
+      .importNativeHistory({ threadId: launchedThreadId, workspaceRoot })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new AcpRegistryOperationError({
+              reason: "session_import_failed",
+              message: "Could not import the ACP session history.",
+              cause,
+            }),
+        ),
+      );
+    return { threadId: launchedThreadId, imported: true } as const;
   }, coordinator.withSessionMutation);
 
   return AcpRegistrySessions.of({ project, sessionManager, findOwner, importSession });
