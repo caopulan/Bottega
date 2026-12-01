@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { Spinner } from "~/components/ui/spinner";
 import {
@@ -58,7 +59,6 @@ import {
   useRef,
   useState,
   type ComponentProps,
-  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
 
@@ -75,7 +75,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
-import { cn, isMacPlatform } from "~/lib/utils";
+import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import type { ChatFileAttachment } from "~/types";
 import { isHostPath } from "@t3tools/shared/path";
@@ -188,6 +188,16 @@ type FilePostRender = <LAnnotation>(
   instance: FileInstance<LAnnotation, undefined>,
   phase: PostRenderPhase,
 ) => void;
+
+function withRefreshRevision(
+  workspaceMutationId: string | null,
+  refreshRevision: number,
+): string | null {
+  if (refreshRevision === 0) return workspaceMutationId;
+  return workspaceMutationId === null
+    ? `refresh:${refreshRevision}`
+    : `${workspaceMutationId}:refresh:${refreshRevision}`;
+}
 
 function WorkspaceImagePreview(props: {
   readonly environmentId: EnvironmentId;
@@ -581,9 +591,14 @@ function WorkspaceDocumentPreview(props: {
   );
 }
 
-function clampFileLine(contents: string, requestedLine: number): number {
+/** Clamps to the file's last line; null while a file still loading has not reached the line. */
+function resolveRevealLine(contents: string | undefined, line: number | null, complete = true) {
+  if (line === null || contents === undefined) return null;
+  // A loading file's trailing line break ends its last line; the next one has not arrived.
+  const trim = complete ? 0 : contents.endsWith("\r\n") ? 2 : /[\r\n]$/.test(contents) ? 1 : 0;
+  const end = contents.length - trim;
   let lineCount = 1;
-  for (let index = 0; index < contents.length; index += 1) {
+  for (let index = 0; index < end && lineCount < line; index += 1) {
     const character = contents.charCodeAt(index);
     if (character === 10) {
       lineCount += 1;
@@ -592,7 +607,7 @@ function clampFileLine(contents: string, requestedLine: number): number {
       if (contents.charCodeAt(index + 1) === 10) index += 1;
     }
   }
-  return Math.min(Math.max(1, requestedLine), lineCount);
+  return lineCount >= line ? Math.max(1, line) : complete ? lineCount : null;
 }
 
 function updateFileLinkReveal(fileContainer: HTMLElement, line: number | null): void {
@@ -624,6 +639,8 @@ interface FileRevealState {
   scrollTop: number;
   scrollContainer: HTMLElement | null;
   restoreFrameId: number | null;
+  /** Where CodeView settled on the revealed line, while the view is still there. */
+  revealedScrollTop: number | null;
 }
 
 const codeScrollPositions = createPositionMemory<number>();
@@ -633,10 +650,10 @@ function useFileLineReveal(
   positionKey: string | null,
   revealLine: number | null,
   revealRequestId: number,
-): FilePostRender {
+): (scroller: "virtualizer" | "codeView", complete?: boolean) => FilePostRender {
   const [revealStatesByPath] = useState(() => new Map<string, FileRevealState>());
 
-  return (fileContainer, instance, phase) => {
+  return (scroller, complete) => (fileContainer, instance, phase) => {
     if (relativePath === null) return;
 
     const stateKey = positionKey ?? relativePath;
@@ -649,6 +666,7 @@ function useFileLineReveal(
       scrollTop: codeScrollPositions.get(positionKey) ?? 0,
       scrollContainer: null,
       restoreFrameId: null,
+      revealedScrollTop: null,
     };
     if (!existingState) revealStatesByPath.set(stateKey, state);
 
@@ -672,13 +690,18 @@ function useFileLineReveal(
       cancelPendingReveal();
       if (scrollContainer && !restorePending) state.scrollTop = scrollContainer.scrollTop;
       codeScrollPositions.set(positionKey, state.scrollTop);
+      // A rebuilt CodeView estimates its line heights again, so a saved offset no longer points at
+      // the line. Starting the worker pool rebuilds the viewer right after its first render.
+      if (state.revealedScrollTop !== null && state.revealedScrollTop === state.scrollTop) {
+        state.handledRequestId = null;
+      }
+      state.revealedScrollTop = null;
       state.scrollContainer = null;
       return;
     }
 
     const contents = instance.file?.contents;
-    const targetLine =
-      revealLine === null || contents === undefined ? null : clampFileLine(contents, revealLine);
+    const targetLine = resolveRevealLine(contents, revealLine, complete);
     updateFileLinkReveal(fileContainer, targetLine);
 
     if (!(instance instanceof VirtualizedFile)) return;
@@ -721,13 +744,17 @@ function useFileLineReveal(
     }
 
     if (!scrollContainer) return;
-    fileContainer.style.minHeight = `${Math.ceil(
-      Math.max(instance.height, scrollContainer.clientHeight),
-    )}px`;
+    // CodeView's file element is the mounted window of rows, which the viewer sizes and places.
+    if (scroller === "virtualizer") {
+      fileContainer.style.minHeight = `${Math.ceil(
+        Math.max(instance.height, scrollContainer.clientHeight),
+      )}px`;
+    }
 
     if (state.handledRequestId === revealRequestId || state.frameId !== null) {
       return;
     }
+    if (targetLine === null && contents !== undefined && complete === false) return;
 
     const resolveScrollTarget = (line: number): number | null => {
       const linePosition = instance.getLinePosition(line);
@@ -790,13 +817,19 @@ function useFileLineReveal(
           cancelGuard();
           return;
         }
-        const targetTop = resolveScrollTarget(line);
+        // CodeView's file element holds only its mounted rows, so only a mounted row places the line.
+        const targetTop =
+          scroller === "codeView" &&
+          !(fileContainer.shadowRoot ?? fileContainer).querySelector(`[data-line="${line}"]`)
+            ? null
+            : resolveScrollTarget(line);
         if (
           targetTop !== null &&
           Math.abs(scrollContainer.scrollTop - targetTop) > REVEAL_GUARD_TOLERANCE_PX
         ) {
           scrollContainer.scrollTop = targetTop;
         }
+        if (scroller === "codeView") state.revealedScrollTop = scrollContainer.scrollTop;
         guardFrameId = requestAnimationFrame(holdTarget);
       };
       guardFrameId = requestAnimationFrame(holdTarget);
@@ -813,8 +846,8 @@ function useFileLineReveal(
         // Wait for contents and metrics; missing data would clamp fresh-mount reveals to line 1 and mark them
         // handled.
         const currentContents = instance.file?.contents;
-        const line =
-          currentContents === undefined ? null : clampFileLine(currentContents, revealLine);
+        const line = resolveRevealLine(currentContents, revealLine, complete);
+        if (line === null && currentContents !== undefined && complete === false) return;
         const targetTop = line === null ? null : resolveScrollTarget(line);
         if (line === null || targetTop === null) {
           if (attempt < REVEAL_MAX_ATTEMPTS) scheduleReveal(attempt + 1);
@@ -822,8 +855,18 @@ function useFileLineReveal(
         }
         updateFileLinkReveal(fileContainer, line);
 
-        scrollContainer.scrollTop = targetTop;
         state.handledRequestId = revealRequestId;
+        if (scroller === "codeView") {
+          // That window's geometry cannot place the line, so the viewer scrolls to it.
+          // It centers its estimate of the line, and rows it mounts on arrival can still move it.
+          instance.scrollToLine(line, "center", (result) => {
+            if (result !== "settled") return;
+            state.revealedScrollTop = scrollContainer.scrollTop;
+            guardScrollTarget(line);
+          });
+          return;
+        }
+        scrollContainer.scrollTop = targetTop;
         guardScrollTarget(line);
       });
     };
@@ -1150,25 +1193,6 @@ function EditableFileSurface({
   );
 }
 
-function selectRenderedContentOnSelectAll(event: ReactKeyboardEvent<HTMLElement>) {
-  const mac = isMacPlatform(navigator.platform);
-  const selectAll =
-    event.key.toLowerCase() === "a" &&
-    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
-    !event.shiftKey &&
-    !event.altKey;
-  // React bubbles keys from portaled children (the image dialog) through this surface.
-  if (
-    !selectAll ||
-    !(event.target instanceof Node) ||
-    !event.currentTarget.contains(event.target)
-  ) {
-    return;
-  }
-  event.preventDefault();
-  window.getSelection()?.selectAllChildren(event.currentTarget);
-}
-
 function RenderedMarkdownSurface({
   environmentId,
   cwd,
@@ -1212,7 +1236,6 @@ function RenderedMarkdownSurface({
       relativePath={relativePath}
       threadRef={threadRef}
       workspaceMutationId={workspaceMutationId}
-      onKeyDown={selectRenderedContentOnSelectAll}
       onTaskListChange={onTaskListChange}
     />
   );
@@ -1281,6 +1304,7 @@ function FilePreviewPanelContent({
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
   const gt = useGT();
+  const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
   const m = useMessages();
   const { resolvedTheme } = useTheme();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
@@ -1416,6 +1440,7 @@ function FilePreviewPanelContent({
     canWriteFiles &&
     file.error === null &&
     !file.data?.truncated &&
+    !file.data?.readOnly &&
     !isMedia &&
     !isDocument &&
     !renderBrowserFile &&
@@ -1533,12 +1558,7 @@ function FilePreviewPanelContent({
       ? () => downloadFile(cwd, absolutePath)
       : null;
   const positionKey = useContext(PreviewPositionKey);
-  const onFilePostRender = useFileLineReveal(
-    relativePath,
-    positionKey,
-    revealLine,
-    revealRequestId,
-  );
+  const fileLineReveal = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&
@@ -1746,7 +1766,7 @@ function FilePreviewPanelContent({
         <div className="shrink-0 border-b border-warning/20 bg-warning-surface px-3 py-1.5 text-2xs text-warning-foreground">
           {gt(
             "{count, plural, one {Preview limited to the first 1 MB of a {formatted} byte file.} other {Preview limited to the first 1 MB of a {formatted} byte file.}}",
-            { count: file.data.byteLength, formatted: file.data.byteLength.toLocaleString() },
+            { count: file.data.byteLength, formatted: sizeFormat.format(file.data.byteLength) },
           )}
         </div>
       ) : null}
@@ -1787,7 +1807,7 @@ function FilePreviewPanelContent({
               absolutePath={absolutePath}
               workspaceRoot={cwd}
               name={relativePath}
-              workspaceMutationId={workspaceMutationId}
+              workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
             />
           ) : relativePath && isAudio && absolutePath ? (
             <WorkspaceAudioPreview
@@ -1798,7 +1818,7 @@ function FilePreviewPanelContent({
               absolutePath={absolutePath}
               workspaceRoot={cwd}
               name={relativePath}
-              workspaceMutationId={workspaceMutationId}
+              workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
             />
           ) : relativePath && isImage && absolutePath ? (
             <WorkspaceImagePreview
@@ -1809,7 +1829,7 @@ function FilePreviewPanelContent({
               absolutePath={absolutePath}
               workspaceRoot={cwd}
               alt={relativePath}
-              workspaceMutationId={workspaceMutationId}
+              workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
             />
           ) : relativePath && renderBrowserFile && absolutePath ? (
             <WorkspaceBrowserPreview
@@ -1835,8 +1855,9 @@ function FilePreviewPanelContent({
               copyContents={copyLargeText}
               preview={file.data?.contents ?? ""}
               sizeBytes={file.data?.byteLength ?? 0}
-              onPostRender={onFilePostRender}
+              onPostRender={(complete) => fileLineReveal("codeView", complete)}
               workspaceMutationId={workspaceMutationId}
+              refreshRevision={fileRefreshRevision}
               revealLine={revealLine}
               revealRequestId={revealRequestId}
               wordWrap={wordWrap}
@@ -1916,6 +1937,7 @@ function FilePreviewPanelContent({
                 key={`${threadRef.threadId}:${relativePath}`}
                 name={relativePath}
                 text={file.data.contents}
+                truncated={file.data.truncated}
                 delimiter={tableDelimiter}
               />
             ) : file.data.truncated ||
@@ -1927,7 +1949,7 @@ function FilePreviewPanelContent({
                 name={relativePath}
                 text={file.data.contents}
                 cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
-                onPostRender={onFilePostRender}
+                onPostRender={fileLineReveal("codeView")}
                 wordWrap={wordWrap}
               />
             ) : (
@@ -1943,7 +1965,7 @@ function FilePreviewPanelContent({
                   resolvedTheme={resolvedTheme}
                   revealRequestId={revealRequestId}
                   wordWrap={wordWrap}
-                  onPostRender={onFilePostRender}
+                  onPostRender={fileLineReveal("virtualizer")}
                   onPendingChange={onPendingChange}
                   onEditorChange={handleEditorChangeStable}
                 />
@@ -1979,10 +2001,10 @@ function FilePreviewPanelContent({
                 }}
                 answersPanelFind={!previewPath}
                 workspaceMutationId={workspaceMutationId}
-                {...(previewPath && !isMedia && !isPdf
+                {...(previewPath
                   ? {
                       onRefreshSelectedFile: () => {
-                        if (!isDocument) file.refresh();
+                        if (!isDocument && !isPdf && !isMedia) file.refresh();
                         setFileRefreshRevision((value) => value + 1);
                       },
                     }
@@ -2099,6 +2121,7 @@ export function WorkspaceLargeTextPreview(props: {
   sizeBytes: number;
   onPostRender?: ComponentProps<typeof LargeFilePreview>["onPostRender"];
   workspaceMutationId: string | null;
+  refreshRevision?: number;
   revealLine: number | null;
   revealRequestId: number;
   wordWrap: boolean;
@@ -2113,21 +2136,19 @@ export function WorkspaceLargeTextPreview(props: {
       description: thrownErrorMessage(cause, m) ?? gt("Try again."),
     });
   };
-  // Each workspace mutation re-mints the URL, so an edited file loads its new bytes.
-  const assetUrl = useAssetUrlState(
-    props.environmentId,
-    resource,
-    props.workspaceMutationId ?? undefined,
-  );
+  // Each workspace mutation or manual refresh re-mints the file's URL and its embedded images' URLs.
+  const assetRevision = withRefreshRevision(props.workspaceMutationId, props.refreshRevision ?? 0);
+  const assetUrl = useAssetUrlState(props.environmentId, resource, assetRevision);
   const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
   const contentRevision = JSON.stringify([
     props.environmentId,
     resource,
     assetUrl._tag === "Success" ? (assetUrl.fileRevision ?? props.workspaceMutationId) : null,
     revision,
+    props.refreshRevision ?? 0,
   ]);
   const [loaded, setLoaded] = useState<{ revision: string; url: string } | null>(null);
-  if (assetUrl._tag === "Success" && loaded?.revision !== contentRevision) {
+  if (assetUrl._tag === "Success" && !assetUrl.waiting && loaded?.revision !== contentRevision) {
     setLoaded({ revision: contentRevision, url: assetUrl.url });
   }
   if (assetUrl._tag === "Failure")
@@ -2157,7 +2178,7 @@ export function WorkspaceLargeTextPreview(props: {
       delimiter={props.delimiter}
       markdownCwd={props.markdownCwd}
       threadRef={props.threadRef}
-      workspaceMutationId={props.workspaceMutationId}
+      workspaceMutationId={assetRevision}
       copyContents={props.copyContents}
       onRetry={retry}
       onPostRender={props.onPostRender}
