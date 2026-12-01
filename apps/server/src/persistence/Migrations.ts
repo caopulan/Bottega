@@ -140,6 +140,7 @@ import Migration0126 from "./Migrations/126_BotWorkspaces.ts";
 import Migration0127 from "./Migrations/127_BotConnectedApps.ts";
 import Migration0128 from "./Migrations/128_ProjectionProjectsCustomGroup.ts";
 import Migration0129 from "./Migrations/129_PrivatePush.ts";
+import Migration0130 from "./Migrations/130_PeerLinkReachabilityErrors.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -272,6 +273,7 @@ const migrationEntries = [
   [127, "BotConnectedApps", Migration0127],
   [128, "ProjectionProjectsCustomGroup", Migration0128],
   [129, "PrivatePush", Migration0129],
+  [130, "PeerLinkReachabilityErrors", Migration0130],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
