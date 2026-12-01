@@ -3745,6 +3745,8 @@ export const layerWsRpc = (
           canSeeShowAi
             ? previewManager.events
             : previewManager.events.pipe(Stream.filter((event) => !isShowAiTabId(event.tabId))),
+        [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
+          threadViewers.watchPreviewTheme(threadId, theme),
         [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),
         [WS_METHODS.deviceTestHost]: (input) => deviceService.testHost(input),
         [WS_METHODS.deviceEasAccount]: (input) => deviceService.easAccount(input),
