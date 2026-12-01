@@ -76,13 +76,14 @@ export function hasUnseenCompletion(
 export function isSidebarThreadActive(
   thread: Pick<
     EnvironmentThreadShell,
-    "latestUserMessageAt" | "latestRun" | "updatedAt" | "runtime"
+    "latestUserMessageAt" | "latestRun" | "updatedAt" | "runtime" | "remoteWorking"
   >,
   lastVisitedAt: string | undefined,
   nowMs: number,
 ): boolean {
   const activityAt = resolveThreadActivityTimestamp(thread);
   return (
+    thread.remoteWorking === true ||
     threadRuntimeIsActive(thread.runtime) ||
     hasUnseenCompletion({ latestRun: thread.latestRun, lastVisitedAt }) ||
     (activityAt !== null && Date.parse(activityAt) >= nowMs - 60 * 60_000)
@@ -108,6 +109,7 @@ type SidebarThreadStatusInput = Pick<
   | "pendingGuestMessageCount"
   | "runtime"
   | "blockedOnThreadWait"
+  | "remoteWorking"
 >;
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
@@ -139,7 +141,7 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  return "ready";
+  return thread.remoteWorking ? "working" : "ready";
 }
 
 /** Sidebar row status: a failure the user has already opened settles to ready, like Done. */

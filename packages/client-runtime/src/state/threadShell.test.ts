@@ -17,6 +17,7 @@ import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixt
 import { threadKey } from "./entities.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { isThreadWorking } from "./threadInbox.ts";
+import { resolveSidebarRowStatus } from "./sidebarPresentation.ts";
 import {
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
@@ -32,6 +33,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
   const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<OrchestrationV2ShellSnapshot | null>(v2ShellSnapshot),
   );
+  const connectedEnvironmentIdsAtom = Atom.make(environmentIds);
   const catalogValueAtom = Atom.make({
     isReady: true,
     entries: new Map(
@@ -54,8 +56,10 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     registry: AtomRegistry.make(),
     snapshotAtom,
     catalogValueAtom,
+    connectedEnvironmentIdsAtom,
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
+      connectedEnvironmentIdsAtom,
       snapshotAtom,
       hiddenThreadTagsAtom: () => Atom.make(null),
     }),
@@ -397,6 +401,61 @@ describe("v2 thread shell lists", () => {
     disposeInputs();
     disposeParent();
     registry.dispose();
+  });
+
+  it("shows a connected child's work on its listed parent until it disconnects or finishes", () => {
+    const { registry, threads, snapshotAtom, connectedEnvironmentIdsAtom } = makeHarness([
+      environmentId,
+      remoteEnvironmentId,
+    ]);
+    const parent = {
+      ...v2ThreadShell,
+      status: "completed" as const,
+      latestRunId: null,
+      activityRunStatus: null,
+    };
+    const child = {
+      ...v2ThreadShell,
+      id: ThreadId.make("remote-worker"),
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      latestRunId: RunId.make("remote-run"),
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
+    registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [child] });
+    const list = threads.navigationThreadShellsAtom;
+    const dispose = registry.mount(list);
+    try {
+      const current = () => registry.get(list).find((thread) => thread.id === parent.id)!;
+      expect(registry.get(list).map((thread) => thread.id)).toEqual([parent.id]);
+      expect(resolveSidebarRowStatus(current())).toBe("working");
+      expect(isThreadWorking(current())).toBe(true);
+      registry.set(connectedEnvironmentIdsAtom, [environmentId]);
+      expect(resolveSidebarRowStatus(current())).toBe("ready");
+      registry.set(connectedEnvironmentIdsAtom, [environmentId, remoteEnvironmentId]);
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [
+          {
+            ...parent,
+            status: "failed",
+            latestRunId: RunId.make("parent-run"),
+            lastErrorClass: "usage_limit",
+          },
+        ],
+      });
+      expect(resolveSidebarRowStatus(current())).toBe("limited");
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
+      registry.set(snapshotAtom(remoteEnvironmentId), {
+        ...v2ShellSnapshot,
+        threads: [{ ...child, status: "completed", activityRunStatus: null }],
+      });
+      expect(resolveSidebarRowStatus(current())).toBe("ready");
+    } finally {
+      dispose();
+      registry.dispose();
+    }
   });
 
   it("lists a task a linked environment runs for a listed thread under that thread", () => {
