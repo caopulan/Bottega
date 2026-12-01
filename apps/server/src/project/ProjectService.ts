@@ -238,8 +238,9 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+  const runner = yield* ProcessRunner.ProcessRunner.pipe(Effect.provide(ProcessRunner.layer));
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
-    Effect.provide(ProcessRunner.layer),
+    Effect.provideService(ProcessRunner.ProcessRunner, runner),
   );
   const scope = yield* Effect.scope;
   const projectLocks = yield* KeyedLock.make<ProjectId>();
@@ -997,7 +998,6 @@ export const make = Effect.gen(function* () {
             prefix: "t3-group-icon-",
           });
           const outPath = path.join(tempDir, "icon.png");
-          const runner = yield* ProcessRunner.ProcessRunner;
           const run = yield* runner.run({
             command: "/usr/bin/sips",
             args: [
@@ -1014,10 +1014,7 @@ export const make = Effect.gen(function* () {
           });
           if (run.code !== 0) return null;
           return yield* fileSystem.readFile(outPath);
-        }).pipe(
-          Effect.provide(ProcessRunner.layer),
-          Effect.orElseSucceed(() => null),
-        ),
+        }).pipe(Effect.orElseSucceed(() => null)),
       );
       if (resized !== null) {
         dataUrl = encodeDataUrl("image/png", resized);
