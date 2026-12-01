@@ -377,7 +377,6 @@ describe("connection onboarding", () => {
       username: "developer",
       port: 22,
     };
-    const settlements: boolean[] = [];
     return Effect.gen(function* () {
       const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
       const onboarding = yield* Onboarding.ConnectionOnboarding;
@@ -393,7 +392,6 @@ describe("connection onboarding", () => {
       expect(entry?.enabled).toBe(true);
       expect(entry?.unsupportedReason).toBeUndefined();
       expect(entry?.target.label).toBe("Old label");
-      expect(settlements).toEqual([true]);
     }).pipe(
       Effect.provide(
         layerPairingOnboarding(undefined, [], () =>
@@ -407,10 +405,6 @@ describe("connection onboarding", () => {
               pairingToken: "pairing-token",
             },
             bearerToken: "bearer-token",
-            finishTunnelClaim: (retain) =>
-              Effect.sync(() => {
-                settlements.push(retain);
-              }),
           }),
         ),
       ),

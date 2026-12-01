@@ -58,9 +58,18 @@ test("A move can choose between projects on a linked machine", WEB, async ({ t3,
     await expect(screen.getByRole("option", /^First checkout/)).toBeVisible();
     await screen.getByRole("option", /^Second checkout/).tap();
     await screen.getByRole("button", /^Move to /).tap();
-    await screen.getByText(/^This thread continues on /).waitFor();
+    await screen.getByText("Thread moved", { exact: true }).waitFor();
+    await expect(screen.getByRole("button", "New thread in Second checkout")).toBeVisible();
     await runPromise(
       Effect.gen(function* () {
+        const primary = yield* rpcClient(T3_HOME, origin);
+        const sourceItem = yield* primary["orchestration.subscribeShell"]({}).pipe(Stream.runHead);
+        if (sourceItem._tag !== "Some" || sourceItem.value.kind !== "snapshot")
+          throw Error("No source snapshot");
+        const original = sourceItem.value.snapshot.threads.find(
+          ({ title }) => title === "Ready to move",
+        );
+        expect(original?.handoff?.state).toBe("departed");
         const destination = yield* rpcClient(SECOND_HOME, host);
         const item = yield* destination["orchestration.subscribeShell"]({}).pipe(Stream.runHead);
         if (item._tag !== "Some" || item.value.kind !== "snapshot") throw Error("No snapshot");

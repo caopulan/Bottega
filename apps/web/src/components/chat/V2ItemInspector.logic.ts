@@ -58,8 +58,6 @@ export function inspectorRepeatsLabel(item: OrchestrationV2TurnItem, label: stri
         item.detail?.trim() === text ||
         (item.source.kind === "command" && item.summary === text && !turnItemHasDetail(item))
       );
-    case "approval_request":
-      return item.prompt?.trim() === text;
     case "file_search":
       return !item.results?.length && item.pattern?.trim() === text;
     case "web_search":

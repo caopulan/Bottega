@@ -4,7 +4,6 @@ import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2TurnItem,
-  ScopedThreadRef,
 } from "@t3tools/contracts";
 import {
   fileSearchFailureText,
