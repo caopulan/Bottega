@@ -438,6 +438,11 @@ interface AcpPromptOutcomeFailure {
   readonly silentResume?: boolean;
 }
 
+type AcpPromptOutcomeCheck = (
+  result: EffectAcpSchema.PromptResponse,
+  options?: { readonly retired?: boolean },
+) => Effect.Effect<AcpPromptOutcomeFailure | "completed" | undefined>;
+
 export interface AcpAdapterV2Flavor {
   readonly buildAttachmentPrompt?: (input: {
     readonly text: string;
@@ -465,13 +470,9 @@ export interface AcpAdapterV2Flavor {
     options?: {
       readonly freshSession?: boolean;
       readonly initializeResult?: EffectAcpSchema.InitializeResponse | undefined;
+      readonly turnStart?: AcpPromptOutcomeCheck | undefined;
     },
-  ) => Effect.Effect<
-    (
-      result: EffectAcpSchema.PromptResponse,
-      options?: { readonly retired?: boolean },
-    ) => Effect.Effect<AcpPromptOutcomeFailure | "completed" | undefined>
-  >;
+  ) => Effect.Effect<AcpPromptOutcomeCheck>;
   readonly requiresSignIn?: (cause: unknown) => boolean;
   /**
    * Runs before attachment paths, T3 instructions and native slash-command detection,
@@ -1756,6 +1757,7 @@ interface ActiveTextSegment {
   emitted: boolean;
   // Text changed since the last emission; a delayed flush is scheduled.
   dirty: boolean;
+  finalAnswer?: boolean;
 }
 
 interface ActiveTextStream {
@@ -1785,6 +1787,8 @@ interface ActiveAcpTurn {
   readonly user: ActiveTextStream;
   readonly assistant: ActiveTextStream;
   readonly reasoning: ActiveTextStream;
+  /** Assistant segments closed since the last tool call: the replies that end the turn. */
+  readonly closingAssistantSegments: Array<ActiveTextSegment>;
   providerRetry?:
     | {
         readonly failure: OrchestrationV2ProviderFailure;
@@ -1848,8 +1852,8 @@ interface ActiveAcpTurn {
   workAccepted: boolean;
   /** Settles with the turn's latest prompt; a prompt-steer replaces a settled one. */
   promptWireSettled: Deferred.Deferred<void, never>;
-  /** Completed once `session/prompt` is the runtime's active prompt. */
-  readonly promptDispatched: Deferred.Deferred<void, never>;
+  /** Opens on the first dispatch of the current unsettled prompt or its replacement. */
+  promptDispatched: Deferred.Deferred<void, never>;
   /** Frees the runtime for the next prompt while the agent still holds this one's response. */
   foregroundIdle: Deferred.Deferred<void>;
   /** Counts the turn's prompts; only the latest one settles the turn. */
@@ -1869,13 +1873,12 @@ interface ActiveAcpTurn {
   /** Clock millis of the prompt's last progress, for `promptInactivityTimeout`. */
   lastProgressAt: number;
   inactivityWatchdog: Fiber.Fiber<void> | undefined;
+  inactivityOutcomeCheck: AcpPromptOutcomeCheck | undefined;
+  /** The outcome check of the turn's first prompt, which later prompt-steers build on. */
+  turnOutcomeCheck: AcpPromptOutcomeCheck | undefined;
 }
 
 const PROMPT_OUTCOME_CHECK_TIMEOUT = Duration.seconds(5);
-
-type PromptOutcomeCheck = Effect.Success<
-  ReturnType<NonNullable<AcpAdapterV2Flavor["watchPromptOutcome"]>>
->;
 
 type AcpRuntimeTeardownState =
   | { readonly _tag: "Idle" }
@@ -3443,10 +3446,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           completed: boolean,
           flushOf?: ActiveTextSegment,
         ) {
-          const stream = textStreamFor(context, kind);
-          const segment = stream.current;
+          const segment = textStreamFor(context, kind).current;
           if (segment === null) return;
           if (flushOf !== undefined && (segment !== flushOf || !segment.dirty)) return;
+          yield* writeTextSegment(context, kind, segment, completed);
+        }, textEmissionPermit.withPermit);
+
+        const writeTextSegment = Effect.fnUntraced(function* (
+          context: ActiveAcpTurn,
+          kind: "user" | "assistant" | "reasoning",
+          segment: ActiveTextSegment,
+          completed: boolean,
+        ) {
           // The node carries no text, so it changes only when the segment
           // opens and when it completes.
           const emitsNode = completed || !segment.emitted;
@@ -3554,6 +3565,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       completedAt: completed ? now : null,
                       updatedAt: now,
                       type: "assistant_message",
+                      ...(segment.finalAnswer === true ? { phase: "final_answer" as const } : {}),
                       messageId,
                       text,
                       streaming: !completed,
@@ -3586,7 +3598,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               streaming: !completed,
             },
           });
-        }, textEmissionPermit.withPermit);
+        });
 
         /**
          * Publishes a text change. A segment's first text emits at once so
@@ -3620,7 +3632,27 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (segment.sourceMessageId !== null) {
             stream.closedNamedSegments.set(segment.sourceMessageId, segment);
           }
+          if (kind === "assistant") {
+            const closing = context.closingAssistantSegments;
+            const reopened = closing.findIndex(
+              (closed) => closed.nativeItemId === segment.nativeItemId,
+            );
+            if (reopened !== -1) closing.splice(reopened, 1);
+            closing.push(segment);
+          }
           stream.current = null;
+        });
+
+        // A reply the agent continues past without a tool call (e.g. after a Stop hook) is
+        // still an answer; only the run's last reply would survive the fold otherwise.
+        const markClosingAssistantSegments = Effect.fnUntraced(function* (context: ActiveAcpTurn) {
+          for (const segment of context.closingAssistantSegments.slice(0, -1)) {
+            if (segment.finalAnswer === true) continue;
+            segment.finalAnswer = true;
+            yield* textEmissionPermit.withPermit(
+              writeTextSegment(context, "assistant", segment, true),
+            );
+          }
         });
 
         const closeTextStreams = Effect.fnUntraced(function* (context: ActiveAcpTurn) {
@@ -4716,6 +4748,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (context.reasoning.current?.sourceMessageId == null)
             yield* closeTextStream(context, "reasoning");
           yield* closeTextStream(context, "user");
+          context.closingAssistantSegments.length = 0;
           const previous = context.tools.get(incoming.toolCallId);
           const merged = mergeToolCallState(previous, incoming);
           const normalized = flavor.normalizeToolCall?.(merged) ?? merged;
@@ -6825,11 +6858,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         });
 
         const beginUserInputRequest = Effect.fnUntraced(function* (
-          request: AcpAdapterV2UserInputRequest,
+          makeRequest: (context: ActiveAcpTurn) => Effect.Effect<AcpAdapterV2UserInputRequest>,
           generation: number,
           transportRequestId: string,
         ) {
           const context = yield* activeContext;
+          const request = yield* makeRequest(context);
           yield* closeTextStreams(context);
           const requestId = yield* idAllocator.allocate.runtimeRequest({
             driver,
@@ -6954,7 +6988,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         )(
           function* (
             generation: number,
-            request: Effect.Effect<AcpAdapterV2UserInputRequest>,
+            makeRequest: (context: ActiveAcpTurn) => Effect.Effect<AcpAdapterV2UserInputRequest>,
             transportRequestId: string,
           ) {
             if (!(yield* awaitRequestTurn(generation))) {
@@ -6962,11 +6996,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             return yield* runRuntimeCallbackAtGeneration(
               generation,
-              request.pipe(
-                Effect.flatMap((value) =>
-                  beginUserInputRequest(value, generation, transportRequestId),
-                ),
-              ),
+              beginUserInputRequest(makeRequest, generation, transportRequestId),
             ).pipe(
               Effect.flatMap((pending) => {
                 if (Option.isNone(pending)) return Effect.never;
@@ -7650,7 +7680,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           ) =>
             requestUserInputWithAdmission(
               handlerGeneration,
-              Effect.succeed(request),
+              () => Effect.succeed(request),
               requestContext.requestId,
             );
           const clientFileSystem = flavor.clientFileSystem;
@@ -7702,13 +7732,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               if (permissionQuestion !== undefined) {
                 const userInput = yield* requestUserInputWithAdmission(
                   handlerGeneration,
-                  Effect.succeed({
-                    nativeItemId: `${params.sessionId}:question:${params.toolCall.toolCallId}`,
-                    nativeMethod: "session/request_permission",
-                    nativeRequestId: params.toolCall.toolCallId,
-                    nativeSessionId: params.sessionId,
-                    questions: [permissionQuestion.question],
-                  }),
+                  () =>
+                    Effect.succeed({
+                      nativeItemId: `${params.sessionId}:question:${params.toolCall.toolCallId}`,
+                      nativeMethod: "session/request_permission",
+                      nativeRequestId: params.toolCall.toolCallId,
+                      nativeSessionId: params.sessionId,
+                      questions: [permissionQuestion.question],
+                    }),
                   transportRequestId,
                 );
                 const response =
@@ -7964,23 +7995,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       },
                     });
               if (form === undefined) return { action: "decline" } as const;
-              const elicitationScopeId =
-                "sessionId" in params ? params.sessionId : `request:${params.requestId}`;
 
               const userInput = yield* requestUserInputWithAdmission(
                 handlerGeneration,
-                Effect.gen(function* () {
-                  const ordinal = yield* Ref.getAndUpdate(
-                    nextElicitationOrdinal,
-                    (current) => current + 1,
-                  );
-                  const nativeRequestId = `${elicitationScopeId}:elicitation:${ordinal}`;
-                  return {
-                    nativeItemId: nativeRequestId,
-                    nativeRequestId,
-                    questions: form.questions,
-                  };
-                }),
+                (context) =>
+                  Effect.gen(function* () {
+                    const ordinal = yield* Ref.getAndUpdate(
+                      nextElicitationOrdinal,
+                      (current) => current + 1,
+                    );
+                    // An ACP session survives a restart, but this counter starts over.
+                    const nativeRequestId = `${context.nativeTurnId}:elicitation:${ordinal}`;
+                    return {
+                      nativeItemId: nativeRequestId,
+                      nativeRequestId,
+                      questions: form.questions,
+                    };
+                  }),
                 transportRequestId,
               );
               const response =
@@ -9010,6 +9041,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
           yield* mcpSessions.clearToolResults(context.input.threadId);
           yield* closeTextStreams(context);
+          if (settledStatus === "completed") yield* markClosingAssistantSegments(context);
           // Ingestion may stop at turn.terminal, before a delayed flush would run.
           yield* textEmissionPermit.withPermit(
             Effect.forEach(context.subagents.values(), flushPendingSubagentAssistant, {
@@ -9257,12 +9289,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           context: ActiveAcpTurn,
           generation: number,
           timeoutMillis: number,
-          checkPromptOutcome: PromptOutcomeCheck | undefined,
+          dispatched: Deferred.Deferred<void, never>,
         ) {
           const retired = yield* runRuntimeCallbackAtGeneration(
             generation,
             Effect.gen(function* () {
-              if (context.finalized || context.interrupted) return "done" as const;
+              if (
+                context.finalized ||
+                context.interrupted ||
+                context.promptDispatched !== dispatched
+              )
+                return "done" as const;
               if ((yield* Ref.get(activeTurn)) !== context) return "done" as const;
               if (yield* Deferred.isDone(context.promptWireSettled)) return "done" as const;
               const now = yield* Clock.currentTimeMillis;
@@ -9279,6 +9316,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               yield* cancelPendingRuntimeRequests();
               yield* terminalizeOpenForegroundTools(context, "failed");
               // Bounded: it runs under the transition permit that Stop and the next turn wait on.
+              const checkPromptOutcome = context.inactivityOutcomeCheck;
               const recorded =
                 checkPromptOutcome === undefined
                   ? undefined
@@ -9330,11 +9368,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           context: ActiveAcpTurn,
           generation: number,
           timeoutMillis: number,
-          checkPromptOutcome: PromptOutcomeCheck | undefined,
+          dispatched: Deferred.Deferred<void, never>,
         ) {
-          yield* Deferred.await(context.promptDispatched);
-          context.lastProgressAt = yield* Clock.currentTimeMillis;
-          while (true) {
+          yield* Deferred.await(dispatched);
+          const dispatchedAt = yield* Clock.currentTimeMillis;
+          if (context.promptDispatched !== dispatched) return;
+          context.lastProgressAt = dispatchedAt;
+          while (context.promptDispatched === dispatched) {
             const sliceStartedAt = yield* Clock.currentTimeMillis;
             const remaining = context.lastProgressAt + timeoutMillis - sliceStartedAt;
             if (remaining > 0) {
@@ -9343,13 +9383,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               // Host sleep is not agent silence. Timers either fire late on wake (macOS, Windows)
               // or pause while the wall clock jumps (Linux); both overrun a short slice.
               const now = yield* Clock.currentTimeMillis;
-              if (now - sliceStartedAt > slice + ACP_HOST_SLEEP_TOLERANCE_MILLIS) {
+              if (
+                context.promptDispatched === dispatched &&
+                now - sliceStartedAt > slice + ACP_HOST_SLEEP_TOLERANCE_MILLIS
+              ) {
                 context.lastProgressAt = now;
               }
               continue;
             }
             const outcome = yield* runtimeTransitionPermit.withPermit(
-              retireInactivePrompt(context, generation, timeoutMillis, checkPromptOutcome),
+              retireInactivePrompt(context, generation, timeoutMillis, dispatched),
             );
             if (outcome !== "rearm") return;
           }
@@ -9571,9 +9614,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           ) => Effect.Effect<EffectAcpSchema.PromptResponse, EffectAcpErrors.AcpError>,
           settle: {
             readonly generation: number;
-            readonly checkPromptOutcome:
-              | Effect.Success<ReturnType<NonNullable<AcpAdapterV2Flavor["watchPromptOutcome"]>>>
-              | undefined;
+            readonly checkPromptOutcome: AcpPromptOutcomeCheck | undefined;
             readonly promptParts: Effect.Success<ReturnType<typeof resolvePromptParts>> | null;
             readonly appContext?:
               | {
@@ -10028,6 +10069,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               user: { current: null, nextSegment: 0, closedNamedSegments: new Map() },
               assistant: { current: null, nextSegment: 0, closedNamedSegments: new Map() },
               reasoning: { current: null, nextSegment: 0, closedNamedSegments: new Map() },
+              closingAssistantSegments: [],
               contextUsage: rememberedContextUsage ?? turnInput.providerThread.contextUsage ?? null,
               nativeMetadata: initialNativeMetadata,
               tools: new Map(),
@@ -10067,6 +10109,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               nativePromptId: undefined,
               lastProgressAt: 0,
               inactivityWatchdog: undefined,
+              inactivityOutcomeCheck: undefined,
+              turnOutcomeCheck: undefined,
             };
             const carryover = yield* Ref.getAndSet(carryoverSubagents, null);
             let rehydratedCarryoverSubagents: ReadonlyArray<ActiveAcpSubagent> = [];
@@ -10217,6 +10261,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     freshSession: needsSessionActivation,
                     initializeResult: (yield* Ref.get(activeSessionSetup))?.initializeResult,
                   });
+            context.turnOutcomeCheck = checkPromptOutcome;
             const promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
             const promptOptions = {
               dispatched: context.promptDispatched,
@@ -10224,11 +10269,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             };
             context.promptSentAt = yield* Clock.currentTimeMillis;
             if (promptInactivityTimeoutMillis !== undefined) {
+              context.inactivityOutcomeCheck = checkPromptOutcome;
               context.inactivityWatchdog = yield* watchPromptInactivity(
                 context,
                 promptGeneration,
                 promptInactivityTimeoutMillis,
-                checkPromptOutcome,
+                promptDispatched,
               ).pipe(Effect.forkIn(sessionScope));
             }
             const compactSession = isCompactionMessage(turnInput.message)
@@ -10306,7 +10352,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             text,
             turnInput.message.attachments,
           );
-          const [dispatched, context] = yield* runtimeTransitionPermit.withPermit(
+          const dispatch = yield* runtimeTransitionPermit.withPermit(
             Effect.gen(function* () {
               const context = yield* Ref.get(activeTurn);
               if (
@@ -10326,6 +10372,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ? undefined
                   : yield* flavor.watchPromptOutcome(context.nativeThreadId, {
                       freshSession: false,
+                      turnStart: context.turnOutcomeCheck,
                       initializeResult: (yield* Ref.get(activeSessionSetup))?.initializeResult,
                     });
               const dispatched = yield* Deferred.make<void, never>();
@@ -10371,28 +10418,33 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     ...attachmentBlocks,
                   ];
                   // The steer prompt carries the turn on, also past a prompt that already settled.
+                  context.turnOutcomeCheck ??= checkPromptOutcome;
                   const released = context.foregroundIdle;
                   context.foregroundIdle = yield* Deferred.make<void>();
-                  if (yield* Deferred.isDone(context.promptWireSettled)) {
-                    context.promptWireSettled = yield* Deferred.make<void, never>();
-                  }
                   context.promptSettled = false;
                   context.promptSettledStatus = null;
                   context.backgroundFinalizeGeneration += 1;
                   context.promptSentAt = yield* Clock.currentTimeMillis;
-                  context.lastProgressAt = context.promptSentAt;
-                  const watchdog = context.inactivityWatchdog;
-                  context.inactivityWatchdog = undefined;
-                  if (watchdog !== undefined) {
-                    yield* Fiber.interrupt(watchdog).pipe(Effect.forkDetach, Effect.asVoid);
+                  const previousPromptSettled = yield* Deferred.isDone(context.promptWireSettled);
+                  if (previousPromptSettled) {
+                    context.promptWireSettled = yield* Deferred.make<void, never>();
+                    context.promptDispatched = yield* Deferred.make<void, never>();
                   }
                   if (promptInactivityTimeoutMillis !== undefined) {
-                    context.inactivityWatchdog = yield* watchPromptInactivity(
-                      context,
-                      generation,
-                      promptInactivityTimeoutMillis,
-                      checkPromptOutcome,
-                    ).pipe(Effect.forkIn(sessionScope));
+                    context.inactivityOutcomeCheck = checkPromptOutcome;
+                    const watchdog = context.inactivityWatchdog;
+                    // Replacing an unsettled prompt does not record provider progress.
+                    if (watchdog === undefined || previousPromptSettled) {
+                      if (watchdog !== undefined) {
+                        yield* Fiber.interrupt(watchdog).pipe(Effect.forkDetach, Effect.asVoid);
+                      }
+                      context.inactivityWatchdog = yield* watchPromptInactivity(
+                        context,
+                        generation,
+                        promptInactivityTimeoutMillis,
+                        context.promptDispatched,
+                      ).pipe(Effect.forkIn(sessionScope));
+                    }
                   }
                   const releasedForSteer = context.foregroundIdle;
                   yield* followPrompt(
@@ -10419,18 +10471,26 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   return true;
                 }),
               );
-              if (!Option.contains(steered, true)) {
-                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                  driver,
-                  detail: `Provider turn ${turnInput.providerTurnId} ended before it could be steered.`,
-                });
-              }
-              return [dispatched, context] as const;
+              if (!Option.contains(steered, true)) return undefined;
+              const promptDispatched = context.promptDispatched;
+              // The provider prompt lives on if its caller stops waiting for dispatch.
+              return yield* Effect.raceFirst(
+                Deferred.await(dispatched).pipe(Effect.as(true)),
+                Deferred.await(context.completed).pipe(Effect.andThen(Deferred.isDone(dispatched))),
+              ).pipe(
+                Effect.tap((accepted) =>
+                  accepted ? Deferred.succeed(promptDispatched, undefined) : Effect.void,
+                ),
+                Effect.forkIn(sessionScope),
+              );
             }),
           );
-          yield* Deferred.await(dispatched);
-          // A wake run sent no prompt, so its inactivity watchdog waits for this one.
-          yield* Deferred.succeed(context.promptDispatched, undefined);
+          if (dispatch === undefined || !(yield* Fiber.join(dispatch))) {
+            return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+              driver,
+              detail: `Provider turn ${turnInput.providerTurnId} ended before it could be steered.`,
+            });
+          }
         });
 
         const restartAndResumeWithPrompt = Effect.fn("AcpAdapterV2.restartAndResumeWithPrompt")(
@@ -10491,6 +10551,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     context.backgroundFinalizeGeneration += 1;
                     context.promptSentAt = yield* Clock.currentTimeMillis;
                     context.lastProgressAt = context.promptSentAt;
+                    context.promptDispatched = nextDispatched;
+                    context.inactivityOutcomeCheck = checkPromptOutcome;
                     const watchdog = context.inactivityWatchdog;
                     context.inactivityWatchdog = undefined;
                     if (watchdog !== undefined) {
@@ -10501,7 +10563,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         context,
                         generation,
                         promptInactivityTimeoutMillis,
-                        checkPromptOutcome,
+                        nextDispatched,
                       ).pipe(Effect.forkIn(sessionScope));
                     }
                     const releasedForResume = context.foregroundIdle;
