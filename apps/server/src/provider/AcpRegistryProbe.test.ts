@@ -120,6 +120,7 @@ describe("ACP Registry probe", () => {
           type: "select",
           options: [{ id: "ask", label: "Ask" }],
           currentValue: "ask",
+          role: "mode",
         },
       ],
       modelOptionIds: ["effort"],
@@ -472,7 +473,7 @@ describe("ACP Registry probe", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.live("keeps commands an agent advertises a moment after session/new answers", () =>
+  it.live("publishes the models while waiting for delayed commands and skills", () =>
     Effect.gen(function* () {
       const catalog = AcpRegistrySupport.AcpRegistryCatalog.of({
         search: () => Effect.die("unused search"),
@@ -496,13 +497,25 @@ describe("ACP Registry probe", () => {
           }),
       });
 
+      const firstCatalogs: Array<{ models: string[]; commands: string[] }> = [];
       const result = yield* probeAcpRegistryConfiguration({
         instanceId,
         settings: decodeSettings({ agentId: "mock-agent" }),
         cwd: process.cwd(),
         environment: process.env,
+        onModelCatalog: (catalog) =>
+          Effect.sync(() => {
+            firstCatalogs.push({
+              models: catalog.probe.models.map((model) => model.id),
+              commands: catalog.slashCommands.map((command) => command.name),
+            });
+          }),
       }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog));
 
+      expect(firstCatalogs).toEqual([
+        { models: result.probe.models.map((model) => model.id), commands: [] },
+      ]);
+      expect(firstCatalogs[0]?.models).toContain("gpt-5.4");
       expect(result.slashCommands).toEqual([{ name: "review", description: "review command" }]);
       expect(result.skills.map((skill) => skill.name)).toEqual(["triage"]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
