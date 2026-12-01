@@ -515,7 +515,12 @@ describe("ACP Registry probe", () => {
       expect(firstCatalogs).toEqual([
         { models: result.probe.models.map((model) => model.id), commands: [] },
       ]);
-      expect(firstCatalogs[0]?.models).toContain("gpt-5.4");
+      expect(firstCatalogs[0]?.models).toEqual([
+        "default",
+        "composer-2",
+        "composer-2[fast=true]",
+        "gpt-5.3-codex[reasoning=medium,fast=false]",
+      ]);
       expect(result.slashCommands).toEqual([{ name: "review", description: "review command" }]);
       expect(result.skills.map((skill) => skill.name)).toEqual(["triage"]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
