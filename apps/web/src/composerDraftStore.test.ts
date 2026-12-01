@@ -1420,6 +1420,7 @@ function modelReconciliationHarness(
   );
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
+    connectedEnvironmentIdsAtom: Atom.make([environmentId]),
     snapshotAtom: () => visibleSnapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });

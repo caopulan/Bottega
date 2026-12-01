@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
-import { presentThreadShell, threadRuntimeIsActive } from "./models.ts";
+import { delegatedChildIsWorking, presentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import {
@@ -270,6 +270,7 @@ function sameApartFromStreaming(
   if (
     previous.environmentId !== next.environmentId ||
     previous.pendingSubagentRequest !== next.pendingSubagentRequest ||
+    previous.remoteWorking !== next.remoteWorking ||
     !threadRuntimeIsActive(next.runtime)
   ) {
     return false;
@@ -294,6 +295,7 @@ function sameApartFromStreaming(
 
 export function createEnvironmentThreadShellAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly connectedEnvironmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
   readonly snapshotAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
@@ -312,6 +314,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     environmentId: EnvironmentId,
     thread: OrchestrationV2ThreadShell,
     subagentRequests: ReadonlyMap<ThreadId, PendingSubagentRequest>,
+    remoteWork?: ReadonlySet<string>,
   ) => {
     let byEnvironment = scopedThreads.get(thread);
     if (byEnvironment === undefined) {
@@ -319,10 +322,19 @@ export function createEnvironmentThreadShellAtoms(input: {
       scopedThreads.set(thread, byEnvironment);
     }
     const request = subagentRequests.get(thread.id) ?? null;
-    const key = request === null ? environmentId : `${environmentId}:${request}`;
+    const remote =
+      remoteWork !== undefined &&
+      remoteWork.size > 0 &&
+      remoteWork.has(threadKey({ environmentId, threadId: thread.id }));
+    const key = `${environmentId}:${request ?? ""}:${remote}`;
     let value = byEnvironment.get(key);
     if (value === undefined) {
-      value = presentThreadShell(environmentId, thread, request);
+      const shell = presentThreadShell(environmentId, thread, request);
+      const ownState =
+        threadRuntimeIsActive(shell.runtime) ||
+        shell.runtime?.status === "idle" ||
+        shell.runtime?.status === "failed";
+      value = remote && !ownState ? { ...shell, remoteWorking: true } : shell;
       byEnvironment.set(key, value);
     }
     return value;
@@ -334,6 +346,35 @@ export function createEnvironmentThreadShellAtoms(input: {
         get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS,
     ).pipe(Atom.withLabel(`environment-threads:${environmentId}`)),
   );
+
+  // Parents with a task at work on another connected environment.
+  let previousRemoteWork: ReadonlySet<string> = new Set();
+  const remoteWorkAtom = Atom.make((get) => {
+    const next = new Set<string>();
+    const connected = get(input.connectedEnvironmentIdsAtom);
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      if (!connected.includes(environmentId)) continue;
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        const parent = thread.delegatedFrom;
+        if (
+          parent &&
+          parent.environmentId !== environmentId &&
+          thread.archivedAt === null &&
+          delegatedChildIsWorking(thread)
+        ) {
+          next.add(threadKey(parent));
+        }
+      }
+    }
+    if (
+      next.size === previousRemoteWork.size &&
+      [...next].every((key) => previousRemoteWork.has(key))
+    ) {
+      return previousRemoteWork;
+    }
+    previousRemoteWork = next;
+    return next;
+  }).pipe(Atom.withLabel("environment-remote-work"));
 
   const environmentThreadIndexAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> => {
@@ -517,6 +558,7 @@ export function createEnvironmentThreadShellAtoms(input: {
             ref.environmentId,
             source,
             get(pendingSubagentRequestsAtom(ref.environmentId)),
+            get(remoteWorkAtom),
           );
     }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
   });
@@ -652,6 +694,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     let previous: ReadonlyArray<EnvironmentThreadShell> = [];
     return Atom.make((get) => {
       const next: EnvironmentThreadShell[] = [];
+      const remote = get(remoteWorkAtom);
       const seen = new Set<string>();
       for (const projectRef of projectRefs) {
         const refs =
@@ -669,7 +712,7 @@ export function createEnvironmentThreadShellAtoms(input: {
           seen.add(key);
           const thread = threads.get(ref.threadId);
           if (thread !== undefined) {
-            next.push(scopedThread(ref.environmentId, thread, subagentRequests));
+            next.push(scopedThread(ref.environmentId, thread, subagentRequests, remote));
           }
         }
       }
@@ -697,10 +740,11 @@ export function createEnvironmentThreadShellAtoms(input: {
   let previousThreadShells: ReadonlyArray<EnvironmentThreadShell> = [];
   const threadShellsAtom = Atom.make((get) => {
     const next: EnvironmentThreadShell[] = [];
+    const remote = get(remoteWorkAtom);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        next.push(scopedThread(environmentId, thread, subagentRequests));
+        next.push(scopedThread(environmentId, thread, subagentRequests, remote));
       }
     }
     if (arrayElementsEqual(previousThreadShells, next)) {
@@ -812,6 +856,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     const next: EnvironmentThreadShell[] = [];
     const underParent = get(delegatedUnderParentAtom);
     const hidden = get(hiddenThreadKeysAtom);
+    const remote = get(remoteWorkAtom);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
@@ -822,7 +867,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         ) {
           continue;
         }
-        next.push(scopedThread(environmentId, thread, subagentRequests));
+        next.push(scopedThread(environmentId, thread, subagentRequests, remote));
       }
     }
     const movedCopies = movedThreadCopyKeys(next);

@@ -39,6 +39,25 @@ line as it is to keep the key. Keys are stored under the server's name, so after
 ask an agent to set its keys again. T3 Chunqiu never changes a value you write: a key typed into the
 file stays there in plain text and reaches the server as written.
 
+Some HTTP MCP servers, including Google's, require an OAuth client registered with the service.
+For Claude and Codex, ask the agent to configure the server with its client ID and, if required,
+save the client secret using the private input card. When the agent opens a session, choose
+**Sign in** to authorize your account.
+
+```json
+{
+  "mcpServers": {
+    "gmail": {
+      "url": "https://gmailmcp.googleapis.com/mcp/v1",
+      "oauth": {
+        "clientId": "1234-abc.apps.googleusercontent.com",
+        "clientSecret": "${GMAIL_CLIENT_SECRET}"
+      }
+    }
+  }
+}
+```
+
 Set `"enabled": false` on a server to switch it off without removing it. The names `t3-code` and
 `t3-code-direct` are taken by T3 Chunqiu's own servers.
 

@@ -17,6 +17,7 @@ import WorkflowSkippedRunsMigration from "../persistence/Migrations/113_Workflow
 import WorkflowRunIndexesMigration from "../persistence/Migrations/114_WorkflowRunIndexes.ts";
 import WorkflowRunTagsMigration from "../persistence/Migrations/115_WorkflowRunTags.ts";
 import WorkflowMailSenderMigration from "../persistence/Migrations/117_WorkflowMailSender.ts";
+import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/131_WorkflowOpenedRunReceipts.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
@@ -39,6 +40,7 @@ const withStore = <A, E>(
         Effect.andThen(WorkflowRunIndexesMigration),
         Effect.andThen(WorkflowRunTagsMigration),
         Effect.andThen(WorkflowMailSenderMigration),
+        Effect.andThen(WorkflowOpenedRunReceiptsMigration),
       ),
     );
     return yield* Effect.provide(
@@ -676,6 +678,31 @@ it.effect("prunes past the kept number when runs share a start time, and tells w
         "c",
         "d",
       ]);
+    }),
+  ),
+);
+
+it.effect("pruning keeps the keys of runs opened issues and pull requests started", () =>
+  withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      const keys = [
+        'trigger:intake/["issues","app",[],""]:https://tracker.example/issues/1',
+        'trigger:intake/["pullRequests","app",[],""]:https://forge.example/pull/1',
+        "trigger:intake/every:60000:1970-01-01T00:01:00.000Z",
+        "hook:intake/push:first",
+      ];
+      for (const key of keys) {
+        yield* started(store, key);
+        yield* store.runEnded(key, "skipped", "only a ping", null);
+        yield* store.enginePruned(key);
+      }
+      assert.equal(yield* store.pruneSkipped(0, 100), keys.length);
+      assert.deepStrictEqual(yield* store.runs(undefined), []);
+      assert.deepStrictEqual(
+        yield* Effect.forEach(keys, (key) => store.openedRunSeen("intake", key)),
+        [true, true, false, false],
+      );
     }),
   ),
 );

@@ -16,8 +16,8 @@ afterEach(() => {
 });
 
 describe("async attachment references", () => {
-  it.each(["thread", "environment"])(
-    "keeps a deferred image in its original draft after a %s switch",
+  it.each(["thread", "environment", "unmount"])(
+    "keeps a deferred image in its original draft after a composer change (%s)",
     async (switchKind) => {
       const targetA = scopeThreadRef(EnvironmentId.make("env-A"), ThreadId.make("thread-A"));
       const targetB = scopeThreadRef(
@@ -27,7 +27,7 @@ describe("async attachment references", () => {
       const store = useComposerDraftStore.getState();
       store.setPrompt(targetA, "Draft A original");
       store.setPrompt(targetB, "Draft B original");
-      let liveTargetKey = composerTargetKey(targetA);
+      let liveTargetKey: string | null = composerTargetKey(targetA);
       const promptRef = { current: "Draft A original" };
       const editor = { text: promptRef.current, caret: 4 };
       const insertReferences = vi.fn(() => {
@@ -64,7 +64,7 @@ describe("async attachment references", () => {
         });
       });
 
-      liveTargetKey = composerTargetKey(targetB);
+      liveTargetKey = switchKind === "unmount" ? null : composerTargetKey(targetB);
       promptRef.current = "Draft B original";
       editor.text = promptRef.current;
       store.setPrompt(targetA, "Draft A original updated");

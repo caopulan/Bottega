@@ -15,6 +15,7 @@ import {
   type PullRequestRef,
   type PullRequestReviewGuideResult,
   type ThreadPullRequestLink,
+  SourceControlProviderError,
   SourceControlProviderKind,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
@@ -1250,6 +1251,7 @@ describe("source control tools", () => {
     Effect.gen(function* () {
       const opened: Array<{
         readonly cwd: string;
+        readonly headBranch: string | undefined;
         readonly draft: boolean | undefined;
         readonly private: boolean | undefined;
       }> = [];
@@ -1261,7 +1263,12 @@ describe("source control tools", () => {
         git: {
           createPullRequest: (input) =>
             Effect.sync(() =>
-              opened.push({ cwd: input.cwd, draft: input.draft, private: input.private }),
+              opened.push({
+                cwd: input.cwd,
+                headBranch: input.headBranch,
+                draft: input.draft,
+                private: input.private,
+              }),
             ).pipe(
               Effect.as({
                 status: "created" as const,
@@ -1274,14 +1281,26 @@ describe("source control tools", () => {
             ),
         },
       });
-      const result = yield* harness.call("pull_request_create", {
+      const request = {
+        head: "origin/tools",
         title: "Add tools",
         body: "Adds tools.",
         draft: true,
         private: true,
+      };
+      const denied = yield* harness
+        .call("pull_request_create", request, ["preview"])
+        .pipe(Effect.flip);
+      expect(denied).toMatchObject({
+        _tag: "McpCapabilityUnavailableError",
+        capability: "pull-requests",
       });
-      expect(result).toMatchObject({ number: 43, created: true });
-      expect(opened).toEqual([{ cwd: "/workspace/worktree", draft: true, private: true }]);
+      expect(opened).toEqual([]);
+      const result = yield* harness.call("pull_request_create", request);
+      expect(result).toMatchObject({ number: 43, created: true, headBranch: "tools" });
+      expect(opened).toEqual([
+        { cwd: "/workspace/worktree", headBranch: "origin/tools", draft: true, private: true },
+      ]);
       expect(yield* Ref.get(harness.commands)).toMatchObject([
         { type: "thread.pull-request.link", number: 43, source: "created" },
       ]);
@@ -1314,6 +1333,113 @@ describe("source control tools", () => {
       expect(yield* Ref.get(harness.commands)).toMatchObject([
         { type: "thread.pull-request.link", number: 43, source: "created" },
       ]);
+    }),
+  );
+
+  it.effect("links the PR it opened and says when it could not be made a draft", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        thread: makeThread([]),
+        git: {
+          createPullRequest: (input) =>
+            Effect.succeed({
+              status: "created" as const,
+              url: "https://github.com/t3tools/t3code/pull/43",
+              number: 43,
+              baseBranch: "main",
+              headBranch: "tools",
+              title: input.title,
+              notDrafted: "This host cannot draft a change request.",
+              labelsAdded: false,
+            }),
+        },
+      });
+      const result = yield* harness.call("pull_request_create", {
+        title: "Add tools",
+        body: "Adds tools.",
+        draft: true,
+        labels: ["documentation"],
+      });
+      expect(result).toMatchObject({
+        number: 43,
+        url: "https://github.com/t3tools/t3code/pull/43",
+        created: true,
+        note: expect.stringContaining(
+          "was not made a draft: This host cannot draft a change request.",
+        ),
+      });
+      expect(result.note).toContain("labels could not be added");
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        { type: "thread.pull-request.link", number: 43, source: "created" },
+      ]);
+    }),
+  );
+
+  it.effect("says the branch was pushed and why the PR did not open", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        thread: makeThread([]),
+        git: {
+          createPullRequest: () =>
+            Effect.fail(
+              new GitManager.GitPullRequestNotOpenedError({
+                cwd: "/repo",
+                branch: "tools",
+                push: "pushed",
+                pushedTo: "origin/tools",
+                cause: new SourceControlProviderError({
+                  provider: SourceControlProviderKind.make("github"),
+                  operation: "listChangeRequests",
+                  cwd: "/repo",
+                  detail:
+                    "GitHub API rate limit exceeded. Requests resume at 2026-11-30 18:05:00 UTC.",
+                }),
+              }),
+            ),
+        },
+      });
+      const error = yield* Effect.flip(
+        harness.call("pull_request_create", { title: "Add tools", body: "Adds tools." }),
+      );
+      expect(error).toMatchObject({ _tag: "PullRequestForgeError" });
+      expect(error.message).toContain(
+        "Pushed tools to origin/tools, but could not open the pull request.",
+      );
+      expect(error.message).toContain("Requests resume at 2026-11-30 18:05:00 UTC.");
+    }),
+  );
+
+  it.effect("reports an accepted PR when the host has not listed it or linking fails", () =>
+    Effect.gen(function* () {
+      const url = "https://github.com/t3tools/t3code/pull/43";
+      for (const listed of [false, true]) {
+        const harness = yield* makeHarness({
+          thread: makeThread([]),
+          reject: () => "Thread closed",
+          git: {
+            createPullRequest: () =>
+              Effect.succeed({
+                status: "created",
+                headBranch: "tools",
+                baseBranch: "main",
+                title: "Add tools",
+                ...(listed ? { number: 43, url } : {}),
+              }),
+          },
+        });
+        const result = yield* harness.call("pull_request_create", {
+          title: "Add tools",
+          body: "Adds tools.",
+        });
+        expect(result).toMatchObject({
+          created: true,
+          headBranch: "tools",
+          note: expect.stringContaining(
+            listed ? "linking it to this thread failed" : "does not list it yet",
+          ),
+          ...(listed ? { number: 43, url } : {}),
+        });
+      }
     }),
   );
 
