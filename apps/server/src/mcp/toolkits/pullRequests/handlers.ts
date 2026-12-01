@@ -1073,6 +1073,7 @@ const make = Effect.gen(function* () {
         const created = yield* git
           .createPullRequest({
             cwd: thread.worktreePath ?? project.workspaceRoot,
+            headBranch: input.head,
             projectId: project.id,
             title: input.title,
             body: input.body,
@@ -1081,23 +1082,60 @@ const make = Effect.gen(function* () {
             private: input.private,
             labels: input.labels,
           })
-          .pipe(Effect.mapError(forgeFailure));
+          .pipe(
+            Effect.mapError((error) =>
+              error._tag === "GitPullRequestNotOpenedError"
+                ? new PullRequestForgeError({
+                    detail: `${error.message} ${error.cause.message}`,
+                    cause: error,
+                  })
+                : forgeFailure(error),
+            ),
+          );
+        const outcome = { created: created.status === "created", headBranch: created.headBranch };
+        const notes = [
+          ...(created.labelsAdded === false ? [LABELS_NOT_ADDED] : []),
+          ...(created.notDrafted === undefined
+            ? []
+            : [
+                `It is open, and was not made a draft: ${created.notDrafted} Say so, and leave it open.`,
+              ]),
+        ];
         if (created.url === undefined) {
-          return yield* new PullRequestForgeError({
-            detail:
-              "The host accepted the PR but does not list it yet. Find it with pull_request_list.",
-          });
+          return {
+            ...outcome,
+            note: [
+              "The host accepted the PR but does not list it yet. Find it with pull_request_list, then link_pull_request.",
+              ...notes,
+            ].join(" "),
+          };
         }
-        const target = yield* resolveTarget({ url: created.url }, project);
-        yield* linkToThread(thread, target);
-        return {
-          ...identityOf(target),
-          created: created.status === "created",
-          ...(created.labelsAdded === false ? { note: LABELS_NOT_ADDED } : {}),
+        const result = {
+          ...outcome,
           ...(thread.lineage.relationshipToParent === "subagent"
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
             : {}),
         };
+        const url = created.url;
+        return yield* resolveTarget({ url }, project).pipe(
+          Effect.tap((target) => linkToThread(thread, target)),
+          Effect.match({
+            onSuccess: (target) => ({
+              ...identityOf(target),
+              ...result,
+              ...(notes.length ? { note: notes.join(" ") } : {}),
+            }),
+            onFailure: (error) => ({
+              ...result,
+              url,
+              ...(created.number === undefined ? {} : { number: created.number }),
+              note: [
+                ...notes,
+                `The PR is open, but linking it to this thread failed. ${error.message} Use link_pull_request.`,
+              ].join(" "),
+            }),
+          }),
+        );
       }),
     ),
     pull_request_update: McpToolAccess.writesWithCapability((input) =>

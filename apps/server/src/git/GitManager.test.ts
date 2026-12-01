@@ -42,6 +42,7 @@ import {
   EventId,
   GitCommandError,
   MessageId,
+  PullRequestOperationError,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -5278,6 +5279,107 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       }),
   );
 
+  it.effect(
+    "createPullRequest opens a named head branch from the worktree it is checked out in",
+    () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("t3code-git-manager-");
+        yield* initRepo(repoDir);
+        const remoteDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+        yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+        const siblingDir = NodePath.join(
+          yield* makeTempDir("t3code-git-manager-sibling-"),
+          "sibling tree",
+        );
+        yield* runGit(repoDir, ["worktree", "add", "-b", "feature/sibling", siblingDir]);
+        NodeFS.writeFileSync(NodePath.join(siblingDir, "first.txt"), "first\n");
+        yield* runGit(siblingDir, ["add", "first.txt"]);
+        yield* runGit(siblingDir, ["commit", "-m", "First commit"]);
+        yield* runGit(repoDir, ["branch", "feature/idle", "feature/sibling"]);
+        yield* runGit(repoDir, ["checkout", "-b", "feature/thread"]);
+        const remoteHead = (branch: string) =>
+          runGit(repoDir, ["ls-remote", "origin", `refs/heads/${branch}`]).pipe(
+            Effect.map((result) => result.stdout.split("\t")[0]),
+          );
+        const open = (
+          { manager }: { readonly manager: GitManager.GitManager["Service"] },
+          headBranch: string,
+          cwd = repoDir,
+        ) =>
+          manager.createPullRequest({
+            cwd,
+            headBranch,
+            projectId: ProjectId.make("project-1"),
+            title: "Feature",
+            body: "Body",
+          });
+
+        // A project opened through a symlink to a subdirectory is still this repository.
+        NodeFS.mkdirSync(NodePath.join(repoDir, "packages", "app"), { recursive: true });
+        const linkedDir = NodePath.join(yield* makeTempDir("t3code-git-manager-link-"), "app");
+        NodeFS.symlinkSync(NodePath.join(repoDir, "packages", "app"), linkedDir);
+        const sibling = yield* makeManager({ providerScenario: { prListSequence: [[], []] } });
+        const hooks = yield* makeTempDir("t3code-git-manager-hooks-");
+        const prePush = NodePath.join(hooks, "pre-push");
+        yield* runGit(repoDir, ["config", "core.hooksPath", hooks]);
+        NodeFS.writeFileSync(prePush, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+        expect(
+          (yield* open(sibling, "feature/sibling", linkedDir).pipe(Effect.flip)).message,
+        ).toContain("Could not push feature/sibling");
+        expect(yield* remoteHead("feature/sibling")).toBe("");
+        expect(created(sibling.providerCalls)).toEqual([]);
+        NodeFS.unlinkSync(prePush);
+        expect(yield* open(sibling, "feature/sibling", linkedDir)).toMatchObject({
+          status: "created",
+          headBranch: "feature/sibling",
+        });
+        expect(yield* remoteHead("feature/sibling")).toBe(
+          (yield* runGit(siblingDir, ["rev-parse", "HEAD"])).stdout.trim(),
+        );
+        expect(created(sibling.providerCalls)).toMatchObject([{ headSelector: "feature/sibling" }]);
+
+        // A branch no worktree has checked out is refused, never swapped for the caller's own.
+        const refused = yield* makeManager();
+        expect((yield* open(refused, "feature/idle").pipe(Effect.flip)).message).toContain(
+          "feature/idle is not checked out in any worktree",
+        );
+        // A branch name that only prefixes another is not that branch.
+        expect((yield* open(refused, "feature").pipe(Effect.flip)).message).toContain(
+          "no local branch feature.",
+        );
+        // A hook changes this checkout after Git starts pushing the named ref.
+        yield* runGit(siblingDir, ["commit", "--allow-empty", "-m", "Second commit"]);
+        const intendedHead = (yield* runGit(siblingDir, ["rev-parse", "HEAD"])).stdout.trim();
+        NodeFS.writeFileSync(
+          prePush,
+          "#!/bin/sh\nexec git checkout -q -b feature/switched main\n",
+          { mode: 0o755 },
+        );
+        const switched = yield* open(refused, "feature/sibling").pipe(Effect.flip);
+        expect(switched).toMatchObject({
+          _tag: "GitPullRequestNotOpenedError",
+          push: "pushed",
+          branch: "feature/sibling",
+          cause: { detail: expect.stringContaining("no longer checked out") },
+        });
+        expect(yield* remoteHead("feature/sibling")).toBe(intendedHead);
+        expect(yield* remoteHead("feature/switched")).toBe("");
+        NodeFS.unlinkSync(prePush);
+        yield* runGit(siblingDir, ["checkout", "feature/sibling"]);
+        // A worktree moved by hand leaves its old path listed; another repository there is not it.
+        NodeFS.renameSync(siblingDir, `${siblingDir}-moved`);
+        yield* initRepo(siblingDir);
+        yield* runGit(siblingDir, ["checkout", "-b", "feature/sibling"]);
+        expect((yield* open(refused, "feature/sibling").pipe(Effect.flip)).message).toContain(
+          "is not a worktree of this repository now",
+        );
+        expect(created(refused.providerCalls)).toEqual([]);
+        expect(yield* remoteHead("feature/idle")).toBe("");
+        expect(yield* remoteHead("feature/thread")).toBe("");
+      }),
+  );
+
   it.effect("createPullRequest pushes the branch before opening its PR", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -5418,21 +5520,52 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         { repository: "pingdotgg/codething-mvp", number: 7, action: "draft" },
       ]);
 
-      // A draft of a PR the host does not list yet fails, so a retry drafts it.
+      // A draft of a PR the host does not list yet is still an opened PR, with the reason.
       const unlisted = yield* makeManager({
         providerScenario: { prListSequence: [[], []], createsDraftChangeRequests: false },
       });
-      const notListed = yield* Effect.flip(
-        unlisted.manager.createPullRequest({
+      const notListed = yield* unlisted.manager.createPullRequest({
+        cwd: repoDir,
+        projectId: ProjectId.make("project-1"),
+        title: "Feature",
+        body: "Body",
+        draft: true,
+      });
+      expect(notListed).toMatchObject({
+        status: "created",
+        notDrafted: expect.stringContaining("does not list it yet"),
+      });
+      expect(created(unlisted.providerCalls)).toHaveLength(1);
+
+      // A host with no draft conversion, such as Forgejo, returns the PR it opened and why it
+      // is not a draft, instead of failing after the PR exists.
+      const noDrafts = yield* makeManager({
+        providerScenario: { prListSequence: [[], [open]], createsDraftChangeRequests: false },
+        pullRequests: {
+          runAction: () =>
+            Effect.fail(
+              new PullRequestOperationError({
+                operation: "runAction",
+                detail: "This host cannot draft a change request.",
+              }),
+            ),
+        },
+      });
+      expect(
+        yield* noDrafts.manager.createPullRequest({
           cwd: repoDir,
           projectId: ProjectId.make("project-1"),
           title: "Feature",
           body: "Body",
           draft: true,
         }),
-      );
-      expect(notListed.message).toContain("does not list it yet");
-      expect(created(unlisted.providerCalls)).toHaveLength(1);
+      ).toMatchObject({
+        status: "created",
+        number: 7,
+        url: open.url,
+        notDrafted: expect.stringContaining("This host cannot draft a change request."),
+      });
+      expect(created(noDrafts.providerCalls)).toHaveLength(1);
 
       // A new PR asked for as a draft is opened as one, never ready first.
       const newActions: Array<PullRequestActionInput> = [];
@@ -5456,6 +5589,45 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         ),
       ).toEqual([true]);
       expect(newActions).toEqual([]);
+
+      // A host failure after the push says the branch was pushed, and a retry that none was needed.
+      NodeFS.writeFileSync(NodePath.join(repoDir, "limited.txt"), "limited\n");
+      yield* runGit(repoDir, ["add", "limited.txt"]);
+      yield* runGit(repoDir, ["commit", "-m", "Rate limited"]);
+      const { service: github } = createFakeSourceControlProvider();
+      const limited = yield* makeManager({
+        sourceControlProvider: {
+          ...github,
+          listChangeRequests: (input) =>
+            Effect.fail(
+              new SourceControlProviderFailure({
+                provider: github.kind,
+                operation: "listChangeRequests",
+                cwd: input.cwd,
+                detail:
+                  "GitHub API rate limit exceeded. Requests resume at 2026-11-30 18:05:00 UTC.",
+              }),
+            ),
+        },
+      });
+      const createLimited = Effect.flip(
+        limited.manager.createPullRequest({
+          cwd: repoDir,
+          projectId: ProjectId.make("project-1"),
+          title: "Feature",
+          body: "Body",
+        }),
+      );
+      expect(yield* createLimited).toMatchObject({
+        _tag: "GitPullRequestNotOpenedError",
+        message:
+          "Pushed feature/unpushed to origin/feature/unpushed, but could not open the pull request.",
+        cause: { operation: "listChangeRequests" },
+      });
+      expect(yield* remoteHead("feature/unpushed")).toBe(yield* localHead());
+      expect(yield* createLimited).toMatchObject({
+        message: "feature/unpushed needed no push, but could not open the pull request.",
+      });
     }),
   );
 

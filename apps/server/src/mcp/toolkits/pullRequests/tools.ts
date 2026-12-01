@@ -609,13 +609,26 @@ export const ListPullRequestsResult = Schema.Struct({
 });
 export type ListPullRequestsResult = typeof ListPullRequestsResult.Type;
 
-export const CreatePullRequestResult = Schema.Struct({
-  ...PullRequestIdentity,
+const CreatePullRequestOutcome = {
+  headBranch: Schema.String,
   created: Schema.Boolean.annotate({
     description: "False when the branch already had an open PR.",
   }),
   next: Schema.optional(Schema.String),
-});
+};
+export const CreatePullRequestResult = Schema.Union([
+  Schema.Struct({
+    ...PullRequestIdentity,
+    ...CreatePullRequestOutcome,
+    note: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({
+    ...CreatePullRequestOutcome,
+    url: Schema.optional(Schema.String),
+    number: Schema.optional(Schema.Int),
+    note: Schema.String,
+  }),
+]);
 export type CreatePullRequestResult = typeof CreatePullRequestResult.Type;
 
 export const RespondToPullRequestResult = Schema.Struct({
@@ -683,9 +696,11 @@ const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
 );
 
 const CreatePullRequestTool = Tool.make("pull_request_create", {
-  description: "Push this thread's branch, then open its PR and link it, or return its open PR.",
+  description:
+    "Push this thread's branch, or `head` when you work in another worktree, then open its PR and link it, or return its open PR.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    head: Schema.optional(TrimmedNonEmptyString),
     title: TrimmedNonEmptyString,
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),
