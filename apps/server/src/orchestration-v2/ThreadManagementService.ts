@@ -25,6 +25,7 @@ import {
   type OrchestrationV2Actor,
   type OrchestrationV2Command,
   type OrchestrationV2GetTurnItemResult,
+  type OrchestrationV2ContextSources,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2CreationSource,
@@ -37,6 +38,7 @@ import {
   ProjectId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ProviderInstanceId,
+  type ProviderThreadId,
   type ProviderSessionId,
   resolveProjectProviderInstanceEnabled,
   RunId,
@@ -44,7 +46,9 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { contextSessionRecords } from "@t3tools/shared/orchestrationV2Timeline";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
+import { contextSourceItemTypes, summarizeContextSources } from "./contextSources.ts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
@@ -442,6 +446,10 @@ export interface ThreadManagementServiceShape {
     readonly itemId: TurnItemId;
   }) => Effect.Effect<OrchestrationV2GetTurnItemResult, Orchestrator.OrchestratorV2Error>;
   readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
+  readonly getContextSources: (input: {
+    readonly threadId: ThreadId;
+    readonly providerThreadId: ProviderThreadId;
+  }) => Effect.Effect<OrchestrationV2ContextSources | null, Orchestrator.OrchestratorV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
@@ -1992,6 +2000,54 @@ const make = Effect.gen(function* () {
         Effect.andThen(orchestrator.getTurnItem(input)),
         Effect.map((item) => ({ item: item === null ? null : projectTurnItemForDetail(item) })),
       );
+    }),
+    getContextSources: Effect.fn("ThreadManagementService.getContextSources")(function* (input) {
+      yield* ensureProjectionTranscript(input.threadId);
+      const records = yield* orchestrator.getThreadRecords(
+        input.threadId,
+        ["runs", "attempts", "providerThreads", "providerTurns"],
+        {
+          providerThreadIds: [input.providerThreadId],
+          providerTurnThreadIds: [input.providerThreadId],
+        },
+      );
+      const providerThread = records.providerThreads.find(
+        (entry) => entry.id === records.thread.activeProviderThreadId,
+      );
+      if (!providerThread) return null;
+      const session = contextSessionRecords(records, providerThread);
+      const turnItemRunIds = [...session.runs.map((run) => run.id), null];
+      // Find the boundary before loading tool output: a long session may have discarded most of it.
+      const markers = yield* orchestrator.getThreadRecords(input.threadId, ["turnItems"], {
+        turnItemRunIds,
+        turnItemTypes: ["compaction", "handoff"],
+      });
+      const retained = markers.turnItems.filter(session.includesItem);
+      const boundary = retained.findLast(
+        (item) => item.type === "compaction" && item.status === "completed",
+      );
+      const detail = yield* orchestrator.getThreadRecords(
+        input.threadId,
+        ["turnItems", "contextHandoffs", "providerThreads"],
+        {
+          providerThreadIds: [providerThread.id],
+          turnItemRunIds,
+          ...(boundary === undefined ? {} : { turnItemMinOrdinal: boundary.ordinal }),
+          contextHandoffIds: retained.flatMap((item) =>
+            item.type === "handoff" && item.ordinal >= (boundary?.ordinal ?? 0)
+              ? [item.contextHandoffId]
+              : [],
+          ),
+          turnItemTypes: contextSourceItemTypes,
+        },
+      );
+      if (
+        detail.thread.activeProviderThreadId !== providerThread.id ||
+        detail.providerThreads[0]?.nativeThreadRef?.nativeId !==
+          providerThread.nativeThreadRef?.nativeId
+      )
+        return null;
+      return summarizeContextSources(providerThread, session, detail);
     }),
     getThreadRecords: Effect.fn("ThreadManagementService.getThreadRecords")(
       function (threadId, fields, filter) {

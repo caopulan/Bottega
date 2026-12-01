@@ -200,6 +200,12 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
+    contextSources: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:context-sources",
+      tag: ORCHESTRATION_V2_WS_METHODS.getContextSources,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+    }),
     stopWorkflow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:stop-workflow",
       tag: ORCHESTRATION_V2_WS_METHODS.stopWorkflow,

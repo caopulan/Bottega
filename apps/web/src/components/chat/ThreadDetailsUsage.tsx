@@ -1,5 +1,6 @@
 import type {
   ProviderInstanceId,
+  ScopedThreadRef,
   ServerProvider,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
@@ -16,10 +17,12 @@ import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
 import type { ReactNode } from "react";
+import { ChevronRightIcon } from "lucide-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { activeThreadContext } from "@t3tools/client-runtime/state/context-details";
+import { openThreadContext } from "./ThreadContextDialog";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -44,7 +47,7 @@ export interface ThreadDetailsUsageInput {
   readonly model: string | null;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
-  readonly contextWindow: ContextWindowSnapshot | null;
+  readonly context: ReturnType<typeof activeThreadContext>;
 }
 
 export type UsageTone = "error" | "warning" | null;
@@ -61,7 +64,7 @@ export function ThreadDetailsUsage({
   model,
   providers,
   sources,
-}: Omit<ThreadDetailsUsageInput, "contextWindow">) {
+}: Pick<ThreadDetailsUsageInput, "providerInstanceId" | "model" | "providers" | "sources">) {
   const gt = useGT();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
@@ -116,21 +119,23 @@ function InstanceRows({
 }
 
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
-export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowSnapshot }) {
-  const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
-  const used =
-    maxTokens !== null && usage.usedPercentage !== null
-      ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
-      : null;
-  const threshold = usage.autoCompactThreshold ?? null;
-  const tick =
-    maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
-      ? (threshold / maxTokens) * 100
-      : null;
+export function ThreadDetailsContext(
+  props: Pick<ThreadDetailsUsageInput, "context"> & {
+    readonly threadRef: ScopedThreadRef;
+  },
+) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const usedTokens = formatContextWindowTokens(usage.usedTokens);
+  const usage = props.context.usage;
+  const maxTokens = usage?.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
+  const used = usage?.usedPercentage == null ? null : Math.round(usage.usedPercentage);
+  const threshold = usage?.autoCompactThreshold ?? null;
+  const tick =
+    maxTokens !== null && threshold !== null && threshold < maxTokens
+      ? (threshold / maxTokens) * 100
+      : null;
+  const usedTokens = usage === null ? null : formatContextWindowTokens(usage.usedTokens);
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
@@ -140,40 +145,33 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
           label={gt("Context", { $context: "context window row label" })}
+          onOpenDetails={() => openThreadContext(props.threadRef)}
           fill={used}
           tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
           tick={tick}
           muted
           value={
-            maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
-              : usedTokens
+            usedTokens === null
+              ? gt("Usage not reported")
+              : maxTokens === null
+                ? usedTokens
+                : `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
           }
-          ariaValue={
-            used !== null
-              ? gt("{used}% used", { used })
-              : gt("{usedTokens} tokens used", { usedTokens })
-          }
+          ariaValue={used === null ? undefined : gt("{used}% used", { used })}
           tooltip={
             <>
-              <span className="text-foreground">
-                {used !== null
-                  ? gt("Context: {used}% used", { used })
-                  : gt("Context: {usedTokens} tokens used", { usedTokens })}
-              </span>
-              {maxTokens !== null ? (
-                <span className="text-muted-foreground">
+              {usage !== null && maxTokens !== null ? (
+                <span>
                   {gt("{used} of {max} tokens", {
                     used: usage.usedTokens.toLocaleString(locale),
                     max: maxTokens.toLocaleString(locale),
                   })}
                 </span>
               ) : null}
-              {threshold !== null && threshold > 0 ? (
-                <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold, m)}
-                </span>
+              {threshold !== null ? (
+                <span>{formatContextWindowCompactionMessage(threshold, m)}</span>
               ) : null}
+              <span>{gt("View context details")}</span>
             </>
           }
         />
@@ -303,6 +301,7 @@ export function UsageRow({
   tooltip,
   muted = false,
   opensUsage = false,
+  onOpenDetails,
 }: {
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
@@ -311,17 +310,18 @@ export function UsageRow({
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
   readonly value: string;
-  readonly ariaValue?: string;
+  readonly ariaValue?: string | undefined;
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
   readonly opensUsage?: boolean;
+  readonly onOpenDetails?: () => void;
 }) {
   const gt = useGT();
   const rowProps = {
     "aria-label": gt("{label}: {value}", { label, value: ariaValue }),
     className: cn(
       "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-      opensUsage
+      opensUsage || onOpenDetails
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
     ),
@@ -330,11 +330,18 @@ export function UsageRow({
     <Tooltip>
       <TooltipTrigger
         render={
-          opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
+          opensUsage ? (
+            <Link to="/usage" {...rowProps} />
+          ) : onOpenDetails ? (
+            <button type="button" aria-haspopup="dialog" onClick={onOpenDetails} {...rowProps} />
+          ) : (
+            <div tabIndex={0} {...rowProps} />
+          )
         }
       >
         <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
           {label}
+          {onOpenDetails ? <ChevronRightIcon aria-hidden className="ms-0.5 inline size-3" /> : null}
         </span>
         {fill !== null ? (
           <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">

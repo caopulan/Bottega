@@ -1,7 +1,7 @@
 import { useGT, useMessages } from "gt-react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -25,6 +25,7 @@ export function ThreadHeader(props: {
   readonly onOpenFilesInspector: () => void;
   readonly onOpenShowAi?: () => void;
   readonly onPromote?: () => void;
+  readonly onOpenContext?: () => void;
   readonly onOpenBotWorkspace?: () => void;
 }) {
   const gt = useGT();
@@ -63,19 +64,25 @@ export function ThreadHeader(props: {
     });
   }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
-  if (props.onPromote) {
-    menus.push({
-      title: gt("Thread actions"),
-      icon: "ellipsis",
-      items: [
-        {
-          id: "promote",
-          title: gt("Move to top level"),
-          icon: "arrow.up.right",
-          onPress: props.onPromote,
-        },
-      ],
+  const threadActions: AppBarMenuItem[] = [];
+  if (props.onOpenContext) {
+    threadActions.push({
+      id: "context",
+      title: gt("Context window"),
+      icon: "chart.pie",
+      onPress: props.onOpenContext,
     });
+  }
+  if (props.onPromote) {
+    threadActions.push({
+      id: "promote",
+      title: gt("Move to top level"),
+      icon: "arrow.up.right",
+      onPress: props.onPromote,
+    });
+  }
+  if (threadActions.length > 0) {
+    menus.push({ title: gt("Thread actions"), icon: "ellipsis", items: threadActions });
   }
 
   return (

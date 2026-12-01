@@ -81,6 +81,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useSelectedThreadDetailState } from "../../state/use-thread-detail";
+import { ThreadContextSheet } from "./ThreadContextSheet";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { GitActionProgressOverlay } from "./GitActionProgressOverlay";
 import {
@@ -1135,6 +1136,7 @@ function ThreadRouteContent(
   };
   const startLocalThread = useAtomCommand(threadEnvironment.startTurn, "work locally");
   const [showAiOpen, setShowAiOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const canReadShowAi = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const sendShowAiCard = async (text: string) => {
     if (!selectedThread) return false;
@@ -1302,6 +1304,16 @@ function ThreadRouteContent(
       : undefined;
   const renderThreadRouteBody = () => (
     <>
+      {contextOpen ? (
+        <ThreadContextSheet
+          threadRef={{ environmentId, threadId: selectedThread.id }}
+          projection={selectedThreadDetail}
+          selection={composer.modelSelection ?? selectedThread.modelSelection}
+          providers={serverConfig?.providers ?? []}
+          supportsSources={serverConfig?.threadContextSources === true}
+          onClose={() => setContextOpen(false)}
+        />
+      ) : null}
       {showAiOpen && canReadShowAi ? (
         <ShowAiLibrarySheet
           threadRef={{ environmentId: selectedThread.environmentId, threadId: selectedThread.id }}
@@ -1337,6 +1349,7 @@ function ThreadRouteContent(
                 subtitle={threadStatusLabel ?? headerSubtitle}
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}
+                onOpenContext={() => setContextOpen(true)}
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
                 {...(canReadShowAi && canOperateThread

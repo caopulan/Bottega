@@ -1,4 +1,6 @@
 import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
@@ -120,4 +122,60 @@ export function createOrchestrationV2TurnItemVisibility(input: {
       !interruptRuns.has(item.runId)
     );
   };
+}
+
+/** Attempts and root turns belonging to this native conversation, even when a provider-thread row was reused. */
+export function contextSessionRecords(
+  records: Pick<OrchestrationV2ThreadProjection, "attempts" | "runs" | "providerTurns">,
+  thread: OrchestrationV2ProviderThread,
+) {
+  const nativeId = thread.nativeThreadRef?.nativeId;
+  const attemptsById = new Map(records.attempts.map((attempt) => [attempt.id, attempt]));
+  const turnsById = new Map(records.providerTurns.map((turn) => [turn.id, turn]));
+  const rootTurnsByAttempt = new Map(
+    records.providerTurns.flatMap((turn) =>
+      turn.runAttemptId !== null && attemptsById.get(turn.runAttemptId)?.rootNodeId === turn.nodeId
+        ? [[turn.runAttemptId, turn] as const]
+        : [],
+    ),
+  );
+  const rolledBack = new Set(
+    records.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+  );
+  const attempts = records.attempts.filter((attempt) => {
+    const turn =
+      (attempt.providerTurnId === null ? undefined : turnsById.get(attempt.providerTurnId)) ??
+      rootTurnsByAttempt.get(attempt.id);
+    const destination = turn?.nativeThreadRef?.nativeId ?? attempt.nativeThreadId;
+    return (
+      attempt.providerThreadId === thread.id &&
+      !rolledBack.has(attempt.runId) &&
+      turn?.promptDropped !== true &&
+      (nativeId === undefined || destination === undefined || destination === nativeId)
+    );
+  });
+  const attemptIds = new Set(attempts.map((attempt) => attempt.id));
+  const turns = records.providerTurns.filter((turn) => {
+    if (turn.providerThreadId !== thread.id || turn.promptDropped) return false;
+    const attempt = turn.runAttemptId === null ? undefined : attemptsById.get(turn.runAttemptId);
+    return (
+      (attempt === undefined ||
+        (attemptIds.has(attempt.id) && attempt.rootNodeId === turn.nodeId)) &&
+      (nativeId === undefined ||
+        turn.nativeThreadRef === undefined ||
+        turn.nativeThreadRef.nativeId === nativeId)
+    );
+  });
+  const runIds = new Set(
+    attempts.filter((attempt) => attempt.startedAt !== null).map((attempt) => attempt.runId),
+  );
+  const runs = records.runs.filter((run) => runIds.has(run.id));
+  const turnIds = new Set(turns.map((turn) => turn.id));
+  const includesItem = (
+    item: Pick<OrchestrationV2TurnItem, "runId" | "providerThreadId" | "providerTurnId">,
+  ) =>
+    (item.runId === null ? item.providerThreadId === thread.id : runIds.has(item.runId)) &&
+    (item.providerThreadId === null || item.providerThreadId === thread.id) &&
+    (item.providerTurnId === null || turnIds.has(item.providerTurnId));
+  return { runs, attempts, turns, includesItem };
 }

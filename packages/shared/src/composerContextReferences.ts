@@ -391,12 +391,13 @@ function formatEnvelopeEntry(
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
 }
 
-export function projectComposerContextForProvider(input: {
+export function composerContextPartsForProvider(input: {
   text: string;
   records: ReadonlyArray<ComposerContextRecord>;
-}): string {
+}) {
   const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
+  if (occurrences.length === 0)
+    return { body: expandAssistantCitationsForProvider(input.text), envelope: "", references: 0 };
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
@@ -423,8 +424,18 @@ export function projectComposerContextForProvider(input: {
     );
     entries.push(entry);
   }
-  if (entries.length === 0) return body;
-  return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;
+  return {
+    body,
+    envelope: `\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`,
+    references: entries.length,
+  };
+}
+
+export function projectComposerContextForProvider(
+  input: Parameters<typeof composerContextPartsForProvider>[0],
+): string {
+  const { body, envelope } = composerContextPartsForProvider(input);
+  return body + envelope;
 }
 
 const ENVELOPE_CLOSE = `</${CONTEXT_ENVELOPE_TAG}>`;

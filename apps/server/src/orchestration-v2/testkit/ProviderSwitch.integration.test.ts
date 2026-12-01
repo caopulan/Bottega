@@ -1,5 +1,7 @@
 import { vi } from "vite-plus/test";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
+import { contextSessionRecords } from "@t3tools/shared/orchestrationV2Timeline";
+import { summarizeContextSources } from "../contextSources.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -3267,6 +3269,20 @@ describe("orchestration v2 provider switching", () => {
           to: sourceOrdinal,
         });
         const delivered = (yield* Ref.get(capturedTurns)).at(-1)!;
+        const contextThread = projection.providerThreads.find(
+          (thread) => thread.id === targetRun.providerThreadId,
+        )!;
+        const context = summarizeContextSources(
+          contextThread,
+          contextSessionRecords(projection, contextThread),
+          projection,
+        );
+        assert.equal(context.lastHandoff?.deliveredItems, handoff?.delivery?.itemIds.length);
+        assert.equal(context.lastHandoff?.strategy, handoff?.strategy);
+        assert.isAbove(
+          context.sources.find((source) => source.kind === "handoff")?.estimatedTokens ?? 0,
+          0,
+        );
         const history = yield* Ref.get(injectedHistory);
         const deliveredHistory = native ? yield* encodeJson(history) : delivered.text;
         assert.include(deliveredHistory, originalPrompt);

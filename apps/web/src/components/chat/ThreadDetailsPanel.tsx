@@ -336,8 +336,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
 
               {visible.usage ? <ThreadDetailsUsage {...props.usage} /> : null}
 
-              {visible.context && props.usage.contextWindow ? (
-                <ThreadDetailsContext usage={props.usage.contextWindow} />
+              {visible.context && props.isServerThread && props.usage.context ? (
+                <ThreadDetailsContext threadRef={activeThreadRef} context={props.usage.context} />
               ) : null}
 
               {visible.machineLoad ? (

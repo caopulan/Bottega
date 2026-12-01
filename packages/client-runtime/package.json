@@ -491,6 +491,10 @@
       "types": "./src/state/contextWindow.ts",
       "default": "./src/state/contextWindow.ts"
     },
+    "./state/context-details": {
+      "types": "./src/state/contextDetails.ts",
+      "default": "./src/state/contextDetails.ts"
+    },
     "./state/thread-subagents": {
       "types": "./src/state/threadSubagents.ts",
       "default": "./src/state/threadSubagents.ts"

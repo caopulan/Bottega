@@ -84,6 +84,7 @@ import {
   EnvironmentId,
   ThreadId,
   TurnItemId,
+  type ContextHandoffId,
   NodeId,
   ProjectId,
   ProviderInstanceId,
@@ -384,6 +385,7 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
   "latestRunLimit",
   "turnItemRunId",
   "turnItemRunIds",
+  "turnItemMinOrdinal",
   "turnItemNodeIds",
   "turnItemRequestIds",
   "turnItemStatuses",
@@ -403,6 +405,8 @@ export interface ProjectionRecordFilter {
   readonly messageIds?: ReadonlyArray<MessageId>;
   readonly messageRunIds?: ReadonlyArray<RunId>;
   readonly turnItemRunIds?: ReadonlyArray<RunId | null>;
+  readonly turnItemMinOrdinal?: number;
+  readonly contextHandoffIds?: ReadonlyArray<ContextHandoffId>;
   readonly turnItemNodeIds?: ReadonlyArray<NodeId>;
   readonly runIds?: ReadonlyArray<RunId>;
   /** Without `includeLatestRun`, reads through a status index and sorts the matches, so keep it to statuses few runs hold. */
@@ -3850,6 +3854,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         ${filter?.turnItemTypes === undefined ? sql`` : sql`AND type IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
         ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
         ${filter?.turnItemRunId === undefined ? sql`` : sql`AND run_id = ${filter.turnItemRunId}`}
+        ${filter?.turnItemMinOrdinal === undefined ? sql`` : sql`AND ordinal >= ${filter.turnItemMinOrdinal}`}
         ${filter?.turnItemNodeIds === undefined ? sql`` : sql`AND node_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemNodeIds)}))`}
         ${filter?.turnItemRunIds === undefined ? sql`` : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRunIds.filter((id): id is RunId => id !== null))})) OR (${filter.turnItemRunIds.includes(null) ? 1 : 0} = 1 AND run_id IS NULL))`}
     `;
@@ -4683,12 +4688,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 OR node_id IN (SELECT value FROM json_each(${cohortNodeIds})))
             ORDER BY scope_id ASC, ordinal_within_scope ASC
           `,
-          fields !== undefined && !fields.includes("contextHandoffs")
+          (fields !== undefined && !fields.includes("contextHandoffs")) ||
+          matchesNothing(filter?.contextHandoffIds)
             ? Effect.succeed([])
             : window === undefined
               ? sql<PayloadRow>`
                 SELECT payload_json FROM orchestration_v2_projection_context_handoffs
-                WHERE thread_id = ${threadId} ORDER BY rowid ASC
+                WHERE thread_id = ${threadId}
+                  ${filter?.contextHandoffIds === undefined ? sql`` : sql`AND context_handoff_id IN (SELECT value FROM json_each(${encodeIdList(filter.contextHandoffIds)}))`}
+                ORDER BY rowid ASC
               `
               : sql<PayloadRow>`
                 -- Megabytes on a long thread, and projectContextHandoffForWire drops both.
@@ -4785,6 +4793,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           filter?.turnItemStatuses === undefined &&
           filter?.turnItemRunId === undefined &&
           filter?.turnItemRunIds === undefined &&
+          filter?.turnItemMinOrdinal === undefined &&
           filter?.turnItemNodeIds === undefined &&
           (filter?.turnItemTypes === undefined || filter.turnItemTypes.includes(type));
         if (

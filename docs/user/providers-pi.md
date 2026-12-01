@@ -90,5 +90,5 @@ threads.
   then start a new thread using that same worktree. Launch arguments with `--no-approve` keep
   project files off without the notice.
 - To see context usage on web and desktop, turn on **Context window** in **Settings → Appearance →
-  Thread details**. It appears once Pi reports usage for the thread. Some model providers only
-  report usage when a response completes, so it can wait for the first reply.
+  Thread details** and click **Context**. Saved content estimates are available before Pi reports
+  usage. Some model providers send token counts when the first response completes.

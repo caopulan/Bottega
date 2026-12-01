@@ -1,5 +1,7 @@
 import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@t3tools/contracts";
+import { contextSessionRecords } from "@t3tools/shared/orchestrationV2Timeline";
+import { summarizeContextSources } from "../../../contextSources.ts";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import {
@@ -53,4 +55,14 @@ export function assertKiroCompactionOutput(
     .map((item) => (item.type === "assistant_message" ? item.text : ""))
     .join("");
   assert.include(recall, KIRO_COMPACTION_MARKER);
+  const thread = projection.providerThreads.find(
+    (row) => row.id === projection.thread.activeProviderThreadId,
+  )!;
+  const { sources } = summarizeContextSources(
+    thread,
+    contextSessionRecords(projection, thread),
+    projection,
+  );
+  assert.equal(sources.find((row) => row.kind === "user")?.count, 1);
+  assert.equal(sources.find((row) => row.kind === "compaction")?.count, 1);
 }

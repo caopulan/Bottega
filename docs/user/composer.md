@@ -327,9 +327,18 @@ earlier messages, and the thread marks where it began with **New session**.
 Earlier messages and diffs stay in the thread. Dismiss the notice above the
 composer to keep the current session instead.
 
-On web and desktop, turn on **Context window** in **Settings → Appearance →
-Thread details** to see context usage in the thread details card. It appears
-once the provider reports usage.
+On web and desktop, choose **View context details** in the command palette. You can also enable
+**Context window** in **Settings → Appearance → Thread details** and click the **Context** row.
+On mobile, open **Thread actions → Context window**.
+
+The window shows the current agent's reported token usage. Input includes cached tokens, and
+output includes reasoning tokens when the agent reports them. The saved content list covers
+messages, referenced content, tool results, file changes and imported history since the last
+compaction. T3 estimates one token per four UTF-8 bytes of saved text. Attachments have item
+counts. System instructions and tool definitions can take up additional space.
+
+Selecting another agent prepares a switch. Sending the next message transfers selected history
+and changes which agent reports usage. [Context in portable handoffs](./portable-handoffs.md)
 
 Claude instances can also compact idle threads for you. See
 [compact long conversations](./providers-claude.md#compact-long-conversations).

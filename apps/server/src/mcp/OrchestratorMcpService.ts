@@ -3709,8 +3709,28 @@ const make = Effect.gen(function* () {
         .toSorted((left, right) => right.ordinal - left.ordinal)
         .slice(0, runLimit)
         .map((run) => threadRun(target, run));
+      const contextSources = !input.includeContextSources
+        ? {}
+        : {
+            contextSources:
+              target.thread.activeProviderThreadId === null
+                ? null
+                : yield* threadManagement
+                    .getContextSources({
+                      threadId: target.thread.id,
+                      providerThreadId: target.thread.activeProviderThreadId,
+                    })
+                    .pipe(Effect.mapError(threadManagementFailure)),
+          };
       const { items, start } = timelineItemsWithinBudget(
-        { thread, recentRuns, nextPosition: null, hasMore: false, earlierPosition: null },
+        {
+          thread,
+          recentRuns,
+          ...contextSources,
+          nextPosition: null,
+          hasMore: false,
+          earlierPosition: null,
+        },
         timeline.items.map((row) => ({
           row,
           maxChars,
@@ -3773,6 +3793,7 @@ const make = Effect.gen(function* () {
       return {
         thread,
         recentRuns,
+        ...contextSources,
         items,
         nextPosition: items.at(-1)?.position ?? null,
         hasMore: timeline.hasMore || (!newestFirst && items.length < timeline.items.length),

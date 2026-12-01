@@ -876,6 +876,7 @@ export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
   typeof OrchestrationV2ThreadLaunchWorkspaceStrategy.Type;
 
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
+export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
 /** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
 export const OrchestrationV2RunOutput = Schema.Struct({
@@ -4277,6 +4278,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getThreadProjection: "orchestration.getThreadProjection",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
+  getContextSources: "orchestration.getContextSources",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
@@ -4374,6 +4376,36 @@ export const OrchestrationV2GetThreadProjectionInput = Schema.Struct({
 });
 export type OrchestrationV2GetThreadProjectionInput =
   typeof OrchestrationV2GetThreadProjectionInput.Type;
+
+export const OrchestrationV2ContextSources = Schema.Struct({
+  providerThreadId: ProviderThreadId,
+  sources: Schema.Array(
+    Schema.Struct({
+      kind: Schema.Literals([
+        "user",
+        "assistant",
+        "tools",
+        "files",
+        "reasoning",
+        "attachments",
+        "references",
+        "handoff",
+        "compaction",
+      ]),
+      count: PositiveInt,
+      estimatedTokens: Schema.NullOr(NonNegativeInt),
+    }),
+  ),
+  lastHandoff: Schema.NullOr(
+    Schema.Struct({
+      strategy: OrchestrationV2ContextHandoff.fields.strategy,
+      fromRun: PositiveInt,
+      toRun: PositiveInt,
+      deliveredItems: NonNegativeInt,
+    }),
+  ),
+});
+export type OrchestrationV2ContextSources = typeof OrchestrationV2ContextSources.Type;
 
 export const OrchestrationV2SubscribeShellInput = Schema.Struct({
   afterSequence: Schema.optionalKey(NonNegativeInt),
@@ -4992,6 +5024,14 @@ export const OrchestrationV2RpcSchemas = {
   getNativeChildWork: {
     input: OrchestrationV2GetNativeChildWorkInput,
     output: OrchestrationV2GetNativeChildWorkResult,
+  },
+  getContextSources: {
+    input: Schema.Struct({
+      threadId: ThreadId,
+      providerThreadId: ProviderThreadId,
+      revision: Schema.optional(Schema.String),
+    }),
+    output: Schema.NullOr(OrchestrationV2ContextSources),
   },
   getTurnItem: {
     input: OrchestrationV2GetTurnItemInput,

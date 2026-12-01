@@ -12,6 +12,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { openThreadContext } from "./chat/ThreadContextDialog";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -106,6 +107,15 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
   await expect.element(compactAndSend).not.toBeInTheDocument();
   // Picking a model leaves the composer's settings menu open.
+  await userEvent.keyboard("{Escape}");
+
+  openThreadContext({ environmentId: ENVIRONMENT_ID, threadId: thread.id });
+  const context = page.getByRole("dialog", { name: "Context window" });
+  await expect.element(context.getByText("250,000 of 1,000,000 tokens")).toBeVisible();
+  await expect.element(context.getByText(/claude-opus-4-6/)).toBeVisible();
+  await expect
+    .element(context.getByText(/On your next send, Codex receives selected history/))
+    .toBeVisible();
   await userEvent.keyboard("{Escape}");
 
   const editor = page.getByTestId("composer-editor");

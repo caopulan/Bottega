@@ -14,12 +14,51 @@ import {
 } from "@t3tools/contracts";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import {
+  activeThreadContext,
+  presentContextDetails,
+} from "@t3tools/client-runtime/state/context-details";
+import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
   shouldOfferResumeCompaction,
 } from "@t3tools/client-runtime/state/context-window";
 
 const decodeTokenUsage = Schema.decodeSync(OrchestrationV2ProviderTurnTokenUsage);
+
+it("shows cache and reasoning inside their reported totals and preserves unknown measurements", () => {
+  const now = "2026-06-20T12:00:00.000Z";
+  const detail = (report: OrchestrationV2ProviderTurnTokenUsage) =>
+    presentContextDetails(
+      {
+        ...activeThreadContext(null),
+        usage: deriveLatestContextWindowSnapshot([], report),
+      },
+      [],
+      null,
+      null,
+      "en",
+    );
+  const usage = detail({
+    usedTokens: 7000,
+    maxTokens: 10000,
+    inputTokens: 6000,
+    cachedInputTokens: 4400,
+    outputTokens: 1000,
+    reasoningOutputTokens: 0,
+    updatedAt: now,
+  });
+  expect(usage.total).toBe("7,000 of 10,000 tokens");
+  expect(usage.usageRows.map(({ value, subset }) => [value, subset])).toEqual([
+    ["6,000", false],
+    ["4,400", true],
+    ["1,000", false],
+    ["0", true],
+  ]);
+  expect(detail({ usedTokens: 7000, updatedAt: now }).usageRows).toEqual([]);
+  expect(detail({ usedTokens: 7000, cachedInputTokens: 100, updatedAt: now }).usageRows).toEqual([
+    { label: "Cached input tokens", value: "100", subset: false },
+  ]);
+});
 
 const compactionEntry = (providerThreadId: string | null) =>
   ({
