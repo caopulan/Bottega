@@ -1656,7 +1656,7 @@ describe("AcpAdapterV2", () => {
           driver: ACP_TEST_DRIVER,
           capabilities: AcpProviderCapabilitiesV2,
           steersWithPrompt: () => true,
-          watchPromptOutcome: (_sessionId, turnStart) =>
+          watchPromptOutcome: (_sessionId, context) =>
             Effect.sync(() => {
               checks += 1;
               const outcome =
@@ -1669,7 +1669,7 @@ describe("AcpAdapterV2", () => {
                     };
               const check = () => Effect.succeed(outcome);
               watchedChecks.push(check);
-              turnStarts.push(turnStart);
+              turnStarts.push(context?.turnStart);
               return check;
             }),
           makeRuntime: makeMockRuntime({

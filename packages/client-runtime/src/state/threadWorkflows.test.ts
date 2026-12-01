@@ -53,6 +53,7 @@ describe("thread workflows", () => {
         { id: "other", status: "ready", capabilities: capabilities({ steer: true }) },
       ],
       messages: [],
+      turnItems: [],
     } as unknown as OrchestrationV2ThreadProjection;
     expect(
       threadCanSteer(projection, {
