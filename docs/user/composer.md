@@ -146,9 +146,9 @@ returns to the remembered selection.
 
 Leaving reasoning level or service tier unset uses the provider's own configuration.
 
-## Quote an assistant response
+## Quote an assistant response or proposed plan
 
-On web and desktop, select text within one assistant response and choose
+On web and desktop, select text within an assistant response or an expanded proposed plan and choose
 **Cite in composer**. You can add a comment about the quote and write instructions
 around it.
 
@@ -162,7 +162,7 @@ delete it like other inline context. Copying, reloading, and restoring a
 with its quote, and sending tells the agent which words were quoted and which comment you wrote.
 The quoted text and comment count toward the message limit.
 
-On mobile, long-press an assistant response, adjust the text selection, and choose
+On mobile, long-press an assistant response or a proposed plan, adjust the text selection, and choose
 **Cite** to insert a quote at the composer cursor. If the passage appears more than
 once in that section, choose its source occurrence. Select more surrounding text
 if a short passage appears too often. Tap a quote in a draft to add
