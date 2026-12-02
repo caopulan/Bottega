@@ -11,6 +11,7 @@ import {
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
+import type { DraftId } from "../composerDraftStore";
 import type { CommandPaletteLinkedThreads } from "../commandPaletteBus";
 import {
   addProjectRemoteSourceLabel,
@@ -243,6 +244,7 @@ export interface CommandPaletteGroup {
 }
 
 export interface CommandPaletteView {
+  readonly draftToMove?: DraftId;
   readonly addonIcon: ReactNode;
   readonly groups: ReadonlyArray<CommandPaletteGroup>;
   readonly initialQuery?: string;
