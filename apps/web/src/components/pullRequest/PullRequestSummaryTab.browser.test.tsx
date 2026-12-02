@@ -168,7 +168,8 @@ it("ticks a description checkbox placed after an attachment and edits from the t
   setup();
   let finishSave = (_result: unknown) => {};
   state.update.mockReturnValueOnce(new Promise((resolve) => (finishSave = resolve)));
-  const body = "Intro\n\nhttps://example.com/shot.png\n\n## Test plan\n- [ ] First\n- [ ] Second";
+  const body =
+    "Intro[^1]\n\nhttps://example.com/shot.png\n\n## Test plan[^1]\n- [ ] First\n- [ ] Second\n\n[^1]: Note";
   const ticked = body.replace("- [ ] Second", "- [x] Second");
   await using screen = await render({ ...detail, body, observedAt: 1 });
   const boxes = () => screen.container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');

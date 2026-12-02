@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { wordsHast } from "~/markdown/wordsHast";
 import {
   pullRequestCommentPreview,
-  pullRequestFootnoteExtensions,
   pullRequestMarkdownExtensions,
   splitPullRequestBody,
 } from "./pullRequestMarkdown.logic";
@@ -47,7 +46,7 @@ describe("splitPullRequestBody", () => {
   ])("keeps a %s reference link across lifted video", (_kind, label) => {
     const video = "https://example.com/demo.mp4";
     const href = "https://example.com/notes";
-    const body = `[Release notes][${label}]\n\n${video}\n\n[${label}]: ${href}`;
+    const body = `[Release notes][${label}]\n\n${video}\n\n[${label}]: ${href}\n\n~~~\nunfinished fence`;
     const expectedLinks = [["Release notes", href, undefined]];
     expect(links(body).filter(([text]) => text === "Release notes")).toEqual(expectedLinks);
 
@@ -67,10 +66,10 @@ describe("splitPullRequestBody", () => {
       "- [^b]: Second note",
     ].join("\n\n");
     const segments = splitPullRequestBody(body);
-    expect(segments.map((segment) => [segment.kind, segment.footnotes])).toEqual([
+    expect(segments.map((segment) => [segment.kind, segment.footnoteOptions?.footnotes])).toEqual([
       ["markdown", "omit"],
       ["attachment", undefined],
-      ["markdown", "omit-seeded"],
+      ["markdown", "omit"],
       ["markdown", "only"],
     ]);
     const rendered = segments.map((segment) => {
@@ -80,7 +79,7 @@ describe("splitPullRequestBody", () => {
         breaks: false,
         escapeHtml: false,
         insights: false,
-        extensions: pullRequestFootnoteExtensions(undefined, segment.footnotes!),
+        extensions: segment.footnoteOptions ?? {},
       });
       const anchors: Array<[unknown, unknown]> = [];
       let text = "";
@@ -117,11 +116,18 @@ describe("splitPullRequestBody", () => {
       after?.kind === "markdown" ? after.sourceOffset + after.text.indexOf("Also") : -1;
     expect(offset).toBe(body.indexOf("Also"));
   });
-  it("renders a body whose footnote seeds pass the budget as one document", () => {
+  it("keeps inline videos in a long discussion with repeated footnotes", () => {
     const body = Array.from({ length: 400 }, () => "x[^a][^a][^a]\n\nhttps://example.com/demo.mp4")
       .concat("[^a]: note")
       .join("\n\n");
-    expect(splitPullRequestBody(body).map((segment) => segment.kind)).toEqual(["markdown"]);
+    const segments = splitPullRequestBody(body);
+    expect(segments.filter((segment) => segment.kind === "attachment")).toHaveLength(400);
+    const last = segments.findLast((segment) => segment.footnoteOptions?.footnotes === "omit");
+    expect(last?.footnoteOptions?.footnoteReferences?.at(-1)).toEqual({
+      number: 1,
+      occurrence: 1200,
+    });
+    expect(segments.at(-1)?.footnoteOptions?.footnotes).toBe("only");
   });
 });
 

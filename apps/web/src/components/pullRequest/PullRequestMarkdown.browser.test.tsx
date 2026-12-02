@@ -1,6 +1,7 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { type AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { PullRequestMarkdown, PullRequestMarkdownContext } from "./PullRequestMarkdown";
@@ -68,7 +69,7 @@ it("loads the body's host media in the pull request's repository, not the checko
   const video = "https://github.com/user-attachments/assets/2f8c1a90-1b2c-4d5e-8f90-abcdef123456";
   await using _screen = await renderBody("github", {
     repository: "enterprise/private",
-    text: `![shot](${image})\n\n${video}`,
+    text: `Private attachment[^demo]\n\n![shot](${image})\n\n${video}\n\nAnother reference[^demo]\n\n[^demo]: Test recording`,
   });
   await vi.waitFor(() =>
     expect(requested).toEqual(
@@ -85,5 +86,37 @@ it("loads the body's host media in the pull request's repository, not the checko
         }),
       ]),
     ),
+  );
+});
+
+it("follows a split footnote and its backlink within the comment being read", async () => {
+  const body = [
+    "Read this[^note].",
+    "https://github.com/user-attachments/assets/2f8c1a90-1b2c-4d5e-8f90-abcdef123456",
+    ...Array.from({ length: 18 }, (_, i) => "Paragraph " + i),
+    "[^note]: A note in this comment",
+  ].join("\n\n");
+  const comment = (name: string) => (
+    <section aria-label={name} style={{ height: 120, overflow: "auto" }}>
+      <PullRequestMarkdown cwd="/repo" environmentId={EnvironmentId.make("local")} text={body} />
+    </section>
+  );
+  await using screen = await render(
+    <>
+      {comment("First comment")}
+      {comment("Second comment")}
+    </>,
+  );
+  const first = screen.getByRole("region", { name: "First comment" }).element();
+  const second = screen.getByRole("region", { name: "Second comment" }).element();
+  const citation = second.querySelector<HTMLAnchorElement>("a[data-footnote-ref]")!;
+  const backlink = second.querySelector<HTMLAnchorElement>("a[data-footnote-backref]")!;
+  await userEvent.click(citation);
+  expect(first.scrollTop).toBe(0);
+  expect(second.scrollTop).toBeGreaterThan(0);
+  await userEvent.click(backlink);
+  expect(citation.getBoundingClientRect().top).toBeLessThan(second.getBoundingClientRect().bottom);
+  expect(citation.getBoundingClientRect().bottom).toBeGreaterThan(
+    second.getBoundingClientRect().top,
   );
 });
