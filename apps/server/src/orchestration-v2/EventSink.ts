@@ -872,6 +872,28 @@ const layerBase: Layer.Layer<
             );
           }
           const outcomes = yield* applyStoredEvents(storedEvents);
+          if (
+            input.commandType === "thread.workspace.move" ||
+            input.commandType === "thread.project.adopt-folder"
+          ) {
+            const moved = storedEvents.find(
+              ({ event }) => event.type === "thread.metadata-updated",
+            );
+            if (moved?.event.type === "thread.metadata-updated") {
+              const destination = Option.getOrUndefined(
+                yield* projectStore.get(moved.event.payload.projectId),
+              );
+              if (
+                destination === undefined ||
+                destination.deletedAt !== null ||
+                destination.archivedAt != null
+              ) {
+                return yield* Effect.fail("The destination project is unavailable.");
+              }
+              yield* sql`UPDATE scheduled_tasks SET project_id = ${moved.event.payload.projectId}
+                WHERE thread_id = ${input.threadId} AND project_id != ${moved.event.payload.projectId}`;
+            }
+          }
           yield* effectOutbox.enqueue(input.effects);
           const receipt: CommandReceiptStore.CommandReceiptV2 = {
             commandId: input.commandId,
@@ -961,6 +983,14 @@ const layerBase: Layer.Layer<
             };
             if (!(yield* commandReceipts.insertIfAbsent(reserved))) {
               return { receipt: yield* existingProjectReceipt(input.commandId), event: undefined };
+            }
+            if (input.event.type === "project.deleted") {
+              const joined = yield* sql`SELECT 1 FROM orchestration_v2_projection_threads
+                WHERE project_id = ${input.projectId} AND deleted_at IS NULL LIMIT 1`;
+              if (joined.length > 0)
+                return yield* Effect.fail(
+                  "A thread joined this project during deletion. Try again.",
+                );
             }
             const event = yield* eventStore.appendProjectEvent(input.event);
             yield* projectStore.apply(event);

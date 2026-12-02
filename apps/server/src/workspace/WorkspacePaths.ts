@@ -8,6 +8,12 @@ import * as Schema from "effect/Schema";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+export const workspaceDirectoryMissing = (fs: FileSystem.FileSystem, cwd: string) =>
+  fs.stat(cwd).pipe(
+    Effect.map((stat) => stat.type !== "Directory"),
+    Effect.catch((error) => Effect.succeed(error.reason._tag === "NotFound")),
+  );
+
 export class WorkspaceRootNotExistsError extends Schema.TaggedError<WorkspaceRootNotExistsError>()(
   "WorkspaceRootNotExistsError",
   {

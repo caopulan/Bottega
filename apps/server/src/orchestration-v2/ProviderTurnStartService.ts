@@ -1,3 +1,4 @@
+import { workspaceDirectoryMissing } from "../workspace/WorkspacePaths.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as BotTurnContext from "../bots/BotTurnContext.ts";
 import * as BotMentionContext from "../bots/BotMentionContext.ts";
@@ -8,6 +9,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import {
   CommandId,
   WORKSPACE_MISSING_ERROR_CODE,
+  missingWorkspaceMessage,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   latestProviderTurnForAttempt,
   withMessageSenderNote,
@@ -927,11 +929,15 @@ export const layer: Layer.Layer<
       const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
       if (recreateResult._tag === "Failure") {
         if (input.willRetry === true) return yield* recreateResult.failure;
+        const cwd = projection.thread.worktreePath;
+        const missing = cwd !== null && (yield* workspaceDirectoryMissing(fileSystem, cwd));
         yield* settleStartFailure({
           signal: "worktree-recreate-failure",
           title: "Couldn't recreate thread workspace",
           error: recreateResult.failure,
-          message: recreateResult.failure.message,
+          ...(missing
+            ? { message: missingWorkspaceMessage(cwd), code: WORKSPACE_MISSING_ERROR_CODE }
+            : { message: recreateResult.failure.message }),
         });
         return;
       }
