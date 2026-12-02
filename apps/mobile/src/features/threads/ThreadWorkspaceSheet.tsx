@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -17,6 +18,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useProject, useProjects, useThreadShell } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useCanMoveThreadWorkspace, type useMissingWorkspace } from "./useThreadWorkspace";
 
@@ -36,6 +38,10 @@ export function MissingWorkspaceCard({
   const gt = useGT();
   const navigation = useNavigation();
   const permitted = useCanMoveThreadWorkspace(thread.environmentId);
+  const scratchAvailable = useAtomValue(
+    serverEnvironment.configValueAtom(thread.environmentId),
+    (config) => config?.scratchWorkspaceRoot != null,
+  );
   const canMove = permitted && threadWorkspaceMoveAvailability(thread) === "available";
   const open = (mode: WorkspaceTarget["mode"]) =>
     navigation.navigate("ThreadWorkspace", {
@@ -64,7 +70,9 @@ export function MissingWorkspaceCard({
               )
             }
           />
-          <Button label={gt("Continue without project")} onPress={() => open("scratch")} />
+          {scratchAvailable ? (
+            <Button label={gt("Continue without project")} onPress={() => open("scratch")} />
+          ) : null}
         </View>
       ) : null}
       <Button
@@ -85,6 +93,10 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const insets = useSafeAreaInsets();
   const thread = useThreadShell({ environmentId, threadId });
   const permitted = useCanMoveThreadWorkspace(environmentId);
+  const scratchAvailable = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.scratchWorkspaceRoot != null,
+  );
   const available =
     permitted && thread !== null && threadWorkspaceMoveAvailability(thread) === "available";
   const current = useProject(thread ? scopeProjectRef(environmentId, thread.projectId) : null);
@@ -105,7 +117,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const title = mode === "scratch" ? gt("Continue without project") : gt("Move thread to project");
   const selected = projects.find((project) => selection === `project:${project.id}`);
   const target =
-    mode === "scratch" || (selection === "scratch" && !current?.isScratch)
+    scratchAvailable && (mode === "scratch" || (selection === "scratch" && !current?.isScratch))
       ? ({ type: "scratch" } as const)
       : selected
         ? ({ type: "project", projectId: selected.id } as const)
@@ -171,7 +183,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
               </Text>
             </Pressable>
           ))}
-          {!current?.isScratch ? (
+          {scratchAvailable && !current?.isScratch ? (
             <Pressable
               accessibilityRole="radio"
               accessibilityState={{ checked: selection === "scratch" }}

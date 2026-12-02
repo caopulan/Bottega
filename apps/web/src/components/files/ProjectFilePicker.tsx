@@ -135,7 +135,7 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
       autoHighlight="always"
       escapeLabel={gt("Back", { $context: "button, leaves the file picker" })}
       footerActionLabel={gt("Open file")}
-      inputProps={{ placeholder: gt("Search files…") }}
+      inputProps={{ placeholder: gt("Search files…"), "aria-busy": result.isPending }}
       mode="none"
       items={items.map((item) => item.value)}
       onItemHighlighted={(value) => {

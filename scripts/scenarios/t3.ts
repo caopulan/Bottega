@@ -8,6 +8,8 @@ import {
   CommandId,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
   type ProjectMutation,
   ProjectId,
   WsRpcGroup,
@@ -326,6 +328,23 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
   );
   return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
 });
+
+export const readThreadProjection = (origin: string, id: string) =>
+  runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const client = yield* rpcClient(T3_HOME, origin);
+        return yield* client[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({
+          threadId: ThreadId.make(id),
+        });
+      }),
+    ),
+  );
+
+export const sendThreadMessage = (id: string, message: string, expectedExit = 0) =>
+  runPromise(
+    makeState(T3_HOME).cli(["thread", "send", id, message, "--wait", "--json"], [expectedExit]),
+  );
 
 export const test = base.extend<{ t3: T3 }>({
   t3: async ({ app, browser }, use) => {
