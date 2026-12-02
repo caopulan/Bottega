@@ -1,4 +1,5 @@
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { isBotExecutionThread } from "@t3tools/contracts";
 import { threadPullRequestsOf } from "../threadPullRequests.ts";
 import type {
   ThreadLinkedPullRequest,
@@ -158,6 +159,7 @@ export function threadWorkspaceMoveAvailability({
   if (
     source.deletedAt !== null ||
     source.archivedAt !== null ||
+    isBotExecutionThread(source.id) ||
     source.lineage.relationshipToParent === "subagent" ||
     source.handoff?.state === "pending" ||
     source.handoff?.state === "departing" ||
