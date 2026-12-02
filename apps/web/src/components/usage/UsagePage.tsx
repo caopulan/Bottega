@@ -1325,7 +1325,7 @@ function UsageEnvironmentFilter({
         ) : null}
         {showUsageStatus ? (
           <UsageCoverageNotice
-            environments={shown?.environments ?? selectedEnvironments}
+            environments={selectedEnvironments}
             duplicateSources={duplicateSources}
             contractMismatches={contractMismatches}
           />
