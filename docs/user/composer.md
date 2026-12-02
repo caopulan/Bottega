@@ -396,6 +396,8 @@ saved text context at the time of the drop; later messages and the contents of a
 are not copied. The agent can read the saved transcript after the source disconnects. Normal
 file attachment limits apply.
 
+Type `@` and part of a project name or folder path to reference a project on the thread's machine. Choosing it inserts the full folder path at the cursor. The thread continues working in its current workspace with its current file access permissions.
+
 Type `@` and part of a model or provider name, such as `@opus`, to name that model for the
 agent, for example when delegating. It does not change the thread's model. Join words with
 `:`, `/` or `-`, as in `@opus:opencode`.
