@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
+import "../index.css";
 
 const state = vi.hoisted(() => ({
   favicon: undefined as Atom.Atom<string | null> | undefined,
@@ -119,6 +120,33 @@ it("asks for a new URL only once when the new URL fails too", async () => {
       expect(image?.complete).toBe(true);
     });
     expect(refreshes).toBe(1);
+  } finally {
+    registry.dispose();
+  }
+});
+
+it("keeps a remote icon's loading image hidden inside chat markdown", async () => {
+  const registry = AtomRegistry.make();
+  // Never answers, so the icon stays loading.
+  state.favicon = Atom.make<string | null>("http://10.255.255.1/api/assets/large/favicon.svg");
+  const project: ProjectFaviconProject = {
+    environmentId: EnvironmentId.make("test"),
+    workspaceRoot: "/project",
+    title: "Project",
+    faviconPath: null,
+    projectIcon: null,
+  };
+  try {
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <div className="chat-markdown">
+          <ProjectFavicon project={project} className="size-[1em]" />
+        </div>
+      </RegistryContext>,
+    );
+    const loading = screen.container.querySelector("img.hidden");
+    expect(loading).not.toBeNull();
+    expect(getComputedStyle(loading!).display).toBe("none");
   } finally {
     registry.dispose();
   }
