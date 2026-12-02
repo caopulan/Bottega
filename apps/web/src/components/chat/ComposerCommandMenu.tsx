@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
 import { cn } from "~/lib/utils";
@@ -114,6 +114,13 @@ export type ComposerCommandItem =
       description: string;
     };
 
+function isOwnFocusTarget(list: HTMLElement, listId: string, node: EventTarget | null) {
+  return (
+    node instanceof Element &&
+    (list.contains(node) || node.closest(`[aria-controls="${CSS.escape(listId)}"]`) !== null)
+  );
+}
+
 export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   listId: string;
   items: ComposerCommandItem[];
@@ -129,6 +136,14 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   const m = useMessages();
   const listRef = useRef<HTMLDivElement>(null);
 
+  const previousActiveItemIdRef = useRef(props.activeItemId);
+  const [descriptionDismissed, setDescriptionDismissed] = useState(false);
+  const [highlightedItemId, setHighlightedItemId] = useState(props.activeItemId);
+  if (highlightedItemId !== props.activeItemId) {
+    setHighlightedItemId(props.activeItemId);
+    setDescriptionDismissed(false);
+  }
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the highlighted menu item's DOM node into view
   useLayoutEffect(() => {
     if (!props.activeItemId || !listRef.current) return;
@@ -137,6 +152,46 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     );
     el?.scrollIntoView({ block: "nearest" });
   }, [props.activeItemId]);
+
+  // Passive so the editor has published aria-controls for the new highlight in its own layout effect.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a highlight that arrives while focus is elsewhere keeps its tooltip closed
+  useEffect(() => {
+    const list = listRef.current;
+    const arrived = previousActiveItemIdRef.current === null;
+    previousActiveItemIdRef.current = props.activeItemId;
+    if (!arrived || !props.activeItemId || !list) return;
+    if (!isOwnFocusTarget(list, props.listId, list.ownerDocument.activeElement)) {
+      setDescriptionDismissed(true);
+    }
+  }, [props.activeItemId, props.listId]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the suggestion tooltip follows focus across the editor and its portaled menu
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const doc = list.ownerDocument;
+    const ac = new AbortController();
+    doc.addEventListener(
+      "focusin",
+      (event) => {
+        setDescriptionDismissed(!isOwnFocusTarget(list, props.listId, event.target));
+      },
+      { capture: true, signal: ac.signal },
+    );
+    doc.addEventListener(
+      "focusout",
+      (event) => {
+        if (
+          isOwnFocusTarget(list, props.listId, event.target) &&
+          !isOwnFocusTarget(list, props.listId, event.relatedTarget)
+        ) {
+          setDescriptionDismissed(true);
+        }
+      },
+      { capture: true, signal: ac.signal },
+    );
+    return () => ac.abort();
+  }, [props.listId]);
 
   return (
     <Command
@@ -170,6 +225,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                   triggerKind={props.triggerKind}
                   resolvedTheme={props.resolvedTheme}
                   isActive={props.activeItemId === item.id}
+                  descriptionDismissed={descriptionDismissed}
                   onHighlight={props.onHighlightedItemChange}
                   onSelect={props.onSelect}
                 />
@@ -205,6 +261,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   triggerKind: ComposerTriggerKind | null;
   resolvedTheme: "light" | "dark";
   isActive: boolean;
+  descriptionDismissed: boolean;
   onHighlight: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
 }) {
@@ -287,7 +344,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             props.item.label
           )}
         </span>
-        <Tooltip open={descriptionTruncated}>
+        <Tooltip open={descriptionTruncated && !props.descriptionDismissed}>
           <TooltipTrigger
             tabIndex={-1}
             render={

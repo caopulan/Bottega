@@ -75,7 +75,9 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
-import { isInSideChatPane } from "../../lib/sideChatPane";
+import { isInsideRestingComposerControlScope } from "./composerEventScope";
+import { isEditableFocused } from "../../lib/editableFocus";
+import { isSideChatShortcutTarget } from "./useChatShortcuts";
 import { useStableCallback } from "../../hooks/useStableCallback";
 
 const OPEN_MODAL_DIALOG_SELECTOR =
@@ -848,6 +850,14 @@ export function useComposerStash(input: {
     if (isCommandPaletteOpen() || isRevertingCheckpoint()) return;
     if (isContextMenuOpen() || document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null) return;
     if (!embedded && document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;
+    if (
+      event.target instanceof Element &&
+      isEditableFocused(event.target) &&
+      event.target.closest('[data-testid="composer-editor"]') === null &&
+      !isInsideRestingComposerControlScope(event.target)
+    ) {
+      return;
+    }
     if (pendingUserInputs.length > 0) {
       setIsStashMenuOpen((open) => !open);
       return;
@@ -875,8 +885,8 @@ export function useComposerStash(input: {
       {
         capture: true,
         context: readShortcutContext,
-        // A side chat's composer takes the keys pressed in its pane; the main one takes the rest.
-        when: (event) => isInSideChatPane(event.target) === embedded,
+        // A side chat's composer takes the keys pressed in its pane or its popups; the main one takes the rest.
+        when: (event) => isSideChatShortcutTarget(event.target) === embedded,
       },
     );
   }, [embedded, hiddenThread, handleStashShortcut, readShortcutContext]);

@@ -4,7 +4,9 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
+import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import {
@@ -26,6 +28,8 @@ import {
   removePreparingComposerImages,
 } from "./preparingComposerImages";
 import { BackgroundThreadContext } from "./backgroundThread";
+import { ComposerCodeBlockLanguagePicker } from "./ComposerCodeBlockLanguagePicker";
+import { useChatShortcuts } from "./useChatShortcuts";
 import { ToastProvider } from "../ui/toast";
 import { useComposerStash } from "./useComposerStash";
 
@@ -156,9 +160,11 @@ it("stashes a side chat's prompt when Mod+S is pressed inside its pane", async (
   // SideThreadPane renders an on-screen side chat this way.
   await using screen = await render(
     <BackgroundThreadContext value>
-      <div data-side-chat-pane="stash-side-thread">
-        <textarea aria-label="Side chat composer" />
-        <Harness input={input} />
+      <div role="dialog" data-slot="sheet-popup" data-open="">
+        <div data-side-chat-pane="stash-side-thread">
+          <textarea aria-label="Side chat composer" data-testid="composer-editor" />
+          <Harness input={input} />
+        </div>
       </div>
     </BackgroundThreadContext>,
   );
@@ -177,6 +183,93 @@ it("stashes a side chat's prompt when Mod+S is pressed inside its pane", async (
       "Side chat question",
     ]);
   });
+});
+
+// The side chat's shortcut hook, which records the pane whose composer opened a portalled popup.
+function SideChatPane(props: { input: StashInput }) {
+  const [composerElement, setComposerElement] = useState<HTMLElement | null>(null);
+  useChatShortcuts({
+    enabled: true,
+    embedded: true,
+    composerElement,
+    keybindings: [],
+    scriptKeybindings: [],
+    getShortcutContext: () => ({
+      terminalFocus: false,
+      terminalOpen: false,
+      previewFocus: false,
+      previewOpen: false,
+      isWeb: true,
+      isDesktop: false,
+      modelPickerOpen: false,
+    }),
+    threadFindActive: false,
+    composerRef: { current: null },
+    branchToolbarRef: { current: null },
+    closeThreadFind: () => {},
+    commands: {},
+    fallback: () => undefined,
+  });
+  return (
+    <BackgroundThreadContext value>
+      <div data-side-chat-pane="stash-side-thread">
+        <div ref={setComposerElement}>
+          <textarea aria-label="Side chat composer" data-testid="composer-editor" />
+          <ComposerCodeBlockLanguagePicker
+            language="text"
+            theme="light"
+            disabled={false}
+            onChange={() => {}}
+          />
+        </div>
+        <Harness input={props.input} />
+      </div>
+    </BackgroundThreadContext>
+  );
+}
+
+it("stashes the side chat's prompt, not the main one, from a popup its composer opened", async () => {
+  const mainTarget = DraftId.make("stash-main-chat");
+  const sideTarget = DraftId.make("stash-side-chat-popup");
+  using _drafts = {
+    [Symbol.dispose]: () => {
+      useComposerDraftStore.getState().clearComposerContent(mainTarget);
+      useComposerDraftStore.getState().clearComposerContent(sideTarget);
+    },
+  };
+  using _stash = {
+    [Symbol.dispose]: () => {
+      writePromptStashStorageForTest("");
+      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+    },
+  };
+  const mainPrompt = { current: "Main draft" };
+  const sidePrompt = { current: "Side chat snippet" };
+  await using screen = await render(
+    <>
+      <Harness input={queuedEditInput(mainTarget, mainPrompt)} />
+      <SideChatPane input={queuedEditInput(sideTarget, sidePrompt)} />
+    </>,
+  );
+
+  await screen.getByRole("combobox", { name: /^Code language:/ }).click();
+  const search = page.getByPlaceholder("Search languages").element() as HTMLElement;
+  search.focus();
+  await expect.element(search).toHaveFocus();
+  const mod = isMacPlatform(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const event = new KeyboardEvent("keydown", { key: "s", ...mod, bubbles: true, cancelable: true });
+  await act(() => {
+    search.dispatchEvent(event);
+  });
+
+  await vi.waitFor(() => {
+    expect(event.defaultPrevented).toBe(true);
+    expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
+      "Side chat snippet",
+    ]);
+  });
+  expect(mainPrompt.current).toBe("Main draft");
+  expect(sidePrompt.current).toBe("");
 });
 
 function queuedEditInput(
@@ -538,6 +631,49 @@ it("leaves the stash and focus alone on Mod+S while a dialog or context menu is 
     expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
       "Draft in composer",
       "Saved prompt",
+    ]);
+  });
+});
+
+it("leaves the composer draft alone on Mod+S while a file editor outside the composer has focus", async () => {
+  const target = DraftId.make("stash-outside-editor");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = {
+    [Symbol.dispose]: () => {
+      writePromptStashStorageForTest("");
+      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+    },
+  };
+  const promptRef = { current: "Draft in composer" };
+  await using screen = await render(<Harness input={queuedEditInput(target, promptRef)} />);
+  // The file editor is a contenteditable inside a shadow root, so its key events target the host.
+  const host = document.createElement("diffs-container");
+  const editor = document.createElement("div");
+  editor.contentEditable = "true";
+  host.attachShadow({ mode: "open" }).append(editor);
+  screen.container.append(host);
+  editor.focus();
+
+  const mod = isMacPlatform(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const event = new KeyboardEvent("keydown", {
+    key: "s",
+    ...mod,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  await act(() => {
+    editor.dispatchEvent(event);
+  });
+  expect(event.defaultPrevented).toBe(true);
+
+  promptRef.current = "Draft stashed from the composer";
+  await act(pressStashShortcut);
+  await vi.waitFor(() => {
+    expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
+      "Draft stashed from the composer",
     ]);
   });
 });
