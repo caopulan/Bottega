@@ -78,10 +78,11 @@ const modelSelection = {
 } as const;
 
 it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
-  it.effect.each([false, true])(
-    "captures without decoding history or losing newer delegated completion, ref lookup fails=%s",
-    (refLookupFails) =>
+  it.effect.each(["ready", "ref lookup fails", "rewound during capture"] as const)(
+    "finalizes a capture against current turn history: %s",
+    (scenario) =>
       Effect.gen(function* () {
+        const refLookupFails = scenario === "ref lookup fails";
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
         const later = DateTime.add(now, { seconds: 1 });
@@ -291,6 +292,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         );
 
         const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+        const deletedRefs: CheckpointRef[] = [];
         const layerCapture = CheckpointCaptureService.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
@@ -326,7 +328,24 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                       Effect.die(
                         "baseline materialization must be skipped when ordinal 0 is ready",
                       ),
-                    capture: () => Effect.succeed(captured),
+                    capture: () =>
+                      scenario === "rewound during capture"
+                        ? projectionStore
+                            .apply({
+                              id: EventId.make("event:checkpoint-capture:rewound"),
+                              type: "run.updated",
+                              threadId,
+                              runId,
+                              providerInstanceId,
+                              occurredAt: later,
+                              payload: { ...staleRun, status: "rolled_back" },
+                            })
+                            .pipe(Effect.orDie, Effect.as(captured))
+                        : Effect.succeed(captured),
+                    deleteStaleRefs: ({ checkpoints }) =>
+                      Effect.sync(() => {
+                        deletedRefs.push(...checkpoints.map((checkpoint) => checkpoint.ref));
+                      }),
                   }),
               Layer.mock(EventSink.EventSinkV2)({
                 commitCommand: (input) =>
@@ -353,6 +372,11 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           yield* service.execute({ threadId, runId, scopeId });
 
           const events = yield* Ref.get(committed);
+          if (scenario === "rewound during capture") {
+            assert.deepEqual(events, []);
+            assert.deepEqual(deletedRefs, [captured.ref]);
+            return;
+          }
           const runUpdated = events.find((event) => event.type === "run.updated");
           assert.isDefined(runUpdated);
           if (runUpdated?.type !== "run.updated") {

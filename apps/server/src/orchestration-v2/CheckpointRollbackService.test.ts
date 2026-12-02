@@ -799,6 +799,7 @@ const seedRollbackHistory = Effect.gen(function* () {
   const committed: OrchestrationV2DomainEvent[] = [];
   // Stands in for the folder lock a running turn-end capture holds.
   const cleanupLock = { wait: Effect.void };
+  const duringProviderRollback = { run: Effect.void };
   const serviceLayer = layerCheckpointRollbackService.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -849,6 +850,7 @@ const seedRollbackHistory = Effect.gen(function* () {
             Effect.succeed({
               rollbackThread: (input: ProviderAdapter.ProviderAdapterV2RollbackThreadInput) =>
                 Effect.gen(function* () {
+                  yield* duringProviderRollback.run;
                   rollbackCounts.push(yield* resolveCodexRollbackTurnCount(input));
                   return { providerThread: input.providerThread };
                 }),
@@ -885,12 +887,35 @@ const seedRollbackHistory = Effect.gen(function* () {
     repositoryScopeId,
     committed,
     cleanupLock,
+    duringProviderRollback,
   };
 });
 
 it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))(
   "rollback history reads",
   (it) => {
+    it.effect(
+      "invalidates a checkpoint published while the provider rewinds the conversation",
+      () =>
+        Effect.gen(function* () {
+          const history = yield* seedRollbackHistory;
+          const sql = yield* SqlClient.SqlClient;
+          const id = history.checkpointId(6);
+          const mark = (status: "stale" | "ready") =>
+            sql`UPDATE orchestration_v2_projection_checkpoints
+          SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
+          WHERE checkpoint_id = ${id}`.pipe(Effect.orDie, Effect.asVoid);
+          yield* mark("stale");
+          history.duringProviderRollback.run = mark("ready");
+          yield* history.rollback(2, false);
+          const rows = yield* sql<{
+            status: string;
+          }>`SELECT status FROM orchestration_v2_projection_checkpoints WHERE checkpoint_id = ${id}`;
+          assert.equal(rows[0]?.status, "stale");
+          assert.include(history.deletedRefs, id);
+        }),
+    );
+
     it.effect(
       "commits a rewind to an earlier prompt while its ref cleanup waits on a capture",
       () =>
