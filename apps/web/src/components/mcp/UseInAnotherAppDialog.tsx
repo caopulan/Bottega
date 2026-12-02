@@ -5,6 +5,11 @@ import {
   managedCapabilityDenial,
   managedRuntimeModeDenial,
 } from "@t3tools/client-runtime/contract-labels";
+import {
+  connectionRouteId,
+  connectionRoutes,
+  routeHttpBaseUrl,
+} from "@t3tools/client-runtime/connection";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   AuthAccessWriteScope,
@@ -62,7 +67,12 @@ import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
-import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
+import {
+  afterFailedCheck,
+  resolveDirectMcpGate,
+  resolveMcpGate,
+  type DirectMcpGate,
+} from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 
 const requestAtom = Atom.make<{ readonly environmentId: EnvironmentId | null } | null>(null).pipe(
@@ -90,21 +100,17 @@ function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentI
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <WizardPopup>
-        {environment !== null && hasCloudPublicConfig() ? (
-          <Wizard key={environment.environmentId} environment={environment} title={title} />
-        ) : (
+        {environment === null ? (
           <>
             <WizardHeader title={title} />
             <WizardPanel>
-              <GateMessage
-                title={
-                  environment === null
-                    ? gt("Connect to an environment first.")
-                    : gt("T3 Connect is not available in this build.")
-                }
-              />
+              <GateMessage title={gt("Connect to an environment first.")} />
             </WizardPanel>
           </>
+        ) : hasCloudPublicConfig() ? (
+          <CloudWizard key={environment.environmentId} environment={environment} title={title} />
+        ) : (
+          <DirectWizard key={environment.environmentId} environment={environment} title={title} />
         )}
       </WizardPopup>
     </Dialog>
@@ -120,25 +126,107 @@ const HOSTED_APPROVAL_STEPS = [STEPS[0], STEPS[2]] as const;
 type Step = 0 | 1 | 2;
 type Choice = McpApp | "other";
 
-function Wizard({
-  environment,
-  title,
-}: {
+type WizardTarget = {
   readonly environment: EnvironmentPresentation;
   readonly title: string;
+};
+
+type WizardSetup =
+  | { readonly kind: "blocked"; readonly screen: ReactNode }
+  | { readonly kind: "direct" | "cloud-code" | "hosted"; readonly mcpUrl: string };
+
+function DirectWizard({ environment, title }: WizardTarget) {
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const config = environment.serverConfig;
+  const gate = resolveDirectMcpGate({
+    connected: environment.connection.phase === "connected",
+    approvalCodes:
+      config === null ? undefined : config.environment.capabilities.mcpApprovalCodes === true,
+    routeUrls: [
+      ...(config?.directEndpoints ?? []).map((endpoint) => endpoint.httpBaseUrl),
+      ...connectionRoutes(environment.entry)
+        .filter((route) => !environment.refusedRouteIds.includes(connectionRouteId(route.target)))
+        .map(routeHttpBaseUrl),
+    ],
+    allowLoopback:
+      environment.environmentId === primaryEnvironmentId ||
+      isDesktopLocalConnectionTarget(environment.entry.target),
+  });
+  const setup: WizardSetup =
+    gate.kind === "open"
+      ? { kind: "direct", mcpUrl: gate.mcpUrl }
+      : {
+          kind: "blocked",
+          screen: <DirectGateScreen environment={environment} kind={gate.kind} />,
+        };
+  return <Wizard environment={environment} title={title} setup={setup} />;
+}
+
+function CloudWizard({ environment, title }: WizardTarget) {
+  const gate = useGate(environment);
+  const setup: WizardSetup =
+    gate.gate.kind === "open"
+      ? {
+          kind:
+            environment.serverConfig?.environment.capabilities.mcpHostedApproval === true
+              ? "hosted"
+              : "cloud-code",
+          mcpUrl: gate.gate.mcpUrl,
+        }
+      : { kind: "blocked", screen: <GateScreen environment={environment} gate={gate} /> };
+  return <Wizard environment={environment} title={title} setup={setup} />;
+}
+
+function DirectGateScreen({
+  environment,
+  kind,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly kind: Exclude<DirectMcpGate["kind"], "open">;
 }) {
   const gt = useGT();
+  switch (kind) {
+    case "checking":
+      return (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner size="sm" tone="muted" />
+          <T>Loading…</T>
+        </p>
+      );
+    case "disconnected":
+      return (
+        <GateMessage
+          title={gt("Connect to {environment} first.", { environment: environment.label })}
+        />
+      );
+    case "update":
+      return (
+        <GateMessage
+          title={gt("Update T3 Code on {environment}", { environment: environment.label })}
+        />
+      );
+    case "no-secure-route":
+      return (
+        <GateMessage
+          title={gt("Connect to {environment} over HTTPS.", { environment: environment.label })}
+        >
+          <ManageAccessButton environment={environment} />
+        </GateMessage>
+      );
+  }
+}
+
+function Wizard({ environment, title, setup }: WizardTarget & { readonly setup: WizardSetup }) {
+  const gt = useGT();
   const m = useMessages();
-  const gate = useGate(environment);
   const levels = useGrantableLevels(environment);
   const [step, setStep] = useState<Step>(0);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
-  const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
-  const open = gate.gate.kind === "open";
-  // The level is picked on the sign-in page, so the wizard neither asks for it nor needs a code.
-  const hostedApproval =
-    environment.serverConfig?.environment.capabilities.mcpHostedApproval === true;
+  const defaults = setup.kind === "direct" ? (["read-only"] as const) : DEFAULT_LEVELS;
+  const access = picked ?? defaults.find((level) => levels.get(level) === undefined) ?? null;
+  const open = setup.kind !== "blocked";
+  const hostedApproval = setup.kind === "hosted";
   const steps = hostedApproval ? HOSTED_APPROVAL_STEPS : STEPS;
   const shownStep = hostedApproval && step === 2 ? 1 : step;
   const next = () => setStep(step === 0 ? (hostedApproval ? 2 : 1) : 2);
@@ -159,8 +247,8 @@ function Wizard({
         ) : null}
       </WizardHeader>
       <WizardPanel>
-        {gate.gate.kind !== "open" ? (
-          <GateScreen environment={environment} gate={gate} />
+        {setup.kind === "blocked" ? (
+          setup.screen
         ) : step === 0 ? (
           <AppStep choice={choice} onChoose={setChoice} />
         ) : step === 1 ? (
@@ -189,7 +277,7 @@ function Wizard({
         ) : choice !== null && (hostedApproval || access !== null) ? (
           <ConnectStep
             environment={environment}
-            mcpUrl={gate.gate.mcpUrl}
+            mcpUrl={setup.mcpUrl}
             choice={choice}
             access={hostedApproval ? null : access}
           />

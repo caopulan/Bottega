@@ -10,16 +10,19 @@ in once, and you choose what it may do.
 
 Open the command palette (`Cmd/Ctrl+K`) and choose **Use T3 Code in another
 app (MCP)**, or use the button in **Settings → Sharing & access**. Pick the
-app and follow the step for that app. Assistants like
-Poke and Claude run in the cloud, so the wizard first asks you to sign in to T3
-Connect and turn it on for the environment. To reach your other machines through
-the same connection, turn on **Linked environments** in Labs and
+app and follow its setup instructions. The app needs to reach the address in the
+wizard. A build with T3 Connect uses that service to give cloud apps an address.
+A build without it uses the environment's HTTPS address, including one from
+[Tailscale HTTPS](./remote-access.md#tailscale-https), or a loopback address for an
+app on the same machine. To reach your other machines through the same
+connection, turn on **Linked environments** in Labs and
 [link them](./remote-access.md#link-another-environment).
 
-When the app opens the sign-in page, choose what it may do and approve with your
-T3 Connect account. On an older environment, the wizard asks for the level and
-gives you a code to paste instead. A code works once, for 5 minutes, and
-approves only that level.
+For a direct connection, choose the access level in the wizard and paste its
+code into the sign-in page the app opens. A code works once, for 5 minutes, and
+approves only that level. When the app connects through T3 Connect, the sign-in
+page lets you choose the level and approve with your T3 Connect account if the
+environment supports it. Otherwise use the code from the wizard.
 
 For an app that is not listed, choose **Something else…**, add a remote MCP
 server with OAuth in that app, and paste the URL. Apps that require their own
@@ -46,9 +49,9 @@ device is connected over, so an agent on the same device can reach it.
   or to `localhost`. A plain-`http` LAN or Tailscale address, like
   `http://100.x.y.z:3773`, lets an agent find the environment but not finish
   signing in.
-- **A hosted agent**, such as ChatGPT or a bot running in the cloud, must reach
-  the environment from the internet. Use the T3 Connect address. A Tailscale
-  address only works from your own tailnet.
+- **An agent on your tailnet** can use the environment's Tailscale HTTPS address
+  wherever it runs. A hosted agent outside your tailnet needs a public HTTPS
+  address, such as the environment's T3 Connect address.
 
 ## Approve a sign-in
 

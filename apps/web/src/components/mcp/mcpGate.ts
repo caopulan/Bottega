@@ -4,6 +4,7 @@ import type {
 } from "@t3tools/contracts";
 import type { Discovery } from "@t3tools/client-runtime/relay";
 import type { RelayManagedEndpoint } from "@t3tools/contracts/relay";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 
 import { msg } from "gt-react";
 
@@ -30,6 +31,38 @@ export type McpGate =
   | { readonly kind: "turn-on" }
   | { readonly kind: "offline"; readonly reachability: Unreachable | null }
   | { readonly kind: "open"; readonly mcpUrl: string };
+
+export type DirectMcpGate =
+  | { readonly kind: "checking" | "disconnected" | "update" | "no-secure-route" }
+  | { readonly kind: "open"; readonly mcpUrl: string };
+
+export function resolveDirectMcpGate(input: {
+  readonly connected: boolean;
+  readonly approvalCodes: boolean | undefined;
+  readonly routeUrls: ReadonlyArray<string | null>;
+  readonly allowLoopback: boolean;
+}): DirectMcpGate {
+  if (!input.connected) return { kind: "disconnected" };
+  if (input.approvalCodes === undefined) return { kind: "checking" };
+  if (!input.approvalCodes) return { kind: "update" };
+
+  let loopbackUrl: string | undefined;
+  for (const address of input.routeUrls) {
+    if (address === null || !URL.canParse(address)) continue;
+    const url = new URL(address);
+    if (url.username || url.password) continue;
+    if (isLocalLoopbackHost(url.hostname)) {
+      if (input.allowLoopback && (url.protocol === "http:" || url.protocol === "https:")) {
+        loopbackUrl ??= new URL("/mcp", url).href;
+      }
+    } else if (url.protocol === "https:") {
+      return { kind: "open", mcpUrl: new URL("/mcp", url).href };
+    }
+  }
+  return loopbackUrl === undefined
+    ? { kind: "no-secure-route" }
+    : { kind: "open", mcpUrl: loopbackUrl };
+}
 
 export function resolveMcpGate(
   input: {

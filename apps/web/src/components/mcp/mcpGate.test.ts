@@ -1,7 +1,7 @@
 import type { EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
+import { afterFailedCheck, resolveDirectMcpGate, resolveMcpGate } from "./mcpGate";
 
 const reachable = {
   status: "reachable",
@@ -43,6 +43,42 @@ const saved = {
   thisMachine: false,
   relay: { status: "listed", endpoint: savedTunnel },
 } satisfies Parameters<typeof resolveMcpGate>[0];
+
+describe("direct MCP setup", () => {
+  const loopback = "http://127.0.0.1:3773";
+  const ready = {
+    connected: true,
+    approvalCodes: true,
+    routeUrls: [loopback],
+    allowLoopback: true,
+  };
+
+  it("offers the Tailscale HTTPS route instead of the desktop's loopback connection", () => {
+    expect(
+      resolveDirectMcpGate({
+        ...ready,
+        routeUrls: [loopback, "http://100.64.0.2:3773", "https://t3.example.ts.net:8444/"],
+      }),
+    ).toEqual({ kind: "open", mcpUrl: "https://t3.example.ts.net:8444/mcp" });
+  });
+
+  it("allows loopback for this machine but requires HTTPS on another host", () => {
+    expect(resolveDirectMcpGate(ready)).toEqual({ kind: "open", mcpUrl: `${loopback}/mcp` });
+    expect(
+      resolveDirectMcpGate({
+        ...ready,
+        allowLoopback: false,
+        routeUrls: [loopback, "http://100.64.0.2:3773", "https://user:key@t3.example.ts.net/"],
+      }),
+    ).toEqual({ kind: "no-secure-route" });
+  });
+
+  it("requires a connected environment that can issue approval codes", () => {
+    expect(resolveDirectMcpGate({ ...ready, connected: false }).kind).toBe("disconnected");
+    expect(resolveDirectMcpGate({ ...ready, approvalCodes: undefined }).kind).toBe("checking");
+    expect(resolveDirectMcpGate({ ...ready, approvalCodes: false }).kind).toBe("update");
+  });
+});
 
 describe("resolveMcpGate", () => {
   it("opens on a fresh reachable check, at the tunnel's MCP URL", () => {
