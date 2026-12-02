@@ -4080,7 +4080,7 @@ it.layer(
               "Update command completed, but T3 Code still detects an outdated provider version.",
           } as const;
           yield* registry.setProviderMaintenanceActionState({
-            instanceId: claudeInstanceId,
+            instanceIds: [claudeInstanceId],
             action: "update",
             state: running,
           });
@@ -4102,7 +4102,7 @@ it.layer(
           yield* PubSub.publish(changes, verifyingProvider);
           yield* Deferred.await(writeStarted);
           yield* registry.setProviderMaintenanceActionState({
-            instanceId: claudeInstanceId,
+            instanceIds: [claudeInstanceId],
             action: "update",
             state: unchanged,
           });
@@ -4370,7 +4370,7 @@ it.layer(
               const registry = yield* ProviderRegistry.ProviderRegistry;
               const state = makeUpdateState(status);
               yield* registry.setProviderMaintenanceActionState({
-                instanceId,
+                instanceIds: [instanceId],
                 action: "update",
                 state,
               });
@@ -4393,7 +4393,7 @@ it.layer(
               const registry = yield* ProviderRegistry.ProviderRegistry;
               const state = makeUpdateState(status);
               const input = {
-                instanceId,
+                instanceIds: [instanceId],
                 action: "update" as const,
                 state,
                 targetVersion: "0.9.0",
