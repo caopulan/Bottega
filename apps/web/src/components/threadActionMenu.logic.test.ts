@@ -4,6 +4,7 @@ import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./thread
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
+  workspaceMove: "unavailable",
   branch: null,
   projectFilter: null,
   isPinned: false,
@@ -88,10 +89,12 @@ describe("buildThreadActionMenuItems", () => {
       isRunning: true,
       canTurnIntoProject: true,
       canContinueElsewhere: true,
+      workspaceMove: "busy",
     });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+    expect(items.find((item) => item.id === "move-workspace")?.disabled).toBe(true);
   });
 
   it.each([

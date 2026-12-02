@@ -56,8 +56,12 @@ import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
+import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import {
+  threadRuntimeCanArchive,
+  threadWorkspaceMoveAvailability,
+} from "@t3tools/client-runtime/state/models";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -296,6 +300,7 @@ export function CommandPalette(props: {
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
+  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = new Map(
     search.matches
       .filter((match) => match.source === "user" || match.source === "assistant")
@@ -427,6 +432,20 @@ export function CommandPalette(props: {
         });
       }
       if (
+        canMoveWorkspace &&
+        activeThread != null &&
+        threadWorkspaceMoveAvailability(activeThread) === "available"
+      ) {
+        actions.push({
+          key: "moveWorkspace",
+          kind: "action",
+          title: gt("Move to project…"),
+          searchTerms: ["move", "project", "workspace", "folder"],
+          run: () =>
+            navigation.navigate("ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
+        });
+      }
+      if (
         canMoveThreads &&
         activeThread != null &&
         threadCanStartHandoff(activeThread) &&
@@ -519,6 +538,7 @@ export function CommandPalette(props: {
     canTriage,
     canShareWithGuest,
     canMoveThreads,
+    canMoveWorkspace,
     navigation,
     projects,
     runCommand,

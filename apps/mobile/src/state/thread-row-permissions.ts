@@ -16,6 +16,7 @@ export interface ThreadRowPermissions {
   readonly triageOnly: boolean;
   readonly canShareWithGuest: boolean;
   readonly canMoveThreads: boolean;
+  readonly canMoveWorkspace: boolean;
 }
 
 export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
@@ -23,6 +24,7 @@ export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
   triageOnly: true,
   canShareWithGuest: false,
   canMoveThreads: false,
+  canMoveWorkspace: false,
 };
 
 function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions): boolean {
@@ -30,7 +32,8 @@ function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions
     left.canOperateThread === right.canOperateThread &&
     left.triageOnly === right.triageOnly &&
     left.canShareWithGuest === right.canShareWithGuest &&
-    left.canMoveThreads === right.canMoveThreads
+    left.canMoveThreads === right.canMoveThreads &&
+    left.canMoveWorkspace === right.canMoveWorkspace
   );
 }
 
@@ -50,6 +53,7 @@ export function createThreadRowPermissionsAtom(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<AuthSessionState, unknown>>;
   readonly guestSharePermissionAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  readonly moveWorkspacePermissionAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
   readonly moveThreadPermissionAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
 }): Atom.Atom<ReadonlyMap<EnvironmentId, ThreadRowPermissions>> {
   let previous = new Map<EnvironmentId, ThreadRowPermissions>();
@@ -71,6 +75,9 @@ export function createThreadRowPermissionsAtom(input: {
           get(input.guestSharePermissionAtom(environmentId)),
           config,
         ),
+        canMoveWorkspace:
+          config?.environment.capabilities.threadWorkspaceMoves === true &&
+          get(input.moveWorkspacePermissionAtom(environmentId)),
         canMoveThreads:
           get(input.moveThreadPermissionAtom(environmentId)) && offersLinkedEnvironments(config),
       };
