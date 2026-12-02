@@ -8,12 +8,14 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { makeThreadFixture } from "../../test-fixtures";
 import type { ThreadRouteTarget } from "../../threadRoutes";
 import { SidebarProvider } from "../ui/sidebar";
 import { SidebarStatusIndicators } from "./SidebarStatusIndicators";
 
 const envId = EnvironmentId.make("env-local");
+const remoteEnvId = EnvironmentId.make("env-remote");
 const projAlphaId = ProjectId.make("proj-alpha");
 const projBetaId = ProjectId.make("proj-beta");
 
@@ -36,7 +38,7 @@ const projectAlpha: EnvironmentProject = {
 };
 
 const projectBeta: EnvironmentProject = {
-  environmentId: envId,
+  environmentId: remoteEnvId,
   id: projBetaId,
   title: "Design System",
   workspaceRoot: "/workspace/design-system",
@@ -86,6 +88,13 @@ vi.mock("../../hooks/useShownThreadRouteTarget", () => ({
 
 describe("SidebarStatusIndicators", () => {
   it("renders status count badges with flowing rings, shows sessions on hover, and locates on click", async () => {
+    using cleanup = new DisposableStack();
+    const settings = getClientSettings();
+    cleanup.defer(() => __setClientSettingsForTests(settings));
+    __setClientSettingsForTests({
+      ...settings,
+      environmentAvatars: { [remoteEnvId]: { kind: "windows" } },
+    });
     mocks.projects = [projectAlpha, projectBeta];
     mocks.shownTarget = {
       kind: "server",
@@ -109,7 +118,7 @@ describe("SidebarStatusIndicators", () => {
         },
       }),
       makeThreadFixture({
-        environmentId: envId,
+        environmentId: remoteEnvId,
         id: ThreadId.make("thread-working-2"),
         projectId: projBetaId,
         title: "Audit color contrast tokens",
@@ -166,17 +175,19 @@ describe("SidebarStatusIndicators", () => {
       .element(card.getByText("Audit color contrast tokens", { exact: true }))
       .toBeVisible();
 
-    await expect
-      .element(page.getByTestId("sidebar-status-session-thread-working-1"))
-      .toHaveClass("bg-sidebar-row-active");
-    await expect
-      .element(page.getByTestId("sidebar-status-session-thread-working-2"))
-      .not.toHaveClass("bg-sidebar-row-active");
-    await userEvent.click(page.getByTestId("sidebar-status-session-thread-working-2"));
+    const localRow = card.getByTestId("sidebar-status-session-thread-working-1");
+    const remoteRow = card.getByTestId("sidebar-status-session-thread-working-2");
+    await expect.element(localRow).toHaveClass("bg-sidebar-row-active");
+    await expect.element(remoteRow).not.toHaveClass("bg-sidebar-row-active");
+    expect(localRow.element().querySelector("[data-environment-avatar]")).toBeNull();
+    expect(
+      remoteRow.element().querySelector(`[data-environment-avatar="${remoteEnvId}"]`),
+    ).not.toBeNull();
+    await userEvent.click(remoteRow);
 
     expect(onLocateThread).toHaveBeenCalledTimes(1);
     expect(onLocateThread).toHaveBeenCalledWith(
-      { environmentId: envId, threadId: ThreadId.make("thread-working-2") },
+      { environmentId: remoteEnvId, threadId: ThreadId.make("thread-working-2") },
       "working",
     );
   });
