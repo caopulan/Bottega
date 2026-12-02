@@ -12,6 +12,7 @@ import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProject, useProjects, useThreadShell } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
 import {
   canMoveThreadWorkspaceAtom,
   openThreadWorkspaceDialog,
@@ -48,6 +49,10 @@ export function MissingWorkspaceWarning({
   readonly onCheck: () => void;
 }) {
   const gt = useGT();
+  const scratchAvailable = useAtomValue(
+    serverEnvironment.configValueAtom(thread.environmentId),
+    (config) => config?.scratchWorkspaceRoot != null,
+  );
   return (
     <div className="chat-content-lane py-3">
       <Alert variant="warning" size="compact" controlAlignment="first-line">
@@ -71,13 +76,15 @@ export function MissingWorkspaceWarning({
                 >
                   {changeProject ? <T>Change project folder</T> : <T>Choose folder</T>}
                 </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => openThreadWorkspaceDialog(thread, "scratch")}
-                >
-                  <T>Continue without project</T>
-                </Button>
+                {scratchAvailable ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => openThreadWorkspaceDialog(thread, "scratch")}
+                  >
+                    <T>Continue without project</T>
+                  </Button>
+                ) : null}
               </>
             ) : null}
             <Button size="xs" variant="ghost" disabled={checking} onClick={onCheck}>
@@ -107,6 +114,10 @@ function ThreadWorkspaceDialog({
   const gt = useGT();
   const shell = useThreadShell(thread);
   const permitted = useAtomValue(canMoveThreadWorkspaceAtom(thread.environmentId));
+  const scratchAvailable = useAtomValue(
+    serverEnvironment.configValueAtom(thread.environmentId),
+    (config) => config?.scratchWorkspaceRoot != null,
+  );
   const available =
     permitted && shell !== null && threadWorkspaceMoveAvailability(shell) === "available";
   const current = useProject(shell ? scopeProjectRef(thread.environmentId, shell.projectId) : null);
@@ -126,7 +137,7 @@ function ThreadWorkspaceDialog({
   const close = () => appAtomRegistry.set(threadWorkspaceDialogAtom, null);
   const selected = projects.find((project) => selection === `project:${project.id}`);
   const target =
-    mode === "scratch" || (selection === "scratch" && !current?.isScratch)
+    scratchAvailable && (mode === "scratch" || (selection === "scratch" && !current?.isScratch))
       ? ({ type: "scratch" } as const)
       : selected
         ? ({ type: "project", projectId: selected.id } as const)
@@ -217,7 +228,7 @@ function ThreadWorkspaceDialog({
                     </span>
                   </label>
                 ))}
-                {!current?.isScratch ? (
+                {scratchAvailable && !current?.isScratch ? (
                   <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
                     <Radio value="scratch" />
                     <span className="text-sm font-medium">

@@ -34,7 +34,7 @@ import {
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { ThreadWorkspaceDialogHost } from "./chat/ThreadWorkspaceDialog";
 import { makeThreadFixture } from "../test-fixtures";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 
 const scopes = vi.hoisted(() => ({
   denied: undefined as string | undefined,
@@ -42,6 +42,7 @@ const scopes = vi.hoisted(() => ({
   hasRemote: false,
   draftId: null as DraftId | null,
   workspaceMoves: true,
+  scratchAvailable: false,
   browse: vi.fn().mockResolvedValue({ _tag: "Success", value: { entries: [] } }),
   moveWorkspace: vi.fn().mockResolvedValue({ _tag: "Success" }),
   addProject: vi.fn().mockResolvedValue({ _tag: "Success", value: { projectId: "project-added" } }),
@@ -50,6 +51,7 @@ const setup = (deniedScope?: string, sourceControl?: unknown) => {
   scopes.hasRemote = false;
   scopes.draftId = null;
   scopes.workspaceMoves = true;
+  scopes.scratchAvailable = false;
   scopes.browse.mockClear();
   scopes.moveWorkspace.mockClear();
   scopes.addProject.mockClear();
@@ -112,6 +114,8 @@ vi.mock("@effect/atom-react", async (original) => {
   return {
     ...actual,
     useAtomValue: (atom: unknown) => {
+      if (atom === serverEnvironment.configValueAtom(remoteThread.environmentId))
+        return scopes.scratchAvailable;
       if (atom === threadWorkspaceDialogAtom) return actual.useAtomValue(threadWorkspaceDialogAtom);
       if (atom === canMoveThreadWorkspaceAtom(remoteThread.environmentId))
         return scopes.workspaceMoves;
@@ -291,6 +295,10 @@ it("moves only the selected thread to an available project on its own machine", 
     input: { threadId: remoteThread.threadId, target: { type: "project", projectId: "target" } },
   });
 
+  await act(() => openThreadWorkspaceDialog(remoteThread, "scratch"));
+  await expect.element(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  scopes.scratchAvailable = true;
   await act(() => openThreadWorkspaceDialog(remoteThread, "scratch"));
   const confirm = page.getByRole("button", { name: "Continue", exact: true });
   await expect.element(confirm).toBeEnabled();

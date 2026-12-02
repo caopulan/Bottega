@@ -234,7 +234,9 @@ const make = Effect.gen(function* () {
       const projectId =
         target.type === "scratch"
           ? (yield* managedFolders.ensureScratchProject.pipe(
-              Effect.mapError(fail("Could not open No project.")),
+              Effect.mapError(
+                (cause) => new ThreadWorkspaceError({ reason: cause.message, cause }),
+              ),
             )).projectId
           : target.type === "project"
             ? target.projectId
