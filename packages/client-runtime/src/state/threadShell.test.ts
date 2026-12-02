@@ -4,6 +4,9 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  WORKSPACE_MISSING_ERROR_CODE,
+  missingWorkspaceMessage,
+  missingWorkspacePath,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
@@ -15,6 +18,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { threadKey } from "./entities.ts";
+import { presentThreadShell, threadWorkspaceMoveAvailability } from "./models.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { resolveSidebarRowStatus } from "./sidebarPresentation.ts";
@@ -28,6 +32,67 @@ import {
 const environmentId = EnvironmentId.make("environment-v2");
 const remoteEnvironmentId = EnvironmentId.make("remote-environment-v2");
 const otherProjectId = ProjectId.make("other-project");
+
+describe("workspace moves", () => {
+  const availability = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+    threadWorkspaceMoveAvailability({
+      source: {
+        ...v2ThreadShell,
+        status: "idle",
+        activeRunId: null,
+        pendingRuntimeRequest: null,
+        ...overrides,
+      },
+    });
+  const handoff = { handoffId: "move", label: "Remote", environmentId };
+
+  it("retains the recovery error and directory when the client rebuilds its thread shell", () => {
+    const directory = "/work/My worktree";
+    const thread = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestRunId: RunId.make("failed-start"),
+      status: "failed",
+      lastError: missingWorkspaceMessage(directory),
+      lastErrorCode: WORKSPACE_MISSING_ERROR_CODE,
+    });
+    expect(thread.runtime?.lastErrorCode).toBe(WORKSPACE_MISSING_ERROR_CODE);
+    expect(missingWorkspacePath(thread.runtime?.lastError)).toBe(directory);
+  });
+
+  it("offers a move after work finishes or a handoff fails", () => {
+    expect(availability({ status: "completed" })).toBe("available");
+    expect(availability({ handoff: { ...handoff, state: "failed", lastError: "offline" } })).toBe(
+      "available",
+    );
+  });
+
+  it("waits for queued work, an earlier active run, and outstanding runtime requests", () => {
+    expect(availability({ status: "queued" })).toBe("busy");
+    expect(availability({ status: "waiting" })).toBe("busy");
+    expect(availability({ status: "completed", activeRunId: RunId.make("earlier") })).toBe("busy");
+    expect(
+      availability({
+        pendingRuntimeRequest: {
+          kind: "auth_refresh",
+          id: RuntimeRequestId.make("login"),
+          createdAt: v2Now,
+        },
+      }),
+    ).toBe("busy");
+  });
+
+  it("keeps archived, deleted, delegated child and transferred threads out of the picker", () => {
+    expect(availability({ archivedAt: v2Now })).toBe("unavailable");
+    expect(availability({ deletedAt: v2Now })).toBe("unavailable");
+    expect(
+      availability({ lineage: { ...v2ThreadShell.lineage, relationshipToParent: "subagent" } }),
+    ).toBe("unavailable");
+    expect(availability({ handoff: { ...handoff, state: "pending" } })).toBe("unavailable");
+    expect(
+      availability({ handoff: { ...handoff, state: "departed", threadId: v2ThreadShell.id } }),
+    ).toBe("unavailable");
+  });
+});
 
 function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environmentId]) {
   const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
