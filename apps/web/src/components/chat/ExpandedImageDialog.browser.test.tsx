@@ -234,7 +234,7 @@ describe("ExpandedImageDialog", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("Enter saves after using the canvas following a toolbar click", async () => {
+  it("saves freehand, arrow and text marks in the attachment after returning focus to Done", async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -286,9 +286,30 @@ describe("ExpandedImageDialog", () => {
     await vi.waitFor(() => expect(strokeCount()).toBe(1));
     await expect.element(done).toHaveFocus();
 
+    await userEvent.click(screen.getByRole("button", { name: "Draw an arrow (A)" }));
+    await drawStroke(32);
+    await userEvent.click(screen.getByRole("button", { name: "Add a text label (T)" }));
+    await mouse("mousePressed", box.left + 8, box.top + 49);
+    await mouse("mouseReleased", box.left + 8, box.top + 49);
+    await userEvent.fill(screen.getByRole("textbox", { name: "Text label" }), "A");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(done).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     await expect.element(done).not.toBeInTheDocument();
+    const bitmap = await createImageBitmap(save.mock.calls[0]![0]);
+    try {
+      expect([bitmap.width, bitmap.height]).toEqual([64, 64]);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const hasInk = (x: number, y: number, width: number, height: number) =>
+        context.getImageData(x, y, width, height).data.some((v, i) => i % 4 === 3 && v > 0);
+      expect(hasInk(22, 11, 4, 3)).toBe(true); // freehand
+      expect(hasInk(21, 23, 8, 5)).toBe(true); // arrowhead, above the shaft
+      expect(hasInk(7, 50, 20, 13)).toBe(true); // text
+    } finally {
+      bitmap.close();
+    }
   });
 
   it.each([
