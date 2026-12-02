@@ -16,6 +16,8 @@ Installation continues if you leave settings or reconnect. Setup requires
 permission to operate the environment; update an older server if it does not offer
 Antigravity setup.
 
+When an update is available for the managed runtime, select **Update** in the sidebar or **Update Antigravity** in provider settings. Running threads finish on their original runtime.
+
 ### Sign in from a remote device
 
 Google finishes on an Antigravity page that shows a code. Paste that code, or the
