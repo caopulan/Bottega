@@ -1,7 +1,8 @@
+import { flushSync } from "react-dom";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, PullRequestDetail, PullRequestRef } from "@t3tools/contracts";
 import { msg, T, useGT } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 
 import { m } from "~/i18n/messages";
@@ -37,6 +38,11 @@ export function PullRequestTitleEditor({
     readonly pullRequestKey: string;
     readonly text: string;
   } | null>(null);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelTitle = () => {
+    flushSync(() => setTitleScope(null));
+    editButtonRef.current?.focus({ preventScroll: true });
+  };
   const titleDraft = titleScope?.pullRequestKey === pullRequestKey ? titleScope.text : null;
   const gt = useGT();
   const [titleSaving, setTitleSaving] = useState(false);
@@ -79,6 +85,7 @@ export function PullRequestTitleEditor({
         />
         {canEditPullRequestChangeRequest(detail) ? (
           <PullRequestEditButton
+            ref={editButtonRef}
             aria-label={gt("Edit title")}
             onClick={() => setTitleScope({ pullRequestKey, text: detail.title })}
           />
@@ -107,17 +114,13 @@ export function PullRequestTitleEditor({
             void saveTitle(titleDraft);
           } else if (event.key === "Escape") {
             event.preventDefault();
-            setTitleScope(null);
+            event.stopPropagation();
+            cancelTitle();
           }
         }}
       />
       <div className="flex justify-end gap-2">
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={titleSaving}
-          onClick={() => setTitleScope(null)}
-        >
+        <Button size="xs" variant="ghost" disabled={titleSaving} onClick={cancelTitle}>
           <T>Cancel</T>
         </Button>
         <Button

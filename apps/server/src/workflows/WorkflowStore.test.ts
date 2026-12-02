@@ -17,6 +17,7 @@ import WorkflowSkippedRunsMigration from "../persistence/Migrations/113_Workflow
 import WorkflowRunIndexesMigration from "../persistence/Migrations/114_WorkflowRunIndexes.ts";
 import WorkflowRunTagsMigration from "../persistence/Migrations/115_WorkflowRunTags.ts";
 import WorkflowMailSenderMigration from "../persistence/Migrations/117_WorkflowMailSender.ts";
+import WorkflowRunTagIndexMigration from "../persistence/Migrations/132_WorkflowRunTagIndex.ts";
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/131_WorkflowOpenedRunReceipts.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
@@ -41,6 +42,7 @@ const withStore = <A, E>(
         Effect.andThen(WorkflowRunTagsMigration),
         Effect.andThen(WorkflowMailSenderMigration),
         Effect.andThen(WorkflowOpenedRunReceiptsMigration),
+        Effect.andThen(WorkflowRunTagIndexMigration),
       ),
     );
     return yield* Effect.provide(
@@ -756,12 +758,14 @@ it.effect("reads that run on every change or sweep do not read every run", () =>
         });
         if (status !== "running") yield* store.runEnded(`r${index}`, status as never, null, null);
       }
+      yield* store.runTags("r2", ["pr"]);
       const reads = {
         list: store.runs(undefined),
         listOfStatus: store.runs("skipped"),
         listOfWorkflow: store.runsWhere({ workflow: "intake" }),
         listOfWorkflowStatus: store.runsWhere({ workflow: "intake", status: "completed" }),
         listOfKeys: store.runsWhere({ workflow: "intake", keyPrefix: "hook:" }),
+        listOfStatusTag: store.runsWhere({ status: "completed", tag: "pr" }),
         counts: store.counts,
         unfinished: store.unfinished,
         untold: store.untold,
@@ -797,6 +801,15 @@ it.effect("reads that run on every change or sweep do not read every run", () =>
           .pruneSkipped!.filter((detail) => /^(SCAN|SEARCH) (workflow_runs|r) /.test(detail))
           .every((detail) => detail.includes("workflow_runs_skipped")),
         JSON.stringify(plans.pruneSkipped),
+      );
+      // Tags are read from the index, not from each run of the status behind its large input.
+      assert.isTrue(
+        plans.listOfStatusTag!.some((detail) => detail.includes("workflow_runs_status_tags")),
+        JSON.stringify(plans.listOfStatusTag),
+      );
+      assert.deepStrictEqual(
+        (yield* store.runsWhere({ status: "completed", tag: "pr" })).map((run) => run.run_id),
+        ["r2"],
       );
       // The list leaves skipped runs to their own index-ordered half.
       assert.isTrue(

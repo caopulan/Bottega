@@ -649,3 +649,10 @@ export function absoluteFilePathMatches(text: string): Array<{ index: number; pa
 
 // A drive path that has not reached whitespace yet: `C:`, `C:\Users\me`, `C:/work`.
 export const UNFINISHED_DRIVE_PATH = /(?:^|\W)[A-Za-z]:(?:[\\/]\S*)?$/;
+
+const SCRIPT_PUNCTUATION = /(?=[　-〿＀-￯،؛؟۔])[\p{P}\p{S}]/u;
+
+export function scriptPunctuationAfterAscii(text: string): number {
+  const index = text.search(/[^!-~]/u);
+  return index > 0 && SCRIPT_PUNCTUATION.test(text.charAt(index)) ? index : -1;
+}

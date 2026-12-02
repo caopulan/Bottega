@@ -101,6 +101,17 @@ import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const cutText = (text: string, limit: number) => {
+  if (text.length <= limit) return text;
+  let kept = "";
+  for (const { segment } of graphemes.segment(text)) {
+    if (kept.length + segment.length > limit) break;
+    kept += segment;
+  }
+  return kept;
+};
+
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
 const SavedProfilesJson = Schema.fromJsonString(
@@ -805,8 +816,8 @@ const make = Effect.gen(function* () {
     tab.dialog
       ? {
           type: tab.dialog.type(),
-          message: tab.dialog.message().slice(0, 4000),
-          defaultValue: tab.dialog.defaultValue().slice(0, 4000),
+          message: cutText(tab.dialog.message(), 4_000),
+          defaultValue: cutText(tab.dialog.defaultValue(), 4_000),
         }
       : null;
 
@@ -3424,7 +3435,7 @@ const make = Effect.gen(function* () {
       }
       case "text":
         if (typeof message.text === "string" && message.text.length > 0) {
-          await session.send("Input.insertText", { text: message.text.slice(0, 10_000) });
+          await session.send("Input.insertText", { text: cutText(message.text, 10_000) });
         }
         return;
       case "resize": {
