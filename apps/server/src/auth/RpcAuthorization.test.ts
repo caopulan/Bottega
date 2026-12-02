@@ -78,6 +78,12 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("requires thread operation permission to change a workspace", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.threadsMoveWorkspace)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+  });
+
   it("keeps triage, which seeds an agent that reads logs and the database, behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.serverPrepareTriage)).toBe(
       AuthOrchestrationOperateScope,

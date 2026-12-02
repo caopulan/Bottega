@@ -1,3 +1,4 @@
+import { workspaceDirectoryMissing } from "../workspace/WorkspacePaths.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as BotTurnContext from "../bots/BotTurnContext.ts";
 import * as BotMentionContext from "../bots/BotMentionContext.ts";
@@ -7,6 +8,8 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   CommandId,
+  WORKSPACE_MISSING_ERROR_CODE,
+  missingWorkspaceMessage,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   latestProviderTurnForAttempt,
   withMessageSenderNote,
@@ -772,6 +775,7 @@ export const layer: Layer.Layer<
           readonly title: string;
           readonly error: Error;
           readonly message?: string;
+          readonly code?: string;
         }) {
           yield* settleRunBeforeStart({
             run,
@@ -790,6 +794,7 @@ export const layer: Layer.Layer<
                 cause: failed.error,
                 message: failed.message ?? startFailureMessage(failed.error),
                 class: "provider_error",
+                code: failed.code,
               }),
             },
           });
@@ -924,11 +929,15 @@ export const layer: Layer.Layer<
       const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
       if (recreateResult._tag === "Failure") {
         if (input.willRetry === true) return yield* recreateResult.failure;
+        const cwd = projection.thread.worktreePath;
+        const missing = cwd !== null && (yield* workspaceDirectoryMissing(fileSystem, cwd));
         yield* settleStartFailure({
           signal: "worktree-recreate-failure",
           title: "Couldn't recreate thread workspace",
           error: recreateResult.failure,
-          message: recreateResult.failure.message,
+          ...(missing
+            ? { message: missingWorkspaceMessage(cwd), code: WORKSPACE_MISSING_ERROR_CODE }
+            : { message: recreateResult.failure.message }),
         });
         return;
       }
@@ -1123,11 +1132,15 @@ export const layer: Layer.Layer<
           "cause" in failure &&
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
-        if (input.willRetry === true && !requiresSignIn) return yield* failure;
+        const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
+        if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
-          error: sessionResult.failure,
+          error: failure,
+          ...(workspaceMissing
+            ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
+            : {}),
         });
         return;
       }

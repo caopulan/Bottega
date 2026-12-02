@@ -1,3 +1,4 @@
+import { workspaceDirectoryMissing } from "../workspace/WorkspacePaths.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -34,6 +35,9 @@ import {
   isOrchestrationV2WorkActive,
   isPromotableSubagentThread,
   isProviderNativeSubagentThread,
+  isBotExecutionThread,
+  missingWorkspaceMessage,
+  missingWorkspacePath,
   MessageId,
   type NodeId,
   type ModelSelection,
@@ -232,7 +236,9 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 
+const isWorkspaceMissingError = Schema.is(ProviderWorkspaceMissingError);
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
 );
@@ -433,7 +439,19 @@ export interface OrchestratorV2DispatchResult {
   readonly replayed?: true;
 }
 
+export interface ProjectWorkspaceRepair {
+  readonly threadIds: ReadonlyArray<ThreadId>;
+  readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+}
+
 export interface OrchestratorV2Shape {
+  readonly withProjectWorkspaceRepair: <A, E, R>(input: {
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId;
+    readonly commit: (repair: ProjectWorkspaceRepair) => Effect.Effect<A, E, R>;
+  }) => Effect.Effect<A, E | OrchestratorV2Error, R>;
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
@@ -707,6 +725,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pull-request-watch.checks-reopen":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":
+    case "thread.workspace.move":
     case "thread.project.adopt-folder":
     case "thread.runtime-mode.set":
     case "thread.interaction-mode.set":
@@ -2576,6 +2595,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const currentMissingWorkspace = Effect.fn("Orchestrator.currentMissingWorkspace")(function* (
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "turnItems">,
+  ) {
+    const failure = latestRootProviderFailure(
+      latestExecutedRun(projection.runs),
+      projection.turnItems,
+    );
+    const failedPath = missingWorkspacePath(failure?.message);
+    if (failedPath === undefined) return;
+    const cwd =
+      projection.thread.worktreePath ??
+      Option.getOrUndefined(yield* projects.get(projection.thread.projectId))?.workspaceRoot;
+    if (
+      cwd === undefined ||
+      (cwd !== failedPath && failure?.message !== missingWorkspaceMessage(cwd))
+    )
+      return;
+    const missing = yield* workspaceDirectoryMissing(fileSystem, cwd);
+    return missing ? cwd : undefined;
+  });
+
+  const requireWorkspaceForDispatch = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { type: "message.dispatch" | "queue.resume" | "queued-run.start" }
+    >,
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "turnItems">,
+  ) {
+    const cwd = yield* currentMissingWorkspace(projection).pipe(mapDispatchError(command));
+    if (cwd === undefined) return false;
+    // Server deliveries have no composer in which to keep a draft. Persist them in the held queue.
+    if (
+      command.type === "message.dispatch" &&
+      (command.notification !== undefined ||
+        command.delegatedCompletion !== undefined ||
+        command.steerFollowUpOfRunId !== undefined)
+    )
+      return true;
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: new ProviderWorkspaceMissingError({ threadId: command.threadId, cwd }),
+    });
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -2684,11 +2748,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? latestRootProviderFailure(failedRun, projection.turnItems)?.class
           : undefined;
       const worktreeMissing =
-        endedRunId !== undefined &&
-        failedRun?.id === endedRunId &&
-        failedRun.startedAt === null &&
-        failedRun.workspacePreparation?.type === "worktree" &&
-        projection.thread.worktreePath === null;
+        (endedRunId !== undefined &&
+          failedRun?.id === endedRunId &&
+          failedRun.startedAt === null &&
+          failedRun.workspacePreparation?.type === "worktree" &&
+          projection.thread.worktreePath === null) ||
+        (yield* currentMissingWorkspace(projection)) !== undefined;
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const instanceDisabled = instanceDisabledForProject(
         settings,
@@ -2717,7 +2782,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const now = yield* DateTime.now;
         yield* writeSystemEvents(
           projection.runs
-            .filter((run) => run.status === "queued" && !wakes.some((wake) => wake.id === run.id))
+            .filter(
+              (run) =>
+                run.status === "queued" &&
+                run.queueHeld !== true &&
+                !wakes.some((wake) => wake.id === run.id),
+            )
             .map((run) => ({
               type: "run.updated" as const,
               threadId,
@@ -4531,6 +4601,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
+          | "thread.workspace.move"
           | "thread.pull-request.link"
           | "thread.pull-request.unlink"
           | "thread.pull-request-link.sync"
@@ -4549,6 +4620,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    repairingProjectFor?: ThreadId,
   ) {
     const thread = yield* projectionStore.getThread(command.threadId).pipe(
       Effect.mapError(
@@ -4875,6 +4947,78 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
+    let workspaceChanged = false;
+    if (command.type === "thread.workspace.move") {
+      const sibling = repairingProjectFor !== undefined && repairingProjectFor !== thread.id;
+      // A departed copy belongs to its destination machine. Its source keeps the handoff record.
+      if (sibling && thread.handoff?.state === "departed") return;
+      yield* refuseMovedThread(command, thread.handoff);
+      const reject = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      if (
+        thread.projectId !== command.expectedProjectId ||
+        thread.worktreePath !== command.expectedWorktreePath
+      ) {
+        return yield* reject("The thread's workspace changed. Try again.");
+      }
+      if (!sibling && isBotExecutionThread(thread.id)) {
+        return yield* reject("Bot conversations stay in their owning workspace.");
+      }
+      if (
+        !sibling &&
+        (thread.archivedAt !== null || thread.lineage.relationshipToParent === "subagent")
+      ) {
+        return yield* reject(
+          "Only active threads outside a subagent session can change workspace.",
+        );
+      }
+      if (thread.handoff?.state === "pending") {
+        return yield* reject("Cancel the current machine move before changing workspace.");
+      }
+      const records = yield* loadProjectionForCommand(command, ["runs", "runtimeRequests"], {
+        turnItemTypes: [],
+      });
+      if (
+        threadHasUnfinishedWork(records) ||
+        (yield* effectOutbox.hasUnsettledCheckpointWork(thread.id).pipe(mapDispatchError(command)))
+      ) {
+        return yield* reject(
+          sibling
+            ? `"${thread.title}" is still working in this project. Finish or stop it first.`
+            : "Finish or stop the thread's current work before moving it.",
+        );
+      }
+      const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
+      if (
+        Option.isNone(target) ||
+        target.value.deletedAt !== null ||
+        target.value.archivedAt != null
+      ) {
+        return yield* reject("The destination project is unavailable.");
+      }
+      if (repairingProjectFor === undefined) {
+        const cwd = command.worktreePath ?? target.value.workspaceRoot;
+        if (
+          !(yield* fileSystem.stat(cwd).pipe(
+            Effect.map((stat) => stat.type === "Directory"),
+            Effect.orElseSucceed(() => false),
+          ))
+        ) {
+          return yield* reject(`The destination directory is unavailable: ${cwd}`);
+        }
+      }
+      workspaceChanged =
+        repairingProjectFor !== undefined ||
+        command.projectId !== thread.projectId ||
+        command.worktreePath !== thread.worktreePath;
+    } else if (command.type === "thread.metadata.update") {
+      workspaceChanged =
+        command.worktreePath !== undefined && command.worktreePath !== thread.worktreePath;
+    }
     const toolOverridesChanged =
       command.type === "thread.tool-overrides.set" &&
       !threadToolOverridesEqual(command.toolOverrides, thread.toolOverrides);
@@ -4885,9 +5029,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "provider.switch" ||
       command.type === "thread.archive" ||
       command.type === "thread.settle" ||
-      (command.type === "thread.metadata.update" &&
-        command.worktreePath !== undefined &&
-        command.worktreePath !== thread.worktreePath);
+      workspaceChanged;
     const providerContext = needsProviderState
       ? yield* projectionStore
           .getThreadProviderContext(
@@ -4935,21 +5077,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Archive and settle stop idle background work; serialized commands prevent starts racing detach.
     // Settlement rejects active or blocked runs.
     const detachSessionIds = new Set(
-      command.type === "thread.archive" || command.type === "thread.settle"
+      command.type === "thread.archive" || command.type === "thread.settle" || workspaceChanged
         ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-        : command.type === "thread.metadata.update" &&
-            command.worktreePath !== undefined &&
-            command.worktreePath !== thread.worktreePath
-          ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-          : command.type === "thread.runtime-mode.set"
-            ? (providerContext?.providerSessions ?? [])
-                .filter(
-                  (session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
-                )
-                .map((session) => session.id)
-            : toolOverridesChanged
-              ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-              : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
+        : command.type === "thread.runtime-mode.set"
+          ? (providerContext?.providerSessions ?? [])
+              .filter(
+                (session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
+              )
+              .map((session) => session.id)
+          : toolOverridesChanged
+            ? (providerContext?.providerSessions ?? []).map((session) => session.id)
+            : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
     );
     const liveSessions = (providerContext?.providerSessions ?? []).filter(
       (session) =>
@@ -4957,6 +5095,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         session.status !== "stopped" &&
         session.status !== "error",
     );
+    if (
+      repairingProjectFor !== undefined &&
+      thread.branch === null &&
+      thread.branchPullRequest == null &&
+      liveSessions.length === 0
+    )
+      return;
     if (
       command.type !== "thread.archive" &&
       command.type !== "thread.settle" &&
@@ -5283,6 +5428,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : {}),
           };
         }
+        case "thread.workspace.move":
+          return {
+            ...thread,
+            projectId: command.projectId,
+            worktreePath: command.worktreePath,
+            ...(workspaceChanged
+              ? {
+                  branch: null,
+                  branchPullRequest: null,
+                  updatedAt: repairingProjectFor === undefined ? now : thread.updatedAt,
+                }
+              : {}),
+          };
         case "thread.metadata.update": {
           const previousRecovery =
             thread.limitRecovery?.runId === command.limitRecovery?.runId &&
@@ -5742,6 +5900,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tool-overrides-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
+        case "thread.workspace.move":
         case "thread.metadata.update":
         case "thread.title.regeneration.complete":
           return "thread.metadata-updated" as const;
@@ -5966,7 +6125,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ? "Thread archived."
                     : command.type === "thread.settle"
                       ? "Thread settled."
-                      : command.type === "thread.metadata.update"
+                      : workspaceChanged
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
                           ? "Runtime mode changed."
@@ -5987,7 +6146,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ? "Thread archived."
                     : command.type === "thread.settle"
                       ? "Thread settled."
-                      : command.type === "thread.metadata.update"
+                      : workspaceChanged
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
                           ? "Runtime mode changed."
@@ -6094,6 +6253,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     const thread = projection.thread;
     if (thread.deletedAt !== null) return yield* reject("is deleted.");
+    if (
+      isBotExecutionThread(thread.id) ||
+      (thread.handoff !== undefined && thread.handoff.state !== "failed")
+    ) {
+      return yield* reject("cannot change workspace.");
+    }
     if (threadHasUnfinishedWork(projection)) {
       return yield* reject("still has work in progress. Finish or stop it first.");
     }
@@ -7464,6 +7629,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
+    const parkUntilWorkspaceReturns = yield* requireWorkspaceForDispatch(command, projection);
     const activeProviderInstanceId = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     )?.providerInstanceId;
@@ -8184,11 +8350,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const latestRun = latestExecutedRun(projection.runs);
     const worktreeMissingRun =
       activeRun === undefined &&
-      (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
-      (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
-      latestRun.startedAt === null &&
-      latestRun.workspacePreparation?.type === "worktree" &&
-      projection.thread.worktreePath === null
+      latestRun !== null &&
+      (parkUntilWorkspaceReturns ||
+        ((dispatchMode.type === "queue_after_active" ||
+          dispatchMode.type === "start_immediately") &&
+          (latestRun.status === "failed" || latestRun.status === "interrupted") &&
+          latestRun.startedAt === null &&
+          latestRun.workspacePreparation?.type === "worktree" &&
+          projection.thread.worktreePath === null))
         ? latestRun
         : undefined;
     // A steer whose run already ended still keeps its place in the queue.
@@ -10725,6 +10894,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       if (thread.deletedAt !== null) return yield* reject(`Thread ${thread.id} is deleted.`);
       const current = thread.handoff?.state ?? null;
+      if (
+        command.expectedHandoffId !== undefined &&
+        thread.handoff?.handoffId !== command.expectedHandoffId
+      ) {
+        return yield* reject("This machine move has already ended.");
+      }
+      const expectedWorkspace = command.expectedWorkspace;
+      if (
+        expectedWorkspace !== undefined &&
+        (thread.projectId !== expectedWorkspace.projectId ||
+          thread.worktreePath !== expectedWorkspace.worktreePath ||
+          (expectedWorkspace.workspaceRoot !== undefined &&
+            Option.getOrUndefined(
+              yield* projects.get(thread.projectId).pipe(mapDispatchError(command)),
+            )?.workspaceRoot !== expectedWorkspace.workspaceRoot))
+      )
+        return yield* reject("The thread's workspace changed. Choose its destination again.");
       if (current !== command.expected) {
         return yield* reject(
           current === null
@@ -13103,7 +13289,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
 
   const loadProjectionForCommand = <K extends ProjectionRecordField>(
-    command: OrchestrationV2Command,
+    command: OrchestrationV2ServerCommand,
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) =>
@@ -16710,6 +16896,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.pull-request.watch":
       case "thread.pull-request.sync":
       case "thread.title.regeneration.complete":
+      case "thread.workspace.move":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
@@ -16843,6 +17030,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: `Thread ${command.threadId} is not active.`,
           });
         }
+        yield* requireWorkspaceForDispatch(command, projection);
         const selectedRunId = command.type === "queued-run.start" ? command.runId : undefined;
         const selectedRun =
           selectedRunId === undefined
@@ -17149,10 +17337,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes the user can change; a recorded rejection would block the retry.
+          // The same request can run after the user changes the mode or restores the folder.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            (cause._tag === "OrchestratorDispatchError" && isWorkspaceMissingError(cause.cause))
           ) {
             return yield* cause;
           }
@@ -18065,6 +18254,69 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     new OrchestratorProjectionError({ threadId: ThreadId.make("thread:shell"), cause });
 
   return OrchestratorV2.of({
+    withProjectWorkspaceRepair: Effect.fn("Orchestrator.withProjectWorkspaceRepair")(function* <
+      A,
+      E,
+      R,
+    >(input: {
+      readonly commandId: CommandId;
+      readonly threadId: ThreadId;
+      readonly projectId: ProjectId;
+      readonly commit: (repair: ProjectWorkspaceRepair) => Effect.Effect<A, E, R>;
+    }) {
+      const command = {
+        type: "thread.workspace.move",
+        commandId: input.commandId,
+        projectId: input.projectId,
+        expectedProjectId: input.projectId,
+        expectedWorktreePath: null,
+        worktreePath: null,
+      } as const;
+      const reject = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: input.commandId,
+          commandType: command.type,
+          cause,
+        });
+      const threadIds = yield* projectionStore
+        .getProjectRootThreadIds(input.projectId)
+        .pipe(mapDispatchError(command));
+      if (!threadIds.includes(input.threadId))
+        return yield* reject("The thread's workspace changed. Try again.");
+      return yield* threadDispatch
+        .withIdleThreads(
+          threadIds,
+          Effect.gen(function* () {
+            const events: Array<OrchestrationV2DomainEvent> = [];
+            const effects: Array<PendingOrchestrationEffectV2> = [];
+            for (const threadId of threadIds) {
+              const threadEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+              const threadEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+              yield* dispatchThreadMutation(
+                {
+                  ...command,
+                  threadId,
+                  commandId: CommandId.make(`${input.commandId}:${threadId}`),
+                },
+                threadEvents,
+                threadEffects,
+                input.threadId,
+              );
+              events.push(...(yield* Ref.get(threadEvents)));
+              effects.push(...(yield* Ref.get(threadEffects)));
+            }
+            return yield* input.commit({ threadIds, events, effects });
+          }),
+        )
+        .pipe(
+          Effect.flatMap(
+            Option.match({
+              onSome: Effect.succeed,
+              onNone: () => Effect.fail(reject("A thread in this project is changing. Try again.")),
+            }),
+          ),
+        );
+    }),
     resumeQueuedRuns,
     recoverDelegatedTasks,
     recoverDelegatedTask,

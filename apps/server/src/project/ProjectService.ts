@@ -16,6 +16,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
+import * as Cause from "effect/Cause";
 import { isWslSharePath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -30,6 +31,7 @@ import * as Schema from "effect/Schema";
 
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import type { ProjectWorkspaceRepair } from "../orchestration-v2/Orchestrator.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -63,6 +65,7 @@ export interface ProjectCreateInput extends ProjectCreatePayload {
 }
 
 export interface ProjectUpdateInput extends ProjectUpdatePayload {
+  readonly workspaceRepair?: ProjectWorkspaceRepair & { readonly expectedMissingRoot: string };
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   /** Added to, and removed by path from, the list the project has when the update commits. */
@@ -429,6 +432,7 @@ export const make = Effect.gen(function* () {
     // Runs under the same lock only when this call commits, so retries skip it and writes keep
     // the commit order.
     onCommitted?: Effect.Effect<void, ProjectOperationError>,
+    workspaceRepair?: ProjectWorkspaceRepair,
   ) {
     const { projectId } = initial;
     const dispatchError = (cause: unknown) =>
@@ -462,15 +466,46 @@ export const make = Effect.gen(function* () {
         now,
       });
       if (Result.isSuccess(planned)) {
-        const { receipt, committed } = yield* eventSink.commitProjectCommand({
+        const persist = eventSink.commitProjectCommand({
           commandId: command.commandId,
           projectId,
           commandType: command.type,
           acceptedAt: now,
           event: planned.success,
         });
-        if (committed && onCommitted !== undefined) yield* onCommitted;
-        return { receipt };
+        const result = yield* workspaceRepair === undefined
+          ? persist
+          : eventSink.withProviderBatch(
+              Effect.gen(function* () {
+                // A thread can be created or moved into the project while its existing threads are locked.
+                const ids = yield* threadProjections.getProjectRootThreadIds(projectId);
+                if (
+                  ids.length !== workspaceRepair.threadIds.length ||
+                  ids.some((id, index) => id !== workspaceRepair.threadIds[index])
+                )
+                  return null;
+                const result = yield* persist;
+                if (result.committed && workspaceRepair.events.length > 0) {
+                  yield* eventSink.writeWithEffects({
+                    commandId: command.commandId,
+                    events: workspaceRepair.events,
+                    effects: workspaceRepair.effects,
+                  });
+                }
+                return result;
+              }),
+            );
+        if (result === null)
+          return {
+            refused: Cause.fail(
+              new ProjectInvalidError({
+                projectId,
+                detail: "The project's threads changed. Try again.",
+              }),
+            ),
+          };
+        if (result.committed && onCommitted !== undefined) yield* onCommitted;
+        return { receipt: result.receipt };
       }
       const receipt = yield* eventSink.commitRejectedProjectCommand({
         commandId: command.commandId,
@@ -696,6 +731,40 @@ export const make = Effect.gen(function* () {
         command,
         Effect.fnUntraced(function* (current) {
           if (current === undefined || current.deletedAt !== null) return command;
+          if (input.workspaceRepair !== undefined) {
+            if (
+              !(yield* fileSystem.stat(workspaceRoot).pipe(
+                Effect.map((stat) => stat.type === "Directory"),
+                Effect.orElseSucceed(() => false),
+              ))
+            )
+              return yield* new ProjectInvalidError({
+                projectId: input.projectId,
+                detail: `The destination directory is unavailable: ${workspaceRoot}`,
+              });
+            const root = yield* fileSystem.stat(current.workspaceRoot).pipe(
+              Effect.map((stat) => (stat.type === "Directory" ? "present" : "missing")),
+              Effect.catch((error) =>
+                Effect.succeed(error.reason._tag === "NotFound" ? "missing" : "unreadable"),
+              ),
+            );
+            if (root === "unreadable") {
+              return yield* new ProjectInvalidError({
+                projectId: input.projectId,
+                detail: `Could not check the project directory: ${current.workspaceRoot}`,
+              });
+            }
+            if (
+              current.archivedAt != null ||
+              current.workspaceRoot !== input.workspaceRepair.expectedMissingRoot ||
+              root === "present"
+            ) {
+              return yield* new ProjectInvalidError({
+                projectId: input.projectId,
+                detail: "The project directory is available. Reopen the thread and try again.",
+              });
+            }
+          }
           const root = command.workspaceRoot ?? current.workspaceRoot;
           // Moving the project's folder re-checks the folders it keeps tracking.
           const untracked = new Set(
@@ -729,6 +798,7 @@ export const make = Effect.gen(function* () {
           return { ...command, trackedFolders };
         }),
         saveProjectSettings(input.projectId, input),
+        input.workspaceRepair,
       );
       if (workspaceRoot !== previousRoot || input.faviconPath !== undefined) {
         yield* projectEnrichment.invalidate([previousRoot, workspaceRoot]);

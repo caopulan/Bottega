@@ -1,4 +1,5 @@
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { isBotExecutionThread } from "@t3tools/contracts";
 import { threadPullRequestsOf } from "../threadPullRequests.ts";
 import type {
   ThreadLinkedPullRequest,
@@ -150,6 +151,27 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
     status === "running" ||
     status === "waiting"
   );
+}
+
+export function threadWorkspaceMoveAvailability({
+  source,
+}: Pick<EnvironmentThreadShell, "source">): "available" | "busy" | "unavailable" {
+  if (
+    source.deletedAt !== null ||
+    source.archivedAt !== null ||
+    isBotExecutionThread(source.id) ||
+    source.lineage.relationshipToParent === "subagent" ||
+    source.handoff?.state === "pending" ||
+    source.handoff?.state === "departing" ||
+    source.handoff?.state === "departed"
+  ) {
+    return "unavailable";
+  }
+  return source.activeRunId != null ||
+    threadRunStatusIsActive(source.status) ||
+    source.pendingRuntimeRequest !== null
+    ? "busy"
+    : "available";
 }
 
 export interface EnvironmentThreadShell {

@@ -13,6 +13,8 @@ import {
 } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
+  missingWorkspaceMessage,
+  missingWorkspacePath,
   OrchestrationV2CheckpointFileSummary,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
@@ -47,6 +49,15 @@ const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
 );
 
 describe("orchestration V2 contracts", () => {
+  it("recognizes current and persisted workspace failures for the same directory", () => {
+    const dir = "/work/Release notes (draft)/资料";
+    const message = missingWorkspaceMessage(dir);
+    expect(missingWorkspacePath(message)).toBe(dir);
+    expect(
+      missingWorkspacePath(message + ". Restore the folder at this path before retrying."),
+    ).toBe(dir);
+    expect(missingWorkspacePath("Provider disconnected")).toBeUndefined();
+  });
   it("decodes thread event types from a newer server as skippable items", () => {
     const decodeWireItems = Schema.decodeUnknownSync(
       Schema.toCodecJson(Schema.Array(OrchestrationV2RpcSchemas.subscribeThread.output)),
