@@ -648,6 +648,7 @@ export function HomeScreen(props: HomeScreenProps) {
         triageOnly={rowPermissions.triageOnly}
         canShareWithGuest={rowPermissions.canShareWithGuest}
         canMoveThreads={rowPermissions.canMoveThreads}
+        canMoveWorkspace={rowPermissions.canMoveWorkspace}
         settlementSupported={settlementEnvironmentIds.has(thread.environmentId)}
         onSettleThread={handleSettleThread}
         snoozeSupported={snoozeEnvironmentIds.has(thread.environmentId)}

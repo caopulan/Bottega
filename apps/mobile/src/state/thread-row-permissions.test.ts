@@ -27,11 +27,13 @@ function sessionState(scopes: ReadonlyArray<string>): AuthSessionState {
 function serverConfig(options: {
   readonly guestSharingEnabled?: boolean;
   readonly linkedEnvironmentsEnabled?: boolean;
+  readonly threadWorkspaceMoves?: boolean;
 }): ServerConfig {
   return {
     environment: {
       capabilities: {
         peerLinks: true,
+        threadWorkspaceMoves: options.threadWorkspaceMoves,
       },
     },
     settings: {
@@ -62,6 +64,7 @@ describe("createThreadRowPermissionsAtom", () => {
       configsAtom: configs,
       sessionStateAtom: (id) => (id === ENV_A ? sessionA : sessionB),
       guestSharePermissionAtom: (id) => (id === ENV_A ? guestShareA : guestShareB),
+      moveWorkspacePermissionAtom: (id) => (id === ENV_A ? moveA : moveB),
       moveThreadPermissionAtom: (id) => (id === ENV_A ? moveA : moveB),
     });
 
@@ -92,6 +95,7 @@ describe("createThreadRowPermissionsAtom", () => {
       triageOnly: false,
       canShareWithGuest: true,
       canMoveThreads: true,
+      canMoveWorkspace: false,
     });
     expect(granted.get(ENV_B)).toBe(previousB);
 
@@ -103,7 +107,13 @@ describe("createThreadRowPermissionsAtom", () => {
       triageOnly: false,
       canShareWithGuest: false,
       canMoveThreads: false,
+      canMoveWorkspace: false,
     });
     expect(deniedB.get(ENV_A)).toBe(granted.get(ENV_A));
+
+    registry.set(configs, new Map([[ENV_A, serverConfig({ threadWorkspaceMoves: true })]]));
+    expect(registry.get(permissionsAtom).get(ENV_A)?.canMoveWorkspace).toBe(true);
+    registry.set(moveA, false);
+    expect(registry.get(permissionsAtom).get(ENV_A)?.canMoveWorkspace).toBe(false);
   });
 });

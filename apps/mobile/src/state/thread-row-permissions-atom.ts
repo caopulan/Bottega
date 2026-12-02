@@ -3,6 +3,7 @@ import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
+import { projectEnvironment } from "./projects";
 import { environmentSession } from "./session";
 import { createThreadRowPermissionsAtom } from "./thread-row-permissions";
 import { threadHandoffEnvironment } from "./threadHandoff";
@@ -16,5 +17,6 @@ export const threadRowPermissionsAtom = createThreadRowPermissionsAtom({
   configsAtom: environmentServerConfigsAtom,
   sessionStateAtom: environmentSession.sessionStateAtom,
   guestSharePermissionAtom: serverEnvironment.createGuestShare.permissionAtom,
+  moveWorkspacePermissionAtom: projectEnvironment.moveThreadWorkspace.permissionAtom,
   moveThreadPermissionAtom: threadHandoffEnvironment.start.permissionAtom,
 });
