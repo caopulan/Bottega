@@ -24,6 +24,11 @@ import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuatio
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";
 import { rehypeTextDirection } from "../components/chat/markdownTextDirection";
 
+export interface MarkdownFootnoteReference {
+  readonly number: number;
+  readonly occurrence: number;
+}
+
 /** What a kind of message adds to chat Markdown. Pass a stable object: renderers cache by it. */
 export interface MarkdownExtensions {
   /**
@@ -46,6 +51,8 @@ export interface MarkdownExtensions {
   readonly githubEmoji?: boolean;
   /** File preview chunks can hide repeated footnotes or render their shared section. */
   readonly footnotes?: "omit" | "omit-seeded" | "only";
+  /** The full document assigns each citation its number and its backlink. */
+  readonly footnoteReferences?: ReadonlyArray<MarkdownFootnoteReference>;
 }
 
 export interface WordsHastOptions {
@@ -373,6 +380,7 @@ function sanitizeMath(node: Element): Element | null {
 }
 
 interface Walk {
+  footnoteIndex: number;
   /** Words' hast for more Markdown, rendered with the same options; `indent` as leadingWhitespace's. */
   readonly render: (markdown: string, indent: number) => Root;
   readonly source: string;
@@ -647,6 +655,13 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
     }
     if (tagName === "a" && props.dataFootnoteRef !== undefined) {
       // remark-rehype's footnote markup, before rehype-sanitize prefixes ids again.
+      const reference = walk.options.extensions.footnoteReferences?.[walk.footnoteIndex++];
+      if (reference) {
+        const suffix = reference.occurrence === 1 ? "" : `-${reference.occurrence}`;
+        props.href = `#fn-${reference.number}`;
+        props.id = `fnref-${reference.number}${suffix}`;
+        child.children = [{ type: "text", value: String(reference.number) }];
+      }
       props.href = `#user-content-${String(props.href).slice(1)}`;
       props.id = `user-content-${String(props.id)}`;
       props.ariaDescribedBy = ["footnote-label"];
@@ -1225,6 +1240,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   const source = insights?.source ?? text;
   const tree = insights?.tree ?? parse(source, renderOptions);
   const walk: Walk = {
+    footnoteIndex: 0,
     render: (markdown, indent) =>
       parse(markdown, {
         ...renderOptions,
@@ -1366,31 +1382,103 @@ export function markdownHtmlComments(markdown: string): Array<{ start: number; e
   });
 }
 
+const footnoteRefAnchor = (node: Element) => {
+  const [sup] = node.children;
+  return isElement(sup, "sup") && isElement(sup.children[0], "a") ? sup.children[0] : undefined;
+};
+
+/** Labels of the footnotes `markdown` defines, in quotes and lists too, as Words reads them. */
+export function markdownFootnoteLabels(markdown: string): string[] {
+  const candidates = new Map<string, string>();
+  for (const match of markdown.matchAll(/\[\^([^\s[\]]+)\]:/g)) {
+    const key = match[1]!.toLowerCase();
+    if (!candidates.has(key)) candidates.set(key, match[1]!);
+  }
+  const labels = [...candidates.values()];
+  if (labels.length === 0) return [];
+  // Each label is cited in its own paragraph ahead of the text; it links only when defined.
+  const probe = `${labels.map((label) => `[^${label}]`).join("\n\n")}\n\n`;
+  const paragraphs = parse(probe + markdown.replace(/^\uFEFF/, ""), { windowsPaths: true })
+    .children.filter((child) => isElement(child, "p"))
+    .slice(0, labels.length);
+  return labels.filter((_, index) => {
+    const paragraph = paragraphs[index];
+    return (
+      paragraph !== undefined &&
+      footnoteRefAnchor(paragraph)?.properties.dataFootnoteRef !== undefined
+    );
+  });
+}
+
+/** The defined labels cited in this segment, in reading order and once per citation. */
+export function markdownFootnoteCitations(
+  markdown: string,
+  defined: ReadonlyMap<string, string>,
+): string[] {
+  if (!markdown.includes("[^")) return [];
+  const candidates = new Set<string>();
+  for (const match of markdown.matchAll(/\[\^([^\s[\]]+)\]/g)) {
+    const label = defined.get(match[1]!.toLowerCase());
+    if (label !== undefined) candidates.add(label);
+  }
+  if (candidates.size === 0) return [];
+  const labels = [...candidates];
+  const stubs = labels.map((label, index) => `[^${label}]: ${index}`).join("\n");
+  const tree = parse(`${stubs}\n\n<!-- -->\n\n${markdown}`, { windowsPaths: true });
+  const numbers: string[] = [];
+  const labelByNumber = new Map<string, string>();
+  const visit = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      const id = typeof child.properties.id === "string" ? child.properties.id : "";
+      if (child.tagName === "a" && child.properties.dataFootnoteRef !== undefined) {
+        numbers.push(String(child.properties.href).replace(/^#fn-/, ""));
+      } else if (child.tagName === "li" && id.startsWith("fn-")) {
+        const text = child.children.find((item) => isElement(item, "p"))?.children[0];
+        const label = text?.type === "text" ? labels[Number(text.value.trim())] : undefined;
+        if (label !== undefined) labelByNumber.set(id.slice(3), label);
+      } else visit(child);
+    }
+  };
+  visit(tree);
+  return numbers.flatMap((number) => labelByNumber.get(number) ?? []);
+}
+
 /**
  * The first definition of each label in `markdown`, as one line of Markdown. Words decides which
- * `[label]:` text defines one: each label is looked up again after the text.
+ * `[label]:` text defines one: lookups precede the text so an unclosed block cannot consume them.
  */
 export function markdownReferenceDefinitions(markdown: string): string[] {
   const labels = new Map<string, string>();
   for (const match of markdown.matchAll(/\[((?:[^\\[\]]|\\.){1,999})\]:/g)) {
-    const key = match[1]!.replace(/\s+/g, " ").trim().toLowerCase();
-    // `[^1]:` is a footnote.
-    if (key !== "" && !key.startsWith("^") && !labels.has(key)) labels.set(key, match[1]!);
+    // A label wrapped inside a blockquote continues after `>` prefixes, which may also be text.
+    for (const raw of [match[1]!, match[1]!.replace(/(\r\n?|\n)(?:[ \t]*>)+/g, "$1")]) {
+      const label = raw.replace(/[ \t\r\n\f\v]+/g, " ");
+      const key = label.replace(/^ | $/g, "").toLowerCase();
+      if (key !== "" && !labels.has(key)) labels.set(key, label);
+    }
   }
   if (labels.size === 0) return [];
-  let probe = `${markdown}\n\n`;
+  let probe = "";
   const lookups = new Map<number, string>();
   for (const label of labels.values()) {
     lookups.set(probe.length, label);
     probe += `[${label}]\n\n`;
   }
+  probe += markdown.replace(/^\uFEFF/, "");
   const definitions: string[] = [];
   const visit = (node: Root | Element) => {
     for (const child of node.children) {
       if (child.type !== "element") continue;
       const label = lookups.get(child.position?.start.offset ?? -1);
-      if (child.tagName === "a" && label !== undefined) {
-        const href = String(child.properties.href ?? "").replace(/[<>\\\n]/g, encodeURIComponent);
+      if (
+        child.tagName === "a" &&
+        label !== undefined &&
+        child.properties.dataFootnoteRef === undefined
+      ) {
+        const href = String(child.properties.href ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/[<>\\\n]/g, encodeURIComponent);
         const title = child.properties.title;
         definitions.push(
           `[${label}]: <${href}>${typeof title === "string" ? ` "${title.replace(/\s+/g, " ").replace(/["\\]/g, "\\$&")}"` : ""}`,

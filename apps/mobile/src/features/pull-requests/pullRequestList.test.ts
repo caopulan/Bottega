@@ -20,6 +20,7 @@ import {
   pullRequestLabelColors,
   pullRequestListHead,
   pullRequestListInput,
+  readPullRequestStat,
   scopedPullRequestListKey,
   shownPullRequestListPages,
   pullRequestListRowsAreEqual,
@@ -508,6 +509,11 @@ describe("shown PR diff stats", () => {
       [3, 2],
       [8, 5],
     ]);
+
+    const legacy = withShownPullRequestStats(hostedRows.slice(0, 1), [
+      { environmentId: cups, stats: [stat(1, 3, 2)] },
+    ]);
+    expect(legacy.map(({ additions, deletions }) => [additions, deletions])).toEqual([[3, 2]]);
   });
 });
 
@@ -542,5 +548,51 @@ describe("cached PR diff stats", () => {
     ]);
     expect([...pushed.cache.stats.values()]).toEqual([stat(2, 7)]);
     expect(pushed.refresh).toEqual([query]);
+  });
+
+  it("keeps cached stats and invalidation separate across hosts", () => {
+    const projectId = ProjectId.make("p1");
+    const base = { projectId, repository: "acme/web" };
+    const githubEntry = entry(7, { ...base, host: "github.com" });
+    const gitlabEntry = entry(7, { ...base, host: "gitlab.com" });
+    const sharedQuery = {
+      refs: [
+        { ...base, host: "github.com", number: 7 },
+        { ...base, host: "gitlab.com", number: 7 },
+      ],
+    };
+    const githubStat = { ...base, host: "github.com", number: 7, additions: 5, deletions: 1 };
+    const gitlabStat = { ...base, host: "gitlab.com", number: 7, additions: 40, deletions: 9 };
+    const legacyStat = { ...base, number: 7, additions: 3, deletions: 2 };
+
+    const listed = withListedPullRequests(EMPTY_PULL_REQUEST_STATS_CACHE, [
+      githubEntry,
+      gitlabEntry,
+    ]);
+    const answered = withAnsweredPullRequestStats(listed.cache, sharedQuery, [
+      githubStat,
+      gitlabStat,
+    ]);
+    expect([...answered.stats.values()]).toEqual([githubStat, gitlabStat]);
+    expect(readPullRequestStat(answered.stats, githubEntry)).toEqual(githubStat);
+    expect(readPullRequestStat(answered.stats, gitlabEntry)).toEqual(gitlabStat);
+
+    const withLegacy = withAnsweredPullRequestStats(EMPTY_PULL_REQUEST_STATS_CACHE, sharedQuery, [
+      legacyStat,
+    ]);
+    expect(readPullRequestStat(withLegacy.stats, githubEntry)).toEqual(legacyStat);
+    expect(
+      readPullRequestStat(
+        withAnsweredPullRequestStats(withLegacy, sharedQuery, [githubStat]).stats,
+        githubEntry,
+      ),
+    ).toEqual(githubStat);
+
+    const pushed = withListedPullRequests(answered, [
+      { ...githubEntry, updatedAt: "2026-10-20T00:00:00Z" },
+      gitlabEntry,
+    ]);
+    expect([...pushed.cache.stats.values()]).toEqual([gitlabStat]);
+    expect(pushed.refresh).toEqual([sharedQuery]);
   });
 });

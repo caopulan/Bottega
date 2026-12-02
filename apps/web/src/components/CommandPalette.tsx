@@ -115,7 +115,18 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { useClientSettings } from "../hooks/useSettings";
+import { getClientSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  composerDraftHasUserContent,
+  type DraftId,
+  useComposerDraftStore,
+} from "../composerDraftStore";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import { seedDraftModelSelection } from "../lib/seedDraftModelSelection";
+import type { Project } from "../types";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -151,6 +162,7 @@ import {
   useProjects,
   useServerConfigs,
   useVisibleThreadShells,
+  readProject,
   waitForProject,
 } from "../state/entities";
 import { isShownUnderParent, visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
@@ -1041,7 +1053,10 @@ function OpenCommandPaletteDialog(props: {
     }
   }
 
-  const startAddProjectBrowse = async (environmentId: EnvironmentId): Promise<void> => {
+  const startAddProjectBrowse = async (
+    environmentId: EnvironmentId,
+    draftToMove?: DraftId,
+  ): Promise<void> => {
     const initialQuery = getAddProjectInitialQueryForEnvironment(environmentId);
     const initialBrowsePath = getBrowseDirectoryPath(initialQuery);
     const browseCwd = getBrowseCwdForEnvironment(environmentId);
@@ -1049,6 +1064,7 @@ function OpenCommandPaletteDialog(props: {
       addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
       groups: [],
       initialQuery,
+      ...(draftToMove ? { draftToMove } : {}),
     };
 
     await browseNavigation.run(
@@ -1123,6 +1139,24 @@ function OpenCommandPaletteDialog(props: {
         },
       },
     ];
+
+    if (
+      paletteRouteTarget?.kind === "draft" &&
+      activeDraftThread?.environmentId === environmentId
+    ) {
+      const { draftId } = paletteRouteTarget;
+      if (composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId))) {
+        sourceItems.push({
+          kind: "action",
+          value: `action:add-project:${environmentId}:move-draft`,
+          searchTerms: ["folder", "move", "draft"],
+          title: gt("Move this draft to a local folder"),
+          icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
+          keepOpen: true,
+          run: () => startAddProjectBrowse(environmentId, draftId),
+        });
+      }
+    }
 
     if (newProjectsRootFor(environmentId) !== null) {
       sourceItems.unshift({
@@ -2065,6 +2099,35 @@ function OpenCommandPaletteDialog(props: {
     const cwd = resolveProjectPathForDispatch(rawCwd, input.currentProjectCwd);
     if (cwd.length === 0) return;
 
+    const draftId = currentView?.draftToMove;
+    const draft = draftId && useComposerDraftStore.getState().getDraftSession(draftId);
+    const palette = useCommandPaletteStore.getState();
+    const moveIsCurrent = draftId ? browseNavigation.begin() : null;
+    const moveTo = (project: Project) => {
+      const store = useComposerDraftStore.getState();
+      if (
+        !draftId ||
+        !draft ||
+        draft.promotedTo != null ||
+        draft.environmentId !== project.environmentId ||
+        !moveIsCurrent?.() ||
+        useCommandPaletteStore.getState() !== palette ||
+        store.getDraftSession(draftId) !== draft ||
+        !composerDraftHasUserContent(store.getComposerDraft(draftId))
+      )
+        return;
+      const ref = scopeProjectRef(project.environmentId, project.id);
+      store.setLogicalProjectDraftThreadId(
+        deriveLogicalProjectKeyFromSettings(
+          project,
+          selectProjectGroupingSettings(getClientSettings()),
+        ),
+        ref,
+        draftId,
+      );
+      seedDraftModelSelection(draftId, ref, project);
+      setOpen(false);
+    };
     const existing = findProjectByPath(
       projects.filter((project) => project.environmentId === input.environmentId),
       cwd,
@@ -2076,6 +2139,10 @@ function OpenCommandPaletteDialog(props: {
           environmentId: existing.environmentId,
           input: { projectId: existing.id, archived: false },
         }).then((result) => reportProjectFailure(gt("Failed to unarchive project"), result));
+      }
+      if (draftId) {
+        moveTo(existing);
+        return;
       }
       const latestThread = isNewThreadProjectPicker
         ? null
@@ -2146,9 +2213,13 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-    const navigationResult = await settlePromise(() =>
-      handleNewThread(scopeProjectRef(input.environmentId, projectId)),
-    );
+    const ref = scopeProjectRef(input.environmentId, projectId);
+    if (draftId) {
+      // The create reply can arrive before the project appears in the shell.
+      moveTo(readProject(ref) ?? { ...createResult.value, environmentId: ref.environmentId });
+      return;
+    }
+    const navigationResult = await settlePromise(() => handleNewThread(ref));
     if (navigationResult._tag === "Failure") {
       const error = squashAtomCommandFailure(navigationResult);
       toastManager.add(

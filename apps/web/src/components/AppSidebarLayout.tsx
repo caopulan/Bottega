@@ -164,7 +164,9 @@ export function registerNavigationHistoryCommands(router: AnyRouter): () => void
       },
     },
     {
-      when: (event) => !isKeybindingCaptureTarget(event),
+      capture: true,
+      when: (event) =>
+        !event.isComposing && event.keyCode !== 229 && !isKeybindingCaptureTarget(event),
       context: () => ({
         ...readRoutePanelsOpen(router),
         usagePageOpen: readUsagePageOpen(router),

@@ -8,6 +8,8 @@ import {
   ThreadId,
   WS_METHODS,
   type IssueDetail,
+  type ProjectId,
+  type ProjectMutation,
   type IssueRef,
   type ThreadIssueLink,
 } from "@t3tools/contracts";
@@ -52,7 +54,7 @@ import {
   threadWithQuestion,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { act, fakeTimers, render } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 
 const PNG = Uint8Array.from(
   atob(
@@ -403,6 +405,69 @@ it("a question that opens while a stashed file is checked keeps a machine stash"
   );
   expect(usePromptStashStore.getState().entries).toHaveLength(1);
   usePromptStashStore.getState().takeEntry("stash-late-question");
+});
+
+it("leaving for a new draft while a stashed file is checked keeps the stash entry", async () => {
+  const thread = threadWithHistory("thread-stash-leave", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  usePromptStashStore.getState().stashEntry({
+    id: "stash-leave",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    prompt: "Review these notes",
+    attachments: [],
+    files: [
+      {
+        id: "file-notes",
+        name: "notes.txt",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        attachmentId: "attachment-notes",
+        environmentId: ENVIRONMENT_ID,
+      },
+    ],
+    droppedImageNames: [],
+  });
+  const draftId = DraftId.make("draft-stash-leave");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-stash-leave-draft"),
+    });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("Answer 0 for thread-stash-leave.")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: /^Stashed prompts/ }));
+  await userEvent.click(page.getByRole("button", { name: /^Restore stashed prompt/ }));
+
+  // The user opens a new draft while the restore still waits on the server's file check.
+  await vi.waitFor(() => expect(hasPendingAssetUrl()).toBe(true));
+  await router.navigate({ to: `/draft/${draftId}` });
+  await expect.element(page.getByText("Answer 0 for thread-stash-leave.")).not.toBeInTheDocument();
+  await answerAssetUrls();
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+
+  // With one entry, the stash shortcut in an empty composer restores it.
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+  await vi.waitFor(async () => {
+    await answerAssetUrls();
+    expect(editor.element().textContent).toContain("Review these notes");
+  });
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id))
+      ?.prompt ?? "",
+  ).toBe("");
 });
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
@@ -1425,3 +1490,221 @@ it("highlights the top match when a second @ mention search resolves after kept 
   await userEvent.keyboard("{Enter}");
   await expect.element(editor).toHaveTextContent("my notes file.md café-résumé.txt");
 });
+
+it("a folder dropped with the caret inside the prompt keeps its path", async () => {
+  const thread = threadWithHistory("folder-drop", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("fix this bug{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+
+  const dropTarget = document.querySelector("[data-chat-workspace-drop-target]");
+  const folder = new File([], "reports");
+  // A real DataTransfer cannot hold a directory entry, so the drop carries a stand-in.
+  const folderDrag = (type: string) => {
+    const event = new DragEvent(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: {
+        types: ["Files"],
+        files: [folder],
+        items: [
+          {
+            kind: "file",
+            getAsFile: () => folder,
+            webkitGetAsEntry: () => ({ isDirectory: true }),
+          },
+        ],
+        dropEffect: "none",
+      },
+    });
+    return event;
+  };
+  {
+    // Only what a drop reads; a fuller bridge would switch the whole app into desktop mode.
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getPathForFile: (file: File) => `/tmp/${file.name}`,
+      getWindowZoomFactor: () => 1,
+    });
+    await act(() => {
+      dropTarget?.dispatchEvent(folderDrag("dragenter"));
+    });
+    await act(() => {
+      dropTarget?.dispatchEvent(folderDrag("drop"));
+    });
+  }
+
+  await expect.element(page.getByRole("button", { name: "Preview /tmp/reports" })).toBeVisible();
+  expect(editor.element().textContent).toContain("fix this");
+});
+
+it.each(["apply", "composition", "undo", "stash"] as const)(
+  "recalls a previous history page unless editing resumes (%s)",
+  async (action) => {
+    const thread = threadWithHistory(`paged-recall-${action}`, 4);
+    const requested = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    using _environment = installFakeEnvironment([
+      {
+        ...thread,
+        earlierItems: {
+          count: 6,
+          onRead: () => {
+            requested.resolve();
+            return release.promise;
+          },
+        },
+      },
+    ]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    // AppRoot brings its own router.
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(page.getByText(`Answer 3 for ${thread.id}.`)).toBeVisible();
+    await editor.click();
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      await act(() =>
+        editor.element().dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowUp",
+            bubbles: true,
+            cancelable: true,
+            ...composition,
+          }),
+        ),
+      );
+      expect(editor.element().textContent).toBe("");
+    }
+    await userEvent.keyboard("{ArrowUp}");
+    const latest = `${thread.id}: question 3`;
+    await expect.element(editor).toHaveTextContent(latest);
+    await userEvent.keyboard("{End}{ArrowUp}");
+    expect(editor.element().textContent).toBe(latest);
+    expect(window.getSelection()?.focusOffset).toBe(0);
+    await userEvent.keyboard("{ArrowUp}");
+    await requested.promise;
+    if (action === "composition") {
+      await act(() =>
+        editor.element().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
+      );
+      await act(() =>
+        editor.element().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })),
+      );
+    } else if (action === "undo") {
+      await insertText("edit");
+      await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+      await expect.element(editor).toHaveTextContent(latest);
+    } else if (action === "stash") {
+      await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+      await vi.waitFor(() => expect(editor.element().textContent).toBe(""));
+    }
+    release.resolve();
+    const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    await vi.waitFor(() =>
+      expect(
+        appAtomRegistry.get(environmentThreadDetails.historyAtom(threadRef))?.hasMoreHistory,
+      ).toBe(false),
+    );
+    if (action === "stash") {
+      expect(editor.element().textContent).toBe("");
+      await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+      await expect.element(editor).toHaveTextContent(latest);
+      return;
+    }
+    if (action !== "apply") {
+      expect(editor.element().textContent).toBe(latest);
+      return;
+    }
+    await expect.element(editor).toHaveTextContent(`${thread.id}: question 2`);
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await vi.waitFor(() => expect(editor.element().textContent).toBe(""));
+  },
+);
+
+it.each(["Local folder", "Move this draft to a local folder"] as const)(
+  "keeps the populated draft when adding a project through %s before the shell update",
+  async (choice) => {
+    using _environment = installFakeEnvironment([]);
+    using _folders = answerRpc(WS_METHODS.filesystemBrowse, () =>
+      Effect.succeed({ parentPath: "/workspace", entries: [] }),
+    );
+    const created = Promise.withResolvers<ProjectId>();
+    using _create = answerRpc(
+      WS_METHODS.projectsMutate,
+      (input: Extract<ProjectMutation, { type: "project.create" }>) => {
+        created.resolve(input.projectId);
+        return Effect.succeed({
+          id: input.projectId,
+          title: input.title,
+          workspaceRoot: input.workspaceRoot,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null,
+        });
+      },
+    );
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const move = choice !== "Local folder";
+    const draftId = DraftId.make(move ? "folder-move" : "folder-add");
+    const drafts = useComposerDraftStore.getState();
+    drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+    drafts.setPrompt(draftId, "Keep this pending plan");
+    const file = new File(["planned steps"], "plan.txt", { type: "text/plain" });
+    drafts.addFiles(draftId, [
+      {
+        type: "file",
+        id: `attachment-${draftId}`,
+        name: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        file,
+      },
+    ]);
+    const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+    await router.load();
+    // AppRoot brings its own router.
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    const picker = document.querySelector<HTMLElement>("[data-draft-project-trigger]");
+    if (!picker) throw new Error("Draft project picker is missing");
+    await userEvent.click(picker);
+    await page.getByRole("option", { name: "Add project" }).click();
+    await expect.element(page.getByText("Local folder", { exact: true })).toBeVisible();
+    await page.getByText(choice, { exact: true }).click();
+    const path = page.getByTestId("command-palette").getByRole("combobox");
+    await path.fill("/workspace/added");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(path).not.toBeInTheDocument();
+    const projectId = await created.promise;
+    expect(router.state.location.pathname === `/draft/${draftId}`).toBe(move);
+    expect(drafts.getDraftSession(draftId)?.projectId).toBe(move ? projectId : PROJECT_ID);
+    expect(drafts.getComposerDraft(draftId)?.files[0]?.file).toBe(file);
+    expect(drafts.getComposerDraft(draftId)?.prompt).toBe("Keep this pending plan");
+  },
+);

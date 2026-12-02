@@ -129,7 +129,11 @@ function PullRequestBodySegmentView({
         threadRef={threadRef}
         pullRequestPanelRef={threadRef ?? listPanelRef}
         environmentId={environmentId}
-        {...(context ? { extensions: context.extensions } : {})}
+        {...(segment.kind === "markdown" && segment.footnoteOptions
+          ? { extensions: { ...context?.extensions, ...segment.footnoteOptions } }
+          : context
+            ? { extensions: context.extensions }
+            : {})}
         lineBreaks={lineBreaks}
         sourceControlMedia
         sourceControlMediaRepository={repository}
@@ -218,6 +222,7 @@ export function PullRequestMarkdown({
         className,
       )}
       data-image-gallery
+      data-markdown-document
     >
       {segments.map((segment) => (
         <PullRequestBodySegmentView

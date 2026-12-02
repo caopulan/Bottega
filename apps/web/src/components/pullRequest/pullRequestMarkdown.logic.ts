@@ -4,18 +4,64 @@ import type { Nodes } from "hast";
 
 import {
   splitPullRequestBody as splitBody,
-  type PullRequestBodySegment,
+  type PullRequestBodySegment as BodySegment,
 } from "@t3tools/client-runtime/pull-request-markdown";
 import {
+  markdownFootnoteCitations,
+  markdownFootnoteLabels,
   markdownReferenceDefinitions,
   wordsHast,
   type MarkdownExtensions,
+  type MarkdownFootnoteReference,
 } from "~/markdown/wordsHast";
 
-export type { PullRequestBodySegment };
+type FootnoteOptions = Pick<MarkdownExtensions, "footnotes" | "footnoteReferences">;
+export type PullRequestBodySegment = BodySegment & { readonly footnoteOptions?: FootnoteOptions };
 
+/** Render each attachment in place and number the citations as one document. */
 export function splitPullRequestBody(body: string): ReadonlyArray<PullRequestBodySegment> {
-  return splitBody(body, markdownReferenceDefinitions);
+  const segments = splitBody(body, markdownReferenceDefinitions);
+  if (!body.includes("[^") || (segments.length === 1 && segments[0]?.kind === "markdown"))
+    return segments;
+  const labels = new Map(markdownFootnoteLabels(body).map((label) => [label.toLowerCase(), label]));
+  if (labels.size === 0) return segments;
+  const seen = new Map<string, MarkdownFootnoteReference>();
+  const numberCitations = (segment: BodySegment): PullRequestBodySegment => {
+    if (segment.kind !== "markdown") return segment;
+    const citations = markdownFootnoteCitations(segment.text, labels);
+    if (citations.length === 0) return segment;
+    const references = citations.map((label) => {
+      const previous = seen.get(label);
+      const reference = {
+        number: previous?.number ?? seen.size + 1,
+        occurrence: (previous?.occurrence ?? 0) + 1,
+      };
+      seen.set(label, reference);
+      return reference;
+    });
+    // Only labels cited in this segment need stubs. The comment ends the last definition before indented code.
+    const stubs = [...new Set(citations)].map((label) => `[^${label}]: .`).join("\n");
+    const prefix = `${stubs}\n\n<!-- -->\n\n`;
+    const bomLength = segment.sourceOffset === 0 && segment.text.startsWith("\uFEFF") ? 1 : 0;
+    return {
+      ...segment,
+      text: prefix + segment.text.slice(bomLength),
+      sourceOffset: segment.sourceOffset + bomLength - prefix.length,
+      footnoteOptions: { footnotes: "omit", footnoteReferences: references },
+    };
+  };
+  const numbered = segments.map(numberCitations);
+  if (seen.size === 0) return segments;
+  return [
+    ...numbered,
+    {
+      id: "footnotes",
+      kind: "markdown",
+      text: body,
+      sourceOffset: 0,
+      footnoteOptions: { footnotes: "only" },
+    },
+  ];
 }
 
 const NO_EXTENSIONS: MarkdownExtensions = {};

@@ -157,8 +157,7 @@ export const layer: Layer.Layer<
     }) {
       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
       if (context.thread.deletedAt !== null) return;
-      const { providerThread, checkpoint, scope, targetAttempt, runsToRollback, staleCheckpoints } =
-        context;
+      const { providerThread, checkpoint, scope, targetAttempt, runsToRollback } = context;
       const restoreFiles = input.restoreFiles !== false;
       const { worktreePath, branch } = context.thread;
       const taskFolder = worktreePath === null ? null : yield* taskFolders.find(worktreePath);
@@ -432,20 +431,15 @@ export const layer: Layer.Layer<
       if (restoreFiles) {
         yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
       }
-      const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
-      if (staleScopeCheckpoints.length > 0) {
-        yield* checkpoints.deleteStaleRefs({ scope, checkpoints: staleScopeCheckpoints });
-      }
-      yield* checkpoints.discardRepositorySnapshots({
-        rootScope: scope,
-        thread: context.thread,
-        ordinals: runsToRollback.map((run) => run.ordinal),
-      });
-
       // Lock against full-row thread writes that could restore the old native session after rollback.
-      yield* threadCommands.withLock(
+      const staleCheckpoints = yield* threadCommands.withLock(
         input.threadId,
         Effect.gen(function* () {
+          // A turn-end capture can publish a checkpoint while the provider rewinds the conversation.
+          const latest =
+            restoreFiles || runsToRollback.length === 0
+              ? context
+              : yield* projections.getCheckpointRollbackContext(input.threadId, input);
           const now = yield* DateTime.now;
           const makeEvent = <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
             Effect.map(
@@ -493,7 +487,7 @@ export const layer: Layer.Layer<
               },
             }),
           );
-          for (const staleCheckpoint of staleCheckpoints) {
+          for (const staleCheckpoint of latest.staleCheckpoints) {
             events.push(
               yield* makeEvent({
                 type: "checkpoint.captured",
@@ -506,8 +500,8 @@ export const layer: Layer.Layer<
               }),
             );
           }
-          for (const run of runsToRollback) {
-            const rootNode = context.rootNodes.find((candidate) => candidate.id === run.rootNodeId);
+          for (const run of latest.runsToRollback) {
+            const rootNode = latest.rootNodes.find((candidate) => candidate.id === run.rootNodeId);
             events.push(
               yield* makeEvent({
                 type: "run.updated",
@@ -534,8 +528,29 @@ export const layer: Layer.Layer<
             }
           }
           yield* eventSink.write({ events });
+          return latest.staleCheckpoints;
         }),
       );
+
+      // After the rewind commits: these wait on the folder's lock, which a turn-end capture can
+      // hold until its Git timeout. Still before this effect ends, so the next turn's baseline
+      // is taken after them.
+      const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
+      if (staleScopeCheckpoints.length > 0) {
+        yield* checkpoints.deleteStaleRefs({ scope, checkpoints: staleScopeCheckpoints }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Edit from here kept stale checkpoint refs", {
+              threadId: input.threadId,
+              cause,
+            }),
+          ),
+        );
+      }
+      yield* checkpoints.discardRepositorySnapshots({
+        rootScope: scope,
+        thread: context.thread,
+        ordinals: runsToRollback.map((run) => run.ordinal),
+      });
     });
 
     return CheckpointRollbackServiceV2.of({

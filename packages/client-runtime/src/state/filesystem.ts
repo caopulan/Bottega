@@ -183,15 +183,20 @@ export function getFilesystemBrowseTabCompletion(
 
 export function createBrowseNavigationCoordinator() {
   let generation = 0;
+  const begin = () => {
+    const request = ++generation;
+    return () => request === generation;
+  };
 
   return {
+    begin,
     invalidate: () => {
       generation += 1;
     },
     run: async (load: () => Promise<void>, commit: () => void) => {
-      const navigationGeneration = ++generation;
+      const isCurrent = begin();
       await load();
-      if (navigationGeneration !== generation) {
+      if (!isCurrent()) {
         return false;
       }
       commit();

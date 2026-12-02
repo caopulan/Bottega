@@ -85,7 +85,7 @@ export const layer: Layer.Layer<
       if (run !== undefined && run.checkpointId !== null && settled) {
         return;
       }
-      // Rollback uses the same lane and can precede a capture retry; preserve the restored workspace and discarded run.
+      // A rewind may precede a capture retry for a run it discarded.
       if (run?.status === "rolled_back") {
         return;
       }
@@ -241,14 +241,15 @@ export const layer: Layer.Layer<
           ];
         }),
       );
-      // Stop and deletion may commit while Git captures; reread under their lock before finalizing.
-      yield* threadCommands.withLock(
+      // Stop, deletion and a conversation-only rewind can commit while Git captures.
+      const rewound = yield* threadCommands.withLock(
         input.threadId,
         Effect.gen(function* () {
           const { runs } = yield* projections.getThreadRecords(input.threadId, ["runs"], {
             runIds: [run.id],
           });
           const currentRun = runs[0];
+          if (currentRun?.status === "rolled_back") return true;
           if (currentRun === undefined || currentRun.activeAttemptId !== run.activeAttemptId) {
             return;
           }
@@ -406,6 +407,19 @@ export const layer: Layer.Layer<
           });
         }),
       );
+      if (rewound) {
+        // This capture wrote refs the rewind never saw. An existing ref would become the next turn's baseline.
+        if (checkpoint.status === "ready") {
+          yield* checkpoints.deleteStaleRefs({ scope, checkpoints: [checkpoint] });
+        }
+        if (repositoryScopes.length > 0 && context.thread !== undefined) {
+          yield* checkpoints.discardRepositorySnapshots({
+            rootScope: scope,
+            thread: context.thread,
+            ordinals: [run.ordinal],
+          });
+        }
+      }
     });
 
     return CheckpointCaptureServiceV2.of({
