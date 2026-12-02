@@ -40,6 +40,12 @@ test(
       await browser.keyboard.press("Enter");
       await expect(screen.getByText("Paste page")).toBeVisible();
 
+      const inputEnabled = await browser.evaluate(
+        () => document.querySelector('textarea[aria-label="Browser page"]:enabled') !== null,
+      );
+      if (!inputEnabled) await screen.getByRole("button", "Take control").tap();
+      await expect(screen.getByRole("button", "Release control")).toBeVisible();
+
       // The page draws on the canvas beside its input proxy.
       await browser.locator('canvas:has(~ textarea[aria-label="Browser page"])').tap();
       // The paste's 10,000-unit cap falls between the flag's two regional indicators.

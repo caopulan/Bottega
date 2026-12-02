@@ -5,22 +5,30 @@ import { expect } from "e2e";
 
 import { test, WEB } from "./t3.ts";
 
-// Each click opens an alert whose 4,000-character cap falls inside the emoji, then the flag.
 const PAGE = `<!doctype html>
 <title>Dialog page</title>
-<body style="margin:0;height:100vh"
-  onpointerdown="setTimeout(function () {
-    var flag = window.shown; window.shown = true;
-    alert(flag ? 'Flag row?' + ' '.repeat(3989) + '🇺🇸' : 'Delete row?' + ' '.repeat(3988) + '😀');
-  })">
-  Click for a dialog
-</body>`;
+<body>Dialog check<script>
+  const events = new EventSource("/events");
+  events.onmessage = (event) => alert(event.data === "flag"
+    ? "Flag row?" + " ".repeat(3989) + "🇺🇸"
+    : "Delete row?" + " ".repeat(3988) + "😀");
+</script></body>`;
 
 test(
   "A long Browser dialog message does not end in a broken character",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    const server = NodeHttp.createServer((_request, response) => {
+    const events = Promise.withResolvers<NodeHttp.ServerResponse>();
+    const server = NodeHttp.createServer((request, response) => {
+      if (request.url === "/events") {
+        response.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-store",
+        });
+        response.flushHeaders();
+        events.resolve(response);
+        return;
+      }
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(PAGE);
     });
@@ -40,8 +48,14 @@ test(
       await browser.keyboard.press("Enter");
       await expect(screen.getByText("Dialog page")).toBeVisible();
 
-      // The page draws on the canvas beside its input proxy.
-      await browser.locator('canvas:has(~ textarea[aria-label="Browser page"])').tap();
+      const inputEnabled = await browser.evaluate(
+        () => document.querySelector('textarea[aria-label="Browser page"]:enabled') !== null,
+      );
+      if (!inputEnabled) await screen.getByRole("button", "Take control").tap();
+      await expect(screen.getByRole("button", "Release control")).toBeVisible();
+
+      const stream = await events.promise;
+      stream.write("data: emoji\n\n");
       await screen
         .getByRole("dialog", "Browser dialog")
         .getByText(/^Delete row\?/)
@@ -57,7 +71,7 @@ test(
       }
 
       await screen.getByRole("button", "Dismiss").tap();
-      await browser.locator('canvas:has(~ textarea[aria-label="Browser page"])').tap();
+      stream.write("data: flag\n\n");
       await screen
         .getByRole("dialog", "Browser dialog")
         .getByText(/^Flag row\?/)
@@ -71,6 +85,7 @@ test(
         await app.screenshot("browser-dialog-flag");
       }
     } finally {
+      server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     }
   },
