@@ -8,6 +8,7 @@ import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
+import { matchesConfirmedStop } from "./worktree-setup-state";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { AppBar } from "../../components/ui/AppBar";
 import {
@@ -919,31 +920,38 @@ function ThreadRouteContent(
     void navigation.navigate("Connections");
   };
   const confirmedStopTargetsRef = useRef(new Set<string>());
-  const handleStopThread = useStableCallback((threadKey: string, confirmedRunId: RunId | null) => {
-    if (
-      !selectedThread ||
-      scopedThreadKey(selectedThread.environmentId, selectedThread.id) !== threadKey ||
-      !readEnvironmentScope(selectedThread.environmentId, AuthOrchestrationOperateScope) ||
-      composer.interruptibleRunId === null ||
-      (confirmedRunId !== null && confirmedRunId !== composer.interruptibleRunId)
-    ) {
-      return;
-    }
-    confirmedStopTargetsRef.current.add(
-      JSON.stringify([
-        selectedThread.environmentId,
-        selectedThread.id,
-        composer.interruptibleRunId,
-      ]),
-    );
-    return interruptThreadTurn({
-      environmentId: selectedThread.environmentId,
-      input: {
-        threadId: selectedThread.id,
-        runId: composer.interruptibleRunId,
-      },
-    });
-  });
+  const handleStopThread = useStableCallback(
+    (threadKey: string, confirmedRunId: RunId | null, setupMessageId: MessageId | null) => {
+      if (
+        !selectedThread ||
+        scopedThreadKey(selectedThread.environmentId, selectedThread.id) !== threadKey ||
+        !readEnvironmentScope(selectedThread.environmentId, AuthOrchestrationOperateScope) ||
+        composer.interruptibleRunId === null ||
+        !matchesConfirmedStop({
+          activeRunId: composer.interruptibleRunId,
+          confirmedRunId,
+          setupMessageId,
+          runs: selectedThreadDetail?.runs ?? [],
+        })
+      ) {
+        return;
+      }
+      confirmedStopTargetsRef.current.add(
+        JSON.stringify([
+          selectedThread.environmentId,
+          selectedThread.id,
+          composer.interruptibleRunId,
+        ]),
+      );
+      return interruptThreadTurn({
+        environmentId: selectedThread.environmentId,
+        input: {
+          threadId: selectedThread.id,
+          runId: composer.interruptibleRunId,
+        },
+      });
+    },
+  );
 
   const handleResumeQueue = async () => {
     if (!selectedThread) return;
@@ -1134,10 +1142,12 @@ function ThreadRouteContent(
         composer.selectedThreadQueueCount >
       1,
   });
+  const setupMessage = selectedThreadDetail?.messages.find((message) => message.role === "user");
+  const preparingRun = selectedThreadDetail?.runs.findLast((run) => run.status === "preparing");
   const awaitingBootstrapTurn =
     worktreeSetup !== null
       ? worktreeSetup.phase === "running" && !worktreeSetupAgentStarted(worktreeSetup)
-      : (selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false);
+      : preparingRun !== undefined;
   const cancelWorktreeSetup = useAtomCommand(vcsEnvironment.cancelWorktreeSetup);
   const handleCancelWorktreeSetup = () => {
     if (!selectedThread) return;
@@ -1146,12 +1156,14 @@ function ThreadRouteContent(
       input: { threadId: selectedThread.id },
     });
   };
+  const stopRunId =
+    composer.interruptibleRunId ?? (awaitingBootstrapTurn ? preparingRun?.id : null);
   const stopTarget =
     selectedThread && (awaitingBootstrapTurn || composer.interruptibleRunId !== null)
       ? JSON.stringify([
           selectedThread.environmentId,
           selectedThread.id,
-          composer.interruptibleRunId ?? worktreeSetup?.startedAt,
+          stopRunId ?? worktreeSetup?.startedAt,
         ])
       : null;
   const stopConfirmedRun = useStableCallback(async (target: string) => {
@@ -1163,7 +1175,8 @@ function ThreadRouteContent(
     }
     void handleStopThread(
       scopedThreadKey(selectedThread.environmentId, selectedThread.id),
-      composer.interruptibleRunId,
+      stopRunId ?? null,
+      selectedThreadCreation?.message.messageId ?? setupMessage?.id ?? null,
     );
   });
   const handleRequestStopThread = () => {
@@ -1204,7 +1217,6 @@ function ThreadRouteContent(
     return result._tag === "Success";
   };
   const localResendBusy = useRef(false);
-  const setupMessage = selectedThreadDetail?.messages.find((message) => message.role === "user");
   const handleWorkLocally = async () => {
     if (!selectedThread || !selectedThreadProject || !setupMessage || localResendBusy.current)
       return;

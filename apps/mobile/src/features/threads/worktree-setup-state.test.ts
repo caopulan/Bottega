@@ -1,8 +1,8 @@
-import { ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
+import { MessageId, RunId, ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { resolveVisibleWorktreeSetup } from "@t3tools/client-runtime/worktree-setup";
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
-import { resolveWorktreeSetupSnapshot } from "./worktree-setup-state";
+import { matchesConfirmedStop, resolveWorktreeSetupSnapshot } from "./worktree-setup-state";
 
 const threadId = ThreadId.make("setup-thread");
 const running: WorktreeSetupSnapshot = {
@@ -20,6 +20,24 @@ const running: WorktreeSetupSnapshot = {
 };
 
 describe("mobile worktree setup handoff", () => {
+  it("only interrupts the confirmed run or the run launched by the confirmed setup", () => {
+    const first = { id: RunId.make("first-run"), userMessageId: MessageId.make("setup-message") };
+    const next = { id: RunId.make("next-run"), userMessageId: MessageId.make("follow-up") };
+    const confirmation = {
+      confirmedRunId: null,
+      setupMessageId: first.userMessageId,
+      runs: [first, next],
+    };
+    expect(matchesConfirmedStop({ ...confirmation, activeRunId: first.id })).toBe(true);
+    expect(matchesConfirmedStop({ ...confirmation, activeRunId: next.id })).toBe(false);
+    expect(
+      matchesConfirmedStop({ ...confirmation, activeRunId: next.id, confirmedRunId: first.id }),
+    ).toBe(false);
+    expect(
+      matchesConfirmedStop({ ...confirmation, activeRunId: next.id, confirmedRunId: next.id }),
+    ).toBe(true);
+  });
+
   it("keeps the setup identity after its card retires so the working header can take over", () => {
     const done = { ...running, phase: "done" as const, sequence: 2 };
     const held = resolveWorktreeSetupSnapshot(threadId, done, running);
