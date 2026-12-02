@@ -5,7 +5,7 @@
     "tag": "v0.1.14-nightly.20261202.5611",
     "commit": "8f6990c03d6b8f9fc79b4d3f8e99c0cfc532507b"
   },
-  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中同机移动会话与侧栏新建加号后经确认采纳。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。",
+  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。",
   "items": [
     {
       "id": "deleted-project-action-edit",
@@ -4002,7 +4002,7 @@
         }
       ],
       "current": "本版 PullRequestFilterSearchScreen.tsx 中仍可定位到上游更改前的代码片段。",
-      "revisitWhen": "改动标签颜色索引时，验证 constructor 和 __proto__ 等合法标签名。",
+      "revisitWhen": "改动标签颜色索引时，验证 `constructor` 和 `__proto__` 等合法标签名。",
       "paths": [
         "apps/mobile/src/features/pull-requests/PullRequestFilterSearchScreen.tsx",
         "apps/mobile/src/features/pull-requests/PullRequestListFilters.tsx",
@@ -6148,7 +6148,7 @@
         }
       ],
       "current": "本版的 pullRequestFilesViewed.ts 仍是这笔上游修改之前的版本。",
-      "revisitWhen": "标记名为 constructor 或 __proto__ 的文件并重开审查。",
+      "revisitWhen": "标记名为 `constructor` 或 `__proto__` 的文件并重开审查。",
       "paths": ["apps/mobile/src/features/pull-requests/pullRequestFilesViewed.ts"]
     },
     {

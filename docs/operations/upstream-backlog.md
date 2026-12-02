@@ -1,6 +1,6 @@
 # 官方更新待办
 
-审查进度已到 [v0.1.14-nightly.20261202.5611](https://github.com/pingdotgg/t3code/releases/tag/v0.1.14-nightly.20261202.5611)。5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中同机移动会话与侧栏新建加号后经确认采纳。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。
+审查进度已到 [v0.1.14-nightly.20261202.5611](https://github.com/pingdotgg/t3code/releases/tag/v0.1.14-nightly.20261202.5611)。5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。
 
 按功能查阅下面的记录。每个条目保留官方来源、现行行为和重看条件。[编辑台账](upstream/backlog.json) · [下次怎样核对](#维护方式)
 
@@ -1428,7 +1428,7 @@
 
   本版 PullRequestFilterSearchScreen.tsx 中仍可定位到上游更改前的代码片段。
 
-  **重看条件**　改动标签颜色索引时，验证 constructor 和 **proto** 等合法标签名。 [#43913](https://github.com/pingdotgg/t3code/pull/43913) [ec29fb35](https://github.com/pingdotgg/t3code/commit/ec29fb35d5a76fc244cd50553575b4a25f83fd0e)
+  **重看条件**　改动标签颜色索引时，验证 `constructor` 和 `__proto__` 等合法标签名。 [#43913](https://github.com/pingdotgg/t3code/pull/43913) [ec29fb35](https://github.com/pingdotgg/t3code/commit/ec29fb35d5a76fc244cd50553575b4a25f83fd0e)
 
 - **选择关联 PR 时匹配希腊语两种小写 sigma**（工单与 PR）
 
@@ -2108,7 +2108,7 @@
 
   本版的 pullRequestFilesViewed.ts 仍是这笔上游修改之前的版本。
 
-  **重看条件**　标记名为 constructor 或 **proto** 的文件并重开审查。 [#45729](https://github.com/pingdotgg/t3code/pull/45729) [2edd31c3](https://github.com/pingdotgg/t3code/commit/2edd31c381338b62e5786b2611c353360c008793)
+  **重看条件**　标记名为 `constructor` 或 `__proto__` 的文件并重开审查。 [#45729](https://github.com/pingdotgg/t3code/pull/45729) [2edd31c3](https://github.com/pingdotgg/t3code/commit/2edd31c381338b62e5786b2611c353360c008793)
 
 - **Android 关闭添加菜单时仍能选取照片**（移动端）
 
