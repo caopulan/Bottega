@@ -306,6 +306,66 @@ it("keeps the chosen comment order when the right panel remounts the tab", async
     .toBeVisible();
 });
 
+it("keeps an opened resolved conversation open when the right panel remounts the tab", async ({
+  task,
+}) => {
+  setup();
+  // A fresh pull request per attempt, so a retry does not inherit the remembered open card.
+  const resolvedConversationAttempt = task.result?.retryCount ?? 0;
+  const value: PullRequestDetailView = {
+    ...detail,
+    url: `https://github.com/owner/repo/pull/resolved-${resolvedConversationAttempt}`,
+    reviewThreads: [
+      {
+        id: "resolved-review",
+        path: "README.md",
+        line: 1,
+        side: "right",
+        isResolved: true,
+        isOutdated: false,
+        comments: [
+          {
+            id: "review-remark",
+            author: { login: "reviewer", name: null, avatarUrl: null },
+            body: Array.from({ length: 20 }, (_, index) => `Review paragraph ${index}`).join(
+              "\n\n",
+            ),
+            createdAt: "2026-09-01T00:00:00Z",
+            url: null,
+          },
+        ],
+      },
+    ],
+  };
+  localStorage.setItem(
+    "t3code:pull-request-comment-filter:v1",
+    JSON.stringify({ bots: false, resolved: true }),
+  );
+  try {
+    {
+      await using screen = await render(value);
+      await userEvent.click(screen.getByRole("button", { name: "Resolved", exact: true }));
+      await userEvent.click(screen.getByRole("button", { name: "Show full comment" }));
+      await expect.element(screen.getByRole("button", { name: "Show less" })).toBeVisible();
+    }
+    {
+      // Switching to another right-panel tab unmounts the pull request surface.
+      await using screen = await render(value);
+      const resolved = screen.getByRole("button", { name: "Resolved", exact: true });
+      await expect.element(resolved).toBeVisible();
+      expect(resolved.element().getAttribute("aria-expanded")).toBe("true");
+      await expect.element(screen.getByRole("button", { name: "Show less" })).toBeVisible();
+      await userEvent.click(resolved);
+    }
+    await using screen = await render(value);
+    const resolved = screen.getByRole("button", { name: "Resolved", exact: true });
+    await expect.element(resolved).toBeVisible();
+    expect(resolved.element().getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    localStorage.removeItem("t3code:pull-request-comment-filter:v1");
+  }
+});
+
 it("comes back at the scroll position it left when the right panel remounts the tab", async () => {
   setup();
   const body = Array.from({ length: 80 }, (_, index) => `Paragraph ${index}`).join("\n\n");
