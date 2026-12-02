@@ -60,6 +60,7 @@
     "@exodus/bytes": "1.15.1",
     "@expo-google-fonts/dm-sans": "^0.4.2",
     "@expo/metro-runtime": "~58.0.17",
+    "@expo/plist": "0.10.2",
     "@expo/ui": "58.0.29",
     "@formatjs/intl-displaynames": "6.8.13",
     "@formatjs/intl-getcanonicallocales": "2.5.6",

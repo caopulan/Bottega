@@ -115,6 +115,21 @@ index 29e4f1566d188665e301d32bc1ad85640f83e68c..629e547d8604757e89dd571eab7ad43f
      do {
        let initialState = LiveActivityAttributes.ContentState(name: name, props: props)
        let activity = try Activity.request(
+diff --git a/ios/Widgets/TimelineEntry.swift b/ios/Widgets/TimelineEntry.swift
+--- a/ios/Widgets/TimelineEntry.swift
++++ b/ios/Widgets/TimelineEntry.swift
+@@ -5,4 +5,11 @@ public struct WidgetsTimelineEntry: WidgetKit.TimelineEntry {
+   public let name: String
+   public let props: [String: Any]?
+   public let entryIndex: Int?
++
++  public init(date: Date, name: String, props: [String: Any]?, entryIndex: Int?) {
++    self.date = date
++    self.name = name
++    self.props = props
++    self.entryIndex = entryIndex
++  }
+ }
 diff --git a/ios/Widgets/Utils.swift b/ios/Widgets/Utils.swift
 index 76b2199c2d3f879463fed5d2bd49038b0428a2e7..6cb52c3de4ad9696bc0c51ad62401cce96f405e7 100644
 --- a/ios/Widgets/Utils.swift
