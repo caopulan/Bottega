@@ -93,9 +93,6 @@ import { useEnvironmentQuery } from "../../state/query";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { sourceControlEnvironment } from "../../state/sourceControl";
-import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
-import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
-import { useQuietThreadShell } from "../../state/entities";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
@@ -1467,17 +1464,11 @@ export type WorkspaceFolderTarget = ScopedThreadRef & {
 
 export function AddProjectLocalFolderScreen(props: {
   readonly environmentId?: string | string[];
-  readonly workspace?: WorkspaceFolderTarget;
+  readonly workspace?: WorkspaceFolderTarget & { readonly canMove: boolean };
 }) {
   const { workspace } = props;
   const environment = useEnvironmentFromParam(workspace?.environmentId ?? props.environmentId);
-  const workspaceThread = useQuietThreadShell(workspace ?? null);
-  const canMoveWorkspace = useCanMoveThreadWorkspace(workspace?.environmentId ?? null);
-  const workspaceAvailable =
-    workspace === undefined ||
-    (workspaceThread !== null &&
-      canMoveWorkspace &&
-      threadWorkspaceMoveAvailability(workspaceThread) === "available");
+  const workspaceAvailable = workspace?.canMove ?? true;
   const moving = useRef(false);
   const canCreateProject = useEnvironmentScope(
     environment?.environmentId ?? null,
