@@ -173,7 +173,7 @@ bottom of the project to reveal ten more threads at a time, including snoozed an
 **Show fewer** returns to the active list and moves snoozed and settled threads back to their
 sections below the folders.
 
-Click a project to open or close its folder. Use the pen button or a right-click to start a thread
+Click a project to open or close its folder. Use the plus button or a right-click to start a thread
 there. You can drag threads onto the composer to mention them. Each device can choose the flat
 sidebar in **Settings → Labs → Boring sidebar (group by project)**.
 
