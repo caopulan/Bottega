@@ -3489,7 +3489,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
         return;
       }
-      if (isInsideKeybindingCapture(event.target)) return;
+      if (event.isComposing || event.keyCode === 229 || isInsideKeybindingCapture(event.target))
+        return;
       const command = resolveShortcutCommand(event, keybindings, {
         platform: navigator.platform,
         context: threadShortcutContext(routeThreadRef),

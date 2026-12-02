@@ -68,6 +68,20 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   });
   const composer = page.getByTestId("composer-editor");
   await userEvent.click(composer);
+  for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+    await act(() =>
+      composer.element().dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "e",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+          ...composition,
+        }),
+      ),
+    );
+    expect(router.history.location.pathname).toBe(path(first.id));
+  }
   await userEvent.keyboard("{Control>}e{/Control}");
   await vi.waitFor(() => expect(router.history.location.pathname).toBe(path(second.id)));
   await userEvent.click(composer);

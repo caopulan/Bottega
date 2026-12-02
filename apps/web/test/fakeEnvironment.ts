@@ -12,6 +12,7 @@ import {
   OrchestrationV2DispatchCommandError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2ThreadHistoryPage,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -236,6 +237,8 @@ export interface FakeThread {
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
   readonly olderSettled?: true;
+  /** A prefix omitted from the socket snapshot and served by the history endpoint. */
+  readonly earlierItems?: { readonly count: number; readonly onRead: () => Promise<void> };
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -520,9 +523,23 @@ const handlers: Record<string, (input: never) => unknown> = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
     const thread = threads.find((candidate) => candidate.id === input.threadId);
     if (!thread) return Stream.never;
+    const projection = projectionOf(thread);
+    const earlier = thread.earlierItems?.count ?? 0;
     return subscribe<OrchestrationV2ThreadStreamItem>(
       [
-        { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
+        {
+          kind: "snapshot",
+          snapshotSequence: sequence,
+          projection:
+            earlier > 0
+              ? {
+                  ...projection,
+                  turnItems: projection.turnItems.slice(earlier),
+                  visibleTurnItems: projection.visibleTurnItems.slice(earlier),
+                }
+              : projection,
+          ...(earlier > 0 ? { historyCursor: String(earlier), hasMoreHistory: true } : {}),
+        },
         { kind: "synchronized" },
       ],
       (queue) => {
@@ -600,6 +617,7 @@ export const fakeDriver = {
 export type FakeDriver = typeof fakeDriver;
 
 const realFetch = globalThis.fetch;
+const encodeHistoryPage = Schema.encodeSync(OrchestrationV2ThreadHistoryPage);
 const encodedDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
   Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor)(descriptor),
 );
@@ -647,6 +665,24 @@ export function installFakeEnvironment(
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });
+    }
+    const older = fixtures.find(
+      (thread) =>
+        thread.earlierItems && url.pathname === `/api/orchestration/threads/${thread.id}/history`,
+    );
+    if (
+      older?.earlierItems &&
+      url.searchParams.get("cursor") === String(older.earlierItems.count)
+    ) {
+      await older.earlierItems.onRead();
+      return json(
+        encodeHistoryPage({
+          snapshotSequence: sequence,
+          items: projectionOf(older).visibleTurnItems.slice(0, older.earlierItems.count),
+          nextCursor: null,
+          hasMoreHistory: false,
+        }),
+      );
     }
     // Snapshot endpoints fall back to the socket, which serves the same fixtures.
     if (/^\/(api|oauth|\.well-known)\//.test(url.pathname)) return json({}, 404);

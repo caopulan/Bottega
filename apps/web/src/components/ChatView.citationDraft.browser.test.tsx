@@ -16,8 +16,7 @@ import "~/components/ChatView";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadShells } from "~/state/threads";
+import { waitForThreadShell } from "~/state/entities";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -70,13 +69,7 @@ it("an unsaved citation comment survives leaving the thread and coming back", as
     router: false,
   });
   // Before the shell lists the next thread, its route remounts the view.
-  await vi.waitFor(() =>
-    expect(
-      appAtomRegistry.get(
-        environmentThreadShells.quietThreadShellAtom(scopeThreadRef(ENVIRONMENT_ID, empty.id)),
-      ),
-    ).not.toBeNull(),
-  );
+  expect(await waitForThreadShell(scopeThreadRef(ENVIRONMENT_ID, empty.id))).toBe(true);
   const comment = page.getByLabelText("Comment on selected text");
   await userEvent.click(page.getByRole("button", { name: "Add comment to citation" }));
   await expect.element(comment).toHaveFocus();
