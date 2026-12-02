@@ -4103,6 +4103,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     expected: Schema.NullOr(Schema.Literals(["pending", "departing", "departed", "failed"])),
+    expectedHandoffId: Schema.optional(TrimmedNonEmptyString),
+    expectedWorkspace: Schema.optional(
+      Schema.Struct({
+        projectId: ProjectId,
+        worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+        workspaceRoot: Schema.optional(TrimmedNonEmptyString),
+      }),
+    ),
     handoff: Schema.NullOr(OrchestrationV2ThreadHandoff),
     acceptRequestId: Schema.optional(TurnItemId),
   }),
