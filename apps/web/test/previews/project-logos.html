@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>项目 logo 滚动预览</title>
+  </head>
+  <body>
+    <main id="preview"></main>
+    <script type="module">
+      import { createElement } from "react";
+      import { createRoot } from "react-dom/client";
+      import { ProjectLogosPreview } from "./project-logos.tsx";
+      createRoot(document.getElementById("preview")).render(createElement(ProjectLogosPreview));
+    </script>
+  </body>
+</html>

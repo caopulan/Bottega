@@ -1,0 +1,120 @@
+@import "tailwindcss" source(none);
+@source "./project-logos.tsx";
+@source "../../src/components/sidebar/SidebarScrolledProjects.tsx";
+@source "../../src/components/ui/button.tsx";
+@source "../../src/components/ProjectMonogram.tsx";
+@source "../../src/projectIconColors.ts";
+
+@theme inline {
+  --color-ring: var(--ring, Highlight);
+  --color-accent: var(--accent, ButtonFace);
+  --color-foreground: var(--foreground, CanvasText);
+  --color-muted-foreground: var(--muted-foreground, GrayText);
+}
+
+:root {
+  color-scheme: light dark;
+  --control-radius: 6px;
+}
+.preview-panel {
+  --line: var(--border, color-mix(in srgb, CanvasText 14%, transparent));
+  width: min(100%, 326px);
+  height: 420px;
+  display: flex;
+  flex-direction: column;
+  margin-inline: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 12px);
+  background: var(--card, Canvas);
+  color: var(--foreground, CanvasText);
+  font: 14px/1.4 var(--font-sans, system-ui, sans-serif);
+}
+.preview-panel header,
+.preview-panel h1,
+.preview-panel .reset,
+.preview-groups,
+.preview-groups button,
+.folder {
+  display: flex;
+  align-items: center;
+}
+.preview-panel header {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.preview-panel h1 {
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.preview-panel .reset {
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted-foreground, GrayText);
+}
+.preview-panel button {
+  cursor: pointer;
+}
+.preview-panel button:focus-visible,
+.preview-viewport:focus-visible {
+  outline: 2px solid var(--ring, Highlight);
+  outline-offset: -2px;
+}
+.preview-groups {
+  flex: none;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+.preview-groups button {
+  flex: none;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 2px 9px;
+  font-size: 12px;
+}
+.preview-groups button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.preview-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  margin-top: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.folder {
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-weight: 600;
+  text-align: start;
+}
+.folder:hover,
+.reset:hover {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.folder > svg:last-child {
+  margin-left: auto;
+  color: var(--muted-foreground, GrayText);
+}
+.folder[aria-expanded="false"] > svg:last-child {
+  rotate: -90deg;
+}
+.session {
+  padding: 4px 0 4px 32px;
+  font-size: 13px;
+  color: var(--muted-foreground, GrayText);
+}
+.session + li:has(.folder) {
+  margin-top: 6px;
+}
