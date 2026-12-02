@@ -33,10 +33,9 @@ function pullRequestUrlHash(url: string | null | undefined): string {
 }
 
 function normalizePullRequestCommentAnchor(anchor: string): string {
-  return anchor.replace(
-    /^(?:r|discussion-diff-)(\d+)(?:[LR]\d+(?:-[LR]\d+)?)?$/i,
-    "discussion_r$1",
-  );
+  return anchor
+    .toLowerCase()
+    .replace(/^(?:r|discussion-diff-)(\d+)(?:[LR]\d+(?:-[LR]\d+)?)?$/i, "discussion_r$1");
 }
 
 // GitHub pull request tabs and their GitLab merge request equivalents. Forgejo and Gitea spell the
@@ -118,6 +117,7 @@ export function parsePullRequestAnchor(url: string | null | undefined): PullRequ
   }
   const fallback = pullRequestPathTab(parsed.pathname);
   const anchor = pullRequestUrlHash(url);
+  const isGitLabMergeRequest = /\/-\/merge_requests\/\d+(?:\/|$)/i.test(parsed.pathname);
   const gitLab = gitLabDiffAnchor(
     anchor,
     /\/-\/merge_requests\/\d+\/diffs\/?$/i.test(parsed.pathname)
@@ -150,7 +150,8 @@ export function parsePullRequestAnchor(url: string | null | undefined): PullRequ
     };
   }
   if (
-    /^(?:(?:issuecomment-|pullrequestreview-|discussion_r|r|commitcomment-|event-|note_|comment-)\d+|discussion-diff-\d+(?:[LR]\d+(?:-[LR]\d+)?)?)$/i.test(
+    (isGitLabMergeRequest && /^note_\d+$/i.test(anchor)) ||
+    /^(?:(?:issuecomment-|pullrequestreview-|discussion_r|r|commitcomment-|event-|comment-)\d+|discussion-diff-\d+(?:[LR]\d+(?:-[LR]\d+)?)?)$/i.test(
       anchor,
     )
   ) {
@@ -163,7 +164,10 @@ export function pullRequestAnchorMatchesUrl(
   anchor: string,
   url: string | null | undefined,
 ): boolean {
-  return normalizePullRequestCommentAnchor(pullRequestUrlHash(url)) === anchor;
+  return (
+    normalizePullRequestCommentAnchor(pullRequestUrlHash(url)) ===
+    normalizePullRequestCommentAnchor(anchor)
+  );
 }
 
 interface AnchoredComment {
