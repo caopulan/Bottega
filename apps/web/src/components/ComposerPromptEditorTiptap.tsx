@@ -493,6 +493,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     if (!current || current.type.name !== "composer-citation") return false;
     const currentCitation = current.attrs.citation as AssistantCitation;
     const next = withAssistantCitationComment(currentCitation, comment);
+    if (next.comment === currentCitation.comment) return true;
     const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
       ...current.attrs,
       citation: next,
@@ -2054,6 +2055,7 @@ function ComposerPromptEditorTiptapInner(
       },
       readSnapshot,
       isCaretOnVisualEdge: (edge) => {
+        if (!editor?.isEditable || editor.view.composing) return false;
         const snapshot = readSnapshot();
         if (snapshot.value.length === 0) return true;
         const beforeCaret = snapshot.value.slice(0, snapshot.expandedCursor);

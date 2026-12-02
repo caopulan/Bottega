@@ -2051,7 +2051,6 @@ function OpenCommandPaletteDialog(props: {
     return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
   });
 
-  const folderMoveRequest = useRef(0);
   const handleAddProjectForEnvironment = async (input: {
     readonly environmentId: EnvironmentId;
     readonly rawCwd: string;
@@ -2103,7 +2102,7 @@ function OpenCommandPaletteDialog(props: {
     const draftId = currentView?.draftToMove;
     const draft = draftId && useComposerDraftStore.getState().getDraftSession(draftId);
     const palette = useCommandPaletteStore.getState();
-    const request = ++folderMoveRequest.current;
+    const moveIsCurrent = draftId ? browseNavigation.begin() : null;
     const moveTo = (project: Project) => {
       const store = useComposerDraftStore.getState();
       if (
@@ -2111,7 +2110,7 @@ function OpenCommandPaletteDialog(props: {
         !draft ||
         draft.promotedTo != null ||
         draft.environmentId !== project.environmentId ||
-        request !== folderMoveRequest.current ||
+        !moveIsCurrent?.() ||
         useCommandPaletteStore.getState() !== palette ||
         store.getDraftSession(draftId) !== draft ||
         !composerDraftHasUserContent(store.getComposerDraft(draftId))
