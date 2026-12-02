@@ -160,7 +160,10 @@ interface PromptStashStoreState {
     durable: boolean;
   };
   /** durable=false means removal was not persisted and reload would restore the entry. */
-  takeEntry: (entryId: string) => { entry: PromptStashEntry | null; durable: boolean };
+  takeEntry: (
+    entryId: string,
+    restoreOldest?: PromptStashEntry | null,
+  ) => { entry: PromptStashEntry | null; durable: boolean };
   /** attached=false means the entry disappeared while encoding, so images could not be saved. */
   finalizeEntryImages: (
     entryId: string,
@@ -185,11 +188,20 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
     set(() => ({ entries: nextEntries }));
     return { evicted, written: true, durable };
   },
-  takeEntry: (entryId) => {
+  takeEntry: (entryId, restoreOldest) => {
     const entries = latestEntries(get().entries);
     const entry = entries.find((candidate) => candidate.id === entryId) ?? null;
-    if (!entry) return { entry: null, durable: true };
     const nextEntries = entries.filter((candidate) => candidate.id !== entryId);
+    // A refused queue move rolls its eviction back in the same storage write.
+    if (
+      restoreOldest &&
+      nextEntries.length < MAX_STASH_ENTRIES &&
+      !nextEntries.some((item) => item.id === restoreOldest.id)
+    ) {
+      nextEntries.push(restoreOldest);
+    } else if (!entry) {
+      return { entry: null, durable: true };
+    }
     const { durable } = persistEntries(nextEntries);
     unpersistedFinalizedEntryIds.delete(entryId);
     set(() => ({ entries: nextEntries }));

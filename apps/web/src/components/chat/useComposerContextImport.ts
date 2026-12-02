@@ -97,7 +97,9 @@ export function useComposerContextImport(input: {
   readonly composerFilesRef: ChatComposerProps["composerFilesRef"];
   readonly promptRef: RefObject<string>;
   readonly pendingThreadImportsRef: RefObject<Map<string, number>>;
-  readonly addComposerFilesToDraft: (files: ComposerFileAttachment[]) => string[];
+  readonly addComposerFilesToDraft: (files: ComposerFileAttachment[]) => {
+    readonly committedIds: ReadonlyArray<string>;
+  };
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
 }) {
@@ -236,11 +238,7 @@ export function useComposerContextImport(input: {
             sizeBytes: file.size,
           }),
       );
-    if (
-      !replacesFileMarker &&
-      (pendingThreadImportsRef.current.get(importTargetKey) ?? 0) > 0 &&
-      countReservedAttachments() >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS
-    ) {
+    if (!replacesFileMarker && countReservedAttachments() >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
       fail(m(msg("The attachment limit has been reached.")));
       return;
     }
@@ -269,7 +267,7 @@ export function useComposerContextImport(input: {
       if (!accepted.includes(localId))
         fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
     } else {
-      const accepted = addComposerFilesToDraft([
+      const { committedIds } = addComposerFilesToDraft([
         {
           type: "file",
           id: localId,
@@ -279,7 +277,7 @@ export function useComposerContextImport(input: {
           file,
         },
       ]);
-      if (!accepted.includes(localId))
+      if (!committedIds.includes(localId))
         fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
     }
   };
@@ -381,6 +379,7 @@ export function useComposerContextImport(input: {
             (entry) => terminalContextDedupKey(entry) === dedupKey,
           );
           rewritten.set(record.contextId, terminalContextReference(kept ?? draft).contextId);
+
           break;
         }
         case "review-comment": {
