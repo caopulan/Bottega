@@ -14,6 +14,7 @@ const frame = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       type: Schema.String,
+      timestamp: Schema.optionalKey(Schema.String),
       payload: Schema.Record(Schema.String, Schema.Unknown),
     }),
   ),
@@ -156,6 +157,9 @@ async function readTurn(
             trace.blocks.push({
               ...block,
               key: "parent:" + parent.nativeId + ":" + block.key,
+              ...(block.callKey
+                ? { callKey: "parent:" + parent.nativeId + ":" + block.callKey }
+                : {}),
               step: 0,
               carried: true,
             });
@@ -168,6 +172,7 @@ async function readTurn(
       matched = false;
     let priorTurn: string | null = null;
     const toolNames = new Map<string, string>();
+    const calls = new Map<string, string>();
     while (position < body.length) {
       const next = body.indexOf(10, position);
       if (next < 0) {
@@ -214,7 +219,13 @@ async function readTurn(
         const usage = asObject(p.usage);
         const total = count(usage?.total_tokens);
         if (total !== null) {
+          const time = Date.parse(parsed.timestamp ?? "");
+          const cached = count(
+            usage?.cached_input_tokens ?? asObject(usage?.input_tokens_details)?.cached_tokens,
+          );
           trace.reports.push({
+            ...(Number.isSafeInteger(time) && time >= 0 ? { time } : {}),
+            ...(cached === null ? {} : { cachedTokens: cached }),
             step,
             usedTokens: total,
             inputTokens: count(usage?.input_tokens),
@@ -232,6 +243,7 @@ async function readTurn(
         text: string | null,
         phase: TraceBlock["phase"],
         estimatedTokens?: number | null,
+        callKey?: string,
       ) => {
         trace.blocks.push({
           key: "native:" + byte + ":" + slot++,
@@ -243,6 +255,7 @@ async function readTurn(
           carried,
           phase,
           ...(estimatedTokens === undefined ? {} : { estimatedTokens }),
+          ...(callKey ? { callKey } : {}),
         });
       };
       switch (p.type) {
@@ -265,6 +278,8 @@ async function readTurn(
               text.trimStart().startsWith("<environment_context>")
             ) {
               add("instructions", "workspace context", null, "input", estimateTextTokens(text));
+            } else if (/^\s*<skill>\s*<name>[^<]+<\/name>/.test(text)) {
+              add("instructions", "skill", text, "input");
             } else if (text.startsWith("[Historical ")) {
               add("handoff", "", text, "input");
             } else add("user", "", text, "input");
@@ -311,12 +326,20 @@ async function readTurn(
         case "function_call": {
           const name = stringValue(p.name);
           toolNames.set(stringValue(p.call_id), name);
+          calls.set(stringValue(p.call_id), "native:" + byte + ":" + slot);
           add("call", name, stringValue(p.input ?? p.arguments), "response");
           break;
         }
         case "custom_tool_call_output":
         case "function_call_output":
-          add("result", toolNames.get(stringValue(p.call_id)) ?? "", content(p.output), "input");
+          add(
+            "result",
+            toolNames.get(stringValue(p.call_id)) ?? "",
+            content(p.output),
+            "input",
+            undefined,
+            calls.get(stringValue(p.call_id)),
+          );
           break;
         case "compaction":
         case "context_compaction":

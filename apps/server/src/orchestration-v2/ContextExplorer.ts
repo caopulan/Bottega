@@ -31,7 +31,12 @@ import { readAntigravityContextTrace } from "../provider/acp/AntigravityContextT
 import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_INPUT } from "@t3tools/contracts";
 import * as Threads from "./ThreadManagementService.ts";
 import { contextSourceItemTypes } from "./contextSources.ts";
-import { traceEntry, type TraceBlock, type TurnTrace } from "./contextTraceData.ts";
+import {
+  contextTimeline,
+  traceEntry,
+  type TraceBlock,
+  type TurnTrace,
+} from "./contextTraceData.ts";
 
 export class ContextExplorer extends Context.Service<
   ContextExplorer,
@@ -54,6 +59,9 @@ function savedBlocks(item: OrchestrationV2TurnItem): TraceBlock[] {
     key: item.id + "/" + kind,
     kind,
     source: "saved",
+    ...(kind === "result" && (item.type === "dynamic_tool" || item.type === "command_execution")
+      ? { callKey: item.id + "/call" }
+      : {}),
     title,
     text,
     phase,
@@ -330,11 +338,19 @@ export const layer = Layer.effect(
       return { trace, basis: "saved" as const };
     });
     const cache = yield* Cache.make({ capacity: 3, timeToLive: "15 seconds", lookup: loadTrace });
+    const timelines = yield* Cache.make({
+      capacity: 96,
+      timeToLive: "2 minutes",
+      lookup: (key: TraceKey) =>
+        Cache.get(cache, key).pipe(Effect.map(({ trace }) => contextTimeline(trace))),
+    });
     const read = Effect.fn("ContextExplorer.read")(function* (input: ContextExplorerInput) {
       yield* threads.ensureLegacyTranscript(input.threadId);
       if (input.view === "turns") {
-        const rows = yield* sql<ContextTurn>`
-        SELECT r.run_id AS id,r.ordinal, json_extract(r.payload_json,'$.modelSelection.instanceId') AS instanceId,
+        const pageSize = input.timeline ? 6 : 40;
+        const rows = yield* sql<ContextTurn & { attempt: string | null; status: string }>`
+        SELECT r.run_id AS id,r.ordinal, r.status, json_extract(r.payload_json,'$.activeAttemptId') AS attempt,
+          json_extract(r.payload_json,'$.startedAt') AS startedAt, json_extract(r.payload_json,'$.completedAt') AS completedAt, json_extract(r.payload_json,'$.modelSelection.instanceId') AS instanceId,
           json_extract(r.payload_json,'$.modelSelection.model') AS model,
           (SELECT json_extract(t.payload_json,'$.tokenUsage.usedTokens') FROM orchestration_v2_projection_provider_turns t
            WHERE t.thread_id=r.thread_id AND json_extract(t.payload_json,'$.promptDropped') IS NOT 1 AND t.run_attempt_id=json_extract(r.payload_json,'$.activeAttemptId')
@@ -342,8 +358,26 @@ export const layer = Layer.effect(
            ORDER BY t.ordinal DESC LIMIT 1) AS usedTokens
         FROM orchestration_v2_projection_runs r JOIN orchestration_v2_projection_threads owner ON owner.thread_id=r.thread_id AND owner.deleted_at IS NULL WHERE r.thread_id=${input.threadId}
          AND r.ordinal<${input.before ?? Number.MAX_SAFE_INTEGER} AND r.status!='rolled_back'
-        ORDER BY r.ordinal DESC LIMIT 41`.pipe(NodeSqliteClient.readOnly);
-        return { view: "turns" as const, turns: rows.slice(0, 40), earlier: rows[40] ?? null };
+        ORDER BY r.ordinal DESC LIMIT ${pageSize + 1}`.pipe(NodeSqliteClient.readOnly);
+        const turns = yield* Effect.forEach(
+          rows.slice(0, pageSize),
+          ({ attempt, status, ...turn }, index) =>
+            input.timeline
+              ? Cache.get(
+                  timelines,
+                  new TraceKey({
+                    threadId: input.threadId,
+                    runId: turn.id,
+                    version: [
+                      attempt,
+                      status,
+                      index === 0 && !input.before ? input.revision : turn.id,
+                    ].join("\n"),
+                  }),
+                ).pipe(Effect.map((timeline) => ({ ...turn, timeline })))
+              : Effect.succeed(turn),
+        );
+        return { view: "turns" as const, turns, earlier: rows[pageSize] ?? null };
       }
       const { runs, thread: owner } = yield* threads.getThreadRecords(input.threadId, ["runs"], {
         runIds: [input.runId],
@@ -393,23 +427,60 @@ export const layer = Layer.effect(
               (mode !== "response" || b.phase === "response"),
         );
       const groups = new Map<
-        ContextKind,
-        { kind: ContextKind; count: number; estimatedTokens: number | null }
+        ContextKind | "skill",
+        { kind: ContextKind; skill?: boolean; count: number; estimatedTokens: number | null }
       >();
-      const rows = entries.map(traceEntry);
+      const selectable = input.added
+        ? entries.filter(
+            (b) =>
+              !b.carried &&
+              (input.added === "turn" || (b.phase === "input" ? b.step : b.step + 1) === step),
+          )
+        : entries;
+      const rows = selectable.map(traceEntry);
       for (const row of rows) {
-        const group = groups.get(row.kind) ?? { kind: row.kind, count: 0, estimatedTokens: null };
+        const key = row.skill ? "skill" : row.kind;
+        const group = groups.get(key) ?? {
+          kind: row.kind,
+          ...(row.skill ? { skill: true } : {}),
+          count: 0,
+          estimatedTokens: null,
+        };
         group.count++;
         if (row.estimatedTokens !== null)
           group.estimatedTokens = (group.estimatedTokens ?? 0) + row.estimatedTokens;
-        groups.set(row.kind, group);
+        groups.set(key, group);
       }
-      const filtered =
-        input.kind === undefined ? rows : rows.filter((row) => row.kind === input.kind);
+      const search = input.search?.trim().toLowerCase();
+      const fullText = search ? new Map(trace.blocks.map((b) => [b.key, b.text])) : null;
+      const filtered = rows.filter(
+        (row) =>
+          (input.skill === undefined || Boolean(row.skill) === input.skill) &&
+          (!input.kind || row.kind === input.kind) &&
+          (!input.kinds || input.kinds.includes(row.kind)) &&
+          (!search ||
+            row.title.toLowerCase().includes(search) ||
+            fullText?.get(row.key)?.toLowerCase().includes(search) ||
+            (row.callKey && fullText?.get(row.callKey)?.toLowerCase().includes(search))),
+      );
+      if (input.sort === "size")
+        filtered.sort((a, b) => (b.estimatedTokens ?? -1) - (a.estimatedTokens ?? -1));
+      if (input.sort === "name") filtered.sort((a, b) => a.title.localeCompare(b.title));
+      if (input.sort === "recent") filtered.reverse();
       const offset = input.offset ?? 0,
         page = filtered.slice(offset, offset + 50);
+      const current = trace.blocks.filter((b) => !b.carried && b.step === step);
+      const briefEntry = (b: TraceBlock | undefined) => (b ? traceEntry(b) : null);
       return {
         view: "events" as const,
+        brief: {
+          user: briefEntry(trace.blocks.find((b) => !b.carried && b.kind === "user")),
+          input: briefEntry(current.findLast((b) => b.phase === "input" && b.kind !== "user")),
+          response: briefEntry(
+            current.findLast((b) => b.phase === "response" && b.kind !== "reasoning") ??
+              current.findLast((b) => b.phase === "response"),
+          ),
+        },
         basis,
         hasSubmittedPrompt: trace.submittedPrompt !== undefined,
         selectedStep: step,

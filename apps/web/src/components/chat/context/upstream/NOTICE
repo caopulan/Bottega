@@ -1,0 +1,9 @@
+dsh-context 0.90.1 by bowenliang123, Apache-2.0
+https://github.com/bowenliang123/dsh-context/tree/5d8f87c6e0ad5cee8148a91c57f9a614bac6e8c7
+charts.js bundles the timeline chart, timeline overview, request detail, legend,
+stacked bar, tool call and schema cards, and formatters from that revision, with React external.
+The five stylesheets are upstream originals. messages.json contains the
+corresponding subset of the upstream translation dictionaries.
+
+Regenerate with node scripts/vendor-context-charts.mjs /path/to/pinned/upstream.
+T3 adapts the legend label and uses the recorded tool-result preview when DSH call metadata is unavailable.

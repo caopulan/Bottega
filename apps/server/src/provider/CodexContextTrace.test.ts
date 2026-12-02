@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import { it, expect } from "vite-plus/test";
+import { contextTimeline } from "../orchestration-v2/contextTraceData.ts";
 import { readCodexContextTrace } from "./CodexContextTrace.ts";
 
 it("bounds each request to its linked native turns and keeps opaque reasoning and instructions out of text", async () => {
@@ -28,6 +29,7 @@ it("bounds each request to its linked native turns and keeps opaque reasoning an
     frame("event_msg", { type: "task_started", turn_id: turn }) +
     frame("turn_context", { turn_id: turn }) +
     message("developer", "private setup") +
+    message("user", "<skill><name>fixture</name>instructions</skill>") +
     message("user", "read a file") +
     frame("response_item", {
       type: "custom_tool_call",
@@ -48,7 +50,7 @@ it("bounds each request to its linked native turns and keeps opaque reasoning an
     message("assistant", "simulation") +
     frame("token_usage_record", {
       turn_id: turn,
-      usage: { total_tokens: 130, input_tokens: 125, output_tokens: 5 },
+      usage: { total_tokens: 130, input_tokens: 125, cached_input_tokens: 60, output_tokens: 5 },
     });
   await NodeFSP.writeFile(
     file,
@@ -82,6 +84,17 @@ it("bounds each request to its linked native turns and keeps opaque reasoning an
     text: "mode = simulation",
   });
   expect(trace?.blocks.find((b) => b.kind === "reasoning")).toMatchObject({ step: 2, text: null });
+  if (!trace) throw new Error("Expected native context");
+  const { points, bands } = contextTimeline(trace);
+  expect(points.map((p) => p.step)).toEqual([1, 2]);
+  expect(points[0]?.tokens.skill).toBeGreaterThan(0);
+  expect(points[0]?.tokens.result).toBeUndefined();
+  expect(points[0]?.tokens.call).toBeUndefined();
+  expect(points[1]).toMatchObject({ input: 125, output: 5, cache: 60 });
+  expect(points[1]?.tokens.result).toBeGreaterThan(0);
+  const call = bands.find((b) => b.kind === "call");
+  expect(call?.start).toBe(2);
+  expect(trace.blocks.find((b) => b.kind === "result")?.callKey).toBe(call?.key);
   const text = trace?.blocks.map((b) => b.text).join("\n");
   for (const hidden of [
     "native base",

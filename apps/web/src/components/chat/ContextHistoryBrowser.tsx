@@ -1,560 +1,402 @@
-import type {
-  ContextEntry,
-  ContextKind,
-  ContextTurn,
-  RunId,
-  ScopedThreadRef,
-  ServerProvider,
-} from "@t3tools/contracts";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import { T, useGT, useLocale, useMessages } from "gt-react";
-import {
-  submittedContextPrompt,
-  contextKindLabels,
-  contextSourceLabels,
-  contextModeLabels as modes,
-  type ContextBrowserMode as Mode,
-} from "@t3tools/client-runtime/state/context-details";
-import { useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { orchestrationEnvironment } from "../../state/orchestration";
-import { useEnvironmentQuery } from "../../state/query";
-import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-
-const colors = {
-  system: "bg-guest",
-  instructions: "bg-info",
-  schemas: "bg-warning",
-  user: "bg-primary",
-  assistant: "bg-muted-foreground",
-  reasoning: "bg-update-foreground",
-  call: "bg-update",
-  result: "bg-success",
-  handoff: "bg-success",
-  compaction: "bg-muted-foreground",
-  reference: "bg-info",
-  attachment: "bg-warning",
-} satisfies Record<ContextKind, string>;
+import styles from "./context/context.module.css";
+import type { ContextTurn, ScopedThreadRef } from "@t3tools/contracts";
+import { useEffect, useRef, useState } from "react";
+import { T, useGT, useLocale } from "gt-react";
+import { Gauge, ListTree, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRightPanelStore, type ContextTabView } from "../../rightPanelStore";
+import { useEnvironmentQuery } from "../../state/query";
+import { useContextTimeline } from "./context/useContextTimeline";
+import { contextQuery, ContextBrowserCard, type BrowserFocus } from "./context/ContextBrowserCard";
+import {
+  bandsOf,
+  categories,
+  categoryTotals,
+  color,
+  categoryOf,
+  noop,
+  requestOf,
+  viewsFor,
+} from "./context/presentation";
+import { aggregateByTurn, type SurfaceNode } from "./context/upstream/charts.js";
+import "./context/upstream/timelineChart.css";
+import "./context/upstream/timelineMilestone.css";
+import "./context/upstream/requestDetail.css";
+import "./context/upstream/stackedBar.css";
+import "./context/upstream/detailSections.css";
 interface BrowserProps {
   view?: ContextTabView | undefined;
   progress: string;
   threadRef: ScopedThreadRef;
-  revision: string;
-  providers: readonly ServerProvider[];
+  current: {
+    instance: string | null;
+    owner: string;
+    used: number | null;
+    max: number | null;
+    total: string;
+    switchNotice: string | null;
+  };
 }
-
+const NO_PAGES: readonly number[] = [];
 export function ContextHistoryBrowser(props: BrowserProps) {
-  const gt = useGT();
-  const {
-    compare,
-    pages,
-    runId: selected,
-  } = props.view ?? { compare: false, pages: [], runId: null };
-  const select = (view: ContextTabView) =>
-    useRightPanelStore.getState().setContextTabView(props.threadRef, view);
-  const before = pages.at(-1);
-  const query = useEnvironmentQuery(
-    orchestrationEnvironment.contextExplorer({
-      environmentId: props.threadRef.environmentId,
-      input: {
-        threadId: props.threadRef.threadId,
-        view: "turns",
-        revision: props.revision,
-        ...(before === undefined ? {} : { before }),
-      },
-    }),
-  );
-  const data = query.data?.view === "turns" ? query.data : null;
-  const turn = data?.turns.find((r) => r.id === selected) ?? data?.turns[0];
-  const previous = data?.turns[data.turns.findIndex((r) => r.id === turn?.id) + 1] ?? data?.earlier;
-  function label(r: ContextTurn) {
-    const p = props.providers.find((row) => row.instanceId === r.instanceId);
-    return gt("Turn {number} · {agent} · {model}", {
-      number: r.ordinal,
-      agent: p ? resolveProviderInstanceDisplayName(p) : r.instanceId,
-      model: r.model,
-    });
-  }
-  if (query.error) return <p role="alert">{query.error}</p>;
-  if (!data)
-    return (
-      <p className="text-xs text-muted-foreground">
-        <T>Loading…</T>
-      </p>
-    );
-  return (
-    <div className="space-y-4">
-      {turn && (
-        <div className="flex min-w-0 items-center gap-1">
-          <div className="min-w-0 flex-1">
-            <Select
-              value={turn.id}
-              onValueChange={(value) =>
-                select({
-                  runId: data.turns.find((r) => r.id === value)?.id ?? null,
-                  pages,
-                  compare,
-                })
-              }
-            >
-              <SelectTrigger size="sm" className="w-full" aria-label={gt("Select turn")}>
-                <SelectValue>{label(turn)}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="start">
-                {data.turns.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
-                    {label(r)}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-          {(before !== undefined || data.earlier !== null) && (
-            <>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Earlier turns")}
-                disabled={data.earlier === null}
-                onClick={() => {
-                  const last = data.turns.at(-1);
-                  if (last) {
-                    select({ runId: null, pages: [...pages, last.ordinal], compare });
-                  }
-                }}
-              >
-                <ChevronLeft />
-              </Button>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Newer turns")}
-                disabled={!pages.length}
-                onClick={() => {
-                  select({ runId: null, pages: pages.slice(0, -1), compare });
-                }}
-              >
-                <ChevronRight />
-              </Button>
-            </>
-          )}
-        </div>
-      )}
-      {turn && previous && (
-        <Button
-          size="xs"
-          variant={compare ? "secondary" : "outline"}
-          aria-pressed={compare}
-          onClick={() => select({ runId: turn.id, pages, compare: !compare })}
-        >
-          {gt("Compare previous turn")}
-        </Button>
-      )}
-      {turn ? (
-        <div className="@container">
-          <div className={compare && previous ? "grid gap-3 @min-[640px]:grid-cols-2" : "min-w-0"}>
-            {(compare && previous ? [previous, turn] : [turn]).map((shown) => (
-              <section
-                key={shown.id}
-                aria-label={label(shown)}
-                className={
-                  compare && previous
-                    ? "min-w-0 overflow-hidden rounded-lg border border-border"
-                    : "min-w-0"
-                }
-              >
-                {compare && previous && (
-                  <h3 className="border-b border-border bg-muted/40 px-3 py-1.5 text-xs font-semibold">
-                    {label(shown)}
-                  </h3>
-                )}
-                <div
-                  className={
-                    compare && previous
-                      ? "max-h-56 overflow-y-auto overscroll-contain p-2 @min-[640px]:max-h-[60dvh]"
-                      : ""
-                  }
-                >
-                  <TurnBrowser
-                    turn={shown}
-                    threadRef={props.threadRef}
-                    revision={
-                      before === undefined && data.turns[0]?.id === shown.id
-                        ? props.progress
-                        : shown.id
-                    }
-                  />
-                </div>
-              </section>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          <T>No saved content to measure yet.</T>
-        </p>
-      )}
-    </div>
-  );
-}
-interface TurnProps {
-  turn: ContextTurn;
-  threadRef: ScopedThreadRef;
-  revision: string;
-}
-function TurnBrowser({ turn, threadRef, revision }: TurnProps) {
-  const m = useMessages(),
-    gt = useGT(),
+  const gt = useGT(),
     locale = useLocale();
-  const [step, setStep] = useState<number | undefined>(undefined);
-  const [kind, setKind] = useState<ContextKind | undefined>(undefined);
-  const [mode, setMode] = useState<Mode>("activity");
-  const [offset, setOffset] = useState(0);
-  const query = useEnvironmentQuery(
-    orchestrationEnvironment.contextExplorer({
-      environmentId: threadRef.environmentId,
-      input: {
-        threadId: threadRef.threadId,
-        runId: turn.id,
-        view: "events",
-        revision,
-        offset,
-        mode,
-        ...(kind ? { kind } : {}),
-        ...(step === undefined ? {} : { step }),
-      },
-    }),
+  const { t, Chart, Overview, Detail, Bar, Legend } = viewsFor(locale);
+  const { pages, compare, runId } = props.view ?? { pages: NO_PAGES, compare: false, runId: null };
+  const change = (v: ContextTabView) =>
+    useRightPanelStore.getState().setContextTabView(props.threadRef, v);
+  const before = pages.at(-1);
+  const query = useContextTimeline(props.threadRef, props.progress, pages);
+  const data = query.data;
+  const pinnedStep = props.view?.step;
+  const [hover, setHover] = useState<number | null>(null),
+    [hoverTurn, setHoverTurn] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel the pending pointer preview when the sidebar closes.
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const [gran, setGran] = useState<"step" | "turn">("step"),
+    [mode, setMode] = useState<"total" | "delta">("total");
+  const [dna, setDna] = useState(false),
+    [adaptive, setAdaptive] = useState(false),
+    [overview, setOverview] = useState(false);
+  const [metric, setMetric] = useState<"cache" | "duration">("duration"),
+    [cat, setCat] = useState<string | null>(null);
+  const [focus, setFocus] = useState<BrowserFocus | null>(null);
+  const browserRef = useRef<HTMLDivElement>(null);
+  const series = (data?.turns ?? [])
+    .toReversed()
+    .flatMap((turn) => (turn.timeline?.points ?? []).map((point) => ({ turn, point })))
+    .map(({ turn, point }, i) => ({ turn, point, req: requestOf(turn, point, i + 1) }));
+  const all = series.map((s) => s.req);
+  const display = (gran === "turn" ? aggregateByTurn(all) : all).map((r) => {
+    if (gran !== "turn" && r.step !== undefined) return r;
+    const turn = data?.turns.find((s) => s.ordinal === r.turn);
+    const elapsed = Date.parse(turn?.completedAt ?? "") - Date.parse(turn?.startedAt ?? "");
+    return Number.isFinite(elapsed) && elapsed > 0 ? { ...r, activeMs: elapsed } : r;
+  });
+  const pinnedItem = series.findLast(
+    (s) =>
+      s.turn.id === runId && (gran === "turn" || pinnedStep == null || s.point.step === pinnedStep),
   );
-  const data = query.data?.view === "events" ? query.data : null;
-  if (query.error)
-    return (
-      <p role="alert" className="text-sm text-destructive-foreground">
-        {query.error}
-      </p>
-    );
-  if (!data)
-    return (
-      <p className="text-xs text-muted-foreground">
-        <T>Loading…</T>
-      </p>
-    );
-  const reports = data.reports,
-    selectedReport = reports.find((r) => r.step === data.selectedStep);
-  const preceding = reports.find((r) => r.step === data.selectedStep - 1);
-  const peak = Math.max(1, ...reports.map((r) => r.usedTokens));
-  const total = data.composition.reduce((sum, g) => sum + (g.estimatedTokens ?? 0), 0);
-  return (
-    <div className="space-y-4">
-      {reports.length > 0 && (
-        <section aria-label={gt("Model requests")} className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="shrink-0 text-xs font-medium">
-              <T>Model requests</T>
-            </h3>
-            <div className="w-36 max-w-1/2">
-              <Select
-                value={String(step ?? "all")}
-                onValueChange={(v) => {
-                  setStep(v === "all" ? undefined : Number(v));
-                  setOffset(0);
-                  setKind(undefined);
-                }}
-              >
-                <SelectTrigger size="sm" aria-label={gt("Select request")}>
-                  <SelectValue>
-                    {step === undefined ? gt("Whole turn") : gt("Request {n}", { n: step })}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="all">{gt("Whole turn")}</SelectItem>
-                  {reports.map((r) => (
-                    <SelectItem key={r.step} value={String(r.step)}>
-                      {gt("Request {n}", { n: r.step })}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-          </div>
-          <div className="flex items-end gap-1 overflow-x-auto border-b border-border">
-            {reports.map((r) => (
-              <button
-                type="button"
-                key={r.step}
-                aria-label={gt("Request {n}, {count} tokens", { n: r.step, count: r.usedTokens })}
-                aria-pressed={step === r.step}
-                onClick={() => {
-                  setStep(r.step);
-                  setKind(undefined);
-                  setOffset(0);
-                }}
-                className="flex h-16 min-w-5 max-w-12 flex-1 flex-col justify-end rounded-t-sm px-px focus-visible:outline-2"
-              >
-                <span
-                  className="flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
-                  style={{ height: Math.max(3, Math.round((r.usedTokens / peak) * 41)) }}
-                >
-                  <span
-                    className={step === r.step ? "bg-primary" : "bg-info/70"}
-                    style={{ flex: r.inputTokens ?? r.usedTokens }}
-                  />
-                  {!!r.outputTokens && (
-                    <span className="min-h-px bg-success" style={{ flex: r.outputTokens }} />
-                  )}
-                </span>
-                <span
-                  className={`w-full py-0.5 text-center font-mono text-3xs ${step === r.step ? "text-foreground" : "text-muted-foreground"}`}
-                >
-                  {r.step}
-                </span>
-              </button>
-            ))}
-          </div>
-          {selectedReport && step !== undefined && (
-            <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-muted-foreground">
-              {selectedReport.inputTokens !== null && (
-                <span>
-                  {gt("{count} input tokens", {
-                    count: selectedReport.inputTokens.toLocaleString(locale),
-                  })}
-                </span>
-              )}
-              {preceding && (
-                <span>
-                  {gt("Change {delta}", {
-                    delta: new Intl.NumberFormat(locale, { signDisplay: "always" }).format(
-                      selectedReport.usedTokens - preceding.usedTokens,
-                    ),
-                  })}
-                </span>
-              )}
-              {selectedReport.outputTokens !== null && (
-                <span>
-                  {gt("{count} output tokens", {
-                    count: selectedReport.outputTokens.toLocaleString(locale),
-                  })}
-                </span>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-      <div className="flex flex-wrap gap-1">
-        {(Object.keys(modes) as Mode[]).map((v) => (
-          <Button
-            key={v}
-            size="xs"
-            variant={mode === v ? "secondary" : "ghost"}
-            aria-pressed={mode === v}
-            onClick={() => {
-              setMode(v);
-              setKind(undefined);
-              setOffset(0);
-              if (v === "input" && reports.length > 0 && step === undefined)
-                setStep(reports.at(-1)?.step);
-            }}
-          >
-            {m(modes[v])}
-          </Button>
-        ))}
-      </div>
-      {data.composition.length > 0 && (
-        <section aria-label={gt("Content composition")} className="space-y-2">
-          {total > 0 && (
-            <div aria-hidden className="flex h-2 gap-px overflow-hidden rounded-full bg-muted">
-              {data.composition
-                .filter((g) => g.estimatedTokens)
-                .map((g) => (
-                  <span
-                    key={g.kind}
-                    className={colors[g.kind]}
-                    style={{ flex: g.estimatedTokens ?? 0 }}
-                  />
-                ))}
-            </div>
-          )}
-          <div className="flex flex-wrap gap-1">
-            {data.composition.map((g) => (
-              <Button
-                key={g.kind}
-                size="xs"
-                variant={kind === g.kind ? "secondary" : "ghost"}
-                aria-pressed={kind === g.kind}
-                onClick={() => {
-                  setKind(kind === g.kind ? undefined : g.kind);
-                  setOffset(0);
-                }}
-              >
-                <span className={`size-2 rounded-full ${colors[g.kind]}`} />
-                {m(contextKindLabels[g.kind])}
-                <span className="text-muted-foreground tabular-nums">
-                  {g.estimatedTokens === null
-                    ? gt("Unmeasured")
-                    : "≈" + g.estimatedTokens.toLocaleString(locale)}
-                </span>
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
-      {data.hasSubmittedPrompt && (
-        <Entry
-          row={{ ...submittedContextPrompt, title: gt("Submitted user request") }}
-          threadRef={threadRef}
-          runId={turn.id}
-          revision={revision}
-        />
-      )}
-      {data.partial && (
-        <p className="text-xs text-muted-foreground">
-          <T>Part of the native history is unavailable.</T>
-        </p>
-      )}
-      {data.basis === "native" && (
-        <p className="text-xs text-muted-foreground">
-          <T>Native history. Token estimates use saved text before provider truncation.</T>
-        </p>
-      )}
-      {data.basis === "saved" && (
-        <p className="text-xs text-muted-foreground">
-          <T>Showing recorded turn activity. The provider’s full request is unavailable.</T>
-        </p>
-      )}
-      <div className="divide-y divide-border border-y border-border">
-        {data.entries.map((row) => (
-          <Entry
-            key={row.key}
-            row={row}
-            threadRef={threadRef}
-            runId={turn.id}
-            revision={revision}
-          />
-        ))}
-      </div>
-      {!data.entries.length && (
-        <p className="text-sm text-muted-foreground">
-          <T>No matching entries.</T>
-        </p>
-      )}
-      {(offset > 0 || data.nextOffset !== null) && (
-        <div className="flex justify-between">
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!offset}
-            onClick={() => setOffset(Math.max(0, offset - 50))}
-          >
-            <T>Previous</T>
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={data.nextOffset === null}
-            onClick={() => setOffset(data.nextOffset ?? offset)}
-          >
-            <T>Next</T>
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-function Entry({
-  row,
-  threadRef,
-  runId,
-  revision,
-}: {
-  row: ContextEntry;
-  threadRef: ScopedThreadRef;
-  runId: RunId;
-  revision: string;
-}) {
-  const m = useMessages(),
-    gt = useGT();
-  const [open, setOpen] = useState(false),
-    [offset, setOffset] = useState(0);
-  const query = useEnvironmentQuery(
-    open && row.expandable
-      ? orchestrationEnvironment.contextExplorer({
-          environmentId: threadRef.environmentId,
-          input: {
-            threadId: threadRef.threadId,
-            runId,
-            view: "body",
-            key: row.key,
-            offset,
-            revision,
-          },
+  const pinnedSeq = pinnedItem?.req.seq ?? null;
+  const activeSeq = hover ?? pinnedSeq ?? display.at(-1)?.seq;
+  const active = series.find((s) => s.req.seq === activeSeq);
+  const turn = active?.turn ?? data?.turns.find((r) => r.id === runId) ?? data?.turns[0];
+  const step = active?.point.step ?? undefined;
+  const revisionFor = (r: ContextTurn) => (data?.turns[0]?.id === r.id ? props.progress : r.id);
+  const details = useEnvironmentQuery(
+    turn
+      ? contextQuery(props.threadRef, turn.id, revisionFor(turn), {
+          view: "events",
+          mode: step === undefined ? "activity" : "input",
+          ...(step ? { step } : {}),
+          ...(mode === "delta" && step ? { added: gran } : {}),
         })
       : null,
   );
-  const body = query.data?.view === "body" ? query.data : null;
+  const detail = details.data?.view === "events" ? details.data : null;
+  const entries = [detail?.brief?.user, detail?.brief?.input, detail?.brief?.response];
+  function node(index: number): SurfaceNode | undefined {
+    const row = entries[index];
+    if (!row) return;
+    return {
+      seq: index,
+      cat: categoryOf(row.kind, row.skill),
+      text: row.preview || row.title,
+      ...(row.kind === "result" ? { tool: row.title } : {}),
+      ...(row.kind === "call" ? { calls: [row.title] } : {}),
+    };
+  }
+  function hoverSeq(value: number | null) {
+    clearTimeout(timer.current);
+    if (value === null) {
+      setHover(null);
+      return;
+    }
+    timer.current = setTimeout(() => setHover(value), 120);
+  }
+  function pin(value: number | null) {
+    clearTimeout(timer.current);
+    setHover(null);
+    setFocus(null);
+    const selected = series.find((s) => s.req.seq === value);
+
+    change({
+      runId: selected?.turn.id ?? null,
+      step: selected?.point.step ?? null,
+      pages,
+      compare,
+    });
+  }
+  function reveal(value: BrowserFocus, id = activeSeq) {
+    if (id !== undefined) pin(id);
+    setFocus(value);
+    browserRef.current?.scrollIntoView({ block: "nearest" });
+  }
+  const prev =
+    data?.turns[(data?.turns.findIndex((r) => r.id === turn?.id) ?? -1) + 1] ?? data?.earlier;
+  function go(nextPages: readonly number[], selected: ContextTurn | null = null) {
+    hoverSeq(null);
+    setFocus(null);
+    change({ pages: nextPages, runId: selected?.id ?? null, compare });
+  }
+  const shownMetric =
+    metric === "duration" && !display.some((r) => r.activeMs !== undefined)
+      ? ("cache" as const)
+      : metric;
+  const timelineProps = {
+    requests: display,
+    events: series
+      .filter((s) => s.point.compaction)
+      .map((s) => ({
+        seq: s.req.seq,
+        time: s.req.time,
+        turn: s.turn.ordinal,
+        kind: "compaction" as const,
+        ...(s.req.step ? { step: s.req.step } : {}),
+      })),
+    selectedSeq: pinnedSeq,
+    hoveredSeq: hover,
+    activeTurn: hoverTurn,
+    granularity: gran,
+    mode,
+    hoverCat: cat,
+    metric: shownMetric,
+    onSelect: pin,
+    onHover: hoverSeq,
+    onHoverTurn: setHoverTurn,
+    onPickTurn: (n: number) => pin(series.findLast((s) => s.turn.ordinal === n)?.req.seq ?? null),
+  };
+  const req = display.find((r) => r.seq === activeSeq);
+  const viewToggle = (key: string, on: boolean, fn: () => void) => (
+    <button type="button" className={styles["ctx-toggle"]} aria-pressed={on} onClick={fn}>
+      {t(key)}
+    </button>
+  );
+  if (query.error) return <p role="alert">{query.error}</p>;
+  if (!data)
+    return (
+      <p>
+        <T>Loading…</T>
+      </p>
+    );
+  if (!turn)
+    return (
+      <p>
+        <T>No saved content to measure yet.</T>
+      </p>
+    );
+  const latest = data.turns[0];
+  const live = latest?.instanceId === props.current.instance ? latest.timeline?.live : undefined;
+  const observed = categoryTotals(live ?? {});
+  const parts = categories.map((key) => ({ key, color: color(key), value: observed[key] }));
+  const measured = parts.reduce((n, p) => n + p.value, 0);
+  const used = props.current.used ?? measured;
+  const unattributed = used - Math.min(used, measured);
+  const occupancy = [
+    ...parts.map((p) => ({
+      ...p,
+      raw: p.value,
+      value: measured > used ? (p.value * used) / measured : p.value,
+    })),
+    ...(unattributed > 0
+      ? [
+          {
+            key: "unattributed",
+            value: unattributed,
+            color: "var(--muted-foreground)",
+            label: gt("Unattributed"),
+          },
+        ]
+      : []),
+  ];
+  const turnsEnd = data.turns.at(-1)?.ordinal ?? turn.ordinal;
+  const opener = node(0),
+    input = node(1),
+    response = node(2);
   return (
-    <article className="py-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        disabled={!row.expandable}
-        className="block w-full text-start focus-visible:outline-2"
-        onClick={() => {
-          setOpen(!open);
-          setOffset(0);
-        }}
-      >
-        <span className="flex items-center gap-2 text-xs">
-          <span className={`size-2 shrink-0 rounded-full ${colors[row.kind]}`} />
-          <strong className="font-medium">{m(contextKindLabels[row.kind])}</strong>
-          <span className="truncate text-muted-foreground">{row.title}</span>
-          <span className="ms-auto shrink-0 text-muted-foreground">
-            {m(contextSourceLabels[row.source])}
-          </span>
-          {row.estimatedTokens !== null && (
-            <span className="shrink-0 font-mono text-3xs text-muted-foreground">
-              ≈{row.estimatedTokens.toLocaleString()}
-            </span>
+    <>
+      {live && (
+        <section className={styles["ctx-card"]}>
+          <header className={styles["ctx-card-head"]}>
+            <h3>
+              <Gauge />
+              {t("overview.title")}
+            </h3>
+            <span>{props.current.owner}</span>
+          </header>
+          <div className={styles["ctx-current"]}>
+            <b>{props.current.total}</b>
+            {props.current.max && props.current.used !== null ? (
+              <span>
+                {gt("{used}% used", {
+                  used: Math.round((props.current.used / props.current.max) * 100),
+                })}
+              </span>
+            ) : null}
+          </div>
+          <Bar
+            parts={occupancy}
+            height={14}
+            {...(props.current.max ? { max: props.current.max } : {})}
+            tip={false}
+          />
+          <Legend parts={occupancy} hoverKey={cat} onHoverKey={setCat} />
+          {props.current.switchNotice && <p>{props.current.switchNotice}</p>}
+        </section>
+      )}
+      {series.length > 0 && (
+        <section className={styles["ctx-card"]} aria-label={t("timeline.title")}>
+          <header className={styles["ctx-card-head"]}>
+            <h3>
+              <ListTree />
+              {t("timeline.title")}
+            </h3>
+            <div className={styles["ctx-switch"]}>
+              {viewToggle("timeline.dna", dna, () => {
+                setDna(!dna);
+                setOverview(false);
+              })}
+              {viewToggle("timeline.adaptive", adaptive, () => {
+                setAdaptive(!adaptive);
+                setOverview(false);
+              })}
+              {viewToggle("timeline.overview", overview, () => {
+                setOverview(!overview);
+                setDna(false);
+                setAdaptive(false);
+              })}
+            </div>
+            <div className={styles["ctx-switch"]}>
+              {display.some((r) => r.activeMs !== undefined) &&
+                viewToggle("timeline.duration", shownMetric === "duration", () =>
+                  setMetric("duration"),
+                )}
+              {display.some((r) => r.cacheRead !== undefined) &&
+                viewToggle("timeline.cache", shownMetric === "cache", () => setMetric("cache"))}
+            </div>
+            <div className={styles["ctx-switch"]}>
+              {viewToggle("gran.step", gran === "step", () => setGran("step"))}
+              {viewToggle("gran.turn", gran === "turn", () => setGran("turn"))}
+            </div>
+            <div className={styles["ctx-switch"]}>
+              {viewToggle("gran.total", mode === "total", () => setMode("total"))}
+              {viewToggle("gran.delta", mode === "delta", () => {
+                setMode("delta");
+                if (!overview) setAdaptive(true);
+              })}
+            </div>
+          </header>
+          {overview ? (
+            <Overview {...timelineProps} onPickCat={(category, id) => reveal({ category }, id)} />
+          ) : (
+            <Chart
+              {...timelineProps}
+              focusSeq={null}
+              focusTurn={null}
+              onFocusSeqHandled={noop}
+              onFocusTurnHandled={noop}
+              adaptive={adaptive}
+              dnaAt={
+                dna
+                  ? (id) => {
+                      const s = series.find((v) => v.req.seq === id);
+                      return s ? bandsOf(s.turn, s.req) : [];
+                    }
+                  : null
+              }
+              onPickBand={(id, b) => reveal({ category: b.cat, key: b.key }, id)}
+            />
           )}
-          {row.expandable && (
-            <ChevronDown className={`size-3 shrink-0 ${open ? "rotate-180" : ""}`} />
+          {req && active && (
+            <div>
+              <Detail
+                request={req}
+                {...(mode === "delta" ? { prev: display[display.indexOf(req) - 1] ?? null } : {})}
+                hoverKey={cat}
+                onHoverKey={setCat}
+                stepsOf={() => turn.timeline?.points.at(-1)?.step ?? 1}
+                brief={{
+                  ...(opener ? { opener } : {}),
+                  inputs: input ? [input] : [],
+                  ...(response ? { response } : {}),
+                }}
+                onLocate={(n) => {
+                  const row = entries[n.seq];
+                  if (row) reveal({ category: categoryOf(row.kind, row.skill), row });
+                }}
+              />
+            </div>
           )}
-        </span>
-        {!open && row.preview && (
-          <span className="mt-1 block truncate font-mono text-xs text-muted-foreground">
-            {row.preview}
-          </span>
-        )}
-      </button>
-      {open &&
-        (query.error ? (
-          <p role="alert">{query.error}</p>
-        ) : body ? (
+        </section>
+      )}
+      <div ref={browserRef}>
+        <ContextBrowserCard
+          key={turn.id + ":" + step}
+          threadRef={props.threadRef}
+          turn={turn}
+          revision={revisionFor(turn)}
+          step={step}
+          delta={mode === "delta" ? gran : false}
+          detail={detail}
+          focus={focus}
+          turns={data.turns}
+          following={runId === null && hover === null}
+          followLatest={() => pin(null)}
+          selectedStep={(id, s) => {
+            const target = series.findLast(
+              (v) => v.turn.id === id && (s === null || v.point.step === s),
+            );
+            if (target) {
+              pin(target.req.seq);
+              if (s !== null) setGran("step");
+            } else change({ pages, runId: id, compare });
+          }}
+        />
+      </div>
+      <footer className={styles["ctx-navigation"]}>
+        {(before || data.earlier) && (
           <>
-            <pre className="my-2 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 font-mono text-xs select-text">
-              {body.text}
-            </pre>
-            {(offset > 0 || body.nextOffset !== null) && (
-              <div className="flex gap-1">
-                <Button size="xs" variant="outline" onClick={() => setOffset(0)} disabled={!offset}>
-                  {gt("Start")}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => setOffset(body.nextOffset ?? offset)}
-                  disabled={body.nextOffset === null}
-                >
-                  {gt("Continue reading")}
-                </Button>
-              </div>
-            )}
+            <button
+              aria-label={gt("Earlier turns")}
+              disabled={!data.earlier}
+              onClick={() =>
+                data.earlier && !pages.includes(turnsEnd) && go([...pages, turnsEnd], data.earlier)
+              }
+            >
+              <ChevronLeft />
+              {gt("Earlier turns")}
+            </button>
+            <button
+              aria-label={gt("Newer turns")}
+              disabled={!before}
+              onClick={() => go(pages.slice(0, -1))}
+            >
+              <ChevronRight />
+              {gt("Newer turns")}
+            </button>
           </>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            <T>Loading…</T>
-          </p>
-        ))}
-    </article>
+        )}
+        {prev && (
+          <button
+            aria-pressed={compare}
+            onClick={() => change({ runId: turn.id, step: step ?? null, pages, compare: !compare })}
+          >
+            {gt("Compare previous turn")}
+          </button>
+        )}
+      </footer>
+      {compare && prev && (
+        <ContextBrowserCard
+          key={prev.id}
+          threadRef={props.threadRef}
+          turn={prev}
+          revision={revisionFor(prev)}
+          delta={false}
+          detail={null}
+          focus={null}
+          turns={[prev]}
+        />
+      )}
+    </>
   );
 }

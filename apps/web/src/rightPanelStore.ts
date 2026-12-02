@@ -47,6 +47,7 @@ export interface DeviceTabTarget {
 }
 
 export interface ContextTabView {
+  readonly step?: number | null;
   readonly runId: RunId | null;
   readonly pages: readonly number[];
   readonly compare: boolean;

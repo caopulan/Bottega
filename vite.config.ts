@@ -181,6 +181,7 @@ export default defineConfig({
     ignorePatterns: [
       ".repos/**",
       "infra/task-cache/vendor/**",
+      "apps/web/src/components/chat/context/upstream/{charts.js,*.css,messages.json}",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
       ".alchemy",
@@ -217,6 +218,7 @@ export default defineConfig({
       ".repos",
       ".repos/**",
       "infra/task-cache/vendor/**",
+      "apps/web/src/components/chat/context/upstream/{charts.js,*.css,messages.json}",
       "dist",
       "dist-electron",
       "node_modules",
