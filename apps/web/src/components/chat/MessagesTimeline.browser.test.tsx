@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  PlanId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunAttemptId,
@@ -1400,6 +1401,54 @@ describe("MessagesTimeline citations", () => {
     await expect
       .element(page.getByRole("button", { name: "Cite selection in composer" }))
       .toBeVisible();
+  });
+
+  it("cites an expanded plan and reopens the collapsed plan at the quoted passage", async () => {
+    const text = "Verify the restored attachments before sending.";
+    const plan = {
+      kind: "proposed-plan",
+      id: "plan-item",
+      createdAt: CREATED_AT,
+      proposedPlan: {
+        id: PlanId.make("plan"),
+        runId: RunId.make("plan-run"),
+        planMarkdown: [
+          "# Draft handling",
+          ...Array.from({ length: 24 }, (_, index) => `- Step ${index + 1}`),
+          "",
+          text,
+        ].join("\n"),
+        status: "active",
+        createdAt: CREATED_AT,
+        updatedAt: CREATED_AT,
+      },
+    } satisfies Entry;
+    const props = baseProps();
+    let selected: Parameters<NonNullable<TimelineProps["onCiteAssistantText"]>>[0] | undefined;
+    const onCite: NonNullable<TimelineProps["onCiteAssistantText"]> = (citation) => {
+      selected = citation;
+      return true;
+    };
+    const timeline = (request?: NonNullable<TimelineProps["citationRequest"]>) => (
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[plan]}
+        onCiteAssistantText={onCite}
+        citationRequest={request ?? null}
+        citationHistory={{ _tag: "found" }}
+      />
+    );
+    await using screen = await renderElement(timeline(), {});
+    await screen.getByRole("button", { name: "Expand plan" }).click();
+    await userEvent.tripleClick(screen.getByText(text));
+    await page.getByRole("button", { name: "Cite selection in composer" }).click();
+    expect(selected).toMatchObject({ messageId: "plan-item", text });
+    await screen.getByRole("button", { name: "Collapse plan" }).click();
+    await screen.rerender(timeline({ key: "jump-to-plan", citation: selected! }));
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-citation-highlighted]")?.textContent).toContain(text),
+    );
+    await expect.element(screen.getByRole("button", { name: "Collapse plan" })).toBeVisible();
   });
 
   it("lands a citation present at mount under StrictMode", async () => {
