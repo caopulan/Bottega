@@ -95,17 +95,24 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
   );
 
   const continuePendingAction = async () => {
-    if (!canWriteSourceControl || !confirmAction || !copy) return;
+    if (!canWriteSourceControl || !confirmAction || !copy || !branchName) return;
     returnToThread({ environmentId, threadId });
-    await gitActions.onRunSelectedThreadGitAction({ action: confirmAction });
+    await gitActions.onRunSelectedThreadGitAction({
+      action: confirmAction,
+      expectedBranch: branchName,
+    });
   };
 
   const movePendingActionToFeatureBranch = useCallback(async () => {
-    if (!canCreateFeatureBranch || !confirmAction || !copy) return;
+    if (!canCreateFeatureBranch || !confirmAction || !copy || !branchName) return;
     returnToThread({ environmentId, threadId });
 
     if (includesCommit) {
-      await gitActions.onRunSelectedThreadGitAction({ action: confirmAction, featureBranch: true });
+      await gitActions.onRunSelectedThreadGitAction({
+        action: confirmAction,
+        featureBranch: true,
+        expectedBranch: branchName,
+      });
       return;
     }
 
@@ -121,8 +128,12 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
     );
     const created = await gitActions.onCreateSelectedThreadBranch(newBranchName);
     if (created === null) return;
-    await gitActions.onRunSelectedThreadGitAction({ action: confirmAction });
+    await gitActions.onRunSelectedThreadGitAction({
+      action: confirmAction,
+      expectedBranch: newBranchName,
+    });
   }, [
+    branchName,
     canCreateFeatureBranch,
     confirmAction,
     copy,

@@ -619,6 +619,9 @@ function withDescription(title: string, description: string | undefined) {
   return description ? { title, description } : { title };
 }
 
+const COMMIT_INDEX_SYNC_FAILED_DESCRIPTION =
+  "Git could not update its index after the commit. Check git status before your next commit.";
+
 function summarizeGitActionResult(
   result: Pick<GitRunStackedActionResult, "commit" | "push" | "pr">,
   terms: ChangeRequestTerminology,
@@ -2643,6 +2646,7 @@ export const make = Effect.gen(function* () {
     filePaths?: readonly string[],
     progressReporter?: GitActionProgressReporter,
     actionId?: string,
+    expectedBranch?: string,
   ) {
     const emit = (event: GitActionProgressPayload) =>
       progressReporter && actionId
@@ -2735,6 +2739,7 @@ export const make = Effect.gen(function* () {
     const committed = yield* gitCore
       .commit(cwd, suggestion.subject, suggestion.body, {
         timeoutMs: COMMIT_TIMEOUT_MS,
+        ...(expectedBranch !== undefined ? { expectedBranch } : {}),
         stage: {
           ...(filePaths ? { filePaths } : {}),
           ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
@@ -2745,7 +2750,7 @@ export const make = Effect.gen(function* () {
     if (!committed) {
       return { status: "skipped_no_changes" as const };
     }
-    const { commitSha } = committed;
+    const { commitSha, indexSyncFailed = false } = committed;
     if (currentHookName !== null) {
       yield* emit({
         kind: "hook_finished",
@@ -2759,6 +2764,7 @@ export const make = Effect.gen(function* () {
       status: "created" as const,
       commitSha,
       subject: suggestion.subject,
+      indexSyncFailed,
     };
   });
 
@@ -4343,6 +4349,15 @@ export const make = Effect.gen(function* () {
             detail: "Cannot create a pull request from detached HEAD.",
           });
         }
+        if (input.expectedBranch !== undefined && initialStatus.branch !== input.expectedBranch) {
+          return yield* new GitManagerError({
+            operation: "runStackedAction",
+            cwd: input.cwd,
+            detail: `${input.expectedBranch} is no longer checked out at ${input.cwd}. Nothing was changed.`,
+          });
+        }
+        // A feature branch moves the checkout on purpose; otherwise later steps keep the same branch.
+        const stepBranch = input.featureBranch ? undefined : input.expectedBranch;
 
         let branchStep: { status: "created" | "skipped_not_requested"; name?: string };
         let commitMessageForStep = input.commitMessage;
@@ -4413,7 +4428,7 @@ export const make = Effect.gen(function* () {
           );
         }
 
-        const commit = commitAction
+        const commitStep = commitAction
           ? yield* Ref.set(currentPhase, Option.some("commit")).pipe(
               Effect.flatMap(() =>
                 runCommitStep(
@@ -4426,10 +4441,12 @@ export const make = Effect.gen(function* () {
                   input.filePaths,
                   options?.progressReporter,
                   progress.actionId,
+                  stepBranch,
                 ),
               ),
             )
           : { status: "skipped_not_requested" as const };
+        const { indexSyncFailed, ...commit } = { indexSyncFailed: false, ...commitStep };
 
         const push = wantsPush
           ? yield* progress
@@ -4440,7 +4457,7 @@ export const make = Effect.gen(function* () {
               })
               .pipe(
                 Effect.tap(() => Ref.set(currentPhase, Option.some("push"))),
-                Effect.flatMap(() => pushCurrentBranch(input.cwd, currentBranch)),
+                Effect.flatMap(() => pushCurrentBranch(input.cwd, currentBranch, stepBranch)),
               )
           : { status: "skipped_not_requested" as const };
 
@@ -4468,13 +4485,16 @@ export const make = Effect.gen(function* () {
               )
           : { status: "skipped_not_requested" as const };
 
-        const toast = yield* buildCompletionToast(input.cwd, {
+        const completionToast = yield* buildCompletionToast(input.cwd, {
           action: input.action,
           branch: branchStep,
           commit,
           push,
           pr,
         });
+        const toast = indexSyncFailed
+          ? { ...completionToast, description: COMMIT_INDEX_SYNC_FAILED_DESCRIPTION }
+          : completionToast;
 
         const result = {
           action: input.action,
