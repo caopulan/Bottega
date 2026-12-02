@@ -4165,6 +4165,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         cwd: repoDir,
         action: "commit_push",
         featureBranch: true,
+        expectedBranch: "main",
       });
 
       expect(result.branch.status).toBe("created");
@@ -4372,37 +4373,48 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect("commits nothing when the checkout moves while the message is generated", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("t3code-git-manager-");
-      yield* initRepo(repoDir);
-      yield* runGit(repoDir, ["branch", "feature/moved"]);
-      const tip = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
-      NodeFS.writeFileSync(NodePath.join(repoDir, "moved.txt"), "moved\n");
+  it.effect.each([false, true])(
+    "commits nothing when the checkout moves while the message is generated, feature branch=%s",
+    (featureBranch) =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("t3code-git-manager-");
+        yield* initRepo(repoDir);
+        yield* runGit(repoDir, ["branch", "feature/moved"]);
+        const tip = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
+        NodeFS.writeFileSync(NodePath.join(repoDir, "moved.txt"), "moved\n");
 
-      const { manager } = yield* makeManager({
-        textGeneration: {
-          generateCommitMessage: () =>
-            Effect.sync(() => {
-              NodeChildProcess.execFileSync("git", ["switch", "--quiet", "feature/moved"], {
-                cwd: repoDir,
-              });
-              return { subject: "Moved change", body: "" };
-            }),
-        },
-      });
-      const error = yield* runStackedAction(manager, {
-        cwd: repoDir,
-        action: "commit_push",
-        expectedBranch: "main",
-      }).pipe(Effect.flip);
+        const { manager } = yield* makeManager({
+          textGeneration: {
+            generateCommitMessage: () =>
+              Effect.sync(() => {
+                NodeChildProcess.execFileSync("git", ["switch", "--quiet", "feature/moved"], {
+                  cwd: repoDir,
+                });
+                return { subject: "Moved change", body: "" };
+              }),
+          },
+        });
+        const error = yield* runStackedAction(manager, {
+          cwd: repoDir,
+          action: "commit_push",
+          expectedBranch: "main",
+          featureBranch,
+        }).pipe(Effect.flip);
 
-      expect(error.message).toContain(`main is no longer checked out at ${repoDir}.`);
-      for (const branch of ["main", "feature/moved"]) {
-        expect((yield* runGit(repoDir, ["rev-parse", branch])).stdout.trim()).toBe(tip);
-      }
-      expect((yield* runGit(repoDir, ["diff", "--cached", "--name-only"])).stdout.trim()).toBe("");
-    }),
+        expect(error.message).toContain(`main is no longer checked out at ${repoDir}.`);
+        expect(
+          (yield* runGit(repoDir, ["branch", "--format=%(refname:short)"])).stdout
+            .trim()
+            .split("\n")
+            .sort(),
+        ).toEqual(["feature/moved", "main"]);
+        for (const branch of ["main", "feature/moved"]) {
+          expect((yield* runGit(repoDir, ["rev-parse", branch])).stdout.trim()).toBe(tip);
+        }
+        expect((yield* runGit(repoDir, ["diff", "--cached", "--name-only"])).stdout.trim()).toBe(
+          "",
+        );
+      }),
   );
 
   it.effect("pushes the confirmed branch when the checkout moves during the push", () =>

@@ -2943,6 +2943,7 @@ export const make = Effect.gen(function* () {
     threadId: ThreadId | undefined,
     emit: GitActionProgressEmitter,
     pushRemoteRef?: { readonly remoteName: string; readonly upstreamRef: string },
+    expectedBranch?: string,
   ) =>
     openPrFromBranch(
       cwd,
@@ -2985,6 +2986,7 @@ export const make = Effect.gen(function* () {
             projectId: settings.projectId,
           });
         }),
+      expectedBranch,
     );
 
   /** The worktree found for a named head can change branch before each read of its status. */
@@ -4260,12 +4262,28 @@ export const make = Effect.gen(function* () {
     );
   }, asUserAction);
 
+  const requireConfirmedBranch = (
+    cwd: string,
+    expectedBranch: string | undefined,
+    branch: string | null,
+  ) =>
+    expectedBranch !== undefined && expectedBranch !== branch
+      ? Effect.fail(
+          new GitManagerError({
+            operation: "runStackedAction",
+            cwd,
+            detail: `${expectedBranch} is no longer checked out at ${cwd}. Nothing was changed.`,
+          }),
+        )
+      : Effect.void;
+
   const runFeatureBranchStep = Effect.fn("runFeatureBranchStep")(function* (
     settings: SourceControlTextGenerationSettings,
     cwd: string,
     branch: string | null,
     commitMessage?: string,
     filePaths?: readonly string[],
+    expectedBranch?: string,
   ) {
     const suggestion = yield* resolveCommitAndBranchSuggestion({
       cwd,
@@ -4287,7 +4305,14 @@ export const make = Effect.gen(function* () {
     const existingBranchNames = yield* gitCore.listLocalBranchNames(cwd);
     const resolvedBranch = resolveAutoFeatureBranchName(existingBranchNames, preferredBranch);
 
-    yield* gitCore.createRef({ cwd, refName: resolvedBranch });
+    if (expectedBranch !== undefined) {
+      const current = yield* gitCore.statusDetailsLocal(cwd, {
+        includeBranchChanges: false,
+        includeDivergence: false,
+      });
+      yield* requireConfirmedBranch(cwd, expectedBranch, current.branch);
+    }
+    yield* gitCore.createRef({ cwd, refName: resolvedBranch }, expectedBranch);
     yield* Effect.scoped(gitCore.switchRef({ cwd, refName: resolvedBranch }));
 
     return {
@@ -4349,15 +4374,7 @@ export const make = Effect.gen(function* () {
             detail: "Cannot create a pull request from detached HEAD.",
           });
         }
-        if (input.expectedBranch !== undefined && initialStatus.branch !== input.expectedBranch) {
-          return yield* new GitManagerError({
-            operation: "runStackedAction",
-            cwd: input.cwd,
-            detail: `${input.expectedBranch} is no longer checked out at ${input.cwd}. Nothing was changed.`,
-          });
-        }
-        // A feature branch moves the checkout on purpose; otherwise later steps keep the same branch.
-        const stepBranch = input.featureBranch ? undefined : input.expectedBranch;
+        yield* requireConfirmedBranch(input.cwd, input.expectedBranch, initialStatus.branch);
 
         let branchStep: { status: "created" | "skipped_not_requested"; name?: string };
         let commitMessageForStep = input.commitMessage;
@@ -4407,6 +4424,7 @@ export const make = Effect.gen(function* () {
             initialStatus.branch,
             input.commitMessage,
             input.filePaths,
+            input.expectedBranch,
           );
           branchStep = result.branchStep;
           commitMessageForStep = result.resolvedCommitMessage;
@@ -4416,6 +4434,10 @@ export const make = Effect.gen(function* () {
         }
 
         const currentBranch = branchStep.name ?? initialStatus.branch;
+        const stepBranch =
+          input.expectedBranch === undefined
+            ? undefined
+            : (branchStep.name ?? input.expectedBranch);
         const commitAction = isCommitAction(input.action) ? input.action : null;
         const changeRequestTerms = wantsPr ? yield* changeRequestTermsFor(input.cwd) : null;
         // A stale or missing origin/HEAD hides the default branch from status, so check here
@@ -4480,6 +4502,7 @@ export const make = Effect.gen(function* () {
                     "pushRemote" in push && push.pushRemote && push.upstreamBranch
                       ? { remoteName: push.pushRemote, upstreamRef: push.upstreamBranch }
                       : undefined,
+                    stepBranch,
                   ),
                 ),
               )
