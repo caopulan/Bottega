@@ -1,4 +1,7 @@
 import type { StaticScreenProps } from "@react-navigation/native";
+import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
+import { useQuietThreadShell } from "../../state/entities";
+import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import { AddProjectLocalFolderScreen, type WorkspaceFolderTarget } from "./AddProjectScreen";
 
 type AddProjectLocalRouteParams = {
@@ -12,5 +15,9 @@ export function AddProjectLocalRoute({
 }
 
 export function ThreadWorkspaceFolderRoute({ route }: StaticScreenProps<WorkspaceFolderTarget>) {
-  return <AddProjectLocalFolderScreen workspace={route.params} />;
+  const thread = useQuietThreadShell(route.params);
+  const permitted = useCanMoveThreadWorkspace(route.params.environmentId);
+  const canMove =
+    permitted && thread !== null && threadWorkspaceMoveAvailability(thread) === "available";
+  return <AddProjectLocalFolderScreen workspace={{ ...route.params, canMove }} />;
 }
