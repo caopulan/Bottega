@@ -22,6 +22,7 @@ import {
   type MarkdownImageBlock,
   type MarkdownLinkOccurrence,
   type MarkdownStyle,
+  type SelectionCopyEvent,
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
 import { codeFenceRenderer } from "./codeBlockMarkdown";
@@ -37,6 +38,8 @@ import { Menu } from "../components/ui/Menu";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
 import * as Dialog from "../components/ui/Dialog";
+import { attachComposerContextClipboard } from "../lib/composerContextClipboard";
+import { writeCopiedSelectionComposerContext } from "./selectionCopyComposerContext";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { HighlightScheme } from "../lib/highlights";
 import {
@@ -377,8 +380,11 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           }),
         )
       : undefined;
+  const fragment = useMemo(
+    () => decodeComposerContextFragment(props.contextClipboardFragment),
+    [props.contextClipboardFragment],
+  );
   const selectionClipboard = useMemo(() => {
-    const fragment = decodeComposerContextFragment(props.contextClipboardFragment);
     if (!fragment) return undefined;
     const references = collectComposerContextReferences(props.markdown);
     const linkTextByUrl = Object.fromEntries(
@@ -401,7 +407,12 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       },
       mimeTypes: { "app.t3.context-fragment": props.contextClipboardFragment! },
     };
-  }, [props.contextClipboardFragment, props.markdown]);
+  }, [fragment, props.contextClipboardFragment, props.markdown]);
+  const onSelectionCopy = fragment
+    ? (event: SelectionCopyEvent) => {
+        writeCopiedSelectionComposerContext(event, fragment, attachComposerContextClipboard);
+      }
+    : undefined;
   const { fontScale } = useWindowDimensions();
   const baseMarkdownStyle = useMemo(() => {
     const style = enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale);
@@ -508,6 +519,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
                   : undefined
               }
               selectionClipboard={selectionClipboard}
+              onSelectionCopy={onSelectionCopy}
               selectionMenuConfig={selectionMenuConfig}
               selectionColor={props.textStyle.selectionColor}
               selectionHandleColor={props.textStyle.selectionHandleColor}

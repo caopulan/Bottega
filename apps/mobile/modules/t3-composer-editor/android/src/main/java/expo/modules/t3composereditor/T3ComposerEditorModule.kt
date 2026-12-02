@@ -13,18 +13,28 @@ internal object T3ComposerClipboard {
   fun hasThreadLink(text: String): Boolean =
     text.contains("t3-thread://v2/") || text.contains("https://app.t3.codes/threads/")
 
-  fun write(context: Context, text: String, fragment: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+  // Clipboard bridges can echo our text back without its HTML context metadata.
+  private var copiedContext: Pair<String, String>? = null
+
+  private val htmlOpenTagRegex = Regex("""^(?:\s*<!DOCTYPE[^>]*>)?\s*<html(?=[\s>])""", RegexOption.IGNORE_CASE)
+  private val htmlFragmentAttrRegex =
+    Regex(
+      """^((?:\s*<!DOCTYPE[^>]*>)?\s*<(?:html|div|pre)\b[^>]*?\s)""" +
+        """data-t3-context-fragment\s*=\s*(?:"[^"]*"|'[^']*')""",
+      RegexOption.IGNORE_CASE
+    )
+
+  private fun hasContextFragmentAttribute(html: String): Boolean =
+    htmlFragmentAttrRegex.containsMatchIn(html)
+
+  private fun filterFragment(text: String, fragment: String): Pair<String, String>? {
     val payload = try {
       JSONObject(fragment)
     } catch (_: Exception) {
       null
     }
     val records = payload?.optJSONArray("records")
-    if (payload == null || records == null) {
-      clipboard.setPrimaryClip(ClipData.newPlainText("T3 Code", text))
-      return
-    }
+    if (payload == null || records == null) return null
     val all = (0 until records.length()).map { records.getJSONObject(it) }
     val selected = all.filter { text.contains("/${it.optString("contextId")})") }.toMutableList()
     val screenshots = selected.map { it.optString("screenshotContextId") }.toSet()
@@ -34,33 +44,90 @@ internal object T3ComposerClipboard {
           !selected.contains(it)
       }
     )
-    payload.put("records", JSONArray(selected))
-    val encoded = java.net.URLEncoder.encode(payload.toString(), "UTF-8").replace("+", "%20")
-    val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return if (selected.isEmpty()) {
+      null
+    } else {
+      payload.put("records", JSONArray(selected))
+      val serialized = payload.toString()
+      val encoded = java.net.URLEncoder.encode(serialized, "UTF-8").replace("+", "%20")
+      serialized to encoded
+    }
+  }
+
+  private fun htmlWithFragment(existingHtml: String?, text: String, encoded: String): String {
+    if (existingHtml.isNullOrEmpty()) {
+      val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+      return "<pre data-t3-context-fragment=\"$encoded\">$escaped</pre>"
+    }
+    val attribute = htmlFragmentAttrRegex.find(existingHtml)
+    if (attribute != null) {
+      return existingHtml.replaceRange(
+        attribute.range,
+        "${attribute.groupValues[1]}data-t3-context-fragment=\"$encoded\""
+      )
+    }
+    val match = htmlOpenTagRegex.find(existingHtml)
+      ?: return "<div data-t3-context-fragment=\"$encoded\">$existingHtml</div>"
+    return existingHtml.replaceRange(match.range, "${match.value} data-t3-context-fragment=\"$encoded\"")
+  }
+
+  @Synchronized
+  fun write(context: Context, text: String, fragment: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val filtered = filterFragment(text, fragment)
+    if (filtered == null) {
+      copiedContext = null
+      clipboard.setPrimaryClip(ClipData.newPlainText("T3 Code", text))
+      return
+    }
+    val (serialized, encoded) = filtered
+    copiedContext = text to serialized
     clipboard.setPrimaryClip(
-      if (selected.isEmpty()) {
-        ClipData.newPlainText(
-          "T3 Code",
-          text
-        )
-      } else {
-        ClipData.newHtmlText(
-          "T3 Code",
-          text,
-          "<pre data-t3-context-fragment=\"$encoded\">$escaped</pre>"
-        )
+      ClipData.newHtmlText(
+        "T3 Code",
+        text,
+        htmlWithFragment(null, text, encoded)
+      )
+    )
+  }
+
+  @Synchronized
+  fun attach(context: Context, text: String, fragment: String, expectedText: String? = null) {
+    val filtered = filterFragment(text, fragment) ?: return
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = clipboard.primaryClip ?: return
+    if (clip.itemCount != 1) return
+    val item = clip.getItemAt(0)
+    if (item.uri != null || item.intent != null || item.text?.toString() != (expectedText ?: text)) return
+    val (serialized, encoded) = filtered
+    copiedContext = text to serialized
+    clipboard.setPrimaryClip(
+      ClipData.newHtmlText(
+        clip.description.label,
+        text,
+        htmlWithFragment(item.htmlText, text, encoded)
+      ).also { updated ->
+        clip.description.extras?.let { updated.description.extras = it }
       }
     )
   }
 
+  @Synchronized
   fun read(context: Context): Map<String, String> {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = clipboard.primaryClip
     val item = if (clip != null && clip.itemCount > 0) clip.getItemAt(0) else null
+    val text = item?.text?.toString() ?: ""
+    val html = item?.htmlText ?: ""
+    val copied = copiedContext?.takeIf {
+      clip?.itemCount == 1 && item?.uri == null && it.first == text
+    }
+    if (copied == null) copiedContext = null
     return mapOf(
-      "text" to (item?.text?.toString() ?: ""),
-      "html" to (item?.htmlText ?: ""),
-      "fragment" to ""
+      "text" to text,
+      "html" to html,
+      "fragment" to
+        if (!hasContextFragmentAttribute(html)) copied?.second.orEmpty() else ""
     )
   }
 }
@@ -72,6 +139,19 @@ class T3ComposerEditorModule : Module() {
 
     AsyncFunction("writeContextClipboard") { text: String, fragment: String ->
       T3ComposerClipboard.write(requireNotNull(appContext.reactContext), text, fragment)
+    }
+
+    AsyncFunction("attachContextClipboard") {
+        text: String,
+        fragment: String,
+        expectedText: String?
+      ->
+      T3ComposerClipboard.attach(
+        requireNotNull(appContext.reactContext),
+        text,
+        fragment,
+        expectedText
+      )
     }
 
     View(T3ComposerEditorView::class) {
