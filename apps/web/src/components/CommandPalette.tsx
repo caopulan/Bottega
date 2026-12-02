@@ -289,7 +289,6 @@ import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
-import { openThreadContext } from "./chat/ThreadContextDialog";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/UseInAnotherAppDialog";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
@@ -1646,7 +1645,10 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["context", "window", "tokens", "usage", "breakdown", "agent"],
       title: gt("View context details"),
       icon: <ChartNoAxesColumnIcon className={ITEM_ICON_CLASS} />,
-      run: async () => openThreadContext(scopeThreadRef(thread.environmentId, thread.id)),
+      run: async () =>
+        useRightPanelStore
+          .getState()
+          .open(scopeThreadRef(thread.environmentId, thread.id), "context"),
     });
     actionItems.push({
       kind: "action",

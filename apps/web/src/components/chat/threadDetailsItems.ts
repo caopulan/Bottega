@@ -27,7 +27,7 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },
-  { id: "context", label: msg("Context window"), defaultVisible: false },
+  { id: "context", label: msg("Context window"), defaultVisible: true },
   {
     id: "machineLoad",
     label: msg("Machine load", { $context: "thread details item: CPU, memory and disk use" }),
@@ -44,11 +44,9 @@ type ThreadDetailsItemSettings = Pick<
   "threadDetailsItems" | "threadDetailsUsageEnabled"
 >;
 
-// People who turned on the retired Labs toggle keep Usage and Context until they change them here.
+// Preserve the old opt-in for account limits.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
-  return item.id === "usage" || item.id === "context"
-    ? settings.threadDetailsUsageEnabled
-    : item.defaultVisible;
+  return item.id === "usage" ? settings.threadDetailsUsageEnabled : item.defaultVisible;
 }
 
 export function resolveThreadDetailsVisibility(
@@ -76,7 +74,7 @@ export function isDefaultThreadDetailsVisibility(visibility: ThreadDetailsVisibi
   return THREAD_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultVisible);
 }
 
-/** Also clears the retired Labs flag, so Usage and Context return to off. */
+/** Reset the retired account-limits opt-in along with individual overrides. */
 export const RESET_THREAD_DETAILS_ITEMS = {
   threadDetailsItems: {},
   threadDetailsUsageEnabled: false,

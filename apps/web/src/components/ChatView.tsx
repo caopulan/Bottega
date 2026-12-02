@@ -350,7 +350,6 @@ import {
   WorkspaceTitlebarControls,
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
-import { ThreadContextDialogHost } from "./chat/ThreadContextDialog";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
@@ -3575,6 +3574,10 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommand: runSideChatShellCommandStable,
   };
 
+  const openContextTab = useStableCallback(() => {
+    if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "context");
+  });
+
   if (!activeThread) {
     return embedded ? null : <NoActiveThreadState />;
   }
@@ -3587,6 +3590,13 @@ export default function ChatView(props: ChatViewProps) {
       environmentId={activeThread.environmentId}
       visible={rightPanelOpen}
       composerDraftTarget={composerDraftTarget}
+      context={{
+        context: threadContext,
+        providers: providerStatuses,
+        nextProvider: pendingHandoff?.to.instanceId ?? null,
+        supportsSources: serverConfig?.threadContextSources === true,
+        supportsExplorer: serverConfig?.threadContextExplorer === true,
+      }}
       onSendShowAiCard={sendAppMessageStable}
       keybindings={keybindings}
       configuredPreviewUrls={configuredPreviewUrls}
@@ -4355,18 +4365,6 @@ export default function ChatView(props: ChatViewProps) {
                   taskList={findLatestTaskList(serverProjection)}
                 />
 
-                {isServerThread && !backgroundThread && (
-                  <ThreadContextDialogHost
-                    threadRef={{
-                      environmentId: activeThread.environmentId,
-                      threadId: activeThread.id,
-                    }}
-                    context={threadContext}
-                    providers={providerStatuses}
-                    nextProvider={pendingHandoff?.to.instanceId ?? null}
-                    supportsSources={serverConfig?.threadContextSources === true}
-                  />
-                )}
                 <PullRequestThreadDialogHost
                   threadKey={activeThreadKey}
                   environmentId={activeThread.environmentId}
@@ -4442,6 +4440,7 @@ export default function ChatView(props: ChatViewProps) {
           onDuplicateBrowser={duplicateBrowserSurfaceStable}
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}
+          onAddContext={isServerThread ? openContextTab : undefined}
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}

@@ -40,6 +40,19 @@ async function reloadRightPanelStore() {
   expect(useRightPanelStore.persist.hasHydrated()).toBe(true);
 }
 
+it("keeps a single context tab and its selected turn when returning from another tab", () => {
+  const store = useRightPanelStore.getState();
+  const view = { runId: RunId.make("selected-run"), pages: [45], compare: true };
+  store.open(refA, "context");
+  store.setContextTabView(refA, view);
+  store.open(refA, "files");
+  store.open(refA, "context");
+  const thread = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+  expect(thread.surfaces.map((s) => s.id)).toEqual(["context", "files"]);
+  expect(thread.surfaces[0]).toEqual({ kind: "context", id: "context", view });
+  expect(thread.activeSurfaceId).toBe("context");
+});
+
 describe("rightPanelStore", () => {
   it("opens a hosted side chat's panel actions in its parent's panel until unhosted", () => {
     const store = useRightPanelStore.getState();

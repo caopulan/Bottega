@@ -22,7 +22,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import type { activeThreadContext } from "@t3tools/client-runtime/state/context-details";
-import { openThreadContext } from "./ThreadContextDialog";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -139,13 +139,13 @@ export function ThreadDetailsContext(
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
-      title={gt("Context window")}
+      title={gt("Context", { $context: "context window row label" })}
       showHeading={false}
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
           label={gt("Context", { $context: "context window row label" })}
-          onOpenDetails={() => openThreadContext(props.threadRef)}
+          onOpenDetails={() => useRightPanelStore.getState().open(props.threadRef, "context")}
           fill={used}
           tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
           tick={tick}
@@ -333,7 +333,7 @@ export function UsageRow({
           opensUsage ? (
             <Link to="/usage" {...rowProps} />
           ) : onOpenDetails ? (
-            <button type="button" aria-haspopup="dialog" onClick={onOpenDetails} {...rowProps} />
+            <button type="button" onClick={onOpenDetails} {...rowProps} />
           ) : (
             <div tabIndex={0} {...rowProps} />
           )

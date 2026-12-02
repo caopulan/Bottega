@@ -88,6 +88,7 @@ import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts"
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
+import * as ContextExplorer from "./orchestration-v2/ContextExplorer.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -196,7 +197,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
-  layerWsRpc,
+  layerWsRpc as productionWsRpc,
   resolveOpenDiscoveryForConfig,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
@@ -830,6 +831,9 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+const layerWsRpc = (...args: Parameters<typeof productionWsRpc>) =>
+  productionWsRpc(...args).pipe(Layer.provide(ContextExplorer.layer));
+
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DocumentText.DocumentText)({}),
@@ -1000,7 +1004,9 @@ it.live.each([
         FetchHttpClient.layer,
       );
       const context = yield* Layer.build(
-        HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+        HttpRouter.serve(Ws.layer, {
+          disableListenLog: true,
+        }).pipe(
           Layer.provideMerge(
             NodeHttpServer.layer(NodeHttp.createServer, {
               host: "127.0.0.1",
@@ -1008,6 +1014,7 @@ it.live.each([
               websocket: { perMessageDeflate: true },
             }),
           ),
+          Layer.provide(ContextExplorer.layer),
           Layer.provide(services),
           Layer.provide(layerConfigSources),
         ),

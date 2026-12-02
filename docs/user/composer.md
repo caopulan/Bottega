@@ -328,15 +328,20 @@ earlier messages, and the thread marks where it began with **New session**.
 Earlier messages and diffs stay in the thread. Dismiss the notice above the
 composer to keep the current session instead.
 
-On web and desktop, choose **View context details** in the command palette. You can also enable
-**Context window** in **Settings → Appearance → Thread details** and click the **Context** row.
-On mobile, open **Thread actions → Context window**.
+On web and desktop, click **Context** in thread details to open the **Context window** tab in
+the right sidebar. You can also open it from the sidebar’s **+** menu or choose **View context
+details** in the command palette. On mobile, use **Thread actions → Context window**.
 
-The window shows the current agent's reported token usage. Input includes cached tokens, and
-output includes reasoning tokens when the agent reports them. The saved content list covers
-messages, referenced content, tool results, file changes and imported history since the last
-compaction. T3 estimates one token per four UTF-8 bytes of saved text. Attachments have item
-counts. System instructions and tool definitions can take up additional space.
+**Context browser** lets you select a turn, compare it with the preceding turn on desktop,
+filter its recorded inputs and responses, and expand a tool call or result to read the text.
+Codex requests with native usage records have a selectable timeline. Switching agents can add
+**Delivered in handoff** entries showing which saved messages and tool results reached that agent.
+Native system instructions and encrypted reasoning may have only metadata. Available detail depends
+on the provider, its saved history, and the environment server version.
+
+**Usage breakdown** shows the active agent’s reported window and token counts, plus estimates for
+conversation content saved since compaction. Category sizes use roughly one token per four UTF-8
+bytes of text. Cache reads count toward input, and reasoning counts toward output when reported.
 
 Selecting another agent prepares a switch. Sending the next message transfers selected history
 and changes which agent reports usage. [Context in portable handoffs](./portable-handoffs.md)

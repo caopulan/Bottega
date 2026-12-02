@@ -738,6 +738,7 @@ export const ServerConfig = Schema.Struct({
   botChatWorkspaces: Schema.optionalKey(Schema.Boolean),
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
+  threadContextExplorer: Schema.optionalKey(Schema.Boolean),
   threadContextSources: Schema.optionalKey(Schema.Boolean),
   /**
    * The shell can leave older settled threads out of snapshots (`omitOlderSettled`), and

@@ -43,6 +43,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
   CircleDotIcon,
+  ChartPie,
   Smartphone,
   ChevronDown,
   ChevronLeft,
@@ -154,6 +155,7 @@ export interface RightPanelTabsProps {
   onAddBrowserInProfile: (profileId: string) => void;
   onAddTerminal: () => void;
   onAddDiff: () => void;
+  onAddContext?: (() => void) | undefined;
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
@@ -341,6 +343,7 @@ function RightPanelEmptyState(props: {
   browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   onAddTerminal: () => void;
   onAddDiff: () => void;
+  onAddContext?: (() => void) | undefined;
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
@@ -419,6 +422,18 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddContext
+      ? [
+          {
+            label: msg("Context window"),
+            icon: ChartPie,
+            shortcut: "C",
+            disabledReason: "",
+            available: true,
+            onClick: props.onAddContext,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -602,6 +617,8 @@ function surfaceTitle(
   resolve: MessageResolver = m,
 ): string {
   switch (surface.kind) {
+    case "context":
+      return resolve(msg("Context window"));
     case "showai":
       return resolve(msg("ShowAI pages"));
     case "diff":
@@ -698,6 +715,8 @@ function SurfaceIcon({
   switch (surface.kind) {
     case "preview":
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
+    case "context":
+      return <ChartPie className="size-3 shrink-0" />;
     case "showai":
       return <Files className="size-3 shrink-0" />;
     case "diff":
@@ -1266,6 +1285,18 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddContext
+      ? [
+          {
+            label: msg("Context window"),
+            icon: ChartPie,
+            shortcut: "C",
+            disabledReason: "",
+            available: true,
+            onClick: props.onAddContext,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -1699,6 +1730,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             browserProfiles={browserProfiles}
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
+            onAddContext={props.onAddContext}
             onAddFiles={props.onAddFiles}
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}

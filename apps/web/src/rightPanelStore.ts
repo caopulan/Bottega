@@ -21,6 +21,7 @@ import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
 
 const RIGHT_PANEL_KINDS = [
+  "context",
   "showai",
   "diff",
   "files",
@@ -45,7 +46,13 @@ export interface DeviceTabTarget {
   name: string;
 }
 
+export interface ContextTabView {
+  readonly runId: RunId | null;
+  readonly pages: readonly number[];
+  readonly compare: boolean;
+}
 export type RightPanelSurface =
+  | { id: "context"; kind: "context"; view?: ContextTabView }
   | { id: "showai"; kind: "showai" }
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
@@ -225,6 +232,7 @@ interface RightPanelStoreState {
     },
   ) => void;
   openIssue: (ref: ScopedThreadRef, target: IssueSurfaceTarget) => void;
+  setContextTabView: (ref: ScopedThreadRef, view: ContextTabView) => void;
   setPullRequestDetailTab: (
     ref: ScopedThreadRef,
     surfaceId: string,
@@ -293,6 +301,8 @@ const singletonSurface = (
   >,
 ): RightPanelSurface => {
   switch (kind) {
+    case "context":
+      return { id: "context", kind };
     case "showai":
       return { id: "showai", kind };
     case "diff":
@@ -614,6 +624,22 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                 ? validThreadState.surfaces.flatMap<RightPanelSurface>((surface) => {
                     if (!surface || typeof surface !== "object") return [];
                     const kind = (surface as { kind?: string }).kind;
+                    if (surface.kind === "context") {
+                      const view = surface.view;
+                      return [
+                        {
+                          id: "context",
+                          kind: "context",
+                          ...(view &&
+                          (view.runId === null || typeof view.runId === "string") &&
+                          Array.isArray(view.pages) &&
+                          view.pages.every((n) => Number.isSafeInteger(n) && n > 0) &&
+                          typeof view.compare === "boolean"
+                            ? { view }
+                            : {}),
+                        },
+                      ];
+                    }
                     if (kind === "thread" || kind === "side-chat") {
                       const decoded = decodeThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
@@ -978,6 +1004,15 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 }
               : next;
           }),
+        ),
+      setContextTabView: (ref, view) =>
+        set((state) =>
+          automaticUpdate(state, scopedThreadKey(ref), (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((surface) =>
+              surface.kind === "context" ? { ...surface, view } : surface,
+            ),
+          })),
         ),
       setPullRequestDetailTab: (ref, surfaceId, detailTab) =>
         set((state) => {

@@ -1,3 +1,4 @@
+import * as ContextExplorer from "../orchestration-v2/ContextExplorer.ts";
 import {
   CommandId,
   type RunId,
@@ -1365,6 +1366,7 @@ function timelineItemsWithinBudget(
 }
 
 const make = Effect.gen(function* () {
+  const explorer = yield* Effect.serviceOption(ContextExplorer.ContextExplorer);
   const random = yield* SecureRandom.SecureRandom;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -3709,6 +3711,21 @@ const make = Effect.gen(function* () {
         .toSorted((left, right) => right.ordinal - left.ordinal)
         .slice(0, runLimit)
         .map((run) => threadRun(target, run));
+      if (input.contextView && Option.isNone(explorer))
+        return yield* failure(
+          "invalid_request",
+          "This environment does not support context exploration.",
+        );
+      const readContext = Option.getOrUndefined(explorer)?.read;
+      const contextTrace =
+        input.contextView && readContext
+          ? {
+              contextTrace: yield* readContext({
+                ...input.contextView,
+                threadId: input.threadId,
+              }).pipe(Effect.mapError(threadManagementFailure)),
+            }
+          : {};
       const contextSources = !input.includeContextSources
         ? {}
         : {
@@ -3727,6 +3744,7 @@ const make = Effect.gen(function* () {
           thread,
           recentRuns,
           ...contextSources,
+          ...contextTrace,
           nextPosition: null,
           hasMore: false,
           earlierPosition: null,
@@ -3794,6 +3812,7 @@ const make = Effect.gen(function* () {
         thread,
         recentRuns,
         ...contextSources,
+        ...contextTrace,
         items,
         nextPosition: items.at(-1)?.position ?? null,
         hasMore: timeline.hasMore || (!newestFirst && items.length < timeline.items.length),

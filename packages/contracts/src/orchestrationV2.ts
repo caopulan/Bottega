@@ -95,6 +95,7 @@ import {
   ToolActivityIcon,
   ToolActivitySource,
 } from "./providerRuntime.ts";
+import { ContextExplorerInput, ContextExplorerResult } from "./contextExplorer.ts";
 import { ThreadTokenUsageSnapshot } from "./providerRuntime.ts";
 
 export const OrchestrationV2Actor = Schema.Literals(["user", "agent", "system"]);
@@ -4315,6 +4316,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
   getContextSources: "orchestration.getContextSources",
+  getContextExplorer: "orchestration.getContextExplorer",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
@@ -5061,6 +5063,7 @@ export const OrchestrationV2RpcSchemas = {
     input: OrchestrationV2GetNativeChildWorkInput,
     output: OrchestrationV2GetNativeChildWorkResult,
   },
+  getContextExplorer: { input: ContextExplorerInput, output: ContextExplorerResult },
   getContextSources: {
     input: Schema.Struct({
       threadId: ThreadId,

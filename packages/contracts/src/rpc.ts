@@ -2491,6 +2491,11 @@ const WsOrchestrationV2GetTurnItemRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.get
   error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
 });
 
+const WsContextExplorerRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getContextExplorer, {
+  payload: OrchestrationV2RpcSchemas.getContextExplorer.input,
+  success: OrchestrationV2RpcSchemas.getContextExplorer.output,
+  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+});
 const WsOrchestrationV2GetContextSourcesRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getContextSources,
   {
@@ -3244,6 +3249,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetContextSourcesRpc,
+  WsContextExplorerRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,

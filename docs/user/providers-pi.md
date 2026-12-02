@@ -89,6 +89,5 @@ threads.
   environment, including `PI_CODING_AGENT_DIR` if set. Trust the folder or its parent with `/trust`,
   then start a new thread using that same worktree. Launch arguments with `--no-approve` keep
   project files off without the notice.
-- To see context usage on web and desktop, turn on **Context window** in **Settings → Appearance →
-  Thread details** and click **Context**. Saved content estimates are available before Pi reports
+- To see context usage on web and desktop, click **Context** in thread details. Saved content estimates are available before Pi reports
   usage. Some model providers send token counts when the first response completes.

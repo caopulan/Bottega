@@ -900,6 +900,22 @@ function ThreadRouteContent(
         }}
       />
     ) : null;
+  const renderContextInspector = () =>
+    selectedThread ? (
+      <InspectorSheetContext.Consumer>
+        {(closeSheet) => (
+          <ThreadContextSheet
+            threadRef={{ environmentId: selectedThread.environmentId, threadId: selectedThread.id }}
+            projection={selectedThreadDetail}
+            selection={composer.modelSelection ?? selectedThread.modelSelection}
+            providers={routeEnvironmentRuntime?.serverConfig?.providers ?? []}
+            supportsSources={routeEnvironmentRuntime?.serverConfig?.threadContextSources === true}
+            supportsExplorer={routeEnvironmentRuntime?.serverConfig?.threadContextExplorer === true}
+            onClose={closeSheet ?? toggleAuxiliaryPane}
+          />
+        )}
+      </InspectorSheetContext.Consumer>
+    ) : null;
   const inspectorContent: InspectorContent | null =
     inspectorMode === null
       ? null
@@ -914,6 +930,9 @@ function ThreadRouteContent(
                     render: renderPreviewInspector,
                   },
                 ]
+              : []),
+            ...(inspectorMode === "context"
+              ? [{ key: "context", render: renderContextInspector }]
               : []),
             { key: "files", render: renderFilesInspector, prewarm: true },
             { key: "git", render: renderGitInspector, prewarm: true },
@@ -1200,7 +1219,6 @@ function ThreadRouteContent(
   };
   const startLocalThread = useAtomCommand(threadEnvironment.startTurn, "work locally");
   const [showAiOpen, setShowAiOpen] = useState(false);
-  const [contextOpen, setContextOpen] = useState(false);
   const canReadShowAi = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const sendShowAiCard = async (text: string) => {
     if (!selectedThread) return false;
@@ -1372,16 +1390,6 @@ function ThreadRouteContent(
       : undefined;
   const renderThreadRouteBody = () => (
     <>
-      {contextOpen ? (
-        <ThreadContextSheet
-          threadRef={{ environmentId, threadId: selectedThread.id }}
-          projection={selectedThreadDetail}
-          selection={composer.modelSelection ?? selectedThread.modelSelection}
-          providers={serverConfig?.providers ?? []}
-          supportsSources={serverConfig?.threadContextSources === true}
-          onClose={() => setContextOpen(false)}
-        />
-      ) : null}
       {showAiOpen && canReadShowAi ? (
         <ShowAiLibrarySheet
           threadRef={{ environmentId: selectedThread.environmentId, threadId: selectedThread.id }}
@@ -1418,7 +1426,11 @@ function ThreadRouteContent(
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}
                 cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
-                onOpenContext={() => setContextOpen(true)}
+                onOpenContext={() => {
+                  navigation.setParams({ inspector: undefined });
+                  setChosenInspectorMode("context");
+                  showInspector();
+                }}
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
                 {...(canReadShowAi && canOperateThread

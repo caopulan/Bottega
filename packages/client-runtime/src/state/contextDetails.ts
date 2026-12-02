@@ -1,4 +1,5 @@
 import type {
+  ContextKind,
   OrchestrationV2ContextSources,
   ServerProvider,
   ProviderInstanceId,
@@ -48,7 +49,11 @@ export function activeThreadContext(
     lastRun?.status,
     compactions.findLast(({ item }) => item.status === "completed")?.item.id,
   ]);
-  return { thread, instanceId, model, usage, liveUsage, revision };
+  const lastEvent = entries.findLast(
+    ({ item }) => item.type !== "assistant_message" && item.status === "completed",
+  )?.item;
+  const traceRevision = JSON.stringify([revision, liveUsage?.updatedAt, lastEvent?.id]);
+  return { thread, instanceId, model, usage, liveUsage, revision, traceRevision };
 }
 
 const sourceLabels = {
@@ -159,3 +164,42 @@ export function presentContextDetails(
 export const CONTEXT_SOURCE_NOTE = msg(
   "Estimates use the text T3 saved since the last compaction. System instructions, tool definitions and attachment tokens are unmeasured.",
 );
+
+export const contextKindLabels = {
+  system: msg("System instructions"),
+  instructions: msg("Harness instructions"),
+  schemas: msg("Tool definitions"),
+  user: msg("User messages"),
+  assistant: msg("Agent messages and plans"),
+  reasoning: msg("Reasoning"),
+  call: msg("Tool calls"),
+  result: msg("Tool results"),
+  handoff: msg("Imported history"),
+  compaction: msg("Compaction summary"),
+  reference: msg("Referenced content"),
+  attachment: msg("Attachments"),
+} satisfies Record<ContextKind, string>;
+export const contextSourceLabels = {
+  native: msg("Native history"),
+  saved: msg("T3 record"),
+  delivered: msg("Delivered in handoff"),
+};
+export type ContextBrowserMode = "activity" | "input" | "response";
+export const contextModeLabels = {
+  activity: msg("Activity"),
+  input: msg("Input history"),
+  response: msg("Response"),
+};
+
+export const submittedContextPrompt = {
+  key: "submitted-prompt",
+  kind: "user",
+  source: "native",
+  title: "",
+  preview: "",
+  estimatedTokens: null,
+  expandable: true,
+  step: 1,
+  carried: false,
+  phase: "input",
+} as const;

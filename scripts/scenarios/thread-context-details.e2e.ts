@@ -19,20 +19,18 @@ test(
       .getByPlaceholder("Search commands, projects, and threads...")
       .fill("View context details");
     await screen.getByRole("option", "View context details", { exact: false }).tap();
-    const dialog = screen.getByRole("dialog", "Context window");
-    await expect(dialog).toContainText("Usage not reported");
-    await expect(dialog).toContainText("User messages");
-    await expect(dialog).toContainText("Agent messages and plans");
-    await expect(dialog).toContainText("Tool calls and results");
-    await expect(dialog).toContainText("Tool calls and results 1 item");
-    await app.screenshot("context-details");
-    await browser.keyboard.press("Escape");
-    await expect(dialog).not.toBeVisible();
-    await t3.open("/settings/appearance");
-    await screen.getByRole("button", /^Thread details:/).tap();
-    await screen.getByRole("menuitemcheckbox", "Context window").tap();
-    await t3.open(thread);
+    const panel = screen.getByRole("region", "Context window");
+    await expect(panel).toContainText("Usage not reported");
+    const toolResult = screen.getByRole("button", /^Tool results.*T3 record/);
+    await toolResult.tap();
+    await expect(panel).toContainText('"requestId":"keep-me"');
+    await app.screenshot("context-browser");
+    await screen.getByRole("button", "Usage breakdown").tap();
+    await expect(panel).toContainText("Tool calls and results 1 item");
+    await screen.getByRole("button", "Close Context window").tap();
+    await expect(panel).not.toBeVisible();
     await screen.getByRole("button", "Context: Usage not reported").tap();
-    await expect(dialog).toContainText("Tool calls and results 1 item");
+    await expect(panel).toContainText("Context browser");
+    await expect(toolResult).toBeVisible();
   },
 );

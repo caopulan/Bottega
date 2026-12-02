@@ -33,6 +33,7 @@ import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel"
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
+const ContextPanel = lazy(() => import("./ThreadContextPanel"));
 const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
@@ -87,12 +88,24 @@ export function RightPanelSurfaceContent(props: {
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
+  readonly context: Omit<import("./ThreadContextPanel").ContextPanelProps, "threadRef">;
   readonly sideChatParentPanel: SideChatParentPanel;
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
+    case "context":
+      return visible ? (
+        <Suspense fallback={null}>
+          <ContextPanel
+            key={scopedThreadKey(threadRef)}
+            threadRef={threadRef}
+            {...props.context}
+            view={surface.view}
+          />
+        </Suspense>
+      ) : null;
     case "showai":
       return <ShowAiPanel threadRef={threadRef} onSend={props.onSendShowAiCard} />;
     case "preview":

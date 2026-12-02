@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import { ContextExplorerResult, ContextExplorerSelection } from "./contextExplorer.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -452,6 +453,9 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   itemId: Schema.optional(TurnItemId),
   textOffset: Schema.optional(NonNegativeInt),
   view: Schema.optional(Schema.Literals(["messages", "activity"])),
+  contextView: Schema.optional(ContextExplorerSelection).annotate({
+    description: "Browse turns, recorded context events, or a page of one event’s text.",
+  }),
   includeContextSources: Schema.optional(Schema.Boolean).annotate({
     description: "Include saved content sizes for the active agent session, estimated in tokens.",
   }),
@@ -547,6 +551,7 @@ export type OrchestratorMcpThreadTimelineItem = typeof OrchestratorMcpThreadTime
 
 export const OrchestratorMcpThreadReadResult = Schema.Struct({
   thread: OrchestratorMcpThreadDetail,
+  contextTrace: Schema.optional(ContextExplorerResult),
   contextSources: Schema.optional(Schema.NullOr(OrchestrationV2ContextSources)),
   recentRuns: Schema.Array(OrchestratorMcpThreadRun),
   items: Schema.Array(OrchestratorMcpThreadTimelineItem),
