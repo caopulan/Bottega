@@ -62,6 +62,8 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 
 ## Checks
 
+The [upstream backlog](upstream-backlog.md) tracks official Nightly changes for this fork and lists how to compare the next release with earlier decisions.
+
 - `vp run check:changed` — CI's fast checks for your branch (format, lint, knip, affected typechecks, nearby tests, and React Compiler coverage).
 - Focused iteration: `vp test run <files>`, `vp lint <files>`, `vp run --filter <pkg> typecheck`, `vp run knip:check`, `vp run lint:mobile`.
 - `apps/web` uses real Chromium (`*.browser.test.{ts,tsx}`) for DOM/React tests (no jsdom) and Node for `*.test.ts`.

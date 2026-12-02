@@ -98,6 +98,8 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Documentation
 
+For a selective official Nightly update in this fork, use the [upstream backlog](docs/operations/upstream-backlog.md) to revisit earlier decisions and record the disposition of newly deferred or partially ported changes.
+
 Most code changes do not need an internal documentation change. Agents can read the code.
 
 - `docs/internals/` is for architectural decisions and their reasons, constraints that span components, and implementation traps that are hard to discover from the source. Before adding a paragraph, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
