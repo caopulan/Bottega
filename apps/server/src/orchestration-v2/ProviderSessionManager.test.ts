@@ -730,7 +730,7 @@ function layerTest(input: {
   readonly scopeCloseReached?: Deferred.Deferred<void>;
   readonly scopeCloseGate?: Deferred.Deferred<void>;
   readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
-  readonly retired?: Deferred.Deferred<void>;
+  readonly retired?: Effect.Effect<void>;
   readonly releaseRecorded?: Deferred.Deferred<void>;
   readonly pauseReleaseStatusWrite?: {
     readonly paused: Deferred.Deferred<void>;
@@ -797,9 +797,7 @@ function layerTest(input: {
     }).pipe(
       Effect.map((adapter) =>
         ProviderAdapterRegistry.layerSingle(
-          input.retired === undefined
-            ? adapter
-            : { ...adapter, retired: Deferred.await(input.retired) },
+          input.retired === undefined ? adapter : { ...adapter, retired: input.retired },
         ),
       ),
     ),
@@ -1294,7 +1292,7 @@ it.effect("ProviderSessionManagerV2 releases sessions when their provider instan
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const eventStreamsEnded = yield* Queue.unbounded<ProviderSessionId>();
-    const retired = yield* Deferred.make<void>();
+    const retirements = yield* Queue.unbounded<void>();
     const effect = Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -1305,21 +1303,55 @@ it.effect("ProviderSessionManagerV2 releases sessions when their provider instan
         providerInstanceId: modelSelection.instanceId,
         threadId,
       });
+      const providerThread = makeProviderThread({ threadId, providerSessionId, idAllocator, now });
       yield* eventSink.write({
-        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "provider-thread.updated",
+            threadId,
+            occurredAt: now,
+            payload: providerThread,
+          },
+        ],
       });
       yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
       assert.isTrue(yield* manager.isLive(providerSessionId));
 
-      yield* Deferred.succeed(retired, undefined);
+      yield* Queue.offer(retirements, undefined);
 
       assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
       assert.isFalse(yield* manager.isLive(providerSessionId));
       assert.equal((yield* Ref.get(state)).closeCount, 1);
+
+      const saved = yield* (yield* ProjectionStore.ProjectionStoreV2).getThreadProjection(threadId);
+      const replacement = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const resumed = yield* replacement.resumeThread({
+        threadId,
+        providerThread: saved.providerThreads[0]!,
+        modelSelection,
+        runtimePolicy,
+      });
+      assert.deepEqual(resumed.nativeThreadRef, providerThread.nativeThreadRef);
+      assert.equal((yield* Ref.get(state)).resumeCount, 1);
+      assert.isTrue(yield* manager.isLive(providerSessionId));
     });
 
     yield* effect.pipe(
-      Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, eventStreamsEnded, retired })),
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          eventStreamsEnded,
+          retired: Queue.take(retirements),
+        }),
+      ),
     );
   }),
 );

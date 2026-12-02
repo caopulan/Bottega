@@ -21,6 +21,8 @@ import {
   type SecretReference,
 } from "@t3tools/contracts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import { AcpRegistryDriver } from "@t3tools/provider-acp-registry/server";
+import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import { OpenCodeSettings } from "@t3tools/provider-opencode/settings";
 import { PiDriver } from "@t3tools/provider-pi/server";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -407,6 +409,47 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       });
       yield* Fiber.join(retiredFiber);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "reconfigures Kimi without replacing another ACP instance or the conversation identity",
+    () =>
+      Effect.gen(function* () {
+        const kimiId = ProviderInstanceId.make("kimi-work");
+        const customId = ProviderInstanceId.make("local-acp");
+        const kimi = {
+          driver: AcpRegistryDriver.driverKind,
+          enabled: false,
+          config: { ...AcpRegistryDriver.defaultConfig(), agentId: "kimi-code" },
+        };
+        const custom = {
+          driver: AcpRegistryDriver.driverKind,
+          enabled: false,
+          config: {
+            ...AcpRegistryDriver.defaultConfig(),
+            source: "local",
+            commandPath: "local-acp",
+          },
+        };
+        const { registry, mutator } = yield* makeProviderInstanceRegistry({
+          drivers: [AcpRegistryDriver],
+          configMap: { [kimiId]: kimi, [customId]: custom },
+        });
+        const original = (yield* registry.getInstance(kimiId))!;
+        const other = (yield* registry.getInstance(customId))!;
+        const retired = yield* original.orchestrationAdapter.retired!.pipe(Effect.forkChild());
+        const otherRetired = yield* other.orchestrationAdapter.retired!.pipe(Effect.forkChild());
+        yield* mutator.reconcile({
+          [kimiId]: { ...kimi, config: { ...kimi.config, commandPath: "kimi-updated" } },
+          [customId]: custom,
+        });
+        yield* Fiber.join(retired);
+        const replacement = (yield* registry.getInstance(kimiId))!;
+        expect(replacement.orchestrationAdapter).not.toBe(original.orchestrationAdapter);
+        expect(replacement.continuationIdentity).toEqual(original.continuationIdentity);
+        expect(yield* registry.getInstance(customId)).toBe(other);
+        expect(otherRetired.pollUnsafe()).toBeUndefined();
+      }).pipe(Effect.provide(AcpRegistrySupport.layerFromHost.pipe(Layer.provideMerge(layerTest)))),
   );
 
   it.effect("restores the default Pi name after clearing a saved custom label", () =>
