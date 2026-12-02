@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   EnvironmentId,
+  EventId,
   linkOriginIsFenced,
   MessageId,
   OrchestratorMcpFailure,
@@ -17,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
+import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
 import * as Context from "effect/Context";
 import * as Queue from "effect/Queue";
@@ -50,6 +52,7 @@ import {
   makeCapturingCodexAdapter,
 } from "../../orchestration-v2/testkit/CapturingCodexAdapter.ts";
 import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { planProjectCommand } from "../../orchestration-v2/ProjectCommands.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -333,6 +336,30 @@ const makeLaptop = (
       Layer.provideMerge(NodeServices.layer),
       Layer.build,
     );
+    const sourceProject = projectAt("project:laptop", laptopRepo);
+    const now = yield* DateTime.now;
+    const create = {
+      type: "project.create",
+      commandId: CommandId.make("handoff-source-project"),
+      projectId: sourceProject.id,
+      title: sourceProject.title,
+      workspaceRoot: sourceProject.workspaceRoot,
+    } as const;
+    const event = yield* Effect.fromResult(
+      planProjectCommand({
+        command: create,
+        eventId: EventId.make("handoff-source-project"),
+        now,
+        state: { project: undefined, workspaceOwner: undefined },
+      }),
+    );
+    yield* Context.get(core, EventSink.EventSinkV2).commitProjectCommand({
+      commandType: create.type,
+      commandId: create.commandId,
+      projectId: create.projectId,
+      acceptedAt: now,
+      event,
+    });
     const forwarding =
       lostImportReplies === undefined
         ? PeerForwarding.layer
@@ -388,9 +415,7 @@ const makeLaptop = (
       Layer.provideMerge(forwarding),
       Layer.provide(handoffGit),
       Layer.provide(
-        layerProjects([projectAt("project:laptop", laptopRepo)]).pipe(
-          Layer.provideMerge(RepositoryIdentityResolver.layer),
-        ),
+        layerProjects([sourceProject]).pipe(Layer.provideMerge(RepositoryIdentityResolver.layer)),
       ),
       Layer.provide(
         Layer.succeed(ServerEnvironment.ServerEnvironment, {

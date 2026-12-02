@@ -285,11 +285,8 @@ export class ScheduledTaskService extends Context.Service<
     ) => Effect.Effect<ScheduledTaskDeleteResult, ScheduledTaskError>;
     /** Deletes only tasks that still target this thread, including their webhook deliveries. */
     readonly deleteForThread: (threadId: ThreadId) => Effect.Effect<void, ScheduledTaskError>;
-    /** Points tasks bound to these threads at the project the threads moved to. */
-    readonly moveThreadTasks: (input: {
-      readonly threadIds: ReadonlyArray<ThreadId>;
-      readonly projectId: ProjectId;
-    }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Publishes task bindings after their thread's project change commits. */
+    readonly notifyThreadWorkspaceChanged: Effect.Effect<void>;
     /** The dispatched thread, or null if dispatch failed; leaves the task's binding unchanged. */
     readonly runNow: (
       input: ScheduledTaskRunNowInput,
@@ -1689,13 +1686,33 @@ export const layer = Layer.effect(
         lastRunError: existingTask?.lastRunError ?? null,
         runCount: existingTask?.runCount ?? 0,
       };
-      yield* saveTask(
+      const persist = saveTask(
         task,
         input.requireExisting === true,
         scheduleUnchanged ? existingTask.schedule : null,
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,
       );
+      if (threadId === null) yield* persist;
+      else
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const stale = yield* sql`SELECT 1 FROM orchestration_v2_projection_threads
+          WHERE thread_id = ${threadId} AND project_id != ${task.projectId}`;
+              if (stale.length > 0)
+                return yield* taskError("That thread belongs to a different project.", {
+                  taskId: id,
+                });
+              yield* persist;
+            }),
+          )
+          .pipe(
+            Effect.catchTags({
+              SqlError: (cause) =>
+                Effect.fail(taskError("Could not save schedule task.", { taskId: id, cause })),
+            }),
+          );
       yield* notifyChanged;
       return { task: (yield* findTask(id)) ?? task };
     });
@@ -1814,22 +1831,6 @@ export const layer = Layer.effect(
         discard: true,
       });
       if (removed.length > 0) yield* notifyChanged;
-    });
-
-    const moveThreadTasks: ScheduledTaskService["Service"]["moveThreadTasks"] = Effect.fn(
-      "ScheduledTaskService.moveThreadTasks",
-    )(function* (input) {
-      if (input.threadIds.length === 0) return;
-      const moved = yield* sql<{ task_id: ScheduledTaskId }>`
-        UPDATE scheduled_tasks SET project_id = ${input.projectId}
-        WHERE project_id != ${input.projectId} AND thread_id IN ${sql.in(input.threadIds)}
-        RETURNING task_id
-      `.pipe(
-        Effect.mapError((cause) =>
-          taskError("Could not move the thread's schedule tasks.", { cause }),
-        ),
-      );
-      if (moved.length > 0) yield* notifyChanged;
     });
 
     const runNow: ScheduledTaskService["Service"]["runNow"] = Effect.fn(
@@ -2766,7 +2767,7 @@ export const layer = Layer.effect(
       setEnabled,
       delete: deleteTask,
       deleteForThread,
-      moveThreadTasks,
+      notifyThreadWorkspaceChanged: notifyChanged,
       runNow,
       rotateWebhookToken,
       listWebhookDeliveries,
