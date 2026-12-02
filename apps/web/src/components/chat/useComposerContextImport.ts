@@ -21,6 +21,7 @@ import {
   type ComposerImageAttachment,
   type DraftId,
   composerFileMatchesReattachMarker,
+  terminalContextDedupKey,
   composerFileNeedsReattach,
   useComposerDraftStore,
 } from "../../composerDraftStore";
@@ -96,7 +97,9 @@ export function useComposerContextImport(input: {
   readonly composerFilesRef: ChatComposerProps["composerFilesRef"];
   readonly promptRef: RefObject<string>;
   readonly pendingThreadImportsRef: RefObject<Map<string, number>>;
-  readonly addComposerFilesToDraft: (files: ComposerFileAttachment[]) => string[];
+  readonly addComposerFilesToDraft: (files: ComposerFileAttachment[]) => {
+    readonly committedIds: ReadonlyArray<string>;
+  };
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
 }) {
@@ -235,11 +238,7 @@ export function useComposerContextImport(input: {
             sizeBytes: file.size,
           }),
       );
-    if (
-      !replacesFileMarker &&
-      (pendingThreadImportsRef.current.get(importTargetKey) ?? 0) > 0 &&
-      countReservedAttachments() >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS
-    ) {
+    if (!replacesFileMarker && countReservedAttachments() >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
       fail(m(msg("The attachment limit has been reached.")));
       return;
     }
@@ -268,7 +267,7 @@ export function useComposerContextImport(input: {
       if (!accepted.includes(localId))
         fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
     } else {
-      const accepted = addComposerFilesToDraft([
+      const { committedIds } = addComposerFilesToDraft([
         {
           type: "file",
           id: localId,
@@ -278,7 +277,7 @@ export function useComposerContextImport(input: {
           file,
         },
       ]);
-      if (!accepted.includes(localId))
+      if (!committedIds.includes(localId))
         fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
     }
   };
@@ -374,7 +373,13 @@ export function useComposerContextImport(input: {
           addComposerDraftTerminalContexts(composerDraftTarget, [draft], {
             appendReference: false,
           });
-          rewritten.set(record.contextId, terminalContextReference(draft).contextId);
+          // The store drops an excerpt the draft already holds; point the chip at the held one.
+          const dedupKey = terminalContextDedupKey(draft);
+          const kept = getComposerDraft(composerDraftTarget)?.terminalContexts.find(
+            (entry) => terminalContextDedupKey(entry) === dedupKey,
+          );
+          rewritten.set(record.contextId, terminalContextReference(kept ?? draft).contextId);
+
           break;
         }
         case "review-comment": {

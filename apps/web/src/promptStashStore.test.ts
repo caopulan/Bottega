@@ -120,11 +120,14 @@ describe("promptStashStore", () => {
     for (let index = 0; index < MAX_STASH_ENTRIES; index += 1) {
       expect(store.stashEntry(makeEntry({ id: `entry-${index}` })).evicted).toBeNull();
     }
+    const beforeOverflow = usePromptStashStore.getState().entries;
     const { evicted } = store.stashEntry(makeEntry({ id: "overflow" }));
     expect(evicted?.id).toBe("entry-0");
     const entries = usePromptStashStore.getState().entries;
     expect(entries).toHaveLength(MAX_STASH_ENTRIES);
     expect(entries[0]?.id).toBe("overflow");
+    store.takeEntry("overflow", evicted);
+    expect(usePromptStashStore.getState().entries).toEqual(beforeOverflow);
   });
 
   // regression: #4787 stashed prompts were lost when switching providers
