@@ -17,11 +17,7 @@ import { PULL_REQUESTS_PANEL_REF } from "~/rightPanelStore";
 
 import ChatMarkdown from "../ChatMarkdown";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
-import {
-  pullRequestFootnoteExtensions,
-  splitPullRequestBody,
-  type PullRequestBodySegment,
-} from "./pullRequestMarkdown.logic";
+import { splitPullRequestBody, type PullRequestBodySegment } from "./pullRequestMarkdown.logic";
 
 export const PullRequestMarkdownContext = createContext<{
   /** Stable per repository, so comments share one renderer and its parse cache. */
@@ -133,8 +129,8 @@ function PullRequestBodySegmentView({
         threadRef={threadRef}
         pullRequestPanelRef={threadRef ?? listPanelRef}
         environmentId={environmentId}
-        {...(segment.kind === "markdown" && segment.footnotes
-          ? { extensions: pullRequestFootnoteExtensions(context?.extensions, segment.footnotes) }
+        {...(segment.kind === "markdown" && segment.footnoteOptions
+          ? { extensions: { ...context?.extensions, ...segment.footnoteOptions } }
           : context
             ? { extensions: context.extensions }
             : {})}
@@ -226,6 +222,7 @@ export function PullRequestMarkdown({
         className,
       )}
       data-image-gallery
+      data-markdown-document
     >
       {segments.map((segment) => (
         <PullRequestBodySegmentView

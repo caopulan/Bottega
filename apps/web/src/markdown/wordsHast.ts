@@ -24,6 +24,11 @@ import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuatio
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";
 import { rehypeTextDirection } from "../components/chat/markdownTextDirection";
 
+export interface MarkdownFootnoteReference {
+  readonly number: number;
+  readonly occurrence: number;
+}
+
 /** What a kind of message adds to chat Markdown. Pass a stable object: renderers cache by it. */
 export interface MarkdownExtensions {
   /**
@@ -46,6 +51,8 @@ export interface MarkdownExtensions {
   readonly githubEmoji?: boolean;
   /** File preview chunks can hide repeated footnotes or render their shared section. */
   readonly footnotes?: "omit" | "omit-seeded" | "only";
+  /** The full document assigns each citation its number and its backlink. */
+  readonly footnoteReferences?: ReadonlyArray<MarkdownFootnoteReference>;
 }
 
 export interface WordsHastOptions {
@@ -373,6 +380,7 @@ function sanitizeMath(node: Element): Element | null {
 }
 
 interface Walk {
+  footnoteIndex: number;
   /** Words' hast for more Markdown, rendered with the same options; `indent` as leadingWhitespace's. */
   readonly render: (markdown: string, indent: number) => Root;
   readonly source: string;
@@ -647,6 +655,13 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
     }
     if (tagName === "a" && props.dataFootnoteRef !== undefined) {
       // remark-rehype's footnote markup, before rehype-sanitize prefixes ids again.
+      const reference = walk.options.extensions.footnoteReferences?.[walk.footnoteIndex++];
+      if (reference) {
+        const suffix = reference.occurrence === 1 ? "" : `-${reference.occurrence}`;
+        props.href = `#fn-${reference.number}`;
+        props.id = `fnref-${reference.number}${suffix}`;
+        child.children = [{ type: "text", value: String(reference.number) }];
+      }
       props.href = `#user-content-${String(props.href).slice(1)}`;
       props.id = `user-content-${String(props.id)}`;
       props.ariaDescribedBy = ["footnote-label"];
@@ -1225,6 +1240,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   const source = insights?.source ?? text;
   const tree = insights?.tree ?? parse(source, renderOptions);
   const walk: Walk = {
+    footnoteIndex: 0,
     render: (markdown, indent) =>
       parse(markdown, {
         ...renderOptions,
@@ -1394,9 +1410,19 @@ export function markdownFootnoteLabels(markdown: string): string[] {
   });
 }
 
-/** The labels `markdown` cites, in order and once per citation, when `labels` are defined. */
-export function markdownFootnoteCitations(markdown: string, labels: readonly string[]): string[] {
-  if (labels.length === 0 || !markdown.includes("[^")) return [];
+/** The defined labels cited in this segment, in reading order and once per citation. */
+export function markdownFootnoteCitations(
+  markdown: string,
+  defined: ReadonlyMap<string, string>,
+): string[] {
+  if (!markdown.includes("[^")) return [];
+  const candidates = new Set<string>();
+  for (const match of markdown.matchAll(/\[\^([^\s[\]]+)\]/g)) {
+    const label = defined.get(match[1]!.toLowerCase());
+    if (label !== undefined) candidates.add(label);
+  }
+  if (candidates.size === 0) return [];
+  const labels = [...candidates];
   const stubs = labels.map((label, index) => `[^${label}]: ${index}`).join("\n");
   const tree = parse(`${stubs}\n\n<!-- -->\n\n${markdown}`, { windowsPaths: true });
   const numbers: string[] = [];
@@ -1420,7 +1446,7 @@ export function markdownFootnoteCitations(markdown: string, labels: readonly str
 
 /**
  * The first definition of each label in `markdown`, as one line of Markdown. Words decides which
- * `[label]:` text defines one: each label is looked up again after the text.
+ * `[label]:` text defines one: lookups precede the text so an unclosed block cannot consume them.
  */
 export function markdownReferenceDefinitions(markdown: string): string[] {
   const labels = new Map<string, string>();
@@ -1433,12 +1459,13 @@ export function markdownReferenceDefinitions(markdown: string): string[] {
     }
   }
   if (labels.size === 0) return [];
-  let probe = `${markdown}\n\n`;
+  let probe = "";
   const lookups = new Map<number, string>();
   for (const label of labels.values()) {
     lookups.set(probe.length, label);
     probe += `[${label}]\n\n`;
   }
+  probe += markdown.replace(/^\uFEFF/, "");
   const definitions: string[] = [];
   const visit = (node: Root | Element) => {
     for (const child of node.children) {

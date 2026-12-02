@@ -31,16 +31,14 @@ function findMarkdownFragmentTarget(anchor: HTMLAnchorElement, href: string): HT
   const normalizedId = normalizeSanitizedFragmentId(decodedId);
   const matchesFragment = (element: HTMLElement) =>
     element.id === decodedId || normalizeSanitizedFragmentId(element.id) === normalizedId;
-  const markdownRoot = anchor.closest<HTMLElement>(".chat-markdown");
-  if (markdownRoot) {
-    const localTargets = Array.from(markdownRoot.querySelectorAll<HTMLElement>("[id]"));
-    const localTarget = localTargets.find(matchesFragment);
-    if (localTarget) return localTarget;
-  }
+  const findIn = (root: ParentNode | null) =>
+    root ? Array.from(root.querySelectorAll<HTMLElement>("[id]")).find(matchesFragment) : undefined;
 
   return (
+    findIn(anchor.closest(".chat-markdown")) ??
+    findIn(anchor.closest("[data-markdown-document]")) ??
     document.getElementById(decodedId) ??
-    Array.from(document.querySelectorAll<HTMLElement>("[id]")).find(matchesFragment) ??
+    findIn(document) ??
     null
   );
 }
