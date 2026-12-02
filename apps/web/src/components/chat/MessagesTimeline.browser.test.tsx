@@ -477,6 +477,41 @@ describe("MessagesTimeline work rows", () => {
     expect(output!.closest('[role="button"]')).toBeNull();
     expect(document.getElementById(toggle.getAttribute("aria-controls") ?? "")).toContain(output);
   });
+
+  it("settles an expanded group whose scrollHeight rounds 1px above its clientHeight", async () => {
+    // Under 105% page zoom the rows' fractional height made Chromium report 313/312 for a
+    // content-sized group (and 313/288 without the allowance). Pin that rounding here.
+    const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+    Object.defineProperty(Element.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: Element) {
+        const height = scrollHeight.get!.call(this) as number;
+        return this.hasAttribute("data-tool-group-scroll") ? height + 1 : height;
+      },
+    });
+    onTestFinished(() => {
+      Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
+    });
+    await using screen = await renderTimeline(
+      Array.from({ length: 13 }, (_, index) =>
+        work(`tool-${index}`, {
+          tone: "tool",
+          itemType: "dynamic_tool",
+          label: `Tool ${index}`,
+          toolLifecycleStatus: "completed",
+        }),
+      ),
+    );
+    await click(
+      screen.container.querySelector<HTMLElement>('[data-timeline-row-kind="work-toggle"] button')!,
+    );
+    await vi.waitFor(() => {
+      expect(
+        screen.container.querySelector<HTMLElement>("[data-tool-group-scroll]")?.clientHeight,
+      ).toBeGreaterThan(0);
+    });
+    expect(screen.text()).not.toContain("Maximum update depth exceeded");
+  });
 });
 
 describe("MessagesTimeline messages", () => {
@@ -2074,6 +2109,63 @@ describe("MessagesTimeline thread find", () => {
       await click(button);
     }
     expect(onLoadGap.mock.calls).toEqual([["hidden-row"], ["after-gap"]]);
+  });
+
+  it("reveals the next unloaded find match after loading skipped turns fails", async () => {
+    setup();
+    const base = baseProps();
+    const firstText = "Needle in the loaded turn";
+    const skippedText = "Needle in the skipped turn";
+    const first = message(firstText, {}, "loaded");
+    const skipped = message(skippedText, {}, "skipped");
+    const latest = message("Latest turn", {}, "latest");
+
+    function Timeline() {
+      const [error, setError] = useState<string | null>(null);
+      const [loaded, setLoaded] = useState(false);
+      const [match, setMatch] = useState(first);
+      return (
+        <>
+          <button type="button" onClick={() => setMatch(skipped)}>
+            Next match
+          </button>
+          <MessagesTimeline
+            {...base}
+            timelineEntries={loaded ? [first, skipped, latest] : [first, latest]}
+            liveFollowEnabled={false}
+            findOpen
+            findExpanded
+            findQuery="Needle"
+            findNavigationId={match === first ? 1 : 2}
+            activeFindMatch={{ entryId: match.id, runId: null, occurrence: 0 }}
+            historyControls={{
+              hasMoreHistory: false,
+              loading: false,
+              error,
+              gaps: loaded ? [] : [{ seamItemId: "latest", ordinal: 9 }],
+              onLoadGap: async () => setError("Could not load skipped turns"),
+              onLoadEarlier: (target) => {
+                if (target !== skipped.id) return;
+                setError(null);
+                setLoaded(true);
+              },
+            }}
+          />
+        </>
+      );
+    }
+
+    await using screen = await renderElement(<Timeline />);
+    await expect.element(screen.getByText(firstText, { exact: true })).toBeVisible();
+    await click(screen.button("Load skipped turns"));
+    await expect.element(screen.getByText("Could not load skipped turns")).toBeVisible();
+    await click(screen.button("Next match"));
+
+    await vi.waitFor(() =>
+      expect(screen.getByText(skippedText, { exact: true }).query()?.textContent ?? null).toBe(
+        skippedText,
+      ),
+    );
   });
 
   it("reveals the previous match in a table without scrolling a sibling table", async () => {

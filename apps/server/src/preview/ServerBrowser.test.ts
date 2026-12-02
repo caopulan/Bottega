@@ -4719,3 +4719,19 @@ it.live("a page's title change without navigation reaches its session", () =>
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped),
 );
+
+it.live("a long paste into the streamed browser never ends in half an emoji", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { viewer, evaluate } = yield* realSelectPage(`<textarea autofocus></textarea>`);
+      yield* evaluate(`document.querySelector("textarea").focus()`);
+      yield* viewer.input({ type: "text", text: `${"a".repeat(9_999)}😀` });
+      const typed = (yield* evaluate(`document.querySelector("textarea").value`)) as string;
+      expect(typed).toBe("a".repeat(9_999));
+      yield* evaluate(`document.querySelector("textarea").value = ""`);
+      yield* viewer.input({ type: "text", text: `${"a".repeat(9_998)}🇺🇸` });
+      const flagged = (yield* evaluate(`document.querySelector("textarea").value`)) as string;
+      expect(flagged).toBe("a".repeat(9_998));
+    }),
+  ).pipe(Effect.provide(layer)),
+);

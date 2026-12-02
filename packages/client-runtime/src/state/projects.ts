@@ -96,20 +96,26 @@ export function isUnsupportedWindowsProjectPath(value: string, platform: string)
 
 export function resolveProjectPathForDispatch(value: string, cwd?: string | null): string {
   const trimmedValue = value.trim();
-  if (!isExplicitRelativePath(trimmedValue) || !cwd) {
+  const homePath = trimmedValue.startsWith("~/");
+  if (!homePath && (!isExplicitRelativePath(trimmedValue) || !cwd)) {
     return normalizeProjectPathForDispatch(trimmedValue);
   }
-
-  const absoluteBase = splitAbsolutePath(normalizeProjectPathForDispatch(cwd));
+  const absoluteBase = homePath
+    ? { root: "~/", separator: "/" as const, segments: [] as string[] }
+    : splitAbsolutePath(normalizeProjectPathForDispatch(cwd ?? ""));
   if (!absoluteBase) {
     return normalizeProjectPathForDispatch(trimmedValue);
   }
 
   const nextSegments = [...absoluteBase.segments];
-  for (const segment of trimmedValue.split(/[\\/]+/)) {
+  for (const segment of homePath
+    ? splitPathSegments(trimmedValue.slice(2), "/")
+    : trimmedValue.split(/[\\/]+/)) {
     if (segment.length === 0 || segment === ".") continue;
     if (segment === "..") {
-      nextSegments.pop();
+      const last = nextSegments.at(-1);
+      if (homePath && (last === undefined || last === "..")) nextSegments.push(segment);
+      else nextSegments.pop();
       continue;
     }
     nextSegments.push(segment);

@@ -594,7 +594,7 @@ export function UsagePage() {
       {showingLimits ? null : (
         <UsageModelDialogHost
           models={merged.models}
-          environments={selectedEnvironments}
+          environments={shown?.environments ?? selectedEnvironments}
           metric={metric === "tokens" ? "tokens" : "cost"}
           chartWindow={{
             days,
@@ -1325,7 +1325,7 @@ function UsageEnvironmentFilter({
         ) : null}
         {showUsageStatus ? (
           <UsageCoverageNotice
-            environments={selectedEnvironments}
+            environments={shown?.environments ?? selectedEnvironments}
             duplicateSources={duplicateSources}
             contractMismatches={contractMismatches}
           />

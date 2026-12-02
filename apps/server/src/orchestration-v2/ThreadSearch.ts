@@ -103,6 +103,7 @@ const decodeThreadOpens = Schema.decodeUnknownOption(
   Schema.fromJsonString(OrchestrationV2ThreadOpens),
 );
 
+const snippetGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const SNIPPET_LENGTH = 240;
 // The newest hits read per query. A common word stops here instead of reading
 // every message, so time stays flat as history grows.
@@ -200,6 +201,7 @@ const MARKDOWN_LINK = /!?\[([^\]\n]*)\]\([^)\s]*\)/g;
 // Result rows show one line, so the match must sit near the start to be seen.
 const SNIPPET_LEAD = 24;
 
+const ATTACHED = /^[\p{Mark}\p{Emoji_Modifier}\u200d]/u;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
 /**
@@ -211,19 +213,57 @@ export function buildSearchSnippet(text: string, matchStart: number): string {
   let start = Math.max(0, matchStart - SNIPPET_LEAD);
   const wordStart = text.slice(start, matchStart).search(/\s/);
   if (start > 0 && wordStart !== -1) start += wordStart + 1;
-  // Cut between characters, not inside an emoji's surrogate pair.
-  if (isLowSurrogate(text.charCodeAt(start))) start++;
+  // Cut between characters, not inside an emoji's surrogate pair or before a detached mark.
+  while (
+    start < matchStart &&
+    (isLowSurrogate(text.charCodeAt(start)) || ATTACHED.test(text.slice(start, start + 2)))
+  )
+    start++;
+  if (
+    start > 0 &&
+    start < text.length &&
+    (text.charCodeAt(start) >= 0x80 || text.charCodeAt(start - 1) >= 0x80)
+  ) {
+    // Segment from an ASCII pair, a sure grapheme boundary: flag pairing depends on every indicator before it.
+    let segmentStart = start;
+    while (
+      segmentStart > 0 &&
+      (text.charCodeAt(segmentStart) >= 0x80 || text.charCodeAt(segmentStart - 1) >= 0x80)
+    ) {
+      segmentStart--;
+    }
+    const segmentEnd = Math.min(text.length, start + SNIPPET_LENGTH * 2);
+    const grapheme = snippetGraphemes
+      .segment(text.slice(segmentStart, segmentEnd))
+      .containing(start - segmentStart);
+    if (grapheme && grapheme.index < start - segmentStart) {
+      const graphemeStart = segmentStart + grapheme.index;
+      const afterGrapheme = graphemeStart + grapheme.segment.length;
+      if (afterGrapheme <= matchStart) {
+        start = afterGrapheme;
+      } else if (matchStart - graphemeStart <= SNIPPET_LEAD) {
+        start = graphemeStart;
+      }
+    }
+  }
   // Collapsing whitespace shortens the text, so read more of it.
   let rawEnd = Math.min(text.length, start + SNIPPET_LENGTH * 2);
-  if (isLowSurrogate(text.charCodeAt(rawEnd))) rawEnd++;
+  const lastRaw = snippetGraphemes
+    .segment(text.slice(start, rawEnd + SNIPPET_LENGTH))
+    .containing(rawEnd - start - 1);
+  if (lastRaw) rawEnd = start + lastRaw.index + lastRaw.segment.length;
   // Emphasis and code marks do not show in a thread either.
   const shown = text
     .slice(start, rawEnd)
     .replace(/\*\*|`+/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  let end = Math.min(shown.length, SNIPPET_LENGTH - 2);
-  if (isLowSurrogate(shown.charCodeAt(end))) end--;
+  // Stop between grapheme clusters: half a flag or a joined emoji draws as another character.
+  let end = 0;
+  for (const { segment } of snippetGraphemes.segment(shown)) {
+    if (end + segment.length > SNIPPET_LENGTH - 2) break;
+    end += segment.length;
+  }
   const cut = end < shown.length || rawEnd < text.length;
   return `${start > 0 ? "…" : ""}${shown.slice(0, end)}${cut ? "…" : ""}`;
 }
