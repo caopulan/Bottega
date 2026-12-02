@@ -47,6 +47,13 @@ describe("check:changed", () => {
       "apps/server/src/cloud/ConnectReachability.test.ts",
     ]);
     assert.deepStrictEqual(decide(["docs/user/install.md"], packages, false).affected, []);
+    assert.deepStrictEqual(
+      docReaderTests([
+        "docs/operations/upstream/backlog.json",
+        "docs/operations/upstream-backlog.md",
+      ]),
+      ["scripts/upstream-backlog.test.ts"],
+    );
   });
 
   it.effect(

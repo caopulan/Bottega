@@ -5,7 +5,7 @@
     "tag": "v0.1.14-nightly.20261202.5611",
     "commit": "8f6990c03d6b8f9fc79b4d3f8e99c0cfc532507b"
   },
-  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中本轮采纳同机移动会话与侧栏新建加号。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。",
+  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中同机移动会话与侧栏新建加号后经确认采纳。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。",
   "items": [
     {
       "id": "deleted-project-action-edit",
@@ -21,9 +21,7 @@
       ],
       "current": "已核对 useProjectScriptSettings.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更新项目动作设置时，让另一个客户端先删除正在编辑的动作。",
-      "paths": [
-        "apps/web/src/components/settings/useProjectScriptSettings.ts"
-      ]
+      "paths": ["apps/web/src/components/settings/useProjectScriptSettings.ts"]
     },
     {
       "id": "tracked-folder-dot-segments",
@@ -84,9 +82,7 @@
       ],
       "current": "本版 projectSettings.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整项目路径解析时，在允许反斜杠的 POSIX 目录中新建首个会话。",
-      "paths": [
-        "packages/shared/src/projectSettings.ts"
-      ]
+      "paths": ["packages/shared/src/projectSettings.ts"]
     },
     {
       "id": "root-file-url-clone-folder",
@@ -102,9 +98,7 @@
       ],
       "current": "本版 projects.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整克隆路径选择时，检查路径根和正常子目录对应的结果。",
-      "paths": [
-        "packages/client-runtime/src/operations/projects.ts"
-      ]
+      "paths": ["packages/client-runtime/src/operations/projects.ts"]
     },
     {
       "id": "cli-leading-space-relative-path",
@@ -120,9 +114,7 @@
       ],
       "current": "本版的 project.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "选择实际以空格开头的相对目录。",
-      "paths": [
-        "apps/server/src/cli/project.ts"
-      ]
+      "paths": ["apps/server/src/cli/project.ts"]
     },
     {
       "id": "cross-project-action-keybinding",
@@ -178,10 +170,7 @@
       ],
       "current": "同一 checkout 中有活跃会话仍可提交到新分支。上游连发起操作的会话自己也会触发占用检查，需要稍后重试。",
       "revisitWhen": "加强分支占用保护时，分别决定发起会话和其他活跃会话是否应阻挡提交。",
-      "paths": [
-        "apps/server/src/git/GitManager.ts",
-        "apps/server/src/ws.ts"
-      ]
+      "paths": ["apps/server/src/git/GitManager.ts", "apps/server/src/ws.ts"]
     },
     {
       "id": "bare-repository-worktree-cleanup",
@@ -197,9 +186,7 @@
       ],
       "current": "默认关闭自动清理。启用后，本版在已验收的两种裸仓库布局下保留工作树目录和 Git 注册。已采纳防止从错误仓库强删的回归用例，自动删除范围仍待决定。",
       "revisitWhen": "扩大闲置清理范围时，分别验证裸仓库的磁盘目录、Git 注册和工作树归属。",
-      "paths": [
-        "apps/server/src/vcs/worktreeRemoval.ts"
-      ]
+      "paths": ["apps/server/src/vcs/worktreeRemoval.ts"]
     },
     {
       "id": "github-clone-ssh-fallback",
@@ -215,9 +202,7 @@
       ],
       "current": "HTTPS 鉴权失败会报错，用户可以手动选择 SSH。上游允许在协议未锁定时用服务器的 SSH 身份重试，成功后的 origin 使用 SSH 地址。",
       "revisitWhen": "改变默认克隆凭据时，核对首次克隆和后续推送分别使用的身份与远端地址。",
-      "paths": [
-        "apps/server/src/sourceControl/SourceControlRepositoryService.ts"
-      ]
+      "paths": ["apps/server/src/sourceControl/SourceControlRepositoryService.ts"]
     },
     {
       "id": "cleanup-switched-task-branches",
@@ -233,9 +218,7 @@
       ],
       "current": "任务目录当前检出的分支改变时保留 checkout。上游允许在其他清理条件满足时删除该目录，Git 分支引用仍保留。",
       "revisitWhen": "扩大自动清理范围时，用手动换过分支的任务目录复核。",
-      "paths": [
-        "apps/server/src/storageCleanup.ts"
-      ]
+      "paths": ["apps/server/src/storageCleanup.ts"]
     },
     {
       "id": "plain-folder-worktree-fallback",
@@ -276,10 +259,7 @@
       ],
       "current": "本版的 useLiveRefresh.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "修改差异刷新节流时，先跳过读取再立刻修改文件。",
-      "paths": [
-        "apps/web/src/components/DiffPanel.tsx",
-        "apps/web/src/hooks/useLiveRefresh.ts"
-      ]
+      "paths": ["apps/web/src/components/DiffPanel.tsx", "apps/web/src/hooks/useLiveRefresh.ts"]
     },
     {
       "id": "uncommitted-after-commit",
@@ -328,10 +308,7 @@
       ],
       "current": "已核对 thread.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整文本长度限制时，以双单元元音符号及连接 emoji 验证提交文本和会话标题。",
-      "paths": [
-        "apps/server/src/cli/thread.ts",
-        "apps/server/src/git/GitManager.ts"
-      ]
+      "paths": ["apps/server/src/cli/thread.ts", "apps/server/src/git/GitManager.ts"]
     },
     {
       "id": "delegate-parent-worktrees",
@@ -368,9 +345,7 @@
       ],
       "current": "已核对 git.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整分支搜索长度限制时，在协议和客户端检索同一长引用。",
-      "paths": [
-        "packages/contracts/src/git.ts"
-      ]
+      "paths": ["packages/contracts/src/git.ts"]
     },
     {
       "id": "branch-picker-search-reset",
@@ -386,9 +361,7 @@
       ],
       "current": "部分关闭分支菜单的入口仍直接改开关状态。各入口是否都清空搜索词需要复核。",
       "revisitWhen": "修改分支选择器时，用 Enter 选择和创建后分别重开菜单。",
-      "paths": [
-        "apps/web/src/components/BranchToolbarBranchSelector.tsx"
-      ]
+      "paths": ["apps/web/src/components/BranchToolbarBranchSelector.tsx"]
     },
     {
       "id": "diff-base-picker-enter",
@@ -404,9 +377,7 @@
       ],
       "current": "本版 DiffPanel.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动基线选择器键盘操作时，输入只匹配一个和多个 ref 的查询。",
-      "paths": [
-        "apps/web/src/components/DiffPanel.tsx"
-      ]
+      "paths": ["apps/web/src/components/DiffPanel.tsx"]
     },
     {
       "id": "forge-named-instead-of",
@@ -422,9 +393,7 @@
       ],
       "current": "本版 RepositoryIdentityResolver.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整远端识别时，用配置过 URL 重写的仓库验证项目归属。",
-      "paths": [
-        "apps/server/src/project/RepositoryIdentityResolver.ts"
-      ]
+      "paths": ["apps/server/src/project/RepositoryIdentityResolver.ts"]
     },
     {
       "id": "github-readme-query-repo-links",
@@ -440,9 +409,7 @@
       ],
       "current": "本版的 promptLinks.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "从仓库介绍页复制链接后识别仓库。",
-      "paths": [
-        "packages/shared/src/promptLinks.ts"
-      ]
+      "paths": ["packages/shared/src/promptLinks.ts"]
     },
     {
       "id": "invalidate-deleted-ref-digests",
@@ -477,9 +444,7 @@
       ],
       "current": "本版的 projectClone.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用含反斜杠的合法名称建立目标目录。",
-      "paths": [
-        "packages/contracts/src/projectClone.ts"
-      ]
+      "paths": ["packages/contracts/src/projectClone.ts"]
     },
     {
       "id": "short-branch-label-accent",
@@ -495,9 +460,7 @@
       ],
       "current": "本版的 middle-truncate.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在 Web 上打开名称含组合重音的长分支。",
-      "paths": [
-        "apps/web/src/components/ui/middle-truncate.tsx"
-      ]
+      "paths": ["apps/web/src/components/ui/middle-truncate.tsx"]
     },
     {
       "id": "azure-remote-spaces-no-username",
@@ -513,9 +476,7 @@
       ],
       "current": "本版的 sourceControl.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "比较同一仓库的几种合法远端写法。",
-      "paths": [
-        "packages/shared/src/sourceControl.ts"
-      ]
+      "paths": ["packages/shared/src/sourceControl.ts"]
     },
     {
       "id": "cursor-origin-repository-lookup",
@@ -550,9 +511,7 @@
       ],
       "current": "本版的 git.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "对带引号的合法远端名称执行仓库发现。",
-      "paths": [
-        "packages/shared/src/git.ts"
-      ]
+      "paths": ["packages/shared/src/git.ts"]
     },
     {
       "id": "scp-remote-leading-slash",
@@ -592,9 +551,7 @@
       ],
       "current": "本版的 ProjectSetupScriptRunner.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在临时工作树运行成功的收尾脚本并查看终端状态。",
-      "paths": [
-        "apps/server/src/project/ProjectSetupScriptRunner.ts"
-      ]
+      "paths": ["apps/server/src/project/ProjectSetupScriptRunner.ts"]
     },
     {
       "id": "skip-untracked-nested-checkouts",
@@ -610,9 +567,7 @@
       ],
       "current": "本版的 checkpointCaptureIndex.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在含多个嵌套 checkout 的项目中观察检查点工作量。",
-      "paths": [
-        "apps/server/src/vcs/checkpointCaptureIndex.ts"
-      ]
+      "paths": ["apps/server/src/vcs/checkpointCaptureIndex.ts"]
     },
     {
       "id": "ssh-to-https-path-punctuation",
@@ -628,9 +583,7 @@
       ],
       "current": "本版的 cloneUrl.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "转换合法仓库路径并对照最终指向的远端。",
-      "paths": [
-        "packages/shared/src/cloneUrl.ts"
-      ]
+      "paths": ["packages/shared/src/cloneUrl.ts"]
     },
     {
       "id": "worktree-container-minimum-git",
@@ -646,9 +599,7 @@
       ],
       "current": "本版的 worktreeContainer.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在 Git 2.36 前后核对容器创建与反馈。",
-      "paths": [
-        "apps/server/src/project/worktreeContainer.ts"
-      ]
+      "paths": ["apps/server/src/project/worktreeContainer.ts"]
     },
     {
       "id": "worktree-metadata-whitespace",
@@ -678,7 +629,7 @@
       "id": "snooze-on-pr-merge",
       "area": "会话生命周期",
       "title": "PR 合并时是否提前收尾稍后提醒的会话",
-      "status": "decision",
+      "status": "integrated",
       "sources": [
         {
           "pr": 46857,
@@ -686,11 +637,8 @@
           "nightly": 5580
         }
       ],
-      "current": "稍后提醒在到期前仍保护会话。上游允许关联 PR 合并后提前收尾未置顶的会话。",
-      "revisitWhen": "调整提醒与自动收尾的优先级时，分别检查置顶和未置顶的会话。",
-      "paths": [
-        "apps/server/src/orchestration-v2/ThreadSettlementService.ts"
-      ]
+      "current": "关联的 PR 合并后，未置顶的会话可以提前收尾。稍后提醒仍会推迟因闲置触发的自动收尾。",
+      "paths": ["apps/server/src/orchestration-v2/ThreadSettlementService.ts"]
     },
     {
       "id": "delete-delegated-descendants",
@@ -744,9 +692,7 @@
       ],
       "current": "本版 MessagesTimeline.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动历史分页或错误提示时，用超长错误内容检查窄屏滚动。",
-      "paths": [
-        "apps/web/src/components/chat/MessagesTimeline.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/MessagesTimeline.tsx"]
     },
     {
       "id": "localized-fork-title",
@@ -781,9 +727,7 @@
       ],
       "current": "本版 AgentSessionScanner.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整历史会话导入时，使用恰好超过标题长度限制的会话。",
-      "paths": [
-        "apps/server/src/project/AgentSessionScanner.ts"
-      ]
+      "paths": ["apps/server/src/project/AgentSessionScanner.ts"]
     },
     {
       "id": "thread-start-title-graphemes",
@@ -799,9 +743,7 @@
       ],
       "current": "已核对 thread.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整 t3 thread start 标题生成时，用接近长度上限的旗帜与连接 emoji 测试。",
-      "paths": [
-        "apps/server/src/cli/thread.ts"
-      ]
+      "paths": ["apps/server/src/cli/thread.ts"]
     },
     {
       "id": "collapse-stopped-turn",
@@ -854,9 +796,7 @@
       ],
       "current": "本版的 ThreadTitleLinks.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "以含组合字符的长工单生成会话标题。",
-      "paths": [
-        "apps/server/src/textGeneration/ThreadTitleLinks.ts"
-      ]
+      "paths": ["apps/server/src/textGeneration/ThreadTitleLinks.ts"]
     },
     {
       "id": "mcp-thread-title-first-line",
@@ -872,9 +812,7 @@
       ],
       "current": "本版的 ThreadMetadataMcpService.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "通过会话更新操作传入多行标题。",
-      "paths": [
-        "apps/server/src/mcp/ThreadMetadataMcpService.ts"
-      ]
+      "paths": ["apps/server/src/mcp/ThreadMetadataMcpService.ts"]
     },
     {
       "id": "preserve-position-after-open-resize",
@@ -890,9 +828,7 @@
       ],
       "current": "本版的 preserveReadingPosition.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开长会话后立即改变面板宽度。",
-      "paths": [
-        "apps/web/src/lib/preserveReadingPosition.ts"
-      ]
+      "paths": ["apps/web/src/lib/preserveReadingPosition.ts"]
     },
     {
       "id": "thread-search-cr-markdown-alert",
@@ -908,9 +844,7 @@
       ],
       "current": "本版的 markdownGithubAlerts.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "搜索来自旧式换行消息的可见内容与隐藏标记。",
-      "paths": [
-        "packages/shared/src/markdownGithubAlerts.ts"
-      ]
+      "paths": ["packages/shared/src/markdownGithubAlerts.ts"]
     },
     {
       "id": "trim-title-ellipsis",
@@ -926,15 +860,13 @@
       ],
       "current": "本版的 String.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "创建标题在空白处截断的会话。",
-      "paths": [
-        "packages/shared/src/String.ts"
-      ]
+      "paths": ["packages/shared/src/String.ts"]
     },
     {
       "id": "codex-linux-unit-lifetime",
       "area": "Agent 与模型",
       "title": "Codex 退出时清理会话启动的 Linux 后台进程",
-      "status": "decision",
+      "status": "integrated",
       "sources": [
         {
           "pr": 47123,
@@ -942,8 +874,7 @@
           "nightly": 5597
         }
       ],
-      "current": "Codex app-server 退出后，后台开发服务可以继续运行。上游在支持用户级 systemd 的主机清理本次启动拥有的 unit。",
-      "revisitWhen": "需要会话级进程隔离时，用应结束的任务与应跨会话保留的服务分别验证。",
+      "current": "在使用用户级 systemd 的 Linux 主机上，Codex app-server 退出时会停止为本次启动创建的 scope，并清理其中的后台进程。",
       "paths": [
         "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
         "apps/server/src/process/agentScope.ts"
@@ -953,7 +884,7 @@
       "id": "codex-rollback-native-subagents",
       "area": "Agent 与模型",
       "title": "Codex 回退前停止原生子任务",
-      "status": "decision",
+      "status": "integrated",
       "sources": [
         {
           "pr": 46957,
@@ -961,11 +892,8 @@
           "nightly": 5580
         }
       ],
-      "current": "回退主会话时，原生子任务可能继续工作。官方先等待这些子任务停止，最多十秒，停止失败会取消回退；独立委派的 T3 会话不属于这批原生任务。",
-      "revisitWhen": "改变回退语义时，以仍在写文件和停止超时的原生子任务复核。",
-      "paths": [
-        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts"
-      ]
+      "current": "回退前先中断该 Codex 会话仍在运行的原生子任务。十秒内没有收到停止确认会取消回退。独立委派的 T3 会话可以继续工作。",
+      "paths": ["apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts"]
     },
     {
       "id": "grok-driver-replacement",
@@ -981,11 +909,7 @@
       ],
       "current": "保留 Grok ACP 与 Cursor SDK 各自的驱动和身份。上游停用原 Grok ACP，把 Cursor 驱动改称 Grok Build，继续旧会话会涉及认证和原生会话切换。",
       "revisitWhen": "准备迁移 Grok 身份、历史和模型设置时，一起验证现有 ACP 与 SDK 会话。",
-      "paths": [
-        "packages/provider-cursor/",
-        "packages/provider-grok/",
-        "apps/server/src/provider/"
-      ]
+      "paths": ["packages/provider-cursor/", "packages/provider-grok/", "apps/server/src/provider/"]
     },
     {
       "id": "cursor-sdk-upgrade",
@@ -1006,11 +930,7 @@
       ],
       "current": "fork 将 SDK、平台包和本地补丁固定在 1.5.0。上游先升至 1.5.2，再升至 1.5.3。",
       "revisitWhen": "单独升级 SDK 时，验证各平台包选择、补丁和既有会话恢复。",
-      "paths": [
-        "pnpm-workspace.yaml",
-        "packages/provider-cursor/package.json",
-        "patches/"
-      ]
+      "paths": ["pnpm-workspace.yaml", "packages/provider-cursor/package.json", "patches/"]
     },
     {
       "id": "acp-empty-choice-values",
@@ -1093,9 +1013,7 @@
       ],
       "current": "本版 ClaudeProvider.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整 Claude 能力探测时，复核工作区不可读与机器命令仍可用的组合。",
-      "paths": [
-        "apps/server/src/provider/ClaudeProvider.ts"
-      ]
+      "paths": ["apps/server/src/provider/ClaudeProvider.ts"]
     },
     {
       "id": "codex-abandoned-stream-deltas",
@@ -1133,9 +1051,7 @@
       ],
       "current": "本版 serverSettings.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改 Provider 设置迁移时，用旧布局和多个实例核对实际可执行文件。",
-      "paths": [
-        "apps/server/src/serverSettings.ts"
-      ]
+      "paths": ["apps/server/src/serverSettings.ts"]
     },
     {
       "id": "acp-optional-empty-text",
@@ -1151,9 +1067,7 @@
       ],
       "current": "本版的 elicitationForm.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "更改 ACP 表单时，留空可选输入并检查提交值。",
-      "paths": [
-        "packages/provider-acp/src/server/elicitationForm.ts"
-      ]
+      "paths": ["packages/provider-acp/src/server/elicitationForm.ts"]
     },
     {
       "id": "claude-combined-sleep-timers",
@@ -1169,9 +1083,7 @@
       ],
       "current": "已核对 ClaudeAdapterV2.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整 Claude 工具等待恢复时，使用组合时长并中途重启。",
-      "paths": [
-        "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts"]
     },
     {
       "id": "generation-enabled-providers",
@@ -1206,9 +1118,7 @@
       ],
       "current": "已核对 toolItems.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "修改 OpenCode 工具显示时，对比目录搜索与文件名匹配的分类。",
-      "paths": [
-        "packages/provider-opencode/src/server/toolItems.ts"
-      ]
+      "paths": ["packages/provider-opencode/src/server/toolItems.ts"]
     },
     {
       "id": "opencode-large-event-decoding",
@@ -1224,9 +1134,7 @@
       ],
       "current": "已核对 @opencode-ai__sdk@1.15.13.patch 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "升级 OpenCode SDK 时，用大事件验证流式解码、其他会话响应及版本补丁。",
-      "paths": [
-        "patches/@opencode-ai__sdk@1.15.13.patch"
-      ]
+      "paths": ["patches/@opencode-ai__sdk@1.15.13.patch"]
     },
     {
       "id": "opencode-legacy-model-flags",
@@ -1242,9 +1150,7 @@
       ],
       "current": "本版的 status.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "调整模型缓存时，只更改旧版选项并验证客户端是否刷新。",
-      "paths": [
-        "packages/provider-opencode/src/server/status.ts"
-      ]
+      "paths": ["packages/provider-opencode/src/server/status.ts"]
     },
     {
       "id": "antigravity-profile-skills",
@@ -1260,9 +1166,7 @@
       ],
       "current": "本版 AntigravitySkills.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整多实例配置时，验证实例目录中独有的 skills.json。",
-      "paths": [
-        "apps/server/src/provider/Drivers/AntigravitySkills.ts"
-      ]
+      "paths": ["apps/server/src/provider/Drivers/AntigravitySkills.ts"]
     },
     {
       "id": "antigravity-skill-symlink-cycle",
@@ -1278,9 +1182,7 @@
       ],
       "current": "本版 AntigravitySkills.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改 Antigravity 技能发现时，验证单个链接环不会遮住其余技能。",
-      "paths": [
-        "apps/server/src/provider/Drivers/AntigravitySkills.ts"
-      ]
+      "paths": ["apps/server/src/provider/Drivers/AntigravitySkills.ts"]
     },
     {
       "id": "cursor-skill-symlink-cycle",
@@ -1296,9 +1198,7 @@
       ],
       "current": "本版的 skills.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "扩展技能发现时，用含循环链接及正常技能的目录验证。",
-      "paths": [
-        "packages/provider-cursor/src/server/skills.ts"
-      ]
+      "paths": ["packages/provider-cursor/src/server/skills.ts"]
     },
     {
       "id": "acp-registry-musl-binaries",
@@ -1314,9 +1214,7 @@
       ],
       "current": "当前平台选择按系统与架构匹配。上游还检测 Linux libc 并据此选择下载项，后续的 Windows 启动修复依赖此能力。",
       "revisitWhen": "支持 musl 主机时，分别验证 Alpine、glibc Linux 与非 Linux 平台的二进制选择。",
-      "paths": [
-        "packages/provider-acp-registry/src/server/AcpRegistrySupport.ts"
-      ]
+      "paths": ["packages/provider-acp-registry/src/server/AcpRegistrySupport.ts"]
     },
     {
       "id": "captured-window-prompt-budget",
@@ -1332,9 +1230,7 @@
       ],
       "current": "本版的 attachmentPrompt.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "调整工具上下文分配时，核对接近预算的窗口资料。",
-      "paths": [
-        "packages/provider-core/src/server/attachmentPrompt.ts"
-      ]
+      "paths": ["packages/provider-core/src/server/attachmentPrompt.ts"]
     },
     {
       "id": "chatgpt-login-missing-environment",
@@ -1350,9 +1246,7 @@
       ],
       "current": "本版的 providerAuthDelivery.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "尝试在本地目录未登记的目标环境继续登录。",
-      "paths": [
-        "apps/web/src/providerAuthDelivery.ts"
-      ]
+      "paths": ["apps/web/src/providerAuthDelivery.ts"]
     },
     {
       "id": "codex-partitioned-model-cache",
@@ -1368,9 +1262,7 @@
       ],
       "current": "本版的 CodexHomeLayout.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "以含平台或账号分区的 models_cache 建立隔离目录。",
-      "paths": [
-        "apps/server/src/provider/Drivers/CodexHomeLayout.ts"
-      ]
+      "paths": ["apps/server/src/provider/Drivers/CodexHomeLayout.ts"]
     },
     {
       "id": "cursor-workspace-path-whitespace",
@@ -1386,9 +1278,7 @@
       ],
       "current": "本版的 workspaceMcpServers.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在含末尾空格的实际目录启动 Cursor 并检查项目配置。",
-      "paths": [
-        "packages/provider-cursor/src/server/workspaceMcpServers.ts"
-      ]
+      "paths": ["packages/provider-cursor/src/server/workspaceMcpServers.ts"]
     },
     {
       "id": "custom-model-enter-save",
@@ -1404,9 +1294,7 @@
       ],
       "current": "本版的 CustomModelEditor.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在模型名称和其他文本框内分别按 Enter。",
-      "paths": [
-        "apps/web/src/components/settings/CustomModelEditor.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/CustomModelEditor.tsx"]
     },
     {
       "id": "settings-invalid-provider-instance",
@@ -1422,9 +1310,7 @@
       ],
       "current": "本版的 _chat.settings.providers.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开引用已删除实例的设置链接。",
-      "paths": [
-        "apps/web/src/routes/_chat.settings.providers.tsx"
-      ]
+      "paths": ["apps/web/src/routes/_chat.settings.providers.tsx"]
     },
     {
       "id": "agents-without-bin-sh",
@@ -1440,10 +1326,7 @@
       ],
       "current": "本版在 agentScope.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "支持 Termux 等主机时核对解释器选择。",
-      "paths": [
-        "apps/server/src/process/agentScope.ts",
-        "packages/shared/src/AgentScope.ts"
-      ]
+      "paths": ["apps/server/src/process/agentScope.ts", "packages/shared/src/AgentScope.ts"]
     },
     {
       "id": "antigravity-nested-skills",
@@ -1459,9 +1342,7 @@
       ],
       "current": "本版的 AntigravitySkills.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "同时放置根技能和独立子技能后检查选择器。",
-      "paths": [
-        "apps/server/src/provider/Drivers/AntigravitySkills.ts"
-      ]
+      "paths": ["apps/server/src/provider/Drivers/AntigravitySkills.ts"]
     },
     {
       "id": "claude-import-quoted-output",
@@ -1477,9 +1358,7 @@
       ],
       "current": "本版的 AgentSessionScanner.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "导入含命令引用和后续提问的真实历史样例。",
-      "paths": [
-        "apps/server/src/project/AgentSessionScanner.ts"
-      ]
+      "paths": ["apps/server/src/project/AgentSessionScanner.ts"]
     },
     {
       "id": "claude-marketplace-declared-skills",
@@ -1495,9 +1374,7 @@
       ],
       "current": "本版的 ClaudeSkills.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用同时含已声明和未声明技能的目录验证选择器。",
-      "paths": [
-        "apps/server/src/provider/Drivers/ClaudeSkills.ts"
-      ]
+      "paths": ["apps/server/src/provider/Drivers/ClaudeSkills.ts"]
     },
     {
       "id": "codex-rust-crash-summary",
@@ -1513,9 +1390,7 @@
       ],
       "current": "本版的 stdio.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "从包含回溯提示的错误输出里核对用户看到的原因。",
-      "paths": [
-        "packages/effect-codex-app-server/src/_internal/stdio.ts"
-      ]
+      "paths": ["packages/effect-codex-app-server/src/_internal/stdio.ts"]
     },
     {
       "id": "cursor-slow-network-start",
@@ -1531,9 +1406,7 @@
       ],
       "current": "本版的 binMain.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在对应网络条件下核对连接等待与超时。",
-      "paths": [
-        "apps/server/src/binMain.ts"
-      ]
+      "paths": ["apps/server/src/binMain.ts"]
     },
     {
       "id": "cursor-text-generation-tool-policy",
@@ -1549,9 +1422,7 @@
       ],
       "current": "本版的 textGeneration.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "通过文本生成入口发送请求并查看任务能否结束。",
-      "paths": [
-        "packages/provider-cursor/src/server/textGeneration.ts"
-      ]
+      "paths": ["packages/provider-cursor/src/server/textGeneration.ts"]
     },
     {
       "id": "descending-reasoning-levels",
@@ -1567,9 +1438,7 @@
       ],
       "current": "本版的 EffortGlyph.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "使用从高到低声明推理级别的模型检查选择器。",
-      "paths": [
-        "apps/web/src/components/chat/EffortGlyph.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/EffortGlyph.tsx"]
     },
     {
       "id": "generation-without-finish-reason",
@@ -1585,9 +1454,7 @@
       ],
       "current": "本版的 textGeneratorDrivers.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用正常完成但省略结束原因的 Provider 回复验证。",
-      "paths": [
-        "apps/server/src/textGeneration/textGeneratorDrivers.ts"
-      ]
+      "paths": ["apps/server/src/textGeneration/textGeneratorDrivers.ts"]
     },
     {
       "id": "launched-thread-hash-suggestion",
@@ -1603,9 +1470,7 @@
       ],
       "current": "本版的 threadAccess.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用启动会话的裸哈希寻找该次启动记录。",
-      "paths": [
-        "apps/server/src/mcp/threadAccess.ts"
-      ]
+      "paths": ["apps/server/src/mcp/threadAccess.ts"]
     },
     {
       "id": "linux-process-launcher-registration",
@@ -1621,9 +1486,7 @@
       ],
       "current": "本版的 providerProcesses.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "通过不同启动路径启动 Provider，再核对登记与回收。",
-      "paths": [
-        "apps/server/src/process/providerProcesses.ts"
-      ]
+      "paths": ["apps/server/src/process/providerProcesses.ts"]
     },
     {
       "id": "model-picker-row-memoization",
@@ -1639,9 +1502,7 @@
       ],
       "current": "本版的 ModelPickerSidebar.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "以多账号和大型模型目录测量选择器打开与筛选。",
-      "paths": [
-        "apps/web/src/components/chat/ModelPickerSidebar.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/ModelPickerSidebar.tsx"]
     },
     {
       "id": "opencode-goal-limit-message",
@@ -1657,9 +1518,7 @@
       ],
       "current": "本版的 failure.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "提交接近上限的目标并核对错误详情。",
-      "paths": [
-        "packages/provider-core/src/server/failure.ts"
-      ]
+      "paths": ["packages/provider-core/src/server/failure.ts"]
     },
     {
       "id": "opencode-grep-colon-path",
@@ -1675,9 +1534,7 @@
       ],
       "current": "本版的 grepOutput.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "检索名称含数字与冒号的文件并打开命中位置。",
-      "paths": [
-        "packages/shared/src/grepOutput.ts"
-      ]
+      "paths": ["packages/shared/src/grepOutput.ts"]
     },
     {
       "id": "pi-legacy-checkpoint-rewind",
@@ -1693,9 +1550,7 @@
       ],
       "current": "本版的 adapter.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "验证旧检查点在更换原生会话后的回退。",
-      "paths": [
-        "packages/provider-pi/src/server/adapter.ts"
-      ]
+      "paths": ["packages/provider-pi/src/server/adapter.ts"]
     },
     {
       "id": "pi-tool-search-prompt-cache",
@@ -1711,9 +1566,7 @@
       ],
       "current": "本版的 mcpExtensionSource.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在工具搜索引入新工具前后依次运行并查看缓存命中。",
-      "paths": [
-        "packages/provider-pi/src/server/mcpExtensionSource.ts"
-      ]
+      "paths": ["packages/provider-pi/src/server/mcpExtensionSource.ts"]
     },
     {
       "id": "prompt-link-alternate-instance-model",
@@ -1729,9 +1582,7 @@
       ],
       "current": "本版的 promptLinks.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在多实例设置中打开指向特定模型的提示链接。",
-      "paths": [
-        "packages/client-runtime/src/promptLinks.ts"
-      ]
+      "paths": ["packages/client-runtime/src/promptLinks.ts"]
     },
     {
       "id": "provider-initials-diacritics",
@@ -1747,9 +1598,7 @@
       ],
       "current": "本版的 providerInstanceDisplay.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "显示名称含组合重音的 Provider。",
-      "paths": [
-        "packages/client-runtime/src/state/providerInstanceDisplay.ts"
-      ]
+      "paths": ["packages/client-runtime/src/state/providerInstanceDisplay.ts"]
     },
     {
       "id": "title-refusal-retry",
@@ -1765,9 +1614,7 @@
       ],
       "current": "本版的 ThreadTitleRegenerationService.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在标题生成被明确拒绝后观察重试次数。",
-      "paths": [
-        "apps/server/src/orchestration-v2/ThreadTitleRegenerationService.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/ThreadTitleRegenerationService.ts"]
     },
     {
       "id": "non-linux-libc-detection",
@@ -1783,15 +1630,13 @@
       ],
       "current": "ACP 注册表在本版按操作系统和 CPU 架构选平台，启动时没有 Linux libc 探测路径。",
       "revisitWhen": "采用区分 glibc 与 musl 的二进制选择后，复测 Windows 启动。",
-      "paths": [
-        "packages/provider-acp-registry/src/server/AcpRegistrySupport.ts"
-      ]
+      "paths": ["packages/provider-acp-registry/src/server/AcpRegistrySupport.ts"]
     },
     {
       "id": "mobile-empty-photo-draft",
       "area": "输入与草稿",
       "title": "手机空草稿添加照片时的正文引用",
-      "status": "decision",
+      "status": "integrated",
       "sources": [
         {
           "pr": 47173,
@@ -1799,8 +1644,7 @@
           "nightly": 5597
         }
       ],
-      "current": "空草稿同时显示缩略图和正文图片引用。上游在空草稿中只留下缩略图，有正文时仍插入引用。",
-      "revisitWhen": "统一手机与桌面的照片输入方式时，同时检查空草稿、已有正文和普通文件。",
+      "current": "向空草稿添加照片时只显示缩略图。草稿已有正文时仍插入图片引用，普通文件继续插入文件引用。",
       "paths": [
         "apps/mobile/src/features/threads/new-task-flow-provider.tsx",
         "apps/mobile/src/state/use-composer-attachment-actions.ts",
@@ -1842,9 +1686,7 @@
       ],
       "current": "已增加「将当前草稿移到本地文件夹」，项目更新晚到也能保留待移动的草稿。普通「添加项目 → 本地文件夹」仍新开草稿，原稿留在原项目。",
       "revisitWhen": "调整添加项目默认动作时，用含临时附件的原稿验证自动带走与显式移动的差别。",
-      "paths": [
-        "apps/web/src/components/CommandPalette.tsx"
-      ]
+      "paths": ["apps/web/src/components/CommandPalette.tsx"]
     },
     {
       "id": "inline-code-completion",
@@ -1890,9 +1732,7 @@
       ],
       "current": "本版 markdown-clipboard.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改 Markdown 剪贴板时，对照链接标签等于 URL、显式链接与末尾句点三种输入。",
-      "paths": [
-        "apps/web/src/markdown-clipboard.ts"
-      ]
+      "paths": ["apps/web/src/markdown-clipboard.ts"]
     },
     {
       "id": "composer-crlf-code-exit",
@@ -1908,9 +1748,7 @@
       ],
       "current": "已核对 composer-code-block.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "修改输入框代码块逻辑时，粘贴 Windows 换行文本并退出代码块。",
-      "paths": [
-        "apps/web/src/composer-code-block.ts"
-      ]
+      "paths": ["apps/web/src/composer-code-block.ts"]
     },
     {
       "id": "cross-machine-thread-link-identity",
@@ -1926,9 +1764,7 @@
       ],
       "current": "本版 composerContextReferences.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整会话引用去重时，粘贴来自两个环境但标识相同的一对链接。",
-      "paths": [
-        "packages/shared/src/composerContextReferences.ts"
-      ]
+      "paths": ["packages/shared/src/composerContextReferences.ts"]
     },
     {
       "id": "file-mention-backticks",
@@ -1944,9 +1780,7 @@
       ],
       "current": "已核对 composerTrigger.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "修改文件引用序列化时，在草稿和发送后的消息中比较原文件名。",
-      "paths": [
-        "packages/shared/src/composerTrigger.ts"
-      ]
+      "paths": ["packages/shared/src/composerTrigger.ts"]
     },
     {
       "id": "literal-context-link-examples",
@@ -1962,9 +1796,7 @@
       ],
       "current": "已核对 composerContextReferences.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更新上下文引用编码时，比较行内代码中的链接和普通段落里的同名链接。",
-      "paths": [
-        "packages/shared/src/composerContextReferences.ts"
-      ]
+      "paths": ["packages/shared/src/composerContextReferences.ts"]
     },
     {
       "id": "stash-during-image-compression",
@@ -1980,9 +1812,7 @@
       ],
       "current": "当前快捷键先处理可见内容为空的草稿，再检查仍在压缩的图片。新批次的附件计数与恢复修复需要在这个入口单独核对。",
       "revisitWhen": "修改图片压缩与暂存顺序时，在图片尚未进入草稿附件列表时按 Mod+S。",
-      "paths": [
-        "apps/web/src/components/chat/useComposerStash.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/useComposerStash.ts"]
     },
     {
       "id": "cite-find-escape",
@@ -2027,9 +1857,7 @@
       ],
       "current": "已核对 markdown-clipboard.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整富文本剪贴板时，往返复制正文和链接目标中本就含有的 HTML 字符引用。",
-      "paths": [
-        "apps/web/src/markdown-clipboard.ts"
-      ]
+      "paths": ["apps/web/src/markdown-clipboard.ts"]
     },
     {
       "id": "clipboard-nine-digit-list",
@@ -2045,9 +1873,7 @@
       ],
       "current": "本版 markdown-clipboard.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改 Markdown 有序列表复制时，检查最大支持标记及其下一项。",
-      "paths": [
-        "apps/web/src/markdown-clipboard.ts"
-      ]
+      "paths": ["apps/web/src/markdown-clipboard.ts"]
     },
     {
       "id": "command-tip-modal",
@@ -2063,9 +1889,7 @@
       ],
       "current": "已核对 ComposerCommandMenu.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更新命令提示时，打开覆盖菜单的模态窗并检查读屏与焦点。",
-      "paths": [
-        "apps/web/src/components/chat/ComposerCommandMenu.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/ComposerCommandMenu.tsx"]
     },
     {
       "id": "queue-edit-to-stash",
@@ -2081,9 +1905,7 @@
       ],
       "current": "本版 useQueuedRunEdit.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整队列消息快捷键时，分别检查原队列、编辑稿和暂存列表。",
-      "paths": [
-        "apps/web/src/components/chat/useQueuedRunEdit.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/useQueuedRunEdit.ts"]
     },
     {
       "id": "stash-failed-upload",
@@ -2099,9 +1921,7 @@
       ],
       "current": "本版 useComposerStash.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "更新暂存附件状态时，对比仍在上传与上传已经失败的文件。",
-      "paths": [
-        "apps/web/src/components/chat/useComposerStash.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/useComposerStash.ts"]
     },
     {
       "id": "composer-indented-code-fence",
@@ -2117,9 +1937,7 @@
       ],
       "current": "本版 composer-rich-text-doc.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "更新富文本编辑器时，发送含缩进结束符的代码片段并回读原文。",
-      "paths": [
-        "apps/web/src/composer-rich-text-doc.ts"
-      ]
+      "paths": ["apps/web/src/composer-rich-text-doc.ts"]
     },
     {
       "id": "mobile-cut-file-chip",
@@ -2135,9 +1953,7 @@
       ],
       "current": "本版的 use-composer-drafts.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "改动原生剪贴板或草稿存储时，验证剪切、切换焦点和回贴后的文件。",
-      "paths": [
-        "apps/mobile/src/state/use-composer-drafts.ts"
-      ]
+      "paths": ["apps/mobile/src/state/use-composer-drafts.ts"]
     },
     {
       "id": "queued-reply-body-required",
@@ -2153,9 +1969,7 @@
       ],
       "current": "本版 useQueuedRunEdit.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动排队消息编辑时，删除正文且保留回复引用，再按 Enter。",
-      "paths": [
-        "apps/web/src/components/chat/useQueuedRunEdit.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/useQueuedRunEdit.ts"]
     },
     {
       "id": "composer-fence-object-key-language",
@@ -2171,9 +1985,7 @@
       ],
       "current": "本版的 pierre-icons.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在草稿内显示标为 constructor 的代码块。",
-      "paths": [
-        "apps/web/src/pierre-icons.ts"
-      ]
+      "paths": ["apps/web/src/pierre-icons.ts"]
     },
     {
       "id": "file-attachment-object-key-extension",
@@ -2189,9 +2001,7 @@
       ],
       "current": "本版的 composerAttachmentFiles.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "附加名为 notes.constructor 的普通文件并回读。",
-      "paths": [
-        "apps/web/src/components/chat/composerAttachmentFiles.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/composerAttachmentFiles.ts"]
     },
     {
       "id": "file-chip-cjk-punctuation",
@@ -2207,9 +2017,7 @@
       ],
       "current": "本版的 markdownChipPunctuation.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "把文件引用与右括号或句号放在窄输入区行末。",
-      "paths": [
-        "apps/web/src/components/chat/markdownChipPunctuation.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/markdownChipPunctuation.ts"]
     },
     {
       "id": "guest-held-enter-shift-release",
@@ -2225,9 +2033,7 @@
       ],
       "current": "本版的 GuestPage.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在来宾草稿中输入多行文本并复核按键释放顺序。",
-      "paths": [
-        "apps/web/src/components/guest/GuestPage.tsx"
-      ]
+      "paths": ["apps/web/src/components/guest/GuestPage.tsx"]
     },
     {
       "id": "mention-exact-file-metadata",
@@ -2243,9 +2049,7 @@
       ],
       "current": "本版的 useFileMetadata.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "选择相似路径或同名文件后核对详情。",
-      "paths": [
-        "apps/web/src/hooks/useFileMetadata.ts"
-      ]
+      "paths": ["apps/web/src/hooks/useFileMetadata.ts"]
     },
     {
       "id": "record-dictation-keybinding",
@@ -2261,9 +2065,7 @@
       ],
       "current": "本版的 useDictationShortcut.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在快捷键录制器中输入现有听写键。",
-      "paths": [
-        "apps/web/src/speech/useDictationShortcut.ts"
-      ]
+      "paths": ["apps/web/src/speech/useDictationShortcut.ts"]
     },
     {
       "id": "citation-dictation-blur",
@@ -2298,10 +2100,7 @@
       ],
       "current": "本版在 composer-logic.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "输入不同空白字符后分别触发文件、技能和斜杠菜单。",
-      "paths": [
-        "apps/web/src/composer-logic.ts",
-        "packages/shared/src/composerTrigger.ts"
-      ]
+      "paths": ["apps/web/src/composer-logic.ts", "packages/shared/src/composerTrigger.ts"]
     },
     {
       "id": "copy-nested-followup",
@@ -2317,9 +2116,7 @@
       ],
       "current": "本版的 markdownText.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "复制嵌套块夹在正文中间的完整消息。",
-      "paths": [
-        "apps/web/src/markdown/markdownText.ts"
-      ]
+      "paths": ["apps/web/src/markdown/markdownText.ts"]
     },
     {
       "id": "drag-select-styled-text",
@@ -2335,9 +2132,7 @@
       ],
       "current": "本版的 composer-markdown-source.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在长草稿中拖选混合样式的文字。",
-      "paths": [
-        "apps/web/src/composer-markdown-source.ts"
-      ]
+      "paths": ["apps/web/src/composer-markdown-source.ts"]
     },
     {
       "id": "dropped-thread-long-title",
@@ -2353,9 +2148,7 @@
       ],
       "current": "本版的 threadContextAttachment.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "向草稿拖入长标题会话并检查附件名。",
-      "paths": [
-        "apps/web/src/lib/threadContextAttachment.ts"
-      ]
+      "paths": ["apps/web/src/lib/threadContextAttachment.ts"]
     },
     {
       "id": "expanded-question-header-wrap",
@@ -2371,9 +2164,7 @@
       ],
       "current": "本版的 ComposerPendingUserInputPanel.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在窄输入区内展开带长标题的提问。",
-      "paths": [
-        "apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx"]
     },
     {
       "id": "indent-renumber-ordered-list",
@@ -2389,9 +2180,7 @@
       ],
       "current": "本版的 composer-list-continuation.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "编辑多级列表并逐项核对显示和发送文本。",
-      "paths": [
-        "apps/web/src/composer-list-continuation.ts"
-      ]
+      "paths": ["apps/web/src/composer-list-continuation.ts"]
     },
     {
       "id": "secret-card-url-brackets",
@@ -2407,9 +2196,7 @@
       ],
       "current": "本版的 secretRequest.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "显示一条含括号地址的登录引导并跟随链接。",
-      "paths": [
-        "packages/client-runtime/src/secretRequest.ts"
-      ]
+      "paths": ["packages/client-runtime/src/secretRequest.ts"]
     },
     {
       "id": "shared-prompt-link-chip-labels",
@@ -2425,9 +2212,7 @@
       ],
       "current": "本版的 copyPromptLink.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "分享含多个上下文引用的草稿并打开生成的链接。",
-      "paths": [
-        "apps/web/src/components/promptLinks/copyPromptLink.ts"
-      ]
+      "paths": ["apps/web/src/components/promptLinks/copyPromptLink.ts"]
     },
     {
       "id": "timeline-enter-submit-dictation",
@@ -2443,9 +2228,7 @@
       ],
       "current": "本版的 useDictationSubmissionShortcut.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "听写结束后把焦点移到消息区再按 Enter。",
-      "paths": [
-        "apps/web/src/speech/useDictationSubmissionShortcut.ts"
-      ]
+      "paths": ["apps/web/src/speech/useDictationSubmissionShortcut.ts"]
     },
     {
       "id": "transcription-json-format",
@@ -2480,9 +2263,7 @@
       ],
       "current": "本版的 composer-code-block.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "退出代码块后立即撤销并核对正文和光标。",
-      "paths": [
-        "apps/web/src/composer-code-block.ts"
-      ]
+      "paths": ["apps/web/src/composer-code-block.ts"]
     },
     {
       "id": "voice-dictionary-case",
@@ -2498,9 +2279,7 @@
       ],
       "current": "本版的 customWords.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用同一专有名词的不同读法反复听写。",
-      "paths": [
-        "apps/server/src/speech/customWords.ts"
-      ]
+      "paths": ["apps/server/src/speech/customWords.ts"]
     },
     {
       "id": "voice-language-sort-locale",
@@ -2576,9 +2355,7 @@
       ],
       "current": "本版按自己的置顶、活跃与历史分组展示，历史会话每次再展开十条。上游在简洁文件夹行里默认列六条并提供展开与收起。",
       "revisitWhen": "调整项目历史导航时，比较六条与十条的首屏、折叠和置顶分组体验。",
-      "paths": [
-        "apps/web/src/components/Sidebar.tsx"
-      ]
+      "paths": ["apps/web/src/components/Sidebar.tsx"]
     },
     {
       "id": "cancel-tab-drag-on-thread-switch",
@@ -2594,9 +2371,7 @@
       ],
       "current": "已核对 RightPanelTabs.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "修改右栏标签拖放时，在拖动期间切换会话。",
-      "paths": [
-        "apps/web/src/components/RightPanelTabs.tsx"
-      ]
+      "paths": ["apps/web/src/components/RightPanelTabs.tsx"]
     },
     {
       "id": "closing-empty-right-panel",
@@ -2612,9 +2387,7 @@
       ],
       "current": "本版 RightPanelTabs.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改面板关闭动画时，在最后一个标签关闭后立即按其原有快捷键。",
-      "paths": [
-        "apps/web/src/components/RightPanelTabs.tsx"
-      ]
+      "paths": ["apps/web/src/components/RightPanelTabs.tsx"]
     },
     {
       "id": "focused-toast-escape",
@@ -2630,9 +2403,7 @@
       ],
       "current": "本版 toast.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改通知快捷键时，验证提示关闭后对话框或会话不会再处理同一按键。",
-      "paths": [
-        "apps/web/src/components/ui/toast.tsx"
-      ]
+      "paths": ["apps/web/src/components/ui/toast.tsx"]
     },
     {
       "id": "forge-right-panel-shortcuts",
@@ -2667,9 +2438,7 @@
       ],
       "current": "本版 paletteSearch.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整模糊匹配时，以不带笔画的输入查找相应名称。",
-      "paths": [
-        "packages/shared/src/paletteSearch.ts"
-      ]
+      "paths": ["packages/shared/src/paletteSearch.ts"]
     },
     {
       "id": "right-panel-tab-fit",
@@ -2685,9 +2454,7 @@
       ],
       "current": "已核对 RightPanelTabs.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整标签测量或溢出布局时，改变面板宽度并检查最后一个标签是否露出。",
-      "paths": [
-        "apps/web/src/components/RightPanelTabs.tsx"
-      ]
+      "paths": ["apps/web/src/components/RightPanelTabs.tsx"]
     },
     {
       "id": "settle-active-delegated-thread",
@@ -2703,9 +2470,7 @@
       ],
       "current": "本版 Sidebar.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改收尾后的导航时，分别从子任务行和子任务会话本身执行操作。",
-      "paths": [
-        "apps/web/src/components/Sidebar.tsx"
-      ]
+      "paths": ["apps/web/src/components/Sidebar.tsx"]
     },
     {
       "id": "timeline-minimap-escape",
@@ -2721,9 +2486,7 @@
       ],
       "current": "本版 TimelineMinimap.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "更新长会话导航时，从键盘选中预览卡并检查焦点返回。",
-      "paths": [
-        "apps/web/src/components/chat/TimelineMinimap.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/TimelineMinimap.tsx"]
     },
     {
       "id": "titlebar-tab-scroll-drag",
@@ -2739,10 +2502,7 @@
       ],
       "current": "本版 index.css 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改桌面标题栏拖动区域时，先横向滚动标签再拖动相邻空白处。",
-      "paths": [
-        "apps/web/src/components/RightPanelTabs.tsx",
-        "apps/web/src/index.css"
-      ]
+      "paths": ["apps/web/src/components/RightPanelTabs.tsx", "apps/web/src/index.css"]
     },
     {
       "id": "context-menu-escape-priority",
@@ -2802,9 +2562,7 @@
       ],
       "current": "本版 RightPanelTabs.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改右栏添加菜单时，连续两次按 Mod+T，再选择菜单快捷键。",
-      "paths": [
-        "apps/web/src/components/RightPanelTabs.tsx"
-      ]
+      "paths": ["apps/web/src/components/RightPanelTabs.tsx"]
     },
     {
       "id": "right-panel-launcher-context-menu",
@@ -2820,9 +2578,7 @@
       ],
       "current": "本版 RightPanelTabs.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改右栏启动器时，在菜单内按数字或启动键并检查焦点归属。",
-      "paths": [
-        "apps/web/src/components/RightPanelTabs.tsx"
-      ]
+      "paths": ["apps/web/src/components/RightPanelTabs.tsx"]
     },
     {
       "id": "settings-search-over-menu",
@@ -2838,9 +2594,7 @@
       ],
       "current": "本版 SettingsSidebarNav.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改设置快捷键时，在上下文菜单内尝试斜杠与 Mod+F。",
-      "paths": [
-        "apps/web/src/components/settings/SettingsSidebarNav.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/SettingsSidebarNav.tsx"]
     },
     {
       "id": "context-submenu-parent-hover",
@@ -2856,9 +2610,7 @@
       ],
       "current": "本版的 contextMenuFallback.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "更新上下文菜单指针交互时，从子项斜向移回父菜单。",
-      "paths": [
-        "apps/web/src/contextMenuFallback.ts"
-      ]
+      "paths": ["apps/web/src/contextMenuFallback.ts"]
     },
     {
       "id": "settings-url-scope",
@@ -2893,9 +2645,7 @@
       ],
       "current": "已核对 SidebarChrome.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整现有配额、机器状态及底部工具布局时，再比较提示行的间距。",
-      "paths": [
-        "apps/web/src/components/sidebar/SidebarChrome.tsx"
-      ]
+      "paths": ["apps/web/src/components/sidebar/SidebarChrome.tsx"]
     },
     {
       "id": "find-bar-rounded-edge",
@@ -2911,9 +2661,7 @@
       ],
       "current": "本版的 input-group.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在窄面板使用长查询检查输入框两端。",
-      "paths": [
-        "apps/web/src/components/ui/input-group.tsx"
-      ]
+      "paths": ["apps/web/src/components/ui/input-group.tsx"]
     },
     {
       "id": "modifier-key-hint-lifetime",
@@ -2929,9 +2677,7 @@
       ],
       "current": "本版的 shortcutModifierState.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "按住两个修饰键，分别按不同顺序松开。",
-      "paths": [
-        "apps/web/src/shortcutModifierState.ts"
-      ]
+      "paths": ["apps/web/src/shortcutModifierState.ts"]
     },
     {
       "id": "restore-panel-width",
@@ -2947,9 +2693,7 @@
       ],
       "current": "本版的 useResizableWidth.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "先调窄窗口再扩大，并检查原来的用户设置。",
-      "paths": [
-        "apps/web/src/hooks/useResizableWidth.ts"
-      ]
+      "paths": ["apps/web/src/hooks/useResizableWidth.ts"]
     },
     {
       "id": "composer-empty-keybinding-condition",
@@ -2965,9 +2709,7 @@
       ],
       "current": "本版的 KeybindingsSettings.logic.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "分别在空草稿与非空草稿中检查绑定。",
-      "paths": [
-        "apps/web/src/components/settings/KeybindingsSettings.logic.ts"
-      ]
+      "paths": ["apps/web/src/components/settings/KeybindingsSettings.logic.ts"]
     },
     {
       "id": "held-overlay-shortcuts",
@@ -2983,9 +2725,7 @@
       ],
       "current": "本版的 commandPaletteCommands.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "长按浮层和用量键并观察重复按键期间的状态。",
-      "paths": [
-        "apps/web/src/shortcuts/commandPaletteCommands.ts"
-      ]
+      "paths": ["apps/web/src/shortcuts/commandPaletteCommands.ts"]
     },
     {
       "id": "narrow-banner-action-wrap",
@@ -3001,9 +2741,7 @@
       ],
       "current": "本版的 alert.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "逐步收窄含多个动作的横幅并检查可点击区域。",
-      "paths": [
-        "apps/web/src/components/ui/alert.tsx"
-      ]
+      "paths": ["apps/web/src/components/ui/alert.tsx"]
     },
     {
       "id": "sidebar-unchanged-check-rerender",
@@ -3019,9 +2757,7 @@
       ],
       "current": "本版的 pullRequests.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "以相同检查结果重复刷新并测量会话行渲染。",
-      "paths": [
-        "apps/web/src/state/pullRequests.ts"
-      ]
+      "paths": ["apps/web/src/state/pullRequests.ts"]
     },
     {
       "id": "snooze-calendar-locale",
@@ -3037,9 +2773,7 @@
       ],
       "current": "本版的 calendar.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换语言后打开自定义日期面板。",
-      "paths": [
-        "apps/web/src/components/ui/calendar.tsx"
-      ]
+      "paths": ["apps/web/src/components/ui/calendar.tsx"]
     },
     {
       "id": "timeline-minimap-tight-list",
@@ -3055,9 +2789,7 @@
       ],
       "current": "本版的 timelineMinimapItems.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在包含紧凑列表的消息上打开缩略预览。",
-      "paths": [
-        "apps/web/src/components/chat/timelineMinimapItems.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/timelineMinimapItems.ts"]
     },
     {
       "id": "touch-panel-resize-scrollbar",
@@ -3073,9 +2805,7 @@
       ],
       "current": "本版的 RightPanelResizeHandle.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在触屏设备分别滑动滚动条和拖动面板边缘。",
-      "paths": [
-        "apps/web/src/components/preview/RightPanelResizeHandle.tsx"
-      ]
+      "paths": ["apps/web/src/components/preview/RightPanelResizeHandle.tsx"]
     },
     {
       "id": "unknown-keybinding-condition",
@@ -3091,9 +2821,7 @@
       ],
       "current": "本版的 keybindings.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "加载带未知条件的旧配置并观察可用命令。",
-      "paths": [
-        "apps/web/src/keybindings.ts"
-      ]
+      "paths": ["apps/web/src/keybindings.ts"]
     },
     {
       "id": "sidebar-card-hover-pin",
@@ -3128,9 +2856,7 @@
       ],
       "current": "本版没有官方会话行布局编辑器及其拖动操作。",
       "revisitWhen": "接入可编辑会话行布局时，复测拖动完成后的对话框状态。",
-      "paths": [
-        "apps/web/src/components/settings/SidebarRowLayoutRow.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/SidebarRowLayoutRow.tsx"]
     },
     {
       "id": "project-new-thread-plus",
@@ -3145,9 +2871,7 @@
         }
       ],
       "current": "曾保留笔形按钮，本轮采纳官方加号。项目文件夹标题行沿用原位置和新建会话命令。",
-      "paths": [
-        "apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx"
-      ]
+      "paths": ["apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx"]
     },
     {
       "id": "odt-inline-style-reset",
@@ -3233,9 +2957,7 @@
       ],
       "current": "本版的 assistantCitations.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "调整引用跳转时，用形似相对路径的标识检查定位结果。",
-      "paths": [
-        "packages/shared/src/assistantCitations.ts"
-      ]
+      "paths": ["packages/shared/src/assistantCitations.ts"]
     },
     {
       "id": "classify-vitest-type-diffs",
@@ -3251,9 +2973,7 @@
       ],
       "current": "已核对 changedFileKind.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更新文件分类时，以 .test-d.ts 及常规源码测试对照。",
-      "paths": [
-        "packages/shared/src/changedFileKind.ts"
-      ]
+      "paths": ["packages/shared/src/changedFileKind.ts"]
     },
     {
       "id": "codex-percent-encoded-citations",
@@ -3269,9 +2989,7 @@
       ],
       "current": "已核对 codexFileCitations.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "修改文件引用解析时，用带空格和非 ASCII 字符的链接打开对应文件。",
-      "paths": [
-        "packages/shared/src/codexFileCitations.ts"
-      ]
+      "paths": ["packages/shared/src/codexFileCitations.ts"]
     },
     {
       "id": "markdown-insight-parse-boundaries",
@@ -3313,9 +3031,7 @@
       ],
       "current": "本版 markdownLinks.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动本地资源 URL 时，以实际含反斜杠的文件名验证。",
-      "paths": [
-        "packages/shared/src/markdownLinks.ts"
-      ]
+      "paths": ["packages/shared/src/markdownLinks.ts"]
     },
     {
       "id": "markdown-themed-image-whitespace",
@@ -3331,9 +3047,7 @@
       ],
       "current": "已核对 markdownHast.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整 Markdown 图片选择时，对照明暗主题与不同空白写法。",
-      "paths": [
-        "packages/shared/src/markdownHast.ts"
-      ]
+      "paths": ["packages/shared/src/markdownHast.ts"]
     },
     {
       "id": "multi-member-gzip",
@@ -3349,9 +3063,7 @@
       ],
       "current": "本版 binaryPreview.worker.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动压缩文件预览时，将多段有效 gzip 数据拼接后读取全部内容。",
-      "paths": [
-        "apps/web/src/components/files/binaryPreview.worker.ts"
-      ]
+      "paths": ["apps/web/src/components/files/binaryPreview.worker.ts"]
     },
     {
       "id": "linux-script-preview-mime",
@@ -3372,9 +3084,7 @@
       ],
       "current": "本版 filePreview.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "扩展预览类型时，用 Linux 返回的对应 MIME 和实际文件内容做对照。",
-      "paths": [
-        "packages/shared/src/filePreview.ts"
-      ]
+      "paths": ["packages/shared/src/filePreview.ts"]
     },
     {
       "id": "listed-filename-spaces",
@@ -3390,9 +3100,7 @@
       ],
       "current": "本版 project.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动项目文件名协议时，验证磁盘名称经服务端列表到客户端仍逐字相同。",
-      "paths": [
-        "packages/contracts/src/project.ts"
-      ]
+      "paths": ["packages/contracts/src/project.ts"]
     },
     {
       "id": "aiff-save-fallback",
@@ -3428,9 +3136,7 @@
       ],
       "current": "已核对 ProjectContentSearchDialog.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更新内容搜索控件时，切换选项后继续键入查询。",
-      "paths": [
-        "apps/web/src/components/search/ProjectContentSearchDialog.tsx"
-      ]
+      "paths": ["apps/web/src/components/search/ProjectContentSearchDialog.tsx"]
     },
     {
       "id": "large-preview-space-paging",
@@ -3446,9 +3152,7 @@
       ],
       "current": "本版 VirtualTablePreview.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动虚拟表格键盘导航时，对照两次翻页交接处的行号。",
-      "paths": [
-        "apps/web/src/components/files/VirtualTablePreview.tsx"
-      ]
+      "paths": ["apps/web/src/components/files/VirtualTablePreview.tsx"]
     },
     {
       "id": "new-thread-image-diff",
@@ -3483,10 +3187,7 @@
       ],
       "current": "本版在 notebookOutput.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "更新终端输出或 Notebook 解析时，用上游覆盖的多种 CSI 写法回放。",
-      "paths": [
-        "packages/shared/src/notebookOutput.ts",
-        "packages/shared/src/terminalOutput.ts"
-      ]
+      "paths": ["packages/shared/src/notebookOutput.ts", "packages/shared/src/terminalOutput.ts"]
     },
     {
       "id": "shebang-env-argv",
@@ -3502,9 +3203,7 @@
       ],
       "current": "已核对 fileHeaderMimeType.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "下次改文件类型识别时，以这两种 shebang 分别打开无扩展名脚本。",
-      "paths": [
-        "apps/server/src/workspace/fileHeaderMimeType.ts"
-      ]
+      "paths": ["apps/server/src/workspace/fileHeaderMimeType.ts"]
     },
     {
       "id": "standalone-markdown-picture",
@@ -3520,9 +3219,7 @@
       ],
       "current": "本版 markdownHast.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整 Markdown 媒体渲染时，分别打开正常和失效的独立 picture 图片。",
-      "paths": [
-        "packages/shared/src/markdownHast.ts"
-      ]
+      "paths": ["packages/shared/src/markdownHast.ts"]
     },
     {
       "id": "copy-inline-png-mime-parameters",
@@ -3538,9 +3235,7 @@
       ],
       "current": "本版的 mediaContent.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "比较含普通参数和编码参数的合法内联图像。",
-      "paths": [
-        "apps/web/src/components/media/mediaContent.ts"
-      ]
+      "paths": ["apps/web/src/components/media/mediaContent.ts"]
     },
     {
       "id": "floating-preview-narrow-canvas",
@@ -3556,9 +3251,7 @@
       ],
       "current": "本版的 previewMiniPlayerLayout.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开浮动预览，逐步收窄聊天区域并检查层级。",
-      "paths": [
-        "apps/web/src/components/preview/previewMiniPlayerLayout.ts"
-      ]
+      "paths": ["apps/web/src/components/preview/previewMiniPlayerLayout.ts"]
     },
     {
       "id": "jpeg-orientation-after-frame",
@@ -3574,9 +3267,7 @@
       ],
       "current": "本版的 imageDimensions.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "使用元数据顺序不同的照片比较预览。",
-      "paths": [
-        "packages/shared/src/imageDimensions.ts"
-      ]
+      "paths": ["packages/shared/src/imageDimensions.ts"]
     },
     {
       "id": "posix-search-backslash-filenames",
@@ -3592,9 +3283,7 @@
       ],
       "current": "本版的 filePathDisplay.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用实际含反斜杠的文件名检查结果与打开位置。",
-      "paths": [
-        "apps/web/src/filePathDisplay.ts"
-      ]
+      "paths": ["apps/web/src/filePathDisplay.ts"]
     },
     {
       "id": "table-png-checkboxes",
@@ -3610,9 +3299,7 @@
       ],
       "current": "本版的 tablePng.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "将含勾选和未勾选项的表格导出成图。",
-      "paths": [
-        "apps/web/src/components/chat/tablePng.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/tablePng.ts"]
     },
     {
       "id": "archive-empty-member-size",
@@ -3628,9 +3315,7 @@
       ],
       "current": "本版的 attachments.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "预览含空文件和空目录的归档并核对大小。",
-      "paths": [
-        "packages/client-runtime/src/state/attachments.ts"
-      ]
+      "paths": ["packages/client-runtime/src/state/attachments.ts"]
     },
     {
       "id": "backticked-insight-linebreaks",
@@ -3646,9 +3331,7 @@
       ],
       "current": "本版的 assistantInsights.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "使用多行提示块比较渲染文本与原文。",
-      "paths": [
-        "packages/shared/src/assistantInsights.ts"
-      ]
+      "paths": ["packages/shared/src/assistantInsights.ts"]
     },
     {
       "id": "bom-text-direction",
@@ -3664,10 +3347,7 @@
       ],
       "current": "本版在 markdownDocument.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "在带 BOM 的非 RTL 段落检查排版方向。",
-      "paths": [
-        "apps/mobile/src/lib/markdownDocument.ts",
-        "packages/shared/src/textDirection.ts"
-      ]
+      "paths": ["apps/mobile/src/lib/markdownDocument.ts", "packages/shared/src/textDirection.ts"]
     },
     {
       "id": "chat-fences-cr-line-endings",
@@ -3683,9 +3363,7 @@
       ],
       "current": "本版的 MarkdownCodeBlock.logic.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在聊天中渲染使用旧式回车换行的多段代码。",
-      "paths": [
-        "apps/web/src/components/chat/MarkdownCodeBlock.logic.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/MarkdownCodeBlock.logic.ts"]
     },
     {
       "id": "codex-citation-table-pipe",
@@ -3701,9 +3379,7 @@
       ],
       "current": "本版的 codexFileCitations.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在表格单元格引用带竖线的文件并复制整行。",
-      "paths": [
-        "packages/shared/src/codexFileCitations.ts"
-      ]
+      "paths": ["packages/shared/src/codexFileCitations.ts"]
     },
     {
       "id": "empty-frontmatter-content",
@@ -3719,9 +3395,7 @@
       ],
       "current": "本版的 markdownFrontmatter.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "分别预览空和非空的 frontmatter 文档。",
-      "paths": [
-        "packages/shared/src/markdownFrontmatter.ts"
-      ]
+      "paths": ["packages/shared/src/markdownFrontmatter.ts"]
     },
     {
       "id": "empty-zip-detection",
@@ -3737,9 +3411,7 @@
       ],
       "current": "本版的 fileHeaderMimeType.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "使用空 ZIP 与空普通文件比对类型和预览。",
-      "paths": [
-        "apps/server/src/workspace/fileHeaderMimeType.ts"
-      ]
+      "paths": ["apps/server/src/workspace/fileHeaderMimeType.ts"]
     },
     {
       "id": "favicon-quoted-angle-brackets",
@@ -3755,9 +3427,7 @@
       ],
       "current": "本版的 ProjectFaviconResolver.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "读取含这种属性的页面并检查所选 favicon。",
-      "paths": [
-        "apps/server/src/project/ProjectFaviconResolver.ts"
-      ]
+      "paths": ["apps/server/src/project/ProjectFaviconResolver.ts"]
     },
     {
       "id": "file-size-rounding",
@@ -3773,9 +3443,7 @@
       ],
       "current": "本版的 formatBytes.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在约十 KB 的进位边界核对文件大小。",
-      "paths": [
-        "apps/web/src/lib/formatBytes.ts"
-      ]
+      "paths": ["apps/web/src/lib/formatBytes.ts"]
     },
     {
       "id": "guest-filename-graphemes",
@@ -3791,9 +3459,7 @@
       ],
       "current": "本版的 guestAttachments.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "以客人身份打开名称含长 emoji 的文件。",
-      "paths": [
-        "apps/server/src/guest/guestAttachments.ts"
-      ]
+      "paths": ["apps/server/src/guest/guestAttachments.ts"]
     },
     {
       "id": "indexing-long-line-search",
@@ -3809,9 +3475,7 @@
       ],
       "current": "本版的 WorkspaceSearchIndex.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在索引完成前后检索超长行尾部的词。",
-      "paths": [
-        "apps/server/src/workspace/WorkspaceSearchIndex.ts"
-      ]
+      "paths": ["apps/server/src/workspace/WorkspaceSearchIndex.ts"]
     },
     {
       "id": "markdown-bom-math-ranges",
@@ -3827,9 +3491,7 @@
       ],
       "current": "本版的 markdownMath.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "预览带 BOM 和行内公式的文档。",
-      "paths": [
-        "packages/shared/src/markdownMath.ts"
-      ]
+      "paths": ["packages/shared/src/markdownMath.ts"]
     },
     {
       "id": "markdown-html-text-direction",
@@ -3845,9 +3507,7 @@
       ],
       "current": "本版的 markdownTextDirection.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "预览显式指定文本方向的片段。",
-      "paths": [
-        "apps/web/src/components/chat/markdownTextDirection.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/markdownTextDirection.ts"]
     },
     {
       "id": "pdf-greek-cross-run-search",
@@ -3863,9 +3523,7 @@
       ],
       "current": "本版的 pdfLayout.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在拆成多个文字片段的希腊语单词上搜索。",
-      "paths": [
-        "apps/web/src/components/files/pdfLayout.ts"
-      ]
+      "paths": ["apps/web/src/components/files/pdfLayout.ts"]
     },
     {
       "id": "picked-element-text-boundary",
@@ -3881,9 +3539,7 @@
       ],
       "current": "本版的 PickPreload.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "选择长文本元素，将双单元字符放在摘要边界。",
-      "paths": [
-        "apps/desktop/src/preview/PickPreload.ts"
-      ]
+      "paths": ["apps/desktop/src/preview/PickPreload.ts"]
     },
     {
       "id": "posix-backslash-relative-file-link",
@@ -3899,10 +3555,7 @@
       ],
       "current": "本版在 fileLinks.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "从含反斜杠目录打开实际存在的相对文件。",
-      "paths": [
-        "packages/shared/src/fileLinks.ts",
-        "packages/shared/src/path.ts"
-      ]
+      "paths": ["packages/shared/src/fileLinks.ts", "packages/shared/src/path.ts"]
     },
     {
       "id": "reopen-file-after-remote-write",
@@ -3918,9 +3571,7 @@
       ],
       "current": "本版的 projectCommands.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在第二个客户端保存，再在第一个客户端重开。",
-      "paths": [
-        "packages/client-runtime/src/state/projectCommands.ts"
-      ]
+      "paths": ["packages/client-runtime/src/state/projectCommands.ts"]
     },
     {
       "id": "stream-unfinished-list-fence",
@@ -3936,9 +3587,7 @@
       ],
       "current": "本版的 assistantStreaming.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "逐段接收列表中的代码块并观察闭合前后的显示。",
-      "paths": [
-        "apps/server/src/orchestration-v2/assistantStreaming.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/assistantStreaming.ts"]
     },
     {
       "id": "dismiss-checkout-toast",
@@ -3973,9 +3622,7 @@
       ],
       "current": "本版 LinkPullRequestDialog.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改 PR 关联入口时，在打开选择器后切换到另一个会话。",
-      "paths": [
-        "apps/web/src/components/pullRequest/LinkPullRequestDialog.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/LinkPullRequestDialog.tsx"]
     },
     {
       "id": "linked-pr-tab-status",
@@ -4041,9 +3688,7 @@
       ],
       "current": "本版的 PullRequestComposer.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "改动命令面板入口时，从 PR 编辑框启动并核对焦点与未发送内容。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestComposer.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestComposer.tsx"]
     },
     {
       "id": "pr-find-over-menu",
@@ -4059,9 +3704,7 @@
       ],
       "current": "已核对 PullRequestsColumn.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "变更 PR 页快捷键时，在弹出菜单中按 Mod+F。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestsColumn.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestsColumn.tsx"]
     },
     {
       "id": "pr-search-label-graphemes",
@@ -4077,9 +3720,7 @@
       ],
       "current": "已核对 PullRequestListEmptyState.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "修改 PR 空结果视图时，在展示长度边界输入旗帜与连接 emoji。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestListEmptyState.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestListEmptyState.tsx"]
     },
     {
       "id": "quoted-pr-reference-label",
@@ -4095,9 +3736,7 @@
       ],
       "current": "已核对 wordsHast.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "改动 PR 评论 Markdown 时，在多层引用中定义跨行链接并验证跳转。",
-      "paths": [
-        "apps/web/src/markdown/wordsHast.ts"
-      ]
+      "paths": ["apps/web/src/markdown/wordsHast.ts"]
     },
     {
       "id": "bitbucket-reviewer-pagination",
@@ -4133,9 +3772,7 @@
       ],
       "current": "已核对 ForgejoPullRequestProvider.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "在组织仓库维护标签时，对照项目级与组织级标签的读取和写回。",
-      "paths": [
-        "packages/source-control-forgejo/src/server/ForgejoPullRequestProvider.ts"
-      ]
+      "paths": ["packages/source-control-forgejo/src/server/ForgejoPullRequestProvider.ts"]
     },
     {
       "id": "gitlab-multiline-issue-rename",
@@ -4151,9 +3788,7 @@
       ],
       "current": "已核对 gitLabIssueJson.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "改动 GitLab 活动解析时，验证改名前后标题均为多行的记录。",
-      "paths": [
-        "packages/source-control-gitlab/src/server/gitLabIssueJson.ts"
-      ]
+      "paths": ["packages/source-control-gitlab/src/server/gitLabIssueJson.ts"]
     },
     {
       "id": "gitlab-nested-mr-routing",
@@ -4169,9 +3804,7 @@
       ],
       "current": "本版的 registry.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "修改托管平台识别时，使用与 GitHub 路径前缀重叠的 GitLab 子组链接。",
-      "paths": [
-        "packages/source-control-definitions/src/registry.ts"
-      ]
+      "paths": ["packages/source-control-definitions/src/registry.ts"]
     },
     {
       "id": "gitlab-patch-mode",
@@ -4187,9 +3820,7 @@
       ],
       "current": "本版的 gitLabMergeRequestJson.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "改动 GitLab 补丁转换时，用只改变可执行位的提交检查。",
-      "paths": [
-        "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts"
-      ]
+      "paths": ["packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts"]
     },
     {
       "id": "inline-comment-path-spaces",
@@ -4274,9 +3905,7 @@
       ],
       "current": "本版的 mergeMessage.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "更新合并消息清理时，比较混合换行、Unicode 分隔符和包含署名示例的代码块。",
-      "paths": [
-        "packages/source-control-core/src/server/mergeMessage.ts"
-      ]
+      "paths": ["packages/source-control-core/src/server/mergeMessage.ts"]
     },
     {
       "id": "pr-author-query-replacement",
@@ -4434,9 +4063,7 @@
       ],
       "current": "已核对 pullRequestQuery.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "扩大搜索语法时，验证已支持条件和未知限定词同时出现的查询。",
-      "paths": [
-        "packages/client-runtime/src/pullRequestQuery.ts"
-      ]
+      "paths": ["packages/client-runtime/src/pullRequestQuery.ts"]
     },
     {
       "id": "pr-watch-late-failed-ci",
@@ -4452,9 +4079,7 @@
       ],
       "current": "本版 pullRequestWatch.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "变更 PR 监听时，以其他检查先结束、失败检查最后出现的顺序验收。",
-      "paths": [
-        "apps/server/src/orchestration-v2/pullRequestWatch.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/pullRequestWatch.ts"]
     },
     {
       "id": "tanstack-private-pr-images",
@@ -4512,9 +4137,7 @@
       ],
       "current": "本版的 PullRequestProvider.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "查看边界处包含多单元字符的长日志。",
-      "paths": [
-        "packages/source-control-core/src/server/PullRequestProvider.ts"
-      ]
+      "paths": ["packages/source-control-core/src/server/PullRequestProvider.ts"]
     },
     {
       "id": "diff-jump-removed-line-context",
@@ -4530,9 +4153,7 @@
       ],
       "current": "本版的 useCodeViewFileReveal.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在大型折叠差异中定位一条删除行。",
-      "paths": [
-        "apps/web/src/components/diffs/useCodeViewFileReveal.ts"
-      ]
+      "paths": ["apps/web/src/components/diffs/useCodeViewFileReveal.ts"]
     },
     {
       "id": "pr-link-input-clear-error",
@@ -4548,9 +4169,7 @@
       ],
       "current": "本版的 PullRequestThreadDialog.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "输入一次无法解析的链接，再改为有效地址。",
-      "paths": [
-        "apps/web/src/components/PullRequestThreadDialog.tsx"
-      ]
+      "paths": ["apps/web/src/components/PullRequestThreadDialog.tsx"]
     },
     {
       "id": "pr-long-search-filter-state",
@@ -4585,9 +4204,7 @@
       ],
       "current": "本版的 PullRequestsColumn.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在 PR 的编辑对话框中按 Mod+F。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestsColumn.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestsColumn.tsx"]
     },
     {
       "id": "pr-url-numeric-host-repository",
@@ -4622,9 +4239,7 @@
       ],
       "current": "本版的 orchestrationV2PendingBackgroundWork.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在 PR 监听进行中回退会话并查看后续状态。",
-      "paths": [
-        "packages/shared/src/orchestrationV2PendingBackgroundWork.ts"
-      ]
+      "paths": ["packages/shared/src/orchestrationV2PendingBackgroundWork.ts"]
     },
     {
       "id": "review-guide-failed-read",
@@ -4661,9 +4276,7 @@
       ],
       "current": "本版的 pullRequestReviewGuide.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "使用名称含前导或尾随空白的文件保存并重新打开指南。",
-      "paths": [
-        "packages/contracts/src/pullRequestReviewGuide.ts"
-      ]
+      "paths": ["packages/contracts/src/pullRequestReviewGuide.ts"]
     },
     {
       "id": "single-diff-line-guide-copy",
@@ -4679,9 +4292,7 @@
       ],
       "current": "本版的 GuideExcerpt.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开只有一行差异的摘录。",
-      "paths": [
-        "apps/web/src/components/pullRequest/guide/GuideExcerpt.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/guide/GuideExcerpt.tsx"]
     },
     {
       "id": "unlink-preserve-list-scroll",
@@ -4697,9 +4308,7 @@
       ],
       "current": "本版的 workspaceFocus.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在较长列表中部解除关联后检查位置。",
-      "paths": [
-        "apps/web/src/lib/workspaceFocus.ts"
-      ]
+      "paths": ["apps/web/src/lib/workspaceFocus.ts"]
     },
     {
       "id": "azure-devops-cli-arguments",
@@ -4734,9 +4343,7 @@
       ],
       "current": "本版的 definition.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在项目名与仓库名相同的配置中打开 PR。",
-      "paths": [
-        "packages/source-control-azure-devops/src/shared/definition.ts"
-      ]
+      "paths": ["packages/source-control-azure-devops/src/shared/definition.ts"]
     },
     {
       "id": "bitbucket-overall-pr-checks",
@@ -4752,9 +4359,7 @@
       ],
       "current": "本版的 BitbucketPullRequestProvider.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "比较详情与该 PR 上的多项检查结果。",
-      "paths": [
-        "packages/source-control-bitbucket/src/server/BitbucketPullRequestProvider.ts"
-      ]
+      "paths": ["packages/source-control-bitbucket/src/server/BitbucketPullRequestProvider.ts"]
     },
     {
       "id": "diff-import-topological-order",
@@ -4770,9 +4375,7 @@
       ],
       "current": "本版的 diffFileOrder.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "让两个改动文件有明确导入关系后查看排序。",
-      "paths": [
-        "packages/client-runtime/src/diffFileOrder.ts"
-      ]
+      "paths": ["packages/client-runtime/src/diffFileOrder.ts"]
     },
     {
       "id": "forge-account-name-reveal",
@@ -4788,9 +4391,7 @@
       ],
       "current": "本版的 SourceControlAccountSettings.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "检查多账号设置下信号明确且可访问的显示入口。",
-      "paths": [
-        "apps/web/src/components/settings/SourceControlAccountSettings.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/SourceControlAccountSettings.tsx"]
     },
     {
       "id": "forgejo-fallback-url-port",
@@ -4806,9 +4407,7 @@
       ],
       "current": "本版的 changeRequestLinks.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在通过非默认端口和路径前缀访问的实例打开 PR。",
-      "paths": [
-        "packages/client-runtime/src/changeRequestLinks.ts"
-      ]
+      "paths": ["packages/client-runtime/src/changeRequestLinks.ts"]
     },
     {
       "id": "github-team-review-filter",
@@ -4824,9 +4423,7 @@
       ],
       "current": "本版的 GitHubPullRequestProvider.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "以团队成员身份查看仅请求团队审阅的 PR。",
-      "paths": [
-        "packages/source-control-github/src/server/GitHubPullRequestProvider.ts"
-      ]
+      "paths": ["packages/source-control-github/src/server/GitHubPullRequestProvider.ts"]
     },
     {
       "id": "github-withheld-empty-stat-patch",
@@ -4842,9 +4439,7 @@
       ],
       "current": "本版的 gitHubPullRequestJson.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开统计为零且平台未返回正文的差异。",
-      "paths": [
-        "packages/source-control-github/src/server/gitHubPullRequestJson.ts"
-      ]
+      "paths": ["packages/source-control-github/src/server/gitHubPullRequestJson.ts"]
     },
     {
       "id": "gitlab-group-work-item-links",
@@ -4860,9 +4455,7 @@
       ],
       "current": "本版的 definition.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用组级 epic 和项目 issue 链接各打开一次。",
-      "paths": [
-        "packages/source-control-gitlab/src/shared/definition.ts"
-      ]
+      "paths": ["packages/source-control-gitlab/src/shared/definition.ts"]
     },
     {
       "id": "gitlab-issue-rename-activity",
@@ -4878,9 +4471,7 @@
       ],
       "current": "本版的 gitLabIssueJson.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "从工单重命名事件检查活动记录中的标题。",
-      "paths": [
-        "packages/source-control-gitlab/src/server/gitLabIssueJson.ts"
-      ]
+      "paths": ["packages/source-control-gitlab/src/server/gitLabIssueJson.ts"]
     },
     {
       "id": "jira-cloud-tracker",
@@ -4915,9 +4506,7 @@
       ],
       "current": "本版的 issueLinks.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用主机名大小写不同的两个链接打开同一工单。",
-      "paths": [
-        "packages/client-runtime/src/issueLinks.ts"
-      ]
+      "paths": ["packages/client-runtime/src/issueLinks.ts"]
     },
     {
       "id": "link-pr-dialog-error-language",
@@ -4933,9 +4522,7 @@
       ],
       "current": "本版的 LinkPullRequestDialog.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换语言后在选择器中触发可恢复的输入错误。",
-      "paths": [
-        "apps/web/src/components/pullRequest/LinkPullRequestDialog.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/LinkPullRequestDialog.tsx"]
     },
     {
       "id": "pr-autocomplete-shift-selection",
@@ -4951,9 +4538,7 @@
       ],
       "current": "本版的 PullRequestMarkdownTextarea.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在打开补全时选择文本并检查选区。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestMarkdownTextarea.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestMarkdownTextarea.tsx"]
     },
     {
       "id": "pr-comment-preview-localization",
@@ -4969,9 +4554,7 @@
       ],
       "current": "本版的 PullRequestLinkPreview.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换语言后打开评论链接预览。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestLinkPreview.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestLinkPreview.tsx"]
     },
     {
       "id": "pr-create-after-quoted-heredoc",
@@ -4987,9 +4570,7 @@
       ],
       "current": "本版的 PullRequestSyncReactor.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用含多行说明与后续建 PR 命令的记录验证识别。",
-      "paths": [
-        "apps/server/src/orchestration-v2/PullRequestSyncReactor.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/PullRequestSyncReactor.ts"]
     },
     {
       "id": "pr-diff-line-graphemes",
@@ -5024,9 +4605,7 @@
       ],
       "current": "本版的 PullRequestMarkdownEditor.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开窄屏右栏编辑 PR 内容后按 Escape。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestMarkdownEditor.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestMarkdownEditor.tsx"]
     },
     {
       "id": "pr-leading-zero-id",
@@ -5042,9 +4621,7 @@
       ],
       "current": "本版的 composerPullRequestMatches.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用原编号与补零后的编号查找同一 PR。",
-      "paths": [
-        "packages/shared/src/composerPullRequestMatches.ts"
-      ]
+      "paths": ["packages/shared/src/composerPullRequestMatches.ts"]
     },
     {
       "id": "pr-markdown-checkboxes",
@@ -5084,9 +4661,7 @@
       ],
       "current": "本版的 PullRequestTimelineTab.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在不同链接打开设置下点击同一条活动。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx"]
     },
     {
       "id": "pr-search-ellipsis-space",
@@ -5102,9 +4677,7 @@
       ],
       "current": "本版的 PullRequestListEmptyState.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用截断点恰落在空格的搜索词检查提示。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestListEmptyState.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestListEmptyState.tsx"]
     },
     {
       "id": "pr-watch-new-optional-check",
@@ -5120,9 +4693,7 @@
       ],
       "current": "本版的 pullRequestWatch.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在此类仓库给已监听的 PR 补一项检查。",
-      "paths": [
-        "apps/server/src/orchestration-v2/pullRequestWatch.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/pullRequestWatch.ts"]
     },
     {
       "id": "pr-watch-numeric-merge-subject",
@@ -5138,9 +4709,7 @@
       ],
       "current": "本版的 sourceControlDefinitions.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用相近 PR 编号与纯数字合并标题验证唤醒对象。",
-      "paths": [
-        "apps/server/src/sourceControl/sourceControlDefinitions.ts"
-      ]
+      "paths": ["apps/server/src/sourceControl/sourceControlDefinitions.ts"]
     },
     {
       "id": "review-guide-respect-open-popups",
@@ -5156,9 +4725,7 @@
       ],
       "current": "本版的 GuideTour.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在审查指南的菜单和对话框内分别使用 J、K。",
-      "paths": [
-        "apps/web/src/components/pullRequest/guide/GuideTour.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/guide/GuideTour.tsx"]
     },
     {
       "id": "review-guide-tabbed-paths",
@@ -5174,9 +4741,7 @@
       ],
       "current": "本版的 reviewGuideTour.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用含制表符的实际文件名生成审查摘录。",
-      "paths": [
-        "packages/client-runtime/src/reviewGuideTour.ts"
-      ]
+      "paths": ["packages/client-runtime/src/reviewGuideTour.ts"]
     },
     {
       "id": "jira-assignee-search",
@@ -5232,9 +4797,7 @@
       ],
       "current": "筛选框下方直接显示各类待答问题的数量。官方只在打开筛选框时展示分项。",
       "revisitWhen": "调整运行列表密度或问题处理流程时，决定是否收起常驻汇总。",
-      "paths": [
-        "apps/web/src/components/workflows/WorkflowRunsView.tsx"
-      ]
+      "paths": ["apps/web/src/components/workflows/WorkflowRunsView.tsx"]
     },
     {
       "id": "workflow-run-right-panel",
@@ -5297,9 +4860,7 @@
       ],
       "current": "本版的 webhookTemplate.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "变更 Webhook 请求体解析时，对比真实 JSON 媒体类型与仅参数中含 json 的类型。",
-      "paths": [
-        "apps/server/src/scheduledTasks/webhookTemplate.ts"
-      ]
+      "paths": ["apps/server/src/scheduledTasks/webhookTemplate.ts"]
     },
     {
       "id": "webhook-literal-brackets",
@@ -5382,9 +4943,7 @@
       ],
       "current": "本版 workflowPane.logic.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动工作流路由时，分别测试已有标签和空 ID 的直接链接。",
-      "paths": [
-        "apps/web/src/components/workflows/workflowPane.logic.ts"
-      ]
+      "paths": ["apps/web/src/components/workflows/workflowPane.logic.ts"]
     },
     {
       "id": "workflow-editor-undo",
@@ -5405,9 +4964,7 @@
       ],
       "current": "本版 WorkflowDefinitionEditor.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整工作流编辑器时，撤销全部修改后核对文件内容、重载和未保存标志。",
-      "paths": [
-        "apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx"
-      ]
+      "paths": ["apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx"]
     },
     {
       "id": "workflow-cancellation-retry",
@@ -5466,9 +5023,7 @@
       ],
       "current": "本版 WorkflowDefinitionEditor.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整工作流编辑器导航时，删除当前文件并验证后续选中项。",
-      "paths": [
-        "apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx"
-      ]
+      "paths": ["apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx"]
     },
     {
       "id": "workflow-folder-watch-recovery",
@@ -5513,9 +5068,7 @@
       ],
       "current": "本版 WorkflowAgentLinks.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整工作流恢复时，验证首次尝试和重启尝试返回不同结果的情况。",
-      "paths": [
-        "apps/server/src/workflows/WorkflowAgentLinks.ts"
-      ]
+      "paths": ["apps/server/src/workflows/WorkflowAgentLinks.ts"]
     },
     {
       "id": "open-exact-workflow-file",
@@ -5531,9 +5084,7 @@
       ],
       "current": "本版的 _chat.workflows.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在有同名或相近文件名的目录中点选定义。",
-      "paths": [
-        "apps/web/src/routes/_chat.workflows.tsx"
-      ]
+      "paths": ["apps/web/src/routes/_chat.workflows.tsx"]
     },
     {
       "id": "workflow-external-edit-back-to-base",
@@ -5568,9 +5119,7 @@
       ],
       "current": "本版的 workflowPane.logic.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "直接打开非法面板标识，观察选中页和错误反馈。",
-      "paths": [
-        "apps/web/src/components/workflows/workflowPane.logic.ts"
-      ]
+      "paths": ["apps/web/src/components/workflows/workflowPane.logic.ts"]
     },
     {
       "id": "workflow-link-older-replies",
@@ -5586,9 +5135,7 @@
       ],
       "current": "本版的 WorkflowAgentLinks.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "让恢复点落在较早一页消息中再继续运行。",
-      "paths": [
-        "apps/server/src/workflows/WorkflowAgentLinks.ts"
-      ]
+      "paths": ["apps/server/src/workflows/WorkflowAgentLinks.ts"]
     },
     {
       "id": "workflow-named-pools",
@@ -5684,9 +5231,7 @@
       ],
       "current": "本版没有命名资源池及恢复运行的队列位置。",
       "revisitWhen": "引入命名资源池时，复测暂停后恢复的运行在队列中的位置。",
-      "paths": [
-        "apps/server/src/workflows/WorkflowStore.ts"
-      ]
+      "paths": ["apps/server/src/workflows/WorkflowStore.ts"]
     },
     {
       "id": "scheduled-task-title-graphemes",
@@ -5702,9 +5247,7 @@
       ],
       "current": "已核对 OrchestratorMcpService.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "调整计划任务名称生成时，用旗帜和连接 emoji 检查临界长度。",
-      "paths": [
-        "apps/server/src/mcp/OrchestratorMcpService.ts"
-      ]
+      "paths": ["apps/server/src/mcp/OrchestratorMcpService.ts"]
     },
     {
       "id": "dst-scheduled-task-once",
@@ -5720,9 +5263,7 @@
       ],
       "current": "本版的 Schedule.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "更改调度器时，在有时区回拨的日期核对重复出现的当地时间。",
-      "paths": [
-        "apps/server/src/scheduledTasks/Schedule.ts"
-      ]
+      "paths": ["apps/server/src/scheduledTasks/Schedule.ts"]
     },
     {
       "id": "legacy-minute-schedule",
@@ -5738,9 +5279,7 @@
       ],
       "current": "本版 Schedule.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改旧计划兼容逻辑时，在下一次执行前保存已有任务。",
-      "paths": [
-        "apps/server/src/scheduledTasks/Schedule.ts"
-      ]
+      "paths": ["apps/server/src/scheduledTasks/Schedule.ts"]
     },
     {
       "id": "scheduled-task-url-validation",
@@ -5775,9 +5314,7 @@
       ],
       "current": "本版的 timestampFormat.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "保存定时任务后改变时区再查看。",
-      "paths": [
-        "apps/web/src/timestampFormat.ts"
-      ]
+      "paths": ["apps/web/src/timestampFormat.ts"]
     },
     {
       "id": "android-reconnect-route-priority",
@@ -5814,9 +5351,7 @@
       ],
       "current": "本版 ServerBrowserPage.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改流式浏览器的目标说明时，用超长选择器触发超时。",
-      "paths": [
-        "apps/server/src/preview/ServerBrowserPage.ts"
-      ]
+      "paths": ["apps/server/src/preview/ServerBrowserPage.ts"]
     },
     {
       "id": "windows-fuse-realpath",
@@ -5851,9 +5386,7 @@
       ],
       "current": "本版 preview.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动浏览器地址标准化时，检查输入少一个斜杠的 http 地址后实际访问的主机。",
-      "paths": [
-        "packages/shared/src/preview.ts"
-      ]
+      "paths": ["packages/shared/src/preview.ts"]
     },
     {
       "id": "preview-localhost-addresses",
@@ -5874,9 +5407,7 @@
       ],
       "current": "本版 preview.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改地址栏时，测试带末尾点的 localhost 与省略协议但路径含空格的地址。",
-      "paths": [
-        "packages/shared/src/preview.ts"
-      ]
+      "paths": ["packages/shared/src/preview.ts"]
     },
     {
       "id": "preview-slow-viewer",
@@ -5892,9 +5423,7 @@
       ],
       "current": "本版 ServerBrowser.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改预览流量控制时，使用一个停止读取的观看端和一个正常端复核。",
-      "paths": [
-        "apps/server/src/preview/ServerBrowser.ts"
-      ]
+      "paths": ["apps/server/src/preview/ServerBrowser.ts"]
     },
     {
       "id": "preview-wildcard-address-scheme",
@@ -5910,9 +5439,7 @@
       ],
       "current": "已核对 preview.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "修改浏览器地址栏时，用本机通配监听地址和显式 HTTPS 地址比较。",
-      "paths": [
-        "packages/shared/src/preview.ts"
-      ]
+      "paths": ["packages/shared/src/preview.ts"]
     },
     {
       "id": "remote-preview-viewport",
@@ -5950,9 +5477,7 @@
       ],
       "current": "本版 tunnel.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整 SSH 主机停服时，复核残留僵尸进程的断开耗时。",
-      "paths": [
-        "packages/ssh/src/tunnel.ts"
-      ]
+      "paths": ["packages/ssh/src/tunnel.ts"]
     },
     {
       "id": "streamed-select-label-grapheme",
@@ -5968,9 +5493,7 @@
       ],
       "current": "流式页面脚本目前按长度直接截取选项 label。对话框和粘贴文本已有独立的字符截断处理。",
       "revisitWhen": "修改远程页面下拉菜单时，将双单元字符放在选项截断边界。",
-      "paths": [
-        "apps/server/src/preview/ServerBrowser.ts"
-      ]
+      "paths": ["apps/server/src/preview/ServerBrowser.ts"]
     },
     {
       "id": "device-open-idle-owner",
@@ -6030,9 +5553,7 @@
       ],
       "current": "本版的 ConnectReachability.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在已安装和未安装 Tailscale 的主机比较诊断步骤。",
-      "paths": [
-        "apps/server/src/cloud/ConnectReachability.ts"
-      ]
+      "paths": ["apps/server/src/cloud/ConnectReachability.ts"]
     },
     {
       "id": "kiro-editor-launch-args",
@@ -6048,9 +5569,7 @@
       ],
       "current": "本版的 editor.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在已安装 Kiro IDE 的机器上验证打开目录的参数。",
-      "paths": [
-        "packages/shared/src/editor.ts"
-      ]
+      "paths": ["packages/shared/src/editor.ts"]
     },
     {
       "id": "ssh-device-node-probe",
@@ -6066,9 +5585,7 @@
       ],
       "current": "本版的 DeviceService.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在两种缺少运行时的远端设置中分别检查诊断。",
-      "paths": [
-        "apps/server/src/device/DeviceService.ts"
-      ]
+      "paths": ["apps/server/src/device/DeviceService.ts"]
     },
     {
       "id": "wsl-custom-mount-browser",
@@ -6084,9 +5601,7 @@
       ],
       "current": "本版的 externalLauncher.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "调整 WSL 挂载根后打开浏览器链接。",
-      "paths": [
-        "apps/server/src/process/externalLauncher.ts"
-      ]
+      "paths": ["apps/server/src/process/externalLauncher.ts"]
     },
     {
       "id": "android-physical-without-emulator-tools",
@@ -6142,9 +5657,7 @@
       ],
       "current": "本版的 DesktopAppActivation.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在激活流程中让渲染进程正常终止后重新打开。",
-      "paths": [
-        "apps/desktop/src/app/DesktopAppActivation.ts"
-      ]
+      "paths": ["apps/desktop/src/app/DesktopAppActivation.ts"]
     },
     {
       "id": "desktop-certificate-name-grapheme",
@@ -6160,9 +5673,7 @@
       ],
       "current": "本版的 BrowserSession.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在名称截短边界检查长证书标识。",
-      "paths": [
-        "apps/desktop/src/preview/BrowserSession.ts"
-      ]
+      "paths": ["apps/desktop/src/preview/BrowserSession.ts"]
     },
     {
       "id": "desktop-connection-catalog-key-recovery",
@@ -6178,9 +5689,7 @@
       ],
       "current": "本版的 DesktopConnectionCatalogStore.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在隔离配置中重建安全存储后检验已保存的连接列表。",
-      "paths": [
-        "apps/desktop/src/app/DesktopConnectionCatalogStore.ts"
-      ]
+      "paths": ["apps/desktop/src/app/DesktopConnectionCatalogStore.ts"]
     },
     {
       "id": "device-panel-default-flat-view",
@@ -6196,9 +5705,7 @@
       ],
       "current": "本版的 DeviceStreamView.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在新配置中首次打开设备面板并切换视图。",
-      "paths": [
-        "apps/web/src/components/device/DeviceStreamView.tsx"
-      ]
+      "paths": ["apps/web/src/components/device/DeviceStreamView.tsx"]
     },
     {
       "id": "device-panel-stop-actions",
@@ -6214,9 +5721,7 @@
       ],
       "current": "本版的 DevicePanel.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "连接多台可停止设备，检查单台和全部停止操作。",
-      "paths": [
-        "apps/web/src/components/device/DevicePanel.tsx"
-      ]
+      "paths": ["apps/web/src/components/device/DevicePanel.tsx"]
     },
     {
       "id": "dot-localhost-default-http",
@@ -6232,9 +5737,7 @@
       ],
       "current": "本版的 preview.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用带子域的 localhost 地址检查默认协议。",
-      "paths": [
-        "packages/shared/src/preview.ts"
-      ]
+      "paths": ["packages/shared/src/preview.ts"]
     },
     {
       "id": "duplicate-browser-tab-appearance",
@@ -6250,9 +5753,7 @@
       ],
       "current": "本版的 addBrowserSurface.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "先设置非默认缩放及外观，再复制标签。",
-      "paths": [
-        "apps/web/src/components/preview/addBrowserSurface.ts"
-      ]
+      "paths": ["apps/web/src/components/preview/addBrowserSurface.ts"]
     },
     {
       "id": "environment-map-escape-selection",
@@ -6287,9 +5788,7 @@
       ],
       "current": "本版的 GuestShareService.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在输出仍进行时关闭来宾共享并观察订阅。",
-      "paths": [
-        "apps/server/src/guest/GuestShareService.ts"
-      ]
+      "paths": ["apps/server/src/guest/GuestShareService.ts"]
     },
     {
       "id": "ios-simulator-preview-transport",
@@ -6305,9 +5804,7 @@
       ],
       "current": "本版的 stream.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在对应模拟器中核对远程画面的协商顺序。",
-      "paths": [
-        "packages/client-runtime/src/device/stream.ts"
-      ]
+      "paths": ["packages/client-runtime/src/device/stream.ts"]
     },
     {
       "id": "netbird-pairing-address",
@@ -6361,9 +5858,7 @@
       ],
       "current": "本版的 EnvironmentRow.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "添加带非默认端口的 IPv6 主机并检查显示。",
-      "paths": [
-        "apps/web/src/components/settings/EnvironmentRow.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/EnvironmentRow.tsx"]
     },
     {
       "id": "ssh-skip-revoked-hosts",
@@ -6379,9 +5874,7 @@
       ],
       "current": "本版的 config.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "从包含正常和撤销记录的已知主机文件读取建议。",
-      "paths": [
-        "packages/ssh/src/config.ts"
-      ]
+      "paths": ["packages/ssh/src/config.ts"]
     },
     {
       "id": "wsl-only-backend-selection",
@@ -6397,15 +5890,13 @@
       ],
       "current": "本版的 DesktopWslEnvironment.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在受限 Windows 主机上核对显式选择的 WSL 后端。",
-      "paths": [
-        "apps/desktop/src/wsl/DesktopWslEnvironment.ts"
-      ]
+      "paths": ["apps/desktop/src/wsl/DesktopWslEnvironment.ts"]
     },
     {
       "id": "mobile-stop-confirmation",
       "area": "移动端",
       "title": "手机每轮首次停止 Agent 时确认",
-      "status": "decision",
+      "status": "integrated",
       "sources": [
         {
           "pr": 45111,
@@ -6413,11 +5904,8 @@
           "nightly": 5597
         }
       ],
-      "current": "点停止直接中断当前轮。上游在每轮第一次停止时确认，同轮重试直接执行。",
-      "revisitWhen": "重新设计停止按钮或处理误触反馈时，复核确认与重试流程。",
-      "paths": [
-        "apps/mobile/src/features/threads/ThreadRouteScreen.tsx"
-      ]
+      "current": "手机每轮首次停止 Agent 时显示确认框。同一轮重试可直接停止，切换会话或开始新一轮后，旧确认不会中断新的运行。",
+      "paths": ["apps/mobile/src/features/threads/ThreadRouteScreen.tsx"]
     },
     {
       "id": "mobile-favorite-models",
@@ -6493,9 +5981,7 @@
       ],
       "current": "已核对 react-native-image-viewing@0.2.2.patch 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "升级原生图片查看器时，用有效 SVG 验证全屏能完成加载。",
-      "paths": [
-        "patches/react-native-image-viewing@0.2.2.patch"
-      ]
+      "paths": ["patches/react-native-image-viewing@0.2.2.patch"]
     },
     {
       "id": "android-thread-search-order",
@@ -6511,10 +5997,7 @@
       ],
       "current": "本版的 SearchField.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "优化手机搜索时，快速更换查询并按相反顺序返回结果。",
-      "paths": [
-        "apps/mobile/src/components/ui/SearchField.tsx",
-        "apps/mobile/vite.config.ts"
-      ]
+      "paths": ["apps/mobile/src/components/ui/SearchField.tsx", "apps/mobile/vite.config.ts"]
     },
     {
       "id": "mobile-inline-svg-fragment",
@@ -6530,9 +6013,7 @@
       ],
       "current": "本版的 ThreadMarkdownImage.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "改动手机 Markdown 图片时，核对带视图或锚点片段的 data URL。",
-      "paths": [
-        "apps/mobile/src/features/threads/ThreadMarkdownImage.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/threads/ThreadMarkdownImage.tsx"]
     },
     {
       "id": "mobile-cjk-bare-links",
@@ -6568,9 +6049,7 @@
       ],
       "current": "本版的 ReadOnlyComposerBar.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "调整禁用或只读输入栏外观时，核对嵌套控件四角。",
-      "paths": [
-        "apps/mobile/src/features/threads/ReadOnlyComposerBar.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/threads/ReadOnlyComposerBar.tsx"]
     },
     {
       "id": "android-image-top-bar-tap",
@@ -6586,9 +6065,7 @@
       ],
       "current": "本版的 react-native-image-viewing@0.2.2.patch 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在系统图片查看器中连续切换工具栏。",
-      "paths": [
-        "patches/react-native-image-viewing@0.2.2.patch"
-      ]
+      "paths": ["patches/react-native-image-viewing@0.2.2.patch"]
     },
     {
       "id": "android-monochrome-icon-safe-zone",
@@ -6624,9 +6101,7 @@
       ],
       "current": "本版的 withAndroidWindowDisplayMetrics.cjs 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在分屏设备上调整应用宽度并测试点击。",
-      "paths": [
-        "apps/mobile/plugins/withAndroidWindowDisplayMetrics.cjs"
-      ]
+      "paths": ["apps/mobile/plugins/withAndroidWindowDisplayMetrics.cjs"]
     },
     {
       "id": "ios-quote-sheet-keyboard",
@@ -6642,9 +6117,7 @@
       ],
       "current": "本版的 AssistantCitationSheet.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开引用评论并在较小屏幕弹出键盘。",
-      "paths": [
-        "apps/mobile/src/components/AssistantCitationSheet.tsx"
-      ]
+      "paths": ["apps/mobile/src/components/AssistantCitationSheet.tsx"]
     },
     {
       "id": "mobile-device-pane-size",
@@ -6660,9 +6133,7 @@
       ],
       "current": "本版的 DevicePreviewRouteScreen.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在小屏幕检查设备画面与面板控件尺寸。",
-      "paths": [
-        "apps/mobile/src/features/devices/DevicePreviewRouteScreen.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/devices/DevicePreviewRouteScreen.tsx"]
     },
     {
       "id": "mobile-viewed-file-object-keys",
@@ -6678,9 +6149,7 @@
       ],
       "current": "本版的 pullRequestFilesViewed.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "标记名为 constructor 或 __proto__ 的文件并重开审查。",
-      "paths": [
-        "apps/mobile/src/features/pull-requests/pullRequestFilesViewed.ts"
-      ]
+      "paths": ["apps/mobile/src/features/pull-requests/pullRequestFilesViewed.ts"]
     },
     {
       "id": "android-add-menu-photo",
@@ -6696,9 +6165,7 @@
       ],
       "current": "本版的 expo-modules-core@58.1.0.patch 仍是这笔上游修改之前的版本。",
       "revisitWhen": "从添加菜单选取照片并观察菜单关闭过程。",
-      "paths": [
-        "patches/expo-modules-core@58.1.0.patch"
-      ]
+      "paths": ["patches/expo-modules-core@58.1.0.patch"]
     },
     {
       "id": "android-terminal-control-space",
@@ -6714,9 +6181,7 @@
       ],
       "current": "本版的 terminalInput.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在移动终端读取该组合键的输入。",
-      "paths": [
-        "apps/mobile/src/features/terminal/terminalInput.ts"
-      ]
+      "paths": ["apps/mobile/src/features/terminal/terminalInput.ts"]
     },
     {
       "id": "collapsed-pr-comment-grapheme",
@@ -6751,9 +6216,7 @@
       ],
       "current": "本版的 AgentActivity.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "对照有活动任务时的系统实时活动布局。",
-      "paths": [
-        "apps/mobile/src/widgets/AgentActivity.tsx"
-      ]
+      "paths": ["apps/mobile/src/widgets/AgentActivity.tsx"]
     },
     {
       "id": "ios-diff-picker-section-spacing",
@@ -6769,9 +6232,7 @@
       ],
       "current": "本版的 NativeHeaderToolbar.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开含多个分区的差异选择器。",
-      "paths": [
-        "apps/mobile/src/native/NativeHeaderToolbar.tsx"
-      ]
+      "paths": ["apps/mobile/src/native/NativeHeaderToolbar.tsx"]
     },
     {
       "id": "ipad-windowed-composer-keyboard",
@@ -6787,9 +6248,7 @@
       ],
       "current": "本版的 react-native-keyboard-controller@1.23.0.patch 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在可调整大小的 iPad 窗口中打开键盘并调整窗高。",
-      "paths": [
-        "patches/react-native-keyboard-controller@1.23.0.patch"
-      ]
+      "paths": ["patches/react-native-keyboard-controller@1.23.0.patch"]
     },
     {
       "id": "ipad-workspace-media-safe-area",
@@ -6824,9 +6283,7 @@
       ],
       "current": "本版的 pullRequestStatus.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开恰有一项待处理检查的 PR。",
-      "paths": [
-        "apps/mobile/src/features/pull-requests/pullRequestStatus.ts"
-      ]
+      "paths": ["apps/mobile/src/features/pull-requests/pullRequestStatus.ts"]
     },
     {
       "id": "mobile-crash-message-boundary",
@@ -6861,9 +6318,7 @@
       ],
       "current": "本版的 IssueListRow.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用读屏查看零条、一条及多条评论的工单。",
-      "paths": [
-        "apps/mobile/src/features/issues/IssueListRow.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/issues/IssueListRow.tsx"]
     },
     {
       "id": "mobile-long-links-wrap",
@@ -6920,9 +6375,7 @@
       ],
       "current": "本版的 pullRequestAutolinks.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在手机打开带 BOM 的 PR 链接消息。",
-      "paths": [
-        "apps/mobile/src/features/pull-requests/pullRequestAutolinks.ts"
-      ]
+      "paths": ["apps/mobile/src/features/pull-requests/pullRequestAutolinks.ts"]
     },
     {
       "id": "mobile-review-guide-stop-singular",
@@ -6938,9 +6391,7 @@
       ],
       "current": "本版的 GuideOutline.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "打开只包含一处阅读位置的指南。",
-      "paths": [
-        "apps/mobile/src/features/pull-requests/guide/GuideOutline.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/pull-requests/guide/GuideOutline.tsx"]
     },
     {
       "id": "mobile-routing-path-file-links",
@@ -6956,9 +6407,7 @@
       ],
       "current": "本版的 enrichedLinkPresentation.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "点按含有效项目路由路径的代码片段。",
-      "paths": [
-        "apps/mobile/src/lib/enrichedLinkPresentation.ts"
-      ]
+      "paths": ["apps/mobile/src/lib/enrichedLinkPresentation.ts"]
     },
     {
       "id": "mobile-single-active-subagent-label",
@@ -6974,9 +6423,7 @@
       ],
       "current": "本版的 threadSubagents.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "分别用一个和多个子任务检查读屏提示。",
-      "paths": [
-        "packages/client-runtime/src/state/threadSubagents.ts"
-      ]
+      "paths": ["packages/client-runtime/src/state/threadSubagents.ts"]
     },
     {
       "id": "mobile-windows-terminal-folder-label",
@@ -6992,9 +6439,7 @@
       ],
       "current": "本版的 terminalMenu.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "连接 Windows 主机并在终端菜单查看嵌套目录。",
-      "paths": [
-        "apps/mobile/src/features/terminal/terminalMenu.ts"
-      ]
+      "paths": ["apps/mobile/src/features/terminal/terminalMenu.ts"]
     },
     {
       "id": "offline-attachment-draft-title",
@@ -7032,9 +6477,7 @@
       ],
       "current": "本版的 zipTree.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "验证一分钟与多分钟的剩余时间显示。",
-      "paths": [
-        "apps/mobile/src/features/files/zipTree.ts"
-      ]
+      "paths": ["apps/mobile/src/features/files/zipTree.ts"]
     },
     {
       "id": "terminal-excerpt-line-numbers",
@@ -7080,9 +6523,7 @@
       ],
       "current": "已核对 embeddedScripts.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更改终端脚本高亮时，用含取消环境变量、用户、主机、角色及提示符参数的包装命令测试。",
-      "paths": [
-        "packages/client-runtime/src/work-log/embeddedScripts.ts"
-      ]
+      "paths": ["packages/client-runtime/src/work-log/embeddedScripts.ts"]
     },
     {
       "id": "heredoc-command-boundaries",
@@ -7103,9 +6544,7 @@
       ],
       "current": "本版 commandLabel.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动命令摘要解析时，用续行、双引号定界符与反斜杠组合验证。",
-      "paths": [
-        "packages/client-runtime/src/work-log/commandLabel.ts"
-      ]
+      "paths": ["packages/client-runtime/src/work-log/commandLabel.ts"]
     },
     {
       "id": "python-pyc-inline-script",
@@ -7121,9 +6560,7 @@
       ],
       "current": "已核对 embeddedScripts.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更新 Python 命令高亮时，用 --check-hash-based-pycs 后接 -c 的命令验证。",
-      "paths": [
-        "packages/client-runtime/src/work-log/embeddedScripts.ts"
-      ]
+      "paths": ["packages/client-runtime/src/work-log/embeddedScripts.ts"]
     },
     {
       "id": "command-log-double-dash",
@@ -7139,9 +6576,7 @@
       ],
       "current": "本版的 commandLabel.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "查看以选项结束标记分隔参数的命令记录。",
-      "paths": [
-        "packages/client-runtime/src/work-log/commandLabel.ts"
-      ]
+      "paths": ["packages/client-runtime/src/work-log/commandLabel.ts"]
     },
     {
       "id": "command-output-before-footer",
@@ -7157,9 +6592,7 @@
       ],
       "current": "本版的 CommandOutputHub.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "对照长正文加短尾行的终端摘要。",
-      "paths": [
-        "apps/server/src/orchestration-v2/CommandOutputHub.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/CommandOutputHub.ts"]
     },
     {
       "id": "shell-cd-citation-resolution",
@@ -7175,9 +6608,7 @@
       ],
       "current": "本版的 workspaceBasenameLookup.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "比较 bash、ksh 和 ash 内相对目录中的文件引用。",
-      "paths": [
-        "packages/client-runtime/src/workspaceBasenameLookup.ts"
-      ]
+      "paths": ["packages/client-runtime/src/workspaceBasenameLookup.ts"]
     },
     {
       "id": "terminal-language-change",
@@ -7238,9 +6669,7 @@
       ],
       "current": "本版 storageCleanup.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "更新存储清理结果文案时，比较恰好一份与多份轮换日志。",
-      "paths": [
-        "apps/server/src/storageCleanup.ts"
-      ]
+      "paths": ["apps/server/src/storageCleanup.ts"]
     },
     {
       "id": "locked-active-log-rotation",
@@ -7281,9 +6710,7 @@
       ],
       "current": "本版的 deferredCommandMessage.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用含异常旧记录的数据库副本验证迁移可继续。",
-      "paths": [
-        "apps/server/src/orchestration-v2/deferredCommandMessage.ts"
-      ]
+      "paths": ["apps/server/src/orchestration-v2/deferredCommandMessage.ts"]
     },
     {
       "id": "purge-previously-deleted-threads",
@@ -7299,9 +6726,7 @@
       ],
       "current": "本版的 DatabaseStorage.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用包含历史删除记录的数据库副本验证启动清理。",
-      "paths": [
-        "apps/server/src/persistence/DatabaseStorage.ts"
-      ]
+      "paths": ["apps/server/src/persistence/DatabaseStorage.ts"]
     },
     {
       "id": "imported-theme-syntax-colors",
@@ -7339,9 +6764,7 @@
       ],
       "current": "本版的 useDefaultTheme.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "更改主题默认值后接受同步的默认配置。",
-      "paths": [
-        "apps/web/src/hooks/useDefaultTheme.ts"
-      ]
+      "paths": ["apps/web/src/hooks/useDefaultTheme.ts"]
     },
     {
       "id": "theme-draft-wallpaper",
@@ -7357,9 +6780,7 @@
       ],
       "current": "本版的 themePalette.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在带不同壁纸的两个草稿之间切换。",
-      "paths": [
-        "apps/web/src/themePalette.ts"
-      ]
+      "paths": ["apps/web/src/themePalette.ts"]
     },
     {
       "id": "trim-custom-font-family",
@@ -7375,9 +6796,7 @@
       ],
       "current": "本版的 TypographySettings.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在自定义字体设置中输入带多余空格的名称后重开。",
-      "paths": [
-        "apps/web/src/components/settings/TypographySettings.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/TypographySettings.tsx"]
     },
     {
       "id": "batch-theme-import-error-language",
@@ -7393,9 +6812,7 @@
       ],
       "current": "本版的 ThemeImportDialog.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "导入同时含正常和过大文件的主题集合。",
-      "paths": [
-        "apps/web/src/components/settings/ThemeImportDialog.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/ThemeImportDialog.tsx"]
     },
     {
       "id": "cli-theme-json-extension",
@@ -7411,9 +6828,7 @@
       ],
       "current": "本版的 theme.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "从命令行导入大小写扩展名不同的同一主题。",
-      "paths": [
-        "apps/server/src/cli/theme.ts"
-      ]
+      "paths": ["apps/server/src/cli/theme.ts"]
     },
     {
       "id": "font-previews-live-theme",
@@ -7429,9 +6844,7 @@
       ],
       "current": "本版的 FontViewer.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "保持字体设置打开并切换主题。",
-      "paths": [
-        "apps/web/src/components/files/FontViewer.tsx"
-      ]
+      "paths": ["apps/web/src/components/files/FontViewer.tsx"]
     },
     {
       "id": "opaque-background-browser-tabs",
@@ -7447,9 +6860,7 @@
       ],
       "current": "本版的 hostedBrowserWebviewStyle.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换浏览器标签并使用半透明主题检查叠层。",
-      "paths": [
-        "apps/web/src/browser/hostedBrowserWebviewStyle.ts"
-      ]
+      "paths": ["apps/web/src/browser/hostedBrowserWebviewStyle.ts"]
     },
     {
       "id": "theme-css-resource-policy",
@@ -7465,10 +6876,7 @@
       ],
       "current": "本版在 apps/web/src/themeCss.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "更改自定义主题时，核对允许的 CSS 值与本地资源加载规则。",
-      "paths": [
-        "apps/web/src/themeCss.ts",
-        "packages/shared/src/themeCss.ts"
-      ]
+      "paths": ["apps/web/src/themeCss.ts", "packages/shared/src/themeCss.ts"]
     },
     {
       "id": "theme-download-count-language",
@@ -7484,9 +6892,7 @@
       ],
       "current": "本版的 ThemeSearchSection.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换语言后核对同一主题的下载数格式。",
-      "paths": [
-        "apps/web/src/components/settings/ThemeSearchSection.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/ThemeSearchSection.tsx"]
     },
     {
       "id": "external-theme-syntax-file",
@@ -7502,9 +6908,7 @@
       ],
       "current": "本版主题导入器读取界面配色，代码高亮另有配色逻辑，外置 TextMate 颜色文件没有消费者。",
       "revisitWhen": "使用导入主题的语法颜色后，补测 tokenColors 指向外部文件的主题。",
-      "paths": [
-        "apps/web/src/openVsxThemes.ts"
-      ]
+      "paths": ["apps/web/src/openVsxThemes.ts"]
     },
     {
       "id": "font-preview-key-routing",
@@ -7520,9 +6924,7 @@
       ],
       "current": "本版 SettingsFontPreviews.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "修改设置字体示例时，让其持有焦点再执行应用快捷键。",
-      "paths": [
-        "apps/web/src/components/settings/SettingsFontPreviews.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/SettingsFontPreviews.tsx"]
     },
     {
       "id": "screen-reader-joined-emoji",
@@ -7538,9 +6940,7 @@
       ],
       "current": "已核对 turnDetailAnnouncement.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "更新会话播报截断时，用连接符组合图标验证边界。",
-      "paths": [
-        "apps/web/src/components/chat/turnDetailAnnouncement.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/turnDetailAnnouncement.ts"]
     },
     {
       "id": "usage-screen-reader-details",
@@ -7556,9 +6956,7 @@
       ],
       "current": "已核对 ThreadDetailsUsage.tsx 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "变更用量卡片时，听取正常、限流及错误三种状态的播报。",
-      "paths": [
-        "apps/web/src/components/chat/ThreadDetailsUsage.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/ThreadDetailsUsage.tsx"]
     },
     {
       "id": "long-announcement-combining-mark",
@@ -7574,9 +6972,7 @@
       ],
       "current": "本版的 turnDetailAnnouncement.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用组合标记恰在长度边界的长句触发播报。",
-      "paths": [
-        "apps/web/src/components/chat/turnDetailAnnouncement.ts"
-      ]
+      "paths": ["apps/web/src/components/chat/turnDetailAnnouncement.ts"]
     },
     {
       "id": "mobile-merge-stack-singular",
@@ -7611,9 +7007,7 @@
       ],
       "current": "本版 UsageRouteScreen.tsx 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整用量单位或英文文案时，以零、一和多个 token 对照。",
-      "paths": [
-        "apps/mobile/src/features/usage/UsageRouteScreen.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/usage/UsageRouteScreen.tsx"]
     },
     {
       "id": "mobile-usage-all-environment-id",
@@ -7649,9 +7043,7 @@
       ],
       "current": "本版的 usageTranscriptReader.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "改动用量扫描时，核对目录中的普通文件、符号链接和管道。",
-      "paths": [
-        "apps/server/src/usage/usageTranscriptReader.ts"
-      ]
+      "paths": ["apps/server/src/usage/usageTranscriptReader.ts"]
     },
     {
       "id": "usage-transcript-replacement",
@@ -7686,9 +7078,7 @@
       ],
       "current": "本版的 feedback.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在本地反馈列表中查看恰好一轮、一项的记录。",
-      "paths": [
-        "apps/server/src/cli/feedback.ts"
-      ]
+      "paths": ["apps/server/src/cli/feedback.ts"]
     },
     {
       "id": "small-token-chart-ticks",
@@ -7704,9 +7094,7 @@
       ],
       "current": "本版的 UsageProviderChart.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "用个位数 token 的数据检查横纵刻度。",
-      "paths": [
-        "apps/web/src/components/usage/UsageProviderChart.tsx"
-      ]
+      "paths": ["apps/web/src/components/usage/UsageProviderChart.tsx"]
     },
     {
       "id": "antigravity-default-model-metrics",
@@ -7722,9 +7110,7 @@
       ],
       "current": "本版的 Attributes.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "查看一笔未显式指定模型的运行指标。",
-      "paths": [
-        "apps/server/src/observability/Attributes.ts"
-      ]
+      "paths": ["apps/server/src/observability/Attributes.ts"]
     },
     {
       "id": "feedback-trace-singular-character",
@@ -7740,9 +7126,7 @@
       ],
       "current": "本版的 feedbackRequest.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在可用的反馈追踪界面查看长度为一的文本。",
-      "paths": [
-        "packages/client-runtime/src/feedbackRequest.ts"
-      ]
+      "paths": ["packages/client-runtime/src/feedbackRequest.ts"]
     },
     {
       "id": "otlp-monotonic-total-counters",
@@ -7758,9 +7142,7 @@
       ],
       "current": "本版的 Metrics.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "导出代表性累计指标时检查数据类型及单调标志。",
-      "paths": [
-        "apps/server/src/observability/Metrics.ts"
-      ]
+      "paths": ["apps/server/src/observability/Metrics.ts"]
     },
     {
       "id": "removed-antigravity-instance-usage",
@@ -7776,9 +7158,7 @@
       ],
       "current": "本版的 AntigravityUsage.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "删除实例后对照历史用量总计和分项。",
-      "paths": [
-        "apps/server/src/provider/Drivers/AntigravityUsage.ts"
-      ]
+      "paths": ["apps/server/src/provider/Drivers/AntigravityUsage.ts"]
     },
     {
       "id": "resource-sample-bucketing",
@@ -7794,9 +7174,7 @@
       ],
       "current": "本版的 ResourceTelemetryHistory.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在长时间窗口下对照采样结果和执行时间。",
-      "paths": [
-        "apps/server/src/resourceTelemetry/ResourceTelemetryHistory.ts"
-      ]
+      "paths": ["apps/server/src/resourceTelemetry/ResourceTelemetryHistory.ts"]
     },
     {
       "id": "usage-pricing-context-tiers",
@@ -7834,9 +7212,7 @@
       ],
       "current": "本版的 usageFormatCopy.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "导入一条格式错误、其他记录有效的样例。",
-      "paths": [
-        "packages/shared/src/usageFormatCopy.ts"
-      ]
+      "paths": ["packages/shared/src/usageFormatCopy.ts"]
     },
     {
       "id": "windows-wsl-usage-warning-dedup",
@@ -7852,10 +7228,7 @@
       ],
       "current": "本版在 usageFormat.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "配置两种环境读取同一数据并对照警告数。",
-      "paths": [
-        "packages/shared/src/usageFormat.ts",
-        "packages/shared/src/usageMerge.ts"
-      ]
+      "paths": ["packages/shared/src/usageFormat.ts", "packages/shared/src/usageMerge.ts"]
     },
     {
       "id": "global-host-pressure-notices",
@@ -7943,9 +7316,7 @@
       ],
       "current": "本版 settingsSearch.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "调整设置检索时，以日语界面显示的词典名称验证。",
-      "paths": [
-        "apps/web/src/components/settings/settingsSearch.ts"
-      ]
+      "paths": ["apps/web/src/components/settings/settingsSearch.ts"]
     },
     {
       "id": "separate-translation-contexts",
@@ -7983,10 +7354,7 @@
       ],
       "current": "俄语目录保留上游修订前的相关文案；本版没有波兰语目录。",
       "revisitWhen": "维护时间单位时，在俄语中核对单分钟；采纳波兰语后再验证其目录。",
-      "paths": [
-        "apps/web/src/i18n/translations/pl.json",
-        "apps/web/src/i18n/translations/ru.json"
-      ]
+      "paths": ["apps/web/src/i18n/translations/pl.json", "apps/web/src/i18n/translations/ru.json"]
     },
     {
       "id": "account-page-date-locale",
@@ -8023,9 +7391,7 @@
       ],
       "current": "本版的 GitOverviewSheet.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在非英语界面打开 Git 概览面板。",
-      "paths": [
-        "apps/mobile/src/features/threads/git/GitOverviewSheet.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/threads/git/GitOverviewSheet.tsx"]
     },
     {
       "id": "pr-behind-count-locale",
@@ -8041,9 +7407,7 @@
       ],
       "current": "本版的 PullRequestBaseBranch.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换语言后检查落后多个提交的 PR。",
-      "paths": [
-        "apps/web/src/components/pullRequest/PullRequestBaseBranch.tsx"
-      ]
+      "paths": ["apps/web/src/components/pullRequest/PullRequestBaseBranch.tsx"]
     },
     {
       "id": "russian-mobile-preview-tab-count",
@@ -8078,9 +7442,7 @@
       ],
       "current": "本版的 runtime.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "选择系统默认语言后修改浏览器首选语言。",
-      "paths": [
-        "apps/web/src/i18n/runtime.ts"
-      ]
+      "paths": ["apps/web/src/i18n/runtime.ts"]
     },
     {
       "id": "german-agent-tasks-option",
@@ -8096,9 +7458,7 @@
       ],
       "current": "本版的 ThreadDetailsTasks.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在德语下核对详情项名称与设置搜索。",
-      "paths": [
-        "apps/web/src/components/chat/ThreadDetailsTasks.tsx"
-      ]
+      "paths": ["apps/web/src/components/chat/ThreadDetailsTasks.tsx"]
     },
     {
       "id": "github-sign-in-time-format",
@@ -8114,9 +7474,7 @@
       ],
       "current": "本版的 SourceControlAppSignInSettings.tsx 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换十二或二十四小时制后查看登录提示。",
-      "paths": [
-        "apps/web/src/components/settings/SourceControlAppSignInSettings.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/SourceControlAppSignInSettings.tsx"]
     },
     {
       "id": "goal-and-subagent-duration-locale",
@@ -8132,9 +7490,7 @@
       ],
       "current": "本版的 threadExecution.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "切换语言后比较同一时长的目标和子任务。",
-      "paths": [
-        "packages/client-runtime/src/state/threadExecution.ts"
-      ]
+      "paths": ["packages/client-runtime/src/state/threadExecution.ts"]
     },
     {
       "id": "polish-locale",
@@ -8170,9 +7526,7 @@
       ],
       "current": "Web 语言目录尚未收录波兰语，现有界面不会加载这份文案。",
       "revisitWhen": "引入波兰语时，连同其稍后提醒术语一起核对。",
-      "paths": [
-        "apps/web/src/i18n/translations/pl.json"
-      ]
+      "paths": ["apps/web/src/i18n/translations/pl.json"]
     },
     {
       "id": "anonymous-agent-failure-feedback",
@@ -8208,10 +7562,7 @@
       ],
       "current": "本版在 action.yml 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "更改 Linux 构建环境时，复核安装重试与超时报告。",
-      "paths": [
-        ".github/actions/setup-apt-mirrors/action.yml",
-        ".github/workflows/ci.yml"
-      ]
+      "paths": [".github/actions/setup-apt-mirrors/action.yml", ".github/workflows/ci.yml"]
     },
     {
       "id": "windows-runtime-shim-update",
@@ -8227,9 +7578,7 @@
       ],
       "current": "本版的 serviceLauncherClient.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "启用相应更新渠道时，核对更新后的 t3.cmd 实际运行版本。",
-      "paths": [
-        "apps/server/src/cloud/serviceLauncherClient.ts"
-      ]
+      "paths": ["apps/server/src/cloud/serviceLauncherClient.ts"]
     },
     {
       "id": "appimage-cli-early-signal",
@@ -8245,9 +7594,7 @@
       ],
       "current": "本版的 DesktopCliShim.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在隔离 AppImage 环境中检查快速启动和退出。",
-      "paths": [
-        "apps/desktop/src/app/DesktopCliShim.ts"
-      ]
+      "paths": ["apps/desktop/src/app/DesktopCliShim.ts"]
     },
     {
       "id": "appimage-provider-env-mounts",
@@ -8263,9 +7610,7 @@
       ],
       "current": "本版的 appImageRuntimeEnv.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "从 AppImage 启动 Provider 后审查环境路径。",
-      "paths": [
-        "packages/shared/src/appImageRuntimeEnv.ts"
-      ]
+      "paths": ["packages/shared/src/appImageRuntimeEnv.ts"]
     },
     {
       "id": "confirm-update-before-backup-removal",
@@ -8281,9 +7626,7 @@
       ],
       "current": "本版的 serviceLauncher.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "更改服务更新与崩溃恢复时，验证重启确认和备份清理顺序。",
-      "paths": [
-        "apps/server/src/serviceLauncher.ts"
-      ]
+      "paths": ["apps/server/src/serviceLauncher.ts"]
     },
     {
       "id": "desktop-launch-check-inspector-fuse",
@@ -8299,9 +7642,7 @@
       ],
       "current": "本版的 smoke-desktop-app.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "调整 Electron fuse 时，对实际产物执行启动检查。",
-      "paths": [
-        "scripts/smoke-desktop-app.ts"
-      ]
+      "paths": ["scripts/smoke-desktop-app.ts"]
     },
     {
       "id": "relay-cancel-staged-client-install",
@@ -8317,9 +7658,7 @@
       ],
       "current": "本版的 relayClient.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "实际维护托管安装流程时，中途取消下载后的安装。",
-      "paths": [
-        "packages/shared/src/relayClient.ts"
-      ]
+      "paths": ["packages/shared/src/relayClient.ts"]
     },
     {
       "id": "web-release-asset-manifest",
@@ -8355,9 +7694,7 @@
       ],
       "current": "本版的 installer.nsh 仍是这笔上游修改之前的版本。",
       "revisitWhen": "验证发行安装器更新正在运行的旧版本。",
-      "paths": [
-        "apps/desktop/resources/installer.nsh"
-      ]
+      "paths": ["apps/desktop/resources/installer.nsh"]
     },
     {
       "id": "mcp-tool-analytics-errors",
@@ -8373,9 +7710,7 @@
       ],
       "current": "私有服务使用禁用的产品分析实现，官方工具错误统计没有采集入口。",
       "revisitWhen": "启用同口径的工具统计时，核对参数错误、取消与正常失败的标签。",
-      "paths": [
-        "apps/server/src/mcp/McpHttpServer.ts"
-      ]
+      "paths": ["apps/server/src/mcp/McpHttpServer.ts"]
     },
     {
       "id": "desktop-mirror-release-notes",
@@ -8391,9 +7726,7 @@
       ],
       "current": "私有桌面发行关闭自动更新，托管镜像的更新通知没有展示入口。",
       "revisitWhen": "接入桌面更新镜像与发布说明时，再测自定义版本名。",
-      "paths": [
-        "apps/desktop/src/updates/DesktopUpdates.ts"
-      ]
+      "paths": ["apps/desktop/src/updates/DesktopUpdates.ts"]
     },
     {
       "id": "desktop-deb-background-install",
@@ -8409,9 +7742,7 @@
       ],
       "current": "私有发行固定关闭桌面自动更新，用户不会经 electron-updater 下载并触发 deb 安装。",
       "revisitWhen": "启用 Linux 桌面的内置自动安装时，验证安装期间窗口响应。",
-      "paths": [
-        "apps/desktop/src/electron/ElectronUpdater.ts"
-      ]
+      "paths": ["apps/desktop/src/electron/ElectronUpdater.ts"]
     },
     {
       "id": "relay-account-deletion-mail",
@@ -8491,9 +7822,7 @@
       ],
       "current": "本版拦截官方服务流量。设置里这一变化针对托管隧道在启动后异步变为可用的情况。",
       "revisitWhen": "接入托管隧道后，验证设置打开期间的就绪状态。",
-      "paths": [
-        "apps/web/src/components/settings/SavedEnvironmentRows.tsx"
-      ]
+      "paths": ["apps/web/src/components/settings/SavedEnvironmentRows.tsx"]
     },
     {
       "id": "mobile-connect-empty-state",
@@ -8509,9 +7838,7 @@
       ],
       "current": "私有版不接入官方 T3 Connect，本项修订的云机器列表提示没有对应的联机操作。",
       "revisitWhen": "允许在手机使用托管云机器列表时，验证仅含云记录的空状态。",
-      "paths": [
-        "apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx"
-      ]
+      "paths": ["apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx"]
     },
     {
       "id": "relay-relink-revoked-host",
@@ -8546,9 +7873,7 @@
       ],
       "current": "这条提示来自官方云端关联流程，私有版没有可用的托管关联路径。",
       "revisitWhen": "开放官方账号关联后，用已经运行的服务复核 CLI 指引。",
-      "paths": [
-        "apps/server/src/cli/connect.ts"
-      ]
+      "paths": ["apps/server/src/cli/connect.ts"]
     },
     {
       "id": "desktop-release-note-graphemes",
@@ -8564,9 +7889,7 @@
       ],
       "current": "私有发行关闭桌面自动更新。此处限制的是更新器读取到的发行说明长度。",
       "revisitWhen": "恢复桌面发布说明入口时，使用含长段落的版本说明。",
-      "paths": [
-        "apps/desktop/src/updates/releaseNotes.ts"
-      ]
+      "paths": ["apps/desktop/src/updates/releaseNotes.ts"]
     },
     {
       "id": "desktop-update-error-text",
@@ -8582,9 +7905,7 @@
       ],
       "current": "私有发行关闭桌面自动更新，更新器错误摘要没有对应的安装流程。",
       "revisitWhen": "启用桌面更新器时，用长错误消息验证摘要边界。",
-      "paths": [
-        "apps/desktop/src/updates/DesktopUpdates.ts"
-      ]
+      "paths": ["apps/desktop/src/updates/DesktopUpdates.ts"]
     },
     {
       "id": "relay-trace-retention",
@@ -8600,9 +7921,7 @@
       ],
       "current": "官方托管中继的追踪保留期不作用于本版的私有连接。",
       "revisitWhen": "开始运营对应的追踪后端时，按诊断窗口和存储预算复核。",
-      "paths": [
-        "infra/relay/src/observability.ts"
-      ]
+      "paths": ["infra/relay/src/observability.ts"]
     },
     {
       "id": "relay-worker-invocation-logs",
@@ -8618,10 +7937,7 @@
       ],
       "current": "本版不运营官方托管中继，此项是其部署配置。",
       "revisitWhen": "实际部署同一中继 Worker 时，根据运行成本和诊断需要决定日志级别。",
-      "paths": [
-        "infra/relay/src/deploymentConfig.ts",
-        "infra/relay/src/worker.ts"
-      ]
+      "paths": ["infra/relay/src/deploymentConfig.ts", "infra/relay/src/worker.ts"]
     },
     {
       "id": "owned-command-crash-cleanup",
@@ -8637,10 +7953,7 @@
       ],
       "current": "保留开发服务跨宿主退出继续运行的既有策略。上游给启动命令增加父进程退出后的清理；Codex 专属的 Linux unit 另有决定。",
       "revisitWhen": "需要在服务崩溃后回收通用子进程时，用短命令与长期开发服务器分别验收。",
-      "paths": [
-        "apps/server/src/processRunner.test.ts",
-        "patches/"
-      ]
+      "paths": ["apps/server/src/processRunner.test.ts", "patches/"]
     },
     {
       "id": "browser-test-storage-reset",
@@ -8656,9 +7969,7 @@
       ],
       "current": "本版的 browserSetup.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "改动浏览器测试隔离方式时，连续运行复用同一存储的两个测试文件。",
-      "paths": [
-        "apps/web/test/browserSetup.ts"
-      ]
+      "paths": ["apps/web/test/browserSetup.ts"]
     },
     {
       "id": "isolate-browser-tests-from-port",
@@ -8674,9 +7985,7 @@
       ],
       "current": "本版 vite.config.ts 中仍可定位到上游更改前的代码片段。",
       "revisitWhen": "改动浏览器测试环境变量时，在已运行服务的机器复核请求目标。",
-      "paths": [
-        "apps/web/vite.config.ts"
-      ]
+      "paths": ["apps/web/vite.config.ts"]
     },
     {
       "id": "keybinding-symlink-watch",
@@ -8702,9 +8011,7 @@
       ],
       "current": "本版的 keybindings.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "调整配置监听时，分别编辑目标文件、重定向链接本身和重定向链中的中间链接。",
-      "paths": [
-        "apps/server/src/keybindings.ts"
-      ]
+      "paths": ["apps/server/src/keybindings.ts"]
     },
     {
       "id": "test-environment-initial-discovery",
@@ -8720,9 +8027,7 @@
       ],
       "current": "已核对 fakeEnvironment.ts 的改动，当前代码与上游补丁前后均有差异，该场景仍待逐项验证。",
       "revisitWhen": "变更浏览器测试启动流程时，检查首个发现请求是否需要额外准备步骤。",
-      "paths": [
-        "apps/web/test/fakeEnvironment.ts"
-      ]
+      "paths": ["apps/web/test/fakeEnvironment.ts"]
     },
     {
       "id": "invalid-json-comma",
@@ -8738,9 +8043,7 @@
       ],
       "current": "本版的 schemaJson.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "更新向 Agent 展示的 JSON 解析器时，比较空容器、尾随逗号及单独逗号。",
-      "paths": [
-        "packages/shared/src/schemaJson.ts"
-      ]
+      "paths": ["packages/shared/src/schemaJson.ts"]
     },
     {
       "id": "cli-shadowed-launcher-quoting",
@@ -8756,10 +8059,7 @@
       ],
       "current": "本版在 install.ts 等对应文件仍保留上游改动前的版本。",
       "revisitWhen": "把两个 t3 加入 PATH，检查命令提示所指向的程序。",
-      "paths": [
-        "apps/server/src/cli/install.ts",
-        "scripts/install.sh"
-      ]
+      "paths": ["apps/server/src/cli/install.ts", "scripts/install.sh"]
     },
     {
       "id": "cli-unreadable-service-home",
@@ -8780,10 +8080,7 @@
       ],
       "current": "本版的 update.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "核对服务已安装但服务主目录不可读时的更新与卸载提示。",
-      "paths": [
-        "apps/server/src/cli/update.ts",
-        "apps/server/src/cli/uninstall.ts"
-      ]
+      "paths": ["apps/server/src/cli/update.ts", "apps/server/src/cli/uninstall.ts"]
     },
     {
       "id": "linux-path-nondirectory-entry",
@@ -8799,9 +8096,7 @@
       ],
       "current": "本版的 NonBlockingSpawner.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在隔离环境中用混合目录和普通文件的 PATH 验证。",
-      "paths": [
-        "apps/server/src/process/NonBlockingSpawner.ts"
-      ]
+      "paths": ["apps/server/src/process/NonBlockingSpawner.ts"]
     },
     {
       "id": "node-path-self-alias",
@@ -8817,9 +8112,7 @@
       ],
       "current": "本版的 nodeRuntime.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "将自引用启动器放在真正 Node 前面后运行发现。",
-      "paths": [
-        "packages/shared/src/nodeRuntime.ts"
-      ]
+      "paths": ["packages/shared/src/nodeRuntime.ts"]
     },
     {
       "id": "policy-template-empty-output",
@@ -8835,9 +8128,7 @@
       ],
       "current": "本版的 policy.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "将输出目录留空并核对 CLI 的参数反馈。",
-      "paths": [
-        "apps/server/src/cli/policy.ts"
-      ]
+      "paths": ["apps/server/src/cli/policy.ts"]
     },
     {
       "id": "settings-write-through-symlink",
@@ -8853,9 +8144,7 @@
       ],
       "current": "本版的 symlink.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "在隔离配置中保存通过符号链接引用的设置。",
-      "paths": [
-        "packages/shared/src/symlink.ts"
-      ]
+      "paths": ["packages/shared/src/symlink.ts"]
     },
     {
       "id": "sqlite-cli-infinite-values",
@@ -8871,9 +8160,7 @@
       ],
       "current": "本版的 t3-sqlite-state.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "查看同时含无穷数与 NULL 的查询结果。",
-      "paths": [
-        "apps/server/scripts/t3-sqlite-state.ts"
-      ]
+      "paths": ["apps/server/scripts/t3-sqlite-state.ts"]
     },
     {
       "id": "cli-restart-installed-service",
@@ -8889,9 +8176,7 @@
       ],
       "current": "本版的 service.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "对已安装但暂时停止的服务执行状态检查及重启。",
-      "paths": [
-        "apps/server/src/cli/service.ts"
-      ]
+      "paths": ["apps/server/src/cli/service.ts"]
     },
     {
       "id": "cli-thread-message-count",
@@ -8907,9 +8192,7 @@
       ],
       "current": "本版的 thread.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "测试消息数量为零、正值和负值时的命令反馈。",
-      "paths": [
-        "apps/server/src/cli/thread.ts"
-      ]
+      "paths": ["apps/server/src/cli/thread.ts"]
     },
     {
       "id": "launch-video-mobile-support",
@@ -8947,9 +8230,7 @@
       ],
       "current": "本版的 bootService.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "分别查看已停止与已禁用的 launch agent。",
-      "paths": [
-        "apps/server/src/cloud/bootService.ts"
-      ]
+      "paths": ["apps/server/src/cloud/bootService.ts"]
     },
     {
       "id": "macos-policy-carriage-returns",
@@ -8965,9 +8246,7 @@
       ],
       "current": "本版的 policyTemplates.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "生成并读取带回车的策略模板。",
-      "paths": [
-        "apps/server/src/policy/policyTemplates.ts"
-      ]
+      "paths": ["apps/server/src/policy/policyTemplates.ts"]
     },
     {
       "id": "mobile-metrics-harness",
@@ -8983,10 +8262,7 @@
       ],
       "current": "本版没有上游这套 mobile-metrics 脚本。它依赖设备池和用于各轮测量的客户端准备流程。",
       "revisitWhen": "安排可重复的手机性能测量时，核对现有设备池、准备数据和指标输出。",
-      "paths": [
-        "scripts/mobile-metrics/",
-        "scripts/mobile-metrics.ts"
-      ]
+      "paths": ["scripts/mobile-metrics/", "scripts/mobile-metrics.ts"]
     },
     {
       "id": "trace-summary-singular-count",
@@ -9002,9 +8278,7 @@
       ],
       "current": "本版的 trace.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "查看仅含一个 span 的本地追踪。",
-      "paths": [
-        "apps/server/src/cli/trace.ts"
-      ]
+      "paths": ["apps/server/src/cli/trace.ts"]
     },
     {
       "id": "triage-input-closes",
@@ -9020,9 +8294,7 @@
       ],
       "current": "本版的 triage.ts 仍是这笔上游修改之前的版本。",
       "revisitWhen": "给分类命令的交互输入发送文件结束并检查退出状态。",
-      "paths": [
-        "apps/server/src/cli/triage.ts"
-      ]
+      "paths": ["apps/server/src/cli/triage.ts"]
     },
     {
       "id": "web-client-metrics-harness",
@@ -9059,9 +8331,7 @@
       ],
       "current": "本版没有这版 client-metrics 的准备数据脚本。ACP 冷启动已通过先发布模型列表处理。",
       "revisitWhen": "采用官方 Web 客户端基准时，检查模型目录尚未发布的启动过程。",
-      "paths": [
-        "scripts/metrics/web/client-metrics.ts"
-      ]
+      "paths": ["scripts/metrics/web/client-metrics.ts"]
     },
     {
       "id": "approval-text-stress-fixture",
@@ -9077,9 +8347,7 @@
       ],
       "current": "本版审批文本没有上游的 approvalTextParts 分割函数及这项压力用例。",
       "revisitWhen": "引入长审批文本分片测试时，复核测试数据量。",
-      "paths": [
-        "packages/client-runtime/src/state/threadRequests.test.ts"
-      ]
+      "paths": ["packages/client-runtime/src/state/threadRequests.test.ts"]
     }
   ]
 }
