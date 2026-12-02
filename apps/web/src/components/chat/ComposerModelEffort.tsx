@@ -714,6 +714,16 @@ function PermissionsMenu(props: {
         side="top"
         align="end"
         {...composerFloatingLayerProps}
+        onBlur={(event) => {
+          // Base UI skips focus-out dismissal when focus returns to the pre-open trigger.
+          if (
+            event.relatedTarget instanceof Node &&
+            !event.currentTarget.contains(event.relatedTarget) &&
+            !triggerRef.current?.contains(event.relatedTarget)
+          ) {
+            setMenuOpen(false);
+          }
+        }}
         onKeyDown={(event) => {
           if (
             event.key !== "Tab" ||
