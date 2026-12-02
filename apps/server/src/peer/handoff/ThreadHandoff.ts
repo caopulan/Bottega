@@ -8,6 +8,7 @@ import {
   type OrchestratorMcpFailure,
   ThreadHandoffError,
   type OrchestrationV2AppThread,
+  type OrchestrationV2InternalCommand,
   type OrchestrationV2ThreadHandoff,
   type OrchestratorMcpImportedMessage,
   type ProjectId,
@@ -172,27 +173,43 @@ const make = Effect.gen(function* () {
     expected: HandoffState | null,
     handoff: OrchestrationV2ThreadHandoff | null,
     step: string,
-    /** The move a clear ends, so clearing a later one is its own command. */
-    clearing?: string,
+    previousId?: string,
     acceptRequestId?: TurnItemId,
-  ) =>
-    threads
+    expectedWorkspace?: Extract<
+      OrchestrationV2InternalCommand,
+      { type: "thread.handoff.update" }
+    >["expectedWorkspace"],
+  ) => {
+    const expectedHandoffId =
+      previousId ??
+      (expected === "pending" || expected === "departing" ? handoff?.handoffId : undefined);
+    return threads
       .dispatch({
         type: "thread.handoff.update",
         commandId: CommandId.make(
-          `command:handoff:${threadId}:${handoff?.handoffId ?? clearing ?? "clear"}:${step}`,
+          `command:handoff:${threadId}:${handoff?.handoffId ?? previousId ?? "clear"}:${step}`,
         ),
         threadId,
         expected,
         handoff,
+        ...(expectedHandoffId === undefined ? {} : { expectedHandoffId }),
+        ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }),
         ...(acceptRequestId === undefined ? {} : { acceptRequestId }),
       })
       .pipe(
         Effect.asVoid,
         Effect.mapError(
-          (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+          (error) =>
+            new ThreadHandoffError({
+              reason: "refused",
+              message:
+                error._tag === "OrchestratorDispatchError" && typeof error.cause === "string"
+                  ? error.cause
+                  : error.message,
+            }),
         ),
       );
+  };
 
   /**
    * The thread's mode there: its own, lowered to the most its link allows. The other
@@ -777,6 +794,14 @@ const make = Effect.gen(function* () {
         input.projectId ??
         (request?.environmentId === input.environmentId ? request.projectId : undefined);
       // Resolved once and kept, so a restart mid-move lands in the same project.
+      const source = Option.getOrUndefined(
+        yield* projects.getById(thread.projectId).pipe(Effect.mapError(notFound)),
+      );
+      const expectedWorkspace = {
+        projectId: thread.projectId,
+        worktreePath: thread.worktreePath,
+        ...(source === undefined ? {} : { workspaceRoot: source.workspaceRoot }),
+      };
       const projectId = yield* remoteProject(
         scopeFor(thread),
         input.environmentId,
@@ -816,7 +841,15 @@ const make = Effect.gen(function* () {
             ...base,
             acceptedAt: DateTime.formatIso(yield* DateTime.now),
           };
-          yield* setHandoff(input.threadId, current, pending, "pending", undefined, request.id);
+          yield* setHandoff(
+            input.threadId,
+            current,
+            pending,
+            "pending",
+            thread.handoff?.handoffId,
+            request.id,
+            expectedWorkspace,
+          );
           // The turn may have ended while the other machine was asked about its projects.
           yield* settle(input.threadId);
           const settled = yield* threads
@@ -837,7 +870,15 @@ const make = Effect.gen(function* () {
           });
         }
         const moving: OrchestrationV2ThreadHandoff = { state: "departing", ...base };
-        yield* setHandoff(input.threadId, current, moving, "departing", undefined, request?.id);
+        yield* setHandoff(
+          input.threadId,
+          current,
+          moving,
+          "departing",
+          thread.handoff?.handoffId,
+          request?.id,
+          expectedWorkspace,
+        );
         if (request === undefined) {
           yield* closeOpenRequests(input.threadId).pipe(Effect.ignoreCause({ log: true }));
         }

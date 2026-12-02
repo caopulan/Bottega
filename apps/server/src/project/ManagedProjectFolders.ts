@@ -283,12 +283,19 @@ const make = Effect.gen(function* () {
   // A symlinked scratch folder lets the No project live at either the link or its target.
   const scratchProjectRoot = (root: string) =>
     fileSystem.realPath(root).pipe(
-      Effect.flatMap((target) =>
-        target === root
-          ? Effect.succeed(root)
-          : projects
-              .getByWorkspaceRoot(target)
-              .pipe(Effect.map((project) => (Option.isSome(project) ? target : root))),
+      Effect.flatMap(
+        Effect.fnUntraced(function* (target) {
+          if (target === root) return root;
+          if (Option.isSome(yield* projects.getByWorkspaceRoot(target))) return target;
+          // The stored link target may itself have a symlinked parent, such as /var on macOS.
+          const link = yield* fileSystem.readLink(root).pipe(Effect.option);
+          if (Option.isSome(link)) {
+            const linked = path.resolve(path.dirname(root), link.value);
+            if (linked !== target && Option.isSome(yield* projects.getByWorkspaceRoot(linked)))
+              return linked;
+          }
+          return root;
+        }),
       ),
       Effect.orElseSucceed(() => root),
     );
