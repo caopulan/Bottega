@@ -151,6 +151,7 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { useProjectSelectionStore } from "../projectSelectionStore";
 import { CustomProjectGroupDialog } from "./sidebar/CustomProjectGroupDialog";
 import { CustomProjectGroupFilter } from "./sidebar/CustomProjectGroupFilter";
+import { SidebarScrolledProjects } from "./sidebar/SidebarScrolledProjects";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
@@ -3869,6 +3870,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onSelect={selectCustomGroup}
               onGroupContextMenu={handleCustomGroupContextMenu}
             />
+            {!isSearchingThreads && hasProjectFolders && (
+              <SidebarScrolledProjects
+                contentRef={sidebarContentRef}
+                label={gt("Projects")}
+                projects={projectFolders.map(({ group }) => ({
+                  rowId: sidebarFolderRowId(group.projectKey),
+                  displayName: group.displayName,
+                  icon: (
+                    <SidebarProjectFavicon
+                      project={group}
+                      memberEnvironmentIds={group.memberProjects.map(
+                        (member) => member.environmentId,
+                      )}
+                      className="size-4"
+                    />
+                  ),
+                }))}
+              />
+            )}
           </SidebarGroup>
         }
       >

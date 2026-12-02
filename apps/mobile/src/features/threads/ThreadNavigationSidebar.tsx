@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
+import type { LegendListRef } from "@legendapp/list/react-native";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
 import { use, useMemo, useRef, useState } from "react";
@@ -75,6 +76,7 @@ import {
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { CustomProjectGroupFilter } from "../home/CustomProjectGroupFilter";
+import { ScrolledProjectLogos } from "../home/ScrolledProjectLogos";
 import { BotSidebar } from "../bots/BotSidebar";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "../home/HomeProjectFolderRow";
 import {
@@ -381,6 +383,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         ]
       : homeListItems;
 
+  const listRef = useRef<LegendListRef>(null);
+  const updateProjectLogos = useRef<(index: number) => void>(null);
+  const onFirstVisibleItemChanged = ({ index }: { index: number }) =>
+    updateProjectLogos.current?.(index);
+  const folderRows = listItems.flatMap((item, index) =>
+    item.type === "v2-project-folder" ? [{ index, item }] : [],
+  );
   const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
     if (openSwipeableRef.current !== methods) {
       openSwipeableRef.current?.close();
@@ -652,14 +661,26 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
     }
   };
-  const customGroupFilter = (
-    <CustomProjectGroupFilter
-      groups={customGroups}
-      projects={projects}
-      threads={threads}
-      selectedGroupId={selectedCustomGroupId}
-      onSelect={setSelectedCustomGroupId}
-    />
+  const projectNavigation = (
+    <>
+      <CustomProjectGroupFilter
+        groups={customGroups}
+        projects={projects}
+        threads={threads}
+        selectedGroupId={selectedCustomGroupId}
+        onSelect={(id) => {
+          setSelectedCustomGroupId(id);
+          listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        }}
+      />
+      <ScrolledProjectLogos
+        ref={updateProjectLogos}
+        folders={folderRows}
+        onReveal={(key, animated) =>
+          void listRef.current?.scrollToKey({ key, animated, viewPosition: 0 })
+        }
+      />
+    </>
   );
   const header = (
     <WorkspaceListHeader
@@ -728,11 +749,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
-        {customGroupFilter}
+        {projectNavigation}
         <View className="flex-1">
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
               <AnimatedLegendList
+                ref={listRef}
+                onFirstVisibleItemChanged={onFirstVisibleItemChanged}
                 renderScrollComponent={NativeScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
@@ -795,6 +818,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             <GestureDetector gesture={sidebarScrollGesture}>
               {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- The Android sidebar has no native header to register with. */}
               <AnimatedLegendList
+                ref={listRef}
+                onFirstVisibleItemChanged={onFirstVisibleItemChanged}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
                 drawDistance={500}
@@ -824,7 +849,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           </SwipeableScrollGateProvider>
         )}
       </View>
-      {customGroupFilter}
+      {projectNavigation}
       {header}
       <ThreadUndoNotice visible={props.visible} />
     </View>
