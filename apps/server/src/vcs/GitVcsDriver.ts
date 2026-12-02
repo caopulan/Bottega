@@ -513,6 +513,7 @@ export class GitVcsDriver extends Context.Service<
     ) => Effect.Effect<GitRenameBranchResult, GitCommandError>;
     readonly createRef: (
       input: VcsCreateRefInput,
+      baseBranch?: string,
     ) => Effect.Effect<VcsCreateRefResult, GitCommandError>;
     readonly switchRef: (
       input: VcsSwitchRefInput,

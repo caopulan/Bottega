@@ -7078,8 +7078,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   );
 
   const createRef: GitVcsDriver.GitVcsDriver["Service"]["createRef"] = Effect.fn("createRef")(
-    function* (input) {
-      yield* executeGit("GitVcsDriver.createRef", input.cwd, ["branch", "--", input.refName], {
+    function* (input, baseBranch) {
+      const args = ["branch", "--", input.refName];
+      if (baseBranch !== undefined) args.push(`refs/heads/${baseBranch}`);
+      yield* executeGit("GitVcsDriver.createRef", input.cwd, args, {
         timeoutMs: 10_000,
         fallbackErrorDetail: "git branch create failed",
         // `branch.autoSetupMerge=always` records HEAD's branch as the upstream.
