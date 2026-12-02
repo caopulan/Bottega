@@ -84,6 +84,15 @@ export const pullRequestStatKey = (
 ) =>
   `${row.projectId}:${row.host?.toLowerCase() ?? ""}:${row.repository.toLowerCase()}:${row.number}`;
 
+/** Older servers send counts without a host; those stand for the repository on any host. */
+export const readPullRequestStat = <Stat>(
+  stats: ReadonlyMap<string, Stat>,
+  row: Parameters<typeof pullRequestStatKey>[0],
+  prefix = "",
+) =>
+  stats.get(prefix + pullRequestStatKey(row)) ??
+  stats.get(prefix + pullRequestStatKey({ ...row, host: undefined }));
+
 /**
  * Diff stats an environment has answered, the stats query that answered each, and each row's
  * `updatedAt` as its list last answered it.
@@ -117,9 +126,7 @@ export function withListedPullRequests(
   readonly refresh: readonly PullRequestListStatsInput[];
 } {
   const moved = entries.filter((entry) => {
-    const key = pullRequestStatKey(entry);
-    const legacyKey = pullRequestStatKey({ ...entry, host: undefined });
-    return (cache.updatedAt.get(key) ?? cache.updatedAt.get(legacyKey)) !== entry.updatedAt;
+    return readPullRequestStat(cache.updatedAt, entry) !== entry.updatedAt;
   });
   if (!moved.length) return { cache, refresh: [] };
   const stats = new Map(cache.stats);
@@ -129,7 +136,7 @@ export function withListedPullRequests(
   for (const entry of moved) {
     const key = pullRequestStatKey(entry);
     const legacyKey = pullRequestStatKey({ ...entry, host: undefined });
-    const query = answeredBy.get(key) ?? answeredBy.get(legacyKey);
+    const query = readPullRequestStat(answeredBy, entry);
     if (query) refresh.add(query);
     stats.delete(key);
     stats.delete(legacyKey);
@@ -174,9 +181,7 @@ export function withShownPullRequestStats(
   if (!shown.size) return entries;
   let changed = false;
   const next = entries.map((entry) => {
-    const stat =
-      shown.get(`${entry.environmentId}:${pullRequestStatKey(entry)}`) ??
-      shown.get(`${entry.environmentId}:${pullRequestStatKey({ ...entry, host: undefined })}`);
+    const stat = readPullRequestStat(shown, entry, `${entry.environmentId}:`);
     if (!stat || entry.additions + entry.deletions !== 0) return entry;
     if (stat.additions + stat.deletions === 0) return entry;
     changed = true;
