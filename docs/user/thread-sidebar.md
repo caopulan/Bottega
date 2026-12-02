@@ -45,8 +45,8 @@ list. It starts on your current machine; before sending, pick another machine
 from the machine menu to move it there. To move a draft into a project, pick the
 project in the heading.
 
-Each thread without a project works in its own folder under `~/.t3/scratch` (the
-`scratch` folder of your T3 data directory), named after its date, the first words
+Each thread without a project works in its own folder under `scratch` in that
+machine's T3 data directory, named after its date, the first words
 of its first message, and a short id, like
 `2026-09-25-convert-these-pngs-to-webp-a1b2c3d4`. Deleting a thread keeps its
 folder, so the files the agent wrote stay until you delete them. Branch, worktree, and diff controls stay hidden because
@@ -70,6 +70,26 @@ To send the same prompt to several models on web or desktop, **Shift-click** mod
 in a new thread's model picker to add or remove them. A regular click returns to a
 single model. Choose a base branch and send. Each selection starts a separate thread
 and worktree while you stay in the new thread composer. This requires a Git project.
+
+## Move a thread to another project
+
+Open an idle thread's menu or the command palette, choose **Move to project…**,
+and select a project on the same machine. The conversation and its link stay
+with the thread. Files stay in their original folder. The next message runs in
+the destination project's folder. Changing workspace clears the thread's
+previous branch selection and its branch-linked pull request.
+
+If a turn fails because the workspace folder is missing, the conversation shows
+recovery options. After restoring the original folder, choose **Check again**
+to resume sending. You can also choose a different workspace.
+
+- **Change project folder** selects a new root on the thread's machine. Other
+  threads using that project folder will use the new root too. Finish or stop
+  their current work before changing it.
+- **Choose folder** selects a replacement directory for the current thread
+  when its worktree folder is missing.
+- **Continue without project** moves this thread into its own managed scratch
+  folder. You can attach it to a project again with **Move to project…**.
 
 ## Pin and reorder threads
 
