@@ -1,9 +1,9 @@
-import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
 import { cn } from "~/lib/utils";
 
 import { renderClosingPositioner } from "./closing-positioner";
+import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
 
 const PopoverCreateHandle = PopoverPrimitive.createHandle;
 
@@ -72,6 +72,7 @@ function PopoverPopup({
   const Viewport = keepMounted ? "div" : PopoverPrimitive.Viewport;
   return (
     <PopoverPrimitive.Portal keepMounted={keepMounted}>
+      {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}
       {keepMounted ? null : <OpenPopupRegistration />}
       {touchBackdrop ? (
         // On touch, the backdrop consumes outside taps so closing cannot also activate the control beneath.
