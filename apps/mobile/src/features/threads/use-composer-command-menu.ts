@@ -1,3 +1,6 @@
+import type { Nodes } from "mdast";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import * as Dialog from "../../components/ui/Dialog";
 import type {
@@ -79,6 +82,35 @@ const idleWorkspaceSnapshotRefreshAtom: Atom.Atom<unknown> = Atom.make<void>(und
 
 function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
   return { start: draftMessage.length, end: draftMessage.length };
+}
+
+const markdownParser = unified().use(remarkParse);
+const FENCE_OPENER = /^(?:`{3,}|~{3,})/;
+const FENCE_CLOSER = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
+
+export function detectComposerMenuTrigger(text: string, cursor: number) {
+  const trigger = detectComposerTrigger(text, cursor);
+  if (!trigger || (!text.includes("`") && !text.includes("~~~"))) return trigger;
+  // Remark counts offsets after the initial BOM, while the native caret counts UTF-16 from zero.
+  const sourceOffset = text.startsWith("\uFEFF") ? 1 : 0;
+  const offset = cursor - sourceOffset;
+  const containsCaret = (node: Nodes): boolean => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined || offset <= start || offset > end) return false;
+    if (node.type === "inlineCode") return offset < end;
+    if (node.type === "code") {
+      const source = text.slice(sourceOffset + start, sourceOffset + end);
+      const opener = FENCE_OPENER.exec(source)?.[0];
+      if (!opener) return false;
+      if (offset < end) return true;
+      const lastLine = Math.max(source.lastIndexOf("\n"), source.lastIndexOf("\r")) + 1;
+      const closer = FENCE_CLOSER.exec(source.slice(lastLine))?.[1];
+      return lastLine === 0 || !closer || closer[0] !== opener[0] || closer.length < opener.length;
+    }
+    return "children" in node && node.children.some(containsCaret);
+  };
+  return containsCaret(markdownParser.parse(text)) ? null : trigger;
 }
 
 /**
@@ -354,7 +386,7 @@ export function useComposerCommandMenu({
     if (!enabled || selection.start !== selection.end) {
       return null;
     }
-    return detectComposerTrigger(draftMessage, selection.end);
+    return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
   const botDirectory = useEnvironmentQuery(
     onBot && environmentId && pullRequestProjectId && trigger?.kind === "path"

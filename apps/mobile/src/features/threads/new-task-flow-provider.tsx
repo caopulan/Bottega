@@ -524,13 +524,16 @@ export function NewTaskFlowProvider(
     if (!option) {
       return;
     }
-    const baseSelection: ModelSelection =
-      options && options.length > 0
-        ? { instanceId: option.selection.instanceId, model: option.selection.model, options }
-        : { instanceId: option.selection.instanceId, model: option.selection.model };
-    const selection = config?.preserveOptions
-      ? baseSelection
-      : withRememberedModelOptions(options ? { ...option.selection, options } : option.selection);
+    const selection: ModelSelection = config?.preserveOptions
+      ? {
+          instanceId: option.selection.instanceId,
+          model: option.selection.model,
+          ...(options?.length ? { options } : {}),
+        }
+      : options
+        ? { ...option.selection, options }
+        : withRememberedModelOptions(option.selection);
+    rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
     updateComposerDraftSettings(selectedProjectDraftKey, { modelSelection: selection });
     setStickyComposerModelSelection(selection);
   };
@@ -573,6 +576,7 @@ export function NewTaskFlowProvider(
     }
     return appendComposerDraftAttachments(selectedProjectDraftKey, nextAttachments, {
       appendReference: true,
+      skipImageReferencesWithoutText: true,
       insertion,
     });
   };
