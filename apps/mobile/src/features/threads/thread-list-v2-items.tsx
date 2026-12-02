@@ -70,6 +70,7 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
+import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -769,6 +770,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly triageOnly: boolean;
   readonly canShareWithGuest: boolean;
   readonly canMoveThreads: boolean;
+  readonly canMoveWorkspace: boolean;
   readonly reorderSupported?: boolean;
   readonly onMoveThread?: (
     thread: EnvironmentThreadShell,
@@ -915,6 +917,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
+  const workspaceMove = props.canMoveWorkspace
+    ? threadWorkspaceMoveAvailability(thread)
+    : "unavailable";
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread);
   const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
@@ -1104,6 +1109,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
+      ...(workspaceMove !== "unavailable"
+        ? [
+            {
+              id: "move-workspace",
+              title: gt("Move to project…"),
+              image: "folder",
+              attributes: { disabled: workspaceMove === "busy" },
+            } satisfies MenuAction,
+          ]
+        : []),
       ...(canContinueElsewhere
         ? [
             {
@@ -1196,6 +1211,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     autoSettleMenuItems,
     canShareWithGuest,
     canContinueElsewhere,
+    workspaceMove,
     thread.runtime,
     canUnsettle,
     pinMenuItems,
@@ -1253,6 +1269,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           threadId: thread.id,
         });
       }
+      if (nativeEvent.event === "move-workspace" && workspaceMove === "available") {
+        navigation.navigate("ThreadWorkspace", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          mode: "project",
+        });
+      }
       if (nativeEvent.event === "continue-elsewhere") {
         navigation.navigate("ThreadHandoff", {
           environmentId: thread.environmentId,
@@ -1280,6 +1303,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }
     },
     [
+      workspaceMove,
       gt,
       m,
       onNewThreadOnBranch,

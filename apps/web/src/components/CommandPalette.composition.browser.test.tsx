@@ -2,20 +2,93 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { DraftId, useComposerDraftStore } from "../composerDraftStore";
+import appCss from "../index.css?inline";
 import { act, render } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
 import { openCommandPalette } from "../commandPaletteBus";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { filesystemEnvironment } from "../state/filesystem";
+import { projectEnvironment } from "../state/projects";
+import {
+  canMoveThreadWorkspaceAtom,
+  openThreadWorkspaceDialog,
+  threadWorkspaceDialogAtom,
+} from "../state/threadWorkspace";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { ThreadWorkspaceDialogHost } from "./chat/ThreadWorkspaceDialog";
+import { makeThreadFixture } from "../test-fixtures";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 
 const scopes = vi.hoisted(() => ({
   denied: undefined as string | undefined,
   sourceControl: undefined as unknown,
+  hasRemote: false,
+  draftId: null as DraftId | null,
+  workspaceMoves: true,
+  scratchAvailable: false,
+  browse: vi.fn().mockResolvedValue({ _tag: "Success", value: { entries: [] } }),
+  moveWorkspace: vi.fn().mockResolvedValue({ _tag: "Success" }),
+  addProject: vi.fn().mockResolvedValue({ _tag: "Success", value: { projectId: "project-added" } }),
 }));
 const setup = (deniedScope?: string, sourceControl?: unknown) => {
+  scopes.hasRemote = false;
+  scopes.draftId = null;
+  scopes.workspaceMoves = true;
+  scopes.scratchAvailable = false;
+  scopes.browse.mockClear();
+  scopes.moveWorkspace.mockClear();
+  scopes.addProject.mockClear();
   scopes.denied = deniedScope;
   scopes.sourceControl = sourceControl;
 };
+const remoteThread = scopeThreadRef(
+  EnvironmentId.make("remote"),
+  ThreadId.make("thread-to-repair"),
+);
+const workspaceProjects = [
+  {
+    title: "Current",
+    id: ProjectId.make("project-test"),
+    environmentId: remoteThread.environmentId,
+    workspaceRoot: "/remote/current",
+  },
+  {
+    title: "Destination",
+    id: ProjectId.make("target"),
+    environmentId: remoteThread.environmentId,
+    workspaceRoot: "/remote/target",
+  },
+  {
+    title: "Other machine",
+    id: ProjectId.make("target"),
+    environmentId: EnvironmentId.make("local"),
+    workspaceRoot: "/local/target",
+  },
+  {
+    title: "Archived",
+    id: ProjectId.make("archived"),
+    environmentId: remoteThread.environmentId,
+    workspaceRoot: "/archive",
+    archivedAt: "2026-01-01",
+  },
+];
 const githubAvailable = {
   versionControlSystems: [],
   sourceControlProviders: [
@@ -36,11 +109,20 @@ const githubAvailable = {
   ],
 };
 
-vi.mock("@effect/atom-react", async (original) => ({
-  ...(await original<typeof import("@effect/atom-react")>()),
-  useAtomValue: (atom: unknown) =>
-    atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [],
-}));
+vi.mock("@effect/atom-react", async (original) => {
+  const actual = await original<typeof import("@effect/atom-react")>();
+  return {
+    ...actual,
+    useAtomValue: (atom: unknown) => {
+      if (atom === serverEnvironment.configValueAtom(remoteThread.environmentId))
+        return scopes.scratchAvailable;
+      if (atom === threadWorkspaceDialogAtom) return actual.useAtomValue(threadWorkspaceDialogAtom);
+      if (atom === canMoveThreadWorkspaceAtom(remoteThread.environmentId))
+        return scopes.workspaceMoves;
+      return atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [];
+    },
+  };
+});
 vi.mock("../hooks/useTheme", () => ({
   useRenderedAppearance: () => "light",
   useTheme: () => ({ theme: "t3-chat", resolvedTheme: "light", appearanceMode: "light" }),
@@ -53,12 +135,18 @@ vi.mock("../hooks/useSettings", async (original) => ({
   useUpdateEnvironmentSettings: () => () => undefined,
 }));
 vi.mock("../hooks/useScratchProject", () => ({
-  useScratchProject: () => ({ scratchEnvironmentId: () => null }),
+  useScratchProject: () => ({
+    scratchEnvironmentId: () => null,
+    scratchWorkspaceRootFor: () => null,
+  }),
 }));
 vi.mock("../hooks/useNewProject", () => ({ useNewProject: () => async () => undefined }));
 vi.mock("../hooks/useHandleNewThread", () => ({
   useHandleNewThread: () => ({
-    activeDraftThread: null,
+    activeDraftThread:
+      scopes.draftId === null
+        ? null
+        : useComposerDraftStore.getState().getDraftSession(scopes.draftId),
     activeThread: null,
     defaultProjectRef: null,
     handleNewThread: async () => undefined,
@@ -69,11 +157,19 @@ vi.mock("../hooks/useOpenPanelPullRequestUrl", () => ({ useOpenPanelPullRequestU
 vi.mock("../connection/useDesktopLocalBootstraps", () => ({ useDesktopLocalBootstraps: () => [] }));
 vi.mock("../state/use-atom-command", () => ({
   // The add-project destination step starts a clone and follows its project id.
-  useAtomCommand: () => async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
+  useAtomCommand: (command: unknown) =>
+    command === projectEnvironment.moveThreadWorkspace
+      ? scopes.moveWorkspace
+      : command === projectEnvironment.create
+        ? scopes.addProject
+        : async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
 }));
 vi.mock("../state/use-atom-query-runner", () => ({
   // Doubles as the add-project folder scan, which finds nothing to track.
-  useAtomQueryRunner: () => async () => ({ _tag: "Success", value: { folders: [] } }),
+  useAtomQueryRunner: (family: unknown) =>
+    family === filesystemEnvironment.browse
+      ? scopes.browse
+      : async () => ({ _tag: "Success", value: { folders: [] } }),
 }));
 vi.mock("../state/environments", async (original) => ({
   ...(await original<typeof import("../state/environments")>()),
@@ -90,6 +186,23 @@ vi.mock("../state/environments", async (original) => ({
           newProjectsRoot: "/workspace/",
         },
       },
+      ...(scopes.hasRemote
+        ? [
+            {
+              environmentId: "remote",
+              label: "Build machine",
+              connection: { phase: "connected" },
+              entry: { target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" } },
+              serverConfig: {
+                environment: {
+                  platform: { os: "linux" },
+                  capabilities: { threadWorkspaceMoves: scopes.workspaceMoves },
+                },
+                settings: { addProjectBaseDirectory: "/remote/" },
+              },
+            },
+          ]
+        : []),
     ],
   }),
   usePrimaryEnvironmentId: () => "local",
@@ -97,7 +210,15 @@ vi.mock("../state/environments", async (original) => ({
 }));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
-  useProjects: () => [],
+  useQuietThreadShell: (ref: ScopedThreadRef | null) =>
+    ref ? makeThreadFixture({ environmentId: ref.environmentId, id: ref.threadId }) : null,
+  useThreadShell: (ref: ScopedThreadRef) =>
+    makeThreadFixture({ id: ref.threadId, environmentId: ref.environmentId }),
+  useProjects: () => (scopes.hasRemote || scopes.draftId !== null ? workspaceProjects : []),
+  useProject: (ref: ScopedProjectRef | null) =>
+    workspaceProjects.find(
+      (project) => project.environmentId === ref?.environmentId && project.id === ref.projectId,
+    ) ?? null,
   useThreadShells: () => [],
   useVisibleThreadShells: () => [],
   useHiddenThreadKeys: () => new Set(),
@@ -125,11 +246,170 @@ vi.mock("../state/filesystem", async (original) => ({
 }));
 vi.mock("../state/query", async (original) => ({
   ...(await original<typeof import("../state/query")>()),
-  useEnvironmentQuery: () => ({ data: scopes.sourceControl, isLoading: false }),
+  useEnvironmentQuery: (atom: unknown) => {
+    const remoteBrowse = (partialPath: string) =>
+      filesystemEnvironment.browse({
+        environmentId: EnvironmentId.make("remote"),
+        input: { partialPath },
+      });
+    const data =
+      scopes.hasRemote && atom === remoteBrowse("/remote/")
+        ? { parentPath: "/remote", entries: [{ name: "app", fullPath: "/remote/app" }] }
+        : scopes.hasRemote && atom === remoteBrowse("/remote/app/")
+          ? { parentPath: "/remote/app", entries: [] }
+          : scopes.sourceControl;
+    return { data, isLoading: false, isPending: false };
+  },
 }));
 vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => [],
 }));
+
+it("moves only the selected thread to an available project on its own machine", async () => {
+  setup();
+  scopes.hasRemote = true;
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <style>{appCss}</style>
+      <ThreadWorkspaceDialogHost />
+    </AppAtomRegistryProvider>,
+  );
+  await act(() => openThreadWorkspaceDialog(remoteThread, "project"));
+  await expect
+    .element(page.getByRole("radio", { name: /Other machine|Current|Archived/ }))
+    .not.toBeInTheDocument();
+  const submit = page.getByRole("button", { name: "Move thread", exact: true });
+  await expect.element(submit).toBeDisabled();
+  await page.getByText("Destination", { exact: true }).click();
+  await expect.element(submit).toBeEnabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(submit).not.toBeInTheDocument();
+  expect(scopes.moveWorkspace).not.toHaveBeenCalled();
+  await act(() => openThreadWorkspaceDialog(remoteThread, "project"));
+  await page.getByText("Destination", { exact: true }).click();
+  await expect.element(submit).toBeEnabled();
+  await submit.click();
+  await expect.element(submit).not.toBeInTheDocument();
+  expect(scopes.moveWorkspace).toHaveBeenCalledExactlyOnceWith({
+    environmentId: remoteThread.environmentId,
+    input: { threadId: remoteThread.threadId, target: { type: "project", projectId: "target" } },
+  });
+
+  await act(() => openThreadWorkspaceDialog(remoteThread, "scratch"));
+  await expect.element(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  scopes.scratchAvailable = true;
+  await act(() => openThreadWorkspaceDialog(remoteThread, "scratch"));
+  const confirm = page.getByRole("button", { name: "Continue", exact: true });
+  await expect.element(confirm).toBeEnabled();
+  expect(scopes.moveWorkspace).toHaveBeenCalledTimes(1);
+  await confirm.click();
+  await expect.element(confirm).not.toBeInTheDocument();
+  expect(scopes.moveWorkspace).toHaveBeenLastCalledWith({
+    environmentId: remoteThread.environmentId,
+    input: { threadId: remoteThread.threadId, target: { type: "scratch" } },
+  });
+});
+
+it("browses and updates the project on the thread's remote machine", async () => {
+  setup();
+  scopes.hasRemote = true;
+  const thread = remoteThread;
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openThreadWorkspaceDialog(thread, "project-directory"));
+  const input = page.getByRole("combobox");
+  await expect.element(input).toHaveValue("/remote/");
+  await expect.element(page.getByRole("button", { name: /^Use folder/ })).toBeEnabled();
+  await page.getByText("app", { exact: true }).click();
+  await expect.element(input).toHaveValue("/remote/app/");
+  expect(scopes.browse).toHaveBeenCalledWith({
+    environmentId: thread.environmentId,
+    input: { partialPath: "/remote/app/" },
+  });
+  await userEvent.keyboard("{Enter}");
+  await expect.element(input).not.toBeInTheDocument();
+  expect(scopes.moveWorkspace).toHaveBeenCalledExactlyOnceWith({
+    environmentId: thread.environmentId,
+    input: {
+      threadId: thread.threadId,
+      target: { type: "project-directory", path: "/remote/app" },
+    },
+  });
+  expect(scopes.addProject).not.toHaveBeenCalled();
+});
+
+it.each([
+  { scenario: "cancel", expectedEnabled: true, supported: true },
+  { scenario: "old server", expectedEnabled: false, supported: false },
+  { scenario: "read only", expectedEnabled: false, supported: true },
+])(
+  "leaves the workspace unchanged on $scenario",
+  async ({ scenario, expectedEnabled, supported }) => {
+    setup(scenario === "read only" ? AuthOrchestrationOperateScope : undefined);
+    scopes.hasRemote = true;
+    scopes.workspaceMoves = supported;
+    const thread = remoteThread;
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    await act(() => openThreadWorkspaceDialog(thread, "directory"));
+    const input = page.getByRole("combobox");
+    await expect.element(input).toHaveValue("/remote/");
+    const submit = page.getByRole("button", {
+      name: /Use folder|This connection cannot change threads/,
+    });
+    if (expectedEnabled) {
+      await expect.element(submit).toBeEnabled();
+    } else {
+      await expect.element(submit).toBeDisabled();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(input).toBeInTheDocument();
+    }
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).not.toBeInTheDocument();
+    expect(scopes.moveWorkspace).not.toHaveBeenCalled();
+    expect(scopes.addProject).not.toHaveBeenCalled();
+  },
+);
+
+it("moves an unsent draft to a local folder without moving a server thread", async () => {
+  setup();
+  const draftId = DraftId.make("workspace-picker-draft");
+  scopes.draftId = draftId;
+  const environmentId = EnvironmentId.make("local");
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(
+    scopeProjectRef(environmentId, ProjectId.make("draft-source")),
+    draftId,
+    {
+      threadId: ThreadId.make("draft-thread"),
+    },
+  );
+  store.setPrompt(draftId, "Keep this unsent message");
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => useComposerDraftStore.getState().clearDraftThread(draftId));
+  const rootRoute = createRootRoute();
+  const draftRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/draft/$draftId",
+    component: () => <CommandPalette>{null}</CommandPalette>,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([draftRoute]),
+    history: createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }),
+  });
+  // The draft action reads its id from the real route's parameters.
+  await using _screen = await render(<RouterProvider router={router} />, { router: false });
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Move this draft to a local folder", { exact: true }).click();
+  const input = page.getByRole("combobox");
+  await input.fill("/local/target");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(input).not.toBeInTheDocument();
+  const moved = useComposerDraftStore.getState();
+  expect(moved.getDraftSession(draftId)).toMatchObject({ environmentId, projectId: "target" });
+  expect(moved.getComposerDraft(draftId)?.prompt).toBe("Keep this unsent message");
+  expect(scopes.moveWorkspace).not.toHaveBeenCalled();
+  expect(scopes.addProject).not.toHaveBeenCalled();
+});
 
 // The real palette and Base UI input must agree that confirming composition is typing.
 describe.each(["repository", "folder", "destination"] as const)("add-project %s", (step) => {

@@ -64,6 +64,11 @@ vi.mock("../state/entities", () => ({
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
+vi.mock("../state/threadWorkspace", () => ({
+  openThreadWorkspaceDialog: () => recordEffect("move-workspace"),
+  readThreadWorkspaceMoveAvailability: (thread: { environmentId: string }) =>
+    state.granted.has(thread.environmentId) ? "available" : "unavailable",
+}));
 vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
@@ -173,19 +178,40 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
-  it.each(["rename", "regenerate-title", "delete", "pin", "settle", "archive"] as const)(
-    "%s rechecks after the native menu closes",
-    async (action) => {
-      state.granted.add("secondary");
-      const choice = deferred<ThreadActionMenuId | null>();
-      state.show.mockReturnValue(choice.promise);
-      createMenu().openMenu(position);
-      state.granted.delete("secondary");
-      choice.resolve(action);
-      await state.completed.promise;
-      expect(state.effects).toEqual([]);
-    },
-  );
+  it.each([
+    "rename",
+    "regenerate-title",
+    "delete",
+    "pin",
+    "settle",
+    "archive",
+    "move-workspace",
+  ] as const)("%s rechecks after the native menu closes", async (action) => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve(action);
+    await state.completed.promise;
+    expect(state.effects).toEqual([]);
+  });
+
+  it("opens the available thread's project picker from its menu", async () => {
+    expect(
+      createMenu()
+        .readMenu()
+        ?.items.find((item) => item.id === "move-workspace"),
+    ).toBeUndefined();
+    state.granted.add("secondary");
+    state.show.mockResolvedValue("move-workspace");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(
+      state.show.mock.calls[0]?.[0].find((item) => item.id === "move-workspace"),
+    ).toMatchObject({ label: "Move to project…", disabled: false });
+    expect(state.effects).toEqual(["move-workspace"]);
+  });
 
   it("offers find only to a header that can open it, without task permission", async () => {
     createMenu().openMenu(position);
