@@ -152,6 +152,26 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
   );
 }
 
+export function threadWorkspaceMoveAvailability({
+  source,
+}: Pick<EnvironmentThreadShell, "source">): "available" | "busy" | "unavailable" {
+  if (
+    source.deletedAt !== null ||
+    source.archivedAt !== null ||
+    source.lineage.relationshipToParent === "subagent" ||
+    source.handoff?.state === "pending" ||
+    source.handoff?.state === "departing" ||
+    source.handoff?.state === "departed"
+  ) {
+    return "unavailable";
+  }
+  return source.activeRunId != null ||
+    threadRunStatusIsActive(source.status) ||
+    source.pendingRuntimeRequest !== null
+    ? "busy"
+    : "available";
+}
+
 export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
   /** A task it delegated to a linked environment is at work while it has no state of its own. */
