@@ -107,6 +107,29 @@ const evaluating = new NodeAsyncHooks.AsyncLocalStorage<Evaluation>();
 let loads = 0;
 const required = NodeModule.createRequire(import.meta.url);
 
+// A load's query reaches only the workflow file itself, so a file it imports would keep its first version.
+// Packages keep theirs: they do not change while the server runs.
+let reloadingImports: NodeModule.ModuleHooks | undefined;
+const reloadImports = () => {
+  reloadingImports ??= NodeModule.registerHooks({
+    resolve(specifier, context, next) {
+      const resolved = next(specifier, context);
+      const load = context.parentURL?.startsWith("file:")
+        ? /\?t3-workflow-load=\d+$/.exec(context.parentURL)?.[0]
+        : undefined;
+      if (
+        load === undefined ||
+        !resolved.url.startsWith("file:") ||
+        resolved.url.includes("?") ||
+        resolved.url.includes("/node_modules/")
+      ) {
+        return resolved;
+      }
+      return { ...resolved, url: resolved.url + load };
+    },
+  });
+};
+
 /** A file with no `import` or `export` loads as CommonJS, which Node keeps by path, not address. */
 const forget = (file: string) => {
   delete required.cache[file];
@@ -192,11 +215,12 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
 ) {
   const path = yield* Path.Path;
   const file = path.resolve(module);
-  const url = NodeURL.pathToFileURL(file).href + (load === 0 ? "" : `?${load}`);
+  const url = NodeURL.pathToFileURL(file).href + (load === 0 ? "" : `?t3-workflow-load=${load}`);
   const definitions = yield* Effect.tryPromise({
     try: () => {
       const evaluation: Evaluation = { registered: [], open: true };
       forget(file);
+      reloadImports();
       return within(evaluate(url, evaluation), deadlineMs).finally(() => {
         evaluation.open = false;
         forget(file);
@@ -228,9 +252,12 @@ const loadProblem = (
   const cause = error.cause;
   const stack = cause instanceof Error ? (cause.stack ?? "") : "";
   const name = loadedFrom.split(/[\\/]/).at(-1) ?? loadedFrom;
-  // Node names the place as `file:///…/name.ts:12` or `…/name.ts:12:5`, with a `?n` when reloaded.
-  const at = stack.split(name).find((rest) => /^(\?\d+)?:\d+/.test(rest));
-  const line = at === undefined ? undefined : Number(/^(?:\?\d+)?:(\d+)/.exec(at)?.[1]);
+  // A reloaded file's URL carries its revision between the filename and line number.
+  const location = stack
+    .split(name)
+    .map((rest) => /^(?:\?[^:\s]*)?:(\d+)/.exec(rest))
+    .find((match) => match !== null);
+  const line = location === undefined ? undefined : Number(location[1]);
   return { message: text(cause), file, ...(line === undefined ? {} : { line }) };
 };
 
