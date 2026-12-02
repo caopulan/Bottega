@@ -1,9 +1,11 @@
+import { VcsStatusResult } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { advanceWorkspaceVisit, workspaceRevisionOf } from "../hooks/useWorkspaceRevision";
-import { revisionedQuery } from "./revisionedQuery";
+import { revisionedQuery, branchChangesStatusRevision } from "./revisionedQuery";
 
 // A stand-in query that counts its fetches.
 function setup(readQuery: (cache: Atom.Atom<number>) => Atom.Atom<number> = (cache) => cache) {
@@ -234,4 +236,56 @@ describe("revisionedQuery", () => {
     await read("mutation-2");
     expect(fetches).toBe(2);
   });
+});
+
+const decodeStatus = Schema.decodeSync(VcsStatusResult);
+const status = (insertions: number, path = "a.txt", refName = "dev") =>
+  decodeStatus({
+    isRepo: true,
+    hasPrimaryRemote: true,
+    isDefaultRef: false,
+    refName,
+    hasWorkingTreeChanges: insertions > 0,
+    workingTree: {
+      rootPath: "/repo",
+      files: insertions > 0 ? [{ path, insertions, deletions: 0 }] : [],
+      insertions,
+      deletions: 0,
+    },
+    hasUpstream: true,
+    aheadCount: 0,
+    behindCount: 0,
+    pr: null,
+  });
+
+it("rereads the branch diff when the first status it sees is for a branch checked out since", async () => {
+  let reads = 0;
+  const query = Atom.make(() => (reads += 1)).pipe(Atom.keepAlive);
+  const registry = AtomRegistry.make();
+  const read = (current: VcsStatusResult | undefined) => {
+    const detail = branchChangesStatusRevision(current);
+    return registry.mount(
+      revisionedQuery(query, "mutation-1", detail === undefined ? {} : { detail }),
+    );
+  };
+
+  // Read while status is still pending, as the first branch.
+  const pending = read(undefined);
+  await Promise.resolve();
+  expect(reads).toBe(1);
+
+  read(status(0, "a.txt", "second-topic"));
+  await Promise.resolve();
+  expect(reads).toBe(2);
+  // The same status read again, as a rerender does, does not refetch.
+  read(status(0, "a.txt", "second-topic"));
+  await Promise.resolve();
+  expect(reads).toBe(2);
+  read(status(1, "first.ts", "second-topic"));
+  await Promise.resolve();
+  expect(reads).toBe(3);
+  read(status(1, "second.ts", "second-topic"));
+  await Promise.resolve();
+  expect(reads).toBe(4);
+  pending();
 });
