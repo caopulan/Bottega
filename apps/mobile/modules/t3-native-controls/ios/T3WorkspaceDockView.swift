@@ -222,6 +222,7 @@ final class T3WorkspaceDockView: ExpoView {
   private func color(for kind: String) -> UIColor {
     switch kind {
     case "working": return .systemBlue
+    case "waiting": return .secondaryLabel
     case "attention": return .systemOrange
     case "failed": return .systemRed
     case "done": return .systemGreen
@@ -255,7 +256,7 @@ final class T3WorkspaceDockView: ExpoView {
     } else if metrics.compactStatus {
       let count = groups.reduce(0) { $0 + $1.items.count }
       let label = groups.map { "\($0.label), \($0.items.count)" }.joined(separator: ", ")
-      let priority = ["attention", "failed", "working", "done"].first { kind in groups.contains { $0.kind == kind } } ?? "working"
+      let priority = ["attention", "failed", "working", "waiting", "done"].first { kind in groups.contains { $0.kind == kind } } ?? "working"
       let menu = UIMenu(children: groups.map { UIMenu(title: "\($0.label) (\($0.items.count))", children: actions(for: $0)) })
       rings = [WorkspaceStatusRingButton(count: count, color: color(for: priority), label: label, menu: menu, animated: true)]
     } else {

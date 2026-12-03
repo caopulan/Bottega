@@ -16,6 +16,7 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect);
 type MobileFrameKind = FrameKind | "working";
 const COLORS: Record<MobileFrameKind, readonly [string, string]> = {
   working: ["#0ea5e9", "#bae6fd"],
+  waiting: ["#71717a", "#e4e4e7"],
   approval: ["#eab308", "#fef08a"],
   woke: ["#eab308", "#fef08a"],
   input: ["#6366f1", "#c7d2fe"],

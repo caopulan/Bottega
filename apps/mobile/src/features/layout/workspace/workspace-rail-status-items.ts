@@ -1,4 +1,7 @@
-import type { SidebarStatusGroupKind } from "@t3tools/client-runtime/state/sidebar-status-summary";
+import {
+  SIDEBAR_STATUS_GROUP_PRIORITY,
+  type SidebarStatusGroupKind,
+} from "@t3tools/client-runtime/state/sidebar-status-summary";
 import type { StackHeaderMenuIOS } from "react-native-screens";
 import type { NativeWorkspaceRailItem } from "../../../native/workspace-rail-status-context";
 
@@ -13,14 +16,20 @@ export interface RailStatusGroup {
   }>;
 }
 
-const priority: readonly SidebarStatusGroupKind[] = ["attention", "failed", "working", "done"];
 const lightColors = {
   working: "#0284c7",
+  waiting: "#71717a",
   attention: "#b45309",
   failed: "#dc2626",
   done: "#047857",
 };
-const darkColors = { working: "#38bdf8", attention: "#fbbf24", failed: "#f87171", done: "#34d399" };
+const darkColors = {
+  working: "#38bdf8",
+  waiting: "#a1a1aa",
+  attention: "#fbbf24",
+  failed: "#f87171",
+  done: "#34d399",
+};
 
 function ringSymbol(count: number) {
   return count <= 50 ? `${count}.circle` : "number.circle";
@@ -79,7 +88,9 @@ export function buildWorkspaceRailStatusItems(input: {
     );
   const count = input.groups.reduce((sum, group) => sum + group.items.length, 0);
   const summary = input.groups.map((group) => `${group.label}, ${group.items.length}`).join(", ");
-  const kind = priority.find((kind) => input.groups.some((group) => group.kind === kind));
+  const kind = SIDEBAR_STATUS_GROUP_PRIORITY.find((kind) =>
+    input.groups.some((group) => group.kind === kind),
+  );
   return [
     button("workspace-status-summary", count, summary, kind, {
       type: "menu",

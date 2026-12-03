@@ -12628,6 +12628,7 @@
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
   "da7b7ce233d0e861": "Working",
   "5f5a85cede711811": "{count, plural, one {{count} working session} other {{count} working sessions}}",
+  "5f37b6d457dbaacd": "{count, plural, one {{count} waiting session} other {{count} waiting sessions}}",
   "a90177b7d4660cf1": "Needs attention",
   "6f65a36fe8bd1da3": "{count, plural, one {{count} session needs attention} other {{count} sessions need attention}}",
   "1873c8e36998a324": "Failed",

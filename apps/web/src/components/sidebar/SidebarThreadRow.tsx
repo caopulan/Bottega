@@ -772,16 +772,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   );
   const { leaseLiveStatus, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(props.isActive);
   const { locateHighlight, onLocateHighlightEnd, revealRef } = props;
-  const rowRef = (row: HTMLElement | null) => {
-    const stopReveal =
-      row === null || locateHighlight != null ? undefined : revealRef?.(row, threadKey);
-    const releaseLease = leaseRowRef(row);
-    if (!stopReveal) return releaseLease;
-    return () => {
-      stopReveal();
-      releaseLease?.();
-    };
-  };
   const locateMarkRef = (node: HTMLSpanElement | null) => {
     const row = node?.parentElement;
     if (!row) return undefined;
@@ -936,6 +926,19 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       : null;
   const isWokeStatus = topStatus?.icon === "woke";
   const sessionStatusFrame = resolveSidebarSessionFrame({ status, woke: isWoke, unread: isUnread });
+  const observeFrame = sessionStatusFrame === undefined ? undefined : observeVisibleAnimation;
+  const rowRef = (row: HTMLElement | null) => {
+    const stopReveal =
+      row === null || locateHighlight != null ? undefined : revealRef?.(row, threadKey);
+    const releaseLease = leaseRowRef(row);
+    const stopAnimation = observeFrame?.(row);
+    if (!stopReveal && !stopAnimation) return releaseLease;
+    return () => {
+      stopReveal?.();
+      releaseLease?.();
+      stopAnimation?.();
+    };
+  };
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",

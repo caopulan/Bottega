@@ -1,7 +1,8 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
+import {
+  presentThreadShell,
+  type EnvironmentProject,
+  type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -54,6 +55,48 @@ describe("buildSidebarStatusGroups", () => {
     [`${envId}:${projectAlphaId}`, "Alpha Workspace"],
     [`${envId}:${projectBetaId}`, "Beta Workspace"],
   ]);
+
+  it("lists waits on another thread or background work and removes them when the wait ends", () => {
+    const source = makeShell({}).source;
+    const runId = RunId.make("run");
+    const running = {
+      ...source,
+      latestRunId: runId,
+      activeRunId: runId,
+      status: "running",
+    } as const;
+    const completed = { ...source, latestRunId: runId, status: "completed" } as const;
+    const itemsFor = (shell: EnvironmentThreadShell["source"]) =>
+      buildSidebarStatusGroups({
+        threads: [presentThreadShell(envId, shell)],
+        delegatedUnderParent: new Set(),
+        localLastVisitedAtById: {},
+        projectByKey,
+        projectDisplayNameByKey,
+        now,
+      }).flatMap((group) =>
+        group.items.map((item) => [group.kind, item.subStatus, item.thread.id]),
+      );
+
+    const waiting = [["waiting", "waiting", source.id]];
+    expect(itemsFor({ ...running, blockedOnThreadWait: true })).toEqual(waiting);
+    expect(itemsFor(running)).toEqual([["working", "working", source.id]]);
+    expect(
+      itemsFor({
+        ...completed,
+        pendingBackgroundTasks: [{ kind: "subagent", taskId: "child" }],
+      }),
+    ).toEqual(waiting);
+    expect(
+      itemsFor({
+        ...completed,
+        pendingBackgroundTasks: [
+          { kind: "monitor", taskId: "pull-request-watch:1", awaited: true },
+        ],
+      }),
+    ).toEqual(waiting);
+    expect(itemsFor(completed)).toEqual([]);
+  });
 
   it("groups sessions by canonical status colors, sorts newest first, and attaches project metadata", () => {
     const workingOlder = makeShell({

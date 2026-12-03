@@ -12613,6 +12613,7 @@
   "3cef7762c22f5fb1": "Descartar hasta que cambie el estado del proveedor",
   "da7b7ce233d0e861": "En curso",
   "5f5a85cede711811": "{count, plural, one {{count} sesión en curso} other {{count} sesiones en curso}}",
+  "5f37b6d457dbaacd": "{count, plural, one {{count} sesión en espera} other {{count} sesiones en espera}}",
   "a90177b7d4660cf1": "Requiere atención",
   "6f65a36fe8bd1da3": "{count, plural, one {{count} sesión requiere atención} other {{count} sesiones requieren atención}}",
   "1873c8e36998a324": "Con error",

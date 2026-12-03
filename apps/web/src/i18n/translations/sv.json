@@ -12626,6 +12626,7 @@
   "3cef7762c22f5fb1": "Stäng tills leverantörsstatusen ändras",
   "da7b7ce233d0e861": "Arbetar",
   "5f5a85cede711811": "{count, plural, one {{count} aktiv session} other {{count} aktiva sessioner}}",
+  "5f37b6d457dbaacd": "{count, plural, one {{count} väntande session} other {{count} väntande sessioner}}",
   "a90177b7d4660cf1": "Kräver uppmärksamhet",
   "6f65a36fe8bd1da3": "{count, plural, one {{count} session kräver uppmärksamhet} other {{count} sessioner kräver uppmärksamhet}}",
   "1873c8e36998a324": "Misslyckades",

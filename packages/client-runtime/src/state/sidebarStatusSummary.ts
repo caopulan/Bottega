@@ -8,21 +8,32 @@ import {
   filterSidebarV2VisibleThreads,
   hasUnseenCompletion,
   resolveSidebarRowStatus,
+  type SidebarThreadStatus,
 } from "./sidebarPresentation.ts";
 
-export type SidebarStatusGroupKind = "working" | "attention" | "failed" | "done";
+export type SidebarStatusGroupKind = "working" | "waiting" | "attention" | "failed" | "done";
 
-export type SidebarStatusSubKind =
-  | "preparing"
-  | "working"
-  | "goal"
-  | "approval"
-  | "input"
-  | "request"
-  | "limited"
-  | "woke"
-  | "failed"
-  | "done";
+export const SIDEBAR_STATUS_GROUP_PRIORITY: readonly SidebarStatusGroupKind[] = [
+  "attention",
+  "failed",
+  "working",
+  "waiting",
+  "done",
+];
+
+type GroupedRowStatus = Exclude<SidebarThreadStatus, "ready">;
+export type SidebarStatusSubKind = GroupedRowStatus | "goal" | "woke" | "done";
+
+const GROUP_BY_ROW_STATUS = {
+  preparing: "working",
+  working: "working",
+  waiting: "waiting",
+  approval: "attention",
+  input: "attention",
+  request: "attention",
+  limited: "attention",
+  failed: "failed",
+} as const satisfies Record<GroupedRowStatus, SidebarStatusGroupKind>;
 
 export interface SidebarStatusSessionItem {
   readonly thread: EnvironmentThreadShell;
@@ -42,6 +53,7 @@ export interface SidebarStatusGroup {
 
 const SIDEBAR_STATUS_GROUP_ORDER: readonly SidebarStatusGroupKind[] = [
   "working",
+  "waiting",
   "attention",
   "failed",
   "done",
@@ -55,32 +67,11 @@ function classifySidebarStatusSession(input: {
   const { thread, lastVisitedAt, now } = input;
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
 
-  if (status === "preparing") {
-    return { group: "working", subStatus: "preparing" };
-  }
-  if (status === "working") {
-    return {
-      group: "working",
-      subStatus: thread.goal?.status === "active" ? "goal" : "working",
-    };
-  }
-  if (status === "approval") {
-    return { group: "attention", subStatus: "approval" };
-  }
-  if (status === "input") {
-    return { group: "attention", subStatus: "input" };
-  }
-  if (status === "request") {
-    return { group: "attention", subStatus: "request" };
-  }
-  if (status === "limited") {
-    return { group: "attention", subStatus: "limited" };
-  }
-  if (status === "failed") {
-    return { group: "failed", subStatus: "failed" };
-  }
   if (status !== "ready") {
-    return null;
+    return {
+      group: GROUP_BY_ROW_STATUS[status],
+      subStatus: status === "working" && thread.goal?.status === "active" ? "goal" : status,
+    };
   }
 
   const wokeAt = threadWokeAt(thread, { now });

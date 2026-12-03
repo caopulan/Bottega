@@ -5,6 +5,7 @@ import { useThreadListNow } from "../../threads/use-thread-list-now";
 import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
 import {
   buildSidebarStatusGroups,
+  SIDEBAR_STATUS_GROUP_PRIORITY,
   type SidebarStatusGroupKind,
   type SidebarStatusGroup,
   type SidebarStatusSessionItem,
@@ -23,6 +24,11 @@ export const WORKSPACE_STATUS_META = {
     frame: "working",
     text: "text-adaptive-sky-600-400",
   },
+  waiting: {
+    label: msg("Waiting", { $context: "thread status" }),
+    frame: "waiting",
+    text: "text-foreground-muted",
+  },
   attention: { label: msg("Needs attention"), frame: "approval", text: "text-warning-foreground" },
   failed: {
     label: msg("Failed", { $context: "thread status" }),
@@ -36,7 +42,7 @@ export const WORKSPACE_STATUS_META = {
   },
 } as const satisfies Record<
   SidebarStatusGroupKind,
-  { label: string; frame: "working" | "approval" | "failed" | "done"; text: string }
+  { label: string; frame: "working" | "waiting" | "approval" | "failed" | "done"; text: string }
 >;
 
 export function useWorkspaceStatusGroups() {
@@ -119,7 +125,7 @@ export function WorkspaceStatusControls(props: {
   );
   if (props.compact) {
     const kind =
-      (["attention", "failed", "working", "done"] as const).find((kind) =>
+      SIDEBAR_STATUS_GROUP_PRIORITY.find((kind) =>
         statusGroups.some((group) => group.kind === kind),
       ) ?? "working";
     return (

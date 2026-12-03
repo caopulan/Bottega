@@ -716,6 +716,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --sidebar-status-ring-color: var(--info);
   }
 
+  &[data-status-tone="waiting"] {
+    --sidebar-status-ring-color: var(--muted-foreground);
+  }
+
   &[data-status-tone="attention"] {
     --sidebar-status-ring-color: var(--warning);
   }
@@ -783,6 +787,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   &[data-locate-tone="working"] {
     --sidebar-locate-color: var(--info);
+  }
+
+  &[data-locate-tone="waiting"] {
+    --sidebar-locate-color: var(--muted-foreground);
   }
 
   &[data-locate-tone="attention"] {
@@ -2826,7 +2834,6 @@ code {
   outline: none;
 }
 
-/* Sidebar attention status frame: flowing perimeter beam on states that need user attention. */
 @property --sidebar-beam-angle {
   syntax: "<angle>";
   initial-value: 0deg;
@@ -2860,6 +2867,10 @@ code {
 [data-sidebar-row][data-session-status="input"] {
   --session-frame-color: oklch(0.6 0.22 275);
   --session-frame-highlight: #c7d2fe;
+}
+[data-sidebar-row][data-session-status="waiting"] {
+  --session-frame-color: var(--muted-foreground);
+  --session-frame-highlight: #e4e4e7;
 }
 [data-sidebar-row][data-session-status="request"] {
   --session-frame-color: var(--guest);
@@ -2912,6 +2923,7 @@ code {
     color-mix(in srgb, var(--session-frame-color) 22%, transparent) 360deg
   );
   animation: sidebar-beam-spin 1.8s linear infinite;
+  animation-play-state: var(--visible-animation-state, paused);
 }
 [data-sidebar-row][data-session-status]::after {
   content: "";
@@ -2927,6 +2939,7 @@ code {
     transparent
   );
   animation: sidebar-sheen-sweep 1.8s ease-in-out infinite;
+  animation-play-state: var(--visible-animation-state, paused);
 }
 
 @media (prefers-reduced-motion: reduce) {

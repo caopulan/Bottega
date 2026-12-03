@@ -7,6 +7,7 @@ import {
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
+  CircleDotDashedIcon,
   FolderIcon,
   MessageCircleQuestionIcon,
   ShieldQuestionIcon,
@@ -44,6 +45,15 @@ const GROUP_META = {
     numberClassName: "text-info-foreground",
     dotClassName: "bg-info",
     headerTextClassName: "text-info-foreground",
+  },
+  waiting: {
+    title: msg("Waiting", { $context: "thread status" }),
+    ariaSummary: msg(
+      "{count, plural, one {{count} waiting session} other {{count} waiting sessions}}",
+    ),
+    numberClassName: "text-muted-foreground",
+    dotClassName: "bg-muted-foreground",
+    headerTextClassName: "text-muted-foreground",
   },
   attention: {
     title: msg("Needs attention", { $context: "sidebar footer status group heading" }),
@@ -93,6 +103,11 @@ const SUB_STATUS_META = {
     label: msg("Working", { $context: "thread status" }),
     className: "text-info-foreground",
     Icon: CircleDashedIcon,
+  },
+  waiting: {
+    label: msg("Waiting", { $context: "thread status" }),
+    className: "text-muted-foreground",
+    Icon: CircleDotDashedIcon,
   },
   goal: {
     label: msg("Goal", { $context: "thread status: working on a goal" }),

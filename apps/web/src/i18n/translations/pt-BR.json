@@ -12618,6 +12618,7 @@
   "3cef7762c22f5fb1": "Dispensar até o status do provedor mudar",
   "da7b7ce233d0e861": "Em andamento",
   "5f5a85cede711811": "{count, plural, one {{count} sessão em andamento} other {{count} sessões em andamento}}",
+  "5f37b6d457dbaacd": "{count, plural, one {{count} sessão em espera} other {{count} sessões em espera}}",
   "a90177b7d4660cf1": "Requer atenção",
   "6f65a36fe8bd1da3": "{count, plural, one {{count} sessão requer atenção} other {{count} sessões requerem atenção}}",
   "1873c8e36998a324": "Falhou",

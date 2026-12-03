@@ -256,7 +256,14 @@ export function selectSidebarProjectThreadPage<T>(input: {
   };
 }
 
-export type SidebarSessionFrame = "approval" | "input" | "request" | "failed" | "woke" | "done";
+export type SidebarSessionFrame =
+  | "approval"
+  | "input"
+  | "request"
+  | "failed"
+  | "waiting"
+  | "woke"
+  | "done";
 
 export function resolveSidebarSessionFrame(input: {
   readonly status: SidebarThreadStatus;
@@ -268,11 +275,10 @@ export function resolveSidebarSessionFrame(input: {
     case "limited":
       return "approval";
     case "input":
-      return "input";
     case "request":
-      return "request";
     case "failed":
-      return "failed";
+    case "waiting":
+      return input.status;
     default:
       return input.woke ? "woke" : input.unread ? "done" : undefined;
   }

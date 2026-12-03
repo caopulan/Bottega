@@ -12,34 +12,41 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useUiStateStore } from "../../uiStateStore";
-import { buildSidebarStatusGroups, type SidebarStatusGroupKind } from "./sidebarStatusSummary";
+import {
+  buildSidebarStatusGroups,
+  SIDEBAR_STATUS_GROUP_PRIORITY,
+  type SidebarStatusGroupKind,
+} from "./sidebarStatusSummary";
 import { CustomProjectGroupIcon } from "./CustomProjectGroupIcon";
 
 type BadgeKind = SidebarStatusGroupKind;
 
-interface GroupStatusCounts {
-  working: number;
-  attention: number;
-  failed: number;
-  done: number;
-}
+type GroupStatusCounts = Record<SidebarStatusGroupKind, number>;
 
-const EMPTY_COUNTS: GroupStatusCounts = { working: 0, attention: 0, failed: 0, done: 0 };
+const EMPTY_COUNTS: GroupStatusCounts = {
+  working: 0,
+  waiting: 0,
+  attention: 0,
+  failed: 0,
+  done: 0,
+};
 const BADGE_CLASS: Record<BadgeKind, string> = {
   attention: "bg-amber-600 text-white",
   failed: "bg-red-600 text-white",
   working: "bg-blue-600 text-white",
+  waiting: "bg-zinc-600 text-white",
   done: "bg-emerald-600 text-white",
 };
 const BADGE_LABEL: Record<BadgeKind, string> = {
   attention: msg("needs attention"),
   failed: msg("failed"),
   working: msg("working"),
+  waiting: msg("waiting"),
   done: msg("completed"),
 };
 
 function badgeOf(counts: GroupStatusCounts): { kind: BadgeKind; count: number } | null {
-  for (const kind of ["attention", "failed", "working", "done"] as const) {
+  for (const kind of SIDEBAR_STATUS_GROUP_PRIORITY) {
     if (counts[kind] > 0) return { kind, count: counts[kind] };
   }
   return null;

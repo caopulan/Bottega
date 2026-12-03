@@ -20,7 +20,7 @@ describe("shared sidebar presentation", () => {
       "active",
     );
   });
-  it("maps mobile and desktop attention animations to the same status categories", () => {
+  it("maps mobile and desktop status frames to the same categories", () => {
     const statuses = [
       "approval",
       "limited",
@@ -42,9 +42,12 @@ describe("shared sidebar presentation", () => {
       "failed",
       undefined,
       undefined,
-      undefined,
+      "waiting",
       undefined,
     ]);
+    expect(resolveSidebarSessionFrame({ status: "waiting", woke: false, unread: true })).toBe(
+      "waiting",
+    );
     expect(resolveSidebarSessionFrame({ status: "ready", woke: true, unread: true })).toBe("woke");
     expect(resolveSidebarSessionFrame({ status: "ready", woke: false, unread: true })).toBe("done");
   });
