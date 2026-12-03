@@ -2,7 +2,12 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { expect, it } from "vite-plus/test";
 import { makeThreadFixture } from "../test-fixtures";
-import { groupTaskBoards, indexTaskSessions, TASK_ACTIVITY_WINDOW_MS } from "./taskOverview.logic";
+import {
+  groupTaskBoards,
+  indexTaskSessions,
+  selectTaskOverview,
+  TASK_ACTIVITY_WINDOW_MS,
+} from "./taskOverview.logic";
 
 it("keeps physical projects and their sessions on the right machine, including empty and untagged boards", () => {
   const local = EnvironmentId.make("local");
@@ -54,4 +59,63 @@ it("keeps physical projects and their sessions on the right machine, including e
     "busy",
     "same-id",
   ]);
+});
+
+it("puts the busiest devices, tags and projects first, then lists every idle project once", () => {
+  const now = "2026-01-01T12:00:00Z";
+  const local = EnvironmentId.make("local");
+  const remote = EnvironmentId.make("remote");
+  const quiet = EnvironmentId.make("quiet");
+  const projects: EnvironmentProject[] = [];
+  const threads: ReturnType<typeof makeThreadFixture>[] = [];
+  function add(environmentId: EnvironmentId, id: string, tag: string, count: number) {
+    const projectId = ProjectId.make(id);
+    projects.push({
+      environmentId,
+      id: projectId,
+      title: id,
+      workspaceRoot: "/" + id,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: now,
+      updatedAt: now,
+      customGroup: { id: tag, name: tag, icon: null },
+    });
+    for (let i = 0; i < count; i++) {
+      threads.push(
+        makeThreadFixture({
+          id: ThreadId.make(id + i),
+          projectId,
+          environmentId,
+          latestUserMessageAt: now,
+          hasPendingApprovals: id === "approval",
+        }),
+      );
+    }
+  }
+  add(quiet, "dormant", "Alpha", 0);
+  add(remote, "other", "Alpha", 2);
+  add(local, "idle", "Studio", 0);
+  add(local, "approval", "Studio", 1);
+  add(local, "small", "Alpha", 1);
+  add(local, "busy", "Studio", 3);
+  const devices = groupTaskBoards(projects, indexTaskSessions(threads, new Set()), () =>
+    Date.parse(now),
+  );
+  const overview = selectTaskOverview(devices, null, null);
+  expect(overview.deviceIds).toEqual([local, remote, quiet]);
+  const titles = (view: typeof overview) =>
+    view.sections.flatMap((d) => d.tags.flatMap((t) => t.boards.map((b) => b.project.id)));
+  expect(overview.selectableTags.map((t) => t.name)).toEqual(["Studio", "Alpha"]);
+  expect(overview.sections.filter((s) => s.hasActivity).map((s) => s.environmentId)).toEqual([
+    local,
+    remote,
+  ]);
+  expect(titles(overview).slice(0, 4)).toEqual(["busy", "approval", "small", "other"]);
+  expect(titles(overview).slice(4).sort()).toEqual(["dormant", "idle"]);
+  expect([overview.projectCount, overview.sessionCount]).toEqual([6, 7]);
+  const filtered = selectTaskOverview(devices, null, "Alpha");
+  expect(filtered.deviceIds).toEqual([remote, local, quiet]);
+  expect(titles(filtered)).toEqual(["other", "small", "dormant"]);
+  expect([filtered.projectCount, filtered.sessionCount]).toEqual([3, 3]);
 });

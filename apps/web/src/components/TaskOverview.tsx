@@ -64,6 +64,7 @@ import { useThreadIntentPrefetch } from "./sidebar/useThreadIntentPrefetch";
 import {
   groupTaskBoards,
   indexTaskSessions,
+  selectTaskOverview,
   TASK_ACTIVITY_WINDOW_MS,
   type TaskBoard,
   type TaskSession,
@@ -323,10 +324,9 @@ function BoardGrid({
   activeId: string | null;
   titleCounts: ReadonlyMap<string, number>;
 }) {
-  const ordered = useOrderWhileOpen(boards, (board) => board.project.id, true);
   return (
     <div className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-      {ordered.map((board) => (
+      {boards.map((board) => (
         <ProjectBoard
           key={board.project.id}
           board={board}
@@ -362,18 +362,11 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
   const devices = groupTaskBoards(projects, index, (id) => toServerClock(id, now));
   const labels = new Map(identities.map((i) => [i.environmentId, i.label]));
   const deviceLabel = (id: EnvironmentId) => labels.get(id) ?? id;
-  const orderedDevices = useOrderWhileOpen(
-    devices.toSorted(
-      (a, b) =>
-        Number(b.environmentId === primary) - Number(a.environmentId === primary) ||
-        Number(connected.includes(b.environmentId)) - Number(connected.includes(a.environmentId)) ||
-        deviceLabel(a.environmentId).localeCompare(deviceLabel(b.environmentId)),
-    ),
-    (d) => d.environmentId,
-    true,
-  );
-  const tags = new Map(
-    devices.flatMap((d) => d.tags.flatMap(({ tag }) => (tag ? [[tag.id, tag] as const] : []))),
+  const devicesByLocation = devices.toSorted(
+    (a, b) =>
+      Number(b.environmentId === primary) - Number(a.environmentId === primary) ||
+      Number(connected.includes(b.environmentId)) - Number(connected.includes(a.environmentId)) ||
+      deviceLabel(a.environmentId).localeCompare(deviceLabel(b.environmentId)),
   );
   const allBoards = devices.flatMap((d) => d.tags.flatMap((s) => s.boards));
   let nextTick = now + 60_000 - (now % 60_000);
@@ -389,22 +382,15 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
   }
   const tick = useDeadlinePassed(nextTick);
   if (tick) setNow(Date.now);
-  const activeDevice = devices.some((d) => d.environmentId === deviceFilter) ? deviceFilter : null;
-  const deviceGroups = orderedDevices.filter(
-    (d) => activeDevice === null || d.environmentId === activeDevice,
-  );
-  const selectableTags = [...tags.values()]
-    .filter((tag) => deviceGroups.some((d) => d.tags.some((t) => t.tag?.id === tag.id)))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const activeTag = selectableTags.some((tag) => tag.id === tagFilter) ? tagFilter : null;
-  const visibleDevices = deviceGroups
-    .map((device) => ({
-      ...device,
-      tags: device.tags.filter((section) => activeTag === null || section.tag?.id === activeTag),
-    }))
-    .filter((device) => device.tags.length > 0);
-  const visibleBoards = visibleDevices.flatMap((d) => d.tags.flatMap((s) => s.boards));
-  const visibleSessions = visibleBoards.reduce((total, board) => total + board.sessions.length, 0);
+  const {
+    activeDevice,
+    activeTag,
+    deviceIds,
+    selectableTags,
+    sections,
+    projectCount,
+    sessionCount,
+  } = selectTaskOverview(devicesByLocation, deviceFilter, tagFilter);
   const openSession = (item: TaskSession) => {
     onClose();
     void navigate({
@@ -475,7 +461,7 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
             <XIcon />
           </Button>
         </div>
-        {(devices.length > 1 || tags.size > 0) && (
+        {(devices.length > 1 || selectableTags.length > 0) && (
           <div className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
             {devices.length > 1 && (
               <div
@@ -487,17 +473,17 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
                   <MonitorIcon aria-hidden className="size-3.5" />
                   {gt("All devices")}
                 </FilterChip>
-                {orderedDevices.map((d) => (
+                {deviceIds.map((id) => (
                   <FilterChip
-                    key={d.environmentId}
-                    selected={activeDevice === d.environmentId}
+                    key={id}
+                    selected={activeDevice === id}
                     onSelect={() => {
-                      setDeviceFilter(d.environmentId);
+                      setDeviceFilter(id);
                       setTagFilter(null);
                     }}
                   >
-                    <DeviceIcon id={d.environmentId} />
-                    {deviceLabel(d.environmentId)}
+                    <DeviceIcon id={id} />
+                    {deviceLabel(id)}
                   </FilterChip>
                 ))}
               </div>
@@ -530,13 +516,11 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </header>
-      <div className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
-        {visibleDevices.map((device) => {
-          const sections = device.tags;
-          const boards = sections.flatMap((s) => s.boards);
-          const titleCounts = new Map<string, number>();
-          for (const { project } of boards)
-            titleCounts.set(project.title, (titleCounts.get(project.title) ?? 0) + 1);
+      <div
+        key={JSON.stringify([activeDevice, activeTag])}
+        className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5"
+      >
+        {sections.map((device, index) => {
           const envNow = toServerClock(device.environmentId, now);
           const activeId =
             shownTarget?.kind === "server" &&
@@ -545,10 +529,15 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
               : null;
           return (
             <section
-              key={device.environmentId}
+              key={`${device.environmentId}:${device.hasActivity}`}
               aria-label={deviceLabel(device.environmentId)}
               className="space-y-3"
             >
+              {!device.hasActivity && sections[index - 1]?.hasActivity && (
+                <h3 className="border-t border-border/70 pt-4 text-xs font-medium text-muted-foreground">
+                  {gt("No recent sessions")}
+                </h3>
+              )}
               {devices.length > 1 && (
                 <div className="flex min-w-0 items-center gap-2.5 border-b border-border/70 pb-2">
                   <DeviceIcon id={device.environmentId} />
@@ -560,14 +549,14 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
                   )}
                   <span className="ms-auto shrink-0 text-xs text-muted-foreground">
                     {gt("{count, plural, one {{count} project} other {{count} projects}}", {
-                      count: boards.length,
+                      count: device.projectCount,
                     })}
                   </span>
                 </div>
               )}
-              {sections.map(({ tag, boards: groupBoards }) => (
+              {device.tags.map(({ tag, boards: groupBoards }) => (
                 <section key={tag?.id ?? ""} className="space-y-2">
-                  {(device.tags.length > 1 || tag) && (
+                  {(device.showTagNames || tag) && (
                     <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                       {tag ? (
                         <CustomProjectGroupIcon group={tag} className="size-3.5" />
@@ -582,7 +571,7 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
                     actions={actions}
                     activeId={activeId}
                     now={envNow}
-                    titleCounts={titleCounts}
+                    titleCounts={device.titleCounts}
                   />
                 </section>
               ))}
@@ -602,13 +591,13 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
       <footer className="flex shrink-0 items-center gap-2 border-t border-border/65 px-4 py-2 text-2xs text-muted-foreground sm:px-6">
         <span>
           {gt("{count, plural, one {{count} project} other {{count} projects}}", {
-            count: visibleBoards.length,
+            count: projectCount,
           })}
         </span>
         <span aria-hidden>·</span>
         <span>
           {gt("{count, plural, one {{count} active session} other {{count} active sessions}}", {
-            count: visibleSessions,
+            count: sessionCount,
           })}
         </span>
         {recent.loading && (

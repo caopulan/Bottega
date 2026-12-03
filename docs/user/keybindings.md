@@ -12,6 +12,7 @@ Hold Command on macOS or Ctrl on Windows and Linux for half a second to open **T
 Keep the key held to browse projects by device and tag. Click a session to open it or a project
 to resume its work. Release the key to dismiss the overview. Each project shows sessions that
 are running or had activity in the last 30 minutes. The plus button opens a draft in that project.
+Devices, tags, and projects with more active sessions appear first. Idle projects follow the active ones.
 To browse hands-free, open **Task overview** from the command palette. Escape closes it.
 You can also assign it another shortcut in **Settings → Keybindings**.
 
