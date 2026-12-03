@@ -142,7 +142,15 @@ export function installCommandPaletteCommands(
           '[role="alertdialog"], [role="dialog"]:not([data-app-modal])',
         ),
       ].some((dialog) => dialog.checkVisibility({ visibilityProperty: true })),
-    () => dispatchCommandPalette({ _tag: "ToggleMode", mode: "task-overview" }),
+    () => {
+      dispatchCommandPalette({ _tag: "ToggleMode", mode: "task-overview" });
+      // A click or another shortcut may replace the overlay before the key comes up.
+      const opened = useCommandPaletteStore.getState();
+      return () => {
+        if (useCommandPaletteStore.getState() === opened)
+          dispatchCommandPalette({ _tag: "SetOpen", open: false });
+      };
+    },
   );
   return () => {
     disposeHold();

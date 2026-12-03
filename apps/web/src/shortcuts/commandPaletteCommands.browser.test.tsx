@@ -42,13 +42,21 @@ describe("command palette shortcuts", () => {
     const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
     const hold = async () => {
       await userEvent.keyboard(`{${modifier}>}`);
-      vi.advanceTimersByTime(1000);
-      await userEvent.keyboard(`{/${modifier}}`);
+      vi.advanceTimersByTime(500);
     };
     await hold();
     expect(useCommandPaletteStore.getState().open).toBe(false);
+    await userEvent.keyboard(`{/${modifier}}`);
     await screen.rerender(surface(true));
     await hold();
+    expect(useCommandPaletteStore.getState()).toMatchObject({ open: true, mode: "task-overview" });
+    await userEvent.keyboard(`{/${modifier}}`);
+    expect(useCommandPaletteStore.getState().open).toBe(false);
+
+    await hold();
+    dispatchCommandPalette({ _tag: "SetOpen", open: false });
+    dispatchCommandPalette({ _tag: "ToggleMode", mode: "task-overview" });
+    await userEvent.keyboard(`{/${modifier}}`);
     expect(useCommandPaletteStore.getState()).toMatchObject({ open: true, mode: "task-overview" });
   });
 

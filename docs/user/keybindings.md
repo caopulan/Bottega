@@ -8,12 +8,12 @@ actions menu. **Reset to default** brings it back.
 
 ## Task overview
 
-Hold Command on macOS or Ctrl on Windows and Linux for one second to open **Task overview**.
-Release the key to browse projects by device and tag. Each project shows sessions that are
-running or had activity in the last 30 minutes. Click a session to open it, or click a project
-to resume its work. The plus button opens a draft in that project on the selected device.
-Press Escape to return to your previous view. You can also search for **Task overview** in
-the command palette or assign it another shortcut in **Settings → Keybindings**.
+Hold Command on macOS or Ctrl on Windows and Linux for half a second to open **Task overview**.
+Keep the key held to browse projects by device and tag. Click a session to open it or a project
+to resume its work. Release the key to dismiss the overview. Each project shows sessions that
+are running or had activity in the last 30 minutes. The plus button opens a draft in that project.
+To browse hands-free, open **Task overview** from the command palette. Escape closes it.
+You can also assign it another shortcut in **Settings → Keybindings**.
 
 ## Composer controls
 

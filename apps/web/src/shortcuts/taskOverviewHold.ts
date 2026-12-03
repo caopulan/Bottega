@@ -2,9 +2,10 @@
 export function installTaskOverviewHold(
   modifier: "Meta" | "Control",
   canOpen: () => boolean,
-  onHold: () => void,
+  onHold: () => () => void,
 ): () => void {
   let timer: number | undefined;
+  let releaseOverview: (() => void) | undefined;
   const down = new Set<string>();
   const cancel = () => {
     window.clearTimeout(timer);
@@ -13,6 +14,9 @@ export function installTaskOverviewHold(
   const reset = () => {
     cancel();
     down.clear();
+    const release = releaseOverview;
+    releaseOverview = undefined;
+    release?.();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const key = event.code || event.key;
@@ -33,8 +37,8 @@ export function installTaskOverviewHold(
       return;
     }
     timer = window.setTimeout(() => {
-      if (canOpen()) onHold();
-    }, 1000);
+      if (canOpen()) releaseOverview = onHold();
+    }, 500);
   };
   const onKeyUp = (event: KeyboardEvent) => {
     // macOS can omit the letter keyup in a Command chord.
@@ -51,7 +55,8 @@ export function installTaskOverviewHold(
   window.addEventListener("wheel", cancel, { ...options, passive: true });
   window.addEventListener("paste", cancel, options);
   window.addEventListener("compositionstart", cancel, options);
-  window.addEventListener("blur", reset, options);
+  // Moving focus from the composer into the overview also blurs an element.
+  window.addEventListener("blur", reset, { signal: events.signal });
   document.addEventListener("visibilitychange", reset, options);
   return () => {
     events.abort();
