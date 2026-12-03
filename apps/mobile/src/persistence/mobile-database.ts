@@ -7,6 +7,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { SQLiteDatabase } from "expo-sqlite";
 
+const IS_IOS = process.env.EXPO_OS === "ios";
+
 const DATABASE_NAME = "t3code-client.db";
 const DATABASE_SCHEMA_VERSION = 1;
 
@@ -124,7 +126,9 @@ const makeAvailable = Effect.gen(function* () {
     Effect.tryPromise({
       try: async () => {
         const SQLite = await import("expo-sqlite");
-        return SQLite.openDatabaseAsync(DATABASE_NAME);
+        return IS_IOS && typeof SQLite.openDatabaseSync === "function"
+          ? SQLite.openDatabaseSync(DATABASE_NAME)
+          : SQLite.openDatabaseAsync(DATABASE_NAME);
       },
       catch: databaseError("open"),
     }),
@@ -137,6 +141,21 @@ const makeAvailable = Effect.gen(function* () {
 
   yield* Effect.tryPromise({
     try: async () => {
+      // A complete cache can reopen without taking the SQLite writer lock. Check the tables
+      // too so a partial schema with a version marker is still repaired.
+      if (IS_IOS && typeof database.getFirstSync === "function") {
+        const current = database.getFirstSync<{ ready: number }>(
+          `SELECT 1 AS ready FROM pragma_user_version, pragma_journal_mode
+           WHERE user_version = ? AND journal_mode = 'wal'
+             AND (SELECT count(*) FROM sqlite_schema WHERE name IN
+               ('client_cache', 'client_cache_environment_updated', 'client_preferences')) = 3`,
+          DATABASE_SCHEMA_VERSION,
+        );
+        if (current) {
+          database.execSync("PRAGMA foreign_keys = ON");
+          return;
+        }
+      }
       await database.execAsync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
       const schema = await database.getFirstAsync<{ readonly user_version: number }>(
         "PRAGMA user_version",
@@ -169,6 +188,9 @@ const makeAvailable = Effect.gen(function* () {
     },
     catch: databaseError("migrate"),
   });
+
+  const readPreferencesSql =
+    "SELECT payload, updated_at AS updatedAt FROM client_preferences WHERE singleton = 1";
 
   return MobileDatabase.of({
     loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {
@@ -309,15 +331,16 @@ const makeAvailable = Effect.gen(function* () {
         })),
       ),
     ),
-    loadPreferencesJson: Effect.tryPromise({
-      try: () =>
-        database.getFirstAsync<StoredPreferencesJson>(
-          `SELECT payload, updated_at AS updatedAt
-                 FROM client_preferences
-                 WHERE singleton = 1`,
-        ),
-      catch: databaseError("load-preferences"),
-    }).pipe(Effect.map(Option.fromNullishOr)),
+    loadPreferencesJson: (IS_IOS && typeof database.getFirstSync === "function"
+      ? Effect.try({
+          try: () => database.getFirstSync<StoredPreferencesJson>(readPreferencesSql),
+          catch: databaseError("load-preferences"),
+        })
+      : Effect.tryPromise({
+          try: () => database.getFirstAsync<StoredPreferencesJson>(readPreferencesSql),
+          catch: databaseError("load-preferences"),
+        })
+    ).pipe(Effect.map(Option.fromNullishOr)),
     savePreferencesJson: Effect.fn("MobileDatabase.savePreferencesJson")((payload, updatedAt) =>
       Effect.tryPromise({
         try: () =>

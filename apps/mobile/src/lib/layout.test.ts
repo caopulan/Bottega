@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   alignListPaneToHinge,
   deriveLayout,
+  windowHasColumnsBeforeMetrics,
   deriveThreadArrangementSizing,
   deriveThreadWorkLogSizing,
   deriveWorkspacePaneLayout,
@@ -221,5 +222,48 @@ describe("alignListPaneToHinge", () => {
     };
     expect(alignListPaneToHinge(narrowList)).toBe(layout);
     expect(alignListPaneToHinge(narrowDetail)).toBe(layout);
+  });
+});
+
+describe("windowHasColumnsBeforeMetrics", () => {
+  it("waits for native geometry until a resizable window has a reliable size class", () => {
+    for (const window of [
+      { width: 0, height: 0 },
+      { width: 760, height: 800 },
+    ]) {
+      expect(
+        windowHasColumnsBeforeMetrics({
+          isPad: true,
+          window,
+          screen: { width: 1194, height: 834 },
+        }),
+      ).toBeUndefined();
+    }
+  });
+
+  it("resolves narrow windows and full-screen expanded iPads without waiting for metrics", () => {
+    expect(
+      windowHasColumnsBeforeMetrics({
+        isPad: false,
+        window: { width: 393, height: 852 },
+        screen: { width: 393, height: 852 },
+      }),
+    ).toBe(false);
+
+    expect(
+      windowHasColumnsBeforeMetrics({
+        isPad: true,
+        window: { width: 1194, height: 834 },
+        screen: { width: 834, height: 1194 },
+      }),
+    ).toBe(true);
+
+    expect(
+      windowHasColumnsBeforeMetrics({
+        isPad: false,
+        window: { width: 800, height: 800 },
+        screen: { width: 800, height: 800 },
+      }),
+    ).toBeUndefined();
   });
 });

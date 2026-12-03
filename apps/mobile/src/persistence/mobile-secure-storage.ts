@@ -4,6 +4,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SecureStore from "expo-secure-store";
 
+const IS_IOS = process.env.EXPO_OS === "ios";
+
 const MobileSecureStorageOperation = Schema.Literals(["read", "write", "delete"]);
 
 export class MobileSecureStorageError extends Schema.TaggedError<MobileSecureStorageError>()(
@@ -29,12 +31,13 @@ export class MobileSecureStorage extends Context.Service<
 >()("@t3tools/mobile/persistence/mobile-secure-storage/MobileSecureStorage") {}
 
 const make = MobileSecureStorage.of({
-  getItem: Effect.fn("MobileSecureStorage.getItem")((key) =>
-    Effect.tryPromise({
-      try: () => SecureStore.getItemAsync(key),
-      catch: (cause) => new MobileSecureStorageError({ operation: "read", key, cause }),
-    }),
-  ),
+  getItem: Effect.fn("MobileSecureStorage.getItem")((key) => {
+    const failure = (cause: unknown) =>
+      new MobileSecureStorageError({ operation: "read", key, cause });
+    return IS_IOS && typeof SecureStore.getItem === "function"
+      ? Effect.try({ try: () => SecureStore.getItem(key), catch: failure })
+      : Effect.tryPromise({ try: () => SecureStore.getItemAsync(key), catch: failure });
+  }),
   setItem: Effect.fn("MobileSecureStorage.setItem")((key, value) =>
     Effect.tryPromise({
       try: () => SecureStore.setItemAsync(key, value),

@@ -4,7 +4,7 @@ import * as Linking from "expo-linking";
 import { AppState, Dimensions, Platform } from "react-native";
 
 import { environmentCatalog } from "../../../connection/catalog";
-import { deriveLayout } from "../../../lib/layout";
+import { deriveLayout, windowHasColumnsBeforeMetrics } from "../../../lib/layout";
 import {
   NATIVE_METRICS_TIMEOUT_MS,
   nativeWorkspaceColumnsSupportedFor,
@@ -146,22 +146,25 @@ export function settingsLinkPage() {
 /**
  * Where a cold start without a link opens. A window that starts with columns reopens the last
  * chat beside the list instead of an empty detail column; a compact window opens on the list.
- * It waits for the first layout metrics as long as the workspace itself does.
  */
 export async function launchWorkspaceURL(): Promise<string | null> {
   if (!REMEMBERS) return null;
-  const metrics = firstNativeLayoutMetrics(NATIVE_METRICS_TIMEOUT_MS);
+  const knownColumns = currentNativeLayoutMetrics()
+    ? workspaceHasColumns()
+    : windowHasColumnsBeforeMetrics({
+        isPad: Platform.OS === "ios" && Platform.isPad,
+        window: Dimensions.get("window"),
+        screen: Dimensions.get("screen"),
+      });
+  if (knownColumns === false) return null;
+  const metrics =
+    knownColumns === undefined ? firstNativeLayoutMetrics(NATIVE_METRICS_TIMEOUT_MS) : null;
   await hydrateWorkspaceSelections();
   const thread = selections.threads;
-  // Read the chat's cached copy while the layout metrics are still on their way.
-  if (thread) {
-    startOpeningEnvironmentThread(
-      thread.environmentId as EnvironmentId,
-      thread.threadId as ThreadId,
-    );
-  }
+  if (!thread) return null;
+  startOpeningEnvironmentThread(thread.environmentId as EnvironmentId, thread.threadId as ThreadId);
   await metrics;
-  if (!thread || !workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
+  if (!workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
   // createURL runs encodeURI over its path, which would encode each segment a second time.
   return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
 }

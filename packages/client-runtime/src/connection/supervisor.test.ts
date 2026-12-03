@@ -186,6 +186,7 @@ function recordLogs(logs: Array<unknown>, annotations?: Array<unknown>) {
 
 const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?: {
   readonly networkStatus?: NetworkStatus;
+  readonly prepareReplacementOnResume?: boolean;
   readonly prepare?: (
     attempt: number,
     target: ConnectionTarget,
@@ -293,6 +294,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
     Layer.succeed(
       ConnectionWakeups.ConnectionWakeups,
       ConnectionWakeups.ConnectionWakeups.of({
+        prepareReplacementOnResume: options?.prepareReplacementOnResume ?? false,
         changes: SubscriptionRef.changes(wakeups).pipe(
           Stream.drop(1),
           Stream.map((event) => event.reason),
@@ -1363,6 +1365,92 @@ describe("EnvironmentSupervisor", () => {
         (state) => state.phase === "connected" && state.generation === 2,
       );
       expect(yield* Ref.get(harness.hostChecks)).toEqual(["RelayConnectionTarget"]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "hands an iOS resume directly to a ready replacement while the old socket is silent",
+    () =>
+      Effect.gen(function* () {
+        const probeStarted = yield* Deferred.make<void>();
+        const replacementReady = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          prepareReplacementOnResume: true,
+          prepare: (_, target) => Effect.succeed({ ...PREPARED_CONNECTION, target }),
+          probe: () => Deferred.succeed(probeStarted, undefined).pipe(Effect.andThen(Effect.never)),
+          ready: (n) => (n === 2 ? Deferred.await(replacementReady) : Effect.void),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(
+          { ...LAN_ROUTE, enabled: true },
+          {
+            initiallyDesired: true,
+          },
+        ).pipe(Effect.provide(harness.dependencies));
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        const incumbent = yield* SubscriptionRef.get(supervisor.session);
+        yield* harness.wake("application-active-long");
+        yield* Deferred.await(probeStarted);
+        yield* TestClock.adjust("121 millis");
+        expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+        expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+        yield* Deferred.succeed(replacementReady, undefined);
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+        yield* supervisor.disconnect;
+        yield* awaitState(supervisor.state, (state) => state.phase === "available");
+        expect(yield* Ref.get(harness.releaseCount)).toBe(2);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("retains a responding iOS socket and closes the provisional connection", () =>
+    Effect.gen(function* () {
+      const probe = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({
+        prepareReplacementOnResume: true,
+        prepare: (_, target) => Effect.succeed({ ...PREPARED_CONNECTION, target }),
+        probe: () => Deferred.await(probe),
+        ready: (n) => (n === 2 ? Effect.never : Effect.void),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(
+        { ...LAN_ROUTE, enabled: true },
+        {
+          initiallyDesired: true,
+        },
+      ).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      const incumbent = yield* SubscriptionRef.get(supervisor.session);
+      yield* harness.wake("application-active-probe");
+      yield* TestClock.adjust("121 millis");
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      yield* Deferred.succeed(probe, undefined);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+      expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("disconnecting during an iOS handover closes both sockets", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepareReplacementOnResume: true,
+        prepare: (_, target) => Effect.succeed({ ...PREPARED_CONNECTION, target }),
+        probe: () => Effect.never,
+        ready: (n) => (n === 2 ? Effect.never : Effect.void),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(
+        { ...LAN_ROUTE, enabled: true },
+        { initiallyDesired: true },
+      ).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* harness.wake("application-active-long");
+      yield* TestClock.adjust("121 millis");
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      yield* supervisor.disconnect;
+      yield* awaitState(supervisor.state, (state) => state.phase === "available");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(2);
+      expect(Option.isNone(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

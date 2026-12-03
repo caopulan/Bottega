@@ -17,7 +17,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import Constants from "expo-constants";
 import * as Network from "expo-network";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
@@ -113,6 +113,7 @@ const networkPathChanges = Stream.callback<"network-changed">((queue) =>
 );
 
 const layerWakeups = Wakeups.layer({
+  prepareReplacementOnResume: Platform.OS === "ios",
   changes: Stream.mergeAll(
     [
       Stream.callback<"application-active-probe" | "application-active-long">((queue) =>
@@ -125,7 +126,7 @@ const layerWakeups = Wakeups.layer({
                 backgroundedAtMs = Date.now();
                 return;
               }
-              if (state === "active") {
+              if (state === "active" && (backgroundedAtMs !== null || Platform.OS !== "ios")) {
                 Queue.offerUnsafe(
                   queue,
                   mobileApplicationActiveWakeup(backgroundedAtMs, Date.now()),

@@ -11,9 +11,11 @@ const { getStateFromPath } = requireFromNative("@react-navigation/core") as {
 const ENVIRONMENT_ID = "environment-1";
 const MCP_THREAD_ID = "mcp:7b5c0f3e-2a41-4c8e-9d6b-1f2e3a4b5c6d";
 
+const screenSize = vi.hoisted(() => ({ width: 1180, height: 820 }));
+
 vi.mock("react-native", () => ({
   AppState: { addEventListener: vi.fn() },
-  Dimensions: { get: () => ({ width: 1180, height: 820 }) },
+  Dimensions: { get: () => screenSize },
   Platform: { OS: "ios" },
 }));
 // The real createURL, configured as a development build with the dev scheme.
@@ -48,7 +50,7 @@ vi.mock("../../../native/NativeWorkspaceColumns", () => ({
   NATIVE_METRICS_TIMEOUT_MS: 0,
   nativeWorkspaceColumnsSupportedFor: () => true,
 }));
-vi.mock("../../../lib/layout", () => ({ deriveLayout: () => ({ usesSplitView: true }) }));
+
 // The environment catalog and the chat's snapshot have not loaded yet, as on a cold start.
 vi.mock("../../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: { isReady: false } },
@@ -64,6 +66,7 @@ vi.mock("../../../state/threads", () => ({
 }));
 
 import { launchWorkspaceURL } from "./workspace-selection-store";
+import { startOpeningEnvironmentThread } from "../../../state/threads";
 
 it("reopens a remembered chat whose id has reserved characters at that same chat", async () => {
   const url = await launchWorkspaceURL();
@@ -77,4 +80,15 @@ it("reopens a remembered chat whose id has reserved characters at that same chat
     name: "Thread",
     params: { environmentId: ENVIRONMENT_ID, threadId: MCP_THREAD_ID },
   });
+});
+
+it("opens Home without subscribing to a remembered chat outside the compact viewport", async () => {
+  vi.mocked(startOpeningEnvironmentThread).mockClear();
+  screenSize.width = 393;
+  try {
+    expect(await launchWorkspaceURL()).toBeNull();
+    expect(startOpeningEnvironmentThread).not.toHaveBeenCalled();
+  } finally {
+    screenSize.width = 1180;
+  }
 });
