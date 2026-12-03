@@ -21,6 +21,7 @@ export {
 } from "@t3tools/client-runtime/state/sidebar-presentation";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useCommandPaletteStore } from "../commandPaletteStore";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -695,6 +696,7 @@ function createModifierHoldStore(delayMs: number): ClockStore<boolean> {
 const threadJumpModifierHold = createModifierHoldStore(THREAD_JUMP_HINT_SHOW_DELAY_MS);
 
 function subscribeToThreadJumpHintInputs(listener: () => void): () => void {
+  const unsubscribePalette = useCommandPaletteStore.subscribe(listener);
   const unsubscribeHold = threadJumpModifierHold.subscribe(listener);
   // The snapshot reads the modifiers; the hold stays silent when it is true across a change.
   const unsubscribeModifiers = shortcutModifierStore.subscribe(listener);
@@ -709,6 +711,7 @@ function subscribeToThreadJumpHintInputs(listener: () => void): () => void {
     unsubscribeTerminals();
     unsubscribeRightPanels();
     unsubscribeModelPicker();
+    unsubscribePalette();
   };
 }
 
@@ -725,6 +728,7 @@ export function useThreadJumpHintsVisible(
     subscribeToThreadJumpHintInputs,
     () =>
       threadJumpModifierHold.getSnapshot() &&
+      !useCommandPaletteStore.getState().open &&
       shouldShowThreadJumpHintsForModifiers(shortcutModifierStore.getSnapshot(), keybindings, {
         platform: navigator.platform,
         context: threadShortcutContext(routeThreadRef),

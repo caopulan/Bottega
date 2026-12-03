@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   isListedSettledThread,
@@ -96,6 +97,27 @@ export function useOlderSettledShelfGrowth(
   useEffect(() => {
     if (wanted !== pages) grow(wanted);
   }, [wanted, pages, grow]);
+}
+
+/** Mounts just the omitted settled pages that can still fall inside a recent activity window. */
+export function useRecentSettledRows(scopes: readonly OlderSettledScope[], sinceMs: number) {
+  const { environments, pages, grow, loading, failed, retry } = useOlderSettledShelf({
+    scopes,
+    expanded: true,
+    visibleCount: 0,
+  });
+  let wanted = pages;
+  for (const [environmentId, entry] of environments) {
+    const { frontier, status } = entry.pages;
+    if (!entry.older?.counts.size || status !== "ready" || !frontier) continue;
+    if (Date.parse(frontier.settledAt) < toServerClock(environmentId, sinceMs)) continue;
+    wanted = new Map(wanted).set(environmentId, (pages.get(environmentId) ?? 0) + 1);
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands the mounted server pages until each frontier crosses the activity cutoff
+  useEffect(() => {
+    if (wanted !== pages) grow(wanted);
+  }, [grow, pages, wanted]);
+  return { loading: loading || wanted !== pages, failed, retry };
 }
 
 /**

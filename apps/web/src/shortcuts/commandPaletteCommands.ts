@@ -1,5 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 
 import {
   dispatchCommandPalette,
@@ -16,6 +17,8 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
+import { installTaskOverviewHold } from "./taskOverviewHold";
+import { isModelPickerOpen } from "../modelPickerVisibility";
 
 function consume(event: KeyboardEvent): void {
   event.preventDefault();
@@ -54,7 +57,7 @@ export function installCommandPaletteCommands(
       onKeyDown: (event) => {
         if (event.isComposing || event.keyCode === 229 || event.key !== "Escape") return false;
         const { open, mode } = useCommandPaletteStore.getState();
-        if (!open || mode === "command") return false;
+        if (!open || (mode !== "files" && mode !== "content")) return false;
         consume(event);
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "BackToCommand" });
@@ -101,6 +104,7 @@ export function installCommandPaletteCommands(
         void router.navigate({ to: "/usage" });
       },
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
+      "taskOverview.toggle": toggleOverlay("taskOverview.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
       "projectSearch.toggle": toggleOverlay("projectSearch.toggle"),
     },
@@ -126,7 +130,18 @@ export function installCommandPaletteCommands(
     },
   );
 
+  const disposeHold = installTaskOverviewHold(
+    isMacPlatform(navigator.platform) ? "Meta" : "Control",
+    () =>
+      isCommandPaletteMounted() &&
+      !useCommandPaletteStore.getState().open &&
+      !isModelPickerOpen() &&
+      !document.activeElement?.closest("[data-keybinding-capture]") &&
+      !document.querySelector('[role="alertdialog"], [role="dialog"]:not([data-app-modal])'),
+    () => dispatchCommandPalette({ _tag: "ToggleMode", mode: "task-overview" }),
+  );
   return () => {
+    disposeHold();
     disposeEscape();
     disposeCommands();
   };

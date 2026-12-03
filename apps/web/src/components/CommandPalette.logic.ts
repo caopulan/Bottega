@@ -78,7 +78,7 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
-export type SearchOverlayMode = "command" | "files" | "content";
+export type SearchOverlayMode = "command" | "files" | "content" | "task-overview";
 
 interface WorkspaceFolderPickerTarget {
   readonly thread: ScopedThreadRef;
@@ -926,6 +926,7 @@ export function errorMessage(error: unknown, resolve: MessageResolver = m): stri
 
 const OVERLAY_MODE_BY_COMMAND = {
   "commandPalette.toggle": "command",
+  "taskOverview.toggle": "task-overview",
   "filePicker.toggle": "files",
   "projectSearch.toggle": "content",
 } as const satisfies Partial<Record<string, SearchOverlayMode>>;

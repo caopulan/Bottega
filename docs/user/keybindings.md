@@ -6,6 +6,15 @@ also lists the command IDs and defaults available in your version.
 To free a default shortcut for another command, choose **Unassign** from its row's
 actions menu. **Reset to default** brings it back.
 
+## Task overview
+
+Hold Command on macOS or Ctrl on Windows and Linux for one second to open **Task overview**.
+Release the key to browse projects by device and tag. Each project shows sessions that are
+running or had activity in the last 30 minutes. Click a session to open it, or click a project
+to resume its work. The plus button opens a draft in that project on the selected device.
+Press Escape to return to your previous view. You can also search for **Task overview** in
+the command palette or assign it another shortcut in **Settings → Keybindings**.
+
 ## Composer controls
 
 `mod+shift+d` starts dictation in the focused editor, or the composer, and finishes it on the next press;

@@ -70,6 +70,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  LayoutGridIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -313,6 +314,7 @@ import { readIssueListPreferences } from "~/components/issue/issueListPreference
 import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
+import { TaskOverview } from "./TaskOverview";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -367,7 +369,11 @@ export function CommandPalette({ children }: { children: ReactNode }) {
             eventDetails.cancel();
             return;
           }
-          if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
+          if (
+            !open &&
+            eventDetails.reason === "escape-key" &&
+            (state.mode === "files" || state.mode === "content")
+          ) {
             eventDetails.cancel();
             dispatchCommandPalette({ _tag: "BackToCommand" });
             return;
@@ -404,6 +410,26 @@ function CommandPaletteDialog(props: {
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
+
+  if (props.mode === "task-overview") {
+    return (
+      <CommandDialogPopup
+        overview
+        aria-label={gt("Task overview")}
+        data-command-palette="true"
+        data-palette-mode="task-overview"
+        initialFocus={(interaction) =>
+          interaction === "touch"
+            ? false
+            : (document.querySelector<HTMLElement>('[data-palette-mode="task-overview"]') ?? true)
+        }
+        finalFocus={getCommandPaletteReturnFocus}
+        onBackdropPointerDown={() => props.setOpen(false)}
+      >
+        <TaskOverview onClose={() => props.setOpen(false)} />
+      </CommandDialogPopup>
+    );
+  }
 
   return (
     <CommandDialogPopup
@@ -1686,6 +1712,17 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+
+  actionItems.push({
+    kind: "action",
+    value: "action:task-overview",
+    title: gt("Task overview"),
+    searchTerms: ["projects", "devices", "tags", "active sessions", "boards"],
+    icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+    keepOpen: true,
+    shortcutCommand: "taskOverview.toggle",
+    run: async () => dispatchCommandPalette({ _tag: "ToggleMode", mode: "task-overview" }),
+  });
 
   actionItems.push({
     kind: "action",
