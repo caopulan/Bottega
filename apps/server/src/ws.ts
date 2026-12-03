@@ -2043,6 +2043,7 @@ export const layerWsRpc = (
           bots: bots.available,
           botWorkspaces: bots.available,
           botChatWorkspaces: bots.available,
+          botAutomaticMemory: bots.available,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
           threadContextSources: true,
@@ -2551,8 +2552,7 @@ export const layerWsRpc = (
         [WS_METHODS.botWorkAnswer]: (input) => bots.command((service) => service.answer(input)),
         [WS_METHODS.botWorkAct]: (input) => bots.command((service) => service.act(input)),
         [WS_METHODS.botProposals]: (input) => bots.query((service) => service.proposals(input)),
-        [WS_METHODS.botDecideMemory]: (input) =>
-          bots.command((service) => service.decide(input, currentSessionId)),
+        [WS_METHODS.botDecideMemory]: (input) => bots.command((service) => service.decide(input)),
         [WS_METHODS.botWorkspaceList]: (input) =>
           bots.stream((s) =>
             s.workspace.observe(
@@ -2580,6 +2580,8 @@ export const layerWsRpc = (
               Effect.andThen(s.changed),
             ),
           ),
+        [WS_METHODS.botMemoryStatus]: (input) => bots.query((s) => s.maintenance.status(input)),
+        [WS_METHODS.botMemoryManage]: (input) => bots.command((s) => s.maintenance.manage(input)),
         [WS_METHODS.botMemoryRead]: (input) => bots.stream((s) => s.watchMemory(input)),
         [WS_METHODS.botMemorySave]: (input) =>
           bots.command((service) => service.saveMemory(input, currentSessionId)),

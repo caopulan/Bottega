@@ -5,8 +5,7 @@ import {
   type BotEditMemoryInput,
   type BotDecideMemory,
   type BotDocRef,
-  type BotMemoryProposal,
-  type ProjectId,
+  ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { digest } from "./botWorkspaceDisk.ts";
@@ -70,13 +69,22 @@ export const make = Effect.gen(function* () {
     threadId: ThreadId,
     input: typeof BotSuggestMemoryInput.Type,
   ) {
+    yield* store.requireEnabled;
+    const [old] = yield* sql<{
+      id: string;
+      body: string;
+    }>`SELECT id,body FROM bot_memory_proposals WHERE thread_id=${threadId} AND request_id=${input.requestId} AND decision IS NOT NULL`;
+    if (old) {
+      if (old.body !== input.text) return yield* conflict();
+      return old.id;
+    }
     const ref = yield* writer(threadId);
     const key = digest(threadId + "\0" + input.requestId);
     yield* store.workspace.mutate(
       ref,
       threadId,
       [{ document: "MEMORY.md", update: () => Effect.succeed(input.text) }],
-      { key, fingerprint: input.text },
+      { key, requestId: input.requestId, fingerprint: input.text },
     );
     yield* store.changed;
     return key;
@@ -117,42 +125,40 @@ export const make = Effect.gen(function* () {
     yield* store.changed;
     return result.revision;
   });
-  const proposals = Effect.fn("BotFeedback.proposals")(function* (ref: BotDocRef) {
-    const profile = yield* store.profile(ref.botId);
-    if (ref.projectId !== null && !profile.projectIds.includes(ref.projectId))
-      return yield* new BotRequestError({ reason: "project" });
-    return {
-      proposals: yield* sql<
-        typeof BotMemoryProposal.Type
-      >`SELECT id,thread_id AS threadId,base_revision AS baseRevision,body AS text,created_at AS createdAt FROM bot_memory_proposals
-     WHERE bot_id=${ref.botId} AND scope=${ref.projectId ?? ""} AND decision IS NULL ORDER BY created_at,id LIMIT 20`,
-    };
+  const importSuggestions = Effect.fn("BotFeedback.importSuggestions")(function* () {
+    const old = yield* sql<{
+      id: string;
+      bot_id: string;
+      scope: string;
+      thread_id: string;
+      request_id: string;
+      body: string;
+    }>`
+      SELECT p.id,p.bot_id,p.scope,p.thread_id,p.request_id,p.body FROM bot_memory_proposals p JOIN bots b ON b.id=p.bot_id
+      WHERE p.decision IS NULL AND (p.scope='' OR EXISTS(SELECT 1 FROM json_each(b.project_ids) WHERE value=p.scope)) ORDER BY p.created_at,p.id`;
+    for (const row of old) {
+      const ref = { botId: row.bot_id, projectId: row.scope ? ProjectId.make(row.scope) : null };
+      yield* store.workspace.mutate(
+        ref,
+        row.thread_id,
+        [{ document: "MEMORY.md", update: () => Effect.succeed(row.body) }],
+        { key: row.id, requestId: row.request_id, fingerprint: row.body },
+      );
+    }
   });
-  const decide = Effect.fn("BotFeedback.decide")(function* (
-    input: typeof BotDecideMemory.Type,
-    author: string,
-  ) {
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const [proposal] = yield* sql<{
-          body: string;
-          base_revision: number;
-          decision: string | null;
-        }>`SELECT body,base_revision,decision FROM bot_memory_proposals WHERE id=${input.proposalId} AND bot_id=${input.botId} AND scope=${input.projectId ?? ""}`;
-        if (!proposal) return yield* new BotRequestError({ reason: "not_found" });
-        if (proposal.decision === input.decision) return;
-        if (proposal.decision !== null) return yield* conflict();
-        if (input.decision === "accept") {
-          yield* store.saveMemory(
-            { ...input, text: proposal.body, expectedRevision: proposal.base_revision },
-            author,
-          );
-        }
-        yield* sql`UPDATE bot_memory_proposals SET decision=${input.decision},decided_by=${author} WHERE id=${input.proposalId}`;
-      }),
-    );
-    yield* store.changed;
+  const proposals = Effect.fn("BotFeedback.proposals")(function* (ref: BotDocRef) {
+    const bot = yield* store.profile(ref.botId);
+    if (ref.projectId && !bot.projectIds.includes(ref.projectId))
+      return yield* new BotRequestError({ reason: "project" });
+    return { proposals: [] };
+  });
+  const decide = Effect.fn("BotFeedback.decide")(function* (input: typeof BotDecideMemory.Type) {
+    const [receipt] = yield* sql<{
+      decision: string | null;
+    }>`SELECT decision FROM bot_memory_proposals WHERE id=${input.proposalId}
+      AND bot_id=${input.botId} AND scope=${input.projectId ?? ""}`;
+    if (!receipt || receipt.decision !== input.decision) return yield* conflict();
     return yield* proposals(input);
   });
-  return { report, suggestMemory, editMemory, proposals, decide };
+  return { report, suggestMemory, editMemory, proposals, decide, importSuggestions };
 });

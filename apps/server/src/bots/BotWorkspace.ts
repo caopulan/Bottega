@@ -132,7 +132,7 @@ export const make = Effect.gen(function* () {
       hash,
     };
   });
-  const reconcile = Effect.fn("BotWorkspace.reconcile")(function* (
+  const reconcileFile = Effect.fn("BotWorkspace.reconcileFile")(function* (
     id: string,
     home: WorkspaceInfo,
     scope: string | null,
@@ -146,10 +146,22 @@ export const make = Effect.gen(function* () {
       relative,
       document,
     );
-    if (hash === dbHash && commonHash === hash) return false;
+    if (hash === dbHash && commonHash === hash) return { imported: false, removed: [] as string[] };
     let imported = false;
     let next = dbHash;
-    if (disk === null || (hash !== dbHash && hash === commonHash)) {
+    const removedTopic =
+      disk === null &&
+      scope !== null &&
+      document.startsWith("memory/") &&
+      !isHistoryFile(document) &&
+      commonHash === dbHash &&
+      !!body;
+    if (removedTopic) {
+      yield* sql`INSERT INTO bot_memory(bot_id,scope,document,revision,body,author,updated_at)
+        VALUES(${id},${scope},${document},${revision + 1},'','workspace',${yield* timing})`;
+      imported = true;
+      next = Disk.digest("");
+    } else if (disk === null || (hash !== dbHash && hash === commonHash)) {
       yield* Disk.io(() => Disk.writeDocument(home.root, relative, body, hash));
     } else if (disk !== body && hash !== null) {
       if (
@@ -175,8 +187,51 @@ export const make = Effect.gen(function* () {
     yield* sql`INSERT INTO bot_workspace_documents(bot_id,path,disk_hash) VALUES(${id},${relative},${next}) ON CONFLICT(bot_id,path) DO UPDATE SET disk_hash=excluded.disk_hash`;
     if (scope !== null)
       yield* sql`UPDATE bot_memory SET dirty=0 WHERE bot_id=${id} AND scope=${scope} AND document=${document} AND dirty=1`;
-    return imported;
+    return {
+      imported,
+      removed:
+        imported && scope !== null && !isHistoryFile(document)
+          ? removedFacts(body, disk ?? "")
+          : [],
+    };
   }, sql.withTransaction);
+  const archive = Effect.fn("BotWorkspace.archive")(function* (
+    id: string,
+    home: WorkspaceInfo,
+    scope: string,
+    lines: readonly string[],
+    author: string,
+  ) {
+    if (!lines.length) return;
+    const name = "memory/archive.md";
+    const prefix = scope ? `projects/${Disk.projectFolder(scope)}/` : "";
+    const relative = prefix + name;
+    yield* reconcileFile(id, home, scope, relative, name);
+    const current = yield* versions(id, home, scope, relative, name);
+    if (!current.revision)
+      yield* sql`INSERT OR IGNORE INTO bot_memory(bot_id,scope,document,revision,body,author,updated_at)
+      VALUES(${id},${scope},${name},0,${current.body},'workspace',${yield* timing})`;
+    const at = yield* timing;
+    let body = current.body,
+      revision = current.revision;
+    const touched = new Set<string>();
+    // A full archive page is kept at its own path so long-lived bots can continue recording.
+    for (const line of lines) {
+      const next = appendLines(body, [line]);
+      if (Buffer.byteLength(next) > 131072 && body) {
+        const sealed = "memory/archive/" + at.slice(0, 10) + "-" + revision + ".md";
+        yield* sql`INSERT INTO bot_memory(bot_id,scope,document,revision,body,author,updated_at,dirty)
+          VALUES(${id},${scope},${sealed},1,${body},${author},${at},1)`;
+        touched.add(sealed);
+        body = "";
+        revision++;
+      }
+      body = appendLines(body, [line]);
+    }
+    yield* sql`INSERT INTO bot_memory(bot_id,scope,document,revision,body,author,updated_at,dirty)
+      VALUES(${id},${scope},${name},${revision + 1},${body},${author},${at},1)`;
+    return [...touched, name];
+  });
   const synced = Effect.fn("BotWorkspace.syncDocument")(function* (
     id: string,
     home: WorkspaceInfo,
@@ -201,13 +256,41 @@ export const make = Effect.gen(function* () {
       );
     const { hash, dbHash, commonHash } = yield* versions(id, home, scope, relative, document);
     if (hash === dbHash && commonHash === hash) return false;
-    return yield* reconcile(id, home, scope, relative, document);
+    if (
+      hash === null &&
+      document.startsWith("memory/") &&
+      !isHistoryFile(document) &&
+      commonHash === dbHash &&
+      dbHash === Disk.digest("")
+    )
+      return false;
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const result = yield* reconcileFile(id, home, scope, relative, document);
+        if (scope !== null && result.removed.length) {
+          const names = yield* archive(
+            id,
+            home,
+            scope,
+            result.removed.map((line) => document + " | " + line),
+            "workspace",
+          );
+          for (const name of names ?? []) {
+            const path = (scope ? `projects/${Disk.projectFolder(scope)}/` : "") + name;
+            yield* Disk.io(() => Disk.subdirectory(home.root, fileParent(path), true));
+            yield* reconcileFile(id, home, scope, path, name);
+          }
+        }
+        return result.imported;
+      }),
+    );
   });
   const history = Effect.fn("BotWorkspace.history")(function* (ref: BotDocRef) {
     const home = yield* locate(ref.botId);
     const name = ref.document ?? "MEMORY.md";
     yield* synced(ref.botId, home, ref.projectId ?? "", name);
-    const entries = yield* sql<BotDoc>`SELECT revision,body AS text,author,updated_at AS updatedAt
+    const entries =
+      yield* sql<BotDoc>`SELECT revision,CASE WHEN ${ref.includeHistoryText === false ? 0 : 1} OR revision=(SELECT max(m.revision) FROM bot_memory m WHERE m.bot_id=${ref.botId} AND m.scope=${ref.projectId ?? ""} AND m.document=${name}) THEN body ELSE '' END AS text,author,updated_at AS updatedAt
       FROM bot_memory WHERE bot_id=${ref.botId} AND scope=${ref.projectId ?? ""} AND document=${name}
       ORDER BY revision DESC LIMIT 20`;
     return { entries };
@@ -217,13 +300,14 @@ export const make = Effect.gen(function* () {
       ref: BotDocRef,
       author: string,
       changes: ReadonlyArray<MemoryChange>,
-      receipt?: { key: string; fingerprint: string },
+      receipt?: { key: string; requestId: string; fingerprint: string },
     ) {
       const home = yield* layout(ref.botId);
       const scope = ref.projectId ?? "";
       const touched = new Set<string>();
+      // Import editor changes before the mutation transaction so a stale edit cannot roll back their snapshot.
+      for (const change of changes) yield* synced(ref.botId, home, scope, change.document);
       const head = Effect.fn("BotWorkspace.head")(function* (name: string) {
-        yield* synced(ref.botId, home, scope, name);
         const [row] =
           yield* sql<BotDoc>`SELECT revision,body AS text,author,updated_at AS updatedAt FROM bot_memory
         WHERE bot_id=${ref.botId} AND scope=${scope} AND document=${name} ORDER BY revision DESC LIMIT 1`;
@@ -256,7 +340,7 @@ export const make = Effect.gen(function* () {
           if (receipt) {
             const [old] = yield* sql<{
               body: string;
-            }>`SELECT body FROM bot_memory_proposals WHERE id=${receipt.key} AND bot_id=${ref.botId}`;
+            }>`SELECT body FROM bot_memory_proposals WHERE thread_id=${author} AND request_id=${receipt.requestId} AND bot_id=${ref.botId} AND decision IS NOT NULL`;
             if (old) {
               if (old.body !== receipt.fingerprint) return yield* invalid("conflict");
               return yield* head(changes[0]!.document);
@@ -271,36 +355,95 @@ export const make = Effect.gen(function* () {
               removed.push(
                 ...removedFacts(old.text, next).map((line) => change.document + " | " + line),
               );
-            last = yield* put(change.document, old, next);
+            if (
+              /^memory\/journal\/\d{4}-\d{2}\.md$/.test(change.document) &&
+              Buffer.byteLength(next) > 131072 &&
+              old.text &&
+              next.startsWith(old.text)
+            ) {
+              const sealed = change.document.slice(0, -3) + "." + old.revision + ".md";
+              yield* put(sealed, yield* head(sealed), old.text);
+              last = yield* put(
+                change.document,
+                old,
+                next.slice(old.text.length).replace(/^\n/, ""),
+              );
+            } else last = yield* put(change.document, old, next);
           }
           if (removed.length) {
-            const name = "memory/archive.md",
-              old = yield* head(name);
-            let base = old.text;
-            if (Buffer.byteLength(appendLines(base, removed)) > 131072 && base) {
-              const sealed =
-                "memory/archive/" + (yield* timing).slice(0, 10) + "-" + old.revision + ".md";
-              yield* put(sealed, yield* head(sealed), base);
-              base = "";
-            }
-            yield* put(name, old, appendLines(base, removed));
+            for (const name of (yield* archive(ref.botId, home, scope, removed, author)) ?? [])
+              touched.add(name);
           }
           if (receipt)
             yield* sql`INSERT INTO bot_memory_proposals(id,bot_id,scope,thread_id,request_id,base_revision,body,created_at,decision,decided_by)
-          VALUES(${receipt.key},${ref.botId},${scope},${author},${receipt.key},${last.revision},${receipt.fingerprint},${yield* timing},'accept',${author})`;
+          VALUES(${receipt.key},${ref.botId},${scope},${author},${receipt.requestId},${last.revision},${receipt.fingerprint},${yield* timing},'accept',${author}) ON CONFLICT(thread_id,request_id) DO UPDATE SET decision='accept',decided_by=excluded.decided_by`;
           return last;
         }),
       );
-      for (const name of touched) yield* synced(ref.botId, home, scope, name);
+      let conflict = false;
+      for (const name of touched) if (yield* synced(ref.botId, home, scope, name)) conflict = true;
+      if (conflict) return yield* invalid("conflict");
       return result;
     },
     (effect, ref) => locks.withLock(ref.botId, effect),
   );
+  const repair = Effect.fn("BotWorkspace.repair")(function* () {
+    const pending = yield* sql<{
+      bot_id: string;
+      scope: string;
+      document: string;
+    }>`SELECT DISTINCT m.bot_id,m.scope,m.document FROM bot_memory m
+      JOIN bots b ON b.id=m.bot_id WHERE m.dirty=1 AND (m.scope='' OR EXISTS(SELECT 1 FROM json_each(b.project_ids) WHERE value=m.scope)) LIMIT 64`;
+    for (const row of pending) {
+      yield* locks
+        .withLock(
+          row.bot_id,
+          Effect.gen(function* () {
+            const home = yield* locate(row.bot_id);
+            yield* synced(row.bot_id, home, row.scope, row.document);
+            yield* sql`UPDATE bot_memory SET dirty=0 WHERE bot_id=${row.bot_id} AND scope=${row.scope} AND document=${row.document} AND dirty=1`;
+          }),
+        )
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Bot memory projection will be retried", {
+              botId: row.bot_id,
+              document: row.document,
+              cause,
+            }),
+          ),
+        );
+    }
+  });
   const ensure = Effect.fn("BotWorkspace.ensure")(function* (botId: string) {
     const home = yield* layout(botId);
     for (const scope of [null, "", ...home.projects]) yield* synced(botId, home, scope);
     yield* synced(botId, home, "", "USER.md");
+    const pending = yield* sql<{
+      scope: string;
+      document: string;
+    }>`SELECT DISTINCT scope,document FROM bot_memory
+      WHERE bot_id=${botId} AND dirty=1`;
+    for (const row of pending) {
+      if (!row.scope || home.projects.some((id) => id === row.scope))
+        yield* synced(botId, home, row.scope, row.document);
+    }
     return home;
+  });
+  const topicHashes = new Map<string, { stamp: string | null; hash: string }>();
+  const topicHint = Effect.fn("BotWorkspace.topicHint")(function* (
+    home: WorkspaceInfo,
+    relative: string,
+  ) {
+    const stamp = yield* Disk.io(() => Disk.documentStamp(home.root, relative));
+    const key = home.root + "/" + relative;
+    const cached = topicHashes.get(key);
+    if (cached && stamp === cached.stamp) return cached.hash;
+    const body = yield* Disk.io(() => Disk.readDocument(home.root, relative));
+    const hash = Disk.digest(body ?? "").slice(0, 10);
+    if (topicHashes.size >= 1024) topicHashes.clear();
+    topicHashes.set(key, { stamp, hash });
+    return hash;
   });
   const context = Effect.fn("BotWorkspace.context")(function* (
     id: string,
@@ -323,15 +466,13 @@ export const make = Effect.gen(function* () {
             (e.kind === "directory" || /\.md$/i.test(e.name)),
         )
         .slice(0, 12);
-      if (sample.length)
-        topics.push(
-          scope +
-            ": " +
-            sample
-              .map((e) => e.name + (e.kind === "directory" ? "/" : ""))
-              .join(", ")
-              .slice(0, 380),
-        );
+      for (const entry of sample) {
+        const hint =
+          entry.kind === "directory"
+            ? "/"
+            : " (" + (yield* topicHint(home, directory + "/" + entry.name)) + ")";
+        topics.push(scope + ": " + entry.name + hint);
+      }
     }
     return { home, topics };
   });
@@ -378,7 +519,7 @@ export const make = Effect.gen(function* () {
     const document = projectId ? parts.slice(2).join("/") : path;
     return document === "MEMORY.md" ||
       (document === "USER.md" && !projectId) ||
-      (document.startsWith("memory/") && document.endsWith(".md"))
+      (document.startsWith("memory/") && /\.md$/i.test(document))
       ? { botId, projectId: projectId ?? null, document }
       : null;
   };
@@ -394,6 +535,8 @@ export const make = Effect.gen(function* () {
   ) {
     const home = yield* layout(input.botId);
     yield* checkPath(home, input.path);
+    if (input.path.toLowerCase() === "user.md" && input.path !== "USER.md")
+      return yield* invalid("workspace_path");
     const ref = managedRef(input.botId, home, input.path);
     if (ref) {
       const existing = yield* Disk.io(() => Disk.readDocument(home.root, input.path)).pipe(
@@ -464,10 +607,7 @@ export const make = Effect.gen(function* () {
         );
       }),
     );
-  const readTopic = Effect.fn("BotWorkspace.readTopic")(function* (
-    threadId: ThreadId,
-    input: typeof BotReadTopicInput.Type,
-  ) {
+  const reader = Effect.fn("BotWorkspace.reader")(function* (threadId: ThreadId) {
     const [owner] = yield* sql<{
       bot_id: string;
       project_id: ProjectId | null;
@@ -478,6 +618,13 @@ export const make = Effect.gen(function* () {
     const home = yield* locate(owner.bot_id);
     if (owner.project_id && !home.projects.includes(owner.project_id))
       return yield* invalid("project");
+    return { owner, home };
+  });
+  const readTopic = Effect.fn("BotWorkspace.readTopic")(function* (
+    threadId: ThreadId,
+    input: typeof BotReadTopicInput.Type,
+  ) {
+    const { owner, home } = yield* reader(threadId);
     if (input.scope === "project" && !owner.project_id) return yield* invalid("project");
     if (input.document === "history" || input.document === "recent_activity") {
       const scope = input.scope === "project" ? owner.project_id! : "";
@@ -527,6 +674,12 @@ export const make = Effect.gen(function* () {
     if (input.document || input.topic) {
       if (scope && ["user", "soul", "identity"].includes(input.document ?? ""))
         return yield* invalid("project");
+      const journalMonth =
+        input.document === "journal" && !input.month
+          ? (yield* sql<{
+              month: string;
+            }>`SELECT strftime('%Y-%m',${yield* timing},'localtime') AS month`)[0]!.month
+          : input.month;
       const document = input.topic
         ? "memory/" + (input.directory ? input.directory + "/" : "") + input.topic
         : input.document === "user"
@@ -534,7 +687,7 @@ export const make = Effect.gen(function* () {
           : input.document === "archive"
             ? "memory/archive.md"
             : input.document === "journal"
-              ? "memory/journal/" + (input.month ?? (yield* timing).slice(0, 7)) + ".md"
+              ? "memory/journal/" + journalMonth + ".md"
               : "MEMORY.md";
       let body: string;
       if (input.document === "identity" || input.document === "soul") {
@@ -552,11 +705,24 @@ export const make = Effect.gen(function* () {
       const start = input.offset ?? 0;
       if (input.entries) {
         const rows = memoryEntries(body).filter((r) => r.text.trim());
-        const entries = rows.slice(start, start + 50);
+        const entries = [];
+        let remaining = 8000;
+        for (const row of rows.slice(start, start + 50)) {
+          const chars = Array.from(row.text);
+          if (entries.length && chars.length > remaining) break;
+          entries.push({
+            ...row,
+            text:
+              chars.length > remaining ? chars.slice(0, remaining - 1).join("") + "…" : row.text,
+          });
+          remaining -= chars.length + 1;
+          if (remaining <= 0) break;
+        }
+        const end = start + entries.length;
         return {
-          text: entries.map((r) => r.text).join("\n"),
+          text: entries.map((row) => row.text).join("\n"),
           entries,
-          nextOffset: rows.length > start + 50 ? start + 50 : null,
+          nextOffset: rows.length > end ? end : null,
         };
       }
       const chars = Array.from(body);
@@ -586,6 +752,8 @@ export const make = Effect.gen(function* () {
     read,
     write,
     observe,
+    reader,
     readTopic,
+    repair,
   };
 });

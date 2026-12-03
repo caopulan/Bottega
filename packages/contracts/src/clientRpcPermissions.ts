@@ -106,6 +106,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botWorkAct]: AuthOrchestrationOperateScope,
   [WS_METHODS.botDecideMemory]: AuthSettingsWriteScope,
   [WS_METHODS.botWorkspaceWrite]: AuthFilesystemWriteScope,
+  [WS_METHODS.botMemoryManage]: AuthSettingsWriteScope,
   [WS_METHODS.botMemorySave]: AuthSettingsWriteScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,

@@ -14,17 +14,20 @@ The workspace's panels contain work items, memory, files, connectors, automation
 
 Open the bot and select **Files**. The path at the top is under `bots/` in the environment's T3 home. The default T3 Chunqiu installation keeps these folders in `~/.t3-chunqiu/bots/`. On desktop or web, **Open folder** opens it on that machine. You can also browse and edit Markdown or text from a connected client. The workspace keeps its path when the bot is renamed.
 
-| File or folder           | What belongs there                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| `IDENTITY.md`            | The bot's standing identity, initialized from its name.                                       |
-| `SOUL.md`                | The responsibilities shown in the bot's settings.                                             |
-| `MEMORY.md`              | Short notes shared across this bot's projects.                                                |
-| `memory/`                | Longer Markdown topics, such as `release.md`.                                                 |
-| `projects/<project>/`    | A project's own `MEMORY.md` and `memory/` topics. The file browser displays the project name. |
-| `files/`                 | Reference files and work you want to keep with the bot.                                       |
-| `AGENTS.md`, `CLAUDE.md` | Instructions for agents using the home workspace. You can customize them.                     |
+| File or folder              | What belongs there                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------- |
+| `IDENTITY.md`               | The bot's standing identity, initialized from its name.                                       |
+| `SOUL.md`                   | The responsibilities shown in the bot's settings.                                             |
+| `USER.md`                   | Your preferences and long-term instructions for this bot.                                     |
+| `MEMORY.md`                 | Short notes shared across this bot's projects.                                                |
+| `memory/`                   | Longer Markdown topics, such as `release.md`.                                                 |
+| `memory/journal/YYYY-MM.md` | Completed work and its result, with a pull request reference when available.                  |
+| `memory/archive.md`         | Facts that were removed, merged or moved into a topic.                                        |
+| `projects/<project>/`       | A project's own `MEMORY.md` and `memory/` topics. The file browser displays the project name. |
+| `files/`                    | Reference files and work you want to keep with the bot.                                       |
+| `AGENTS.md`, `CLAUDE.md`    | Instructions for agents using the home workspace. You can customize them.                     |
 
-Edit the files in your editor or use the settings and memory views. Each model turn receives current identity, responsibilities and shared memory as provider context. A project assignment also receives only that project's memory and a bounded excerpt of its recent work. The agent can look up complete documents, recent project activity, topics and the last twenty historical memory revisions as needed. A change to one project's notes does not enter another project's task briefing. Text-only reviews keep their existing tool-free context. If T3 and an external editor both changed a document before synchronization, the editor's copy stays in place and the pending T3 text is preserved under `recovered/`.
+Edit the files in your editor or under **Memory**. A bot starts a conversation with its identity, responsibilities, owner preferences, shared notes and the current project's notes. In an ongoing conversation it receives changes on the next turn. Ask the bot to search memory to find a topic, a journal entry or a past assignment. Conflicting external edits keep the editor's copy in place and save the other text under `recovered/`.
 
 Existing bots receive their saved instructions and notes on upgrade. Home chat runs in the bot's own directory, while project assignments continue in their destination project or worktree. If the old home chat used a temporary folder, open **Files → Previous home chat** after opening the new home to revisit it. Archiving or deleting a bot leaves its workspace files on disk.
 
@@ -32,7 +35,7 @@ Existing bots receive their saved instructions and notes on upgrade. Home chat r
 
 Open a work item for its instructions, current state and result. **Open execution thread** takes you to the original conversation, including any tool approval or question. Follow-ups on the same version can continue in that thread. When the work has another completion condition, the item can keep waiting after its agent finishes.
 
-Under **Memory**, choose shared notes for rules that apply everywhere or choose a project for repository-specific notes. You can edit Markdown, review a bot's proposed changes or restore an earlier revision. Save an imported Markdown draft to apply it. Another device's edit makes an older save ask you to reload. Subsequent turns take the current saved documents, including changes made in an external editor.
+Under **Memory**, choose a scope and a document. Changes a bot makes during a conversation take effect immediately. **Version history** lets you restore a saved revision. In the archive, **Restore fact** adds a single line back to its source document. Review and tidy-up each have a switch and a **Run now** action in the memory panel. Review extracts durable facts from finished work and recent Home conversations. Tidy-up merges duplicates and archives obsolete facts. Both use the bot's configured provider subscription. The host writes the monthly journal automatically whenever a work item completes, with zero model calls.
 
 **Automations** lets you schedule a daily assignment in the environment's time zone. **Settings → Scheduled tasks** also supports other schedules and webhook destinations. Pausing a bot holds queued launches. You can still open its existing work and cancel it. Archive the bot to move it out of the active directory. From the archived bot's settings, **Delete bot data** shows what will be removed and lets you keep its execution threads.
 

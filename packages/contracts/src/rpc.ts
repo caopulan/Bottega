@@ -532,6 +532,8 @@ import {
   BotWorkAction,
   BotDocRef,
   BotMemoryHistory,
+  BotMemoryStatus,
+  BotMemoryManage,
   BotRemovalPlan,
   BotRemoveInput,
   BotAnswerInput,
@@ -592,6 +594,8 @@ export const WS_METHODS = {
   botWorkspaceRead: "botWorkspace.read",
   botWorkspaceWrite: "botWorkspace.write",
   botMemoryRead: "botMemory.read",
+  botMemoryStatus: "botMemory.status",
+  botMemoryManage: "botMemory.manage",
   botProposals: "botMemory.proposals",
   botDecideMemory: "botMemory.decide",
   botMemorySave: "botMemory.save",
@@ -2756,6 +2760,17 @@ const WsBotMemoryReadRpc = Rpc.make(WS_METHODS.botMemoryRead, {
   stream: true,
 });
 
+const WsBotMemoryStatusRpc = Rpc.make(WS_METHODS.botMemoryStatus, {
+  payload: BotDocRef,
+  success: BotMemoryStatus,
+  stream: true,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotMemoryManageRpc = Rpc.make(WS_METHODS.botMemoryManage, {
+  payload: BotMemoryManage,
+  success: Schema.Void,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
 const WsBotProposalsRpc = Rpc.make(WS_METHODS.botProposals, {
   payload: BotDocRef,
   success: BotProposals,
@@ -3075,6 +3090,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotWorkspaceReadRpc,
   WsBotWorkspaceWriteRpc,
   WsBotMemoryReadRpc,
+  WsBotMemoryStatusRpc,
+  WsBotMemoryManageRpc,
   WsBotMemorySaveRpc,
   WsBotProposalsRpc,
   WsBotDecideMemoryRpc,

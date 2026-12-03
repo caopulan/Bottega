@@ -130,6 +130,13 @@ async function read(target: string): Promise<string | null> {
     await file.close();
   }
 }
+export async function documentStamp(root: string, relative: string) {
+  const target = await targetFile(root, relative);
+  const stat = await NodeFSP.lstat(target, { bigint: true }).catch(absent);
+  if (!stat) return null;
+  if (!stat.isFile()) throw new BotRequestError({ reason: "workspace_path" });
+  return [stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join("/");
+}
 export async function readDocument(root: string, relative: string) {
   return read(await targetFile(root, relative));
 }

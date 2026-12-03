@@ -146,6 +146,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botWorkspaceList]: "bots",
   [WS_METHODS.botWorkspaceRead]: "bots",
   [WS_METHODS.botWorkspaceWrite]: "bots",
+  [WS_METHODS.botMemoryManage]: "bots",
+  [WS_METHODS.botMemoryStatus]: "bots",
   [WS_METHODS.botMemoryRead]: "bots",
   [WS_METHODS.botMemorySave]: "bots",
   [WS_METHODS.workflowsSubscribe]: "workflows",

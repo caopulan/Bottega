@@ -1,6 +1,7 @@
 import {
   ChatAttachment,
   BotRequestError,
+  archivedBotFact,
   type BotDirectoryInput,
   type BotAnswerInput,
   type BotDocRef,
@@ -78,7 +79,7 @@ type ProfileRow = SummaryRow & {
 
 import * as Settings from "../serverSettings.ts";
 import * as Journal from "./BotJournal.ts";
-import { documentPath } from "./botMemoryDocuments.ts";
+import { documentPath, appendLines, isHistoryFile } from "./botMemoryDocuments.ts";
 import * as Disk from "./botWorkspaceDisk.ts";
 import * as Workspace from "./BotWorkspace.ts";
 
@@ -215,6 +216,29 @@ const make = Effect.gen(function* () {
     author: string,
   ) {
     const document = input.document ?? "MEMORY.md";
+    if ("restoreLine" in input) {
+      if (document !== "memory/archive.md" && !document.startsWith("memory/archive/"))
+        return yield* reject("workspace_path");
+      const [old] = yield* sql<{
+        body: string;
+      }>`SELECT body FROM bot_memory WHERE bot_id=${input.botId} AND scope=${input.projectId ?? ""}
+        AND document=${document} AND revision=${input.expectedRevision}`;
+      const fact = archivedBotFact(old?.body.split(/\r?\n/)[input.restoreLine] ?? "");
+      if (!fact || isHistoryFile(fact.document)) return yield* reject("not_found");
+      const restored = yield* workspace.mutate(input, author, [
+        {
+          document: fact.document,
+          update: (current) =>
+            Effect.succeed(
+              current.text.split(/\r?\n/).includes(fact.text)
+                ? current.text
+                : appendLines(current.text, [fact.text]),
+            ),
+        },
+      ]);
+      yield* changed;
+      return restored;
+    }
     const result = yield* workspace.mutate(input, author, [
       {
         document,

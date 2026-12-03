@@ -28,6 +28,13 @@ const ownedCaller = Effect.gen(function* () {
   return { service: yield* runtime, caller, limits };
 });
 export const layer = McpToolAccess.toLayer(BotToolkit, {
+  t3_bot_search_memory: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      if (!caller) return yield* failure(null);
+      return yield* (yield* runtime).searchMemory(caller.id, input).pipe(Effect.mapError(failure));
+    }),
+  ),
   t3_bot_read_memory: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const { caller } = yield* readCaller();

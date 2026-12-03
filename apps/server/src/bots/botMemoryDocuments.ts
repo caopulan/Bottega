@@ -8,16 +8,14 @@ export function documentPath(ref: Pick<BotDocRef, "projectId" | "document">) {
     !(
       name === "MEMORY.md" ||
       (name === "USER.md" && !ref.projectId) ||
-      (name.startsWith("memory/") && name.endsWith(".md"))
+      (name.startsWith("memory/") && /\.md$/i.test(name))
     )
   )
     throw new BotRequestError({ reason: "workspace_path" });
   return (ref.projectId ? `projects/${Disk.projectFolder(ref.projectId)}/` : "") + name;
 }
 export const isHistoryFile = (name: string) =>
-  name === "memory/archive.md" ||
-  name.startsWith("memory/archive/") ||
-  name.startsWith("memory/journal/");
+  /^memory\/(?:archive\.md$|(?:archive|journal)\/)/i.test(name);
 
 export function memoryEntries(body: string) {
   const counts = new Map<string, number>();

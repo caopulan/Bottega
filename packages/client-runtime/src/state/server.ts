@@ -1847,6 +1847,15 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:botWorkspace.write",
       tag: WS_METHODS.botWorkspaceWrite,
     }),
+    botMemoryStatus: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botMemory.status",
+      tag: WS_METHODS.botMemoryStatus,
+      idleTtlMs: 0,
+    }),
+    botMemoryManage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botMemory.manage",
+      tag: WS_METHODS.botMemoryManage,
+    }),
     botMemoryRead: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:botMemory.read",
       tag: WS_METHODS.botMemoryRead,

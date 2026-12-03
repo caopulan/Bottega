@@ -392,6 +392,7 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
 );
 
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
+  readonly isolated?: boolean;
   readonly profileDirectory: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly runtimeExecutablePath?: string;
@@ -537,14 +538,16 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         authSupportError("The Antigravity profile settings could not be written."),
       ),
     );
-  yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });
-  if (platform === "win32") {
+  if (!input.isolated)
+    yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });
+  if (!input.isolated && platform === "win32") {
     yield* copyAntigravityUserConfigFiles({ profileDirectory: geminiHome, userHome });
   }
   return profile;
 });
 
 export function buildAntigravityAcpSpawnInput(input: {
+  readonly isolated?: boolean;
   readonly installation: { readonly executablePath: string };
   readonly profile: AntigravityProfile;
   readonly cwd: string;
@@ -561,6 +564,7 @@ export function buildAntigravityAcpSpawnInput(input: {
       "--app-data-dir",
       // The CLI joins this beneath gemini-dir, including when the value is absolute.
       "antigravity-acp",
+      ...(input.isolated ? ["--include-default-customizations=false"] : []),
     ],
     cwd: input.cwd,
     env: antigravityEnvironment(

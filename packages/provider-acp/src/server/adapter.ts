@@ -151,6 +151,7 @@ import {
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { changedAppContext } from "@t3tools/provider-core/server/appContext";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 export const ACP_PROTOCOL = "acp.ndjson-jsonrpc" as const;
@@ -175,10 +176,10 @@ function isAgentBusyPromptError(error: EffectAcpErrors.AcpError): boolean {
 
 type AcpAppContextEntry = NonNullable<
   ProviderAdapter.ProviderAdapterV2TurnInput["appContext"]
->[number];
+>[number] & { readonly delivery?: string };
 
 function formatAcpAppContextEntry(entry: AcpAppContextEntry): string {
-  return `<external_${entry.key}>${entry.text}</external_${entry.key}>`;
+  return `<external_${entry.key}>${entry.delivery ?? entry.text}</external_${entry.key}>`;
 }
 
 function unsentAcpAppContext(
@@ -187,7 +188,7 @@ function unsentAcpAppContext(
   isNativeSlashCommand: boolean,
 ): ReadonlyArray<AcpAppContextEntry> {
   if (isNativeSlashCommand || appContext === undefined || appContext.length === 0) return [];
-  return appContext.filter((entry) => seen?.get(entry.key) !== entry.text);
+  return changedAppContext(appContext, seen);
 }
 
 function mergeAcpAppContext(

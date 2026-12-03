@@ -245,6 +245,7 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
+import { changedAppContext } from "@t3tools/provider-core/server/appContext";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   ProviderAdapterDriverCreateError,
@@ -14293,7 +14294,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
                           message,
-                          appContext.filter((entry) => delivered?.get(entry.key) !== entry.text),
+                          changedAppContext(appContext, delivered).map((entry) => ({
+                            ...entry,
+                            text: entry.delivery,
+                          })),
                           pdfReservation,
                         );
                         appContextSent = withContext !== message;
@@ -14456,9 +14460,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               offerCommitted = true;
               pdfReservation.commit();
               if (appContextSent) {
-                context.appContextOffered = new Map(
-                  appContext.map((entry) => [entry.key, entry.text]),
-                );
+                context.appContextOffered = new Map([
+                  ...(delivered ?? []),
+                  ...appContext.map((entry) => [entry.key, entry.text] as const),
+                ]);
               }
             };
             const offerUserMessage =
@@ -14863,7 +14868,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               currentTurn.appContextOffered ?? deliveredAppContext.get(existing.nativeThreadId);
             const userMessage = withClaudeAppContext(
               steerMessage,
-              appContext.filter((entry) => seenAppContext?.get(entry.key) !== entry.text),
+              changedAppContext(appContext, seenAppContext).map((entry) => ({
+                ...entry,
+                text: entry.delivery,
+              })),
               pdfReservation,
             );
             // `offer` may call this twice; a second call must not restore notes compaction cleared.
@@ -14872,7 +14880,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const appContextOffered =
               userMessage === steerMessage
                 ? undefined
-                : new Map(appContext.map((entry) => [entry.key, entry.text]));
+                : new Map([
+                    ...(seenAppContext ?? []),
+                    ...appContext.map((entry) => [entry.key, entry.text] as const),
+                  ]);
             const commitOffer = () => {
               if (offerCommitted) return;
               offerCommitted = true;

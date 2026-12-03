@@ -169,6 +169,7 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { appContextDelivery } from "@t3tools/provider-core/server/appContext";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -2291,6 +2292,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
         );
+        const forgetAdditionalContext = (threadId: string) =>
+          Ref.update(additionalContextByThread, (current) => {
+            const next = new Map(current);
+            next.delete(threadId);
+            return next;
+          });
         const threadsAwaitingContextRestore = yield* Ref.make(new Set<string>());
         // Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
@@ -2321,11 +2328,19 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             });
           },
           Effect.timeout("10 seconds"),
-          Effect.catch((cause) =>
-            Effect.logWarning("Failed to restore Codex additional context after compaction.", {
-              cause,
-            }),
-          ),
+          (effect, threadId) =>
+            effect.pipe(
+              Effect.catch((cause) =>
+                forgetAdditionalContext(threadId).pipe(
+                  Effect.andThen(
+                    Effect.logWarning(
+                      "Failed to restore Codex additional context after compaction.",
+                      { cause },
+                    ),
+                  ),
+                ),
+              ),
+            ),
         );
         const events = yield* Queue.unbounded<
           ProviderAdapter.ProviderAdapterV2Event,
@@ -5933,6 +5948,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         // their command items, while the shared provider session stays alive.
         yield* client.handleServerNotification("thread/closed", (payload) =>
           Effect.gen(function* () {
+            yield* forgetAdditionalContext(payload.threadId);
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
             if (closing !== undefined) yield* Deferred.succeed(closing, undefined);
@@ -8244,21 +8260,41 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               updated.set(threadId, turnInput);
               return updated;
             });
-            yield* Ref.update(additionalContextByThread, (current) => {
-              const next = new Map(current);
-              if (turnStartParams.additionalContext)
-                next.set(threadId, turnStartParams.additionalContext);
-              else next.delete(threadId);
-              return next;
-            });
+            const full = turnStartParams.additionalContext;
+            const seen = (yield* Ref.get(additionalContextByThread)).get(threadId);
+            const delivery =
+              full &&
+              Object.fromEntries(
+                Object.entries(full).flatMap(([key, value]) => {
+                  if (!key.startsWith("bot_")) return [[key, value]];
+                  const old = seen?.[key]?.value;
+                  return old === value.value
+                    ? []
+                    : [
+                        [
+                          key,
+                          { ...value, value: appContextDelivery({ key, text: value.value }, old) },
+                        ],
+                      ];
+                }),
+              );
             // Completion can remove the old context while turn/start is in flight.
             const previousTurns = new Map([
               ...(yield* Ref.get(settledTurns)),
               ...(yield* Ref.get(activeTurns)),
             ]);
             const started = yield* client
-              .request("turn/start", turnStartParams)
+              .request("turn/start", {
+                ...turnStartParams,
+                ...(delivery ? { additionalContext: delivery } : {}),
+              })
               .pipe(withAppServerDeadline("turn/start"));
+            yield* Ref.update(additionalContextByThread, (current) => {
+              const next = new Map(current);
+              if (full) next.set(threadId, full);
+              else next.delete(threadId);
+              return next;
+            });
             const previousTurn =
               previousTurns.get(started.turn.id) ??
               (yield* Ref.get(activeTurns)).get(started.turn.id);
@@ -8702,6 +8738,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             function* (threadInput) {
               yield* rejectIfRetired;
               const nativeThreadId = yield* getNativeThreadId(threadInput.providerThread);
+              yield* forgetAdditionalContext(nativeThreadId);
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const resume = resumeNativeThread(nativeThreadId, {
@@ -8922,7 +8959,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 input: [
                   ...unsentNotes.map((entry) => ({
                     type: "text" as const,
-                    text: `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
+                    text: `<external_${entry.key}>${appContextDelivery(entry, sentContext?.[entry.key]?.value)}</external_${entry.key}>`,
                   })),
                   ...codexInput,
                 ],

@@ -41,6 +41,8 @@ import * as Store from "./BotStore.ts";
 import * as BotAttachments from "./BotAttachments.ts";
 import * as BotGitHub from "./BotGitHub.ts";
 import * as Removal from "./BotRemoval.ts";
+import * as MemorySearch from "./BotMemorySearch.ts";
+import * as MemoryMaintenance from "./BotMemoryMaintenance.ts";
 import * as Feedback from "./BotFeedback.ts";
 import * as BotConnectedApps from "./BotConnectedApps.ts";
 
@@ -66,7 +68,9 @@ const decodeAttachments = Schema.decodeEffect(Store.attachmentsJson);
 export const toBotError = (e: unknown) => (isBotError(e) ? e : fault("unavailable"));
 const make = Effect.gen(function* () {
   const store = yield* Store.BotStore;
+  const searchMemory = yield* MemorySearch.make;
   const feedback = yield* Feedback.make;
+  yield* feedback.importSuggestions();
   const apps = yield* BotConnectedApps.make;
   const known = yield* store.sql<{ id: string }>`SELECT id FROM bots`;
   yield* Effect.forEach(
@@ -139,6 +143,29 @@ const make = Effect.gen(function* () {
     "i.id,i.bot_id,i.project_id,i.current_thread,i.title,i.state,i.instruction,i.completion,i.isolated,a.phase,a.snapshot,i.attachments",
   );
   const jobs = sql.literal("bot_items i JOIN bot_attempts a ON a.thread_id=i.current_thread");
+  const maintenance = yield* MemoryMaintenance.make(
+    Effect.fn("BotService.memoryModel")(function* (bot, projectId) {
+      const homeProject =
+        !projectId && bot.homeThreadId
+          ? (yield* threads.getThreadShell(bot.homeThreadId))?.projectId
+          : null;
+      const project = projectId ?? homeProject;
+      if (project)
+        return (yield* selection(project, bot.modelSelection, bot.runtimeMode)).modelSelection;
+      const defaults = yield* settings.getSettings;
+      const choice =
+        bot.modelSelection ??
+        resolveNewThreadModelSelection({
+          defaultSelection: defaults.defaultModelSelection,
+          fallbackSelection: defaults.fallbackModelSelection,
+          providers: yield* providers.getProviders,
+          settings: defaults,
+          now: DateTime.toEpochMillis(yield* DateTime.now),
+        }).selection;
+      if (!choice) return yield* fault("model");
+      return choice;
+    }),
+  );
   const acceptedAttempt = Effect.fn("BotService.acceptedAttempt")(function* (threadId: ThreadId) {
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -607,6 +634,8 @@ const make = Effect.gen(function* () {
   return {
     ...store,
     ...feedback,
+    maintenance,
+    searchMemory,
     apps,
     removalPlan: removal.removalPlan,
     remove: removal.remove,

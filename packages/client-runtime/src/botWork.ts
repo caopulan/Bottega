@@ -43,8 +43,9 @@ export function botWorkspaceTextFile(path: string) {
 }
 export function botWorkspaceProtectedFile(path: string) {
   return (
-    /^(?:IDENTITY|SOUL|MEMORY|AGENTS|CLAUDE)\.md$/i.test(path) ||
-    /^projects\/[^/]+\/MEMORY\.md$/i.test(path)
+    /^(?:IDENTITY|SOUL|USER|MEMORY|AGENTS|CLAUDE)\.md$/i.test(path) ||
+    /^projects\/[^/]+\/MEMORY\.md$/i.test(path) ||
+    /^(?:projects\/[^/]+\/)?memory\/(?:archive\.md$|(?:journal|archive)\/)/i.test(path)
   );
 }
 export function botWorkReason(reason: string, resolve: MFunctionType = mFallback): string {

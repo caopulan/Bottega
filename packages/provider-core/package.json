@@ -190,6 +190,10 @@
     "./server/usageLimits": {
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"
+    },
+    "./server/appContext": {
+      "types": "./src/server/appContext.ts",
+      "import": "./src/server/appContext.ts"
     }
   },
   "scripts": {
@@ -199,6 +203,7 @@
   "dependencies": {
     "@t3tools/contracts": "workspace:*",
     "@t3tools/shared": "workspace:*",
+    "diff": "8.0.3",
     "effect": "catalog:"
   },
   "devDependencies": {

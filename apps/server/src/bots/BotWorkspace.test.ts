@@ -17,6 +17,9 @@ import {
   formatComposerContextReference,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import * as MemorySearch from "./BotMemorySearch.ts";
+import { applyOperation, dueMemoryWork, maintenanceEvidence } from "./BotMemoryMaintenance.ts";
+import { memoryEntries } from "./botMemoryDocuments.ts";
 import * as Workspace from "./BotWorkspace.ts";
 import * as TestWorkspace from "./testWorkspaceLayer.ts";
 
@@ -317,4 +320,194 @@ it.effect("refreshes bot context on each turn without crossing project scopes", 
     assert.equal((yield* store.list({ botId: "other" })).total, 0);
     assert.deepEqual(yield* BotTurnContext.forThread(store, ThreadId.make("unrelated")), []);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "tidies existing entries independently and retains the originals in the project archive",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* Store.BotStore;
+      yield* store.save(bot);
+      const ref = { botId: bot.botId, projectId: show };
+      yield* store.saveMemory(
+        { ...ref, expectedRevision: 0, text: "Alpha\nBeta\nObsolete\nLong detail\n" },
+        "owner",
+      );
+      const [a, b, c, d] = memoryEntries((yield* store.memory(ref)).entries[0]!.text);
+      const base = { document: "MEMORY.md", topic: "", text: "", entries: [] };
+      yield* applyOperation(store, ref, "tidy", {
+        ...base,
+        op: "merge",
+        text: "Merged",
+        entries: [a!.id, b!.id],
+      });
+      assert.equal(
+        (yield* Effect.flip(
+          applyOperation(store, ref, "tidy", { ...base, op: "retire", entries: [a!.id] }),
+        ))._tag,
+        "BotRequestError",
+      );
+      yield* applyOperation(store, ref, "tidy", { ...base, op: "retire", entries: [c!.id] });
+      yield* applyOperation(store, ref, "tidy", {
+        ...base,
+        op: "demote",
+        topic: "details.md",
+        entries: [d!.id],
+      });
+      yield* applyOperation(store, ref, "review", {
+        ...base,
+        op: "add",
+        text: "Check the release signature.",
+      });
+      assert.equal(
+        (yield* store.memory(ref)).entries[0]!.text,
+        "Merged\nCheck the release signature.\n",
+      );
+      assert.equal(
+        (yield* store.memory({ ...ref, document: "memory/details.md" })).entries[0]!.text,
+        "Long detail\n",
+      );
+      const archive = (yield* store.memory({ ...ref, document: "memory/archive.md" })).entries[0]!
+        .text;
+      for (const fact of ["Alpha", "Beta", "Obsolete", "Long detail"])
+        assert.include(archive, fact);
+      const archiveRef = { ...ref, document: "memory/archive.md" };
+      const snapshot = (yield* store.memory(archiveRef)).entries[0]!;
+      const restore = { ...archiveRef, expectedRevision: snapshot.revision, restoreLine: 0 };
+      const revived = yield* store.saveMemory(restore, "owner"),
+        again = yield* store.saveMemory(restore, "owner");
+      assert.equal(revived.revision, again.revision);
+      assert.include(revived.text, "Alpha");
+      assert.include(revived.text, "Check the release signature.");
+      assert.equal((yield* store.memory({ ...ref, projectId: draw })).entries.length, 0);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "searches current files, archived facts and receipts without crossing bot or project boundaries",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* Store.BotStore,
+        search = yield* MemorySearch.make;
+      yield* store.save(bot);
+      yield* store.save({ ...bot, botId: "another" });
+      const sample = yield* store.submit({
+        botId: bot.botId,
+        projectId: show,
+        instruction: "发布测试",
+        requestId: "search",
+      });
+      const [attempt] = yield* store.sql<{
+        thread_id: ThreadId;
+      }>`SELECT thread_id FROM bot_attempts WHERE item_id=${sample.id}`;
+      const thread = attempt!.thread_id;
+      const ref = { botId: bot.botId, projectId: show };
+      yield* store.saveMemory({ ...ref, expectedRevision: 0, text: "签名发布报告" }, "owner");
+      yield* store.saveMemory({ ...ref, expectedRevision: 1, text: "正式发布流程" }, "owner");
+      yield* store.saveMemory(
+        { ...ref, document: "memory/checks.md", expectedRevision: 0, text: "中文发布检查" },
+        "owner",
+      );
+      yield* store.saveMemory(
+        { ...ref, projectId: draw, expectedRevision: 0, text: "隔离发布秘密" },
+        "owner",
+      );
+      yield* store.saveMemory(
+        { ...ref, botId: "another", expectedRevision: 0, text: "隔离发布秘密" },
+        "owner",
+      );
+      yield* store.sql`UPDATE bot_items SET state='done',result='发布完成' WHERE id=${sample.id}`;
+      yield* store.flushJournal(sample.id);
+      yield* store.sql`INSERT INTO orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+      VALUES(${thread},${show},'发布线程摘要','codex','approval-required','default','2026-01-01','2026-01-01','{}')`;
+      const hits = (yield* search(thread, { query: "发布" })).results;
+      assert.includeMembers(
+        hits.map((row) => row.kind),
+        ["file", "work", "thread"],
+      );
+      assert.isTrue(hits.some((row) => row.ref.startsWith("memory/journal/")));
+      assert.isTrue(hits.some((row) => row.ref === "memory/archive.md"));
+      assert.isFalse(hits.some((row) => row.excerpt.includes("秘密")));
+      assert.equal((yield* search(thread, { query: "正式发布流程" })).results[0]?.ref, "MEMORY.md");
+      assert.equal((yield* search(thread, { query: '" OR *' })).results.length, 0);
+      const fs = yield* FileSystem.FileSystem,
+        path = yield* Path.Path;
+      const home = yield* store.workspace.locate(ref.botId);
+      yield* fs.remove(
+        path.join(home.root, Workspace.fileParent(Workspace.memoryPath(show)), "memory/checks.md"),
+      );
+      assert.isFalse(
+        (yield* search(thread, { query: "中文发布检查" })).results.some(
+          (row) => row.ref === "memory/checks.md",
+        ),
+      );
+      assert.isTrue(
+        (yield* search(thread, { query: "中文发布检查" })).results.some(
+          (row) => row.ref === "memory/archive.md",
+        ),
+      );
+      assert.equal(
+        (yield* store.sql`SELECT count(*) AS n FROM bot_memory_fts WHERE bot_memory_fts MATCH '正式发布'`)[0]
+          ?.n,
+        1,
+      );
+      yield* store.save({ ...bot, expectedRevision: 1, projectIds: [draw] });
+      assert.equal((yield* Effect.flip(search(thread, { query: "发布" })))._tag, "BotRequestError");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "resumes due maintenance from completed items and unseen Home messages without journaling chat",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* Store.BotStore,
+        sql = store.sql;
+      yield* store.save(bot);
+      const home = ThreadId.make("bot-home:example");
+      yield* sql`UPDATE bots SET home_thread_id=${home} WHERE id=${bot.botId}`;
+      const [time] = yield* sql<{
+        stamp: string;
+      }>`SELECT strftime('%Y-%m-%dT%H:%M:%fZ','2026-12-05 12:00:00','utc') AS stamp`;
+      const stamp = time!.stamp;
+      yield* sql`INSERT INTO orchestration_v2_projection_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json)
+      VALUES('m1',${home},'user',0,${stamp},${stamp},'{"text":"Prefer a compact table."}')`;
+      const ref = { botId: bot.botId, projectId: null };
+      const evidence = yield* maintenanceEvidence(sql, ref, home, "", "2026-12-01");
+      assert.equal(evidence.messages[0]?.text, "Prefer a compact table.");
+      assert.lengthOf(evidence.items, 0);
+      assert.deepEqual(yield* dueMemoryWork(sql, stamp), [{ ...ref, kind: "review" }]);
+      yield* sql`INSERT INTO bot_memory_runs(bot_id,scope,kind,state,started_at,home_cursor)
+      VALUES(${bot.botId},'','review','complete',${stamp},${evidence.messages[0]!.cursor})`;
+      assert.isEmpty(yield* dueMemoryWork(sql, stamp));
+      assert.equal(yield* store.flushJournal(), 0);
+      yield* store.saveMemory(
+        { botId: bot.botId, projectId: show, expectedRevision: 0, text: "水".repeat(3100) },
+        "owner",
+      );
+      assert.deepEqual(yield* dueMemoryWork(sql, stamp), [
+        { botId: bot.botId, projectId: show, kind: "tidy" },
+      ]);
+      yield* sql`UPDATE bots SET memory_tidy=0 WHERE id=${bot.botId}`;
+      const item = yield* store.submit({
+        botId: bot.botId,
+        projectId: show,
+        instruction: "Release notes",
+        requestId: "scheduled",
+      });
+      yield* sql`UPDATE bot_items SET state='done',result='Check both signatures' WHERE id=${item.id}`;
+      assert.deepEqual(yield* dueMemoryWork(sql, stamp), [
+        { botId: bot.botId, projectId: show, kind: "review" },
+      ]);
+      const jobs = yield* maintenanceEvidence(
+        sql,
+        { ...ref, projectId: show },
+        home,
+        "",
+        "2026-12-01",
+      );
+      assert.equal(jobs.items[0]?.result, "Check both signatures");
+      assert.isEmpty(jobs.messages);
+      yield* sql`UPDATE bot_items SET memory_reviewed=memory_done WHERE id=${item.id}`;
+      assert.isEmpty(yield* dueMemoryWork(sql, stamp));
+    }).pipe(Effect.provide(layer)),
 );

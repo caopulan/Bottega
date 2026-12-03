@@ -56,11 +56,35 @@ type AntigravityTextRuntime = Pick<
   | "handleUnknownExtRequest"
 >;
 
+export const isolatedTextProfile = Effect.fn("AntigravityTextGeneration.isolatedProfile")(
+  function* (profileDirectory: string) {
+    const fileSystem = yield* FileSystem.FileSystem,
+      path = yield* Path.Path;
+    const isolated = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-agy-profile-" });
+    const config = path.join(isolated, "config"),
+      data = path.join(isolated, "antigravity-acp");
+    yield* fileSystem.makeDirectory(config, { mode: 0o700 });
+    yield* fileSystem.makeDirectory(data, { mode: 0o700 });
+    // agy can migrate user hooks and MCP servers into a fresh profile during initialization.
+    yield* fileSystem.writeFileString(path.join(config, ".migrated"), "");
+    yield* fileSystem.writeFileString(path.join(config, "hooks.json"), '{"hooks":{}}');
+    yield* fileSystem.writeFileString(path.join(config, "mcp_config.json"), '{"mcpServers":{}}');
+    for (const name of ["acp_token.json", "antigravity-oauth-token"]) {
+      const source = path.join(profileDirectory, "antigravity-acp", name);
+      if (yield* fileSystem.exists(source))
+        yield* fileSystem.copyFile(source, path.join(data, name));
+    }
+    return isolated;
+  },
+);
+
 export interface AntigravityTextGenerationOptions {
   readonly profileDirectory: string;
+  readonly isolatedProfile?: Effect.Effect<string, ProviderSetupError, Scope.Scope>;
   readonly defaultModel?: Effect.Effect<string | undefined>;
   readonly makeRuntime: (
     cwd: string,
+    profileDirectory: string,
   ) => Effect.Effect<AntigravityTextRuntime, AcpError | ProviderSetupError, Scope.Scope>;
   readonly withProcess: <A, E, R>(
     stop: Effect.Effect<void>,
@@ -137,18 +161,21 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
     return true;
   });
 
-  const available = isAntigravityTextGenerationAvailable(options.profileDirectory).pipe(
-    Effect.provideService(FileSystem.FileSystem, fs),
-    Effect.provideService(Path.Path, path),
-  );
-
   const runAntigravityJson = Effect.fn("AntigravityTextGeneration.runJson")(
     function* <S extends Schema.Top>(input: TextGenerationOperations.Request<S>) {
       const { operation } = input;
       const scope = yield* Scope.make();
       yield* Effect.addFinalizer((exit) => Scope.close(scope, exit));
       const helper = Effect.gen(function* () {
-        if (!(yield* available)) {
+        const profileDirectory = options.isolatedProfile
+          ? yield* options.isolatedProfile
+          : options.profileDirectory;
+        if (
+          !(yield* isAntigravityTextGenerationAvailable(profileDirectory).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+          ))
+        ) {
           return yield* new TextGenerationError({
             operation,
             detail:
@@ -160,7 +187,7 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
         let sessionId: string | undefined;
         yield* Effect.addFinalizer(() =>
           removeAntigravitySessionFiles({
-            profileDirectory: options.profileDirectory,
+            profileDirectory,
             sessionId,
             cwd,
           }).pipe(
@@ -170,7 +197,7 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
         );
 
         const rawResult = yield* Effect.gen(function* () {
-          const runtime = yield* options.makeRuntime(cwd);
+          const runtime = yield* options.makeRuntime(cwd, profileDirectory);
           yield* runtime.getEvents().pipe(
             Stream.runForEach((event) =>
               event._tag === "EventStreamBarrier"

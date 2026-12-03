@@ -3,6 +3,8 @@ import * as Context from "effect/Context";
 import {
   BotReportInput,
   BotEditMemoryInput,
+  BotSearchMemoryInput,
+  BotSearchMemoryResult,
   BotReadTopicInput,
   BotReadTopicResult,
   BotSuggestMemoryInput,
@@ -135,6 +137,17 @@ const EditMemory = Tool.make("t3_bot_edit_memory", {
   failureMode: "return",
   dependencies,
 }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const SearchMemory = Tool.make("t3_bot_search_memory", {
+  description:
+    "Search this bot’s shared memory and current project for past facts, topics, journal entries, archives, work items and thread summaries. Results include sources. Use a short literal query or continue with offset.",
+  parameters: BotSearchMemoryInput,
+  success: BotSearchMemoryResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const ReadMemory = Tool.make("t3_bot_read_memory", {
   description:
     "Read shared or current-project bot memory. Select user, memory, journal (optionally month), archive, history, identity, soul or recent_activity. Set entries to browse lines with IDs for editing. Omit document and topic to list topics, or pass topic to read one.",
@@ -189,5 +202,6 @@ export const BotToolkit = Toolkit.make(
   Report,
   SuggestMemory,
   EditMemory,
+  SearchMemory,
   ReadMemory,
 );
