@@ -166,16 +166,39 @@ export const BotWorkspaceListInput = Schema.Struct({
 export const BotReadTopicInput = Schema.Struct({
   scope: Schema.Literals(["shared", "project"]),
   document: Schema.optionalKey(
-    Schema.Literals(["identity", "soul", "memory", "archive", "recent_activity"]),
+    Schema.Literals([
+      "identity",
+      "soul",
+      "user",
+      "memory",
+      "journal",
+      "archive",
+      "history",
+      "recent_activity",
+    ]),
   ),
+  month: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{4}-(?:0[1-9]|1[012])$/))),
+  entries: Schema.optionalKey(Schema.Boolean),
   directory: Schema.optional(WorkspacePath),
   topic: Schema.optional(WorkspacePath),
   after: Schema.optional(WorkspacePath),
   offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
+export const BotMemoryEntry = Schema.Struct({ id: Key, text: Schema.String });
+export const BotEditMemoryInput = Schema.Struct({
+  document: Schema.Literals(["user", "memory", "topic"]),
+  topic: Schema.optionalKey(WorkspacePath),
+  operation: Schema.Literals(["add", "patch", "remove", "forget"]),
+  entryId: Schema.optionalKey(Key),
+  text: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8192))),
+});
 export const BotReadTopicResult = Schema.Union([
   Schema.Struct({ topics: Schema.Array(Schema.String), next: Schema.NullOr(Schema.String) }),
-  Schema.Struct({ text: Schema.String, nextOffset: Schema.NullOr(Schema.Int) }),
+  Schema.Struct({
+    text: Schema.String,
+    nextOffset: Schema.NullOr(Schema.Int),
+    entries: Schema.optionalKey(Schema.Array(BotMemoryEntry)),
+  }),
 ]);
 export const BotWorkspaceEntry = Schema.Struct({
   name: Schema.String,
@@ -195,19 +218,29 @@ export const BotWorkspaceWriteInput = Schema.Struct({
   expectedVersion: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String.check(Schema.isMaxLength(131072))),
 });
-export const BotDocRef = Schema.Struct({ ...BotRef.fields, projectId: Schema.NullOr(ProjectId) });
+export const BotDocRef = Schema.Struct({
+  ...BotRef.fields,
+  projectId: Schema.NullOr(ProjectId),
+  document: Schema.optionalKey(WorkspacePath),
+});
+export type BotDocRef = typeof BotDocRef.Type;
+export function botMemoryCapacity(document: string, projectId: string | null) {
+  if (document === "USER.md") return 1375;
+  if (document === "MEMORY.md") return projectId ? 3600 : 2200;
+  return 8192;
+}
 export const BotDoc = Schema.Struct({
   revision: Schema.Int,
-  text: Markdown,
+  text: Schema.String,
   updatedAt: Schema.String,
   author: Schema.String,
 });
 export type BotDoc = typeof BotDoc.Type;
-export const BotMemorySave = Schema.Struct({
-  ...BotDocRef.fields,
-  expectedRevision: Schema.Int,
-  text: Markdown,
-});
+const memoryVersion = { ...BotDocRef.fields, expectedRevision: Schema.Int };
+export const BotMemorySave = Schema.Union([
+  Schema.Struct({ ...memoryVersion, text: Schema.String.check(Schema.isMaxLength(131072)) }),
+  Schema.Struct({ ...memoryVersion, restoreRevision: Schema.Int }),
+]);
 export const BotAnswerInput = Schema.Struct({
   ...BotWorkRef.fields,
   expectedRevision: Schema.Int,

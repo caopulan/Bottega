@@ -291,7 +291,7 @@ it.effect("refreshes bot context on each turn without crossing project scopes", 
     assert.notInclude(next, "SHARED_ONLY");
     const archive = yield* store.workspace.readTopic(attempt!.thread_id, {
       scope: "shared",
-      document: "archive",
+      document: "history",
     });
     assert.isTrue(
       "text" in archive &&

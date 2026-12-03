@@ -129,10 +129,16 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       return yield* service.report(caller.id, input).pipe(Effect.mapError(failure));
     }),
   ),
+  t3_bot_edit_memory: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service, caller } = yield* ownedCaller;
+      return yield* service.editMemory(caller.id, input).pipe(Effect.mapError(failure));
+    }),
+  ),
   t3_bot_suggest_memory: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { service, caller } = yield* ownedCaller;
-      return yield* service.propose(caller.id, input).pipe(Effect.mapError(failure));
+      return yield* service.suggestMemory(caller.id, input).pipe(Effect.mapError(failure));
     }),
   ),
 });

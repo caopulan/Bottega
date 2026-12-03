@@ -248,6 +248,7 @@ const make = Effect.gen(function* () {
         return rows.length > 0 || finish;
       }),
     );
+    if (didChange && state === "done") yield* store.flushJournal(job.id);
     if (didChange) yield* store.changed;
   });
   const accept = Effect.fn("BotService.accept")(function* (j: Job) {
@@ -362,6 +363,7 @@ const make = Effect.gen(function* () {
     );
   });
   const drain = Effect.fn("BotService.drain")(function* () {
+    yield* store.flushJournal();
     const stops = yield* sql<{
       thread_id: ThreadId;
       project_id: ProjectId;

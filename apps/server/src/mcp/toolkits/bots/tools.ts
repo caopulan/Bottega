@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import {
   BotReportInput,
+  BotEditMemoryInput,
   BotReadTopicInput,
   BotReadTopicResult,
   BotSuggestMemoryInput,
@@ -116,7 +117,7 @@ const Report = Tool.make("t3_bot_report", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const SuggestMemory = Tool.make("t3_bot_suggest_memory", {
   description:
-    "Suggest replacement Markdown for the current bot's project notes. Home chat suggests shared notes. A person reviews the change before it takes effect.",
+    "Save replacement Markdown directly to the current project notes or shared notes in Home chat. Reuse requestId on retry.",
   parameters: BotSuggestMemoryInput,
   success: Schema.String,
   failure: OrchestratorMcpFailure,
@@ -125,9 +126,18 @@ const SuggestMemory = Tool.make("t3_bot_suggest_memory", {
 })
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const EditMemory = Tool.make("t3_bot_edit_memory", {
+  description:
+    "Save a durable fact directly. Use user for owner preferences in Home, memory for current-scope facts, or topic with a Markdown filename. Add one line, or use a line ID from read_memory entries to patch, remove or forget it.",
+  parameters: BotEditMemoryInput,
+  success: Schema.Int,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+}).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const ReadMemory = Tool.make("t3_bot_read_memory", {
   description:
-    "Read this bot's shared or current-project Markdown memory. Use document to read the full identity, soul, or memory file, historical archive or recent project activity. Otherwise omit topic to list names, or specify a topic; continue with after or offset when returned.",
+    "Read shared or current-project bot memory. Select user, memory, journal (optionally month), archive, history, identity, soul or recent_activity. Set entries to browse lines with IDs for editing. Omit document and topic to list topics, or pass topic to read one.",
   parameters: BotReadTopicInput,
   success: BotReadTopicResult,
   failure: OrchestratorMcpFailure,
@@ -178,5 +188,6 @@ export const BotToolkit = Toolkit.make(
   AppStatus,
   Report,
   SuggestMemory,
+  EditMemory,
   ReadMemory,
 );

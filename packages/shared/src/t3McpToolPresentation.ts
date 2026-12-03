@@ -220,10 +220,8 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_bot_list: tool(["List", "Listing", "Listed", "bots"], "schedule-list"),
   t3_bot_submit: tool(["Assign", "Assigning", "Assigned", "bot work"], "delegate"),
   t3_bot_report: tool(["Report", "Reporting", "Reported", "bot progress"], "task-status"),
-  t3_bot_suggest_memory: tool(
-    ["Suggest", "Suggesting", "Suggested", "a bot memory change"],
-    "schedule-update",
-  ),
+  t3_bot_edit_memory: tool(["Edit", "Editing", "Edited", "bot memory"], "schedule-update"),
+  t3_bot_suggest_memory: tool(["Save", "Saving", "Saved", "bot memory"], "schedule-update"),
   delegate_task: tool(["Delegate", "Delegating", "Delegated", "a child task"], "delegate"),
   task_status: tool(["Get", "Getting", "Got", "delegated task status"], "task-status"),
   task_cancel: tool(

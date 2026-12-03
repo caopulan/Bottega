@@ -60,6 +60,7 @@ export const make = Effect.gen(function* () {
         yield* sql`UPDATE bot_version_history SET comment_url=${comment.html_url} WHERE item_id=${pub.item_id} AND base_sha=${pub.base_sha} AND head_sha=${pub.head_sha} AND draft_revision=${pub.revision}`;
       }),
     );
+    yield* store.flushJournal(pub.item_id);
     yield* store.changed;
   });
   return { claim, record };

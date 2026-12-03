@@ -2,13 +2,15 @@ import {
   BotRequestError,
   type BotReportInput,
   type BotSuggestMemoryInput,
+  type BotEditMemoryInput,
   type BotDecideMemory,
   type BotDocRef,
   type BotMemoryProposal,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { digest } from "./botWorkspaceDisk.ts";
+import { appendLines, memoryEntries, isHistoryFile } from "./botMemoryDocuments.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Store from "./BotStore.ts";
@@ -57,36 +59,65 @@ export const make = Effect.gen(function* () {
       }),
     );
   });
-  const propose = Effect.fn("BotFeedback.propose")(function* (
+  const writer = Effect.fn("BotFeedback.writer")(function* (threadId: ThreadId) {
+    yield* store.requireEnabled;
+    const [home] = yield* sql<{
+      botId: string;
+    }>`SELECT id AS botId FROM bots WHERE home_thread_id=${threadId} AND lifecycle='active'`;
+    return home ? { botId: home.botId, projectId: null } : yield* currentWork(threadId);
+  });
+  const suggestMemory = Effect.fn("BotFeedback.suggestMemory")(function* (
     threadId: ThreadId,
     input: typeof BotSuggestMemoryInput.Type,
   ) {
-    yield* store.requireEnabled;
-    const id = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const [previous] = yield* sql<{
-          id: string;
-          body: string;
-        }>`SELECT id,body FROM bot_memory_proposals WHERE thread_id=${threadId} AND request_id=${input.requestId}`;
-        if (previous) {
-          if (previous.body !== input.text) return yield* conflict();
-          return previous.id;
-        }
-        const [home] = yield* sql<{
-          botId: string;
-        }>`SELECT id AS botId FROM bots WHERE home_thread_id=${threadId} AND lifecycle='active'`;
-        const ref = home ? { botId: home.botId, projectId: null } : yield* currentWork(threadId);
-        const current = yield* store.memory(ref);
-        const proposalId = yield* randomUuidV4;
-        yield* sql`INSERT INTO bot_memory_proposals(id,bot_id,scope,thread_id,request_id,base_revision,body,created_at)
-       VALUES(${proposalId},${ref.botId},${ref.projectId ?? ""},${threadId},${input.requestId},${current.entries[0]?.revision ?? 0},${input.text},${yield* now})`;
-        return proposalId;
-      }),
+    const ref = yield* writer(threadId);
+    const key = digest(threadId + "\0" + input.requestId);
+    yield* store.workspace.mutate(
+      ref,
+      threadId,
+      [{ document: "MEMORY.md", update: () => Effect.succeed(input.text) }],
+      { key, fingerprint: input.text },
     );
     yield* store.changed;
-    return id;
+    return key;
   });
-  const proposals = Effect.fn("BotFeedback.proposals")(function* (ref: typeof BotDocRef.Type) {
+  const editMemory = Effect.fn("BotFeedback.editMemory")(function* (
+    threadId: ThreadId,
+    input: typeof BotEditMemoryInput.Type,
+  ) {
+    const ref = yield* writer(threadId);
+    const document =
+      input.document === "user"
+        ? "USER.md"
+        : input.document === "memory"
+          ? "MEMORY.md"
+          : "memory/" + (input.topic ?? "");
+    if (isHistoryFile(document) || (input.document === "user" && ref.projectId))
+      return yield* refused();
+    const result = yield* store.workspace.mutate(ref, threadId, [
+      {
+        document,
+        update: Effect.fn("BotMemory.update")(function* (current) {
+          const rows = memoryEntries(current.text);
+          if (input.operation === "add" || input.operation === "patch") {
+            if (!input.text || /[\n\r]/.test(input.text)) return yield* refused();
+            if (input.operation === "add")
+              return rows.some((row) => row.text === input.text)
+                ? current.text
+                : appendLines(current.text, [input.text]);
+          }
+          const index = rows.findIndex((row) => row.id === input.entryId);
+          if (index < 0) return yield* conflict();
+          const lines = rows.map((r) => r.text);
+          lines.splice(index, 1, ...(input.operation === "patch" ? [input.text!] : []));
+          return lines.join("\n");
+        }),
+      },
+    ]);
+    yield* store.changed;
+    return result.revision;
+  });
+  const proposals = Effect.fn("BotFeedback.proposals")(function* (ref: BotDocRef) {
     const profile = yield* store.profile(ref.botId);
     if (ref.projectId !== null && !profile.projectIds.includes(ref.projectId))
       return yield* new BotRequestError({ reason: "project" });
@@ -123,5 +154,5 @@ export const make = Effect.gen(function* () {
     yield* store.changed;
     return yield* proposals(input);
   });
-  return { report, propose, proposals, decide };
+  return { report, suggestMemory, editMemory, proposals, decide };
 });
