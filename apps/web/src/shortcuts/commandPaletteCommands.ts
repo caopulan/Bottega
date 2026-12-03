@@ -137,7 +137,11 @@ export function installCommandPaletteCommands(
       !useCommandPaletteStore.getState().open &&
       !isModelPickerOpen() &&
       !document.activeElement?.closest("[data-keybinding-capture]") &&
-      !document.querySelector('[role="alertdialog"], [role="dialog"]:not([data-app-modal])'),
+      ![
+        ...document.querySelectorAll<HTMLElement>(
+          '[role="alertdialog"], [role="dialog"]:not([data-app-modal])',
+        ),
+      ].some((dialog) => dialog.checkVisibility({ visibilityProperty: true })),
     () => dispatchCommandPalette({ _tag: "ToggleMode", mode: "task-overview" }),
   );
   return () => {

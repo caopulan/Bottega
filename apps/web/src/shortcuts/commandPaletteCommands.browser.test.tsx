@@ -1,8 +1,8 @@
-import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
+import { compileResolvedKeybindingsConfig, isMacPlatform } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../test/render";
+import { fakeTimers, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import {
   dispatchCommandPalette,
@@ -25,6 +25,33 @@ function setup() {
 }
 
 describe("command palette shortcuts", () => {
+  it("opens the task overview with a hidden compact sidebar and respects an open dialog", async () => {
+    setup();
+    const surface = (hidden: boolean) => (
+      <>
+        <MountedPalette />
+        <div role="dialog" aria-label="Project dialog" hidden={hidden}>
+          Project
+        </div>
+      </>
+    );
+    await using screen = await render(surface(false), { router: "/" });
+    using commands = new DisposableStack();
+    commands.defer(installCommandPaletteCommands(screen.router!));
+    using _timers = fakeTimers();
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    const hold = async () => {
+      await userEvent.keyboard(`{${modifier}>}`);
+      vi.advanceTimersByTime(1000);
+      await userEvent.keyboard(`{/${modifier}}`);
+    };
+    await hold();
+    expect(useCommandPaletteStore.getState().open).toBe(false);
+    await screen.rerender(surface(true));
+    await hold();
+    expect(useCommandPaletteStore.getState()).toMatchObject({ open: true, mode: "task-overview" });
+  });
+
   it("stay inert on routes without the palette", async () => {
     setup();
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
