@@ -487,6 +487,14 @@ it.effect(
       assert.deepEqual(yield* dueMemoryWork(sql, stamp), [
         { botId: bot.botId, projectId: show, kind: "tidy" },
       ]);
+      yield* store.saveMemory(
+        { botId: bot.botId, projectId: show, expectedRevision: 1, text: "Small recent edit" },
+        "owner",
+      );
+      yield* sql`UPDATE bot_memory SET updated_at=${stamp} WHERE bot_id=${bot.botId} AND scope=${show} AND document='MEMORY.md' AND revision=2`;
+      assert.deepEqual(yield* dueMemoryWork(sql, stamp), [
+        { botId: bot.botId, projectId: show, kind: "tidy" },
+      ]);
       yield* sql`UPDATE bots SET memory_tidy=0 WHERE id=${bot.botId}`;
       const item = yield* store.submit({
         botId: bot.botId,

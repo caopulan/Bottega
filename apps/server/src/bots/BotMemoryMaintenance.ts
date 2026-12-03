@@ -158,18 +158,23 @@ export const dueMemoryWork = Effect.fn("BotMemory.dueWork")(function* (
     projectId: ProjectId | null;
     kind: BotMemoryRunKind;
   }>`
-        WITH candidates(bot,scope,kind,n,water,changed) AS (
-          SELECT bot_id,project_id,'review',count(*),0,max(updated_at) FROM bot_items
+        WITH versions AS (
+          SELECT bot_id,scope,document,min(revision) AS first_revision,max(revision) AS last_revision
+          FROM bot_memory WHERE document NOT LIKE 'memory/journal/%' AND document<>'memory/archive.md' AND document NOT LIKE 'memory/archive/%'
+          GROUP BY bot_id,scope,document
+        ), candidates(bot,scope,kind,n,water,changed,first_at) AS (
+          SELECT bot_id,project_id,'review',count(*),0,max(updated_at),NULL FROM bot_items
           WHERE state='done' AND memory_done>memory_reviewed GROUP BY bot_id,project_id
-          UNION ALL SELECT b.id,'','review',1,0,${stamp} FROM bots b WHERE b.home_thread_id IS NOT NULL AND EXISTS(
+          UNION ALL SELECT b.id,'','review',1,0,${stamp},NULL FROM bots b WHERE b.home_thread_id IS NOT NULL AND EXISTS(
             SELECT 1 FROM orchestration_v2_projection_messages m WHERE m.thread_id=b.home_thread_id AND m.streaming=0
             AND m.created_at>=${DateTime.formatIso(DateTime.makeUnsafe(ms - 7 * 86400000))} AND m.created_at||'/'||m.message_id>
             coalesce((SELECT max(home_cursor) FROM bot_memory_runs WHERE bot_id=b.id AND kind='review' AND scope='' AND state='complete'),'')
             AND ${indexedMessageCondition(sql, "m")})
           UNION ALL SELECT m.bot_id,m.scope,'tidy',0,max(length(m.body)>=0.8*CASE m.document WHEN 'USER.md' THEN 1375 WHEN 'MEMORY.md' THEN
-            CASE m.scope WHEN '' THEN 2200 ELSE 3600 END ELSE 8192 END),max(m.updated_at) FROM bot_memory m
-            WHERE m.body<>'' AND m.document NOT LIKE 'memory/journal/%' AND m.document NOT LIKE 'memory/archive%'
-            AND m.revision=(SELECT max(x.revision) FROM bot_memory x WHERE x.bot_id=m.bot_id AND x.scope=m.scope AND x.document=m.document)
+            CASE m.scope WHEN '' THEN 2200 ELSE 3600 END ELSE 8192 END),max(m.updated_at),min(first.updated_at)
+            FROM versions v JOIN bot_memory m ON (m.bot_id,m.scope,m.document,m.revision)=(v.bot_id,v.scope,v.document,v.last_revision)
+            JOIN bot_memory first ON (first.bot_id,first.scope,first.document,first.revision)=(v.bot_id,v.scope,v.document,v.first_revision)
+            WHERE m.body<>''
             GROUP BY m.bot_id,m.scope)
         SELECT b.id AS botId,NULLIF(c.scope,'') AS projectId,c.kind FROM candidates c JOIN bots b ON c.bot=b.id
         LEFT JOIN bot_memory_runs r ON r.id=(SELECT max(id) FROM bot_memory_runs WHERE bot_id=c.bot AND scope=c.scope AND kind=c.kind)
@@ -179,8 +184,8 @@ export const dueMemoryWork = Effect.fn("BotMemory.dueWork")(function* (
         AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs active WHERE active.thread_id=b.home_thread_id AND active.status IN ('queued','running'))
         AND CASE c.kind WHEN 'review' THEN b.memory_review ELSE b.memory_tidy END=1
         AND ((r.id IS NULL AND ((c.kind='review' AND (c.n>=3 OR time(${stamp},'localtime')>='02:30:00'))
-        OR (c.kind='tidy' AND (c.water OR c.changed<=${DateTime.formatIso(DateTime.makeUnsafe(ms - 7 * 86400000))})))) OR (r.state<>'running' AND (r.state<>'failed' OR r.started_at<${DateTime.formatIso(DateTime.makeUnsafe(ms - 3600000))})
-          AND ((c.kind='review' AND (c.n>=3 OR (date(r.started_at,'localtime')<date(${stamp},'localtime') AND time(${stamp},'localtime')>='02:30:00')))
+        OR (c.kind='tidy' AND (c.water OR c.first_at<=${DateTime.formatIso(DateTime.makeUnsafe(ms - 7 * 86400000))})))) OR (r.state<>'running' AND (r.state<>'failed' OR r.started_at<${DateTime.formatIso(DateTime.makeUnsafe(ms - 3600000))})
+          AND (r.state IN ('failed','interrupted') OR (c.kind='review' AND (c.n>=3 OR (date(r.started_at,'localtime')<date(${stamp},'localtime') AND time(${stamp},'localtime')>='02:30:00')))
             OR (c.kind='tidy' AND (r.started_at<${DateTime.formatIso(DateTime.makeUnsafe(ms - 7 * 86400000))} OR (c.water AND c.changed>coalesce(r.finished_at,r.started_at)))))))
         ORDER BY r.id NULLS FIRST,c.bot,c.scope LIMIT 8`;
 });
