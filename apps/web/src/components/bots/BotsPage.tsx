@@ -14,7 +14,8 @@ import {
   type BotWorkState,
   type EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
+  type ModelSelection,
+  type BotAppearance,
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -22,7 +23,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
 import { ArrowLeftIcon, BotIcon, PlusIcon, PanelRightOpenIcon, DownloadIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ThreadRouteView } from "../ThreadRouteView";
 import { GrokBotImport } from "./GrokBotImport";
 import { BotDetails, type BotDetailView } from "./BotDetails";
@@ -52,7 +53,13 @@ import { BotAutomations } from "./BotAutomations";
 import { BotFiles } from "./BotFiles";
 import { useEnvironmentScope } from "../../state/session";
 import { BotSelect } from "./BotSelect";
-import { useBotEnvironmentIds } from "./BotSidebar";
+import { useBotEnvironmentIds, usePreferredBotHost } from "./botEnvironments";
+import { NewBotDialog } from "./orca/NewBotDialog";
+import { BotAvatarTile } from "./orca/BotAvatarTile";
+import { BotPicturePicker } from "./orca/BotPicturePicker";
+import { BotAgentField } from "./BotAgentField";
+import { BotProjectsField } from "./BotProjectsField";
+import { newBotAppearance } from "@t3tools/client-runtime/botCreation";
 
 type View =
   | "import"
@@ -109,9 +116,10 @@ export function BotsPage() {
   const { environments } = useEnvironments();
   const navigate = useNavigate();
   const known = environments.filter((e) => offersBots(e.serverConfig));
+  const preferred = usePreferredBotHost(ids);
   const env =
     search.env === undefined
-      ? (ids[0] ?? known[0]?.environmentId)
+      ? (preferred ?? known[0]?.environmentId)
       : known.find((e) => e.environmentId === search.env)?.environmentId;
   const offline = env !== undefined && !ids.includes(env);
   const content =
@@ -123,7 +131,13 @@ export function BotsPage() {
         onImported={(bot) => void navigate({ to: "/bots", search: { env, bot } })}
       />
     ) : search.view === "create" ? (
-      <BotEditor key={env} env={env} />
+      <>
+        <BotDirectory key={env} env={env} />
+        <NewBotDialog
+          initialHost={env}
+          onClose={() => void navigate({ to: "/bots", search: { env }, replace: true })}
+        />
+      </>
     ) : search.bot ? (
       <BotWorkplace key={env + search.bot} env={env} id={search.bot} search={search} />
     ) : (
@@ -166,6 +180,8 @@ export function BotsPage() {
 function BotDirectory({ env }: { env: EnvironmentId }) {
   const gt = useGT(),
     open = useOpenBot(env);
+  const [creating, setCreating] = useState(false);
+  const createButton = useRef<HTMLButtonElement>(null);
   const [q, setQ] = useState(""),
     [offset, setOffset] = useState(0),
     [archived, setArchived] = useState(false);
@@ -207,12 +223,20 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
           </Button>
         )}
         {save && (
-          <Button onClick={() => open({ view: "create" })}>
+          <Button ref={createButton} onClick={() => setCreating(true)}>
             <PlusIcon />
             {gt("New bot")}
           </Button>
         )}
       </div>
+      {creating && (
+        <NewBotDialog
+          initialHost={env}
+          onClose={() => setCreating(false)}
+          onCreated={() => setCreating(false)}
+          returnFocus={createButton}
+        />
+      )}
       <Notice message={data.error} />
       <div className="divide-y divide-border">
         {data.data?.bots.map((b) => (
@@ -222,7 +246,7 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
             search={{ env, bot: b.id }}
             className="flex items-center gap-3 py-3 hover:text-primary"
           >
-            <BotIcon className="size-4" />
+            <BotAvatarTile name={b.name} appearance={b.appearance} className="size-8 rounded-lg" />
             <span className="flex-1">{b.name}</span>
             {b.lifecycle === "paused" && (
               <span className="text-xs text-muted-foreground">{gt("Paused")}</span>
@@ -251,24 +275,23 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
     </>
   );
 }
-function BotEditor({ env, profile }: { env: EnvironmentId; profile?: BotProfile }) {
-  const supportsImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
+function BotEditor({ env, profile }: { env: EnvironmentId; profile: BotProfile }) {
+  const appearanceEnabled = useAtomValue(serverEnvironment.configValueAtom(env))?.botAppearance;
+  const [appearance, setAppearance] = useState<BotAppearance | undefined>(profile.appearance);
   const gt = useGT(),
     open = useOpenBot(env);
-  const projects = useProjects().filter((p) => p.environmentId === env);
-  const catalog = useAtomValue(serverEnvironment.providersValueAtom(env)) ?? [];
-  const [skillText, setSkillText] = useState(profile?.skills.join("\n") ?? "");
-  const [maxActive, setMaxActive] = useState(profile?.maxActive ?? 1);
-  const [id] = useState(() => profile?.id ?? randomUUID()),
-    [rev] = useState(profile?.revision ?? 0);
-  const [name, setName] = useState(profile?.name ?? ""),
-    [purpose, setPurpose] = useState(profile?.purpose ?? "");
-  const [allowed, setAllowed] = useState<readonly ProjectId[]>(profile?.projectIds ?? []),
-    [mode, setMode] = useState<RuntimeMode>(profile?.runtimeMode ?? "approval-required");
-  const [provider, setProvider] = useState<string>(profile?.modelSelection?.instanceId ?? ""),
-    [model, setModel] = useState(profile?.modelSelection?.model ?? "");
-  const [life, setLife] = useState<BotProfile["lifecycle"]>(profile?.lifecycle ?? "active"),
-    [pin, setPin] = useState(profile?.pinned ?? false);
+  const [skillText, setSkillText] = useState(profile.skills.join("\n"));
+  const id = profile.id;
+  const [rev] = useState(profile.revision);
+  const [name, setName] = useState(profile.name),
+    [purpose, setPurpose] = useState(profile.purpose);
+  const [allowed, setAllowed] = useState<readonly ProjectId[]>(profile.projectIds),
+    [mode, setMode] = useState<RuntimeMode>(profile.runtimeMode);
+  const [modelSelection, setModelSelection] = useState<ModelSelection | null>(
+    profile.modelSelection,
+  );
+  const [life, setLife] = useState<BotProfile["lifecycle"]>(profile.lifecycle),
+    [pin, setPin] = useState(profile.pinned);
   const [err, setErr] = useState(""),
     [busy, setBusy] = useState(false);
   const save = useAtomCommand(serverEnvironment.botsSave);
@@ -293,14 +316,11 @@ function BotEditor({ env, profile }: { env: EnvironmentId; profile?: BotProfile 
                 .split(/[,\n]/)
                 .map((s) => s.trim())
                 .filter(Boolean),
-              maxActive,
+              ...(appearanceEnabled && appearance ? { appearance } : {}),
               lifecycle: life,
               pinned: pin,
               runtimeMode: mode,
-              modelSelection:
-                provider.trim() && model.trim()
-                  ? { instanceId: ProviderInstanceId.make(provider.trim()), model: model.trim() }
-                  : null,
+              modelSelection,
             },
           });
           setBusy(false);
@@ -308,16 +328,21 @@ function BotEditor({ env, profile }: { env: EnvironmentId; profile?: BotProfile 
           if (result._tag === "Success") open({ bot: result.value.id });
         }}
       >
-        <h1 className="text-xl font-semibold">{profile ? gt("Bot settings") : gt("New bot")}</h1>
-        {!profile && supportsImport && (
-          <Link
-            to="/bots"
-            search={{ env, view: "import" }}
-            className="text-sm text-muted-foreground underline"
-          >
-            {gt("Import from Grok Bot")}
-          </Link>
-        )}
+        <h1 className="text-xl font-semibold">{gt("Bot settings")}</h1>
+        {appearanceEnabled &&
+          (appearance ? (
+            <div>
+              <BotPicturePicker name={name} appearance={appearance} onChange={setAppearance} />
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAppearance(newBotAppearance(profile.id))}
+            >
+              {gt("Change bot picture")}
+            </Button>
+          ))}
         <label>
           {gt("Name")}
           <Input value={name} required maxLength={100} onChange={(e) => setName(e.target.value)} />
@@ -339,104 +364,30 @@ function BotEditor({ env, profile }: { env: EnvironmentId; profile?: BotProfile 
             onChange={(e) => setSkillText(e.target.value)}
           />
         </label>
-        <label>
-          {gt("Concurrent tasks")}
-          <Input
-            type="number"
-            min={1}
-            max={32}
-            required
-            value={maxActive}
-            onChange={(e) => setMaxActive(Number(e.target.value))}
-          />
-        </label>
-        <datalist id="bot-provider-options">
-          {catalog.map((p) => (
-            <option key={p.instanceId} value={p.instanceId}>
-              {p.displayName ?? p.instanceId}
-            </option>
-          ))}
-        </datalist>
-        <datalist id="bot-model-options">
-          {catalog
-            .find((p) => p.instanceId === provider)
-            ?.models.map((m) => (
-              <option key={m.slug} value={m.slug}>
-                {m.name}
-              </option>
-            ))}
-        </datalist>
-        <fieldset>
-          <legend className="mb-2">{gt("Projects")}</legend>
-          <div className="flex flex-wrap gap-2">
-            {projects.map((p) => (
-              <Button
-                type="button"
-                key={p.id}
-                variant={allowed.includes(p.id) ? "default" : "outline"}
-                aria-pressed={allowed.includes(p.id)}
-                onClick={() =>
-                  setAllowed(
-                    allowed.includes(p.id) ? allowed.filter((x) => x !== p.id) : [...allowed, p.id],
-                  )
-                }
-              >
-                {p.title}
-              </Button>
-            ))}
-          </div>
-        </fieldset>
-        <div className="grid grid-cols-2 gap-3">
-          <label>
-            {gt("Provider instance")}
-            <Input
-              list="bot-provider-options"
-              value={provider}
-              required={!!model.trim()}
-              placeholder={gt("Project default")}
-              onChange={(e) => setProvider(e.target.value)}
-            />
-          </label>
-          <label>
-            {gt("Model")}
-            <Input
-              list="bot-model-options"
-              value={model}
-              required={!!provider.trim()}
-              placeholder={gt("Project default")}
-              onChange={(e) => setModel(e.target.value)}
-            />
-          </label>
+        <BotAgentField
+          env={env}
+          projectId={allowed.length === 1 ? allowed[0]! : null}
+          value={modelSelection}
+          onChange={setModelSelection}
+          mode={mode}
+          onModeChange={setMode}
+        />
+        <div>
+          <BotProjectsField env={env} selected={allowed} onChange={setAllowed} />
         </div>
         <label>
-          {gt("Permission ceiling")}
+          {gt("Status")}
           <BotSelect
-            label={gt("Permission ceiling")}
-            value={mode}
-            onChange={(v) => setMode(v as RuntimeMode)}
+            label={gt("Status")}
+            value={life}
+            onChange={(v) => setLife(v as BotProfile["lifecycle"])}
             options={[
-              { value: "approval-required", label: gt("Ask for approval") },
-              { value: "auto-accept-edits", label: gt("Accept edits") },
-              { value: "auto", label: gt("Auto") },
-              { value: "full-access", label: gt("Full access") },
+              { value: "active", label: gt("Active") },
+              { value: "paused", label: gt("Paused") },
+              { value: "archived", label: gt("Archived") },
             ]}
           />
         </label>
-        {profile && (
-          <label>
-            {gt("Status")}
-            <BotSelect
-              label={gt("Status")}
-              value={life}
-              onChange={(v) => setLife(v as BotProfile["lifecycle"])}
-              options={[
-                { value: "active", label: gt("Active") },
-                { value: "paused", label: gt("Paused") },
-                { value: "archived", label: gt("Archived") },
-              ]}
-            />
-          </label>
-        )}
         <div>
           <Button type="button" variant="outline" aria-pressed={pin} onClick={() => setPin(!pin)}>
             {pin ? gt("Unpin bot") : gt("Pin bot")}
@@ -445,14 +396,14 @@ function BotEditor({ env, profile }: { env: EnvironmentId; profile?: BotProfile 
         <Notice message={err} />
         <div className="flex gap-2">
           <Button type="submit" disabled={!can || busy || !name.trim()}>
-            {profile ? gt("Save") : gt("Create bot")}
+            {gt("Save")}
           </Button>
-          <Button type="button" variant="ghost" onClick={() => open(profile ? { bot: id } : {})}>
+          <Button type="button" variant="ghost" onClick={() => open({ bot: id })}>
             {gt("Cancel")}
           </Button>
         </div>
       </form>
-      {profile?.lifecycle === "archived" && (
+      {profile.lifecycle === "archived" && (
         <BotRemoval env={env} bot={profile} done={() => open({})} />
       )}
     </>

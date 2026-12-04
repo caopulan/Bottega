@@ -2045,6 +2045,7 @@ export const layerWsRpc = (
           botWorkspaces: bots.available,
           botChatSessions: bots.available,
           botChatWorkspaces: bots.available,
+          botAppearance: bots.available,
           botGrokImport: bots.available,
           botAutomaticMemory: bots.available,
           shellThreadFamilies: true,

@@ -19,7 +19,11 @@ export function BotPanelHeader({
   return (
     <div className="flex items-center gap-2.5 px-2 pb-1 pt-1 @max-[284px]:gap-1.5">
       <span className="relative shrink-0">
-        <BotAvatarTile name={bot.name} className="size-9 rounded-lg text-base" />
+        <BotAvatarTile
+          name={bot.name}
+          appearance={bot.appearance}
+          className="size-9 rounded-lg text-base"
+        />
         {bot.needsYou > 0 && (
           <span
             aria-label={gt("Needs you")}

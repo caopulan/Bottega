@@ -2,7 +2,7 @@
   "customNotices": [
     {
       "name": "Orca Bot UI",
-      "bundles": ["desktop", "web"],
+      "bundles": ["desktop", "mobile", "web"],
       "license": "MIT",
       "sourceUrl": "https://github.com/stablyai/orca",
       "generatedNotices": [

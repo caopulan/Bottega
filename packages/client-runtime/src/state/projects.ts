@@ -155,7 +155,7 @@ export function isScratchProject(
       findProjectByPath([project], scratchWorkspaceRoot) !== undefined) ||
     // Migration keeps the old scratch path so existing threads can still use their files.
     (project.title === "No project" &&
-      /[/\\]\.t3(?:-showai)?[/\\]scratch$/.test(
+      /[/\\]\.t3(?:-showai|-chunqiu)?[/\\]scratch$/.test(
         normalizeProjectPathForComparison(project.workspaceRoot),
       ))
   );

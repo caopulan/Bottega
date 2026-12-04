@@ -6,7 +6,8 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { botMascots } from "./botMascots";
+import { Image, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -32,7 +33,9 @@ const recentBots = Atom.family((key: string) => {
   }));
   return Atom.make((get) => {
     const rows: { bot: BotSummary; environmentId: EnvironmentId }[] = [];
-    const createEnvironment = ids.find((id) => get(serverEnvironment.botsSave.permissionAtom(id)));
+    const writableEnvironments = ids.filter((id) =>
+      get(serverEnvironment.botsSave.permissionAtom(id)),
+    );
     let total = 0;
     for (const { atom, environmentId } of sources) {
       const result = Option.getOrUndefined(AsyncResult.value(get(atom)));
@@ -47,7 +50,7 @@ const recentBots = Atom.family((key: string) => {
         right.bot.updatedAt.localeCompare(left.bot.updatedAt) ||
         left.bot.id.localeCompare(right.bot.id),
     );
-    return { rows: rows.slice(0, 5), total, createEnvironment };
+    return { rows: rows.slice(0, 5), total, writableEnvironments };
   });
 });
 
@@ -84,11 +87,18 @@ function BotSection({
   const navigation = useNavigation();
   const selectTab = useSelectWorkspaceTab();
   const [open, setOpen] = useState(true);
-  const { rows, total, createEnvironment } = useAtomValue(recentBots(JSON.stringify(ids)));
+  const { rows, total, writableEnvironments } = useAtomValue(recentBots(JSON.stringify(ids)));
   const { environments } = useEnvironments();
   const configs = useServerConfigs();
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const selectedBot = useNavigationState(selectedBotRoute);
+  const routeEnvironment = useNavigationState((state) => {
+    const route = state.routes[state.index];
+    return route?.params && "environmentId" in route.params ? route.params.environmentId : null;
+  });
+  const createEnvironment =
+    writableEnvironments.find((id) => id === routeEnvironment) ?? writableEnvironments[0];
+
   const environmentLabel = (environmentId: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     environmentId;
@@ -171,12 +181,20 @@ function BotSection({
                       )
                     }
                   >
-                    <SymbolView
-                      name="robot"
-                      size={14}
-                      tintColorClassName={iconTint}
-                      type="monochrome"
-                    />
+                    {bot.appearance ? (
+                      <Image
+                        source={botMascots[bot.appearance.mascot]}
+                        style={{ backgroundColor: bot.appearance.color }}
+                        className="size-7 rounded-lg"
+                      />
+                    ) : (
+                      <SymbolView
+                        name="robot"
+                        size={14}
+                        tintColorClassName={iconTint}
+                        type="monochrome"
+                      />
+                    )}
                     <Text
                       className={cn(
                         "min-w-0 shrink text-sm",

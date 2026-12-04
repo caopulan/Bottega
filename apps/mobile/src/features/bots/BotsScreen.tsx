@@ -9,8 +9,7 @@ import {
   type BotWorkCursor,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
-  type RuntimeMode,
+  type BotAppearance,
 } from "@t3tools/contracts";
 import {
   squashAtomCommandFailure,
@@ -23,13 +22,14 @@ import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { GrokBotImport } from "./GrokBotImport";
 import { BotChats } from "./BotChats";
 import { BotConnectors } from "./BotConnectors";
-import { Pressable, View } from "react-native";
+import { Image, Pressable, View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text, AppTextInput as Input } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { GitHubReview } from "./BotGitHub";
-import { BotRemoval } from "./BotRemoval";
+import { BotProfileEditor } from "./BotProfileEditor";
+import { botMascots } from "./botMascots";
 import { Menu } from "../../components/ui/Menu";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { BotMarkdownFile } from "./BotMarkdownFile";
@@ -83,14 +83,33 @@ function useNames() {
 function error(r: AtomCommandResult<unknown, unknown>) {
   return r._tag === "Failure" ? String(squashAtomCommandFailure(r)) : "";
 }
-function Row({ title, note, onPress }: { title: string; note?: string; onPress: () => void }) {
+function Row({
+  title,
+  note,
+  onPress,
+  appearance,
+}: {
+  title: string;
+  note?: string;
+  onPress: () => void;
+  appearance?: BotAppearance | undefined;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       className="min-h-12 justify-center border-b border-border py-2"
       onPress={onPress}
     >
-      <Text className="text-base font-t3-medium text-foreground">{title}</Text>
+      <View className="flex-row items-center gap-2">
+        {appearance && (
+          <Image
+            source={botMascots[appearance.mascot]}
+            style={{ backgroundColor: appearance.color }}
+            className="size-8 rounded-lg"
+          />
+        )}
+        <Text className="text-base font-t3-medium text-foreground">{title}</Text>
+      </View>
       {note ? <Text className="text-sm text-foreground-muted">{note}</Text> : null}
     </Pressable>
   );
@@ -200,6 +219,7 @@ function Directory({ env }: { env: EnvironmentId }) {
         <Row
           key={b.id}
           title={b.name}
+          appearance={b.appearance}
           note={b.needsYou ? gt("Needs you") + " · " + b.needsYou : undefined}
           onPress={() => go({ environmentId: env, botId: b.id })}
         />
@@ -217,7 +237,6 @@ export function BotWorkspaceScreen({ route }: { route: StaticScreenProps<Params>
     nav = useNavigation(),
     p = route.params,
     env = EnvironmentId.make(p.environmentId);
-  const supportsImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
   return (
     <View className="flex-1 bg-screen">
       <AppBar
@@ -239,19 +258,7 @@ export function BotWorkspaceScreen({ route }: { route: StaticScreenProps<Params>
             }
           />
         ) : p.view === "create" ? (
-          <>
-            {supportsImport && (
-              <Button
-                label={gt("Import from Grok Bot")}
-                onPress={() =>
-                  nav.dispatch(
-                    StackActions.push("BotWorkspace", { environmentId: env, view: "import" }),
-                  )
-                }
-              />
-            )}
-            <Editor env={env} />
-          </>
+          <BotProfileEditor initialEnv={env} />
         ) : p.botId && p.itemId ? (
           <Item env={env} botId={p.botId} itemId={p.itemId} />
         ) : p.botId ? (
@@ -261,176 +268,6 @@ export function BotWorkspaceScreen({ route }: { route: StaticScreenProps<Params>
         )}
       </Frame>
     </View>
-  );
-}
-function Editor({ env, bot }: { env: EnvironmentId; bot?: BotProfile }) {
-  const gt = useGT(),
-    nav = useNavigation(),
-    projects = useProjects().filter((p) => p.environmentId === env && !p.isScratch);
-  const [name, setName] = useState(bot?.name ?? ""),
-    [purpose, setPurpose] = useState(bot?.purpose ?? ""),
-    [allowed, setAllowed] = useState<readonly ProjectId[]>(bot?.projectIds ?? []);
-  const [skillText, setSkillText] = useState(bot?.skills.join("\n") ?? "");
-  const [maxActive, setMaxActive] = useState(String(bot?.maxActive ?? 1));
-  const [id] = useState(() => bot?.id ?? uuidv4()),
-    [rev] = useState(bot?.revision ?? 0),
-    [mode, setMode] = useState<RuntimeMode>(bot?.runtimeMode ?? "approval-required");
-  const [provider, setProvider] = useState<string>(bot?.modelSelection?.instanceId ?? ""),
-    [model, setModel] = useState(bot?.modelSelection?.model ?? "");
-  const [life, setLife] = useState<BotProfile["lifecycle"]>(bot?.lifecycle ?? "active"),
-    [pin, setPin] = useState(bot?.pinned ?? false);
-  const can = useAtomValue(serverEnvironment.botsSave.permissionAtom(env)),
-    save = useAtomCommand(serverEnvironment.botsSave);
-  const [err, setErr] = useState(""),
-    [busy, setBusy] = useState(false);
-  const modes: { v: RuntimeMode; name: string }[] = [
-    { v: "approval-required", name: gt("Ask for approval") },
-    { v: "auto-accept-edits", name: gt("Accept edits") },
-    { v: "auto", name: gt("Auto") },
-    { v: "full-access", name: gt("Full access") },
-  ];
-  return (
-    <>
-      <Input
-        accessibilityLabel={gt("Name")}
-        placeholder={gt("Name")}
-        className="rounded-lg border border-border p-3 text-foreground"
-        value={name}
-        onChangeText={setName}
-        maxLength={100}
-      />
-      <Input
-        accessibilityLabel={gt("Responsibilities")}
-        placeholder={gt("Responsibilities")}
-        multiline
-        className="rounded-lg border border-border p-3 text-foreground"
-        value={purpose}
-        onChangeText={setPurpose}
-      />
-      <BotMarkdownFile filename="SOUL.md" value={purpose} disabled={!can} onImport={setPurpose} />
-      <Text>{gt("Required skills")}</Text>
-      <Input
-        accessibilityLabel={gt("Required skills")}
-        placeholder={gt("Skill names, one per line")}
-        multiline
-        value={skillText}
-        onChangeText={setSkillText}
-        className="rounded-lg border border-border p-3 text-foreground"
-      />
-      <Text>{gt("Concurrent tasks")}</Text>
-      <Input
-        accessibilityLabel={gt("Concurrent tasks")}
-        keyboardType="number-pad"
-        value={maxActive}
-        onChangeText={setMaxActive}
-        className="rounded-lg border border-border p-3 text-foreground"
-      />
-      <Text>{gt("Projects")}</Text>
-      <View className="flex-row flex-wrap gap-2">
-        {projects.map((p) => (
-          <Button
-            key={p.id}
-            label={p.title}
-            tone={allowed.includes(p.id) ? "primary" : "secondary"}
-            onPress={() =>
-              setAllowed(
-                allowed.includes(p.id) ? allowed.filter((i) => i !== p.id) : [...allowed, p.id],
-              )
-            }
-          />
-        ))}
-      </View>
-      <Input
-        placeholder={gt("Provider instance (project default)")}
-        value={provider}
-        onChangeText={setProvider}
-        className="rounded-lg border border-border p-3 text-foreground"
-      />
-      <Input
-        placeholder={gt("Model (project default)")}
-        value={model}
-        onChangeText={setModel}
-        className="rounded-lg border border-border p-3 text-foreground"
-      />
-      <Text>{gt("Permission ceiling")}</Text>
-      <View className="flex-row flex-wrap gap-2">
-        {modes.map((m) => (
-          <Button
-            key={m.v}
-            label={m.name}
-            size="compact"
-            tone={m.v === mode ? "primary" : "secondary"}
-            onPress={() => setMode(m.v)}
-          />
-        ))}
-      </View>
-      <Button label={pin ? gt("Unpin bot") : gt("Pin bot")} onPress={() => setPin(!pin)} />
-      {bot && (
-        <View className="flex-row flex-wrap gap-2">
-          {(["active", "paused", "archived"] as const).map((v, i) => (
-            <Button
-              key={v}
-              label={[gt("Active"), gt("Paused"), gt("Archived")][i]!}
-              tone={v === life ? "primary" : "secondary"}
-              onPress={() => setLife(v)}
-            />
-          ))}
-        </View>
-      )}
-      <Notice text={err} />
-      <Button
-        label={bot ? gt("Save") : gt("Create bot")}
-        disabled={
-          !can ||
-          busy ||
-          !name.trim() ||
-          !Number.isInteger(Number(maxActive)) ||
-          Number(maxActive) < 1 ||
-          Number(maxActive) > 32 ||
-          Boolean(provider.trim()) !== Boolean(model.trim())
-        }
-        tone="primary"
-        onPress={async () => {
-          setBusy(true);
-          const r = await save({
-            environmentId: env,
-            input: {
-              botId: id,
-              expectedRevision: rev,
-              name: name.trim(),
-              purpose,
-              projectIds: allowed,
-              skills: skillText
-                .split(/[,\n]/)
-                .map((s) => s.trim())
-                .filter(Boolean),
-              maxActive: Number(maxActive),
-              lifecycle: life,
-              pinned: pin,
-              modelSelection:
-                provider.trim() && model.trim()
-                  ? { instanceId: ProviderInstanceId.make(provider.trim()), model: model.trim() }
-                  : null,
-              runtimeMode: mode,
-            },
-          });
-          setBusy(false);
-          setErr(error(r));
-          if (r._tag === "Success") {
-            if (bot) nav.goBack();
-            else
-              nav.dispatch(StackActions.replace("BotWorkspace", { environmentId: env, botId: id }));
-          }
-        }}
-      />
-      {bot?.lifecycle === "archived" && (
-        <BotRemoval
-          env={env}
-          bot={bot}
-          done={() => nav.dispatch(StackActions.replace("BotWorkspace", { environmentId: env }))}
-        />
-      )}
-    </>
   );
 }
 function Workspace({
@@ -503,7 +340,7 @@ function Workspace({
       </>
     );
   }
-  if (view === "settings") return <Editor env={env} bot={b} />;
+  if (view === "settings") return <BotProfileEditor initialEnv={env} bot={b} />;
   if (view === "files" && hasWorkspace) return <BotFiles env={env} bot={b} />;
   if (view === "automation") return <BotAutomations env={env} bot={b} />;
   if (view === "connectors") return <BotConnectors env={env} bot={b} />;

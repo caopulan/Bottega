@@ -399,6 +399,10 @@
       "types": "./src/grokBotImport.ts",
       "default": "./src/grokBotImport.ts"
     },
+    "./botCreation": {
+      "types": "./src/botCreation.ts",
+      "default": "./src/botCreation.ts"
+    },
     "./botWork": {
       "types": "./src/botWork.ts",
       "default": "./src/botWork.ts"

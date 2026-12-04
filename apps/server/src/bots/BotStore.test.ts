@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProjectId, type BotSaveInput } from "@t3tools/contracts";
+import { ProviderInstanceId, ProjectId, type BotSaveInput } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -25,6 +25,33 @@ const profile: BotSaveInput = {
   pinned: true,
   lifecycle: "active",
 };
+it.effect(
+  "round-trips bot pictures, project bindings and the native picker selection without resetting the scheduler",
+  () =>
+    Effect.gen(function* () {
+      const bots = yield* Store.BotStore;
+      const appearance = { mascot: "A1", color: "#b3dbf4" } as const;
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("codex-account"),
+        model: "gpt",
+        options: [{ id: "reasoning_effort", value: "high" }],
+      };
+      const created = yield* bots.save({ ...profile, appearance, modelSelection });
+      assert.equal(created.maxActive, 1);
+      assert.deepEqual((yield* bots.directory({})).bots[0]?.appearance, appearance);
+      yield* bots.save({ ...profile, expectedRevision: 1, modelSelection, maxActive: 7 });
+      const snapshot = yield* bots.save({
+        ...profile,
+        name: "Renamed",
+        expectedRevision: 2,
+        modelSelection,
+      });
+      assert.deepEqual(snapshot.appearance, appearance);
+      assert.deepEqual(snapshot.projectIds, [show, draw]);
+      assert.deepEqual(snapshot.modelSelection, modelSelection);
+      assert.equal(snapshot.maxActive, 7);
+    }).pipe(Effect.provide(layer)),
+);
 it.effect("replays a submitted request once and binds only the target project's memory", () =>
   Effect.gen(function* () {
     const bots = yield* Store.BotStore;

@@ -4,7 +4,9 @@ A bot keeps a set of instructions and project notes on one T3 Code environment. 
 
 ## Create a bot and give it work
 
-Open **Bots** in the sidebar or command palette on web or desktop, or in the workspace tabs on mobile. Choose **New bot**, name it, describe its responsibilities and select the projects it can use. The bot can inherit the destination project's model. Set a permission ceiling and choose the maximum number of concurrent tasks. When you name required skills, the server checks their availability in the chosen project and provider before starting.
+Choose **New bot** from the sidebar or the Bots directory. On mobile, open **Bots** in the workspace tabs. Enter a name and describe what the bot does, or choose **Template** to start with a built-in role. Select the computer that will run the bot. Under **Projects**, search by name or folder and select the projects it can use.
+
+The bot inherits each project's model until you pick one under **Agent**. This opens the chat model picker, where you can also set the bot's permissions. You can change its projects, agent, picture and required skills in **Bot settings**.
 
 Select a bot's name to open its persistent chat. Opening the workspace and browsing its panels do not start a model run; send a message to start the conversation. Open **Work items** to choose a project and assign a task. Choose **New worktree** for changes that need a separate checkout. In a project conversation, type `@` and choose **Mention bot** to refer to it or **Assign to bot** to review the message and attachments before submitting work. The source conversation links to the work item and its result. Bots can explicitly hand work to another bot bound to the same project; the source and target work remain linked.
 

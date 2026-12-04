@@ -1,6 +1,7 @@
 import {
   ChatAttachment,
   BotRequestError,
+  BotAppearance,
   archivedBotFact,
   type BotDirectoryInput,
   type BotChat,
@@ -62,13 +63,18 @@ export const botContextJson = Schema.fromJsonString(
 );
 const decodeProjects = Schema.decodeUnknownSync(projectJson);
 const decodeModel = Schema.decodeUnknownSync(Schema.fromJsonString(ModelSelection));
-const botColumns = `b.id, b.name, b.lifecycle, b.pinned, b.revision, max(b.updated_at,coalesce(b.last_used_at,b.updated_at)) AS updatedAt,
+const appearanceJson = Schema.fromJsonString(BotAppearance);
+const decodeAppearance = Schema.decodeUnknownSync(appearanceJson);
+const botColumns = `b.appearance_json AS appearanceJson,b.id, b.name, b.lifecycle, b.pinned, b.revision, max(b.updated_at,coalesce(b.last_used_at,b.updated_at)) AS updatedAt,
     (SELECT count(*) FROM bot_items AS i WHERE i.bot_id=b.id AND i.state='needs_you') AS needsYou,
     (SELECT count(*) FROM bot_app_requests AS r WHERE r.bot_id=b.id AND r.state='pending') AS connectorNeedsYou`;
 const itemColumns = `i.id, i.bot_id AS botId, i.project_id AS projectId, i.title, i.state,
     i.revision, i.updated_at AS updatedAt, CASE WHEN a.phase IN ('running','stopping','finished') THEN a.thread_id END AS threadId`;
 const itemJoin = `bot_items AS i JOIN bot_attempts AS a ON a.thread_id=i.current_thread`;
-type SummaryRow = Omit<BotSummary, "pinned"> & { pinned: number };
+type SummaryRow = Omit<BotSummary, "pinned" | "appearance"> & {
+  pinned: number;
+  appearanceJson: string | null;
+};
 type ProfileRow = SummaryRow & {
   purpose: string;
   project_ids: string;
@@ -112,6 +118,7 @@ const make = Effect.gen(function* () {
     if (!row) return yield* reject("not_found");
     const value: BotProfile = {
       id: row.id,
+      ...(row.appearanceJson ? { appearance: decodeAppearance(row.appearanceJson) } : {}),
       name: row.name,
       lifecycle: row.lifecycle,
       pinned: Boolean(row.pinned),
@@ -202,7 +209,11 @@ const make = Effect.gen(function* () {
       ORDER BY b.pinned DESC,updatedAt DESC,b.id LIMIT ${input.limit ?? 50} OFFSET ${input.offset ?? 0}`;
     const [count] = yield* sql<{ n: number }>`SELECT count(*) AS n FROM bots AS b WHERE ${filter}`;
     return {
-      bots: rows.map((row) => ({ ...row, pinned: Boolean(row.pinned) })),
+      bots: rows.map(({ appearanceJson: stored, ...row }) => ({
+        ...row,
+        pinned: Boolean(row.pinned),
+        ...(stored ? { appearance: decodeAppearance(stored) } : {}),
+      })),
       total: count?.n ?? 0,
     };
   });
@@ -212,6 +223,9 @@ const make = Effect.gen(function* () {
     const at = yield* now;
     const skills =
       input.skills === undefined ? null : yield* encodeSkills([...new Set(input.skills)]);
+    const appearance = input.appearance
+      ? yield* Schema.encodeEffect(appearanceJson)(input.appearance)
+      : null;
     const projectIds = yield* Schema.encodeEffect(projectJson)([...new Set(input.projectIds)]);
     const model =
       input.modelSelection === null
@@ -219,11 +233,11 @@ const make = Effect.gen(function* () {
         : yield* Schema.encodeEffect(modelJson)(input.modelSelection);
     const rows =
       input.expectedRevision === 0
-        ? yield* sql`INSERT INTO bots(id,name,purpose,project_ids,model_json,runtime_mode,lifecycle,pinned,revision,updated_at,skill_names,max_active)
-        VALUES(${input.botId},${input.name},${input.purpose},${projectIds},${model},${input.runtimeMode},${input.lifecycle},${Number(input.pinned)},1,${at},${skills ?? "[]"},${input.maxActive ?? 1})
+        ? yield* sql`INSERT INTO bots(id,name,purpose,project_ids,model_json,runtime_mode,lifecycle,pinned,revision,updated_at,skill_names,max_active,appearance_json)
+        VALUES(${input.botId},${input.name},${input.purpose},${projectIds},${model},${input.runtimeMode},${input.lifecycle},${Number(input.pinned)},1,${at},${skills ?? "[]"},${input.maxActive ?? 1},${appearance})
         ON CONFLICT(id) DO NOTHING RETURNING id`
         : yield* sql`UPDATE bots SET name=${input.name},purpose=${input.purpose},project_ids=${projectIds},model_json=${model},runtime_mode=${input.runtimeMode},
-        skill_names=COALESCE(${skills},skill_names),max_active=COALESCE(${input.maxActive ?? null},max_active),lifecycle=${input.lifecycle},pinned=${Number(input.pinned)},revision=revision+1,updated_at=${at}
+        appearance_json=COALESCE(${appearance},appearance_json),skill_names=COALESCE(${skills},skill_names),max_active=COALESCE(${input.maxActive ?? null},max_active),lifecycle=${input.lifecycle},pinned=${Number(input.pinned)},revision=revision+1,updated_at=${at}
         WHERE id=${input.botId} AND revision=${input.expectedRevision} AND NOT EXISTS (SELECT 1 FROM bot_removals WHERE bot_id=${input.botId}) RETURNING id`;
     if (!rows.length) return yield* reject("conflict");
     yield* workspace.ensure(input.botId);

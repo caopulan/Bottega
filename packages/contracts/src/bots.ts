@@ -33,7 +33,48 @@ export const BotWorkState = Schema.Literals([
   "stopping",
 ]);
 export type BotWorkState = typeof BotWorkState.Type;
+export const BOT_MASCOTS = [
+  "A1",
+  "B1",
+  "D1",
+  "E1",
+  "F1",
+  "G1",
+  "H1",
+  "H2",
+  "I1",
+  "J1",
+  "K2",
+  "L2",
+  "M1",
+  "N1",
+  "O1",
+  "P3",
+  "Q1",
+  "R3",
+  "S2",
+  "T1",
+] as const;
+export const BOT_TILE_COLORS = [
+  "#b3dbf4",
+  "#ffffff",
+  "#c9b8e8",
+  "#f4c4cf",
+  "#f8cfa8",
+  "#f6e3a1",
+  "#c5dfb5",
+  "#b5e3d8",
+  "#8fa3b8",
+  "#3a3f4b",
+  "#1f2126",
+] as const;
+export const BotAppearance = Schema.Struct({
+  mascot: Schema.Literals(BOT_MASCOTS),
+  color: Schema.Literals(BOT_TILE_COLORS),
+});
+export type BotAppearance = typeof BotAppearance.Type;
 export const BotSummary = Schema.Struct({
+  appearance: Schema.optionalKey(BotAppearance),
   id: Key,
   name: Name,
   lifecycle: BotLifecycle,
@@ -96,6 +137,7 @@ export const BotRemoveInput = Schema.Struct({
   removeThreads: Schema.Boolean,
 });
 export const BotSaveInput = Schema.Struct({
+  appearance: Schema.optionalKey(BotAppearance),
   skills: Schema.optional(Skills),
   maxActive: Schema.optional(Concurrency),
   ...BotRef.fields,
