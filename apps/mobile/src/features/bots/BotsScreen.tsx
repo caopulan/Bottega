@@ -1,6 +1,9 @@
 import { offersBots, AuthFilesystemReadScope } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  botMemoryCapacity,
+  archivedBotFact,
+  type BotMemoryManage,
   type BotProfile,
   type BotWorkState,
   type BotWorkCursor,
@@ -17,6 +20,8 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { useGT, useMessages } from "gt-react-native";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { GrokBotImport } from "./GrokBotImport";
+import { BotChats } from "./BotChats";
 import { BotConnectors } from "./BotConnectors";
 import { Pressable, View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
@@ -25,6 +30,8 @@ import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { GitHubReview } from "./BotGitHub";
 import { BotRemoval } from "./BotRemoval";
+import { Menu } from "../../components/ui/Menu";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { BotMarkdownFile } from "./BotMarkdownFile";
 import { BotFiles } from "./BotFiles";
 import { useEnvironmentScope } from "../../state/session";
@@ -42,7 +49,15 @@ type Params = {
   botId?: string;
   itemId?: string;
   fromChat?: boolean;
-  view?: "create" | "settings" | "memory" | "automation" | "files" | "items" | "connectors";
+  view?:
+    | "import"
+    | "create"
+    | "settings"
+    | "memory"
+    | "automation"
+    | "files"
+    | "items"
+    | "connectors";
 };
 const states: BotWorkState[] = [
   "needs_you",
@@ -143,6 +158,7 @@ function Directory({ env }: { env: EnvironmentId }) {
       input: { query, offset, archived, limit: 30 },
     }),
   );
+  const grokImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
   const can = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
   return (
     <>
@@ -158,6 +174,12 @@ function Directory({ env }: { env: EnvironmentId }) {
         className="rounded-lg border border-border p-3 text-foreground"
       />
       <View className="flex-row flex-wrap gap-2">
+        {can && grokImport && (
+          <Button
+            label={gt("Import from Grok Bot")}
+            onPress={() => go({ environmentId: env, view: "import" })}
+          />
+        )}
         {can && (
           <Button
             label={gt("New bot")}
@@ -195,15 +217,41 @@ export function BotWorkspaceScreen({ route }: { route: StaticScreenProps<Params>
     nav = useNavigation(),
     p = route.params,
     env = EnvironmentId.make(p.environmentId);
+  const supportsImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={p.view === "create" ? gt("New bot") : gt("Bots")}
+        title={
+          p.view === "create"
+            ? gt("New bot")
+            : p.view === "import"
+              ? gt("Import from Grok Bot")
+              : gt("Bots")
+        }
         onBack={() => nav.goBack()}
       />
       <Frame>
-        {p.view === "create" ? (
-          <Editor env={env} />
+        {p.view === "import" ? (
+          <GrokBotImport
+            env={env}
+            onImported={(botId) =>
+              nav.dispatch(StackActions.replace("BotWorkspace", { environmentId: env, botId }))
+            }
+          />
+        ) : p.view === "create" ? (
+          <>
+            {supportsImport && (
+              <Button
+                label={gt("Import from Grok Bot")}
+                onPress={() =>
+                  nav.dispatch(
+                    StackActions.push("BotWorkspace", { environmentId: env, view: "import" }),
+                  )
+                }
+              />
+            )}
+            <Editor env={env} />
+          </>
         ) : p.botId && p.itemId ? (
           <Item env={env} botId={p.botId} itemId={p.itemId} />
         ) : p.botId ? (
@@ -506,6 +554,12 @@ function Workspace({
         />
       </View>
       <Notice text={err} />
+      {config?.botChatSessions && (
+        <>
+          <Text className="text-sm font-t3-semibold">{gt("Bot chats")}</Text>
+          <BotChats env={env} botId={id} />
+        </>
+      )}
       <Items env={env} bot={b} />
     </>
   );
@@ -865,120 +919,234 @@ function Memory({ env, bot }: { env: EnvironmentId; bot: BotProfile }) {
               />
             ))}
           </View>
-          <MemoryForm key={scope ?? ""} env={env} id={bot.id} scope={scope} />
+          <MemoryDocuments
+            key={scope ?? ""}
+            env={env}
+            botId={bot.id}
+            projectId={scope}
+            enabled={!!config?.botAutomaticMemory}
+          />
         </>
       )}
     </>
   );
 }
-function MemoryForm({
-  env,
-  id,
-  scope,
-}: {
-  env: EnvironmentId;
-  id: string;
-  scope: ProjectId | null;
-}) {
-  const gt = useGT(),
-    q = useEnvironmentQuery(
-      serverEnvironment.botMemoryRead({
-        environmentId: env,
-        input: { botId: id, projectId: scope },
-      }),
-    ),
-    current = q.data?.entries[0];
-  const [draft, setDraft] = useState<{ text: string; revision: number } | null>(null),
-    [err, setErr] = useState("");
-  const save = useAtomCommand(serverEnvironment.botMemorySave),
-    can = useAtomValue(serverEnvironment.botMemorySave.permissionAtom(env));
-  const proposals = useEnvironmentQuery(
-    serverEnvironment.botProposals({ environmentId: env, input: { botId: id, projectId: scope } }),
+type MemoryProps = { env: EnvironmentId; botId: string; projectId: ProjectId | null };
+function MemoryDocuments({ enabled, ...props }: MemoryProps & { enabled: boolean }) {
+  return enabled ? (
+    <AutomaticMemory {...props} />
+  ) : (
+    <MemoryEditor {...props} document="MEMORY.md" automatic={false} />
   );
-  const decide = useAtomCommand(serverEnvironment.botDecideMemory);
-  const resolveProposal = async (proposalId: string, decision: "accept" | "dismiss") =>
-    setErr(
-      error(
-        await decide({
-          environmentId: env,
-          input: { botId: id, projectId: scope, proposalId, decision },
-        }),
-      ),
-    );
+}
+function AutomaticMemory({ env, botId, projectId }: MemoryProps) {
+  const gt = useGT();
+  const [document, setDocument] = useState("MEMORY.md"),
+    [err, setErr] = useState("");
+  const ref = { botId, projectId };
+  const status = useEnvironmentQuery(
+    serverEnvironment.botMemoryStatus({ environmentId: env, input: ref }),
+  );
+  const manage = useAtomCommand(serverEnvironment.botMemoryManage);
+  const can = useAtomValue(serverEnvironment.botMemoryManage.permissionAtom(env));
+  const execute = async (input: typeof BotMemoryManage.Type) =>
+    setErr(error(await manage({ environmentId: env, input })));
+  const docs = Array.from(
+    new Set(["MEMORY.md", ...(status.data?.documents ?? []), "memory/archive.md"]),
+  );
+  const busy = status.data?.runs.some((run) => run.state === "running");
+  const rows = [
+    { kind: "review" as const, name: gt("Automatic review"), action: gt("Review now") },
+    { kind: "tidy" as const, name: gt("Automatic tidy-up"), action: gt("Tidy up now") },
+  ];
   return (
     <>
-      <Input
-        accessibilityLabel={gt("Bot memory")}
-        value={draft?.text ?? current?.text ?? ""}
-        editable={can && !!q.data}
-        onChangeText={(text) =>
-          setDraft({ text, revision: draft?.revision ?? current?.revision ?? 0 })
-        }
-        multiline
-        className="min-h-24 rounded-lg border border-border p-3 text-foreground"
+      <Menu
+        accessibilityLabel={gt("Memory document")}
+        actions={docs.map((name) => ({
+          id: name,
+          title: name,
+          state: name === document ? "on" : "off",
+        }))}
+        onPressAction={({ nativeEvent }) => setDocument(nativeEvent.event)}
+      >
+        <View className="min-h-12 justify-center rounded-lg border border-border px-3">
+          <Text>{document}</Text>
+        </View>
+      </Menu>
+      <MemoryEditor
+        key={document}
+        env={env}
+        botId={botId}
+        projectId={projectId}
+        document={document}
+        automatic
       />
-      <BotMarkdownFile
-        filename={scope ? "PROJECT-MEMORY.md" : "MEMORY.md"}
-        value={draft?.text ?? current?.text ?? ""}
-        disabled={!can || !q.data}
-        onImport={(text) => setDraft({ revision: draft?.revision ?? current?.revision ?? 0, text })}
-      />
-      <Button
-        label={gt("Save")}
-        disabled={!draft || !can}
-        onPress={async () => {
-          if (!draft) return;
-          const r = await save({
-            environmentId: env,
-            input: {
-              botId: id,
-              projectId: scope,
-              expectedRevision: draft.revision,
-              text: draft.text,
-            },
-          });
-          setErr(error(r));
-          if (r._tag === "Success") setDraft(null);
-        }}
-      />
-      {draft && (
-        <Button
-          label={gt("Reload current version")}
-          onPress={() => {
-            setDraft(null);
-            setErr("");
-          }}
-        />
-      )}
-      {proposals.data?.proposals.map((p) => (
-        <View key={p.id} className="gap-2 border-t border-border py-2">
-          <Text>{gt("Suggested memory change")}</Text>
-          <Text selectable>{p.text}</Text>
-          <View className="flex-row flex-wrap gap-2">
-            <Button
-              label={gt("Accept")}
-              disabled={!can || !!draft || p.baseRevision !== (current?.revision ?? 0)}
-              onPress={() => void resolveProposal(p.id, "accept")}
-            />
-            <Button
-              label={gt("Edit suggestion")}
-              disabled={!can}
-              onPress={() => setDraft({ text: p.text, revision: current?.revision ?? 0 })}
-            />
-            <Button
-              label={gt("Dismiss")}
-              disabled={!can}
-              onPress={() => void resolveProposal(p.id, "dismiss")}
-            />
-          </View>
+      {rows.map((row) => (
+        <View
+          key={row.kind}
+          className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border py-2"
+        >
+          <Text>{row.name}</Text>
+          <ThemedSwitch
+            accessibilityLabel={row.name}
+            value={status.data?.[row.kind] ?? false}
+            disabled={!can || !status.data}
+            onValueChange={(enabled) => void execute({ botId, setting: row.kind, enabled })}
+          />
+          <Button
+            label={row.action}
+            disabled={!can || busy || !status.data}
+            onPress={() => void execute({ ...ref, run: row.kind })}
+          />
         </View>
       ))}
-      {q.data?.entries.slice(1).map((d) => (
-        <Row
+      {status.data?.runs.map((run) => (
+        <View key={run.id} className="border-t border-border py-2">
+          <Text>
+            {run.kind === "review" ? gt("Memory review") : gt("Memory tidy-up")} ·{" "}
+            {run.state === "complete"
+              ? gt("Completed")
+              : run.state === "running"
+                ? gt("Running")
+                : run.state === "interrupted"
+                  ? gt("Interrupted")
+                  : gt("Failed")}
+          </Text>
+          <Text className="text-sm text-foreground-muted">
+            {new Date(run.startedAt).toLocaleString()} · {run.model} ·{" "}
+            {gt("{count} applied", { count: run.applied })}
+            {run.skipped ? " · " + gt("{count} skipped", { count: run.skipped }) : ""}
+          </Text>
+          {run.detail ? <Text selectable>{run.detail}</Text> : null}
+        </View>
+      ))}
+      <Notice text={err || status.error} />
+    </>
+  );
+}
+function MemoryEditor({
+  env,
+  botId,
+  projectId,
+  document,
+  automatic,
+}: MemoryProps & { document: string; automatic: boolean }) {
+  const gt = useGT();
+  const ref = { botId, projectId, ...(automatic ? { document, includeHistoryText: false } : {}) };
+  const q = useEnvironmentQuery(
+    serverEnvironment.botMemoryRead({ environmentId: env, input: ref }),
+  );
+  const can = useAtomValue(serverEnvironment.botMemorySave.permissionAtom(env)),
+    save = useAtomCommand(serverEnvironment.botMemorySave);
+  const [draft, setDraft] = useState<{ revision: number; text: string } | null>(null),
+    [err, setErr] = useState("");
+  const entries = q.data?.entries ?? [],
+    current = entries[0],
+    rev = draft?.revision ?? current?.revision ?? 0;
+  const body = draft?.text ?? current?.text ?? "";
+  const historical =
+    document === "memory/archive.md" ||
+    document.startsWith("memory/journal/") ||
+    document.startsWith("memory/archive/");
+  const usage = gt("{used} / {capacity} characters", {
+    used: Array.from(body).length,
+    capacity: botMemoryCapacity(document, projectId),
+  });
+  const [visibleRows, setVisibleRows] = useState(20);
+  const [restoredLine, setRestoredLine] = useState<number | null>(null);
+  const archived =
+    (document === "memory/archive.md" || document.startsWith("memory/archive/")) && body
+      ? body
+          .split(/\r?\n/)
+          .map((line, index) => ({ line, index, fact: archivedBotFact(line) }))
+          .filter((row) => row.line.trim())
+          .reverse()
+      : [];
+  const write = async (
+    change: { text: string } | { restoreRevision: number } | { restoreLine: number },
+  ) => {
+    const result = await save({
+      environmentId: env,
+      input: { ...ref, expectedRevision: rev, ...change },
+    });
+    setErr(error(result));
+    if (result._tag === "Success") {
+      setDraft(null);
+      if ("restoreLine" in change) setRestoredLine(change.restoreLine);
+    }
+  };
+  return (
+    <>
+      {archived.length ? (
+        <View className="gap-2">
+          {archived.slice(0, visibleRows).map(({ line, index, fact }) => (
+            <View key={index} className="gap-1 border-b border-border py-2">
+              {fact && <Text className="text-xs text-foreground-muted">{fact.document}</Text>}
+              <Text selectable>{fact?.text ?? line}</Text>
+              {fact && (
+                <Button
+                  disabled={!can || restoredLine === index}
+                  label={restoredLine === index ? gt("Restored") : gt("Restore fact")}
+                  onPress={() => void write({ restoreLine: index })}
+                />
+              )}
+            </View>
+          ))}
+          {visibleRows < archived.length && (
+            <Button label={gt("Show more")} onPress={() => setVisibleRows(visibleRows + 20)} />
+          )}
+        </View>
+      ) : historical ? (
+        <Text selectable>{body || gt("No entries yet.")}</Text>
+      ) : (
+        <>
+          <Input
+            accessibilityLabel={gt("Bot memory")}
+            value={body}
+            editable={can && !!q.data}
+            onChangeText={(text) => setDraft({ revision: rev, text })}
+            multiline
+            className="min-h-24 rounded-lg border border-border p-3 text-foreground"
+          />
+          {automatic && <Text className="text-xs text-foreground-muted">{usage}</Text>}
+          <BotMarkdownFile
+            filename={document.split("/").at(-1)!}
+            value={body}
+            disabled={!can || !q.data}
+            onImport={(text) => setDraft({ revision: rev, text })}
+          />
+          <Button
+            label={gt("Save")}
+            disabled={!can || !draft}
+            onPress={() => void write({ text: body })}
+          />
+          {draft && (
+            <Button
+              label={gt("Reload current version")}
+              onPress={() => {
+                setDraft(null);
+                setErr("");
+              }}
+            />
+          )}
+        </>
+      )}
+      {entries.length > 1 && (
+        <Text className="text-sm font-t3-medium">{gt("Version history")}</Text>
+      )}
+      {entries.slice(1).map((d) => (
+        <Button
           key={d.revision}
-          title={gt("Restore version") + " " + d.revision}
-          note={d.updatedAt}
-          onPress={() => setDraft({ text: d.text, revision: current?.revision ?? 0 })}
+          label={
+            gt("Restore version") +
+            " " +
+            d.revision +
+            " · " +
+            new Date(d.updatedAt).toLocaleString()
+          }
+          disabled={!can || !!draft}
+          onPress={() => void write(automatic ? { restoreRevision: d.revision } : { text: d.text })}
         />
       ))}
       <Notice text={err || q.error} />

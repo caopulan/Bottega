@@ -5,7 +5,9 @@ import {
   ProjectId,
   ThreadId,
   isRuntimeModeAbove,
+  isBotExecutionThread,
   type BotSubmitInput,
+  type BotChatCreate,
   type BotScheduleInput,
   type BotWorkState,
   type ModelSelection,
@@ -41,6 +43,9 @@ import * as Store from "./BotStore.ts";
 import * as BotAttachments from "./BotAttachments.ts";
 import * as BotGitHub from "./BotGitHub.ts";
 import * as Removal from "./BotRemoval.ts";
+import * as BotImport from "./BotImport.ts";
+import * as MemorySearch from "./BotMemorySearch.ts";
+import * as MemoryMaintenance from "./BotMemoryMaintenance.ts";
 import * as Feedback from "./BotFeedback.ts";
 import * as BotConnectedApps from "./BotConnectedApps.ts";
 
@@ -66,7 +71,10 @@ const decodeAttachments = Schema.decodeEffect(Store.attachmentsJson);
 export const toBotError = (e: unknown) => (isBotError(e) ? e : fault("unavailable"));
 const make = Effect.gen(function* () {
   const store = yield* Store.BotStore;
+  const importGrok = yield* BotImport.make;
+  const searchMemory = yield* MemorySearch.make;
   const feedback = yield* Feedback.make;
+  yield* feedback.importSuggestions();
   const apps = yield* BotConnectedApps.make;
   const known = yield* store.sql<{ id: string }>`SELECT id FROM bots`;
   yield* Effect.forEach(
@@ -139,6 +147,29 @@ const make = Effect.gen(function* () {
     "i.id,i.bot_id,i.project_id,i.current_thread,i.title,i.state,i.instruction,i.completion,i.isolated,a.phase,a.snapshot,i.attachments",
   );
   const jobs = sql.literal("bot_items i JOIN bot_attempts a ON a.thread_id=i.current_thread");
+  const maintenance = yield* MemoryMaintenance.make(
+    Effect.fn("BotService.memoryModel")(function* (bot, projectId) {
+      const homeProject =
+        !projectId && bot.homeThreadId
+          ? (yield* threads.getThreadShell(bot.homeThreadId))?.projectId
+          : null;
+      const project = projectId ?? homeProject;
+      if (project)
+        return (yield* selection(project, bot.modelSelection, bot.runtimeMode)).modelSelection;
+      const defaults = yield* settings.getSettings;
+      const choice =
+        bot.modelSelection ??
+        resolveNewThreadModelSelection({
+          defaultSelection: defaults.defaultModelSelection,
+          fallbackSelection: defaults.fallbackModelSelection,
+          providers: yield* providers.getProviders,
+          settings: defaults,
+          now: DateTime.toEpochMillis(yield* DateTime.now),
+        }).selection;
+      if (!choice) return yield* fault("model");
+      return choice;
+    }),
+  );
   const acceptedAttempt = Effect.fn("BotService.acceptedAttempt")(function* (threadId: ThreadId) {
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -248,6 +279,7 @@ const make = Effect.gen(function* () {
         return rows.length > 0 || finish;
       }),
     );
+    if (didChange && state === "done") yield* store.flushJournal(job.id);
     if (didChange) yield* store.changed;
   });
   const accept = Effect.fn("BotService.accept")(function* (j: Job) {
@@ -362,6 +394,7 @@ const make = Effect.gen(function* () {
     );
   });
   const drain = Effect.fn("BotService.drain")(function* () {
+    yield* store.flushJournal();
     const stops = yield* sql<{
       thread_id: ThreadId;
       project_id: ProjectId;
@@ -453,25 +486,36 @@ const make = Effect.gen(function* () {
     }
     if (ready.length) yield* store.changed;
   });
-  const home = Effect.fn("BotService.home")(
-    function* (botId: string) {
+  const openChat = Effect.fn("BotService.openChat")(
+    function* ({ botId, requestId }: { botId: string; requestId?: string }) {
       const b = yield* store.profile(botId);
       yield* store.requireEnabled;
-      const old = b.homeThreadId;
+      const [chat] = requestId
+        ? yield* sql<{
+            thread_id: ThreadId;
+          }>`SELECT thread_id FROM bot_chats WHERE bot_id=${botId} AND request_id=${requestId}`
+        : [];
+      const old = requestId ? (chat?.thread_id ?? null) : b.homeThreadId;
       const previous = old ? yield* threads.getThreadShell(old) : null;
       const workspace = yield* store.workspace.ensure(botId);
       if (
         old &&
         previous &&
         previous.deletedAt === null &&
-        (previous.worktreePath === workspace.root || b.lifecycle !== "active")
+        (requestId || previous.worktreePath === workspace.root || b.lifecycle !== "active")
       )
         return old;
       if (b.lifecycle !== "active") return yield* fault("paused");
       const { projectId } = yield* folders.ensureScratchProject;
       const config = yield* selection(projectId, b.modelSelection, b.runtimeMode);
       let threadId = old;
-      if (
+      if (requestId) {
+        if (previous?.deletedAt) return yield* fault("not_found");
+        if (!threadId) {
+          threadId = ThreadId.make("bot-home:" + (yield* randomUuidV4));
+          yield* sql`INSERT INTO bot_chats(thread_id,bot_id,request_id) VALUES(${threadId},${botId},${requestId})`;
+        }
+      } else if (
         !threadId ||
         (previous && previous.worktreePath !== workspace.root) ||
         previous?.deletedAt ||
@@ -493,8 +537,8 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(threadId),
         threadId,
         projectId,
-        title: b.name,
-        titleRenamed: true,
+        title: requestId ? "New chat" : b.name,
+        titleRenamed: !requestId,
         ...config,
         interactionMode: "default",
         workspaceStrategy: { type: "existing_worktree", worktreePath: workspace.root },
@@ -505,23 +549,35 @@ const make = Effect.gen(function* () {
       yield* store.changed;
       return threadId;
     },
-    (effect, botId) => homes.withLock(botId, effect),
+    (effect, input) => homes.withLock(input.botId, effect),
   );
+  const sessionMetadata = (type: string) =>
+    type === "thread.metadata-updated" ||
+    type === "thread.archived" ||
+    type === "thread.unarchived";
   const watch = threads.streamDomainEvents.pipe(
     Stream.filter(
       (e) =>
-        e.threadId.startsWith("bot-work:") &&
-        (e.type === "run.updated" ||
-          (e.type === "provider-thread.updated" && awaitingChildren.has(e.threadId)) ||
-          e.type === "subagent.updated" ||
+        isBotExecutionThread(e.threadId) &&
+        (sessionMetadata(e.type) ||
+          e.type === "run.updated" ||
           e.type === "thread.deleted" ||
-          e.type === "runtime-request.updated"),
+          (e.threadId.startsWith("bot-work:") &&
+            ((e.type === "provider-thread.updated" && awaitingChildren.has(e.threadId)) ||
+              e.type === "subagent.updated" ||
+              e.type === "runtime-request.updated"))),
     ),
-    Stream.runForEach((e) =>
-      refresh(e.threadId).pipe(
+    Stream.runForEach((e) => {
+      const update =
+        e.threadId.startsWith("bot-home:") || sessionMetadata(e.type)
+          ? store.changed
+          : e.type === "thread.deleted"
+            ? refresh(e.threadId).pipe(Effect.andThen(store.changed))
+            : refresh(e.threadId);
+      return update.pipe(
         Effect.catchCause((cause) => Effect.logError("Bot thread reconciliation failed", cause)),
-      ),
-    ),
+      );
+    }),
   );
   yield* Effect.forkScoped(watch);
   yield* Effect.forkScoped(
@@ -605,13 +661,17 @@ const make = Effect.gen(function* () {
   return {
     ...store,
     ...feedback,
+    maintenance,
+    searchMemory,
+    importGrok,
     apps,
     removalPlan: removal.removalPlan,
     remove: removal.remove,
     submit,
     handoff: (input: BotSubmitInput, ceiling: RuntimeMode) =>
       submit(input, { external: false, ceiling, handoff: true }),
-    home,
+    home: (botId: string) => openChat({ botId }),
+    createChat: (input: typeof BotChatCreate.Type) => openChat(input),
     schedule,
   };
 });

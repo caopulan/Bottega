@@ -13,7 +13,7 @@ const layer = Store.layer.pipe(
   Layer.provideMerge(Layer.merge(Sqlite.layerMemory, Settings.layerTest())),
 );
 it.effect(
-  "accepts reports only from the current attempt and requires a person to promote a memory proposal",
+  "accepts reports only from the current attempt and applies scoped memory edits and legacy requests immediately",
   () =>
     Effect.gen(function* () {
       const store = yield* Store.BotStore,
@@ -55,23 +55,37 @@ it.effect(
         (yield* Effect.flip(feedback.report(thread, { ...report, summary: "Different" })))._tag,
         "BotRequestError",
       );
-      const id = yield* feedback.propose(thread, {
-        requestId: "note",
-        text: "Review both clients.",
-      });
+      const input = { requestId: "note", text: "Review both clients." };
+      const id = yield* feedback.suggestMemory(thread, input);
       const ref = { botId: profile.id, projectId };
-      assert.lengthOf((yield* store.memory(ref)).entries, 0);
-      yield* feedback.decide({ ...ref, proposalId: id, decision: "accept" }, "reviewer");
-      assert.equal((yield* store.memory(ref)).entries[0]?.text, "Review both clients.");
+      assert.equal(yield* feedback.suggestMemory(thread, input), id);
+      assert.equal((yield* store.memory(ref)).entries[0]?.text, input.text);
+      assert.deepEqual((yield* feedback.proposals(ref)).proposals, []);
       assert.lengthOf((yield* store.memory({ ...ref, projectId: null })).entries, 0);
-      const stale = yield* feedback.propose(thread, {
-        requestId: "second",
-        text: "Earlier suggestion",
+      const first = yield* store.workspace.readTopic(thread, {
+        scope: "project",
+        document: "memory",
+        entries: true,
       });
-      yield* store.saveMemory({ ...ref, expectedRevision: 1, text: "Human edit" }, "reviewer");
+      assert.isTrue("entries" in first);
+      const revision = yield* feedback.editMemory(thread, {
+        document: "memory",
+        operation: "patch",
+        entryId: first.entries![0]!.id,
+        text: "Run the mobile tests.",
+      });
+      assert.include(
+        (yield* store.memory({ ...ref, document: "memory/archive.md" })).entries[0]!.text,
+        input.text,
+      );
+      const restored = yield* store.saveMemory(
+        { ...ref, expectedRevision: revision, restoreRevision: 1 },
+        "owner",
+      );
+      assert.equal(restored.text, input.text);
       assert.equal(
         (yield* Effect.flip(
-          feedback.decide({ ...ref, proposalId: stale, decision: "accept" }, "reviewer"),
+          feedback.editMemory(thread, { document: "user", operation: "add", text: "Private" }),
         ))._tag,
         "BotRequestError",
       );

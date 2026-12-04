@@ -2043,7 +2043,10 @@ export const layerWsRpc = (
           shellResumeCompletionMarker: true,
           bots: bots.available,
           botWorkspaces: bots.available,
+          botChatSessions: bots.available,
           botChatWorkspaces: bots.available,
+          botGrokImport: bots.available,
+          botAutomaticMemory: bots.available,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
           threadContextSources: true,
@@ -2534,6 +2537,7 @@ export const layerWsRpc = (
         [WS_METHODS.botRemovalPlan]: (input) =>
           bots.query((service) => service.removalPlan(input.botId)),
         [WS_METHODS.botsRemove]: (input) => bots.command((service) => service.remove(input)),
+        [WS_METHODS.botsImportGrok]: (input) => bots.command((s) => s.importGrok(input)),
         [WS_METHODS.botsSave]: (input) => bots.command((service) => service.save(input)),
         [WS_METHODS.botAppsList]: (input) =>
           bots.query((service) => service.apps.list(input.botId)),
@@ -2545,6 +2549,8 @@ export const layerWsRpc = (
           bots.query((service) => service.apps.requests(input.botId)),
         [WS_METHODS.botAppsDecide]: (input) =>
           bots.command((service) => service.apps.decide(input)),
+        [WS_METHODS.botChats]: (input) => bots.query((s) => s.sessions(input)),
+        [WS_METHODS.botChatCreate]: (input) => bots.command((s) => s.createChat(input)),
         [WS_METHODS.botsHome]: (input) => bots.command((service) => service.home(input.botId)),
         [WS_METHODS.botWorkList]: (input) => bots.query((service) => service.list(input)),
         [WS_METHODS.botWorkDetail]: (input) => bots.query((service) => service.detail(input)),
@@ -2552,8 +2558,7 @@ export const layerWsRpc = (
         [WS_METHODS.botWorkAnswer]: (input) => bots.command((service) => service.answer(input)),
         [WS_METHODS.botWorkAct]: (input) => bots.command((service) => service.act(input)),
         [WS_METHODS.botProposals]: (input) => bots.query((service) => service.proposals(input)),
-        [WS_METHODS.botDecideMemory]: (input) =>
-          bots.command((service) => service.decide(input, currentSessionId)),
+        [WS_METHODS.botDecideMemory]: (input) => bots.command((service) => service.decide(input)),
         [WS_METHODS.botWorkspaceList]: (input) =>
           bots.stream((s) =>
             s.workspace.observe(
@@ -2581,6 +2586,8 @@ export const layerWsRpc = (
               Effect.andThen(s.changed),
             ),
           ),
+        [WS_METHODS.botMemoryStatus]: (input) => bots.query((s) => s.maintenance.status(input)),
+        [WS_METHODS.botMemoryManage]: (input) => bots.command((s) => s.maintenance.manage(input)),
         [WS_METHODS.botMemoryRead]: (input) => bots.stream((s) => s.watchMemory(input)),
         [WS_METHODS.botMemorySave]: (input) =>
           bots.command((service) => service.saveMemory(input, currentSessionId)),

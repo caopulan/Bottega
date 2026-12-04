@@ -2377,8 +2377,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           scenario: "steer-app-context",
           entries: [
             ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "Work." }),
-            ...steerFrame(4, [note, "What did the app report?"]),
+            ...steerFrame(4, [
+              note,
+              "<external_bot_memory>Stable line.\nUse CSV.</external_bot_memory>",
+              "What did the app report?",
+            ]),
             ...steerFrame(5, ["And now?"]),
+            ...steerFrame(6, [
+              "<external_bot_memory>Memory update (previous line numbers):\n@@ 2 @@\n-Use CSV.\n@@ 3 @@\n+Use JSON.</external_bot_memory>",
+              "Refresh",
+            ]),
             {
               type: "emit_inbound",
               frame: {
@@ -2412,7 +2420,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       )[0];
       assert.isDefined(providerTurnId);
       if (providerTurnId === undefined) return;
-      const appContext = [{ key: "mcp_app_item-1", text: "Pressed: blue" }];
+      const appContext = [
+        { key: "mcp_app_item-1", text: "Pressed: blue" },
+        { key: "bot_memory", text: "Stable line.\nUse CSV." },
+      ];
       yield* harness.runtime.steerTurn({
         ...turnInput,
         providerTurnId,
@@ -2424,6 +2435,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         providerTurnId,
         appContext,
         message: { ...turnInput.message, text: "And now?" },
+      });
+      yield* harness.runtime.steerTurn({
+        ...turnInput,
+        providerTurnId,
+        appContext: [{ key: "bot_memory", text: "Stable line.\nUse JSON." }],
+        message: { ...turnInput.message, text: "Refresh" },
       });
       yield* harness.firstTerminal;
       assert.equal(harness.terminalEvents()[0]?.status, "completed");

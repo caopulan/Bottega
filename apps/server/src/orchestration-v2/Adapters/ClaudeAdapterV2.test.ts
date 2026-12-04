@@ -7879,7 +7879,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         close: (sdkMessages) => Queue.shutdown(sdkMessages),
         freshQueueOnReopen: true,
       });
-      const runTurn = Effect.fnUntraced(function* (ordinal: number, note: string) {
+      const runTurn = Effect.fnUntraced(function* (
+        ordinal: number,
+        note: string,
+        memory = "Stable line.\nUse CSV.",
+      ) {
         yield* harness.runtime.startTurn({
           ...makeClaudeTestTurnInput({
             threadId: harness.threadId,
@@ -7890,7 +7894,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             text: "What did the app report?",
             attachments: [],
           }),
-          appContext: [{ key: "mcp_app_item-1", text: note }],
+          appContext: [
+            { key: "mcp_app_item-1", text: note },
+            { key: "bot_memory", text: memory },
+          ],
         });
         return lastOffered();
       });
@@ -7900,7 +7907,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ? content
           : (content ?? []).map((block) => (block.type === "text" ? block.text : "")).join("\n");
       };
-      const steer = Effect.fnUntraced(function* (ordinal: number, note: string) {
+      const steer = Effect.fnUntraced(function* (
+        ordinal: number,
+        note: string,
+        memory = "Stable line.\nUse CSV.",
+      ) {
         const attemptId = `mcp-app-context-${ordinal}`;
         yield* harness.runtime.steerTurn({
           threadId: harness.threadId,
@@ -7917,7 +7928,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             text: "What did the app report now?",
             attachments: [],
           },
-          appContext: [{ key: "mcp_app_item-1", text: note }],
+          appContext: [
+            { key: "mcp_app_item-1", text: note },
+            { key: "bot_memory", text: memory },
+          ],
         });
         return lastOffered();
       });
@@ -7961,7 +7975,17 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       );
       yield* finishTurn(4);
       // Compaction summarizes the note away, so the next turn carries it again.
-      assert.include(yield* runTurn(5, "Created Jira issue PROJ-43"), "PROJ-43");
+      const restored = yield* runTurn(5, "Created Jira issue PROJ-43");
+      assert.include(restored, "PROJ-43");
+      assert.include(restored, "Stable line.");
+      const change = yield* steer(5, "Created Jira issue PROJ-43", "Stable line.\nUse JSON.");
+      assert.include(change, "-Use CSV.");
+      assert.include(change, "+Use JSON.");
+      assert.notInclude(change, "Stable line.");
+      assert.notInclude(
+        yield* steer(5, "Created Jira issue PROJ-43", "Stable line.\nUse JSON."),
+        "Use JSON.",
+      );
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

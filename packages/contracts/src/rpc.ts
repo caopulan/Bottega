@@ -1,3 +1,4 @@
+import { GrokBotExport, GrokBotImportResult } from "./grokBotImport.ts";
 import { ShowAiId, ShowAiOpenInput, ShowAiPageTarget } from "./showAi.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -532,6 +533,11 @@ import {
   BotWorkAction,
   BotDocRef,
   BotMemoryHistory,
+  BotChatCreate,
+  BotChatList,
+  BotChatsInput,
+  BotMemoryStatus,
+  BotMemoryManage,
   BotRemovalPlan,
   BotRemoveInput,
   BotAnswerInput,
@@ -575,9 +581,12 @@ export const WS_METHODS = {
   botsDirectory: "bots.directory",
   botsProfile: "bots.profile",
   botsSave: "bots.save",
+  botsImportGrok: "bots.importGrok",
   botRemovalPlan: "bots.removalPlan",
   botsRemove: "bots.remove",
   botsHome: "bots.home",
+  botChats: "bots.chats",
+  botChatCreate: "bots.chat.create",
   botAppsList: "botApps.list",
   botAppsConfigure: "botApps.configure",
   botAppsCheck: "botApps.check",
@@ -592,6 +601,8 @@ export const WS_METHODS = {
   botWorkspaceRead: "botWorkspace.read",
   botWorkspaceWrite: "botWorkspace.write",
   botMemoryRead: "botMemory.read",
+  botMemoryStatus: "botMemory.status",
+  botMemoryManage: "botMemory.manage",
   botProposals: "botMemory.proposals",
   botDecideMemory: "botMemory.decide",
   botMemorySave: "botMemory.save",
@@ -2662,6 +2673,11 @@ const WsBotsRemoveRpc = Rpc.make(WS_METHODS.botsRemove, {
   payload: BotRemoveInput,
   error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
 });
+const WsBotsImportGrokRpc = Rpc.make(WS_METHODS.botsImportGrok, {
+  payload: GrokBotExport,
+  success: GrokBotImportResult,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
 const WsBotsSaveRpc = Rpc.make(WS_METHODS.botsSave, {
   payload: BotSaveInput,
   success: BotProfile,
@@ -2693,6 +2709,17 @@ const WsBotAppsRequestsRpc = Rpc.make(WS_METHODS.botAppsRequests, {
 const WsBotAppsDecideRpc = Rpc.make(WS_METHODS.botAppsDecide, {
   payload: BotAppDecision,
   success: BotAppCallResult,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotChatsRpc = Rpc.make(WS_METHODS.botChats, {
+  payload: BotChatsInput,
+  success: BotChatList,
+  stream: true,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotChatCreateRpc = Rpc.make(WS_METHODS.botChatCreate, {
+  payload: BotChatCreate,
+  success: ThreadId,
   error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
 });
 const WsBotsHomeRpc = Rpc.make(WS_METHODS.botsHome, {
@@ -2756,6 +2783,17 @@ const WsBotMemoryReadRpc = Rpc.make(WS_METHODS.botMemoryRead, {
   stream: true,
 });
 
+const WsBotMemoryStatusRpc = Rpc.make(WS_METHODS.botMemoryStatus, {
+  payload: BotDocRef,
+  success: BotMemoryStatus,
+  stream: true,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
+const WsBotMemoryManageRpc = Rpc.make(WS_METHODS.botMemoryManage, {
+  payload: BotMemoryManage,
+  success: Schema.Void,
+  error: Schema.Union([BotRequestError, EnvironmentAuthorizationError]),
+});
 const WsBotProposalsRpc = Rpc.make(WS_METHODS.botProposals, {
   payload: BotDocRef,
   success: BotProposals,
@@ -3060,7 +3098,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotRemovalPlanRpc,
   WsBotsRemoveRpc,
   WsBotsSaveRpc,
+  WsBotsImportGrokRpc,
   WsBotsHomeRpc,
+  WsBotChatsRpc,
+  WsBotChatCreateRpc,
   WsBotAppsListRpc,
   WsBotAppsConfigureRpc,
   WsBotAppsCheckRpc,
@@ -3075,6 +3116,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotWorkspaceReadRpc,
   WsBotWorkspaceWriteRpc,
   WsBotMemoryReadRpc,
+  WsBotMemoryStatusRpc,
+  WsBotMemoryManageRpc,
   WsBotMemorySaveRpc,
   WsBotProposalsRpc,
   WsBotDecideMemoryRpc,

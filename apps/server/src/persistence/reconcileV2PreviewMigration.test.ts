@@ -9,6 +9,12 @@ import { migrationManifest, runMigrations } from "./Migrations.ts";
 import PullRequestFilesViewed from "./Migrations/053_PullRequestFilesViewed.ts";
 import RemoveRedundantProjectionIndexes from "./Migrations/056_RemoveRedundantProjectionIndexes.ts";
 import OrchestrationV2 from "./Migrations/055_OrchestrationV2.ts";
+import BotMemoryDocuments from "./Migrations/135_BotMemoryDocuments.ts";
+import BotMemoryMaintenance from "./Migrations/136_BotMemoryMaintenance.ts";
+import BotMemorySearch from "./Migrations/137_BotMemorySearch.ts";
+import BotGrokImport from "./Migrations/138_BotGrokImport.ts";
+import BotChats from "./Migrations/139_BotChats.ts";
+import { reconciledV2PreviewHistory } from "./reconcileV2PreviewMigration.ts";
 
 const seedPreview = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -114,6 +120,7 @@ describe("V2 preview upgrade", () => {
         [132, "WorkflowRunTagIndex"],
         [133, "PullRequestThreadIndex"],
         [134, "ScheduledTaskPendingOutcome"],
+        ...migrationManifest.filter(([id]) => id > 134),
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -271,6 +278,7 @@ describe("V2 preview upgrade", () => {
         [132, "WorkflowRunTagIndex"],
         [133, "PullRequestThreadIndex"],
         [134, "ScheduledTaskPendingOutcome"],
+        ...migrationManifest.filter(([id]) => id > 134),
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -285,6 +293,82 @@ describe("V2 preview upgrade", () => {
       assert.deepStrictEqual(
         yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
         history,
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+});
+
+const botPreviewMigrations = {
+  "134_BotMemoryDocuments": BotMemoryDocuments,
+  "135_BotMemoryMaintenance": BotMemoryMaintenance,
+  "136_BotMemorySearch": BotMemorySearch,
+  "137_BotGrokImport": BotGrokImport,
+  "138_BotChats": BotChats,
+};
+
+describe("Bot preview upgrade", () => {
+  it.effect.each([1, 2, 3, 4, 5])("preserves memory after %i preview migrations", (count) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 133 });
+      yield* Migrator.make({})({
+        loader: Migrator.fromRecord(
+          Object.fromEntries(Object.entries(botPreviewMigrations).slice(0, count)),
+        ),
+      });
+      yield* sql`INSERT INTO bots(id,name,purpose,project_ids,runtime_mode,lifecycle,pinned,revision,updated_at)
+        VALUES ('sample','Sample','','[]','approval-required','active',0,1,'2026-12-01')`;
+      yield* sql`INSERT INTO bot_memory(bot_id,scope,document,revision,body,author,updated_at)
+        VALUES ('sample','','USER.md',4,'Prefer short reports.','owner','2026-12-01')`;
+
+      const history = sql<{
+        id: number;
+        name: string;
+      }>`SELECT migration_id AS id,name FROM effect_sql_migrations ORDER BY migration_id`;
+      const before = yield* history;
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 133 }), []);
+      assert.deepStrictEqual(yield* history, before);
+      assert.deepStrictEqual(
+        reconciledV2PreviewHistory(before)?.map((row) => [row.id, row.name] as const),
+        migrationManifest.filter(([id]) => id <= 134 + count),
+      );
+
+      assert.deepStrictEqual(yield* runMigrations(), [
+        [134, "ScheduledTaskPendingOutcome"],
+        ...migrationManifest.filter(([id]) => id > 134 + count),
+      ]);
+      assert.deepStrictEqual(
+        (yield* history).map((row) => [row.id, row.name] as const),
+        migrationManifest,
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT revision,body FROM bot_memory WHERE bot_id='sample' AND document='USER.md'`,
+        [{ revision: 4, body: "Prefer short reports." }],
+      );
+      const columns = yield* sql<{ name: string }>`PRAGMA table_info(scheduled_tasks)`;
+      assert.includeMembers(
+        columns.map((row) => row.name),
+        ["pending_outcome_thread_id", "pending_outcome_message_id"],
+      );
+      assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("leaves unrecognized Bot preview history and schema untouched", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 133 });
+      yield* Migrator.make({})({
+        loader: Migrator.fromRecord({ "134_BotMemoryDocuments": BotMemoryDocuments }),
+      });
+      yield* sql`INSERT INTO effect_sql_migrations(migration_id,name) VALUES(135,'DifferentMigration')`;
+      const history = sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+      const before = yield* history;
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(runMigrations())));
+      assert.deepStrictEqual(yield* history, before);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM pragma_table_info('scheduled_tasks') WHERE name='pending_outcome_thread_id'`,
+        [],
       );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

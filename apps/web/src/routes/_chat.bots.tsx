@@ -1,3 +1,4 @@
+import { ThreadId } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { BotsPage } from "../components/bots/BotsPage";
 
@@ -8,7 +9,10 @@ export const Route = createFileRoute("/_chat/bots")({
     env?: string;
     bot?: string;
     item?: string;
+    session?: ThreadId;
     view?:
+      | "import"
+      | "overview"
       | "create"
       | "settings"
       | "memory"
@@ -19,9 +23,14 @@ export const Route = createFileRoute("/_chat/bots")({
       | "chat";
   } => ({
     ...(typeof raw.env === "string" ? { env: raw.env } : {}),
+    ...(typeof raw.session === "string" && raw.session.trim()
+      ? { session: ThreadId.make(raw.session) }
+      : {}),
     ...(typeof raw.bot === "string" ? { bot: raw.bot } : {}),
     ...(typeof raw.item === "string" ? { item: raw.item } : {}),
-    ...(raw.view === "create" ||
+    ...(raw.view === "import" ||
+    raw.view === "overview" ||
+    raw.view === "create" ||
     raw.view === "settings" ||
     raw.view === "memory" ||
     raw.view === "files" ||

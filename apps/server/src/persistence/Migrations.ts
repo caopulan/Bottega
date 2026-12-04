@@ -9,7 +9,10 @@ import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
-import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
+import {
+  reconciledV2PreviewHistory,
+  reconcileV2PreviewMigration,
+} from "./reconcileV2PreviewMigration.ts";
 
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
@@ -145,6 +148,11 @@ import Migration0131 from "./Migrations/131_WorkflowOpenedRunReceipts.ts";
 import Migration0132 from "./Migrations/132_WorkflowRunTagIndex.ts";
 import Migration0133 from "./Migrations/133_PullRequestThreadIndex.ts";
 import Migration0134 from "./Migrations/134_ScheduledTaskPendingOutcome.ts";
+import Migration0135 from "./Migrations/135_BotMemoryDocuments.ts";
+import Migration0136 from "./Migrations/136_BotMemoryMaintenance.ts";
+import Migration0137 from "./Migrations/137_BotMemorySearch.ts";
+import Migration0138 from "./Migrations/138_BotGrokImport.ts";
+import Migration0139 from "./Migrations/139_BotChats.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -282,6 +290,11 @@ const migrationEntries = [
   [132, "WorkflowRunTagIndex", Migration0132],
   [133, "PullRequestThreadIndex", Migration0133],
   [134, "ScheduledTaskPendingOutcome", Migration0134],
+  [135, "BotMemoryDocuments", Migration0135],
+  [136, "BotMemoryMaintenance", Migration0136],
+  [137, "BotMemorySearch", Migration0137],
+  [138, "BotGrokImport", Migration0138],
+  [139, "BotChats", Migration0139],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -328,10 +341,17 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
     readonly migration_id: number;
     readonly name: string;
   }>`SELECT migration_id, name FROM effect_sql_migrations`;
-  const skipped = skippedV2Migrations(
+  const projected = reconciledV2PreviewHistory(
     recorded.map((row) => ({ id: row.migration_id, name: row.name })),
     throughId,
   );
+  if (projected === null) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: "Cannot upgrade a preview database with unexpected migration history.",
+    });
+  }
+  const skipped = skippedV2Migrations(projected, throughId);
   const latestRecordedId = Math.max(0, ...recorded.map((row) => row.migration_id));
   if (skipped.length === 0) return;
   return yield* new Migrator.MigrationError({
@@ -375,10 +395,11 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
-  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
+  const previewMigrations =
+    includesV2 && hasPending ? yield* reconcileV2PreviewMigration(toMigrationInclusive) : [];
   const sql = yield* SqlClient.SqlClient;
   const ledger = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'

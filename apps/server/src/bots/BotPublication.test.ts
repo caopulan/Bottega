@@ -85,6 +85,32 @@ it.effect(
       const done = yield* store.detail({ botId, itemId: item.id });
       assert.equal(done.state, "done");
       assert.equal(done.revision, firstDone.revision);
+      const [doc] = yield* store.sql<{
+        document: string;
+        body: string;
+      }>`SELECT document,body FROM bot_memory WHERE author='journal' AND revision>0`;
+      assert.match(doc!.document, /^memory\/journal\/\d{4}-\d{2}\.md$/);
+      assert.equal(doc!.body.trim().split("\n").length, 1);
+      assert.include(doc!.body, "example/source#1");
+      const local = yield* store.submit({
+        botId,
+        projectId,
+        instruction: "Compare notes",
+        requestId: "no-pr",
+      });
+      yield* store.sql`UPDATE bot_items SET state='waiting',result='Compared two options' WHERE id=${local.id}`;
+      const pending = yield* store.detail({ botId, itemId: local.id });
+      yield* store.act({
+        botId,
+        itemId: local.id,
+        expectedRevision: pending.revision,
+        action: "complete",
+      });
+      const journal = (yield* store.memory({ botId, projectId, document: doc!.document }))
+        .entries[0]!.text;
+      assert.equal(journal.trim().split("\n").length, 2);
+      assert.include(journal, "Compare notes | Compared two options");
+      assert.equal(yield* store.flushJournal(), 0);
     }).pipe(
       Effect.provide(
         Store.layer.pipe(

@@ -1,9 +1,11 @@
 import {
   ChatAttachment,
   BotRequestError,
+  archivedBotFact,
   type BotDirectoryInput,
+  type BotChat,
+  type BotChatsInput,
   type BotAnswerInput,
-  type BotDoc,
   type BotDocRef,
   type BotMemorySave,
   type BotProfile,
@@ -78,6 +80,9 @@ type ProfileRow = SummaryRow & {
 };
 
 import * as Settings from "../serverSettings.ts";
+import * as Journal from "./BotJournal.ts";
+import { documentPath, appendLines, isHistoryFile } from "./botMemoryDocuments.ts";
+import * as Disk from "./botWorkspaceDisk.ts";
 import * as Workspace from "./BotWorkspace.ts";
 
 const make = Effect.gen(function* () {
@@ -88,6 +93,7 @@ const make = Effect.gen(function* () {
   );
   const sql = yield* SqlClient.SqlClient;
   const workspace = yield* Workspace.make;
+  const flushJournal = yield* Journal.make(workspace);
   const revisions = yield* SubscriptionRef.make(0);
   const wake = yield* Queue.dropping<void>(1);
   const changed = SubscriptionRef.update(revisions, (n) => n + 1).pipe(
@@ -148,11 +154,15 @@ const make = Effect.gen(function* () {
       version: number;
     }>`SELECT current_thread AS threadId,i.revision AS version FROM bot_items i JOIN bots b ON b.id=i.bot_id WHERE i.state='needs_you' AND b.lifecycle='active' ORDER BY current_thread`;
   });
-  const homeOwner = Effect.fn("BotStore.homeOwner")(function* (threadId: ThreadId) {
+  const homeOwner = Effect.fn("BotStore.homeOwner")(function* (
+    threadId: ThreadId,
+    activeOnly = false,
+  ) {
     return (
       (yield* sql<{
         id: string;
-      }>`SELECT id FROM bots WHERE home_thread_id=${threadId} UNION SELECT bot_id AS id FROM bot_previous_homes WHERE thread_id=${threadId}`)[0]
+      }>`SELECT h.bot_id AS id FROM bot_home_sessions h JOIN bots b ON b.id=h.bot_id
+        WHERE h.thread_id=${threadId} AND ${activeOnly ? sql`h.kind!='previous' AND b.lifecycle='active'` : sql`1`}`)[0]
         ?.id ?? null
     );
   });
@@ -161,10 +171,26 @@ const make = Effect.gen(function* () {
       botId: string;
       projectId: ProjectId | null;
       itemId: string | null;
-    }>`SELECT id AS botId,NULL AS projectId,NULL AS itemId FROM bots WHERE home_thread_id=${threadId}
-      UNION SELECT bot_id,NULL,NULL FROM bot_previous_homes WHERE thread_id=${threadId}
+    }>`SELECT bot_id AS botId,NULL AS projectId,NULL AS itemId FROM bot_home_sessions WHERE thread_id=${threadId}
       UNION SELECT i.bot_id,i.project_id,i.id FROM bot_items i JOIN bot_attempts a ON a.item_id=i.id WHERE a.thread_id=${threadId}`;
     return owner ?? null;
+  });
+  const sessions = Effect.fn("BotStore.sessions")(function* (input: typeof BotChatsInput.Type) {
+    yield* requireEnabled;
+    const limit = input.limit ?? 15;
+    const rows = yield* sql<Omit<BotChat, "archived"> & { archived: number }>`
+      WITH owned(thread_id,kind,itemId,state) AS (
+        SELECT thread_id,kind,NULL,NULL FROM bot_home_sessions WHERE bot_id=${input.botId}
+        UNION ALL SELECT a.thread_id,'work',i.id,CASE WHEN a.thread_id=i.current_thread THEN i.state END FROM bot_items i JOIN bot_attempts a ON a.item_id=i.id
+          JOIN bots b ON b.id=i.bot_id WHERE i.bot_id=${input.botId} AND EXISTS(SELECT 1 FROM json_each(b.project_ids) WHERE value=i.project_id)
+      ) SELECT t.thread_id AS threadId,o.kind,substr(t.title,1,200) AS title,t.updated_at AS updatedAt,o.itemId,o.state,
+        (t.archived_at IS NOT NULL) AS archived FROM owned o JOIN orchestration_v2_projection_threads t ON t.thread_id=o.thread_id
+        WHERE t.deleted_at IS NULL AND ${input.threadId ? sql`t.thread_id=${input.threadId}` : sql`1`}
+        ORDER BY (o.kind='home') DESC,archived,t.updated_at DESC,t.thread_id LIMIT ${limit + 1} OFFSET ${input.offset ?? 0}`;
+    return {
+      chats: rows.slice(0, limit).map((row) => ({ ...row, archived: !!row.archived })),
+      hasMore: rows.length > limit,
+    };
   });
   const directory = Effect.fn("BotStore.directory")(function* (
     input: typeof BotDirectoryInput.Type,
@@ -206,38 +232,52 @@ const make = Effect.gen(function* () {
     if (saved.purpose !== input.purpose) return yield* reject("conflict");
     return saved;
   });
-  const memory = Effect.fn("BotStore.memory")(function* (ref: typeof BotDocRef.Type) {
-    const b = yield* readProfile(ref.botId);
-    if (ref.projectId !== null && !b.projectIds.includes(ref.projectId))
-      return yield* reject("project");
-    const home = yield* workspace.locate(ref.botId);
-    if (yield* workspace.sync(ref.botId, home, ref.projectId ?? "")) yield* changed;
-    const entries =
-      yield* sql<BotDoc>`SELECT revision,body AS text,updated_at AS updatedAt,author FROM bot_memory
-      WHERE bot_id=${ref.botId} AND scope=${ref.projectId ?? ""} ORDER BY revision DESC LIMIT 20`;
-    return { entries };
-  });
+  const memory = workspace.history;
   const saveMemory = Effect.fn("BotStore.saveMemory")(function* (
     input: typeof BotMemorySave.Type,
     author: string,
   ) {
-    const row = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const current = (yield* memory(input)).entries[0]?.revision ?? 0;
-        if (current !== input.expectedRevision) return yield* reject("conflict");
-        const at = yield* now;
-        yield* sql`INSERT INTO bot_memory (bot_id,scope,revision,body,author,updated_at) VALUES
-        (${input.botId},${input.projectId ?? ""},${current + 1},${input.text},${author},${at})`;
-        return { revision: current + 1, text: input.text, author, updatedAt: at };
-      }),
-    );
-    const home = yield* workspace.locate(input.botId);
-    if (yield* workspace.sync(input.botId, home, input.projectId ?? "")) {
+    const document = input.document ?? "MEMORY.md";
+    if ("restoreLine" in input) {
+      if (document !== "memory/archive.md" && !document.startsWith("memory/archive/"))
+        return yield* reject("workspace_path");
+      const [old] = yield* sql<{
+        body: string;
+      }>`SELECT body FROM bot_memory WHERE bot_id=${input.botId} AND scope=${input.projectId ?? ""}
+        AND document=${document} AND revision=${input.expectedRevision}`;
+      const fact = archivedBotFact(old?.body.split(/\r?\n/)[input.restoreLine] ?? "");
+      if (!fact || isHistoryFile(fact.document)) return yield* reject("not_found");
+      const restored = yield* workspace.mutate(input, author, [
+        {
+          document: fact.document,
+          update: (current) =>
+            Effect.succeed(
+              current.text.split(/\r?\n/).includes(fact.text)
+                ? current.text
+                : appendLines(current.text, [fact.text]),
+            ),
+        },
+      ]);
       yield* changed;
-      return yield* reject("conflict");
+      return restored;
     }
+    const result = yield* workspace.mutate(input, author, [
+      {
+        document,
+        update: Effect.fn("BotMemory.update")(function* (current) {
+          if (current.revision !== input.expectedRevision) return yield* reject("conflict");
+          if ("text" in input) return input.text;
+          const [old] = yield* sql<{
+            body: string;
+          }>`SELECT body FROM bot_memory WHERE bot_id=${input.botId}
+        AND scope=${input.projectId ?? ""} AND document=${document} AND revision=${input.restoreRevision}`;
+          if (!old) return yield* reject("not_found");
+          return old.body;
+        }),
+      },
+    ]);
     yield* changed;
-    return row;
+    return result;
   });
   const list = Effect.fn("BotStore.list")(function* (input: typeof BotWorkListInput.Type) {
     const limit = input.limit ?? 50;
@@ -325,7 +365,7 @@ const make = Effect.gen(function* () {
       body: string;
       revision: number;
     }>`SELECT m.scope,m.body,m.revision FROM bot_memory m WHERE m.bot_id=${b.id}
-      AND m.scope IN ('',${projectId}) AND m.revision=(SELECT max(x.revision) FROM bot_memory x WHERE x.bot_id=m.bot_id AND x.scope=m.scope)`;
+      AND m.document='MEMORY.md' AND m.scope IN ('',${projectId}) AND m.revision=(SELECT max(x.revision) FROM bot_memory x WHERE x.bot_id=m.bot_id AND x.scope=m.scope AND x.document=m.document)`;
     const identity = yield* workspace.read({ botId: b.id, path: "IDENTITY.md" });
     const snapshot = {
       name: b.name,
@@ -352,15 +392,14 @@ const make = Effect.gen(function* () {
     const edges = yield* sql<{
       source: string;
       target: string;
-    }>`SELECT DISTINCT coalesce(h.id,previous.bot_id,source.bot_id) AS source,target.bot_id AS target
+    }>`SELECT DISTINCT coalesce(h.bot_id,source.bot_id) AS source,target.bot_id AS target
       FROM bot_items target
-      LEFT JOIN bots h ON h.home_thread_id=target.source_thread_id
-      LEFT JOIN bot_previous_homes previous ON previous.thread_id=target.source_thread_id
+      LEFT JOIN bot_home_sessions h ON h.thread_id=target.source_thread_id
       LEFT JOIN bot_attempts attempt ON attempt.thread_id=target.source_thread_id
       LEFT JOIN bot_items source ON source.id=attempt.item_id
       WHERE target.state NOT IN ('done','cancelled','stopping')
-      AND coalesce(h.id,previous.bot_id,source.bot_id) IS NOT NULL
-      AND coalesce(h.id,previous.bot_id,source.bot_id)<>target.bot_id`;
+      AND coalesce(h.bot_id,source.bot_id) IS NOT NULL
+      AND coalesce(h.bot_id,source.bot_id)<>target.bot_id`;
     const reachable = new Set<string>();
     const frontier = [input.botId];
     while (frontier.length) {
@@ -648,6 +687,7 @@ const make = Effect.gen(function* () {
         yield* sql`UPDATE bot_items SET state=${state},detail=${input.reason ?? ""},revision=revision+1,updated_at=${at} WHERE id=${item.id}`;
       }),
     );
+    if (input.action === "complete") yield* flushJournal(input.itemId);
     yield* changed;
     return yield* detail(input);
   });
@@ -665,14 +705,21 @@ const make = Effect.gen(function* () {
     workspace,
     workspaceUpdates,
     watchProfile: (id: string) => workspace.observe(id, "", profile(id), "SOUL.md", updates),
-    watchMemory: (input: typeof BotDocRef.Type) =>
-      workspace.observe(
-        input.botId,
-        Workspace.fileParent(Workspace.memoryPath(input.projectId ?? "")),
-        memory(input),
-        "MEMORY.md",
-        updates,
+    watchMemory: (input: BotDocRef) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const path = yield* Disk.io(async () => documentPath(input));
+          yield* memory(input);
+          return workspace.observe(
+            input.botId,
+            Workspace.fileParent(path),
+            memory(input),
+            path.split("/").at(-1),
+            updates,
+          );
+        }),
       ),
+    flushJournal,
     sql,
     attention,
     waitingThreads,
@@ -686,6 +733,7 @@ const make = Effect.gen(function* () {
     turnOwner,
     validateHandoff,
     directory,
+    sessions,
     save,
     memory,
     saveMemory,

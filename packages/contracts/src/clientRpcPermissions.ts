@@ -96,16 +96,19 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botGitHubPublish]: AuthSourceControlWriteScope,
   [WS_METHODS.botsSchedule]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsRemove]: AuthSettingsWriteScope,
+  [WS_METHODS.botsImportGrok]: AuthSettingsWriteScope,
   [WS_METHODS.botsSave]: AuthSettingsWriteScope,
   [WS_METHODS.botAppsConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.botAppsCheck]: AuthSettingsWriteScope,
   [WS_METHODS.botAppsDecide]: AuthSettingsWriteScope,
+  [WS_METHODS.botChatCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsHome]: AuthOrchestrationOperateScope,
   [WS_METHODS.botWorkSubmit]: AuthOrchestrationOperateScope,
   [WS_METHODS.botWorkAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.botWorkAct]: AuthOrchestrationOperateScope,
   [WS_METHODS.botDecideMemory]: AuthSettingsWriteScope,
   [WS_METHODS.botWorkspaceWrite]: AuthFilesystemWriteScope,
+  [WS_METHODS.botMemoryManage]: AuthSettingsWriteScope,
   [WS_METHODS.botMemorySave]: AuthSettingsWriteScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
@@ -191,7 +194,7 @@ export function clientRpcRequiredScopes(
     return input !== undefined && decodeBotRemove(input).removeThreads
       ? [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope]
       : [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
-  if (method === WS_METHODS.botsSave)
+  if (method === WS_METHODS.botsSave || method === WS_METHODS.botsImportGrok)
     return [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);

@@ -1772,6 +1772,10 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsProfile,
       idleTtlMs: 0,
     }),
+    botsImportGrok: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots.importGrok",
+      tag: WS_METHODS.botsImportGrok,
+    }),
     botsSave: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots.save",
       tag: WS_METHODS.botsSave,
@@ -1797,6 +1801,15 @@ export function createServerEnvironmentAtoms<R, E>(
     botAppsDecide: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:botApps.decide",
       tag: WS_METHODS.botAppsDecide,
+    }),
+    botChats: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:bots.chats",
+      tag: WS_METHODS.botChats,
+      idleTtlMs: 0,
+    }),
+    botChatCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:bots.chat.create",
+      tag: WS_METHODS.botChatCreate,
     }),
     botsHome: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:bots.home",
@@ -1846,6 +1859,15 @@ export function createServerEnvironmentAtoms<R, E>(
     botWorkspaceWrite: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:botWorkspace.write",
       tag: WS_METHODS.botWorkspaceWrite,
+    }),
+    botMemoryStatus: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:botMemory.status",
+      tag: WS_METHODS.botMemoryStatus,
+      idleTtlMs: 0,
+    }),
+    botMemoryManage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:botMemory.manage",
+      tag: WS_METHODS.botMemoryManage,
     }),
     botMemoryRead: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:botMemory.read",

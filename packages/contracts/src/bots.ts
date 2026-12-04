@@ -1,4 +1,5 @@
 import type { ServerConfig } from "./server.ts";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -63,6 +64,24 @@ export const BotDirectoryInput = Schema.Struct({
 });
 export const BotDirectory = Schema.Struct({ bots: Schema.Array(BotSummary), total: Schema.Int });
 export const BotRef = Schema.Struct({ botId: Key });
+export const BotChatCreate = Schema.Struct({ ...BotRef.fields, requestId: Key });
+export const BotChatsInput = Schema.Struct({
+  ...BotRef.fields,
+  threadId: Schema.optionalKey(ThreadId),
+  offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  limit: Schema.optionalKey(PageSize),
+});
+export const BotChat = Schema.Struct({
+  threadId: ThreadId,
+  kind: Schema.Literals(["home", "chat", "work", "previous"]),
+  title: Schema.String,
+  updatedAt: Schema.String,
+  itemId: Schema.NullOr(Key),
+  state: Schema.NullOr(BotWorkState),
+  archived: Schema.Boolean,
+});
+export type BotChat = typeof BotChat.Type;
+export const BotChatList = Schema.Struct({ chats: Schema.Array(BotChat), hasMore: Schema.Boolean });
 export const BotRemovalPlan = Schema.Struct({
   items: Schema.Int,
   threads: Schema.Int,
@@ -166,16 +185,55 @@ export const BotWorkspaceListInput = Schema.Struct({
 export const BotReadTopicInput = Schema.Struct({
   scope: Schema.Literals(["shared", "project"]),
   document: Schema.optionalKey(
-    Schema.Literals(["identity", "soul", "memory", "archive", "recent_activity"]),
+    Schema.Literals([
+      "identity",
+      "soul",
+      "user",
+      "memory",
+      "journal",
+      "archive",
+      "history",
+      "recent_activity",
+    ]),
   ),
+  month: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{4}-(?:0[1-9]|1[012])$/))),
+  entries: Schema.optionalKey(Schema.Boolean),
   directory: Schema.optional(WorkspacePath),
   topic: Schema.optional(WorkspacePath),
   after: Schema.optional(WorkspacePath),
   offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
+export const BotSearchMemoryInput = Schema.Struct({
+  query: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  scope: Schema.optionalKey(Schema.Literals(["shared", "project"])),
+  offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+});
+export const BotSearchMemoryResult = Schema.Struct({
+  results: Schema.Array(
+    Schema.Struct({
+      scope: Schema.Literals(["shared", "project"]),
+      kind: Schema.String,
+      ref: Schema.String,
+      excerpt: Schema.String,
+    }),
+  ),
+  nextOffset: Schema.NullOr(Schema.Int),
+});
+export const BotMemoryEntry = Schema.Struct({ id: Key, text: Schema.String });
+export const BotEditMemoryInput = Schema.Struct({
+  document: Schema.Literals(["user", "memory", "topic"]),
+  topic: Schema.optionalKey(WorkspacePath),
+  operation: Schema.Literals(["add", "patch", "remove", "forget"]),
+  entryId: Schema.optionalKey(Key),
+  text: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8192))),
+});
 export const BotReadTopicResult = Schema.Union([
   Schema.Struct({ topics: Schema.Array(Schema.String), next: Schema.NullOr(Schema.String) }),
-  Schema.Struct({ text: Schema.String, nextOffset: Schema.NullOr(Schema.Int) }),
+  Schema.Struct({
+    text: Schema.String,
+    nextOffset: Schema.NullOr(Schema.Int),
+    entries: Schema.optionalKey(Schema.Array(BotMemoryEntry)),
+  }),
 ]);
 export const BotWorkspaceEntry = Schema.Struct({
   name: Schema.String,
@@ -195,18 +253,81 @@ export const BotWorkspaceWriteInput = Schema.Struct({
   expectedVersion: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String.check(Schema.isMaxLength(131072))),
 });
-export const BotDocRef = Schema.Struct({ ...BotRef.fields, projectId: Schema.NullOr(ProjectId) });
+export const BotDocRef = Schema.Struct({
+  ...BotRef.fields,
+  projectId: Schema.NullOr(ProjectId),
+  document: Schema.optionalKey(WorkspacePath),
+  includeHistoryText: Schema.optionalKey(Schema.Boolean),
+});
+export type BotDocRef = typeof BotDocRef.Type;
+export function botMemoryCapacity(document: string, projectId: string | null) {
+  if (document === "USER.md") return 1375;
+  if (document === "MEMORY.md") return projectId ? 3600 : 2200;
+  return 8192;
+}
 export const BotDoc = Schema.Struct({
   revision: Schema.Int,
-  text: Markdown,
+  text: Schema.String,
   updatedAt: Schema.String,
   author: Schema.String,
 });
 export type BotDoc = typeof BotDoc.Type;
-export const BotMemorySave = Schema.Struct({
-  ...BotDocRef.fields,
-  expectedRevision: Schema.Int,
-  text: Markdown,
+const memoryVersion = { ...BotDocRef.fields, expectedRevision: Schema.Int };
+export const BotMemorySave = Schema.Union([
+  Schema.Struct({ ...memoryVersion, text: Schema.String.check(Schema.isMaxLength(131072)) }),
+  Schema.Struct({ ...memoryVersion, restoreRevision: Schema.Int }),
+  Schema.Struct({
+    ...memoryVersion,
+    restoreLine: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  }),
+]);
+export function archivedBotFact(line: string) {
+  const separator = line.indexOf(" | ");
+  if (separator < 0) return null;
+  const document = line.slice(0, separator),
+    text = line.slice(separator + 3);
+  return text.trim() &&
+    (document === "MEMORY.md" ||
+      document === "USER.md" ||
+      (document.startsWith("memory/") && /\.md$/i.test(document)))
+    ? { document, text }
+    : null;
+}
+export const BotMemoryRunKind = Schema.Literals(["review", "tidy"]);
+export type BotMemoryRunKind = typeof BotMemoryRunKind.Type;
+export const BotMemoryOperation = Schema.Struct({
+  op: Schema.String,
+  document: Schema.String,
+  topic: Schema.String,
+  entries: Schema.Array(Schema.String),
+  text: Schema.String,
+});
+export type BotMemoryOperation = typeof BotMemoryOperation.Type;
+export const BotMemoryOperations = Schema.Struct({
+  operations: Schema.Array(
+    Schema.NullOr(BotMemoryOperation).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
+  ),
+});
+export const BotMemoryManage = Schema.Union([
+  Schema.Struct({ ...BotDocRef.fields, run: BotMemoryRunKind }),
+  Schema.Struct({ ...BotRef.fields, setting: BotMemoryRunKind, enabled: Schema.Boolean }),
+]);
+export const BotMemoryStatus = Schema.Struct({
+  review: Schema.Boolean,
+  tidy: Schema.Boolean,
+  documents: Schema.Array(Schema.String),
+  runs: Schema.Array(
+    Schema.Struct({
+      id: Schema.Int,
+      kind: BotMemoryRunKind,
+      state: Schema.String,
+      startedAt: Schema.String,
+      model: Schema.NullOr(Schema.String),
+      applied: Schema.Int,
+      skipped: Schema.Int,
+      detail: Schema.String,
+    }),
+  ),
 });
 export const BotAnswerInput = Schema.Struct({
   ...BotWorkRef.fields,

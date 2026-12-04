@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import PullRequestFilesViewed from "./Migrations/053_PullRequestFilesViewed.ts";
 import AutoSettleDisabledAt from "./Migrations/054_ProjectionThreadsAutoSettleDisabledAt.ts";
+import ScheduledTaskPendingOutcome from "./Migrations/134_ScheduledTaskPendingOutcome.ts";
 
 type MigrationRow = { readonly id: number; readonly name: string };
 
@@ -24,12 +25,45 @@ function v2PreviewId(history: ReadonlyArray<MigrationRow>): number | "invalid" |
   return valid ? legacy.id : "invalid";
 }
 
+const scheduledTaskMigration = { id: 134, name: "ScheduledTaskPendingOutcome" } as const;
+const botPreviewNames = [
+  "BotMemoryDocuments",
+  "BotMemoryMaintenance",
+  "BotMemorySearch",
+  "BotGrokImport",
+  "BotChats",
+];
+
+// Bot previews used 134–138, one slot earlier than the merged schedule and bot migrations.
+function botPreviewRows(history: ReadonlyArray<MigrationRow>, throughId: number | undefined) {
+  const first = scheduledTaskMigration.id;
+  if (
+    (throughId !== undefined && throughId < first) ||
+    !history.some((row) => row.id === first && row.name === botPreviewNames[0])
+  )
+    return [];
+  const tail = history.filter((row) => row.id >= first).toSorted((a, b) => a.id - b.id);
+  return tail.every((row, index) => row.id === first + index && row.name === botPreviewNames[index])
+    ? tail
+    : null;
+}
+
 /** The history as startup's preview reconciliation leaves it, or null when startup rejects it. */
 export function reconciledV2PreviewHistory(
   history: ReadonlyArray<MigrationRow>,
+  throughId?: number,
 ): ReadonlyArray<MigrationRow> | null {
   const previewId = v2PreviewId(history);
-  if (previewId === undefined) return history;
+  if (previewId === undefined) {
+    const bots = botPreviewRows(history, throughId);
+    if (bots === null) return null;
+    if (bots.length === 0) return history;
+    return [
+      ...history.filter((row) => row.id < scheduledTaskMigration.id),
+      scheduledTaskMigration,
+      ...bots.map((row) => ({ id: row.id + 1, name: row.name })),
+    ];
+  }
   if (previewId === "invalid") return null;
   return [
     ...history.filter((row) => row.id < 53),
@@ -42,7 +76,9 @@ export function reconciledV2PreviewHistory(
   ];
 }
 
-export const reconcileV2PreviewMigration = Effect.fn("reconcileV2PreviewMigration")(function* () {
+export const reconcileV2PreviewMigration = Effect.fn("reconcileV2PreviewMigration")(function* (
+  throughId?: number,
+) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -53,10 +89,23 @@ export const reconcileV2PreviewMigration = Effect.fn("reconcileV2PreviewMigratio
       const history = yield* sql<{ readonly migration_id: number; readonly name: string }>`
         SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 53
       `;
-      const previewId = v2PreviewId(
-        history.map((row) => ({ id: row.migration_id, name: row.name })),
-      );
-      if (previewId === undefined) return [];
+      const rows = history.map((row) => ({ id: row.migration_id, name: row.name }));
+      const previewId = v2PreviewId(rows);
+      if (previewId === undefined) {
+        const bots = botPreviewRows(rows, throughId);
+        if (bots === null)
+          return yield* new Migrator.MigrationError({
+            kind: "BadState",
+            message: "Cannot upgrade an unrecognized Bot preview history.",
+          });
+        if (bots.length === 0) return [];
+        yield* ScheduledTaskPendingOutcome;
+        for (const { id, name } of bots.toReversed()) {
+          yield* sql`UPDATE effect_sql_migrations SET migration_id=${id + 1} WHERE migration_id=${id} AND name=${name}`;
+        }
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id,name) VALUES (${scheduledTaskMigration.id},${scheduledTaskMigration.name})`;
+        return [[scheduledTaskMigration.id, scheduledTaskMigration.name] as const];
+      }
       if (previewId === "invalid") {
         return yield* new Migrator.MigrationError({
           kind: "BadState",

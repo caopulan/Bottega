@@ -51,7 +51,12 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 
+export interface ChatWorkspaceHeader {
+  readonly parent: React.ReactNode;
+  readonly actions: React.ReactNode;
+}
 interface ChatHeaderProps {
+  workspaceHeader?: ChatWorkspaceHeader | undefined;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
@@ -77,6 +82,7 @@ function resolveRenameCommit(input: {
 }
 
 export const ChatHeader = memo(function ChatHeader({
+  workspaceHeader,
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
@@ -271,7 +277,14 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject ? (
+        {workspaceHeader ? (
+          <>
+            <WorkspaceBreadcrumbItem className="hidden shrink sm:flex">
+              {workspaceHeader.parent}
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator className="hidden sm:flex" />
+          </>
+        ) : activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <Tooltip>
@@ -422,9 +435,14 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {workspaceHeader?.actions}
       {isServerThread && canReadShowAi ? (
         <div className="flex shrink-0 items-center">
-          <ShowAiOpenButton threadRef={activeThreadRef} label="ShowAI" />
+          <ShowAiOpenButton
+            threadRef={activeThreadRef}
+            label="ShowAI"
+            compactLabel={!!workspaceHeader}
+          />
           <Button
             type="button"
             size="icon-xs"

@@ -30,6 +30,10 @@ export const folderStem = (name: string) =>
   )
     .slice(0, 28)
     .join("") || "bot";
+export function topicStem(name: string) {
+  const stem = folderStem(name.replace(/\.md$/i, ""));
+  return badSegment.test(stem + ".md") ? "topic-" + stem : stem;
+}
 export function projectFolder(projectId: string) {
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(projectId)
     ? projectId
@@ -129,6 +133,13 @@ async function read(target: string): Promise<string | null> {
   } finally {
     await file.close();
   }
+}
+export async function documentStamp(root: string, relative: string) {
+  const target = await targetFile(root, relative);
+  const stat = await NodeFSP.lstat(target, { bigint: true }).catch(absent);
+  if (!stat) return null;
+  if (!stat.isFile()) throw new BotRequestError({ reason: "workspace_path" });
+  return [stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join("/");
 }
 export async function readDocument(root: string, relative: string) {
   return read(await targetFile(root, relative));

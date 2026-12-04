@@ -735,7 +735,10 @@ export const ServerConfig = Schema.Struct({
    */
   bots: Schema.optionalKey(Schema.Boolean),
   botWorkspaces: Schema.optionalKey(Schema.Boolean),
+  botChatSessions: Schema.optionalKey(Schema.Boolean),
   botChatWorkspaces: Schema.optionalKey(Schema.Boolean),
+  botGrokImport: Schema.optionalKey(Schema.Boolean),
+  botAutomaticMemory: Schema.optionalKey(Schema.Boolean),
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
   threadContextExplorer: Schema.optionalKey(Schema.Boolean),
