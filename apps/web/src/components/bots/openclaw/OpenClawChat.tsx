@@ -1,3 +1,8 @@
+import {
+  editOpenClawDraft,
+  prepareOpenClawDraft,
+  type OpenClawMessageDraft,
+} from "@t3tools/client-runtime/openClawChat";
 import type { OpenClawChat, OpenClawQuestion } from "@t3tools/contracts";
 import { openClawAllows } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -193,11 +198,10 @@ function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   );
 }
 
-export type ClawMessageDraft = { text: string; requestId: string; sessionId: string | null };
 export function OpenClawChatView(
   target: Target & {
-    draft: ClawMessageDraft | undefined;
-    changeDraft: (next: ClawMessageDraft | null, expectedRequest?: string) => void;
+    draft: OpenClawMessageDraft | undefined;
+    changeDraft: (next: OpenClawMessageDraft | null, expectedRequest?: string) => void;
   },
 ) {
   const gt = useGT();
@@ -223,7 +227,8 @@ export function OpenClawChatView(
   const shown = current.data;
   const draft = target.draft;
   const text = draft?.text ?? "";
-  const sessionChanged = Boolean(draft && chat && draft.sessionId !== chat.sessionId);
+  const delivery = prepareOpenClawDraft(draft, chat);
+  const sessionChanged = delivery?.kind === "review";
   const action = useClawMutation(env, serverEnvironment.openClawOperate);
   const scrolling = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -243,22 +248,12 @@ export function OpenClawChatView(
   const writable =
     openClawAllows(target.scopes, "chat") && action.allowed && !live.error && chat !== null;
   const send = () => {
-    if (!writable || !draft || sessionChanged || !draft.text.trim()) return;
-    void action.submit(
-      {
-        kind: "send",
-        ...agent,
-        sessionKey,
-        ...(draft.sessionId ? { sessionId: draft.sessionId } : {}),
-        requestId: draft.requestId,
-        text: draft.text.trim(),
-      },
-      () => {
-        target.changeDraft(null, draft.requestId);
-        setPages([]);
-        following.current = true;
-      },
-    );
+    if (!writable || delivery?.kind !== "send") return;
+    void action.submit({ ...agent, sessionKey, ...delivery }, () => {
+      target.changeDraft(null, delivery.requestId);
+      setPages([]);
+      following.current = true;
+    });
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -359,7 +354,11 @@ export function OpenClawChatView(
         {sessionChanged && draft && chat && (
           <div className="flex flex-wrap items-center gap-2">
             <ClawNotice
-              message={gt("OpenClaw started a new session. Review your draft before sending.")}
+              message={
+                draft.sessionId === null
+                  ? gt("Confirm the session for your offline draft.")
+                  : gt("OpenClaw started a new session. Review your draft before sending.")
+              }
             />
             <Button
               size="xs"
@@ -382,13 +381,11 @@ export function OpenClawChatView(
           onChange={(e) => {
             const value = e.target.value;
             target.changeDraft(
-              value
-                ? {
-                    text: value,
-                    sessionId: draft ? draft.sessionId : (chat?.sessionId ?? null),
-                    requestId: randomUUID(),
-                  }
-                : null,
+              editOpenClawDraft(draft, {
+                text: value,
+                sessionId: chat?.sessionId ?? null,
+                requestId: randomUUID(),
+              }),
             );
           }}
           onKeyDown={(e) => {
@@ -434,7 +431,7 @@ export function OpenClawChatView(
           <Button
             size="sm"
             type="submit"
-            disabled={!writable || action.busy || sessionChanged || !text.trim()}
+            disabled={!writable || action.busy || delivery?.kind !== "send"}
           >
             <SendIcon />
             {gt("Send")}

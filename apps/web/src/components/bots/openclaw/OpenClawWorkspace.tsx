@@ -18,7 +18,8 @@ import { serverEnvironment } from "~/state/server";
 import { Button } from "../../ui/button";
 import { ClawAvatar } from "./OpenClawDirectory";
 import { ClawBack, ClawState, OpenClawConnection, OpenClawConsole } from "./OpenClawConnection";
-import { OpenClawChatView, type ClawMessageDraft } from "./OpenClawChat";
+import type { OpenClawMessageDraft } from "@t3tools/client-runtime/openClawChat";
+import { OpenClawChatView } from "./OpenClawChat";
 import { OpenClawFiles, OpenClawJobsView } from "./OpenClawManagement";
 import {
   agentSearch,
@@ -117,7 +118,7 @@ export function OpenClawWorkspace(
   const directory = useClawDirectory(env);
   const [configure, setConfigure] = useState(false);
   const [listOpen, setListOpen] = useState(false);
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, ClawMessageDraft>>(() => new Map());
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, OpenClawMessageDraft>>(() => new Map());
   const state = directory.data;
   const currentAgent = state?.agents.find((a) => a.id === agent.agentId);
   const connected = state?.bindingId === agent.bindingId && state.state === "ready";

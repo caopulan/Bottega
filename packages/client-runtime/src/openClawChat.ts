@@ -1,5 +1,34 @@
 import type { OpenClawChat, OpenClawChatUpdate } from "@t3tools/contracts";
 
+export interface OpenClawMessageDraft {
+  readonly text: string;
+  readonly requestId: string;
+  readonly sessionId: string | null;
+}
+
+export function editOpenClawDraft(
+  previous: OpenClawMessageDraft | null | undefined,
+  next: OpenClawMessageDraft,
+): OpenClawMessageDraft | null {
+  if (!next.text) return null;
+  if (previous?.text === next.text) return previous;
+  return { ...next, sessionId: previous ? previous.sessionId : next.sessionId };
+}
+
+export function prepareOpenClawDraft(
+  draft: OpenClawMessageDraft | null | undefined,
+  session: Pick<typeof OpenClawChat.Type, "sessionId"> | null | undefined,
+) {
+  if (!draft || !session || !draft.text.trim()) return null;
+  if (draft.sessionId !== session.sessionId) return { kind: "review" } as const;
+  return {
+    kind: "send" as const,
+    requestId: draft.requestId,
+    text: draft.text.trim(),
+    ...(draft.sessionId === null ? {} : { sessionId: draft.sessionId }),
+  };
+}
+
 export function reduceOpenClawChat(
   current: typeof OpenClawChat.Type | null,
   update: typeof OpenClawChatUpdate.Type,

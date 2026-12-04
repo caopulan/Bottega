@@ -1,3 +1,8 @@
+import {
+  editOpenClawDraft,
+  prepareOpenClawDraft,
+  type OpenClawMessageDraft,
+} from "@t3tools/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import {
   openClawAllows,
@@ -132,13 +137,8 @@ export function OpenClawChatView({
   const chat = allowed && openClawAllows(scopes, "chat");
   const canAnswer = allowed && openClawAllows(scopes, "question");
   const canApprove = allowed && openClawAllows(scopes, "approval");
-  const emptyDraft = (): { text: string; requestId: string; sessionId: string | null } => ({
-    text: "",
-    requestId: uuidv4(),
-    sessionId: null,
-  });
-  const [draft, setDraft] = useState(emptyDraft);
-  const changedSession = !!(draft.text && c && draft.sessionId && c.sessionId !== draft.sessionId);
+  const [draft, setDraft] = useState<OpenClawMessageDraft | null>(null);
+  const delivery = prepareOpenClawDraft(draft, c);
 
   const destination = { ...target, ...(c?.sessionId ? { sessionId: c.sessionId } : {}) };
   const role = {
@@ -291,17 +291,19 @@ export function OpenClawChatView({
         style={{ paddingBottom: Math.max(8, inset.bottom) }}
       >
         <Notice text={cmd.error} />
-        {changedSession && (
+        {delivery?.kind === "review" && draft && c && (
           <View className="gap-1">
             <Notice
-              text={gt("OpenClaw started a new session. Review your draft before sending.")}
+              text={
+                draft.sessionId === null
+                  ? gt("Confirm the session for your offline draft.")
+                  : gt("OpenClaw started a new session. Review your draft before sending.")
+              }
             />
             <Button
               size="compact"
               label={gt("Use this session")}
-              onPress={() =>
-                setDraft({ ...draft, sessionId: c?.sessionId ?? null, requestId: uuidv4() })
-              }
+              onPress={() => setDraft({ ...draft, sessionId: c.sessionId, requestId: uuidv4() })}
             />
           </View>
         )}
@@ -310,15 +312,12 @@ export function OpenClawChatView({
             className="max-h-28 min-w-0 flex-1"
             multiline
             maxLength={32_000}
-            value={draft.text}
+            value={draft?.text ?? ""}
             accessibilityLabel={gt("Message")}
             placeholder={gt("Message")}
             onChangeText={(value) => {
-              setDraft({
-                text: value,
-                requestId: uuidv4(),
-                sessionId: value ? (draft.sessionId ?? c?.sessionId ?? null) : null,
-              });
+              const next = { text: value, sessionId: c?.sessionId ?? null, requestId: uuidv4() };
+              setDraft((previous) => editOpenClawDraft(previous, next));
             }}
             editable={!cmd.busy}
           />
@@ -327,22 +326,15 @@ export function OpenClawChatView({
             icon="arrow.up"
             size="compact"
             tone="primary"
-            disabled={!chat || !draft.text.trim() || !c || !!before || changedSession}
+            disabled={!chat || !!q.error || !!before || delivery?.kind !== "send"}
             loading={cmd.busy}
-            onPress={() =>
-              void cmd.run(
-                {
-                  ...destination,
-                  kind: "send",
-                  requestId: draft.requestId,
-                  text: draft.text.trim(),
-                },
-                () => {
-                  setDraft(emptyDraft());
-                  atEnd.current = true;
-                },
-              )
-            }
+            onPress={() => {
+              if (delivery?.kind !== "send") return;
+              void cmd.run({ ...target, ...delivery }, () => {
+                setDraft((current) => (current?.requestId === delivery.requestId ? null : current));
+                atEnd.current = true;
+              });
+            }}
           />
         </View>
       </View>

@@ -403,6 +403,10 @@
       "types": "./src/botCreation.ts",
       "default": "./src/botCreation.ts"
     },
+    "./openClawChat": {
+      "types": "./src/openClawChat.ts",
+      "default": "./src/openClawChat.ts"
+    },
     "./botWork": {
       "types": "./src/botWork.ts",
       "default": "./src/botWork.ts"
