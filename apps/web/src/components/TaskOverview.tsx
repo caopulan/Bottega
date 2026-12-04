@@ -19,7 +19,6 @@ import {
   ArchiveIcon,
   Clock3Icon,
   GitBranchIcon,
-  LayersIcon,
   LayoutGridIcon,
   MonitorIcon,
   PinIcon,
@@ -27,7 +26,7 @@ import {
   TagIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { useDeadlinePassed } from "../hooks/useDeadline";
@@ -62,9 +61,10 @@ import { CustomProjectGroupIcon } from "./sidebar/CustomProjectGroupIcon";
 import { SidebarProviderStack } from "./sidebar/SidebarThreadRow";
 import { useThreadIntentPrefetch } from "./sidebar/useThreadIntentPrefetch";
 import {
-  groupTaskBoards,
+  buildTaskBoards,
   indexTaskSessions,
   selectTaskOverview,
+  taskDeviceHues,
   TASK_ACTIVITY_WINDOW_MS,
   type TaskBoard,
   type TaskSession,
@@ -77,41 +77,75 @@ function DeviceIcon({ id }: { id: EnvironmentId }) {
   const avatar = useEnvironmentAvatar(id);
   const machines = useEnvironmentMachines();
   return avatar ? (
-    <EnvironmentAvatarIcon avatar={avatar} className="size-4 shrink-0" />
+    <EnvironmentAvatarIcon avatar={avatar} className="size-3.5 shrink-0" />
   ) : (
     <EnvironmentMachineIcon
       kind={machines.get(id) ?? "desktop"}
       aria-hidden
-      className="size-4 shrink-0"
+      className="size-3.5 shrink-0"
     />
   );
 }
+
+type DeviceTintStyle = CSSProperties & { "--task-device-hue": number };
+
+function deviceTint(hue: number | undefined): DeviceTintStyle | undefined {
+  return hue === undefined ? undefined : { "--task-device-hue": hue };
+}
+
+const deviceSurface =
+  "task-overview-device border-(--task-device-border) bg-(--task-device-surface)";
 
 function FilterChip({
   selected,
   onSelect,
   children,
+  hue,
+  description,
 }: {
   selected: boolean;
   onSelect: () => void;
   children: ReactNode;
+  hue?: number | undefined;
+  description?: string | undefined;
 }) {
-  return (
+  const chip = (
     <button
       type="button"
       aria-pressed={selected}
+      aria-description={description}
       onClick={onSelect}
+      style={deviceTint(hue)}
       className={cn(
-        "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        selected
-          ? "border-primary/35 bg-primary/10 font-medium text-foreground"
-          : "border-border/70 text-muted-foreground hover:bg-muted hover:text-foreground",
+        "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-6",
+        hue !== undefined
+          ? [
+              deviceSurface,
+              "text-foreground hover:brightness-95 dark:hover:brightness-110",
+              selected && "font-semibold ring-1 ring-inset ring-(--task-device-accent)",
+            ]
+          : selected
+            ? "border-primary/40 bg-primary/10 font-semibold text-foreground"
+            : "border-border/65 text-muted-foreground hover:bg-muted hover:text-foreground",
       )}
     >
+      {hue !== undefined && (
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-(--task-device-accent)" />
+      )}
       {children}
     </button>
   );
+  return description ? (
+    <Tooltip>
+      <TooltipTrigger render={chip} />
+      <TooltipPopup>{description}</TooltipPopup>
+    </Tooltip>
+  ) : (
+    chip
+  );
 }
+
+const MAX_VISIBLE_TASK_SESSIONS = 5;
 
 function SessionRow({
   item,
@@ -140,8 +174,8 @@ function SessionRow({
             onClick={onSelect}
             aria-current={current || undefined}
             className={cn(
-              "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-start outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              current && "bg-sidebar-row-active",
+              "flex h-9.5 w-full cursor-pointer items-center gap-1.5 rounded-sm px-1.5 text-start sm:h-8.5 outline-none hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              current && "bg-foreground/[0.085]",
             )}
           >
             <SidebarProviderStack
@@ -152,13 +186,13 @@ function SessionRow({
             />
             <span className="min-w-0 flex-1">
               <span
-                className="block truncate text-xs font-medium text-foreground"
+                className="block truncate text-xs leading-4 font-medium text-foreground"
                 dir={textDirection(thread.title)}
               >
                 {thread.title}
               </span>
               {thread.branch && (
-                <span className="mt-0.5 flex items-center gap-1 text-2xs text-muted-foreground">
+                <span className="flex items-center gap-1 text-2xs leading-3 text-muted-foreground">
                   <GitBranchIcon aria-hidden className="size-3 shrink-0" />
                   <span className="truncate">{thread.branch}</span>
                 </span>
@@ -195,39 +229,53 @@ interface BoardActions {
   openSession: (item: TaskSession) => void;
   startDraft: (project: EnvironmentProject) => void;
 }
+
 function ProjectBoard({
   board,
   now,
   actions,
   activeId,
   duplicateTitle,
+  environmentLabel,
+  hue,
 }: {
   board: TaskBoard;
   now: number;
   actions: BoardActions;
   activeId: string | null;
   duplicateTitle: boolean;
+  environmentLabel: string;
+  hue: number | undefined;
 }) {
   const gt = useGT();
   const { project } = board;
   const name = project.isScratch ? gt("No project") : project.title;
+  const tag = project.customGroup;
   const sessions = useOrderWhileOpen(board.sessions, (s) => s.thread.id, true);
-  const empty = sessions.length === 0;
+  const idle = sessions.length === 0;
   const selected = activeId !== null && sessions.some((s) => s.thread.id === activeId);
   return (
     <article
       aria-label={name}
+      aria-description={environmentLabel}
+      style={{
+        ...deviceTint(hue),
+        gridRowEnd: idle
+          ? undefined
+          : `span ${1 + Math.min(sessions.length, MAX_VISIBLE_TASK_SESSIONS)}`,
+      }}
       className={cn(
-        "relative min-w-0 self-start overflow-hidden rounded-xl border bg-card text-card-foreground",
-        empty ? "border-border/60 bg-card/60" : "border-border shadow-xs",
-        selected && "border-primary/45",
-        sessions.some((s) => s.kind === "attention") && "border-warning/50",
+        "group/board relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-card text-card-foreground",
+        hue !== undefined ? deviceSurface : "border-border/75",
+        idle ? "shadow-none" : "shadow-xs @min-[20.5rem]:col-span-2",
+        selected && "ring-1 ring-inset ring-primary/50",
+        sessions.some((s) => s.kind === "attention") && "ring-1 ring-inset ring-warning/55",
       )}
     >
       <div
         className={cn(
-          "flex items-center gap-1 pe-2",
-          empty ? "min-h-12 sm:min-h-16" : "border-b border-border/60 bg-muted/25",
+          "flex min-w-0 items-center pe-0.5",
+          idle ? "min-h-0 flex-1" : "h-9 shrink-0 border-b border-foreground/10 sm:h-8",
         )}
       >
         <Tooltip>
@@ -236,66 +284,102 @@ function ProjectBoard({
               <button
                 type="button"
                 aria-label={gt("Open {project}", { project: name })}
+                aria-description={environmentLabel + " · " + project.workspaceRoot}
                 onClick={() => actions.openProject({ project, sessions })}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 self-stretch px-3 py-2.5 text-start outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className={cn(
+                  "flex min-w-0 flex-1 cursor-pointer items-center self-stretch py-0.5 ps-2 pe-1 text-start outline-none hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  idle ? "gap-1.5" : "gap-2",
+                )}
               >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/55 bg-background/70">
-                  <SidebarProjectFavicon project={project} className="size-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-semibold" dir={textDirection(name)}>
-                      {name}
-                    </span>
-                    {project.pinnedAt && (
-                      <PinIcon
-                        aria-label={gt("Pinned")}
-                        className="size-3 shrink-0 text-muted-foreground"
-                      />
+                <SidebarProjectFavicon project={project} className={idle ? "size-3.5" : "size-4"} />
+                <span className="min-w-0">
+                  <span
+                    className={cn(
+                      "block truncate text-xs leading-4",
+                      idle ? "font-medium" : "font-semibold",
                     )}
-                    {project.archivedAt && (
-                      <ArchiveIcon
-                        aria-label={gt("Archived")}
-                        className="size-3 shrink-0 text-muted-foreground"
-                      />
+                    dir={textDirection(name)}
+                  >
+                    {name}
+                    {idle && duplicateTitle && (
+                      <span className="ms-1 text-3xs font-normal text-muted-foreground">
+                        {project.workspaceRoot}
+                      </span>
                     )}
                   </span>
-                  {(empty || duplicateTitle) && (
-                    <span className="block truncate text-2xs text-muted-foreground">
-                      {duplicateTitle ? project.workspaceRoot : gt("No recent sessions")}
+                  {!idle && duplicateTitle && (
+                    <span className="block truncate text-2xs leading-3 text-muted-foreground">
+                      {project.workspaceRoot}
                     </span>
                   )}
                 </span>
-                {!empty && (
-                  <span className="rounded-md bg-muted px-1.5 text-2xs font-medium tabular-nums text-muted-foreground">
+                {project.pinnedAt && (
+                  <PinIcon
+                    aria-label={gt("Pinned")}
+                    className="size-2.5 shrink-0 text-muted-foreground"
+                  />
+                )}
+                {project.archivedAt && (
+                  <ArchiveIcon
+                    aria-label={gt("Archived")}
+                    className="size-2.5 shrink-0 text-muted-foreground"
+                  />
+                )}
+                {tag && (
+                  <span
+                    className={cn(
+                      "inline-flex min-w-0 shrink-0 items-center gap-0.5 rounded bg-foreground/[0.055] px-1 leading-4 text-foreground/75",
+                      idle ? "max-w-[34%] text-3xs" : "max-w-[35%] text-2xs",
+                    )}
+                  >
+                    <CustomProjectGroupIcon group={tag} className="size-2.5" />
+                    <span className="truncate">{tag.name}</span>
+                  </span>
+                )}
+                {!idle && (
+                  <span className="ms-auto shrink-0 rounded bg-foreground/[0.06] px-1 text-2xs leading-4 font-medium tabular-nums text-muted-foreground">
                     {sessions.length}
                   </span>
                 )}
               </button>
             }
           />
-          <TooltipPopup>{project.workspaceRoot}</TooltipPopup>
+          <TooltipPopup>
+            <span className="block">
+              {name} · {environmentLabel}
+            </span>
+            <span className="block break-all">{project.workspaceRoot}</span>
+          </TooltipPopup>
         </Tooltip>
         {!project.archivedAt && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  aria-label={gt("New thread in {project}", { project: name })}
-                  onClick={() => actions.startDraft(project)}
-                >
-                  <PlusIcon />
-                </Button>
-              }
-            />
-            <TooltipPopup>{gt("New thread in {project}", { project: name })}</TooltipPopup>
-          </Tooltip>
+          <span
+            className={cn(
+              "shrink-0",
+              idle
+                ? "opacity-0 group-hover/board:opacity-100 group-focus-within/board:opacity-100 pointer-coarse:opacity-100"
+                : "opacity-75 hover:opacity-100 focus-within:opacity-100",
+            )}
+          >
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={gt("New thread in {project}", { project: name })}
+                    onClick={() => actions.startDraft(project)}
+                  >
+                    <PlusIcon />
+                  </Button>
+                }
+              />
+              <TooltipPopup>{gt("New thread in {project}", { project: name })}</TooltipPopup>
+            </Tooltip>
+          </span>
         )}
       </div>
-      {!empty && (
-        <div className="max-h-56 overflow-y-auto p-1">
+      {!idle && (
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5">
           {sessions.map((item) => (
             <SessionRow
               key={item.thread.id}
@@ -308,35 +392,6 @@ function ProjectBoard({
         </div>
       )}
     </article>
-  );
-}
-
-function BoardGrid({
-  boards,
-  now,
-  actions,
-  activeId,
-  titleCounts,
-}: {
-  boards: readonly TaskBoard[];
-  now: number;
-  actions: BoardActions;
-  activeId: string | null;
-  titleCounts: ReadonlyMap<string, number>;
-}) {
-  return (
-    <div className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-      {boards.map((board) => (
-        <ProjectBoard
-          key={board.project.id}
-          board={board}
-          now={now}
-          actions={actions}
-          activeId={activeId}
-          duplicateTitle={(titleCounts.get(board.project.title) ?? 0) > 1}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -359,18 +414,16 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
     identities.map(({ environmentId }) => ({ environmentId, projectIds: null })),
     now - TASK_ACTIVITY_WINDOW_MS,
   );
-  const devices = groupTaskBoards(projects, index, (id) => toServerClock(id, now));
+  const boards = buildTaskBoards(projects, index, (id) => toServerClock(id, now));
   const labels = new Map(identities.map((i) => [i.environmentId, i.label]));
   const deviceLabel = (id: EnvironmentId) => labels.get(id) ?? id;
-  const devicesByLocation = devices.toSorted(
-    (a, b) =>
-      Number(b.environmentId === primary) - Number(a.environmentId === primary) ||
-      Number(connected.includes(b.environmentId)) - Number(connected.includes(a.environmentId)) ||
-      deviceLabel(a.environmentId).localeCompare(deviceLabel(b.environmentId)),
-  );
-  const allBoards = devices.flatMap((d) => d.tags.flatMap((s) => s.boards));
+  const compareDevices = (a: EnvironmentId, b: EnvironmentId) =>
+    Number(b === primary) - Number(a === primary) ||
+    Number(connected.includes(b)) - Number(connected.includes(a)) ||
+    deviceLabel(a).localeCompare(deviceLabel(b)) ||
+    a.localeCompare(b);
   let nextTick = now + 60_000 - (now % 60_000);
-  for (const board of allBoards) {
+  for (const board of boards) {
     const envNow = toServerClock(board.project.environmentId, now);
     for (const session of board.sessions) {
       if (session.kind !== "working")
@@ -387,10 +440,14 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
     activeTag,
     deviceIds,
     selectableTags,
-    sections,
-    projectCount,
+    activeBoards,
+    idleBoards,
+    duplicateTitles,
     sessionCount,
-  } = selectTaskOverview(devicesByLocation, deviceFilter, tagFilter);
+  } = selectTaskOverview(boards, deviceFilter, tagFilter, compareDevices);
+  const hues = taskDeviceHues([...labels.keys(), ...deviceIds]);
+  const multiDevice = deviceIds.length > 1;
+  const projectCount = activeBoards.length + idleBoards.length;
   const openSession = (item: TaskSession) => {
     onClose();
     void navigate({
@@ -437,12 +494,33 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
     },
   };
 
+  const renderBoard = (board: TaskBoard) => {
+    const { project } = board;
+    const current =
+      shownTarget?.kind === "server" &&
+      shownTarget.threadRef.environmentId === project.environmentId
+        ? shownTarget.threadRef.threadId
+        : null;
+    return (
+      <ProjectBoard
+        key={scopedProjectKey(scopeProjectRef(project.environmentId, project.id))}
+        board={board}
+        now={toServerClock(project.environmentId, now)}
+        actions={actions}
+        activeId={current}
+        duplicateTitle={duplicateTitles.has(project)}
+        environmentLabel={deviceLabel(project.environmentId)}
+        hue={multiDevice ? hues.get(project.environmentId) : undefined}
+      />
+    );
+  };
+
   return (
     <>
-      <header className="shrink-0 border-b border-border/70 bg-background/35 px-4 py-3.5 sm:px-6 sm:py-4">
-        <div className="flex items-center gap-3">
+      <header className="shrink-0 border-b border-border/70 bg-background/35 px-3.5 py-2.5 sm:px-4 sm:py-3">
+        <div className="flex items-center gap-2.5">
           <LayoutGridIcon aria-hidden className="size-5 text-foreground" />
-          <h2 className="min-w-0 flex-1 text-lg font-semibold tracking-tight">
+          <h2 className="min-w-0 flex-1 text-base font-semibold tracking-tight">
             {gt("Task overview")}
           </h2>
           <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
@@ -461,13 +539,13 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
             <XIcon />
           </Button>
         </div>
-        {(devices.length > 1 || selectableTags.length > 0) && (
-          <div className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-            {devices.length > 1 && (
+        {(multiDevice || selectableTags.length > 0) && (
+          <div className="mt-2 flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:gap-y-1.5">
+            {multiDevice && (
               <div
                 role="group"
                 aria-label={gt("Devices")}
-                className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
+                className="flex shrink-0 items-center gap-1 sm:max-w-full sm:overflow-x-auto [scrollbar-width:none]"
               >
                 <FilterChip selected={activeDevice === null} onSelect={() => setDeviceFilter(null)}>
                   <MonitorIcon aria-hidden className="size-3.5" />
@@ -476,6 +554,12 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
                 {deviceIds.map((id) => (
                   <FilterChip
                     key={id}
+                    hue={hues.get(id)}
+                    description={
+                      connected.includes(id)
+                        ? deviceLabel(id)
+                        : deviceLabel(id) + " · " + gt("Offline")
+                    }
                     selected={activeDevice === id}
                     onSelect={() => {
                       setDeviceFilter(id);
@@ -492,11 +576,9 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
               <div
                 role="group"
                 aria-label={gt("Project groups")}
-                className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
+                className="flex shrink-0 items-center gap-1 sm:max-w-full sm:overflow-x-auto [scrollbar-width:none]"
               >
-                {devices.length > 1 && (
-                  <span aria-hidden className="me-1 hidden h-4 w-px shrink-0 bg-border sm:inline" />
-                )}
+                {multiDevice && <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />}
                 <FilterChip selected={activeTag === null} onSelect={() => setTagFilter(null)}>
                   <TagIcon aria-hidden className="size-3.5" />
                   {gt("All tags")}
@@ -518,67 +600,15 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
       </header>
       <div
         key={JSON.stringify([activeDevice, activeTag])}
-        className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5"
+        className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 sm:px-4"
       >
-        {sections.map((device, index) => {
-          const envNow = toServerClock(device.environmentId, now);
-          const activeId =
-            shownTarget?.kind === "server" &&
-            shownTarget.threadRef.environmentId === device.environmentId
-              ? shownTarget.threadRef.threadId
-              : null;
-          return (
-            <section
-              key={`${device.environmentId}:${device.hasActivity}`}
-              aria-label={deviceLabel(device.environmentId)}
-              className="space-y-3"
-            >
-              {!device.hasActivity && sections[index - 1]?.hasActivity && (
-                <h3 className="border-t border-border/70 pt-4 text-xs font-medium text-muted-foreground">
-                  {gt("No recent sessions")}
-                </h3>
-              )}
-              {devices.length > 1 && (
-                <div className="flex min-w-0 items-center gap-2.5 border-b border-border/70 pb-2">
-                  <DeviceIcon id={device.environmentId} />
-                  <h3 className="truncate text-sm font-semibold">
-                    {deviceLabel(device.environmentId)}
-                  </h3>
-                  {!connected.includes(device.environmentId) && (
-                    <span className="text-xs text-muted-foreground">{gt("Offline")}</span>
-                  )}
-                  <span className="ms-auto shrink-0 text-xs text-muted-foreground">
-                    {gt("{count, plural, one {{count} project} other {{count} projects}}", {
-                      count: device.projectCount,
-                    })}
-                  </span>
-                </div>
-              )}
-              {device.tags.map(({ tag, boards: groupBoards }) => (
-                <section key={tag?.id ?? ""} className="space-y-2">
-                  {(device.showTagNames || tag) && (
-                    <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                      {tag ? (
-                        <CustomProjectGroupIcon group={tag} className="size-3.5" />
-                      ) : (
-                        <LayersIcon aria-hidden className="size-3.5" />
-                      )}
-                      {tag?.name ?? gt("Ungrouped")}
-                    </h4>
-                  )}
-                  <BoardGrid
-                    boards={groupBoards}
-                    actions={actions}
-                    activeId={activeId}
-                    now={envNow}
-                    titleCounts={device.titleCounts}
-                  />
-                </section>
-              ))}
-            </section>
-          );
-        })}
-        {allBoards.length === 0 && (
+        {projectCount > 0 && (
+          <div className="grid auto-rows-9 grid-cols-1 gap-x-1.5 gap-y-1 sm:auto-rows-8 @min-[20.5rem]:grid-cols-2 @min-[44rem]:grid-cols-4 @min-[66rem]:grid-cols-6">
+            {activeBoards.map(renderBoard)}
+            {idleBoards.map(renderBoard)}
+          </div>
+        )}
+        {boards.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-3">
             <LayoutGridIcon aria-hidden className="size-8 text-icon-muted" />
             <p className="text-sm text-muted-foreground">{gt("No projects yet")}</p>
@@ -588,7 +618,7 @@ export function TaskOverview({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
-      <footer className="flex shrink-0 items-center gap-2 border-t border-border/65 px-4 py-2 text-2xs text-muted-foreground sm:px-6">
+      <footer className="flex shrink-0 items-center gap-2 border-t border-border/65 px-3.5 py-1.5 text-2xs text-muted-foreground sm:px-4">
         <span>
           {gt("{count, plural, one {{count} project} other {{count} projects}}", {
             count: projectCount,

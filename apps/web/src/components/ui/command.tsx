@@ -115,7 +115,7 @@ function CommandDialogPopup({
       <CommandDialogViewport
         className={
           overview
-            ? "justify-center max-sm:px-0 max-sm:pb-0 max-sm:pt-(--command-titlebar-height) sm:py-[max(4vh,var(--command-titlebar-height))] sm:px-[4vw]"
+            ? "max-sm:px-0 max-sm:pb-0 max-sm:pt-(--command-titlebar-height) sm:px-[4vw] sm:pt-[max(8dvh,var(--command-titlebar-height))] sm:pb-[4dvh]"
             : undefined
         }
       >
@@ -133,7 +133,7 @@ function CommandDialogPopup({
             DIALOG_POPUP_CLASS,
             "pointer-events-auto max-h-105 max-w-xl text-foreground data-ending-style:pointer-events-none",
             overview &&
-              "h-full max-h-full max-w-[84rem] overflow-hidden max-sm:rounded-none max-sm:border-0 sm:h-[min(84dvh,54rem)]",
+              "h-full max-h-full max-w-[84rem] overflow-hidden max-sm:rounded-none max-sm:border-0 sm:h-auto sm:max-h-[min(84dvh,54rem)]",
             className,
           )}
           data-slot="command-dialog-popup"

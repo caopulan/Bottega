@@ -13438,11 +13438,9 @@
   "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
   "2b3d8731825cb7ae": "Resumen de tareas",
   "8034b8a34aa8d824": "Abrir {project}",
-  "54dcdec7a059035b": "Sin sesiones recientes",
   "6f7d124a0b11b512": "Últimos 30 minutos",
   "f5ed9353091ba8a9": "Todos los dispositivos",
   "73c0239a7a5c5820": "Todas las etiquetas",
-  "13753e93de46200a": "Sin grupo",
   "aa472c4648c09ebd": "Aún no hay proyectos",
   "89af799152f56cde": "{count, plural, one {{count} sesión activa} other {{count} sesiones activas}}"
 }

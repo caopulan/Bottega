@@ -2951,3 +2951,18 @@ code {
     display: none;
   }
 }
+.task-overview-device {
+  --task-device-accent: oklch(64% 0.15 var(--task-device-hue));
+  --task-device-wash: 15%;
+  --task-device-surface: color-mix(
+    in srgb,
+    var(--task-device-accent) var(--task-device-wash),
+    var(--card)
+  );
+  --task-device-border: color-mix(in srgb, var(--task-device-accent) 32%, var(--border));
+
+  @variant dark {
+    --task-device-accent: oklch(77% 0.13 var(--task-device-hue));
+    --task-device-wash: 20%;
+  }
+}

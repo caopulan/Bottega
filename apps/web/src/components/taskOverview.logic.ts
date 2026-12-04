@@ -69,150 +69,135 @@ export interface TaskBoard {
   readonly sessions: readonly TaskSession[];
 }
 
-function boardPriority(board: TaskBoard) {
-  const first = board.sessions[0];
-  return first ? sessionPriority[first.kind] : -1;
+const deviceHues = [265, 165, 304, 242, 112, 202, 283, 345];
+
+/** Use the full device catalog so filtering or a change in activity never changes a card's color. */
+export function taskDeviceHues(ids: readonly EnvironmentId[]) {
+  const slots = new Set<number>();
+  const hues = new Map<EnvironmentId, number>();
+  for (const id of [...new Set(ids)].sort()) {
+    let hash = 2166136261;
+    for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+    let slot = (hash >>> 0) % deviceHues.length;
+    while (slots.has(slot)) slot++;
+    slots.add(slot);
+    // Rotate the palette for additional slots rather than repeating a visible device color.
+    const cycle = Math.floor(slot / deviceHues.length);
+    hues.set(id, (deviceHues[slot % deviceHues.length]! + cycle * 137.508) % 360);
+  }
+  return hues;
 }
 
-interface TaskTagSection {
-  readonly tag: ProjectCustomGroup | null;
-  readonly boards: TaskBoard[];
-  sessionCount: number;
-}
-
-interface TaskDevice {
-  readonly environmentId: EnvironmentId;
-  readonly tags: readonly TaskTagSection[];
-  readonly sessionCount: number;
-}
-
-export function groupTaskBoards(
+export function buildTaskBoards(
   projects: readonly EnvironmentProject[],
   sessionsByProject: ReadonlyMap<string, readonly TaskSession[]>,
   nowFor: (environmentId: EnvironmentId) => number,
-): TaskDevice[] {
-  const devices = new Map<EnvironmentId, Map<string | null, TaskTagSection>>();
-  for (const project of projects) {
+): TaskBoard[] {
+  return projects.flatMap((project) => {
     const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
     const cutoff = nowFor(project.environmentId) - TASK_ACTIVITY_WINDOW_MS;
     const sessions = (sessionsByProject.get(key) ?? []).filter(
-      (s) => s.kind === "working" || s.activityMs >= cutoff,
+      (session) => session.kind === "working" || session.activityMs >= cutoff,
     );
-    if (project.isScratch && sessions.length === 0) continue;
-    let tags = devices.get(project.environmentId);
-    if (!tags) {
-      tags = new Map();
-      devices.set(project.environmentId, tags);
-    }
-    const tag = project.customGroup ?? null;
-    const tagId = tag?.id ?? null;
-    let section = tags.get(tagId);
-    if (!section) {
-      section = { tag, boards: [], sessionCount: 0 };
-      tags.set(tagId, section);
-    }
-    section.boards.push({ project, sessions });
-    section.sessionCount += sessions.length;
-  }
-  return [...devices].map(([environmentId, groups]) => {
-    const tags = [...groups.values()].sort(
-      (a, b) =>
-        b.sessionCount - a.sessionCount ||
-        (a.tag && b.tag ? a.tag.name.localeCompare(b.tag.name) : Number(!a.tag) - Number(!b.tag)),
-    );
-    for (const { boards } of tags) {
-      boards.sort(
-        (a, b) =>
-          b.sessions.length - a.sessions.length ||
-          boardPriority(b) - boardPriority(a) ||
-          (b.sessions[0]?.activityMs ?? 0) - (a.sessions[0]?.activityMs ?? 0) ||
-          Number(Boolean(b.project.pinnedAt)) - Number(Boolean(a.project.pinnedAt)) ||
-          a.project.title.localeCompare(b.project.title),
-      );
-    }
-    return {
-      environmentId,
-      tags,
-      sessionCount: tags.reduce((count, tag) => count + tag.sessionCount, 0),
-    };
+    return project.isScratch && sessions.length === 0 ? [] : [{ project, sessions }];
   });
 }
 
+interface TaskGroup {
+  tag: ProjectCustomGroup | null;
+  sessionCount: number;
+  boards: TaskBoard[];
+}
+
 export function selectTaskOverview(
-  devices: readonly TaskDevice[],
+  boards: readonly TaskBoard[],
   deviceFilter: EnvironmentId | null,
   tagFilter: string | null,
+  compareDevices: (a: EnvironmentId, b: EnvironmentId) => number,
 ) {
-  const activeDevice = devices.some((d) => d.environmentId === deviceFilter) ? deviceFilter : null;
-  const matchingDevices = devices.filter(
-    (d) => activeDevice === null || d.environmentId === activeDevice,
+  const deviceCounts = new Map<EnvironmentId, number>(
+    boards.map(({ project }) => [project.environmentId, 0]),
   );
-  const tagsById = new Map<string, { tag: ProjectCustomGroup; sessionCount: number }>();
-  for (const device of matchingDevices) {
-    for (const { tag, sessionCount } of device.tags) {
-      if (!tag) continue;
-      const existing = tagsById.get(tag.id);
-      if (existing) existing.sessionCount += sessionCount;
-      else tagsById.set(tag.id, { tag, sessionCount });
+  const activeDevice =
+    deviceFilter !== null && deviceCounts.has(deviceFilter) ? deviceFilter : null;
+  const groups = new Map<string | null, TaskGroup>();
+  for (const board of boards) {
+    if (activeDevice !== null && board.project.environmentId !== activeDevice) continue;
+    const tag = board.project.customGroup ?? null;
+    const id = tag?.id ?? null;
+    let group = groups.get(id);
+    if (!group) {
+      group = { tag, sessionCount: 0, boards: [] };
+      groups.set(id, group);
+    }
+    group.boards.push(board);
+    group.sessionCount += board.sessions.length;
+  }
+  const orderedGroups = [...groups.values()].sort(
+    (a, b) =>
+      b.sessionCount - a.sessionCount ||
+      (a.tag && b.tag
+        ? a.tag.name.localeCompare(b.tag.name) || a.tag.id.localeCompare(b.tag.id)
+        : Number(!a.tag) - Number(!b.tag)),
+  );
+  const activeTag = tagFilter !== null && groups.has(tagFilter) ? tagFilter : null;
+  for (const { project, sessions } of boards) {
+    if (activeTag !== null && project.customGroup?.id !== activeTag) continue;
+    deviceCounts.set(
+      project.environmentId,
+      (deviceCounts.get(project.environmentId) ?? 0) + sessions.length,
+    );
+  }
+  const deviceIds = [...deviceCounts]
+    .sort(([a, aCount], [b, bCount]) => bCount - aCount || compareDevices(a, b))
+    .map(([id]) => id);
+  const deviceRank = new Map(deviceIds.map((id, index) => [id, index]));
+  const activeBoards: TaskBoard[] = [];
+  const idleBoards: TaskBoard[] = [];
+  const ungroupedIdleBoards: TaskBoard[] = [];
+  const titles = new Map<string, EnvironmentProject>();
+  const duplicateTitles = new Set<EnvironmentProject>();
+  let sessionCount = 0;
+  for (const group of orderedGroups) {
+    if (activeTag !== null && group.tag?.id !== activeTag) continue;
+    sessionCount += group.sessionCount;
+    group.boards.sort((a, b) => {
+      const firstA = a.sessions[0];
+      const firstB = b.sessions[0];
+      return (
+        b.sessions.length - a.sessions.length ||
+        (firstB ? sessionPriority[firstB.kind] : -1) -
+          (firstA ? sessionPriority[firstA.kind] : -1) ||
+        (firstB?.activityMs ?? 0) - (firstA?.activityMs ?? 0) ||
+        Number(Boolean(b.project.pinnedAt)) - Number(Boolean(a.project.pinnedAt)) ||
+        deviceRank.get(a.project.environmentId)! - deviceRank.get(b.project.environmentId)! ||
+        a.project.title.localeCompare(b.project.title) ||
+        a.project.id.localeCompare(b.project.id)
+      );
+    });
+    for (const board of group.boards) {
+      const project = board.project;
+      const titleKey = JSON.stringify([project.environmentId, project.title]);
+      const previous = titles.get(titleKey);
+      if (previous) {
+        duplicateTitles.add(previous);
+        duplicateTitles.add(project);
+      } else {
+        titles.set(titleKey, project);
+      }
+      if (board.sessions.length > 0) activeBoards.push(board);
+      else if (group.tag) idleBoards.push(board);
+      else ungroupedIdleBoards.push(board);
     }
   }
-  const selectableTags = [...tagsById.values()]
-    .sort((a, b) => b.sessionCount - a.sessionCount || a.tag.name.localeCompare(b.tag.name))
-    .map(({ tag }) => tag);
-  const activeTag = tagFilter !== null && tagsById.has(tagFilter) ? tagFilter : null;
-  const rankedDevices = devices
-    .map((device) => {
-      if (activeTag === null) return device;
-      const tags = device.tags.filter((section) => section.tag?.id === activeTag);
-      return {
-        ...device,
-        tags,
-        sessionCount: tags.reduce((count, tag) => count + tag.sessionCount, 0),
-      };
-    })
-    .sort((a, b) => b.sessionCount - a.sessionCount);
-  const matching = rankedDevices
-    .filter((device) => activeDevice === null || device.environmentId === activeDevice)
-    .map((device) => {
-      const titleCounts = new Map<string, number>();
-      for (const section of device.tags) {
-        for (const { project } of section.boards) {
-          titleCounts.set(project.title, (titleCounts.get(project.title) ?? 0) + 1);
-        }
-      }
-      return { ...device, titleCounts };
-    });
-
-  // Keep idle boards below every active board, including those on another device or under another tag.
-  const sections = [true, false].flatMap((hasActivity) =>
-    matching.flatMap((device) => {
-      const tags = device.tags.flatMap(({ tag, boards }) => {
-        const visible = boards.filter((board) =>
-          hasActivity ? board.sessions.length > 0 : board.sessions.length === 0,
-        );
-        return visible.length > 0 ? [{ tag, boards: visible }] : [];
-      });
-      return tags.length > 0
-        ? [
-            {
-              environmentId: device.environmentId,
-              hasActivity,
-              tags,
-              titleCounts: device.titleCounts,
-              showTagNames: device.tags.length > 1,
-              projectCount: tags.reduce((count, tag) => count + tag.boards.length, 0),
-            },
-          ]
-        : [];
-    }),
-  );
   return {
     activeDevice,
     activeTag,
-    selectableTags,
-    deviceIds: rankedDevices.map((device) => device.environmentId),
-    sections,
-    projectCount: sections.reduce((count, section) => count + section.projectCount, 0),
-    sessionCount: matching.reduce((count, device) => count + device.sessionCount, 0),
+    deviceIds,
+    selectableTags: orderedGroups.flatMap(({ tag }) => tag ?? []),
+    activeBoards,
+    idleBoards: idleBoards.concat(ungroupedIdleBoards),
+    duplicateTitles,
+    sessionCount,
   };
 }

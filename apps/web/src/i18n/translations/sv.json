@@ -13450,11 +13450,9 @@
   "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
   "2b3d8731825cb7ae": "Aktivitetsöversikt",
   "8034b8a34aa8d824": "Öppna {project}",
-  "54dcdec7a059035b": "Inga nya sessioner",
   "6f7d124a0b11b512": "Senaste 30 minuterna",
   "f5ed9353091ba8a9": "Alla enheter",
   "73c0239a7a5c5820": "Alla taggar",
-  "13753e93de46200a": "Utan grupp",
   "aa472c4648c09ebd": "Inga projekt ännu",
   "89af799152f56cde": "{count, plural, one {{count} aktiv session} other {{count} aktiva sessioner}}"
 }
