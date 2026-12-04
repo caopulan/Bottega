@@ -33,6 +33,9 @@ import { BotNewChat } from "./BotChats";
 import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
 import { useResizableWidth } from "../../hooks/useResizableWidth";
 import type { CSSProperties } from "react";
+import { OpenClawDirectoryRows, OpenClawSetupButton } from "./openclaw/OpenClawDirectory";
+import { OpenClawWorkspace } from "./openclaw/OpenClawWorkspace";
+import { useClawDirectory } from "./openclaw/shared";
 import { BotConnectors } from "./BotConnectors";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { randomUUID } from "../../lib/utils";
@@ -125,6 +128,14 @@ export function BotsPage() {
   const content =
     env === undefined ? (
       <Notice message={gt("Connect to an environment that supports bots.")} />
+    ) : search.claw && search.agent ? (
+      <OpenClawWorkspace
+        key={JSON.stringify([env, search.claw, search.agent])}
+        env={env}
+        agent={{ bindingId: search.claw, agentId: search.agent }}
+        conversation={search.conversation}
+        panel={search.panel}
+      />
     ) : search.view === "import" ? (
       <GrokBotImport
         env={env}
@@ -143,7 +154,11 @@ export function BotsPage() {
     ) : (
       <BotDirectory key={env} env={env} />
     );
-  if (env && search.bot && search.view !== "create" && !offline) {
+  if (
+    env &&
+    ((search.bot && !offline) || (search.claw && search.agent)) &&
+    search.view !== "create"
+  ) {
     return <SidebarInset className="h-dvh min-h-0 overflow-hidden">{content}</SidebarInset>;
   }
   return (
@@ -192,6 +207,7 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
     }),
   );
   const save = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
+  const claw = useClawDirectory(env);
   const grokImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
   return (
     <>
@@ -216,6 +232,7 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
         >
           {archived ? gt("Active bots") : gt("Archived bots")}
         </Button>
+        <OpenClawSetupButton env={env} />
         {grokImport && save && (
           <Button variant="outline" onClick={() => open({ view: "import" })}>
             <DownloadIcon />
@@ -258,8 +275,15 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
             )}
           </Link>
         ))}
+        {!archived && offset === 0 && claw.data && (
+          <OpenClawDirectoryRows env={env} directory={claw.data} query={q} />
+        )}
       </div>
-      {data.data?.total === 0 && <Notice message={gt("No bots found.")} />}
+      {data.data?.total === 0 &&
+        (archived ||
+          !claw.data?.agents.some((a) =>
+            ("OpenClaw " + a.name + " " + a.id).toLowerCase().includes(q.trim().toLowerCase()),
+          )) && <Notice message={gt("No bots found.")} />}
       <div className="flex gap-2">
         {offset > 0 && (
           <Button variant="ghost" onClick={() => setOffset(offset - 30)}>

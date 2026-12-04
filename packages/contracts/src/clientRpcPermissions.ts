@@ -23,6 +23,10 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.openClawConfigure]: AuthSettingsWriteScope,
+  [WS_METHODS.openClawOperate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.openClawManage]: AuthSettingsWriteScope,
+  [WS_METHODS.openClawAssign]: AuthOrchestrationOperateScope,
   [WS_METHODS.showAiLibrary]: AuthAccessWriteScope,
   [WS_METHODS.showAiOpen]: AuthAccessWriteScope,
   [WS_METHODS.showAiOpenDesktop]: AuthAccessWriteScope,
@@ -165,6 +169,17 @@ export function clientRpcRequiredScopes(
     isShowAiTabId(input.tabId)
   ) {
     return [AuthPreviewOperateScope, AuthAccessWriteScope];
+  }
+  if (method === WS_METHODS.openClawConfigure)
+    return [AuthSettingsWriteScope, AuthProvidersManageScope, AuthAccessWriteScope];
+  if (method === WS_METHODS.openClawManage) {
+    const required: AuthEnvironmentScope[] = [
+      AuthSettingsWriteScope,
+      AuthOrchestrationOperateScope,
+    ];
+    if (typeof input === "object" && input !== null && "kind" in input && input.kind === "saveFile")
+      return [...required, AuthFilesystemWriteScope];
+    return required;
   }
   if (method === WS_METHODS.showAiOpen)
     return [AuthAccessWriteScope, AuthPreviewOperateScope, AuthOrchestrationReadScope];

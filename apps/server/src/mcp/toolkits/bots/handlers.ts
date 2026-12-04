@@ -1,9 +1,12 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { openClawAllows, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
+import * as OpenClaw from "../../../bots/openclaw/service.ts";
 import * as BotService from "../../../bots/BotService.ts";
-import { readCaller } from "../../threadAccess.ts";
+import { assertFullAccess, assertLiveCaller, readCaller, type Caller } from "../../threadAccess.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { BotRuntime, BotToolkit } from "./tools.ts";
+import { BotRuntime, BotToolkit, OpenClawRuntime, type ProjectOpenClaw } from "./tools.ts";
 const failure = (error: unknown) =>
   new OrchestratorMcpFailure({
     code: "invalid_request",
@@ -27,7 +30,122 @@ const ownedCaller = Effect.gen(function* () {
     });
   return { service: yield* runtime, caller, limits };
 });
+export const requireOpenClawProjectThread = Effect.fn("BotToolkit.requireOpenClawProjectThread")(
+  function* (context: Pick<Caller, "caller" | "scope" | "limits">) {
+    const { caller, scope } = context;
+    if (
+      !caller ||
+      caller.deletedAt !== null ||
+      caller.id !== scope.thread?.threadId ||
+      scope.client !== undefined ||
+      caller.linkOrigin !== undefined ||
+      (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access")
+    )
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "OpenClaw project work requires a local full-access project thread.",
+      });
+    yield* assertLiveCaller(context);
+    yield* assertFullAccess(context, "OpenClaw project work requires full-access/default mode.");
+    return caller;
+  },
+);
+const openClawCaller = Effect.fn("BotToolkit.openClawCaller")(function* () {
+  const caller = yield* requireOpenClawProjectThread(yield* readCaller());
+  const service = yield* OpenClawRuntime;
+  if (!service)
+    return yield* new OrchestratorMcpFailure({
+      code: "orchestration_error",
+      message: "OpenClaw is unavailable in this environment.",
+    });
+  return { caller, service };
+});
+const openClawFailure = (error: unknown) => {
+  const cause = OpenClaw.toError(error);
+  return new OrchestratorMcpFailure({
+    code: cause.reason === "forbidden" ? "capability_denied" : "invalid_request",
+    message: cause.message,
+  });
+};
+const assistants = Effect.fn("BotToolkit.openClawAssistants")(function* (service: ProjectOpenClaw) {
+  const directory = yield* Stream.runHead(service.directory()).pipe(
+    Effect.mapError(openClawFailure),
+  );
+  if (Option.isNone(directory) || directory.value.state !== "ready" || !directory.value.bindingId)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "Connect OpenClaw in Bots before assigning project work.",
+    });
+  if (!openClawAllows(directory.value.scopes, "chat"))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "This Gateway connection cannot assign work.",
+    });
+  return { bindingId: directory.value.bindingId, agents: directory.value.agents };
+});
+
 export const layer = McpToolAccess.toLayer(BotToolkit, {
+  t3_openclaw_assistants: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service } = yield* openClawCaller();
+      const directory = yield* assistants(service);
+      const query = input.query?.trim().toLowerCase();
+      const agents = query
+        ? directory.agents.filter(
+            (agent) =>
+              agent.name.toLowerCase().includes(query) || agent.id.toLowerCase().includes(query),
+          )
+        : directory.agents;
+      return { bindingId: directory.bindingId, agents: agents.slice(0, 50) };
+    }),
+  ),
+  t3_openclaw_assign: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service } = yield* openClawCaller();
+      const directory = yield* assistants(service);
+      if (
+        directory.bindingId !== input.bindingId ||
+        !directory.agents.some((agent) => agent.id === input.agentId)
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "The selected OpenClaw assistant or Gateway changed. List the connected assistants again.",
+        });
+      const { caller } = yield* openClawCaller();
+      const receipt = yield* service
+        .assign({
+          ...input,
+          bindingId: directory.bindingId,
+          sourceThreadId: caller.id,
+          projectId: caller.projectId,
+        })
+        .pipe(Effect.mapError(openClawFailure));
+      return { runId: receipt.runId };
+    }),
+  ),
+  t3_openclaw_results: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service, caller } = yield* openClawCaller();
+      const source = yield* Stream.runHead(service.source({ threadId: caller.id })).pipe(
+        Effect.mapError(openClawFailure),
+      );
+      if (Option.isNone(source)) return { items: [] };
+      return {
+        items: source.value.items
+          .filter((item) => !input.id || item.id === input.id)
+          .slice(0, 20)
+          .map(({ id, agentId, title, status, preview, runId }) => ({
+            id,
+            agentId,
+            title,
+            status,
+            preview: preview.slice(0, input.id ? 4000 : 600),
+            runId,
+          })),
+      };
+    }),
+  ),
   t3_bot_search_memory: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { caller } = yield* readCaller();

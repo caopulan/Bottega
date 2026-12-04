@@ -1,0 +1,322 @@
+// @effect-diagnostics nodeBuiltinImport:off -- This opt-in test owns a real Gateway child and its disposable state directory.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeNet from "node:net";
+import * as Schema from "effect/Schema";
+import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
+import {
+  connectGateway,
+  createBinding,
+  type GatewayEvent,
+  type OpenClawGateway,
+} from "./gateway.ts";
+import { makeOpenClawOperations } from "./operations.ts";
+
+const binary = process.env.T3_OPENCLAW_TEST_BINARY;
+const ApprovalId = Schema.Struct({ id: Schema.String });
+const decodeTicket = Schema.decodeUnknownSync(ApprovalId);
+
+describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
+  let root: string;
+  let child: NodeChildProcess.ChildProcess | undefined;
+  let childExit: Promise<void> | undefined;
+  let gateway: OpenClawGateway;
+  let requester: OpenClawGateway;
+  let observe: ((event: GatewayEvent) => void) | undefined;
+  let operations: ReturnType<typeof makeOpenClawOperations>;
+  const target = { bindingId: "test", agentId: "main" };
+  beforeAll(async () => {
+    if (!binary) throw new Error("T3_OPENCLAW_TEST_BINARY must be an OpenClaw executable.");
+    root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-openclaw-test-"));
+    const portProbe = NodeNet.createServer();
+    await new Promise<void>((resolve, reject) => {
+      portProbe.once("error", reject);
+      portProbe.listen(0, "127.0.0.1", resolve);
+    });
+    const address = portProbe.address();
+    await new Promise<void>((resolve, reject) =>
+      portProbe.close((error) => (error ? reject(error) : resolve())),
+    );
+    if (!address || typeof address === "string")
+      throw new Error("Loopback TCP address is unavailable.");
+    const port = address.port;
+    const stateDir = NodePath.join(root, "state");
+    const workspace = NodePath.join(root, "workspace");
+    await NodeFSP.mkdir(stateDir, { recursive: true });
+    for (const folder of [workspace, NodePath.join(root, "second")]) {
+      const skill = NodePath.join(folder, "skills", "scope-test");
+      await NodeFSP.mkdir(skill, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(skill, "SKILL.md"),
+        "---\nname: scope-test\ndescription: Verify isolated skill editing.\n---\n# Scope test\n",
+      );
+    }
+    const config = NodePath.join(stateDir, "openclaw.json");
+    const credential = NodeCrypto.randomBytes(32).toString("hex");
+    await NodeFSP.writeFile(
+      config,
+      JSON.stringify({
+        gateway: {
+          mode: "local",
+          bind: "loopback",
+          port,
+          auth: { mode: "token", token: credential },
+        },
+        agents: {
+          ownership: "explicit",
+          defaults: {
+            workspace,
+            model: { primary: "openai/gpt-5-mini" },
+            systemAgent: { agentId: "main" },
+          },
+          entries: { main: { workspace }, second: { workspace: NodePath.join(root, "second") } },
+        },
+      }),
+      { mode: 0o600 },
+    );
+    child = NodeChildProcess.spawn(
+      binary,
+      ["gateway", "run", "--port", String(port), "--bind", "loopback"],
+      {
+        stdio: "ignore",
+        cwd: root,
+        env: {
+          PATH: process.env.PATH,
+          SystemRoot: process.env.SystemRoot,
+          TMPDIR: process.env.TMPDIR,
+          OPENCLAW_HOME: root,
+          OPENCLAW_STATE_DIR: stateDir,
+          OPENCLAW_CONFIG_PATH: config,
+          OPENCLAW_SKIP_CHANNELS: "1",
+          OPENCLAW_DISABLE_BONJOUR: "1",
+          OPENCLAW_NO_RESPAWN: "1",
+          OPENCLAW_EXEC_SHELL_SNAPSHOT: "0",
+        },
+      },
+    );
+    const exited = Promise.withResolvers<void>();
+    childExit = exited.promise;
+    child.once("exit", () => exited.resolve());
+    child.once("error", () => exited.resolve());
+    async function connect() {
+      const ready = Promise.withResolvers<void>();
+      const binding = createBinding(
+        { kind: "connect", url: "ws://127.0.0.1:" + port, auth: "token", credential },
+        null,
+      );
+      let client: OpenClawGateway | undefined;
+      client = await connectGateway(
+        binding,
+        null,
+        async () => {},
+        (event) => {
+          if (client === gateway) observe?.(event);
+          if (event.event !== "t3.connection" || !client) return;
+          if (client.status().state === "ready") ready.resolve();
+          if (client.status().state === "pairing")
+            ready.reject(new Error("Isolated Gateway requires admission."));
+        },
+      );
+      if (client.status().state === "ready") ready.resolve();
+      await Promise.race([
+        ready.promise,
+        exited.promise.then(() => {
+          throw new Error("Isolated Gateway exited before its operator was ready.");
+        }),
+      ]);
+      return client;
+    }
+    gateway = await connect();
+    requester = await connect();
+    operations = makeOpenClawOperations(gateway.request, () => gateway.status().scopes);
+  });
+  afterAll(async () => {
+    if (requester) await requester.close();
+    if (gateway) await gateway.close();
+    if (child && child.exitCode === null && child.signalCode === null) child.kill();
+    await childExit;
+    if (root) await NodeFSP.rm(root, { recursive: true, force: true });
+  });
+  it("resumes a retried conversation and admits each human decision only in its own conversation", async () => {
+    const created = await operations.operate({ ...target, kind: "create", requestId: "one" });
+    const retry = await operations.operate({ ...target, kind: "create", requestId: "one" });
+    expect(retry).toEqual(created);
+    const other = await operations.operate({ ...target, kind: "create", requestId: "two" });
+    const source = { ...target, sessionKey: created.sessionKey };
+    const wrong = { ...target, sessionKey: other.sessionKey };
+    const subscription = Promise.withResolvers<void>();
+    observe = (event) => {
+      if (event.event === "t3.session.ready") subscription.resolve();
+      if (event.event === "t3.session.failure")
+        subscription.reject(new Error("Gateway rejected the T3 session subscription."));
+    };
+    using _observation = {
+      [Symbol.dispose]: gateway.watchSession(source.agentId, source.sessionKey),
+    };
+    await subscription.promise;
+    observe = undefined;
+    const question = decodeTicket(
+      await requester.request("question.request", {
+        id: NodeCrypto.randomUUID(),
+        agentId: source.agentId,
+        sessionKey: source.sessionKey,
+        questions: [
+          {
+            questionId: "choice",
+            header: "Choice",
+            question: "Choose an option",
+            options: [
+              { label: "Option", value: "chosen" },
+              { label: "Another", value: "other" },
+            ],
+          },
+        ],
+      }),
+    );
+    const approval = decodeTicket(
+      await requester.request("plugin.approval.request", {
+        agentId: source.agentId,
+        sessionKey: source.sessionKey,
+        pluginId: "scope-test",
+        title: "Review sample",
+        description: "Verify this disposable request.",
+        twoPhase: true,
+        timeoutMs: 60_000,
+      }),
+    );
+    const open = await operations.chat(source);
+    expect(open.questions.map((q) => q.id)).toContain(question.id);
+    expect(open.approvals.map((a) => a.id)).toContain(approval.id);
+    const readOnly = await operations.chat(source, false);
+    expect(readOnly.questions).toHaveLength(0);
+    expect(readOnly.approvals).toHaveLength(0);
+    const alternative = await operations.chat(wrong);
+    expect(alternative.questions).toHaveLength(0);
+    expect(alternative.approvals).toHaveLength(0);
+    const answer = {
+      kind: "question",
+      id: question.id,
+      answers: { choice: ["Option"] },
+      requestId: "answer",
+    } as const;
+    const decide = {
+      kind: "approval",
+      approvalKind: "plugin",
+      id: approval.id,
+      decision: "deny",
+    } as const;
+    await expect(operations.operate({ ...wrong, ...answer })).rejects.toMatchObject({
+      reason: "missing",
+    });
+    await expect(operations.operate({ ...wrong, ...decide })).rejects.toMatchObject({
+      reason: "missing",
+    });
+    await operations.operate({ ...source, ...answer });
+    await operations.operate({ ...source, ...decide });
+    const closed = await operations.chat(source);
+    expect(closed.questions).toHaveLength(0);
+    expect(closed.approvals).toHaveLength(0);
+    await expect(gateway.request("question.get", { id: question.id })).resolves.toMatchObject({
+      question: { status: "answered", answers: { answers: { choice: ["chosen"] } } },
+    });
+  });
+  it("keeps revisions for memory and workspace skill edits and limits a skill toggle to one agent", async () => {
+    const memory = { ...target, file: { kind: "memory" } } as const;
+    const oldMemory = await operations.file(memory);
+    const write = {
+      ...memory,
+      kind: "saveFile",
+      content: "Saved by client one",
+      workspace: oldMemory.workspace,
+      revision: oldMemory.revision,
+    } as const;
+    await operations.manage(write);
+    await expect(operations.manage({ ...write, content: "Stale edit" })).rejects.toMatchObject({
+      reason: "conflict",
+    });
+    expect((await operations.file(memory)).content).toBe(write.content);
+    const skill = (await operations.skills(target)).skills.find((s) => s.name === "scope-test");
+    if (!skill) throw new Error("Workspace test skill is missing.");
+    const ref = { ...target, file: { kind: "skill", key: skill.key } } as const;
+    const original = await operations.file(ref);
+    const update = {
+      ...ref,
+      kind: "saveFile",
+      workspace: original.workspace,
+      revision: original.revision,
+      content: original.content + "\nChanged\n",
+    } as const;
+    await operations.manage(update);
+    expect((await operations.file(ref)).content).toBe(update.content);
+    await expect(operations.manage(update)).rejects.toMatchObject({ reason: "conflict" });
+    await operations.manage({ ...target, kind: "enableSkill", key: skill.key, enabled: false });
+    expect((await operations.skills(target)).skills.find((s) => s.key === skill.key)?.enabled).toBe(
+      false,
+    );
+    const second = (await operations.skills({ ...target, agentId: "second" })).skills;
+    expect(second.find((s) => s.key === skill.key)?.enabled).toBe(true);
+    await operations.manage({ ...target, kind: "enableSkill", key: skill.key, enabled: true });
+    expect((await operations.skills(target)).skills.find((s) => s.key === skill.key)?.enabled).toBe(
+      true,
+    );
+  });
+  it("creates one scheduled job on retry and rejects edits from a stale revision and from another agent", async () => {
+    const input = {
+      ...target,
+      kind: "createJob",
+      name: "Scheduled check",
+      prompt: "Check the result",
+      schedule: { kind: "every", everyMs: 2_592_000_000 },
+      requestId: "scheduled",
+    } as const;
+    expect(await operations.hasJobDeclaration(input)).toBe(false);
+    await operations.manage(input);
+    expect(await operations.hasJobDeclaration(input)).toBe(true);
+    await operations.manage(input);
+    const listed = (await operations.jobs(target)).jobs.filter((j) => j.name === input.name);
+    expect(listed).toHaveLength(1);
+    const old = listed[0];
+    if (!old) throw new Error("Scheduled job is missing.");
+    const edit = {
+      ...target,
+      kind: "editJob",
+      jobId: old.id,
+      revision: old.revision,
+      name: "Edited scheduled check",
+      prompt: "Updated",
+      schedule: input.schedule,
+    } as const;
+    await expect(operations.manage({ ...edit, agentId: "second" })).rejects.toMatchObject({
+      reason: "missing",
+    });
+    await operations.manage(edit);
+    await operations.manage(input);
+    await expect(operations.manage({ ...edit, prompt: "Stale edit" })).rejects.toMatchObject({
+      reason: "conflict",
+    });
+    const next = (await operations.jobs(target)).jobs.find((j) => j.id === old.id);
+    if (!next) throw new Error("Edited job is missing.");
+    expect(next.prompt).toBe(edit.prompt);
+    await operations.manage({
+      ...target,
+      kind: "enableJob",
+      jobId: old.id,
+      enabled: false,
+      revision: next.revision,
+    });
+    const paused = (await operations.jobs(target)).jobs.find((j) => j.id === old.id);
+    if (!paused) throw new Error("Disabled job is missing.");
+    expect(paused.enabled).toBe(false);
+    expect((await operations.runs({ ...target, jobId: paused.id })).runs).toEqual([]);
+    await operations.manage({
+      ...target,
+      kind: "removeJob",
+      jobId: paused.id,
+      revision: paused.revision,
+    });
+    expect((await operations.jobs(target)).jobs.some((j) => j.id === old.id)).toBe(false);
+  });
+});

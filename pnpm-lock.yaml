@@ -892,6 +892,9 @@ importers:
       '@napi-rs/keyring':
         specifier: ^1.3.0
         version: 1.3.0
+      '@openclaw/gateway-client':
+        specifier: 2026.12.2
+        version: 2026.12.2(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-linear
@@ -5469,6 +5472,14 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@openclaw/gateway-client@2026.12.2':
+    resolution: {integrity: sha512-UR+kFrBiMZqbHDcJxIJoqOnufuNE+N92WPUggisC+uiWwaD3a7zv+Jkqu4ZFEtdnGbnLW6sXdHkhTya02tIKGA==}
+    engines: {node: '>=22.19.0'}
+
+  '@openclaw/gateway-protocol@2026.12.2':
+    resolution: {integrity: sha512-EKSYvXETEMeu7j/iLgiFsgAADwnazdV57SViXiFWlfxn2wHr/W5P4sKzSeILEc5es3Y9P4x97RajGOrHHmiCmw==}
+    engines: {node: '>=22.19.0'}
 
   '@opencode-ai/sdk@1.15.13':
     resolution: {integrity: sha512-4TwojIoQ8EG6/mVBuUVYZXiFcwNmiiytEnjnvyuvSJjGwFIlw2YIBFxtSVC3FbwwbwHT63teh1RHiQUUC4U5xw==}
@@ -10222,6 +10233,10 @@ packages:
     resolution: {integrity: sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==}
     engines: {node: '>= 0.10'}
 
+  ipaddr.js@2.5.0:
+    resolution: {integrity: sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==}
+    engines: {node: '>= 10'}
+
   iron-webcrypto@1.2.1:
     resolution: {integrity: sha512-feOM6FaSr6rEABp/eDfVseKyTMDt+KGpeB35SkVn9Tyn0CqvVsY3EwI0v5i8nMHyJnzCIQf7nsy3p41TPkJZhg==}
 
@@ -12630,6 +12645,9 @@ packages:
   type-is@2.1.0:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
+
+  typebox@1.4.3:
+    resolution: {integrity: sha512-u3nyf7ZciAv1GOijVpI0TDt9At5wmEi7lSHSlRrnjuThv1DcB7fgGBqqrz+fGZ54jAfTpOOX0JXwxSIg3pnxQA==}
 
   typesafe-path@0.2.2:
     resolution: {integrity: sha512-OJabfkAg1WLZSqJAJ0Z6Sdt3utnbzr/jh+NAHoyWHJe8CMSy79Gm085094M9nvTPy22KzTVn5Zq5mbapCI/hPA==}
@@ -16114,6 +16132,20 @@ snapshots:
 
   '@noxcturnal/noxcturnal-win32-x64-msvc@0.1.14':
     optional: true
+
+  '@openclaw/gateway-client@2026.12.2(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
+    dependencies:
+      '@noble/hashes': 2.4.0
+      '@openclaw/gateway-protocol': 2026.12.2
+      ipaddr.js: 2.5.0
+      ws: 8.22.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@openclaw/gateway-protocol@2026.12.2':
+    dependencies:
+      typebox: 1.4.3
 
   '@opencode-ai/sdk@1.15.13':
     dependencies:
@@ -20610,6 +20642,8 @@ snapshots:
 
   ipaddr.js@1.9.1: {}
 
+  ipaddr.js@2.5.0: {}
+
   iron-webcrypto@1.2.1: {}
 
   is-alphabetical@2.0.1: {}
@@ -23755,6 +23789,8 @@ snapshots:
       content-type: 2.1.0
       media-typer: 1.1.0
       mime-types: 3.0.2
+
+  typebox@1.4.3: {}
 
   typesafe-path@0.2.2: {}
 

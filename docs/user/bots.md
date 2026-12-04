@@ -22,6 +22,14 @@ Importing the same export again opens the bot you already imported and keeps you
 
 Expand a bot in the left sidebar to see its Home chat, other chats and project work sessions. **New bot chat** starts a separate conversation with the same bot and shared memory. Select a session to continue it in the center. The right panel opens the bot's work items, memory, files, automations, connectors and settings. On a narrow screen, **Bot details** switches from chat to the panel.
 
+## Work with OpenClaw
+
+In **Bots**, select the computer that can reach your OpenClaw Gateway and choose **Connect OpenClaw**. Enter its WebSocket address and the Gateway or setup credential. A Gateway running on that computer usually has the address `ws://127.0.0.1:18789`. Use a secure WebSocket address for a different computer. If OpenClaw requests device approval, approve the T3 device in OpenClaw. T3 keeps the connection credential on the selected computer. Its paired T3 clients share this binding according to their environment permissions and the permissions OpenClaw granted the device.
+
+Select an OpenClaw assistant in **Bots** to continue one of its conversations or start another. **Memory**, **Skills**, and **Automations** read and update the assistant on the Gateway. You can edit skills in the assistant’s workspace. Changing an assistant’s skill selection creates an explicit allowlist in OpenClaw, so newly installed skills can be enabled there as needed. Opening the same conversation on your phone restores its messages, current work and pending requests. Keep the T3 host and Gateway online for remote access. Use **Open control console** for OpenClaw's full settings. On a remote web browser, enter a reachable HTTPS control console address in the connection settings. The official console uses OpenClaw's own sign-in.
+
+In a project conversation, type `@`, select the OpenClaw assistant, and review the assignment. The source conversation shows its progress, requests for input and result, with a link to the OpenClaw conversation. For a Gateway on the T3 host, the assignment uses the current project checkout under OpenClaw's workspace policy. For a Gateway on another computer, use its secure WebSocket address to send the project name and instructions and keep work in its own workspace. A forwarded loopback port is treated as sharing the T3 host’s folders.
+
 ## Keep instructions, memory and files in the bot's workspace
 
 Open the bot and select **Files**. The path at the top is under `bots/` in the environment's T3 home. The default T3 Chunqiu installation keeps these folders in `~/.t3-chunqiu/bots/`. On desktop or web, **Open folder** opens it on that machine. You can also browse and edit Markdown or text from a connected client. The workspace keeps its path when the bot is renamed.

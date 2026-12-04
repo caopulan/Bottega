@@ -15,6 +15,7 @@ import { BotChatRows, BotNewChat } from "./BotChats";
 import { BotAgentWeeklyUsage } from "./BotAgentWeeklyUsage";
 
 import { useBotEnvironmentIds, useWritableBotHosts, usePreferredBotHost } from "./botEnvironments";
+import { OpenClawSidebarRows } from "./openclaw/OpenClawDirectory";
 import { BotCreateMenu } from "./BotCreateMenu";
 
 const recentBots = Atom.family((key: string) => {
@@ -153,6 +154,11 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
               </div>
             );
           })}
+          {ids
+            .filter((id) => configs.get(id)?.openClawBots)
+            .map((env) => (
+              <OpenClawSidebarRows key={env} env={env} showHost={ids.length > 1} />
+            ))}
           {selected?.bot &&
             selectedEnvironment &&
             configs.get(selectedEnvironment)?.botChatSessions &&

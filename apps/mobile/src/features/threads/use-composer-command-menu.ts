@@ -23,7 +23,7 @@ const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
-import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts";
+import { openClawAllows, COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts";
 import {
   formatComposerContextReference,
   threadContextRecord,
@@ -308,6 +308,7 @@ export function useComposerCommandMenu({
   onUsageLimits,
   onOpenModelPicker,
   onBot,
+  onOpenClaw,
   modelOptions,
   modelProviders,
   onFreshSession,
@@ -334,6 +335,9 @@ export function useComposerCommandMenu({
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
+  readonly onOpenClaw?:
+    | ((bindingId: string, agentId: string, name: string, text: string) => void)
+    | undefined;
   readonly onBot?: ((id: string, name: string, text: string) => void) | undefined;
   readonly onOpenModelPicker: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
@@ -393,6 +397,11 @@ export function useComposerCommandMenu({
     }
     return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
+  const openClawDirectory = useEnvironmentQuery(
+    onOpenClaw && environmentId && pullRequestProjectId && trigger?.kind === "path"
+      ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
+      : null,
+  );
   const botDirectory = useEnvironmentQuery(
     onBot && environmentId && pullRequestProjectId && trigger?.kind === "path"
       ? serverEnvironment.botsDirectory({
@@ -568,6 +577,8 @@ export function useComposerCommandMenu({
     }
 
     if (trigger.kind === "path") {
+      const gateway = openClawDirectory.data;
+      const bindingId = gateway?.bindingId;
       const threadItems = environmentId
         ? matchComposerThreadItems(
             {
@@ -592,6 +603,23 @@ export function useComposerCommandMenu({
           ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
           : [];
       return [
+        ...(gateway?.state === "ready" && bindingId && openClawAllows(gateway.scopes, "chat")
+          ? gateway.agents
+              .filter((agent) =>
+                [agent.name, agent.id, "OpenClaw"].some((v) =>
+                  v.toLowerCase().includes(trigger.query.toLowerCase()),
+                ),
+              )
+              .slice(0, 6)
+              .map((agent) => ({
+                id: "openclaw:" + agent.id,
+                type: "openclaw" as const,
+                bindingId,
+                agentId: agent.id,
+                label: agent.name,
+                description: gt("Assign to OpenClaw"),
+              }))
+          : []),
         ...(botDirectory.data?.bots ?? []).flatMap((b) =>
           b.lifecycle !== "active"
             ? []
@@ -640,6 +668,15 @@ export function useComposerCommandMenu({
 
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
+    if (item.type === "openclaw") {
+      onOpenClaw?.(
+        item.bindingId,
+        item.agentId,
+        item.label,
+        (draftMessage.slice(0, trigger.rangeStart) + draftMessage.slice(trigger.rangeEnd)).trim(),
+      );
+      return;
+    }
     if (item.type === "bot") {
       if (item.mentionOnly) {
         const result = replaceTextRange(

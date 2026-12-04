@@ -1,0 +1,532 @@
+import {
+  OpenClawError,
+  type OpenClawAgentRef,
+  type OpenClawAssign,
+  type OpenClawChatInput,
+  type OpenClawChatUpdate,
+  type OpenClawConfigure,
+  type OpenClawDirectory,
+  type OpenClawFileInput,
+  type OpenClawJobsInput,
+  OpenClawManage,
+  type OpenClawOperate,
+  type OpenClawRunsInput,
+  type OpenClawSessionsInput,
+  type OpenClawSource,
+} from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as Secrets from "../../auth/ServerSecretStore.ts";
+import * as BotStore from "../BotStore.ts";
+import { makeAssignments, type ActiveGateway } from "./assignments.ts";
+import {
+  Binding,
+  DeviceToken,
+  type GatewayEvent,
+  connectGateway,
+  createBinding,
+  mapGatewayError,
+  isOpenClawError,
+} from "./gateway.ts";
+import { makeOpenClawOperations, openClawChatEvent } from "./operations.ts";
+
+export const toError = mapGatewayError;
+const storedBinding = Schema.decodeUnknownEffect(Schema.fromJsonString(Binding));
+const storedToken = Schema.decodeUnknownEffect(Schema.fromJsonString(DeviceToken));
+const readBinding = (value: Uint8Array) =>
+  storedBinding(new TextDecoder().decode(value)).pipe(
+    Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
+  );
+const encodeManagement = Schema.encodeSync(Schema.fromJsonString(OpenClawManage));
+const bindingName = "openclaw-binding";
+const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+const remote = <A>(call: () => Promise<A>) => Effect.tryPromise({ try: call, catch: toError });
+const emptyDirectory: typeof OpenClawDirectory.Type = {
+  state: "unconfigured",
+  auth: null,
+  bindingId: null,
+  url: null,
+  consoleUrl: null,
+  publicConsoleUrl: null,
+  detail: null,
+  scopes: [],
+  agents: [],
+};
+const syncEvent: GatewayEvent = { event: "t3.resync" };
+const matchesSession = (e: GatewayEvent, agentId: string, key: string) => {
+  const p = e.payload;
+  if (typeof p !== "object" || p === null) return false;
+  const session = "sessionKey" in p ? p.sessionKey : "key" in p ? p.key : undefined;
+  return session === key && (!("agentId" in p) || !p.agentId || p.agentId === agentId);
+};
+const inputUpdate = (e: GatewayEvent) =>
+  e.event.startsWith("question.") ||
+  e.event.startsWith("approval.") ||
+  e.event.startsWith("exec.approval.") ||
+  e.event.startsWith("plugin.approval.");
+const serverUpdate = (e: GatewayEvent) => e.event === "t3.connection" || e.event === "t3.resync";
+
+const make = Effect.gen(function* () {
+  const secrets = yield* Secrets.ServerSecretStore;
+  const runSecret = Effect.runPromiseWith(yield* Effect.context<never>());
+  const store = yield* BotStore.BotStore;
+  const work = yield* makeAssignments;
+  const digest = yield* Digest.Digest;
+  const jobLocks = yield* KeyedLock.make<string>();
+  const sql = store.sql;
+  const lock = yield* Semaphore.make(1);
+  let active: ActiveGateway | null = null;
+  let loaded = false;
+  const listeners = new Set<(event: GatewayEvent) => void>();
+  const publish = (event: GatewayEvent) => {
+    for (const visit of listeners) visit(event);
+  };
+  const gate = store.requireEnabled.pipe(
+    Effect.mapError(() => new OpenClawError({ reason: "forbidden" })),
+  );
+  const open = Effect.fn("OpenClawBots.connect")(function* (binding: Binding) {
+    const name = "openclaw-device-" + binding.id;
+    const saved = yield* secrets.get(name);
+    const token = Option.isSome(saved)
+      ? yield* storedToken(new TextDecoder().decode(saved.value)).pipe(
+          Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
+        )
+      : null;
+    if (token && binding.credential)
+      yield* secrets.set(bindingName, bytes({ ...binding, credential: null }));
+    const gateway = yield* remote(() =>
+      connectGateway(
+        binding,
+        token,
+        (next) =>
+          runSecret(
+            next
+              ? secrets
+                  .set(name, bytes(next))
+                  .pipe(
+                    Effect.andThen(
+                      binding.credential
+                        ? secrets.set(bindingName, bytes({ ...binding, credential: null }))
+                        : Effect.void,
+                    ),
+                  )
+              : secrets.remove(name),
+          ),
+        publish,
+      ),
+    );
+    return { gateway, operations: makeOpenClawOperations(gateway.request, () => gateway.scopes) };
+  });
+  const get = lock.withPermit(
+    Effect.gen(function* () {
+      if (!loaded) {
+        const record = yield* secrets.get(bindingName);
+        if (Option.isSome(record)) active = yield* open(yield* readBinding(record.value));
+        loaded = true;
+      }
+      return active;
+    }),
+  );
+  const selected = Effect.fn("OpenClawBots.select")(function* (id: string) {
+    yield* gate;
+    const a = yield* get;
+    if (!a) return yield* new OpenClawError({ reason: "unconfigured" });
+    if (a.gateway.binding.id !== id) return yield* new OpenClawError({ reason: "conflict" });
+    return a;
+  });
+  const close = Effect.fn("OpenClawBots.close")(function* () {
+    const previous = active;
+    active = null;
+    if (previous) yield* remote(() => previous.gateway.close());
+  });
+  yield* Effect.addFinalizer(() => close().pipe(Effect.ignore));
+  const configure = Effect.fn("OpenClawBots.configure")(function* (
+    input: typeof OpenClawConfigure.Type,
+  ) {
+    yield* gate;
+    yield* get.pipe(
+      Effect.catchIf(
+        (error) => input.kind === "connect" && isOpenClawError(error) && error.reason === "invalid",
+        () => Effect.succeed(null),
+      ),
+    );
+    yield* lock.withPermit(
+      Effect.gen(function* () {
+        const previous = active?.gateway.binding ?? null;
+        if (input.kind === "disconnect") {
+          if (previous?.id !== input.bindingId)
+            return yield* new OpenClawError({ reason: "conflict" });
+          yield* close();
+          loaded = false;
+          yield* secrets.remove(bindingName);
+          yield* secrets.remove("openclaw-device-" + input.bindingId);
+          loaded = true;
+        } else {
+          const binding = yield* Effect.try({
+            try: () => createBinding(input, previous),
+            catch: toError,
+          });
+          yield* close();
+          loaded = false;
+          // A successful pairing retires the bootstrap credential, including while stopAndWait drains.
+          const stored =
+            previous?.id === binding.id && !input.credential
+              ? yield* secrets.get(bindingName)
+              : Option.none();
+          const next = Option.isSome(stored)
+            ? {
+                ...binding,
+                credential: (yield* readBinding(stored.value)).credential,
+              }
+            : binding;
+          yield* secrets.set(bindingName, bytes(next));
+          if (previous && (previous.id !== binding.id || input.credential !== undefined))
+            yield* secrets.remove("openclaw-device-" + previous.id);
+          active = yield* open(next);
+          loaded = true;
+        }
+        publish({ event: "t3.connection" });
+      }),
+    );
+  });
+  const events = (accept: (e: GatewayEvent) => boolean, coalesce = true) =>
+    Stream.callback<GatewayEvent>(
+      (queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const visit = (e: GatewayEvent) => {
+              if (!accept(e) || Queue.offerUnsafe(queue, e) || !Queue.isFullUnsafe(queue)) return;
+              // A dropped terminal frame must still replace the projected run, even if no further events arrive.
+              while (Queue.sizeUnsafe(queue) > 0) Queue.takeUnsafe(queue);
+              Queue.offerUnsafe(queue, syncEvent);
+            };
+            listeners.add(visit);
+            Queue.offerUnsafe(queue, syncEvent);
+            return visit;
+          }),
+          (visit) =>
+            Effect.sync(() => {
+              listeners.delete(visit);
+            }),
+        ),
+      coalesce ? { bufferSize: 1, strategy: "sliding" } : { bufferSize: 256 },
+    );
+  const directory = () =>
+    events(
+      (e) => serverUpdate(e) || e.event === "agents.changed" || e.event === "config.changed",
+    ).pipe(
+      Stream.mapEffect(
+        Effect.fnUntraced(function* () {
+          yield* gate;
+          const a = yield* get;
+          if (!a) return emptyDirectory;
+          const status = a.gateway.status();
+          if (status.state !== "ready") return { ...status, agents: [] };
+          return yield* remote(() => a.operations.agents()).pipe(
+            Effect.map((agents) => ({ ...status, agents })),
+            Effect.catch((error) =>
+              Effect.succeed({ ...status, agents: [], detail: error.message }),
+            ),
+          );
+        }),
+      ),
+    );
+  const watch = <A>(
+    id: string,
+    accept: (e: GatewayEvent) => boolean,
+    read: (o: ActiveGateway["operations"]) => Promise<A>,
+  ) =>
+    events((e) => serverUpdate(e) || accept(e)).pipe(
+      Stream.mapEffect(
+        Effect.fnUntraced(function* () {
+          const a = yield* selected(id);
+          if (a.gateway.status().state !== "ready") return Option.none<A>();
+          return Option.some(yield* remote(() => read(a.operations)));
+        }),
+      ),
+      Stream.filter(Option.isSome),
+      Stream.map((x) => x.value),
+    );
+  const sessions = (input: typeof OpenClawSessionsInput.Type) =>
+    watch(
+      input.bindingId,
+      (e) => e.event === "sessions.changed" || e.event === "t3.session.changed",
+      (o) => o.sessions(input),
+    );
+  const jobUpdate = (e: GatewayEvent) =>
+    e.event === "cron" || e.event.startsWith("cron.") || e.event === "t3.managed";
+  const jobs = (input: typeof OpenClawJobsInput.Type) =>
+    watch(input.bindingId, jobUpdate, (o) => o.jobs(input));
+  const runs = (input: typeof OpenClawRunsInput.Type) =>
+    watch(input.bindingId, jobUpdate, (o) => o.runs(input));
+  const manageUpdate = (e: GatewayEvent) =>
+    e.event === "t3.managed" ||
+    e.event.startsWith("skills.") ||
+    e.event === "config.changed" ||
+    e.event.startsWith("agents.files.");
+  const skills = (input: typeof OpenClawAgentRef.Type) =>
+    watch(input.bindingId, manageUpdate, (o) => o.skills(input));
+  const file = (input: typeof OpenClawFileInput.Type) =>
+    watch(input.bindingId, manageUpdate, (o) => o.file(input));
+  const chat = (input: typeof OpenClawChatInput.Type, includePending: boolean) =>
+    Stream.suspend(() => {
+      let attached: ActiveGateway | null = null;
+      let release: undefined | (() => void);
+      const seq = new Map<string, number>();
+      const accept = (e: GatewayEvent) =>
+        serverUpdate(e) ||
+        (includePending && inputUpdate(e)) ||
+        matchesSession(e, input.agentId, input.sessionKey);
+      return events(accept, false).pipe(
+        Stream.mapEffect(
+          Effect.fnUntraced(function* (event): Effect.fn.Return<
+            Option.Option<typeof OpenClawChatUpdate.Type>,
+            OpenClawError
+          > {
+            const a = yield* selected(input.bindingId).pipe(Effect.mapError(toError));
+            if (a.gateway.status().state !== "ready") {
+              seq.clear();
+              return Option.none();
+            }
+            if (serverUpdate(event)) seq.clear();
+            if (a !== attached) {
+              release?.();
+              release = a.gateway.watchSession(input.agentId, input.sessionKey);
+              attached = a;
+            }
+            if (event.event === "chat") {
+              const delta = openClawChatEvent(event.payload);
+              if (delta?.state === "delta" && !input.before) {
+                if (delta.seq <= (seq.get(delta.runId) ?? -1)) return Option.none();
+                seq.set(delta.runId, delta.seq);
+                return Option.some({
+                  kind: "progress",
+                  runId: delta.runId,
+                  text: delta.deltaText,
+                  replace: delta.replace,
+                });
+              }
+              if (delta?.state === "delta") return Option.none();
+              if (delta) seq.delete(delta.runId);
+            } else if (
+              !(
+                serverUpdate(event) ||
+                inputUpdate(event) ||
+                [
+                  "session.message",
+                  "sessions.changed",
+                  "t3.session.ready",
+                  "t3.session.changed",
+                  "t3.session.failure",
+                ].includes(event.event)
+              )
+            )
+              return Option.none();
+            const snapshot = yield* remote(() => a.operations.chat(input, includePending));
+            return Option.some({ kind: "snapshot", chat: snapshot });
+          }),
+        ),
+        Stream.filter(Option.isSome),
+        Stream.map((x) => x.value),
+        Stream.ensuring(Effect.sync(() => release?.())),
+      );
+    });
+  const operate = Effect.fn("OpenClawBots.operate")(function* (input: typeof OpenClawOperate.Type) {
+    const a = yield* selected(input.bindingId);
+    const result = yield* remote(() => a.operations.operate(input));
+    publish({
+      event: "t3.session.changed",
+      payload: { agentId: input.agentId, sessionKey: result.sessionKey },
+    });
+    return result;
+  });
+  const createJob = Effect.fn("OpenClawBots.createJob")(function* (
+    a: ActiveGateway,
+    input: Extract<typeof OpenClawManage.Type, { kind: "createJob" }>,
+  ) {
+    const { bindingId, agentId, requestId } = input;
+    const signature = Hex.encode(
+      yield* digest.digest(Digest.sha256, new TextEncoder().encode(encodeManagement(input))),
+    );
+    return yield* jobLocks.withLock(
+      requestId,
+      Effect.gen(function* () {
+        const inserted =
+          yield* sql`INSERT INTO openclaw_job_creations(binding_id,agent_id,request_id,signature) VALUES(${bindingId},${agentId},${requestId},${signature})
+        ON CONFLICT(binding_id,agent_id,request_id) DO NOTHING RETURNING request_id`;
+        if (!inserted.length) {
+          const [previous] = yield* sql<{
+            signature: string;
+            completed: number;
+          }>`SELECT signature,completed FROM openclaw_job_creations WHERE binding_id=${bindingId} AND agent_id=${agentId} AND request_id=${requestId}`;
+          if (!previous || previous.signature !== signature)
+            return yield* new OpenClawError({ reason: "conflict" });
+          if (previous.completed) return;
+          if (!(yield* remote(() => a.operations.hasJobDeclaration(input))))
+            return yield* new OpenClawError({ reason: "unknown_delivery" });
+        } else {
+          yield* remote(() => a.operations.manage(input)).pipe(
+            Effect.tapError((error) => {
+              if (
+                [
+                  "disconnected",
+                  "pairing",
+                  "forbidden",
+                  "invalid",
+                  "conflict",
+                  "missing",
+                  "unsupported",
+                ].includes(error.reason)
+              )
+                return sql`DELETE FROM openclaw_job_creations WHERE binding_id=${bindingId} AND agent_id=${agentId} AND request_id=${requestId} AND completed=0`;
+              return Effect.void;
+            }),
+          );
+        }
+        yield* sql`UPDATE openclaw_job_creations SET completed=1 WHERE binding_id=${bindingId} AND agent_id=${agentId} AND request_id=${requestId}`;
+      }),
+    );
+  });
+  const manage = Effect.fn("OpenClawBots.manage")(function* (input: typeof OpenClawManage.Type) {
+    const a = yield* selected(input.bindingId);
+    if (input.kind === "createJob") yield* createJob(a, input);
+    else yield* remote(() => a.operations.manage(input));
+    publish({ event: "t3.managed", payload: { agentId: input.agentId } });
+  });
+  const assign = Effect.fn("OpenClawBots.assign")(function* (input: typeof OpenClawAssign.Type) {
+    const a = yield* selected(input.bindingId);
+    return yield* work
+      .assign(a, input)
+      .pipe(
+        Effect.ensuring(
+          Effect.sync(() =>
+            publish({ event: "t3.source", payload: { threadId: input.sourceThreadId } }),
+          ),
+        ),
+      );
+  });
+  const source = (input: typeof OpenClawSource.Type) =>
+    Stream.suspend(() => {
+      let owner: ActiveGateway | null = null;
+      const watches = new Map<string, { agentId: string; key: string; release: () => void }>();
+      const clear = () => {
+        for (const item of watches.values()) item.release();
+        watches.clear();
+      };
+      const accept = (event: GatewayEvent) => {
+        if (serverUpdate(event)) return true;
+        if (event.event === "t3.source") {
+          const p = event.payload;
+          return !p || (typeof p === "object" && "threadId" in p && p.threadId === input.threadId);
+        }
+        if (inputUpdate(event)) return watches.size > 0;
+        if (event.event === "chat" && openClawChatEvent(event.payload)?.state === "delta")
+          return false;
+        if (
+          ![
+            "sessions.changed",
+            "session.message",
+            "chat",
+            "t3.session.ready",
+            "t3.session.changed",
+          ].includes(event.event)
+        )
+          return false;
+        return [...watches.values()].some((w) => matchesSession(event, w.agentId, w.key));
+      };
+      return events(accept).pipe(
+        Stream.mapEffect(
+          Effect.fnUntraced(function* () {
+            yield* gate;
+            const a = yield* get;
+            const result = yield* work.source(a, input);
+            if (owner !== a) {
+              clear();
+              owner = a;
+            }
+            const pending = new Set<string>();
+            for (const item of result.items) {
+              if (
+                !a ||
+                a.gateway.binding.id !== item.bindingId ||
+                ["done", "stopped", "failed"].includes(item.status)
+              )
+                continue;
+              pending.add(item.id);
+              if (!watches.has(item.id))
+                watches.set(item.id, {
+                  agentId: item.agentId,
+                  key: item.sessionKey,
+                  release: a.gateway.watchSession(item.agentId, item.sessionKey),
+                });
+            }
+            for (const [id, watch] of watches)
+              if (!pending.has(id)) {
+                watch.release();
+                watches.delete(id);
+              }
+            return result;
+          }),
+        ),
+        Stream.changesWith(
+          (a, b) =>
+            a.items.length === b.items.length &&
+            a.items.every((v, i) => {
+              const other = b.items[i];
+              return (
+                other &&
+                v.id === other.id &&
+                v.status === other.status &&
+                v.preview === other.preview &&
+                v.runId === other.runId
+              );
+            }),
+        ),
+        Stream.ensuring(Effect.sync(clear)),
+      );
+    });
+  yield* events((e) => e.event === "t3.connection").pipe(
+    Stream.drop(1),
+    Stream.runForEach(() =>
+      Effect.gen(function* () {
+        if (active?.gateway.status().state === "ready" && (yield* store.enabled)) {
+          yield* work.recover(active);
+          publish({ event: "t3.source" });
+        }
+      }).pipe(Effect.catchCause(() => Effect.logDebug("OpenClaw assignment recovery deferred"))),
+    ),
+    Effect.forkScoped,
+  );
+  yield* store.enabled.pipe(
+    Effect.flatMap((enabled) => (enabled ? get : Effect.succeed(null))),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  return {
+    directory,
+    sessions,
+    chat,
+    jobs,
+    runs,
+    skills,
+    file,
+    source,
+    configure,
+    operate,
+    manage,
+    assign,
+  };
+});
+export class OpenClawBots extends Context.Service<OpenClawBots, Effect.Success<typeof make>>()(
+  "t3/bots/openclaw/service/OpenClawBots",
+) {}
+export const layer = Layer.effect(OpenClawBots, make);

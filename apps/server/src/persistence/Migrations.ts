@@ -156,6 +156,10 @@ import Migration0139 from "./Migrations/139_BotChats.ts";
 
 import Migration0140 from "./Migrations/140_BotAppearance.ts";
 
+import Migration0141 from "./Migrations/141_OpenClawAssignments.ts";
+
+import Migration0142 from "./Migrations/142_OpenClawJobReceipts.ts";
+
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
   [2, "OrchestrationCommandReceipts", Migration0002],
@@ -298,6 +302,8 @@ const migrationEntries = [
   [138, "BotGrokImport", Migration0138],
   [139, "BotChats", Migration0139],
   [140, "BotAppearance", Migration0140],
+  [141, "OpenClawAssignments", Migration0141],
+  [142, "OpenClawJobReceipts", Migration0142],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

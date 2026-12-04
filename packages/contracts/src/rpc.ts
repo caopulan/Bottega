@@ -1,3 +1,4 @@
+import * as OpenClaw from "./openClaw.ts";
 import { GrokBotExport, GrokBotImportResult } from "./grokBotImport.ts";
 import { ShowAiId, ShowAiOpenInput, ShowAiPageTarget } from "./showAi.ts";
 import {
@@ -568,6 +569,18 @@ import {
   BotGitHubError,
 } from "./botGitHub.ts";
 export const WS_METHODS = {
+  openClawDirectory: "openClaw.directory",
+  openClawSessions: "openClaw.sessions",
+  openClawChat: "openClaw.chat",
+  openClawJobs: "openClaw.jobs",
+  openClawRuns: "openClaw.runs",
+  openClawSkills: "openClaw.skills",
+  openClawFile: "openClaw.file",
+  openClawSource: "openClaw.source",
+  openClawConfigure: "openClaw.configure",
+  openClawOperate: "openClaw.operate",
+  openClawManage: "openClaw.manage",
+  openClawAssign: "openClaw.assign",
   botGitHubList: "botGitHub.list",
   botGitHubConnect: "botGitHub.connect",
   botGitHubReviewMode: "botGitHub.reviewMode",
@@ -2596,6 +2609,74 @@ const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecyc
   stream: true,
 });
 
+const openClawRpcError = Schema.Union([OpenClaw.OpenClawError, EnvironmentAuthorizationError]);
+const WsOpenClawDirectoryRpc = Rpc.make(WS_METHODS.openClawDirectory, {
+  payload: Schema.Struct({}),
+  success: OpenClaw.OpenClawDirectory,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawSessionsRpc = Rpc.make(WS_METHODS.openClawSessions, {
+  payload: OpenClaw.OpenClawSessionsInput,
+  success: OpenClaw.OpenClawSessions,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawChatRpc = Rpc.make(WS_METHODS.openClawChat, {
+  payload: OpenClaw.OpenClawChatInput,
+  success: OpenClaw.OpenClawChatUpdate,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawJobsRpc = Rpc.make(WS_METHODS.openClawJobs, {
+  payload: OpenClaw.OpenClawJobsInput,
+  success: OpenClaw.OpenClawJobs,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawRunsRpc = Rpc.make(WS_METHODS.openClawRuns, {
+  payload: OpenClaw.OpenClawRunsInput,
+  success: OpenClaw.OpenClawRuns,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawSkillsRpc = Rpc.make(WS_METHODS.openClawSkills, {
+  payload: OpenClaw.OpenClawAgentRef,
+  success: OpenClaw.OpenClawSkills,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawFileRpc = Rpc.make(WS_METHODS.openClawFile, {
+  payload: OpenClaw.OpenClawFileInput,
+  success: OpenClaw.OpenClawFile,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawSourceRpc = Rpc.make(WS_METHODS.openClawSource, {
+  payload: OpenClaw.OpenClawSource,
+  success: OpenClaw.OpenClawAssignments,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawConfigureRpc = Rpc.make(WS_METHODS.openClawConfigure, {
+  payload: OpenClaw.OpenClawConfigure,
+  error: openClawRpcError,
+});
+const WsOpenClawOperateRpc = Rpc.make(WS_METHODS.openClawOperate, {
+  payload: OpenClaw.OpenClawOperate,
+  success: OpenClaw.OpenClawReceipt,
+  error: openClawRpcError,
+});
+const WsOpenClawManageRpc = Rpc.make(WS_METHODS.openClawManage, {
+  payload: OpenClaw.OpenClawManage,
+  error: openClawRpcError,
+});
+const WsOpenClawAssignRpc = Rpc.make(WS_METHODS.openClawAssign, {
+  payload: OpenClaw.OpenClawAssign,
+  success: OpenClaw.OpenClawReceipt,
+  error: openClawRpcError,
+});
+
 const WsbotGitHubListRpc = Rpc.make(WS_METHODS.botGitHubList, {
   payload: BotRef,
   success: BotGitHubBindings,
@@ -3083,6 +3164,18 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
+  WsOpenClawDirectoryRpc,
+  WsOpenClawSessionsRpc,
+  WsOpenClawChatRpc,
+  WsOpenClawJobsRpc,
+  WsOpenClawRunsRpc,
+  WsOpenClawSkillsRpc,
+  WsOpenClawFileRpc,
+  WsOpenClawSourceRpc,
+  WsOpenClawConfigureRpc,
+  WsOpenClawOperateRpc,
+  WsOpenClawManageRpc,
+  WsOpenClawAssignRpc,
   WsbotGitHubListRpc,
   WsBotGitHubReviewModeRpc,
   WsbotGitHubConnectRpc,

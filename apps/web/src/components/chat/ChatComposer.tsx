@@ -127,6 +127,7 @@ import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threa
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
+import { OpenClawAssignDialog } from "../bots/openclaw/OpenClawProjectWork";
 import { BotQuickAssign, BotSourceCards } from "../bots/BotQuickAssign";
 import { prepareTurnAttachments } from "./chatViewSend";
 import { useComposerMenuItems } from "./useComposerMenuItems";
@@ -774,7 +775,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const questionPreparations = useQuestionAttachmentPreparation((state) => state.counts);
   const prompt = composerDraft.prompt;
   const [botAssignment, setBotAssignment] = useState<{
-    id: string;
+    target: { kind: "t3"; id: string } | { kind: "openclaw"; agentId: string; bindingId: string };
     name: string;
     text: string;
     original: string;
@@ -2159,8 +2160,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
-    if (item.type === "bot" && activeThreadId && pullRequestProjectId) {
-      if (item.mentionOnly) {
+    if (
+      (item.type === "bot" || item.type === "openclaw") &&
+      activeThreadId &&
+      pullRequestProjectId
+    ) {
+      if (item.type === "bot" && item.mentionOnly) {
         const replacement =
           formatComposerContextReference({
             kind: "bot",
@@ -2176,13 +2181,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return;
       }
       setBotAssignment({
-        id: item.botId,
+        target:
+          item.type === "bot"
+            ? { kind: "t3", id: item.botId }
+            : { kind: "openclaw", agentId: item.agentId, bindingId: item.bindingId },
         name: item.label,
         text: (
           snapshot.value.slice(0, trigger.rangeStart) + snapshot.value.slice(trigger.rangeEnd)
         ).trim(),
         original: snapshot.value,
       });
+      dismissComposerTrigger(trigger);
       return;
     }
     if (item.type === "path") {
@@ -4488,13 +4497,37 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <>
       {activeThreadId && <BotSourceCards environmentId={environmentId} threadId={activeThreadId} />}
-      {botAssignment && activeThreadId && pullRequestProjectId && (
+      {botAssignment?.target.kind === "openclaw" && activeThreadId && pullRequestProjectId && (
+        <OpenClawAssignDialog
+          key={JSON.stringify([environmentId, activeThreadId, botAssignment.target])}
+          env={environmentId}
+          agent={{
+            agentId: botAssignment.target.agentId,
+            bindingId: botAssignment.target.bindingId,
+          }}
+          name={botAssignment.name}
+          initialText={botAssignment.text}
+          hasAttachments={composerImages.length + composerFiles.length > 0}
+          projectId={pullRequestProjectId}
+          threadId={activeThreadId}
+          close={() => setBotAssignment(null)}
+          sent={() => {
+            if (promptRef.current === botAssignment.original) {
+              setPrompt("");
+              resetComposerTrigger(null);
+            }
+            setBotAssignment(null);
+            setComposerHighlightedItemId(null);
+          }}
+        />
+      )}
+      {botAssignment?.target.kind === "t3" && activeThreadId && pullRequestProjectId && (
         <BotQuickAssign
-          key={activeThreadId + botAssignment.id}
+          key={activeThreadId + botAssignment.target.id}
           environmentId={environmentId}
           projectId={pullRequestProjectId}
           threadId={activeThreadId}
-          botId={botAssignment.id}
+          botId={botAssignment.target.id}
           name={botAssignment.name}
           initialText={botAssignment.text}
           files={[...composerImages, ...composerFiles]}
@@ -4512,7 +4545,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               if (ids.has(image.id)) removeComposerImageFromDraft(image.id);
             for (const file of composerFiles)
               if (ids.has(file.id)) removeComposerFileFromDraft(file.id);
-            if (promptRef.current === botAssignment.original) setPrompt("");
+            if (promptRef.current === botAssignment.original) {
+              setPrompt("");
+              resetComposerTrigger(null);
+            }
             setBotAssignment(null);
             setComposerHighlightedItemId(null);
           }}

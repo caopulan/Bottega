@@ -28,6 +28,14 @@ import type { ModelOption } from "../../lib/modelOptions";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 export type ComposerCommandItem =
   | {
+      readonly id: string;
+      readonly type: "openclaw";
+      readonly bindingId: string;
+      readonly agentId: string;
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
       id: string;
       type: "bot";
       botId: string;
@@ -141,6 +149,8 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
     case "path":
     case "model":
       return null;
+    case "openclaw":
+      return "robot";
     case "bot":
     case "thread":
       return "text.bubble";

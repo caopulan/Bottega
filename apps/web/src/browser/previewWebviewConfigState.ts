@@ -98,10 +98,14 @@ const previewWebviewConfigAtom = Atom.family((key: string) => {
   );
 });
 
+export function previewWebviewConfig(environmentId: EnvironmentId, profileId?: string) {
+  return previewWebviewConfigAtom(configKey(environmentId, profileId));
+}
+
 export function usePreviewWebviewConfig(
   environmentId: EnvironmentId,
   profileId?: string,
 ): DesktopPreviewWebviewConfig | null {
-  const result = useAtomValue(previewWebviewConfigAtom(configKey(environmentId, profileId)));
+  const result = useAtomValue(previewWebviewConfig(environmentId, profileId));
   return AsyncResult.getOrElse(result, () => null);
 }

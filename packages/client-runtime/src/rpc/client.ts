@@ -75,6 +75,14 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.botGitHubReview
   | typeof WS_METHODS.botAppsList
   | typeof WS_METHODS.botAppsRequests
+  | typeof WS_METHODS.openClawDirectory
+  | typeof WS_METHODS.openClawSessions
+  | typeof WS_METHODS.openClawChat
+  | typeof WS_METHODS.openClawJobs
+  | typeof WS_METHODS.openClawRuns
+  | typeof WS_METHODS.openClawSkills
+  | typeof WS_METHODS.openClawFile
+  | typeof WS_METHODS.openClawSource
   | typeof WS_METHODS.botWorkSource
   | typeof WS_METHODS.botRemovalPlan
   | typeof WS_METHODS.botsDirectory

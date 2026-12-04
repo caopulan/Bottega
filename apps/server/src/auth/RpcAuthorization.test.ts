@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -59,6 +60,22 @@ it("requires library access for ShowAI tabs and the regular preview grant to ope
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
+  });
+
+  it("distinguishes an OpenClaw reader, project operator, file editor and connection administrator", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.openClawChat)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.openClawFile)).toBe(AuthFilesystemReadScope);
+    expect(clientRpcRequiredScopes(WS_METHODS.openClawAssign, {})).toEqual([
+      AuthOrchestrationOperateScope,
+    ]);
+    expect(clientRpcRequiredScopes(WS_METHODS.openClawManage, { kind: "saveFile" })).toContain(
+      AuthFilesystemWriteScope,
+    );
+    expect(clientRpcRequiredScopes(WS_METHODS.openClawConfigure, {})).toEqual([
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+      AuthAccessWriteScope,
+    ]);
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {

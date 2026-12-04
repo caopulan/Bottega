@@ -1,4 +1,4 @@
-import { offersBots } from "@t3tools/contracts";
+import { openClawAllows, offersBots } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -128,7 +128,22 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
-  const botsEnabled = offersBots(useAtomValue(serverEnvironment.configValueAtom(environmentId)));
+  const botConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const botsEnabled = offersBots(botConfig);
+  const canAssignClaw = useAtomValue(
+    serverEnvironment.openClawAssign.permissionAtom(environmentId),
+  );
+  const claw = useEnvironmentQuery(
+    isPathTrigger &&
+      botsEnabled &&
+      botConfig?.openClawBots &&
+      canAssignClaw &&
+      pullRequestProjectId &&
+      activeThreadId &&
+      questionAttachmentTarget === null
+      ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
+      : null,
+  ).data;
   const botDirectory = useEnvironmentQuery(
     isPathTrigger &&
       botsEnabled &&
@@ -229,6 +244,23 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
+        ...(claw?.state === "ready" && claw.bindingId && openClawAllows(claw.scopes, "chat")
+          ? claw.agents
+              .filter((a) =>
+                ("OpenClaw " + a.name + " " + a.id)
+                  .toLowerCase()
+                  .includes(pathTriggerQuery.toLowerCase().trim()),
+              )
+              .slice(0, 8)
+              .map((a) => ({
+                id: "openclaw:" + claw.bindingId + ":" + a.id,
+                type: "openclaw" as const,
+                bindingId: claw.bindingId!,
+                agentId: a.id,
+                label: a.name,
+                description: gt("Assign to OpenClaw"),
+              }))
+          : []),
         ...(botDirectory.data?.bots ?? []).flatMap((b) =>
           b.lifecycle !== "active"
             ? []

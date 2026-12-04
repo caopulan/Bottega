@@ -41,6 +41,14 @@ import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation"
 export type ComposerCommandItem =
   | {
       id: string;
+      type: "openclaw";
+      bindingId: string;
+      agentId: string;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
       type: "bot";
       botId: string;
       label: string;

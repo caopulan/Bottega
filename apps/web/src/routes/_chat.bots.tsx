@@ -8,6 +8,10 @@ export const Route = createFileRoute("/_chat/bots")({
   ): {
     env?: string;
     bot?: string;
+    claw?: string;
+    agent?: string;
+    conversation?: string;
+    panel?: "chats" | "memory" | "skills" | "automations";
     item?: string;
     session?: ThreadId;
     view?:
@@ -22,6 +26,17 @@ export const Route = createFileRoute("/_chat/bots")({
       | "connectors"
       | "chat";
   } => ({
+    ...(typeof raw.claw === "string" && raw.claw.length <= 256 ? { claw: raw.claw } : {}),
+    ...(typeof raw.agent === "string" && raw.agent.length <= 256 ? { agent: raw.agent } : {}),
+    ...(typeof raw.conversation === "string" && raw.conversation.length <= 1024
+      ? { conversation: raw.conversation }
+      : {}),
+    ...(raw.panel === "chats" ||
+    raw.panel === "memory" ||
+    raw.panel === "skills" ||
+    raw.panel === "automations"
+      ? { panel: raw.panel }
+      : {}),
     ...(typeof raw.env === "string" ? { env: raw.env } : {}),
     ...(typeof raw.session === "string" && raw.session.trim()
       ? { session: ThreadId.make(raw.session) }

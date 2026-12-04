@@ -12,6 +12,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { OpenClawSourceCards } from "./openclaw/OpenClawProjectWork";
 import { Textarea } from "../ui/textarea";
 
 export function BotSourceCards({
@@ -28,32 +29,40 @@ export function BotSourceCards({
       : null,
   );
   const gt = useGT();
-  if (!q.data?.items.length) return null;
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-1 px-3">
-      {q.data.items.map((i) => (
-        <Link
-          key={i.id}
-          to="/bots"
-          search={{ env: environmentId, bot: i.botId, item: i.id }}
-          className="block truncate text-xs text-muted-foreground underline"
-        >
-          {gt("Bot work")} · {i.title} ·{" "}
-          {
-            {
-              queued: gt("Queued"),
-              running: gt("Running"),
-              waiting: gt("Waiting"),
-              needs_you: gt("Needs you"),
-              done: gt("Completed"),
-              cancelled: gt("Cancelled"),
-              stopping: gt("Stopping"),
-            }[i.state]
-          }
-          {i.preview && <span className="ml-2 text-foreground">{i.preview}</span>}
-        </Link>
-      ))}
-    </div>
+    <>
+      <OpenClawSourceCards
+        env={environmentId}
+        threadId={threadId}
+        enabled={offersBots(config) && config?.openClawBots === true}
+      />
+      {q.data?.items.length ? (
+        <div className="mx-auto w-full max-w-3xl space-y-1 px-3">
+          {q.data.items.map((i) => (
+            <Link
+              key={i.id}
+              to="/bots"
+              search={{ env: environmentId, bot: i.botId, item: i.id }}
+              className="block truncate text-xs text-muted-foreground underline"
+            >
+              {gt("Bot work")} · {i.title} ·{" "}
+              {
+                {
+                  queued: gt("Queued"),
+                  running: gt("Running"),
+                  waiting: gt("Waiting"),
+                  needs_you: gt("Needs you"),
+                  done: gt("Completed"),
+                  cancelled: gt("Cancelled"),
+                  stopping: gt("Stopping"),
+                }[i.state]
+              }
+              {i.preview && <span className="ml-2 text-foreground">{i.preview}</span>}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }
 export function BotQuickAssign(props: {

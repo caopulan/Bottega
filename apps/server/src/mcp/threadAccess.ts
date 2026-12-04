@@ -204,7 +204,7 @@ export const isLiveCallerShell = (
     hasPendingBackgroundSubagent(shell.pendingBackgroundTasks, providerInstanceId));
 
 /** Thread callers need a live run or its background subagent in an unarchived thread. OAuth clients rely on their session and ceiling. */
-export function assertLiveCaller({ caller, scope }: Caller) {
+export function assertLiveCaller({ caller, scope }: Pick<Caller, "caller" | "scope">) {
   if (caller === undefined) return Effect.void;
   return isLiveCallerShell(caller, scope.thread?.providerInstanceId)
     ? Effect.void
@@ -216,7 +216,7 @@ export function assertLiveCaller({ caller, scope }: Caller) {
       );
 }
 
-export const assertFullAccess = (context: Caller, message: string) =>
+export const assertFullAccess = (context: Pick<Caller, "limits">, message: string) =>
   context.limits.runtimeMode === "full-access" && context.limits.interactionMode === "default"
     ? Effect.void
     : Effect.fail(new OrchestratorMcpFailure({ code: "capability_denied", message }));

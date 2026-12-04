@@ -18,9 +18,15 @@ import {
   BotAppCallResult,
   BotAppId,
   ChatFileAttachment,
+  OpenClawAgent,
+  OpenClawAgentRef,
+  OpenClawAssign,
+  OpenClawAssignments,
+  OpenClawReceipt,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import type { OpenClawBots } from "../../../bots/openclaw/service.ts";
 import type { BotService } from "../../../bots/BotService.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -28,6 +34,72 @@ export class BotRuntime extends Context.Reference<BotService["Service"] | null>(
   "t3/mcp/BotRuntime",
   { defaultValue: () => null },
 ) {}
+export type ProjectOpenClaw = Pick<OpenClawBots["Service"], "directory" | "assign" | "source">;
+export class OpenClawRuntime extends Context.Reference<ProjectOpenClaw | null>(
+  "t3/mcp/OpenClawRuntime",
+  { defaultValue: () => null },
+) {}
+const openClawDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  Threads.ThreadManagementService,
+  OpenClawRuntime,
+];
+
+const openClawSourceFields = OpenClawAssignments.fields.items.value.fields;
+const OpenClawAssistantsTool = Tool.make("t3_openclaw_assistants", {
+  description:
+    "List the assistants on this project's connected OpenClaw Gateway before an explicit assignment. Filter by name or id with query.",
+  parameters: Schema.Struct({ query: BotDirectoryInput.fields.query }),
+  success: Schema.Struct({
+    bindingId: OpenClawAgentRef.fields.bindingId,
+    agents: Schema.Array(OpenClawAgent),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: openClawDependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const OpenClawAssignTool = Tool.make("t3_openclaw_assign", {
+  description:
+    "Assign explicitly requested work to a listed OpenClaw assistant from this project thread. Reuse the same bindingId and requestId when retrying.",
+  parameters: Schema.Struct({
+    ...OpenClawAgentRef.fields,
+    instruction: OpenClawAssign.fields.instruction,
+    requestId: OpenClawAssign.fields.requestId,
+  }),
+  success: Schema.Struct({ runId: OpenClawReceipt.fields.runId }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: openClawDependencies,
+})
+  .annotate(Tool.OpenWorld, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const OpenClawResultsTool = Tool.make("t3_openclaw_results", {
+  description:
+    "Read this project thread's recent OpenClaw assignments, status and result previews. Pass an assignment id for a longer preview.",
+  parameters: Schema.Struct({ id: Schema.optionalKey(openClawSourceFields.id) }),
+  success: Schema.Struct({
+    items: Schema.Array(
+      Schema.Struct({
+        id: openClawSourceFields.id,
+        agentId: openClawSourceFields.agentId,
+        title: openClawSourceFields.title,
+        status: openClawSourceFields.status,
+        preview: openClawSourceFields.preview,
+        runId: openClawSourceFields.runId,
+      }),
+    ),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: openClawDependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   Threads.ThreadManagementService,
@@ -193,6 +265,9 @@ const AppStatus = Tool.make("t3_bot_app_status", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 export const BotToolkit = Toolkit.make(
   BotListTool,
+  OpenClawAssistantsTool,
+  OpenClawAssignTool,
+  OpenClawResultsTool,
   BotSubmitTool,
   Handoff,
   HandoffStatus,

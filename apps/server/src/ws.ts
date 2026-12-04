@@ -146,8 +146,9 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
-import { botRpc } from "./bots/botRpc.ts";
+import { botRpc, optionalRpc } from "./bots/botRpc.ts";
 import * as BotGitHub from "./bots/BotGitHub.ts";
+import * as OpenClawBots from "./bots/openclaw/service.ts";
 import * as Bots from "./bots/BotService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
@@ -1548,6 +1549,10 @@ export const layerWsRpc = (
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+      const openClaw = optionalRpc(
+        yield* Effect.serviceOption(OpenClawBots.OpenClawBots),
+        OpenClawBots.toError,
+      );
       const bots = botRpc(yield* Effect.serviceOption(Bots.BotService), Bots.toBotError);
       const botGitHub = botRpc(
         yield* Effect.serviceOption(BotGitHub.BotGitHub),
@@ -2043,6 +2048,7 @@ export const layerWsRpc = (
           shellResumeCompletionMarker: true,
           bots: bots.available,
           botWorkspaces: bots.available,
+          openClawBots: openClaw.available,
           botChatSessions: bots.available,
           botChatWorkspaces: bots.available,
           botAppearance: bots.available,
@@ -2551,6 +2557,21 @@ export const layerWsRpc = (
         [WS_METHODS.botAppsDecide]: (input) =>
           bots.command((service) => service.apps.decide(input)),
         [WS_METHODS.botChats]: (input) => bots.query((s) => s.sessions(input)),
+        [WS_METHODS.openClawDirectory]: () => openClaw.stream((s) => s.directory()),
+        [WS_METHODS.openClawSessions]: (input) => openClaw.stream((s) => s.sessions(input)),
+        [WS_METHODS.openClawChat]: (input) =>
+          openClaw.stream((s) =>
+            s.chat(input, currentSession.scopes.includes(AuthOrchestrationOperateScope)),
+          ),
+        [WS_METHODS.openClawJobs]: (input) => openClaw.stream((s) => s.jobs(input)),
+        [WS_METHODS.openClawRuns]: (input) => openClaw.stream((s) => s.runs(input)),
+        [WS_METHODS.openClawSkills]: (input) => openClaw.stream((s) => s.skills(input)),
+        [WS_METHODS.openClawFile]: (input) => openClaw.stream((s) => s.file(input)),
+        [WS_METHODS.openClawSource]: (input) => openClaw.stream((s) => s.source(input)),
+        [WS_METHODS.openClawConfigure]: (input) => openClaw.command((s) => s.configure(input)),
+        [WS_METHODS.openClawOperate]: (input) => openClaw.command((s) => s.operate(input)),
+        [WS_METHODS.openClawManage]: (input) => openClaw.command((s) => s.manage(input)),
+        [WS_METHODS.openClawAssign]: (input) => openClaw.command((s) => s.assign(input)),
         [WS_METHODS.botChatCreate]: (input) => bots.command((s) => s.createChat(input)),
         [WS_METHODS.botsHome]: (input) => bots.command((service) => service.home(input.botId)),
         [WS_METHODS.botWorkList]: (input) => bots.query((service) => service.list(input)),

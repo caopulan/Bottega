@@ -1,3 +1,4 @@
+import { serverEnvironment } from "../../state/server";
 import { offersBots } from "@t3tools/contracts";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -112,6 +113,10 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import {
+  OpenClawProjectAssignment,
+  OpenClawSourceCards,
+} from "../bots/openclaw/OpenClawProjectWork";
 import { BotComposerWork, SourceWork } from "../bots/BotComposerWork";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
@@ -443,10 +448,31 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     text: string;
     original: string;
   } | null>(null);
+  const [clawAssignment, setClawAssignment] = useState<{
+    bindingId: string;
+    agentId: string;
+    name: string;
+    text: string;
+    original: string;
+  } | null>(null);
+  const canAssignClaw = useAtomValue(
+    serverEnvironment.openClawAssign.permissionAtom(props.environmentId),
+  );
+  const clawAvailable =
+    offersBots(props.serverConfig) && props.serverConfig?.openClawBots === true && !props.isDraft;
   const composerMenu = useComposerCommandMenu({
+    onOpenClaw:
+      clawAvailable && canAssignClaw
+        ? (bindingId, agentId, name, text) => {
+            setBotAssignment(null);
+            setClawAssignment({ bindingId, agentId, name, text, original: draftMessage });
+            inputRef.current?.blur();
+          }
+        : undefined,
     onBot:
       offersBots(props.serverConfig) && !props.isDraft
         ? (id, name, text) => {
+            setClawAssignment(null);
             setBotAssignment({ id, name, text, original: draftMessage });
             inputRef.current?.blur();
           }
@@ -775,6 +801,30 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     >
       {offersBots(props.serverConfig) && !props.isDraft && (
         <SourceWork env={props.environmentId} threadId={props.selectedThread.id} />
+      )}
+      {clawAvailable && (
+        <OpenClawSourceCards env={props.environmentId} threadId={props.selectedThread.id} />
+      )}
+      {clawAvailable && clawAssignment && (
+        <OpenClawProjectAssignment
+          key={JSON.stringify([
+            props.selectedThread.id,
+            clawAssignment.bindingId,
+            clawAssignment.agentId,
+          ])}
+          env={props.environmentId}
+          projectId={props.selectedThread.projectId}
+          threadId={props.selectedThread.id}
+          target={{ bindingId: clawAssignment.bindingId, agentId: clawAssignment.agentId }}
+          name={clawAssignment.name}
+          initial={clawAssignment.text}
+          hasAttachments={draftAttachments.length > 0}
+          close={() => setClawAssignment(null)}
+          sent={() => {
+            if (draftMessage === clawAssignment.original) onChangeDraftMessage("");
+            setClawAssignment(null);
+          }}
+        />
       )}
       {botAssignment && (
         <BotComposerWork

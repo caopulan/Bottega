@@ -1,0 +1,231 @@
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
+import * as Schema from "effect/Schema";
+import * as Clock from "effect/Clock";
+import {
+  OpenClawError,
+  type OpenClawAssign,
+  type OpenClawAssignments,
+  type OpenClawReceipt,
+  type OpenClawSource,
+} from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import {
+  isLoopbackGateway,
+  isOpenClawError,
+  mapGatewayError,
+  type OpenClawGateway,
+} from "./gateway.ts";
+import { openClawSessionKey, type makeOpenClawOperations } from "./operations.ts";
+
+type Operations = ReturnType<typeof makeOpenClawOperations>;
+type Assignment = typeof OpenClawAssign.Type;
+type Card = (typeof OpenClawAssignments.Type.items)[number];
+type Row = {
+  id: string;
+  binding_id: string;
+  agent_id: string;
+  session_key: string;
+  source_thread_id: Assignment["sourceThreadId"];
+  project_id: Assignment["projectId"];
+  request_id: string;
+  instruction: string;
+  message: string;
+  session_id: string | null;
+  run_id: string | null;
+  phase: Card["status"] | "sending";
+  result: string;
+};
+export type ActiveGateway = { gateway: OpenClawGateway; operations: Operations };
+const assignmentIdentity = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const terminal = (state: Row["phase"]) =>
+  state === "done" || state === "failed" || state === "stopped";
+const remote = <A>(call: () => Promise<A>) =>
+  Effect.tryPromise({ try: call, catch: mapGatewayError });
+const receipt = (row: Row): typeof OpenClawReceipt.Type => ({
+  sessionKey: row.session_key,
+  sessionId: row.session_id,
+  runId: row.run_id,
+});
+
+export const makeAssignments = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const digest = yield* Digest.Digest;
+  const threads = yield* ProjectionStore.ProjectionStoreV2;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const locks = yield* KeyedLock.make<string>();
+  const dispatch = Effect.fn("OpenClawAssignments.dispatch")(function* (
+    active: ActiveGateway,
+    row: Row,
+  ) {
+    if (active.gateway.binding.id !== row.binding_id)
+      return yield* new OpenClawError({ reason: "conflict" });
+    if (row.run_id) return receipt(row);
+    if (terminal(row.phase)) return yield* new OpenClawError({ reason: "conflict" });
+    const thread = yield* threads.getThreadShell(row.source_thread_id);
+    const project = yield* projects.get(row.project_id);
+    if (
+      !thread ||
+      thread.deletedAt ||
+      thread.projectId !== row.project_id ||
+      Option.isNone(project)
+    )
+      return yield* new OpenClawError({ reason: "missing" });
+    let sessionId = row.session_id;
+    if (!sessionId) {
+      const created = yield* remote(() =>
+        active.operations.ensureSession({
+          agentId: row.agent_id,
+          requestId: row.id,
+          prefix: "project",
+          displayName: row.instruction.replace(/\s+/g, " ").slice(0, 96),
+          ...(isLoopbackGateway(active.gateway.binding.url)
+            ? { cwd: thread.worktreePath ?? project.value.workspaceRoot }
+            : {}),
+        }),
+      );
+      if (created.sessionKey !== row.session_key || !created.sessionId)
+        return yield* new OpenClawError({ reason: "conflict" });
+      sessionId = created.sessionId;
+      yield* sql`UPDATE openclaw_project_assignments SET session_id=${sessionId} WHERE id=${row.id}`;
+    }
+    yield* sql`UPDATE openclaw_project_assignments SET phase='sending' WHERE id=${row.id}`;
+    const result = yield* remote(() =>
+      active.operations.operate({
+        kind: "send",
+        bindingId: row.binding_id,
+        agentId: row.agent_id,
+        sessionKey: row.session_key,
+        sessionId,
+        requestId: row.id,
+        text: row.message,
+      }),
+    );
+    if (!result.runId) return yield* new OpenClawError({ reason: "unknown_delivery" });
+    yield* sql`UPDATE openclaw_project_assignments SET phase='running',run_id=${result.runId} WHERE id=${row.id}`;
+    return result;
+  });
+  const deliver = (a: ActiveGateway, row: Row) =>
+    dispatch(a, row).pipe(
+      Effect.tapError((error) => {
+        if (
+          !isOpenClawError(error) ||
+          !["missing", "forbidden", "invalid", "conflict", "unsupported"].includes(error.reason)
+        )
+          return Effect.void;
+        return sql`UPDATE openclaw_project_assignments SET phase='failed',result=${error.message} WHERE id=${row.id} AND run_id IS NULL`;
+      }),
+    );
+  const assign = Effect.fn("OpenClawAssignments.assign")(function* (
+    a: ActiveGateway,
+    input: Assignment,
+  ) {
+    const material = assignmentIdentity([input.bindingId, input.sourceThreadId, input.requestId]);
+    const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
+    return yield* locks.withLock(
+      id,
+      Effect.gen(function* () {
+        const thread = yield* threads.getThreadShell(input.sourceThreadId);
+        const project = yield* projects.get(input.projectId);
+        if (
+          !thread ||
+          thread.deletedAt ||
+          thread.projectId !== input.projectId ||
+          Option.isNone(project)
+        )
+          return yield* new OpenClawError({ reason: "missing" });
+        const sessionKey = openClawSessionKey(input.agentId, id, "project");
+        const message = input.instruction + "\n\nT3 project: " + project.value.title;
+        yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,phase,created_at)
+        VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},'pending',${yield* Clock.currentTimeMillis})
+        ON CONFLICT(binding_id,source_thread_id,request_id) DO NOTHING`;
+        const [row] = yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE id=${id}`;
+        if (
+          !row ||
+          row.agent_id !== input.agentId ||
+          row.instruction !== input.instruction ||
+          row.project_id !== input.projectId
+        )
+          return yield* new OpenClawError({ reason: "conflict" });
+        return yield* deliver(a, row);
+      }),
+    );
+  });
+  const refresh = Effect.fn("OpenClawAssignments.refresh")(function* (a: ActiveGateway, row: Row) {
+    if (!row.run_id || terminal(row.phase) || a.gateway.binding.id !== row.binding_id) return row;
+    const runId = row.run_id;
+    const result = yield* remote(() =>
+      a.operations.runResult({
+        agentId: row.agent_id,
+        sessionKey: row.session_key,
+        sessionId: row.session_id,
+        runId,
+      }),
+    );
+    if (result.status === "unavailable") return row;
+    const preview = result.preview.slice(0, 4_000);
+    if (row.phase !== result.status || row.result !== preview)
+      yield* sql`UPDATE openclaw_project_assignments SET phase=${result.status},result=${preview}
+        WHERE id=${row.id} AND run_id=${runId} AND phase NOT IN ('done','failed','stopped')`;
+    return { ...row, phase: result.status, result: preview };
+  });
+  const source = Effect.fn("OpenClawAssignments.source")(function* (
+    a: ActiveGateway | null,
+    input: typeof OpenClawSource.Type,
+  ) {
+    const sourceThread = yield* threads.getThreadShell(input.threadId);
+    if (!sourceThread || sourceThread.deletedAt) return { items: [] };
+    const rows =
+      yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE source_thread_id=${input.threadId} AND project_id=${sourceThread.projectId}
+      ORDER BY created_at DESC LIMIT 20`;
+    const cards = yield* Effect.forEach(
+      rows,
+      (row) =>
+        Effect.gen(function* () {
+          const online =
+            a !== null &&
+            a.gateway.binding.id === row.binding_id &&
+            a.gateway.status().state === "ready";
+          const live = online ? yield* refresh(a, row).pipe(Effect.orElseSucceed(() => row)) : row;
+          const status: Card["status"] = live.phase === "sending" ? "pending" : live.phase;
+          return {
+            id: row.id,
+            bindingId: row.binding_id,
+            agentId: row.agent_id,
+            sessionKey: row.session_key,
+            title: row.instruction.slice(0, 160),
+            status: online || terminal(status) ? status : ("unavailable" as const),
+            preview: live.result,
+            runId: live.run_id,
+          };
+        }),
+      { concurrency: 3 },
+    );
+    return { items: cards };
+  });
+  const recover = Effect.fn("OpenClawAssignments.recover")(function* (a: ActiveGateway) {
+    const rows =
+      yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE binding_id=${a.gateway.binding.id} AND phase IN ('pending','sending') ORDER BY created_at`;
+    yield* Effect.forEach(
+      rows,
+      (row) =>
+        locks
+          .withLock(
+            row.id,
+            Effect.gen(function* () {
+              const [current] =
+                yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE id=${row.id}`;
+              if (current && !current.run_id) yield* deliver(a, current);
+            }),
+          )
+          .pipe(Effect.ignore),
+      { concurrency: 2, discard: true },
+    );
+  });
+  return { assign, source, recover };
+});

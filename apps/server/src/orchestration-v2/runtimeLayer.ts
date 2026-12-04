@@ -67,6 +67,7 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as BotGitHub from "../bots/BotGitHub.ts";
 import * as BotSecrets from "../secrets/SecretResolver.ts";
 import * as BotSecretStore from "../auth/ServerSecretStore.ts";
+import * as OpenClawBots from "../bots/openclaw/service.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -471,6 +472,16 @@ export const layerProduction = Layer.mergeAll(
   layer,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
+  OpenClawBots.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStore.layer,
+        ProjectStore.layer,
+        BotStore.layer,
+        BotSecretStore.layer,
+      ),
+    ),
+  ),
   layerBotsProvided,
   layerBotGitHubProvided,
   layerThreadImportProvided,

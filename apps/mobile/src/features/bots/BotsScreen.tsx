@@ -19,6 +19,7 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { useGT, useMessages } from "gt-react-native";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { OpenClawDirectoryRows } from "./openclaw/OpenClawWorkspace";
 import { GrokBotImport } from "./GrokBotImport";
 import { BotChats } from "./BotChats";
 import { BotConnectors } from "./BotConnectors";
@@ -177,7 +178,8 @@ function Directory({ env }: { env: EnvironmentId }) {
       input: { query, offset, archived, limit: 30 },
     }),
   );
-  const grokImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
+  const config = useAtomValue(serverEnvironment.configValueAtom(env));
+  const grokImport = config?.botGrokImport;
   const can = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
   return (
     <>
@@ -214,6 +216,7 @@ function Directory({ env }: { env: EnvironmentId }) {
           }}
         />
       </View>
+      {!archived && config?.openClawBots && <OpenClawDirectoryRows env={env} query={query} />}
       <Notice text={q.error} />
       {q.data?.bots.map((b) => (
         <Row
@@ -224,7 +227,9 @@ function Directory({ env }: { env: EnvironmentId }) {
           onPress={() => go({ environmentId: env, botId: b.id })}
         />
       ))}
-      {q.data?.total === 0 && <Notice text={gt("No bots found.")} />}
+      {q.data?.total === 0 && (archived || !config?.openClawBots) && (
+        <Notice text={gt("No bots found.")} />
+      )}
       {offset > 0 && <Button label={gt("Previous")} onPress={() => setOffset(offset - 30)} />}
       {offset + 30 < (q.data?.total ?? 0) && (
         <Button label={gt("Next")} onPress={() => setOffset(offset + 30)} />

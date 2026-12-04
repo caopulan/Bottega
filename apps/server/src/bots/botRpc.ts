@@ -7,7 +7,7 @@ interface BotSubscriptions {
 }
 
 /** The same RPC group serves environments that have not installed the bot runtime. */
-export function botRpc<S extends BotSubscriptions, Failure>(
+export function optionalRpc<S, Failure>(
   service: Option.Option<S>,
   mapError: (error: unknown) => Failure,
 ) {
@@ -19,7 +19,16 @@ export function botRpc<S extends BotSubscriptions, Failure>(
       Stream.unwrap(get.pipe(Effect.map(read))).pipe(Stream.mapError(mapError)),
     command: <A, E>(run: (service: S) => Effect.Effect<A, E>) =>
       Effect.flatMap(get, run).pipe(Effect.mapError(mapError)),
-    query: <A, E>(read: (service: S) => Effect.Effect<A, E>) =>
-      Stream.unwrap(get.pipe(Effect.map((s) => s.watch(read(s))))).pipe(Stream.mapError(mapError)),
+  };
+}
+
+export function botRpc<S extends BotSubscriptions, Failure>(
+  service: Option.Option<S>,
+  mapError: (error: unknown) => Failure,
+) {
+  const rpc = optionalRpc(service, mapError);
+  return {
+    ...rpc,
+    query: <A, E>(read: (service: S) => Effect.Effect<A, E>) => rpc.stream((s) => s.watch(read(s))),
   };
 }

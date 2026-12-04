@@ -82,8 +82,9 @@ import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as BotService from "../bots/BotService.ts";
+import * as OpenClawBots from "../bots/openclaw/service.ts";
 import * as BotHandlers from "./toolkits/bots/handlers.ts";
-import { BotRuntime, BotToolkit } from "./toolkits/bots/tools.ts";
+import { BotRuntime, BotToolkit, OpenClawRuntime } from "./toolkits/bots/tools.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
@@ -1419,9 +1420,15 @@ export const layerOrchestratorToolkit = toolkitRegistration(
 export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerBotToolkit = toolkitRegistration(BotToolkit, BotHandlers.layer).pipe(
   Layer.provide(
-    Layer.effect(
-      BotRuntime,
-      Effect.serviceOption(BotService.BotService).pipe(Effect.map(Option.getOrNull)),
+    Layer.mergeAll(
+      Layer.effect(
+        BotRuntime,
+        Effect.serviceOption(BotService.BotService).pipe(Effect.map(Option.getOrNull)),
+      ),
+      Layer.effect(
+        OpenClawRuntime,
+        Effect.serviceOption(OpenClawBots.OpenClawBots).pipe(Effect.map(Option.getOrNull)),
+      ),
     ),
   ),
 );

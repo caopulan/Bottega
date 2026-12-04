@@ -9,6 +9,7 @@ import {
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
+  type OpenClawChat,
   type ProviderInstanceId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -25,6 +26,7 @@ import {
   type WorkflowRunsSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { reduceOpenClawChat } from "../openClawChat.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -1730,6 +1732,67 @@ export function createServerEnvironmentAtoms<R, E>(
     botGitHubWebhook: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:botGitHub.webhook",
       tag: WS_METHODS.botGitHubWebhook,
+    }),
+    openClawDirectory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.directory",
+      tag: WS_METHODS.openClawDirectory,
+      idleTtlMs: 0,
+    }),
+    openClawSessions: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.sessions",
+      tag: WS_METHODS.openClawSessions,
+      idleTtlMs: 0,
+    }),
+    openClawChat: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.chat",
+      tag: WS_METHODS.openClawChat,
+      transform: (stream) =>
+        stream.pipe(
+          Stream.scan((): typeof OpenClawChat.Type | null => null, reduceOpenClawChat),
+          Stream.filter((chat): chat is typeof OpenClawChat.Type => chat !== null),
+        ),
+      idleTtlMs: 0,
+    }),
+    openClawJobs: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.jobs",
+      tag: WS_METHODS.openClawJobs,
+      idleTtlMs: 0,
+    }),
+    openClawRuns: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.runs",
+      tag: WS_METHODS.openClawRuns,
+      idleTtlMs: 0,
+    }),
+    openClawSkills: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.skills",
+      tag: WS_METHODS.openClawSkills,
+      idleTtlMs: 0,
+    }),
+    openClawFile: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.file",
+      tag: WS_METHODS.openClawFile,
+      idleTtlMs: 0,
+    }),
+    openClawSource: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.source",
+      tag: WS_METHODS.openClawSource,
+      idleTtlMs: 0,
+    }),
+    openClawConfigure: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:openClaw.configure",
+      tag: WS_METHODS.openClawConfigure,
+    }),
+    openClawOperate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:openClaw.operate",
+      tag: WS_METHODS.openClawOperate,
+    }),
+    openClawManage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:openClaw.manage",
+      tag: WS_METHODS.openClawManage,
+    }),
+    openClawAssign: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:openClaw.assign",
+      tag: WS_METHODS.openClawAssign,
     }),
     botGitHubReview: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:botGitHub.review",

@@ -1,3 +1,4 @@
+import { OpenClawDirectoryRows } from "./openclaw/OpenClawWorkspace";
 import { BotChats } from "./BotChats";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, useNavigationState } from "@react-navigation/native";
@@ -247,6 +248,17 @@ function BotSection({
               </View>
             );
           })}
+          {ids
+            .filter((id) => configs.get(id)?.openClawBots)
+            .map((id) => (
+              <OpenClawDirectoryRows
+                key={id}
+                env={id}
+                compact
+                drawer={sidebar}
+                environmentLabel={ids.length > 1 ? environmentLabel(id) : undefined}
+              />
+            ))}
           {total > 5 ? (
             <Pressable
               accessibilityRole="button"
