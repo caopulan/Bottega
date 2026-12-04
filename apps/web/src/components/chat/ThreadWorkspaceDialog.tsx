@@ -15,6 +15,7 @@ import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import {
   canMoveThreadWorkspaceAtom,
+  closeThreadWorkspaceDialog,
   openThreadWorkspaceDialog,
   threadWorkspaceDialogAtom,
 } from "../../state/threadWorkspace";
@@ -165,7 +166,7 @@ function ThreadWorkspaceDialog({
       type: "success",
       title: gt("Thread workspace updated"),
     });
-    if (appAtomRegistry.get(threadWorkspaceDialogAtom) === request) close();
+    if (request) closeThreadWorkspaceDialog(request);
   };
 
   return (

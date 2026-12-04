@@ -1589,6 +1589,7 @@
   "3bdeb11fe26d3d48": "O envio de ''{name}'' falhou ({status}).",
   "bc3257943836b228": "O envio de ''{name}'' falhou.",
   "cb2a561e20c4988e": "Tente novamente ou remova o anexo com falha",
+  "e2d925dbbd1d0bc4": "{label} · indisponível",
   "399b1fef5f3ee450": "Remova itens de contexto até restarem no máximo {max}.",
   "88b831780dfddb26": "Este rascunho tem contexto demais para enviar. Remova alguns itens de contexto e tente novamente.",
   "0df5fa81eb1674de": "Esta seleção de contexto é grande demais para copiar. Selecione menos itens.",

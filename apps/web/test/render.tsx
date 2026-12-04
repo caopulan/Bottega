@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { act as reactAct, createContext, use, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { vi } from "vite-plus/test";
 import { page, utils, type Locator, type LocatorSelectors } from "vite-plus/test/browser";
 
@@ -33,6 +34,7 @@ export interface RenderOptions {
    * The screen owns it from then on and removes it on dispose.
    */
   readonly container?: HTMLElement;
+  readonly locale?: string;
   /** Initial location of the test router, or `false` to render without one. */
   readonly router?: string | false;
 }
@@ -69,15 +71,24 @@ function createTestRouter(path: string): AnyRouter {
  */
 export async function render(
   ui: ReactNode,
-  { container = document.createElement("div"), router: path = "/" }: RenderOptions = {},
+  { container = document.createElement("div"), router: path = "/", locale }: RenderOptions = {},
 ): Promise<Screen> {
   if (!container.isConnected) document.body.append(container);
   const root = createRoot(container);
   const router = path === false ? undefined : createTestRouter(path);
   // The router element is created once so a rerender updates the tree instead of remounting it.
   const routerElement = router && <RouterProvider router={router} />;
-  const wrap = (node: ReactNode) =>
-    routerElement ? <RoutedUi value={node}>{routerElement}</RoutedUi> : node;
+  const translations = locale && (await getTranslationsSnapshot(locale));
+  const wrap = (node: ReactNode) => {
+    const routed = routerElement ? <RoutedUi value={node}>{routerElement}</RoutedUi> : node;
+    return locale && translations ? (
+      <GTProvider locale={locale} translations={translations}>
+        {routed}
+      </GTProvider>
+    ) : (
+      routed
+    );
+  };
 
   let mounted = true;
   const unmount = async () => {

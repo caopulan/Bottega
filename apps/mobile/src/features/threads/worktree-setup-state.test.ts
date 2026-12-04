@@ -1,3 +1,4 @@
+import { worktreeSetupCardMode } from "./worktree-setup-state";
 import { MessageId, RunId, ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { resolveVisibleWorktreeSetup } from "@t3tools/client-runtime/worktree-setup";
 import { describe, expect, it } from "vite-plus/test";
@@ -99,5 +100,11 @@ describe("mobile worktree setup handoff", () => {
     expect(resolveWorktreeSetupSnapshot(otherId, running, running)).toBeNull();
     const other = { ...running, threadId: otherId };
     expect(resolveWorktreeSetupSnapshot(otherId, other, running)).toBe(other);
+  });
+
+  it("keeps handed-off running setup in view when no Working fold carries its chip", () => {
+    expect(worktreeSetupCardMode(running, true, true)).toBeNull();
+    expect(worktreeSetupCardMode(running, true, false)).toBe("card");
+    expect(worktreeSetupCardMode({ ...running, phase: "done" }, true, false)).toBeNull();
   });
 });

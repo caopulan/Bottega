@@ -116,6 +116,51 @@ describe("splitPullRequestBody", () => {
       after?.kind === "markdown" ? after.sourceOffset + after.text.indexOf("Also") : -1;
     expect(offset).toBe(body.indexOf("Also"));
   });
+  it.each([
+    ["escaped opening bracket", "a\\[b"],
+    ["escaped closing bracket", "a\\]b"],
+    ["escaped trailing backslash", "a\\\\"],
+  ])("keeps a footnote with an %s across lifted video", (_kind, label) => {
+    const body = [
+      `See[^${label}].`,
+      "https://github.com/user-attachments/assets/a.mp4",
+      `[^${label}]: note`,
+    ].join("\n\n");
+    const segments = splitPullRequestBody(body);
+    expect(segments.map((segment) => [segment.kind, segment.footnoteOptions?.footnotes])).toEqual([
+      ["markdown", "omit"],
+      ["attachment", undefined],
+      ["markdown", undefined],
+      ["markdown", "only"],
+    ]);
+    const render = (segment: (typeof segments)[number]) => {
+      if (segment.kind !== "markdown") return { refs: [], text: "" };
+      const tree = wordsHast(segment.text, {
+        math: false,
+        breaks: false,
+        escapeHtml: false,
+        insights: false,
+        extensions: segment.footnoteOptions ?? {},
+      });
+      const refs: Array<unknown> = [];
+      let text = "";
+      const visit = (node: Root | Element) => {
+        for (const child of node.children) {
+          if (child.type === "text") text += child.value;
+          if (child.type !== "element") continue;
+          if (child.tagName === "a" && child.properties.dataFootnoteRef !== undefined) {
+            refs.push(child.properties.href);
+          }
+          visit(child);
+        }
+      };
+      visit(tree);
+      return { refs, text };
+    };
+    expect(render(segments[0]!).refs).toEqual(["#user-content-fn-1"]);
+    expect(render(segments[3]!).text).toContain("note");
+  });
+
   it("keeps inline videos in a long discussion with repeated footnotes", () => {
     const body = Array.from({ length: 400 }, () => "x[^a][^a][^a]\n\nhttps://example.com/demo.mp4")
       .concat("[^a]: note")
@@ -128,6 +173,20 @@ describe("splitPullRequestBody", () => {
       occurrence: 1200,
     });
     expect(segments.at(-1)?.footnoteOptions?.footnotes).toBe("only");
+  });
+
+  it("ignores fenced footnote text after a leading BOM when numbering across lifted video", () => {
+    const body = [
+      "\uFEFF```\n[^b] fake\n```",
+      "https://github.com/user-attachments/assets/a.mp4",
+      "First[^a] then[^b].",
+      "[^a]: note a\n[^b]: note b",
+    ].join("\n\n");
+    const segments = splitPullRequestBody(body);
+    expect(renderFootnoteSegment(segments[2]!)).toEqual([
+      ["user-content-user-content-fnref-1", "#user-content-fn-1"],
+      ["user-content-user-content-fnref-2", "#user-content-fn-2"],
+    ]);
   });
 });
 
@@ -191,3 +250,24 @@ describe("pullRequestCommentPreview", () => {
     expect(pullRequestCommentPreview(body, provider)).toBe(expected);
   });
 });
+
+function renderFootnoteSegment(segment: ReturnType<typeof splitPullRequestBody>[number]) {
+  if (segment.kind !== "markdown") return [];
+  const tree = wordsHast(segment.text, {
+    math: false,
+    breaks: false,
+    escapeHtml: false,
+    insights: false,
+    extensions: segment.footnoteOptions ?? {},
+  });
+  const anchors: Array<[unknown, unknown]> = [];
+  const visit = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      if (child.tagName === "a") anchors.push([child.properties.id, child.properties.href]);
+      visit(child);
+    }
+  };
+  visit(tree);
+  return anchors;
+}

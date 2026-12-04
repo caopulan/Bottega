@@ -82,20 +82,27 @@ const testPlatform = process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "androi
 // gt-react-native loads react-native and its hooks need <GTProvider>; tests get GT's core set up the way gt-react's initializeGTSPA does, which renders English without a provider.
 const gtTestModule = "\0gt-react-native";
 const gtReactNativeEntry = require.resolve("gt-react-native");
-const gtTestConfig = JSON.stringify({ defaultLocale: require("./gt.config.json").defaultLocale });
+const { defaultLocale, locales } = require("./gt.config.json");
+const gtTestConfig = JSON.stringify({ defaultLocale, locales });
 const gtTestModuleCode = `
 import { I18nStore, ReactI18nCache, initializeI18nConfig, setI18nStore, setReactI18nCache } from "@generaltranslation/react-core/pure";
+import { InternalGTProvider } from "@generaltranslation/react-core/components";
+import { createElement } from "react";
 import { ReadonlyConditionStore, createConditionStoreSingleton } from "gt-i18n/internal";
-const config = ${gtTestConfig};
+const catalogs = import.meta.glob("/src/i18n/translations/*.json", { import: "default" });
+const config = { ...${gtTestConfig}, loadTranslations: async (locale) =>
+  (await catalogs["/src/i18n/translations/" + locale + ".json"]?.()) ?? {} };
 initializeI18nConfig(config, "SPA");
 setReactI18nCache(new ReactI18nCache(config));
+export const initializeGT = () => {};
 createConditionStoreSingleton().setConditionStore(new ReadonlyConditionStore({ locale: config.defaultLocale }));
-setI18nStore(new I18nStore());
+const i18nStore = new I18nStore();
+setI18nStore(i18nStore);
 export * from "@generaltranslation/react-core/components";
 export * from "@generaltranslation/react-core/hooks";
 export * from "@generaltranslation/react-core/pure";
-export const initializeGT = () => {};
-export const GTProvider = (props) => props.children;
+export const GTProvider = ({ children, locale = config.defaultLocale }) =>
+  createElement(InternalGTProvider, { locale, translations: {}, enableI18n: true, i18nStore }, children);
 `;
 
 export default defineConfig({

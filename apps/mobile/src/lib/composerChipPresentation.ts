@@ -1,7 +1,9 @@
+import { msg } from "gt-react-native";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { imageMimeType } from "@t3tools/shared/image";
 import { videoMimeType } from "@t3tools/shared/video";
 
+import { m, type MessageResolver } from "../i18n/messages";
 import type { CONTEXT_CHIP_ICON_SOURCES } from "./contextChipIcons.generated";
 import { resolveMarkdownFileIcon, type MarkdownFileIcon } from "./markdownLinks";
 import {
@@ -89,6 +91,21 @@ export function contextChipAccent(
 export const UNAVAILABLE_CONTEXT_CHIP_PRESENTATION: ContextChipPresentation = {
   icon: "circle-dashed",
 };
+
+export function contextChipLabel(
+  label: string,
+  available: boolean,
+  resolve: MessageResolver = m,
+): string {
+  return available
+    ? label
+    : resolve(
+        msg("{label} · unavailable", {
+          label,
+          $context: "composer chip whose attached context is missing",
+        }),
+      );
+}
 
 export function composerChipSizeSuffix(record?: {
   readonly kind?: string;

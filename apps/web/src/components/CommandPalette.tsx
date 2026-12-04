@@ -115,9 +115,11 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
+import { hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import {
   composerDraftHasUserContent,
+  composerTargetKey,
   type DraftId,
   useComposerDraftStore,
 } from "../composerDraftStore";
@@ -320,6 +322,13 @@ const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
+function canMoveDraft(draftId: DraftId): boolean {
+  return (
+    composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId)) ||
+    hasActiveVoiceInput(composerTargetKey(draftId))
+  );
+}
+
 function openIntentView(
   intent: CommandPaletteOpenIntent | null,
   resolve: MessageResolver,
@@ -1183,7 +1192,7 @@ function OpenCommandPaletteDialog(props: {
       activeDraftThread?.environmentId === environmentId
     ) {
       const { draftId } = paletteRouteTarget;
-      if (composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId))) {
+      if (canMoveDraft(draftId)) {
         sourceItems.push({
           kind: "action",
           value: `action:add-project:${environmentId}:move-draft`,
@@ -2151,7 +2160,7 @@ function OpenCommandPaletteDialog(props: {
         !moveIsCurrent?.() ||
         useCommandPaletteStore.getState() !== palette ||
         store.getDraftSession(draftId) !== draft ||
-        !composerDraftHasUserContent(store.getComposerDraft(draftId))
+        !canMoveDraft(draftId)
       )
         return;
       const ref = scopeProjectRef(project.environmentId, project.id);
@@ -2303,10 +2312,18 @@ function OpenCommandPaletteDialog(props: {
       workspaceFolderSubmitting.current = false;
       setWorkspaceFolderPending(false);
       if (result._tag === "Failure") {
-        setWorkspaceFolderError(
+        const message =
           thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-            gt("Could not change the workspace."),
-        );
+          gt("Could not change the workspace.");
+        if (useCommandPaletteStore.getState() === paletteAtSubmit) setWorkspaceFolderError(message);
+        else
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt("Could not change the workspace."),
+              description: message,
+            }),
+          );
         return;
       }
       toastManager.add({

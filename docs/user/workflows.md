@@ -140,3 +140,5 @@ Cancelling a run stops its active agent turns and cancels child runs it invoked.
 - Runs live on the server that started them and only advance while it is running; use an always-on machine for schedules or webhooks you cannot miss.
 - Keep older workflow versions defined until their unfinished runs end or are cancelled.
 - Signals sent to a `channel` before a run waits on it are kept for 7 days by default.
+
+Editing a local helper imported by a workflow reloads its dependent definitions.

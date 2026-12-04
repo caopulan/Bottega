@@ -489,6 +489,13 @@ export function IssueDetailPanel({
   const canAssign = access.assignees;
   const canReact = access.react;
   const otherStates = access.states;
+  const sectionKey = JSON.stringify([
+    panelRef.environmentId,
+    panelRef.threadId,
+    environmentId,
+    reference.projectId,
+    detail.url,
+  ]);
   const tracker = issueTrackerPresentation(detail.tracker);
   const currentState = issueStatePresentation(detail.state);
 
@@ -813,6 +820,7 @@ export function IssueDetailPanel({
 
         <PullRequestSection
           key={`description:${detail.url}`}
+          openKey={`${sectionKey}:description`}
           title={gt("Description")}
           keepMounted
           actions={
@@ -861,7 +869,11 @@ export function IssueDetailPanel({
         </PullRequestSection>
 
         {detail.linkedPullRequests.length > 0 ? (
-          <PullRequestSection key={`linked:${detail.url}`} title={gt("Linked pull requests")}>
+          <PullRequestSection
+            key={`linked:${detail.url}`}
+            openKey={`${sectionKey}:linked`}
+            title={gt("Linked pull requests")}
+          >
             <div className="flex flex-col gap-1">
               {detail.linkedPullRequests.map((link) => (
                 <LinkedPullRequestRow
@@ -887,6 +899,7 @@ export function IssueDetailPanel({
 
         <PullRequestSection
           key={`activity:${detail.url}`}
+          openKey={`${sectionKey}:activity`}
           title={
             detail.commentCount > 0
               ? gt("Activity ({count})", { count: detail.commentCount })

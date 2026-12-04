@@ -165,11 +165,22 @@ export function humanizeThemeName(raw: string): string {
     .join(" ");
 }
 
+const themeNameGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+export function truncateThemeName(value: string): string {
+  let end = 0;
+  for (const { index, segment } of themeNameGraphemes.segment(value)) {
+    if (index + segment.length > 48) return value.slice(0, end);
+    end = index + segment.length;
+  }
+  return value;
+}
+
 function resolveName(value: Record<string, unknown>): string {
   for (const candidate of [value.displayName, value.name]) {
     if (typeof candidate !== "string") continue;
-    const humanized = humanizeThemeName(candidate);
-    if (humanized.length > 0) return humanized.slice(0, 48);
+    const humanized = truncateThemeName(humanizeThemeName(candidate));
+    if (humanized.length > 0) return humanized;
   }
   return m(msg("VS Code theme"));
 }
@@ -459,7 +470,7 @@ export function resolveThemeLabelCollisions(
 ): ReadonlyArray<ThemeDefinition> {
   const rename = (theme: ThemeDefinition, name: string): ThemeDefinition | null => {
     try {
-      return renameTheme(theme, name.slice(0, 48));
+      return renameTheme(theme, truncateThemeName(name));
     } catch {
       return null;
     }
