@@ -7,7 +7,8 @@ import {
 } from "@tanstack/react-router";
 import { act as reactAct, createContext, use, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { getTranslationsSnapshot, GTProvider } from "gt-react";
+import { createOrUpdateBrowserConditionStore, getTranslationsSnapshot, GTProvider } from "gt-react";
+import { DEFAULT_LOCALE } from "../src/i18n/locales";
 import { vi } from "vite-plus/test";
 import { page, utils, type Locator, type LocatorSelectors } from "vite-plus/test/browser";
 
@@ -107,6 +108,7 @@ export async function render(
       try {
         await unmount();
       } finally {
+        if (locale) createOrUpdateBrowserConditionStore({ locale: DEFAULT_LOCALE });
         container.remove();
       }
     },

@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -22,8 +23,14 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import appCss from "../index.css?inline";
 import { act, render } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
+import { retainThreadOverlaysForThread } from "./chat/threadOverlayRetention";
+import { toastManager } from "./ui/toast";
 import { openCommandPalette } from "../commandPaletteBus";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { filesystemEnvironment } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import {
@@ -523,4 +530,29 @@ it("tells screen readers whether a new project will be published", async () => {
   await expect.element(option).toHaveAttribute("aria-checked", "false");
   await option.click();
   await expect.element(option).toHaveAttribute("aria-checked", "true");
+});
+
+it("closes the picker when leaving its thread and reports a later save failure in a toast", async () => {
+  setup();
+  scopes.hasRemote = true;
+  const threadB = scopeThreadRef(remoteThread.environmentId, ThreadId.make("other-thread"));
+  const folderField = () => page.getByPlaceholder("Choose a workspace folder");
+  using toast = vi.spyOn(toastManager, "add");
+  const { promise, resolve } = Promise.withResolvers<unknown>();
+  scopes.moveWorkspace.mockReturnValueOnce(promise);
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openThreadWorkspaceDialog(remoteThread, "project-directory"));
+  await expect.element(folderField()).toHaveValue("/remote/");
+  await page.getByText("app", { exact: true }).click();
+  await expect.element(folderField()).toHaveValue("/remote/app/");
+  await userEvent.keyboard("{Enter}");
+  expect(scopes.moveWorkspace).toHaveBeenCalledOnce();
+
+  await act(() => retainThreadOverlaysForThread(scopedThreadKey(threadB)));
+  await expect.element(folderField()).not.toBeInTheDocument();
+  await act(() => resolve({ _tag: "Failure", cause: Cause.fail(new Error("Folder is missing")) }));
+
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "error", description: "Folder is missing" }),
+  );
 });

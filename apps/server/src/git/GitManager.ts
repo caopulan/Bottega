@@ -4620,7 +4620,7 @@ export const make = Effect.gen(function* () {
                     "pushRemote" in push && push.pushRemote && push.upstreamBranch
                       ? { remoteName: push.pushRemote, upstreamRef: push.upstreamBranch }
                       : undefined,
-                    stepBranch,
+                    stepBranch ?? currentBranch ?? undefined,
                   ),
                 ),
               )
