@@ -6039,5 +6039,20 @@
   "3e1e0b6403613eb7": "Wiederhergestellt",
   "2cc7c8a9e73f954b": "Eintrag wiederherstellen",
   "db9edbc776514773": "Noch keine Einträge.",
-  "e128f6d87d6e10ab": "Versionsverlauf"
+  "e128f6d87d6e10ab": "Versionsverlauf",
+  "55b931e20605e71b": "Neuer Bot-Chat",
+  "bc84b0b69aaf056f": "Neuere Chats",
+  "cd9134653c5816bc": "Ältere Chats",
+  "d5d48a3ca1c94e68": "Bot-Chats",
+  "c0accea8e1be8d34": "Aus Grok Bot importieren",
+  "2877943e09a3c4e7": "Wähle einen Grok-Bot-Export unter 256 KiB.",
+  "6147f71aec24fd45": "Sende die Exportanfrage an deinen Grok Bot und wähle dann seine JSON-Datei oder füge seine Antwort ein.",
+  "d4e146632061719d": "Exportanfrage kopieren",
+  "43cd7d7e82fa417c": "Kopieren in die Zwischenablage fehlgeschlagen.",
+  "716b487a6e2ff5ef": "JSON-Datei auswählen",
+  "2ca6669e6f536497": "Exportierte JSON-Daten",
+  "a7c9ed06e9ff22a4": "JSON-Antwort einfügen",
+  "3f1f4909f524b7d7": "Themennotizen ({count})",
+  "262f154f7f2a9c06": "Wähle die mit der Exportanfrage erstellte JSON-Datei oder füge die JSON-Antwort des Bots ein.",
+  "f649909f71de975c": "Bot importieren"
 }

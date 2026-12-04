@@ -117,7 +117,6 @@ export const applyOperation = Effect.fn("BotMemory.applyOperation")(function* (
 export const maintenanceEvidence = Effect.fn("BotMemory.evidence")(function* (
   sql: SqlClient.SqlClient,
   ref: BotDocRef,
-  home: string | null,
   cursor: string,
   since: string,
 ) {
@@ -133,18 +132,17 @@ export const maintenanceEvidence = Effect.fn("BotMemory.evidence")(function* (
     WHERE bot_id=${ref.botId} AND project_id=${ref.projectId} AND state='done' AND memory_done>memory_reviewed
     ORDER BY updated_at,id LIMIT 8`
     : [];
-  const messages =
-    !ref.projectId && home
-      ? yield* sql<{
-          cursor: string;
-          role: string;
-          text: string;
-        }>`SELECT m.created_at||'/'||m.message_id AS cursor,
+  const messages = !ref.projectId
+    ? yield* sql<{
+        cursor: string;
+        role: string;
+        text: string;
+      }>`SELECT m.created_at||'/'||m.message_id AS cursor,
     m.role,substr(coalesce(m.search_text,json_extract(m.payload_json,'$.text')),1,1200) AS text
-    FROM orchestration_v2_projection_messages m WHERE m.thread_id=${home} AND m.created_at>=${since}
+    FROM orchestration_v2_projection_messages m WHERE m.thread_id IN (SELECT thread_id FROM bot_home_sessions WHERE bot_id=${ref.botId} AND kind!='previous') AND m.created_at>=${since}
     AND m.created_at||'/'||m.message_id>${cursor} AND ${indexedMessageCondition(sql, "m")}
     ORDER BY m.created_at,m.message_id LIMIT 12`
-      : [];
+    : [];
   return { items, messages };
 });
 
@@ -165,8 +163,8 @@ export const dueMemoryWork = Effect.fn("BotMemory.dueWork")(function* (
         ), candidates(bot,scope,kind,n,water,changed,first_at) AS (
           SELECT bot_id,project_id,'review',count(*),0,max(updated_at),NULL FROM bot_items
           WHERE state='done' AND memory_done>memory_reviewed GROUP BY bot_id,project_id
-          UNION ALL SELECT b.id,'','review',1,0,${stamp},NULL FROM bots b WHERE b.home_thread_id IS NOT NULL AND EXISTS(
-            SELECT 1 FROM orchestration_v2_projection_messages m WHERE m.thread_id=b.home_thread_id AND m.streaming=0
+          UNION ALL SELECT b.id,'','review',1,0,${stamp},NULL FROM bots b WHERE EXISTS(
+            SELECT 1 FROM orchestration_v2_projection_messages m WHERE m.thread_id IN (SELECT thread_id FROM bot_home_sessions WHERE bot_id=b.id AND kind!='previous') AND m.streaming=0
             AND m.created_at>=${DateTime.formatIso(DateTime.makeUnsafe(ms - 7 * 86400000))} AND m.created_at||'/'||m.message_id>
             coalesce((SELECT max(home_cursor) FROM bot_memory_runs WHERE bot_id=b.id AND kind='review' AND scope='' AND state='complete'),'')
             AND ${indexedMessageCondition(sql, "m")})
@@ -181,7 +179,7 @@ export const dueMemoryWork = Effect.fn("BotMemory.dueWork")(function* (
         WHERE b.lifecycle='active' AND (c.scope='' OR EXISTS(SELECT 1 FROM json_each(b.project_ids) WHERE value=c.scope))
         AND NOT EXISTS(SELECT 1 FROM bot_memory_runs active WHERE active.bot_id=b.id AND active.state='running')
         AND NOT EXISTS(SELECT 1 FROM bot_items active WHERE active.bot_id=b.id AND active.state IN ('queued','running'))
-        AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs active WHERE active.thread_id=b.home_thread_id AND active.status IN ('queued','running'))
+        AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs active WHERE active.thread_id IN (SELECT thread_id FROM bot_home_sessions WHERE bot_id=b.id AND kind!='previous') AND active.status IN ('queued','running'))
         AND CASE c.kind WHEN 'review' THEN b.memory_review ELSE b.memory_tidy END=1
         AND ((r.id IS NULL AND ((c.kind='review' AND (c.n>=3 OR time(${stamp},'localtime')>='02:30:00'))
         OR (c.kind='tidy' AND (c.water OR c.first_at<=${DateTime.formatIso(DateTime.makeUnsafe(ms - 7 * 86400000))})))) OR (r.state<>'running' AND (r.state<>'failed' OR r.started_at<${DateTime.formatIso(DateTime.makeUnsafe(ms - 3600000))})
@@ -232,7 +230,7 @@ export const make = Effect.fn("BotMemoryMaintenance.make")(function* <E, R>(
       AND (${manual ? 1 : 0}=1 OR CASE ${kind} WHEN 'review' THEN memory_review ELSE memory_tidy END=1)
       AND NOT EXISTS(SELECT 1 FROM bot_memory_runs WHERE bot_id=${ref.botId} AND state='running')
       AND NOT EXISTS(SELECT 1 FROM bot_items WHERE bot_id=${ref.botId} AND state IN ('queued','running'))
-      AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id=bots.home_thread_id AND status IN ('queued','running'))
+      AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id IN (SELECT thread_id FROM bot_home_sessions WHERE bot_id=bots.id AND kind!='previous') AND status IN ('queued','running'))
       RETURNING id`;
     if (!claim) {
       if (manual) return yield* fail("state");
@@ -247,7 +245,7 @@ export const make = Effect.fn("BotMemoryMaintenance.make")(function* <E, R>(
       const since = DateTime.formatIso(DateTime.makeUnsafe(Date.parse(started) - 7 * 86400000));
       const { items, messages } =
         kind === "review"
-          ? yield* maintenanceEvidence(sql, ref, bot.homeThreadId, progress?.cursor ?? "", since)
+          ? yield* maintenanceEvidence(sql, ref, progress?.cursor ?? "", since)
           : { items: [], messages: [] };
       let applied = 0,
         skipped = 0;

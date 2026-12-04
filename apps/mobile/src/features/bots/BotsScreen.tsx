@@ -20,6 +20,8 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { useGT, useMessages } from "gt-react-native";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { GrokBotImport } from "./GrokBotImport";
+import { BotChats } from "./BotChats";
 import { BotConnectors } from "./BotConnectors";
 import { Pressable, View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
@@ -47,7 +49,15 @@ type Params = {
   botId?: string;
   itemId?: string;
   fromChat?: boolean;
-  view?: "create" | "settings" | "memory" | "automation" | "files" | "items" | "connectors";
+  view?:
+    | "import"
+    | "create"
+    | "settings"
+    | "memory"
+    | "automation"
+    | "files"
+    | "items"
+    | "connectors";
 };
 const states: BotWorkState[] = [
   "needs_you",
@@ -148,6 +158,7 @@ function Directory({ env }: { env: EnvironmentId }) {
       input: { query, offset, archived, limit: 30 },
     }),
   );
+  const grokImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
   const can = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
   return (
     <>
@@ -163,6 +174,12 @@ function Directory({ env }: { env: EnvironmentId }) {
         className="rounded-lg border border-border p-3 text-foreground"
       />
       <View className="flex-row flex-wrap gap-2">
+        {can && grokImport && (
+          <Button
+            label={gt("Import from Grok Bot")}
+            onPress={() => go({ environmentId: env, view: "import" })}
+          />
+        )}
         {can && (
           <Button
             label={gt("New bot")}
@@ -200,15 +217,41 @@ export function BotWorkspaceScreen({ route }: { route: StaticScreenProps<Params>
     nav = useNavigation(),
     p = route.params,
     env = EnvironmentId.make(p.environmentId);
+  const supportsImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={p.view === "create" ? gt("New bot") : gt("Bots")}
+        title={
+          p.view === "create"
+            ? gt("New bot")
+            : p.view === "import"
+              ? gt("Import from Grok Bot")
+              : gt("Bots")
+        }
         onBack={() => nav.goBack()}
       />
       <Frame>
-        {p.view === "create" ? (
-          <Editor env={env} />
+        {p.view === "import" ? (
+          <GrokBotImport
+            env={env}
+            onImported={(botId) =>
+              nav.dispatch(StackActions.replace("BotWorkspace", { environmentId: env, botId }))
+            }
+          />
+        ) : p.view === "create" ? (
+          <>
+            {supportsImport && (
+              <Button
+                label={gt("Import from Grok Bot")}
+                onPress={() =>
+                  nav.dispatch(
+                    StackActions.push("BotWorkspace", { environmentId: env, view: "import" }),
+                  )
+                }
+              />
+            )}
+            <Editor env={env} />
+          </>
         ) : p.botId && p.itemId ? (
           <Item env={env} botId={p.botId} itemId={p.itemId} />
         ) : p.botId ? (
@@ -511,6 +554,12 @@ function Workspace({
         />
       </View>
       <Notice text={err} />
+      {config?.botChatSessions && (
+        <>
+          <Text className="text-sm font-t3-semibold">{gt("Bot chats")}</Text>
+          <BotChats env={env} botId={id} />
+        </>
+      )}
       <Items env={env} bot={b} />
     </>
   );

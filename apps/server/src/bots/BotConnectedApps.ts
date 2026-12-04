@@ -195,7 +195,7 @@ export const make = Effect.gen(function* () {
       const item = yield* store.detail({ botId: owner.botId, itemId: owner.itemId });
       if (item.threadId !== threadId || item.state === "cancelled" || item.state === "stopping")
         return yield* invalid("state");
-    } else if (bot.homeThreadId !== threadId) return yield* invalid("state");
+    } else if ((yield* store.homeOwner(threadId, true)) !== bot.id) return yield* invalid("state");
     return bot.id;
   });
   const tools = Effect.fn("BotConnectedApps.tools")(function* (threadId: ThreadId) {

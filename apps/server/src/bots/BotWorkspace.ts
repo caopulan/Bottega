@@ -89,12 +89,23 @@ export const make = Effect.gen(function* () {
     yield* Disk.io(async () => {
       for (const dir of ["memory", "projects", "files"])
         await Disk.subdirectory(home.root, dir, true);
-      await Disk.seed(home.root, "IDENTITY.md", "# Identity\n\n" + home.name + "\n");
       await Disk.seed(home.root, "AGENTS.md", guide);
       if ((await Disk.readDocument(home.root, "AGENTS.md")) === oldGuide)
         await Disk.writeDocument(home.root, "AGENTS.md", guide, Disk.digest(oldGuide));
       await Disk.seed(home.root, "CLAUDE.md", "@AGENTS.md\n");
     });
+    if ((yield* Disk.io(() => Disk.documentStamp(home.root, "IDENTITY.md"))) === null) {
+      const [seed] = yield* sql<{
+        initial_identity: string | null;
+      }>`SELECT initial_identity FROM bots WHERE id=${botId}`;
+      yield* Disk.io(() =>
+        Disk.seed(
+          home.root,
+          "IDENTITY.md",
+          seed?.initial_identity ?? "# Identity\n\n" + home.name + "\n",
+        ),
+      );
+    }
     return home;
   });
   const versions = Effect.fn("BotWorkspace.documentVersions")(function* (
@@ -611,8 +622,7 @@ export const make = Effect.gen(function* () {
     const [owner] = yield* sql<{
       bot_id: string;
       project_id: ProjectId | null;
-    }>`SELECT id AS bot_id,NULL AS project_id FROM bots WHERE home_thread_id=${threadId}
-   UNION SELECT bot_id,NULL FROM bot_previous_homes WHERE thread_id=${threadId}
+    }>`SELECT bot_id,NULL AS project_id FROM bot_home_sessions WHERE thread_id=${threadId}
    UNION SELECT bot_id,project_id FROM bot_items WHERE current_thread=${threadId} AND state NOT IN ('cancelled','stopping')`;
     if (!owner) return yield* invalid("project");
     const home = yield* locate(owner.bot_id);

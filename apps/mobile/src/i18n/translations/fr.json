@@ -6033,5 +6033,20 @@
   "3e1e0b6403613eb7": "Rétabli",
   "2cc7c8a9e73f954b": "Rétablir le fait",
   "db9edbc776514773": "Aucune entrée pour le moment.",
-  "e128f6d87d6e10ab": "Historique des versions"
+  "e128f6d87d6e10ab": "Historique des versions",
+  "55b931e20605e71b": "Nouvelle discussion du bot",
+  "bc84b0b69aaf056f": "Discussions plus récentes",
+  "cd9134653c5816bc": "Discussions plus anciennes",
+  "d5d48a3ca1c94e68": "Discussions du bot",
+  "c0accea8e1be8d34": "Importer depuis Grok Bot",
+  "2877943e09a3c4e7": "Choisissez un export Grok Bot de moins de 256 Kio.",
+  "6147f71aec24fd45": "Envoyez la demande d’export à votre Grok Bot, puis choisissez son fichier JSON ou collez sa réponse.",
+  "d4e146632061719d": "Copier la demande d’export",
+  "43cd7d7e82fa417c": "Échec de la copie dans le presse-papiers.",
+  "716b487a6e2ff5ef": "Choisir un fichier JSON",
+  "2ca6669e6f536497": "JSON exporté",
+  "a7c9ed06e9ff22a4": "Coller la réponse JSON",
+  "3f1f4909f524b7d7": "Notes par thème ({count})",
+  "262f154f7f2a9c06": "Choisissez le fichier JSON obtenu après la demande d’export ou collez la réponse JSON du bot.",
+  "f649909f71de975c": "Importer le bot"
 }

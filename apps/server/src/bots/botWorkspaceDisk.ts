@@ -30,6 +30,10 @@ export const folderStem = (name: string) =>
   )
     .slice(0, 28)
     .join("") || "bot";
+export function topicStem(name: string) {
+  const stem = folderStem(name.replace(/\.md$/i, ""));
+  return badSegment.test(stem + ".md") ? "topic-" + stem : stem;
+}
 export function projectFolder(projectId: string) {
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(projectId)
     ? projectId

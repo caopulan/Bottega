@@ -387,6 +387,10 @@
       "types": "./src/state/usageProgress.ts",
       "default": "./src/state/usageProgress.ts"
     },
+    "./grokBotImport": {
+      "types": "./src/grokBotImport.ts",
+      "default": "./src/grokBotImport.ts"
+    },
     "./botWork": {
       "types": "./src/botWork.ts",
       "default": "./src/botWork.ts"

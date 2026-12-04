@@ -4,18 +4,7 @@ import { View } from "react-native";
 import { Button } from "../../components/ui/Button";
 import { AppText as Text } from "../../components/ui/AppText";
 import { uuidv4 } from "../../lib/uuid";
-async function readMarkdown() {
-  const picker = await import("expo-document-picker");
-  const picked = await picker.getDocumentAsync({
-    type: ["text/plain", "text/markdown"],
-    copyToCacheDirectory: true,
-  });
-  if (picked.canceled) return null;
-  const { File } = await import("expo-file-system");
-  const file = new File(picked.assets[0]!.uri);
-  if (file.size > 12288) return { tooLarge: true } as const;
-  return { text: await file.text() } as const;
-}
+import { pickBotTextFile } from "./botDocumentPicker";
 async function exportMarkdown(filename: string, value: string) {
   const { Directory, File, Paths } = await import("expo-file-system");
   const sharing = await import("expo-sharing");
@@ -51,7 +40,7 @@ export function BotMarkdownFile({
         disabled={disabled}
         onPress={async () => {
           try {
-            const result = await readMarkdown();
+            const result = await pickBotTextFile(["text/plain", "text/markdown"], 12288);
             if (!result) return;
             if (result.tooLarge) {
               setError(gt("Choose a Markdown file under 12 KiB."));

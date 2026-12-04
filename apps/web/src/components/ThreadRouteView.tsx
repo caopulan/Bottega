@@ -1,3 +1,4 @@
+import type { ChatWorkspaceHeader } from "./chat/ChatHeader";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -59,10 +60,12 @@ export function ThreadRouteView({
   target,
   background = false,
   inWorkspace = false,
+  workspaceHeader,
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
   inWorkspace?: boolean;
+  workspaceHeader?: ChatWorkspaceHeader | undefined;
 }) {
   const navigate = useNavigate();
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -233,6 +236,7 @@ export function ThreadRouteView({
         threadId={target.threadRef.threadId}
         routeKind="server"
         containedWorkspace={inWorkspace}
+        workspaceHeader={workspaceHeader}
       />
     );
   }

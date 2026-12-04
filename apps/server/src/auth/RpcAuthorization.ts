@@ -146,6 +146,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.botRemovalPlan]: AuthOrchestrationReadScope,
   [WS_METHODS.botsDirectory]: AuthOrchestrationReadScope,
   [WS_METHODS.botsProfile]: AuthOrchestrationReadScope,
+  [WS_METHODS.botChats]: AuthOrchestrationReadScope,
   [WS_METHODS.botWorkList]: AuthOrchestrationReadScope,
   [WS_METHODS.botWorkDetail]: AuthOrchestrationReadScope,
   [WS_METHODS.botProposals]: AuthOrchestrationReadScope,

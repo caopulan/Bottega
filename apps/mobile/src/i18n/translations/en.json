@@ -6041,5 +6041,20 @@
   "3e1e0b6403613eb7": "Restored",
   "2cc7c8a9e73f954b": "Restore fact",
   "db9edbc776514773": "No entries yet.",
-  "e128f6d87d6e10ab": "Version history"
+  "e128f6d87d6e10ab": "Version history",
+  "55b931e20605e71b": "New bot chat",
+  "bc84b0b69aaf056f": "Newer chats",
+  "cd9134653c5816bc": "Older chats",
+  "d5d48a3ca1c94e68": "Bot chats",
+  "c0accea8e1be8d34": "Import from Grok Bot",
+  "2877943e09a3c4e7": "Choose a Grok Bot export under 256 KiB.",
+  "6147f71aec24fd45": "Send the export request to your Grok Bot, then choose its JSON file or paste its reply.",
+  "d4e146632061719d": "Copy export request",
+  "43cd7d7e82fa417c": "Could not copy to clipboard.",
+  "716b487a6e2ff5ef": "Choose JSON file",
+  "2ca6669e6f536497": "Export JSON",
+  "a7c9ed06e9ff22a4": "Paste the JSON reply",
+  "3f1f4909f524b7d7": "Topic notes ({count})",
+  "262f154f7f2a9c06": "Choose the JSON file from the export request, or paste the bot’s JSON reply.",
+  "f649909f71de975c": "Import bot"
 }

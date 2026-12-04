@@ -60,10 +60,8 @@ export const make = Effect.gen(function* () {
   });
   const writer = Effect.fn("BotFeedback.writer")(function* (threadId: ThreadId) {
     yield* store.requireEnabled;
-    const [home] = yield* sql<{
-      botId: string;
-    }>`SELECT id AS botId FROM bots WHERE home_thread_id=${threadId} AND lifecycle='active'`;
-    return home ? { botId: home.botId, projectId: null } : yield* currentWork(threadId);
+    const home = yield* store.homeOwner(threadId, true);
+    return home ? { botId: home, projectId: null } : yield* currentWork(threadId);
   });
   const suggestMemory = Effect.fn("BotFeedback.suggestMemory")(function* (
     threadId: ThreadId,

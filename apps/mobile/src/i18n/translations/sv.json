@@ -6039,5 +6039,20 @@
   "3e1e0b6403613eb7": "Återställd",
   "2cc7c8a9e73f954b": "Återställ uppgift",
   "db9edbc776514773": "Inga poster ännu.",
-  "e128f6d87d6e10ab": "Versionshistorik"
+  "e128f6d87d6e10ab": "Versionshistorik",
+  "55b931e20605e71b": "Ny botchatt",
+  "bc84b0b69aaf056f": "Nyare chattar",
+  "cd9134653c5816bc": "Äldre chattar",
+  "d5d48a3ca1c94e68": "Botchattar",
+  "c0accea8e1be8d34": "Importera från Grok Bot",
+  "2877943e09a3c4e7": "Välj en Grok Bot-export som är mindre än 256 KiB.",
+  "6147f71aec24fd45": "Skicka exportbegäran till din Grok Bot och välj sedan JSON-filen eller klistra in svaret.",
+  "d4e146632061719d": "Kopiera exportbegäran",
+  "43cd7d7e82fa417c": "Det gick inte att kopiera till urklipp.",
+  "716b487a6e2ff5ef": "Välj JSON-fil",
+  "2ca6669e6f536497": "Exporterad JSON",
+  "a7c9ed06e9ff22a4": "Klistra in JSON-svaret",
+  "3f1f4909f524b7d7": "Ämnesanteckningar ({count})",
+  "262f154f7f2a9c06": "Välj JSON-filen som exportbegäran skapade eller klistra in botens JSON-svar.",
+  "f649909f71de975c": "Importera bot"
 }

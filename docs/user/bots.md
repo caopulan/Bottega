@@ -10,6 +10,16 @@ Select a bot's name to open its persistent chat. Opening the workspace and brows
 
 The workspace's panels contain work items, memory, files, connectors, automations, and settings. The sidebar shows up to five pinned or recently used bots. **View all bots** opens the searchable directory. A project's sidebar menu can show its bot threads, and you can pin one you visit often.
 
+## Import a Grok Bot
+
+Open **Bots → Import from Grok Bot**. Copy the export request into the Grok Bot you want to move. Choose its JSON file or paste its reply, check the name and topic count, then select **Import bot**. That environment stores the bot's identity, responsibilities, owner preferences, shared memory and topic notes. The bot uses the environment's default provider. You can bind projects and connectors in its settings.
+
+Importing the same export again opens the bot you already imported and keeps your edits. A different export creates a separate bot. The export request asks for the bot's own notes and configuration. Grok chat transcripts, login sessions and active automations stay with their source.
+
+## Switch bot chats
+
+Expand a bot in the left sidebar to see its Home chat, other chats and project work sessions. **New bot chat** starts a separate conversation with the same bot and shared memory. Select a session to continue it in the center. The right panel opens the bot's work items, memory, files, automations, connectors and settings. On a narrow screen, **Bot details** switches from chat to the panel.
+
 ## Keep instructions, memory and files in the bot's workspace
 
 Open the bot and select **Files**. The path at the top is under `bots/` in the environment's T3 home. The default T3 Chunqiu installation keeps these folders in `~/.t3-chunqiu/bots/`. On desktop or web, **Open folder** opens it on that machine. You can also browse and edit Markdown or text from a connected client. The workspace keeps its path when the bot is renamed.

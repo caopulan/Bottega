@@ -472,7 +472,7 @@ it.effect(
       yield* sql`INSERT INTO orchestration_v2_projection_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json)
       VALUES('m1',${home},'user',0,${stamp},${stamp},'{"text":"Prefer a compact table."}')`;
       const ref = { botId: bot.botId, projectId: null };
-      const evidence = yield* maintenanceEvidence(sql, ref, home, "", "2026-12-01");
+      const evidence = yield* maintenanceEvidence(sql, ref, "", "2026-12-01");
       assert.equal(evidence.messages[0]?.text, "Prefer a compact table.");
       assert.lengthOf(evidence.items, 0);
       assert.deepEqual(yield* dueMemoryWork(sql, stamp), [{ ...ref, kind: "review" }]);
@@ -506,13 +506,7 @@ it.effect(
       assert.deepEqual(yield* dueMemoryWork(sql, stamp), [
         { botId: bot.botId, projectId: show, kind: "review" },
       ]);
-      const jobs = yield* maintenanceEvidence(
-        sql,
-        { ...ref, projectId: show },
-        home,
-        "",
-        "2026-12-01",
-      );
+      const jobs = yield* maintenanceEvidence(sql, { ...ref, projectId: show }, "", "2026-12-01");
       assert.equal(jobs.items[0]?.result, "Check both signatures");
       assert.isEmpty(jobs.messages);
       yield* sql`UPDATE bot_items SET memory_reviewed=memory_done WHERE id=${item.id}`;

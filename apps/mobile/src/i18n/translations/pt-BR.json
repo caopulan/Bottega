@@ -6033,5 +6033,20 @@
   "3e1e0b6403613eb7": "Restaurado",
   "2cc7c8a9e73f954b": "Restaurar fato",
   "db9edbc776514773": "Nenhum registro ainda.",
-  "e128f6d87d6e10ab": "Histórico de versões"
+  "e128f6d87d6e10ab": "Histórico de versões",
+  "55b931e20605e71b": "Nova conversa do bot",
+  "bc84b0b69aaf056f": "Conversas mais recentes",
+  "cd9134653c5816bc": "Conversas anteriores",
+  "d5d48a3ca1c94e68": "Conversas do bot",
+  "c0accea8e1be8d34": "Importar do Grok Bot",
+  "2877943e09a3c4e7": "Escolha uma exportação do Grok Bot com menos de 256 KiB.",
+  "6147f71aec24fd45": "Envie a solicitação de exportação ao seu Grok Bot e escolha o arquivo JSON ou cole a resposta.",
+  "d4e146632061719d": "Copiar solicitação de exportação",
+  "43cd7d7e82fa417c": "Não foi possível copiar para a área de transferência.",
+  "716b487a6e2ff5ef": "Escolher arquivo JSON",
+  "2ca6669e6f536497": "JSON exportado",
+  "a7c9ed06e9ff22a4": "Colar a resposta JSON",
+  "3f1f4909f524b7d7": "Notas por tópico ({count})",
+  "262f154f7f2a9c06": "Escolha o arquivo JSON gerado pela solicitação de exportação ou cole a resposta JSON do bot.",
+  "f649909f71de975c": "Importar bot"
 }

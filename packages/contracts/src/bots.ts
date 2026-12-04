@@ -64,6 +64,24 @@ export const BotDirectoryInput = Schema.Struct({
 });
 export const BotDirectory = Schema.Struct({ bots: Schema.Array(BotSummary), total: Schema.Int });
 export const BotRef = Schema.Struct({ botId: Key });
+export const BotChatCreate = Schema.Struct({ ...BotRef.fields, requestId: Key });
+export const BotChatsInput = Schema.Struct({
+  ...BotRef.fields,
+  threadId: Schema.optionalKey(ThreadId),
+  offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  limit: Schema.optionalKey(PageSize),
+});
+export const BotChat = Schema.Struct({
+  threadId: ThreadId,
+  kind: Schema.Literals(["home", "chat", "work", "previous"]),
+  title: Schema.String,
+  updatedAt: Schema.String,
+  itemId: Schema.NullOr(Key),
+  state: Schema.NullOr(BotWorkState),
+  archived: Schema.Boolean,
+});
+export type BotChat = typeof BotChat.Type;
+export const BotChatList = Schema.Struct({ chats: Schema.Array(BotChat), hasMore: Schema.Boolean });
 export const BotRemovalPlan = Schema.Struct({
   items: Schema.Int,
   threads: Schema.Int,

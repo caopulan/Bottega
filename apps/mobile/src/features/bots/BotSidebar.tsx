@@ -1,3 +1,4 @@
+import { BotChats } from "./BotChats";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, useNavigationState } from "@react-navigation/native";
 import { type BotSummary, type EnvironmentId, offersBots } from "@t3tools/contracts";
@@ -56,11 +57,19 @@ function selectedBotRoute(state: {
 }) {
   const route = state.routes
     .slice(0, state.index + 1)
-    .findLast((candidate) => candidate.name === "BotWorkspace");
+    .findLast(
+      (candidate) =>
+        candidate.name === "BotWorkspace" ||
+        (candidate.name === "Thread" && candidate.params && "botId" in candidate.params),
+    );
   if (!route?.params) return null;
-  const params = route.params as { environmentId?: unknown; botId?: unknown };
+  const params = route.params as { environmentId?: unknown; botId?: unknown; threadId?: unknown };
   return typeof params.environmentId === "string" && typeof params.botId === "string"
-    ? { environmentId: params.environmentId, botId: params.botId }
+    ? {
+        environmentId: params.environmentId,
+        botId: params.botId,
+        threadId: typeof params.threadId === "string" ? params.threadId : undefined,
+      }
     : null;
 }
 
@@ -77,6 +86,8 @@ function BotSection({
   const [open, setOpen] = useState(true);
   const { rows, total, createEnvironment } = useAtomValue(recentBots(JSON.stringify(ids)));
   const { environments } = useEnvironments();
+  const configs = useServerConfigs();
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const selectedBot = useNavigationState(selectedBotRoute);
   const environmentLabel = (environmentId: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
@@ -140,54 +151,82 @@ function BotSection({
             const duplicateName = rows.some(
               (row) => row.environmentId !== environmentId && row.bot.name === bot.name,
             );
+            const key = environmentId + bot.id,
+              expanded = folds[key] ?? selected;
+            const supported = configs.get(environmentId)?.botChatSessions;
             return (
-              <RowPressable
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                className={cn(
-                  "min-h-10 flex-row items-center gap-2 rounded-lg px-2 py-1.5",
-                  selected && "bg-thread-selected",
-                )}
-                interactionClassName={sidebar ? "bg-thread-hover" : "bg-row-hover"}
-                key={`${environmentId}:${bot.id}`}
-                onPress={() =>
-                  navigation.dispatch(
-                    StackActions.push("BotWorkspace", { environmentId, botId: bot.id }),
-                  )
-                }
-              >
-                <SymbolView
-                  name="robot"
-                  size={14}
-                  tintColorClassName={iconTint}
-                  type="monochrome"
-                />
-                <Text
-                  className={cn(
-                    "min-w-0 shrink text-sm",
-                    selected
-                      ? "text-thread-selected-foreground"
-                      : sidebar
-                        ? "text-drawer-foreground"
-                        : "text-foreground",
+              <View key={key}>
+                <View className="flex-row items-center">
+                  <RowPressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    className={cn(
+                      "min-h-10 flex-1 flex-row items-center gap-2 rounded-lg px-2 py-1.5",
+                      selected && "bg-thread-selected",
+                    )}
+                    interactionClassName={sidebar ? "bg-thread-hover" : "bg-row-hover"}
+                    onPress={() =>
+                      navigation.dispatch(
+                        StackActions.push("BotWorkspace", { environmentId, botId: bot.id }),
+                      )
+                    }
+                  >
+                    <SymbolView
+                      name="robot"
+                      size={14}
+                      tintColorClassName={iconTint}
+                      type="monochrome"
+                    />
+                    <Text
+                      className={cn(
+                        "min-w-0 shrink text-sm",
+                        selected
+                          ? "text-thread-selected-foreground"
+                          : sidebar
+                            ? "text-drawer-foreground"
+                            : "text-foreground",
+                      )}
+                      numberOfLines={1}
+                    >
+                      {bot.name}
+                    </Text>
+                    {duplicateName ? (
+                      <Text className={cn("min-w-0 flex-1 text-xs", muted)} numberOfLines={1}>
+                        {environmentLabel(environmentId)}
+                      </Text>
+                    ) : (
+                      <View className="flex-1" />
+                    )}
+                    {bot.needsYou > 0 ? (
+                      <Text className="text-xs font-t3-medium text-warning-foreground">
+                        {bot.needsYou}
+                      </Text>
+                    ) : null}
+                  </RowPressable>
+                  {supported && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={gt("Bot chats") + " · " + bot.name}
+                      accessibilityState={{ expanded }}
+                      className="size-9 items-center justify-center"
+                      onPress={() => setFolds({ ...folds, [key]: !expanded })}
+                    >
+                      <SymbolView
+                        name={expanded ? "chevron.down" : "chevron.right"}
+                        size={13}
+                        tintColorClassName={iconTint}
+                      />
+                    </Pressable>
                   )}
-                  numberOfLines={1}
-                >
-                  {bot.name}
-                </Text>
-                {duplicateName ? (
-                  <Text className={cn("min-w-0 flex-1 text-xs", muted)} numberOfLines={1}>
-                    {environmentLabel(environmentId)}
-                  </Text>
-                ) : (
-                  <View className="flex-1" />
+                </View>
+                {supported && expanded && (
+                  <BotChats
+                    env={environmentId}
+                    botId={bot.id}
+                    activeThread={selected ? selectedBot?.threadId : undefined}
+                  />
                 )}
-                {bot.needsYou > 0 ? (
-                  <Text className="text-xs font-t3-medium text-warning-foreground">
-                    {bot.needsYou}
-                  </Text>
-                ) : null}
-              </RowPressable>
+              </View>
             );
           })}
           {total > 5 ? (

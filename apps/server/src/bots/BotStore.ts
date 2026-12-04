@@ -3,6 +3,8 @@ import {
   BotRequestError,
   archivedBotFact,
   type BotDirectoryInput,
+  type BotChat,
+  type BotChatsInput,
   type BotAnswerInput,
   type BotDocRef,
   type BotMemorySave,
@@ -152,11 +154,15 @@ const make = Effect.gen(function* () {
       version: number;
     }>`SELECT current_thread AS threadId,i.revision AS version FROM bot_items i JOIN bots b ON b.id=i.bot_id WHERE i.state='needs_you' AND b.lifecycle='active' ORDER BY current_thread`;
   });
-  const homeOwner = Effect.fn("BotStore.homeOwner")(function* (threadId: ThreadId) {
+  const homeOwner = Effect.fn("BotStore.homeOwner")(function* (
+    threadId: ThreadId,
+    activeOnly = false,
+  ) {
     return (
       (yield* sql<{
         id: string;
-      }>`SELECT id FROM bots WHERE home_thread_id=${threadId} UNION SELECT bot_id AS id FROM bot_previous_homes WHERE thread_id=${threadId}`)[0]
+      }>`SELECT h.bot_id AS id FROM bot_home_sessions h JOIN bots b ON b.id=h.bot_id
+        WHERE h.thread_id=${threadId} AND ${activeOnly ? sql`h.kind!='previous' AND b.lifecycle='active'` : sql`1`}`)[0]
         ?.id ?? null
     );
   });
@@ -165,10 +171,26 @@ const make = Effect.gen(function* () {
       botId: string;
       projectId: ProjectId | null;
       itemId: string | null;
-    }>`SELECT id AS botId,NULL AS projectId,NULL AS itemId FROM bots WHERE home_thread_id=${threadId}
-      UNION SELECT bot_id,NULL,NULL FROM bot_previous_homes WHERE thread_id=${threadId}
+    }>`SELECT bot_id AS botId,NULL AS projectId,NULL AS itemId FROM bot_home_sessions WHERE thread_id=${threadId}
       UNION SELECT i.bot_id,i.project_id,i.id FROM bot_items i JOIN bot_attempts a ON a.item_id=i.id WHERE a.thread_id=${threadId}`;
     return owner ?? null;
+  });
+  const sessions = Effect.fn("BotStore.sessions")(function* (input: typeof BotChatsInput.Type) {
+    yield* requireEnabled;
+    const limit = input.limit ?? 15;
+    const rows = yield* sql<Omit<BotChat, "archived"> & { archived: number }>`
+      WITH owned(thread_id,kind,itemId,state) AS (
+        SELECT thread_id,kind,NULL,NULL FROM bot_home_sessions WHERE bot_id=${input.botId}
+        UNION ALL SELECT a.thread_id,'work',i.id,CASE WHEN a.thread_id=i.current_thread THEN i.state END FROM bot_items i JOIN bot_attempts a ON a.item_id=i.id
+          JOIN bots b ON b.id=i.bot_id WHERE i.bot_id=${input.botId} AND EXISTS(SELECT 1 FROM json_each(b.project_ids) WHERE value=i.project_id)
+      ) SELECT t.thread_id AS threadId,o.kind,substr(t.title,1,200) AS title,t.updated_at AS updatedAt,o.itemId,o.state,
+        (t.archived_at IS NOT NULL) AS archived FROM owned o JOIN orchestration_v2_projection_threads t ON t.thread_id=o.thread_id
+        WHERE t.deleted_at IS NULL AND ${input.threadId ? sql`t.thread_id=${input.threadId}` : sql`1`}
+        ORDER BY (o.kind='home') DESC,archived,t.updated_at DESC,t.thread_id LIMIT ${limit + 1} OFFSET ${input.offset ?? 0}`;
+    return {
+      chats: rows.slice(0, limit).map((row) => ({ ...row, archived: !!row.archived })),
+      hasMore: rows.length > limit,
+    };
   });
   const directory = Effect.fn("BotStore.directory")(function* (
     input: typeof BotDirectoryInput.Type,
@@ -370,15 +392,14 @@ const make = Effect.gen(function* () {
     const edges = yield* sql<{
       source: string;
       target: string;
-    }>`SELECT DISTINCT coalesce(h.id,previous.bot_id,source.bot_id) AS source,target.bot_id AS target
+    }>`SELECT DISTINCT coalesce(h.bot_id,source.bot_id) AS source,target.bot_id AS target
       FROM bot_items target
-      LEFT JOIN bots h ON h.home_thread_id=target.source_thread_id
-      LEFT JOIN bot_previous_homes previous ON previous.thread_id=target.source_thread_id
+      LEFT JOIN bot_home_sessions h ON h.thread_id=target.source_thread_id
       LEFT JOIN bot_attempts attempt ON attempt.thread_id=target.source_thread_id
       LEFT JOIN bot_items source ON source.id=attempt.item_id
       WHERE target.state NOT IN ('done','cancelled','stopping')
-      AND coalesce(h.id,previous.bot_id,source.bot_id) IS NOT NULL
-      AND coalesce(h.id,previous.bot_id,source.bot_id)<>target.bot_id`;
+      AND coalesce(h.bot_id,source.bot_id) IS NOT NULL
+      AND coalesce(h.bot_id,source.bot_id)<>target.bot_id`;
     const reachable = new Set<string>();
     const frontier = [input.botId];
     while (frontier.length) {
@@ -712,6 +733,7 @@ const make = Effect.gen(function* () {
     turnOwner,
     validateHandoff,
     directory,
+    sessions,
     save,
     memory,
     saveMemory,

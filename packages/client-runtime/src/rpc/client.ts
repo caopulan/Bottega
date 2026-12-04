@@ -79,6 +79,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.botRemovalPlan
   | typeof WS_METHODS.botsDirectory
   | typeof WS_METHODS.botsProfile
+  | typeof WS_METHODS.botChats
   | typeof WS_METHODS.botWorkList
   | typeof WS_METHODS.botWorkDetail
   | typeof WS_METHODS.botProposals

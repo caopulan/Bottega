@@ -31,9 +31,11 @@ export function useOpenShowAi() {
 export function ShowAiOpenButton({
   threadRef,
   label,
+  compactLabel = false,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly label: string;
+  readonly compactLabel?: boolean;
 }) {
   const { environmentId } = threadRef;
   const gt = useGT();
@@ -55,7 +57,7 @@ export function ShowAiOpenButton({
       }}
     >
       <Library />
-      <span className="truncate">{label}</span>
+      <span className={compactLabel ? "hidden truncate sm:inline" : "truncate"}>{label}</span>
     </Button>
   );
 }
