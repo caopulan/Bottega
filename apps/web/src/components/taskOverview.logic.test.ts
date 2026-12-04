@@ -3,7 +3,8 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { expect, it } from "vite-plus/test";
 import { makeThreadFixture } from "../test-fixtures";
 import {
-  groupTaskBoards,
+  buildTaskBoards,
+  taskDeviceHues,
   indexTaskSessions,
   selectTaskOverview,
   TASK_ACTIVITY_WINDOW_MS,
@@ -44,31 +45,27 @@ it("keeps physical projects and their sessions on the right machine, including e
     { ...project, id: ProjectId.make("empty"), customGroup: null },
     { ...project, environmentId: remote },
   ];
-  const boards = (elapsed: number) => groupTaskBoards(projects, index, () => now + elapsed);
+  const boards = (elapsed: number) => buildTaskBoards(projects, index, () => now + elapsed);
   const result = boards(0);
-  expect(result.map((d) => d.environmentId)).toEqual([local, remote]);
-  expect(result[0]?.tags.map((s) => s.tag?.name ?? null)).toEqual(["Design", null]);
-  expect(result[0]?.tags[0]?.boards[0]?.sessions.map((s) => s.thread.id)).toEqual([
-    "busy",
-    "same-id",
-    "boundary",
+  expect(result.map((b) => [b.project.environmentId, b.project.id])).toEqual([
+    [local, project.id],
+    [local, "empty"],
+    [remote, project.id],
   ]);
-  expect(result[0]?.tags[1]?.boards[0]?.sessions).toEqual([]);
-  expect(result[1]?.tags[0]?.boards[0]?.sessions.map((s) => s.thread)).toEqual([elsewhere]);
-  expect(boards(1)[0]?.tags[0]?.boards[0]?.sessions.map((s) => s.thread.id)).toEqual([
-    "busy",
-    "same-id",
-  ]);
+  expect(result[0]?.sessions.map((s) => s.thread.id)).toEqual(["busy", "same-id", "boundary"]);
+  expect(result[1]?.sessions).toEqual([]);
+  expect(result[2]?.sessions.map((s) => s.thread)).toEqual([elsewhere]);
+  expect(boards(1)[0]?.sessions.map((s) => s.thread.id)).toEqual(["busy", "same-id"]);
 });
 
-it("puts the busiest devices, tags and projects first, then lists every idle project once", () => {
+it("keeps tags contiguous across devices and ranks the active and idle boards independently", () => {
   const now = "2026-01-01T12:00:00Z";
   const local = EnvironmentId.make("local");
   const remote = EnvironmentId.make("remote");
   const quiet = EnvironmentId.make("quiet");
   const projects: EnvironmentProject[] = [];
   const threads: ReturnType<typeof makeThreadFixture>[] = [];
-  function add(environmentId: EnvironmentId, id: string, tag: string, count: number) {
+  function add(environmentId: EnvironmentId, id: string, tag: string | null, count: number) {
     const projectId = ProjectId.make(id);
     projects.push({
       environmentId,
@@ -79,7 +76,7 @@ it("puts the busiest devices, tags and projects first, then lists every idle pro
       scripts: [],
       createdAt: now,
       updatedAt: now,
-      customGroup: { id: tag, name: tag, icon: null },
+      customGroup: tag === null ? null : { id: tag, name: tag, icon: null },
     });
     for (let i = 0; i < count; i++) {
       threads.push(
@@ -99,23 +96,40 @@ it("puts the busiest devices, tags and projects first, then lists every idle pro
   add(local, "approval", "Studio", 1);
   add(local, "small", "Alpha", 1);
   add(local, "busy", "Studio", 3);
-  const devices = groupTaskBoards(projects, indexTaskSessions(threads, new Set()), () =>
+  add(remote, "remote-studio", "Studio", 2);
+  add(quiet, "another-idle", "Studio", 0);
+  add(local, "untagged", null, 4);
+  add(local, "untagged-idle", null, 0);
+  const boards = buildTaskBoards(projects, indexTaskSessions(threads, new Set()), () =>
     Date.parse(now),
   );
-  const overview = selectTaskOverview(devices, null, null);
+  const view = (device: EnvironmentId | null, tag: string | null) =>
+    selectTaskOverview(boards, device, tag, (a, b) => a.localeCompare(b));
+  const overview = view(null, null);
+  const ids = (list: readonly { project: EnvironmentProject }[]) => list.map((b) => b.project.id);
   expect(overview.deviceIds).toEqual([local, remote, quiet]);
-  const titles = (view: typeof overview) =>
-    view.sections.flatMap((d) => d.tags.flatMap((t) => t.boards.map((b) => b.project.id)));
   expect(overview.selectableTags.map((t) => t.name)).toEqual(["Studio", "Alpha"]);
-  expect(overview.sections.filter((s) => s.hasActivity).map((s) => s.environmentId)).toEqual([
-    local,
-    remote,
+  expect(ids(overview.activeBoards)).toEqual([
+    "busy",
+    "remote-studio",
+    "approval",
+    "untagged",
+    "other",
+    "small",
   ]);
-  expect(titles(overview).slice(0, 4)).toEqual(["busy", "approval", "small", "other"]);
-  expect(titles(overview).slice(4).sort()).toEqual(["dormant", "idle"]);
-  expect([overview.projectCount, overview.sessionCount]).toEqual([6, 7]);
-  const filtered = selectTaskOverview(devices, null, "Alpha");
+  expect(ids(overview.idleBoards)).toEqual(["idle", "another-idle", "dormant", "untagged-idle"]);
+  expect(overview.sessionCount).toBe(13);
+  const filtered = view(null, "Alpha");
   expect(filtered.deviceIds).toEqual([remote, local, quiet]);
-  expect(titles(filtered)).toEqual(["other", "small", "dormant"]);
-  expect([filtered.projectCount, filtered.sessionCount]).toEqual([3, 3]);
+  expect(ids(filtered.activeBoards)).toEqual(["other", "small"]);
+  expect(ids(filtered.idleBoards)).toEqual(["dormant"]);
+  expect(filtered.sessionCount).toBe(3);
+  expect(ids(view(remote, null).activeBoards)).toEqual(["other", "remote-studio"]);
+});
+
+it("assigns distinct device colors independent of incoming order and activity rank", () => {
+  const ids = Array.from({ length: 16 }, (_, n) => EnvironmentId.make("device-" + n));
+  const hues = taskDeviceHues(ids);
+  expect(new Set(hues.values()).size).toBe(ids.length);
+  expect(taskDeviceHues(ids.toReversed())).toEqual(hues);
 });

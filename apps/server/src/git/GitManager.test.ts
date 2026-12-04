@@ -4481,9 +4481,8 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       yield* runGit(repoDir, ["commit", "--allow-empty", "-m", "Started work"]);
       const startedTip = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
       const gate = {
-        // The push's own status read, after it learned which branch is checked out.
-        matches: (args: ReadonlyArray<string>) =>
-          args.join(" ") === "rev-list --left-right --count HEAD...@{upstream}",
+        // Hold the successful push before the manager checks which branch would open the PR.
+        matches: (args: ReadonlyArray<string>) => args[0] === "push",
         reached: yield* Deferred.make<void>(),
         release: yield* Deferred.make<void>(),
       };

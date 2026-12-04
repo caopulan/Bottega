@@ -13459,11 +13459,9 @@
   "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
   "2b3d8731825cb7ae": "Vue des tâches",
   "8034b8a34aa8d824": "Ouvrir {project}",
-  "54dcdec7a059035b": "Aucune session récente",
   "6f7d124a0b11b512": "30 dernières minutes",
   "f5ed9353091ba8a9": "Tous les appareils",
   "73c0239a7a5c5820": "Toutes les étiquettes",
-  "13753e93de46200a": "Sans groupe",
   "aa472c4648c09ebd": "Aucun projet pour le moment",
   "89af799152f56cde": "{count, plural, one {{count} session active} other {{count} sessions actives}}"
 }

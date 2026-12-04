@@ -164,7 +164,6 @@ it.each(["blocked", "refusedLater"] as const)(
   },
 );
 
-await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
 it("cancels a new citation while dictation makes the composer read-only", async () => {
   const editorRef = createRef<ComposerPromptEditorHandle>();
   await using screen = await render(<Composer question={false} editorRef={editorRef} disabled />);

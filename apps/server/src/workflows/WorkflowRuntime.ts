@@ -105,12 +105,13 @@ interface Evaluation {
 const evaluating = new NodeAsyncHooks.AsyncLocalStorage<Evaluation>();
 // Counts loads across runtimes: one started again would otherwise get back the modules of the last.
 let loads = 0;
+const workflowLoadQuery = (id: number) => `?t3-workflow-load=${id}`;
 const required = NodeModule.createRequire(import.meta.url);
 
 // A load's query reaches only the workflow file itself, so a file it imports would keep its first version.
 // Packages keep theirs: they do not change while the server runs.
 let reloadingImports: NodeModule.ModuleHooks | undefined;
-/** The local files each watched load imported, by its `?n`, so a rescan sees a helper change. */
+/** The local files each watched load imported, by its load query, so a rescan sees a helper change. */
 const importsOf = new Map<string, Set<string>>();
 const reloadImports = () => {
   reloadingImports ??= NodeModule.registerHooks({
@@ -218,7 +219,7 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
 ) {
   const path = yield* Path.Path;
   const file = path.resolve(module);
-  const url = NodeURL.pathToFileURL(file).href + (load === 0 ? "" : `?t3-workflow-load=${load}`);
+  const url = NodeURL.pathToFileURL(file).href + (load === 0 ? "" : workflowLoadQuery(load));
   const definitions = yield* Effect.tryPromise({
     try: () => {
       const evaluation: Evaluation = { registered: [], open: true };
@@ -456,11 +457,12 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   const load = Effect.fn("WorkflowRuntime.load")(function* (from: string, name: string) {
     const load = ++loads;
     const imports = new Set<string>();
-    importsOf.set(`?${load}`, imports);
+    const query = workflowLoadQuery(load);
+    importsOf.set(query, imports);
     const definitions = yield* loadDefinitions(from, load).pipe(
       Effect.provideContext(services),
       Effect.result,
-      Effect.ensuring(Effect.sync(() => importsOf.delete(`?${load}`))),
+      Effect.ensuring(Effect.sync(() => importsOf.delete(query))),
     );
     const helpers = [...imports].toSorted();
     return definitions._tag === "Failure"
