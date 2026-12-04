@@ -2,7 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ResourceTelemetryProcess } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { getTranslationsSnapshot, GTProvider, initializeGT, useMessages } from "gt-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
+import frTranslations from "../../i18n/translations/fr.json";
 import {
   formatCpuTime,
   formatSamplingStatus,
@@ -73,6 +77,33 @@ describe("formatCpuTime", () => {
 });
 
 describe("formatSamplingStatus", () => {
+  it("uses grammatical French for live sampling intervals", async () => {
+    initializeGT({
+      defaultLocale: "en",
+      locales: ["en", "fr"],
+      loadTranslations: async () => frTranslations,
+    });
+    const translations = await getTranslationsSnapshot("fr");
+    function SamplingLabels() {
+      const messages = useMessages();
+      return [1_000, 5_000, 15_000]
+        .map((intervalMs) => formatSamplingStatus(intervalMs, messages))
+        .join("\n");
+    }
+
+    expect(
+      renderToStaticMarkup(
+        createElement(GTProvider, { locale: "fr", translations }, createElement(SamplingLabels)),
+      ),
+    ).toBe(
+      [
+        "Échantillonnage à intervalles de 1 seconde",
+        "Échantillonnage toutes les 5 secondes",
+        "Échantillonnage toutes les 15 secondes",
+      ].join("\n"),
+    );
+  });
+
   it("reads an idle interval as on demand rather than every 0 ms", () => {
     expect([0, 500, 2_000].map((intervalMs) => formatSamplingStatus(intervalMs))).toEqual([
       "Sampling on demand",

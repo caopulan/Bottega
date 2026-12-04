@@ -163,6 +163,13 @@ describe("wordsHast", () => {
     expect(wordsHtml(markdown)).toBe(html);
   });
 
+  it("handles CR-only and CRLF line endings for list item indented code and looseness", () => {
+    expect(wordsHtml("-\r       code")).toBe(wordsHtml("-\n       code"));
+    expect(wordsHtml("-\r       code")).toContain("<pre><code>");
+    expect(wordsHtml("-      a\r\r-      b")).toBe(wordsHtml("-      a\n\n-      b"));
+    expect(wordsHtml("-      a\r\n-      b")).toBe(wordsHtml("-      a\n-      b"));
+  });
+
   it("breaks soft lines as remark-breaks did", () => {
     const markdown = "one\ntwo **three\nfour**\n\n- item\n  next\n  - sub\n\n```\nkept\nlines\n```";
     expect(wordsHtml(markdown, { breaks: true })).toBe(
@@ -242,6 +249,21 @@ describe("wordsHast", () => {
       '<p dir="ltr">a &#x3C;b>x&#x3C;/b> and <a href="https://a.dev">https://a.dev</a></p>',
     );
   });
+
+  it.each(["tfoot", "tbody"])(
+    "keeps an explicit %s outside implicit table row groups",
+    (section) => {
+      const first = "<tr><td>One</td></tr>";
+      const explicit = `<${section}><tr><td>Total</td></tr></${section}>`;
+      const last = "<tr><td>Two</td></tr>";
+      expect(wordsHtml(`<table>${first}${explicit}</table>`)).toBe(
+        `<table dir="ltr"><tbody>${first}</tbody>${explicit}</table>`,
+      );
+      expect(wordsHtml(`<table>${first}\n${last}${explicit}${last}</table>`)).toBe(
+        `<table dir="ltr"><tbody>${first}\n${last}</tbody>${explicit}<tbody>${last}</tbody></table>`,
+      );
+    },
+  );
 
   it("flattens a preview to one line of text and math, within its length", () => {
     const preview = { fallback: "Thinking", maxLength: 24 };
@@ -373,6 +395,18 @@ describe("wordsHast", () => {
     expect(wordsHtml('<a href="https://x.dev/?q=1&copy=2&amp;b">x</a>')).toContain(
       'href="https://x.dev/?q=1&#x26;copy=2&#x26;b"',
     );
+    const fold = (attributes: string) =>
+      wordsHast(
+        `<details ${attributes}>\n<summary>Example</summary>\nHidden\n</details>`,
+        ASSISTANT,
+      ).children[0];
+    const closed = fold("data-label=hello\u00a0open");
+    expect(closed).toMatchObject({ tagName: "details" });
+    expect(closed).not.toHaveProperty("properties.open");
+    expect(fold('data-label=hello\u00a0world\tOPEN="false"')).toMatchObject({
+      tagName: "details",
+      properties: { open: true },
+    });
   });
 
   it("treats only Words' own directives as directives", () => {

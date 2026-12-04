@@ -125,6 +125,23 @@ describe("resolveAddressBarInput", () => {
       "https://search.example/?q=a%26b&lang=en",
     );
   });
+
+  it.each([
+    "10.0.0.0/8 vs 172.16.0.0/12",
+    "127.0.0.0/8 loopback range",
+    "1.1.1.1/ dns",
+    "localhost:3000 is not responding",
+    "16:9/4:3 aspect ratio",
+    "user@localhost:3000/a b",
+    "localhost:3000\\a b",
+    "//div/span text",
+    "http: status codes",
+    "https: certificate error",
+  ])("searches for text with spaces that only resembles an address: %s", (input) => {
+    expect(resolveAddressBarInput(input)).toBe(
+      `https://duckduckgo.com/?q=${encodeURIComponent(input)}`,
+    );
+  });
 });
 
 describe("resolveSearchUrlTemplate", () => {
@@ -202,5 +219,21 @@ describe("normalizePreviewUrl", () => {
     }
     expect(normalizePreviewUrl("localhost:3000")).toBe("http://localhost:3000/");
     expect(normalizePreviewUrl("devbox:8080")).toBe("https://devbox:8080/");
+  });
+
+  it.each([
+    ["http:127.0.0.1:44605/health", "http://127.0.0.1:44605/health"],
+    ["https:example.com/path", "https://example.com/path"],
+  ])("keeps the host of slashless %s", (input, expected) => {
+    expect(normalizePreviewUrl(input)).toBe(expected);
+    expect(resolveAddressBarInput(input)).toBe(expected);
+  });
+
+  it.each([
+    ["http:8080", "https://http:8080/"],
+    ["https:8443/health", "https://https:8443/health"],
+  ])("preserves the bare host and port in %s", (input, expected) => {
+    expect(normalizePreviewUrl(input)).toBe(expected);
+    expect(resolveAddressBarInput(input)).toBe(expected);
   });
 });

@@ -1,10 +1,10 @@
 # 官方更新待办
 
-审查进度已到 [v0.1.14-nightly.20261202.5611](https://github.com/pingdotgg/t3code/releases/tag/v0.1.14-nightly.20261202.5611)。5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。
+审查进度已到 [v0.1.14-nightly.20261203.5677](https://github.com/pingdotgg/t3code/releases/tag/v0.1.14-nightly.20261203.5677)。5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。5611 至 5677 的五个已发布 Nightly 共 353 笔。本轮合入275笔，已有保护并已核验3笔，部分合入1笔，需要决定12笔，待适配与验证38笔，技术暂缓12笔，当前不适用12笔。
 
 按功能查阅下面的记录。每个条目保留官方来源、现行行为和重看条件。[编辑台账](upstream/backlog.json) · [下次怎样核对](#维护方式)
 
-## 待决定（16）
+## 待决定（25）
 
 - **活跃会话占用 checkout 时提交到新分支**（Git 与工作树）
 
@@ -102,7 +102,61 @@
 
   **重看条件**　需要在服务崩溃后回收通用子进程时，用短命令与长期开发服务器分别验收。 [#45965](https://github.com/pingdotgg/t3code/pull/45965) [b7635d25](https://github.com/pingdotgg/t3code/commit/b7635d253c9debd3280bc905fa770894edc01282)
 
-## 已合入一部分（7）
+- **多个仓库的任务目录参加“已合并或无改动”清理**（Git 与工作树）
+
+  当前任务目录按闲置、收尾或删除规则处理。官方新增按主仓和各附属 checkout 的提交状态删除整个任务目录，启用既有规则的用户会有更多目录被清走。
+
+  **重看条件**　决定是否扩大自动删除范围，再用含未推送提交、分叉远端和正在运行的会话做保留测试。 [#47898](https://github.com/pingdotgg/t3code/pull/47898) [9a46fb5e](https://github.com/pingdotgg/t3code/commit/9a46fb5e67f31d1ede72219b696789633881deaf)
+
+- **将系统级 Antigravity MCP 配置带进独立配置目录**（Provider 与 MCP）
+
+  本版区分账号和独立 Provider 实例。官方会把 ~/.gemini/config/mcp_config.json 链入独立目录，原来只配在用户全局的工具也可能出现在该实例里。
+
+  **重看条件**　确定全局工具应对哪些账号和委派任务可见，再验证清除或替换配置的行为。 [#47994](https://github.com/pingdotgg/t3code/pull/47994) [300daeb7](https://github.com/pingdotgg/t3code/commit/300daeb7f391f3405e6c9c82abfb44ee1e30f285)
+
+- **iOS 输入框横拖选择文字**（移动端）
+
+  输入框已有焦点时，横拖会优先选字，并改变同一区域的返回手势。
+
+  **重看条件**　确定文字选区与系统返回手势的优先级后，在窄屏实测。 [#44048](https://github.com/pingdotgg/t3code/pull/44048) [bcf08fe2](https://github.com/pingdotgg/t3code/commit/bcf08fe20e24cdaae79e3b1c39fa83e27ec11c3e)
+
+- **iPhone 滚动聊天记录时收起键盘**（移动端）
+
+  采用官方行为后，开始拖动列表会收键盘，边看上文边打字的操作也会改变。
+
+  **重看条件**　确定键盘应保持还是收起，并在实际设备测试输入、滚动与恢复焦点。 [#47170](https://github.com/pingdotgg/t3code/pull/47170) [30d67b1c](https://github.com/pingdotgg/t3code/commit/30d67b1c95e11b93dad0ffc2210adb72197ac67b)
+
+- **运行中的 Agent 在手机清单里置前**（移动端）
+
+  会改变现有 Agent 清单的排序和每一项的位置。
+
+  **重看条件**　决定是否优先展示活动 Agent，再检查运行状态变化时的列表定位。 [#47690](https://github.com/pingdotgg/t3code/pull/47690) [c383a39e](https://github.com/pingdotgg/t3code/commit/c383a39e60b07e6b17ea2c819ca48fadd399e0cc)
+
+- **窄栏和差异评论中 Escape 的优先级**（快捷键与面板）
+
+  这两项涉及中断当前轮、关闭窄面板和取消正在编辑的评论。需要在 fork 的全局快捷键和面板处理器上统一三种操作的顺序。
+
+  **重看条件**　确定优先级，实际验证正在生成、编辑评论和普通浏览三种状态。 [#47846](https://github.com/pingdotgg/t3code/pull/47846) [ba712c21](https://github.com/pingdotgg/t3code/commit/ba712c218695702a4d2c9689d9a3bbce3152a7a8) · [#48148](https://github.com/pingdotgg/t3code/pull/48148) [ee25688e](https://github.com/pingdotgg/t3code/commit/ee25688e260cb1c086f6c831e8eb2745292c7524)
+
+- **“恢复本机默认设置”的作用范围**（设置与外观）
+
+  官方重置侧栏行布局、会话详情或字体平滑，并调整提醒选项排序是否算修改。fork 有自己的紧凑侧栏和详情设置，重置会改变用户已经保存的选项。
+
+  **重看条件**　逐项决定哪些本机偏好归入重置，以及哪些排序要保留。 [#47764](https://github.com/pingdotgg/t3code/pull/47764) [d771f9f2](https://github.com/pingdotgg/t3code/commit/d771f9f20142ed00a4ecee5451e9745939e4aafd) · [#47853](https://github.com/pingdotgg/t3code/pull/47853) [6b94e866](https://github.com/pingdotgg/t3code/commit/6b94e86631389575dec8f5115849fc6641a67fe6) · [#47970](https://github.com/pingdotgg/t3code/pull/47970) [6b12843c](https://github.com/pingdotgg/t3code/commit/6b12843cbe5cb98b21d3ba17e9dcb93adba1e481)
+
+- **一键更新时重新拉取服务器最新版本**（发布与服务）
+
+  官方会发现并更新到比界面上次检查更晚的服务器版。私有分发沿用自己的安装、版本确认和服务地址。
+
+  **重看条件**　确认私有发布渠道和重启时机，再用私有版本源验收。 [#47141](https://github.com/pingdotgg/t3code/pull/47141) [e59f9db9](https://github.com/pingdotgg/t3code/commit/e59f9db9838fe0ad61d22d8e73fdfaf53f67ba5b)
+
+- **简体中文会话、暂缓和收尾术语**（翻译）
+
+  官方编辑了移动端 81 条、Web 83 条中文文案，包括“已收尾”改成“已搞定”，“暂缓”改成“稍后处理”，“运行中”改成“工作中”。整批套用会改变 fork 的状态名称。
+
+  **重看条件**　确定两端共用的术语表后按英文原文逐条映射，保留私有文案。 [#48331](https://github.com/pingdotgg/t3code/pull/48331) [420a6807](https://github.com/pingdotgg/t3code/commit/420a68070b1c4ba05c8bdb5fc2a832278285ffdc)
+
+## 已合入一部分（8）
 
 - **输入框用上箭头跨页回看提示词**（输入与草稿）
 
@@ -146,7 +200,13 @@
 
   **重看条件**　再升级富文本库时，在 iOS 和 Android 检查混合链接、Markdown 与上下文引用的首次粘贴。 [#46892](https://github.com/pingdotgg/t3code/pull/46892) [f96d66df](https://github.com/pingdotgg/t3code/commit/f96d66dfdbf886a48a516a9eabe18deef3ac6e8b)
 
-## 暂缓（2）
+- **恢复和 fork Codex 会话的推理强度**（Provider 与会话）
+
+  已验证显式恢复与 fork 都传递所选推理强度。本版仍沿用原有的首轮加载流程；上游在已卸载线程上启动首轮时的专用重新加载路径需要单独复核。
+
+  **重看条件**　用从进程中卸载但仍有未完成请求的线程验证首轮重试，确保保留强度和授权。 [#47811](https://github.com/pingdotgg/t3code/pull/47811) [33369749](https://github.com/pingdotgg/t3code/commit/33369749ea81d5e87c98339aeb9bf9b57def2bdf)
+
+## 暂缓（12）
 
 - **升级 Cursor SDK 与对应平台补丁**（Agent 与模型）
 
@@ -160,10 +220,70 @@
 
   **重看条件**　能为自有翻译键建立映射并在桌面、Web、移动端验证生成结果时，单独升级。 [#46460](https://github.com/pingdotgg/t3code/pull/46460) [b4b58d23](https://github.com/pingdotgg/t3code/commit/b4b58d231cb14c83ce12820c5475546d6db13d4e)
 
-## 历史记录待核对（417）
+- **Effect 4.2 与本版进程、SQLite 补丁**（依赖与运行时）
+
+  本版锁定 Effect 4.1.5，并带有自己的平台补丁。官方升级同时修改了 78 个文件，直接替换会改变进程启动和运行时边界。
+
+  **重看条件**　在独立升级中重放本版补丁，验证 Windows 和 Linux 进程退出、SQLite 与打包。 [#47767](https://github.com/pingdotgg/t3code/pull/47767) [42dbf4de](https://github.com/pingdotgg/t3code/commit/42dbf4debc8947d47181098969f50ea622fa409d)
+
+- **官方终端库、iOS 渲染引擎和长按删除**（移动端）
+
+  涉及 WebAssembly、Android 原生库及 iOS XCFramework。iOS 从现有终端实现切换到底层库会影响按键、重复删除和渲染，单测不能验收整个替换。
+
+  **重看条件**　设备访问可用后验证 iOS 与 Android 的选区、粘贴、长按删除、尺寸变化和各 ABI，再替换二进制。 [#47842](https://github.com/pingdotgg/t3code/pull/47842) [6d49f5ec](https://github.com/pingdotgg/t3code/commit/6d49f5ec95f402cc6b88980af924cdaf732140b8) · [#47914](https://github.com/pingdotgg/t3code/pull/47914) [08acacd3](https://github.com/pingdotgg/t3code/commit/08acacd321992e44731d4424fa267a3e787b6a3f) · [#46951](https://github.com/pingdotgg/t3code/pull/46951) [18884987](https://github.com/pingdotgg/t3code/commit/18884987f5152de4adc7cff4b2273f77f781bd4b)
+
+- **行内数学解析失败时允许换行**（移动端）
+
+  官方更新打包在富文本库 .20。本版保留 .19 的混合链接复制能力；比对确认修改前的四个数学渲染源文件与 .19 相同，可以单独移植。
+
+  **重看条件**　把四个文件的差异回移到 .19，用 iOS 设备验证窄屏换行及复制链接。 [#44813](https://github.com/pingdotgg/t3code/pull/44813) [fda9e005](https://github.com/pingdotgg/t3code/commit/fda9e005ca0e816c070439e556db0b8a295b4344)
+
+- **Android 后台进程退出后接收系统分享**（移动端）
+
+  冷启动涉及原生 Intent 与 JS 接收时序，当前 T3 环境关闭 Agent 设备访问。
+
+  **重看条件**　在 Android 上实际终止后台进程，再用系统分享发起冷启动并验证只接收一次。 [#47252](https://github.com/pingdotgg/t3code/pull/47252) [7c34669e](https://github.com/pingdotgg/t3code/commit/7c34669e94dd59cb22f2e2b1aeffa042d1b31687)
+
+- **Android 将视频保存到相册**（移动端）
+
+  涉及原生媒体保存、Android 权限和用户明确选择的目标；本轮无可操作 Android 设备。
+
+  **重看条件**　用设备验证首次授权、拒绝、成功保存和原有分享入口。 [#47253](https://github.com/pingdotgg/t3code/pull/47253) [6a4651b2](https://github.com/pingdotgg/t3code/commit/6a4651b206788c3f21dafc7b950bcced57e05ee6)
+
+- **裁剪服务器制品中的 WASM 与 musl 文件**（发布与服务）
+
+  需要确认私有服务器归档在 WSL、Linux 和桌面内嵌运行时都能加载搜索组件。
+
+  **重看条件**　用私有发布流程生成各架构归档并在对应系统启动后再裁剪。 [#46395](https://github.com/pingdotgg/t3code/pull/46395) [9d6d77ed](https://github.com/pingdotgg/t3code/commit/9d6d77edb5f7834e36575472272108c6fbe7e566)
+
+- **对未变化的仓库复用上一轮检查点**（性能与编排）
+
+  本版有独立的检查点索引和竞态保护。原补丁要求缺少的复制引用接口；误判“未变化”会影响以后回退时恢复的文件。
+
+  **重看条件**　先用多个仓库覆盖已暂存、未暂存、未跟踪、忽略文件和晚到写入，逐文件验证回退，再比较首轮和后续耗时。 [#48231](https://github.com/pingdotgg/t3code/pull/48231) [59d84c03](https://github.com/pingdotgg/t3code/commit/59d84c03d6246a62afc5148c590b307b8ffd1560)
+
+- **读取过长会话时提示如何继续**（代理与 MCP）
+
+  分页协议支持读取后续内容。官方新增的代理提示尚待真实模型验证。
+
+  **重看条件**　用截断的会话检查代理能按返回偏移接着读取，并覆盖消息和活动两种视图。 [#47602](https://github.com/pingdotgg/t3code/pull/47602) [758f73a7](https://github.com/pingdotgg/t3code/commit/758f73a7103c0efda3e9a4a333bde0c7a7119cce)
+
+- **将非工具主题的反馈归入通用类别**（代理与 MCP）
+
+  叉仓仍要求反馈主题属于支持的类别。新规则的真实模型评测因本机评测服务未运行而未完成。
+
+  **重看条件**　恢复评测服务后运行 feedback-device-cli-subject，检查设备 CLI 报告归类与提交次数。 [#47721](https://github.com/pingdotgg/t3code/pull/47721) [b020481e](https://github.com/pingdotgg/t3code/commit/b020481e35c72c07183cec265dcde54e618e906a)
+
+- **合并成功但读取状态失败时提示代理**（工单与 PR）
+
+  合并后的状态读取仍可能返回错误。官方改动会扩展 MCP 返回结构，真实模型评测尚未完成。
+
+  **重看条件**　运行 merge-done-state-unread，确认代理遇到回读失败时只查询状态。 [#47726](https://github.com/pingdotgg/t3code/pull/47726) [46b51ce6](https://github.com/pingdotgg/t3code/commit/46b51ce6d4a9bd276d92f0f91a07c1f4b0f53c16)
+
+## 历史记录待核对（439）
 
 <details>
-<summary>项目与工作目录（7）</summary>
+<summary>项目与工作目录（8）</summary>
 
 - **编辑项目动作期间该动作被删除时阻止保存**（项目与工作目录）
 
@@ -207,10 +327,16 @@
 
   **重看条件**　在两个项目使用不同动作后改动其中之一。 [#44208](https://github.com/pingdotgg/t3code/pull/44208) [2e90f754](https://github.com/pingdotgg/t3code/commit/2e90f754137f78dcaa06deb750bb5686a5dc81dc)
 
+- **长按 Enter 添加目录时保留新草稿的目标项目**（项目与工作目录）
+
+  本版将新建草稿与明确移动已有草稿分成两个入口，添加项目的异步视图结构不同。
+
+  **重看条件**　在两个入口分别长按 Enter，并验证既有草稿与附件没有换错项目。 [#48062](https://github.com/pingdotgg/t3code/pull/48062) [dbc5fe70](https://github.com/pingdotgg/t3code/commit/dbc5fe708254f0f517ec8720c831e56e0e5cdca4)
+
 </details>
 
 <details>
-<summary>Git 与工作树（21）</summary>
+<summary>Git 与工作树（25）</summary>
 
 - **跳过一次读取后及时刷新 Changes 面板**（Git 与工作树）
 
@@ -338,10 +464,34 @@
 
   **重看条件**　用 Windows 路径元数据及实际含末尾空白的工作树核对识别和缓存命中。 [#43536](https://github.com/pingdotgg/t3code/pull/43536) [c2fcbd79](https://github.com/pingdotgg/t3code/commit/c2fcbd79523e0731a6d0ed354c3ec1e36713bb88) · [#43592](https://github.com/pingdotgg/t3code/pull/43592) [0894b42f](https://github.com/pingdotgg/t3code/commit/0894b42f111f9fdbfb6b5df1e32ce930ab213854)
 
+- **分支切换时的推送计数和新分支提交**（Git 与工作树）
+
+  本版发布操作绑定用户确认时的分支。此处还涉及计数所用的来源引用及新建分支的起点，需要与已有并发保护共同验证。
+
+  **重看条件**　在推送前后切换分支、移动同名引用并保留其他暂存文件，分别比对计数和提交归属。 [#47553](https://github.com/pingdotgg/t3code/pull/47553) [267d1b3d](https://github.com/pingdotgg/t3code/commit/267d1b3d8b8668f123ac36dda0b8ae702cc22ad0) · [#47617](https://github.com/pingdotgg/t3code/pull/47617) [4e2e266b](https://github.com/pingdotgg/t3code/commit/4e2e266b3d10bbf26f0dc80d339fecb53c2a45ff)
+
+- **切换、重连和后续消息后的 worktree 准备状态**（Git 与工作树）
+
+  本版的移动端准备状态和 Web 入口按现有运行及会话恢复，和上游用于标识每次重试的状态不同。
+
+  **重看条件**　同一会话连续重试两次，覆盖晚到失败、重连和下一轮已发送三种情形。 [#47530](https://github.com/pingdotgg/t3code/pull/47530) [f75db5be](https://github.com/pingdotgg/t3code/commit/f75db5be1bbb369727fe83c3882b34b6a9cce3df) · [#47563](https://github.com/pingdotgg/t3code/pull/47563) [2366bf47](https://github.com/pingdotgg/t3code/commit/2366bf47a2b740b445aeb9e013e5f0f78e5960f3) · [#47540](https://github.com/pingdotgg/t3code/pull/47540) [3723edab](https://github.com/pingdotgg/t3code/commit/3723edaba5b9c58408fcb4ae6df1dd7a7062ccdd) · [#47816](https://github.com/pingdotgg/t3code/pull/47816) [53988a54](https://github.com/pingdotgg/t3code/commit/53988a546d17edf40d12ecd561b623c094780a15)
+
+- **分支选择器、外部 Git 操作和离线缓存**（Git 与工作树）
+
+  涉及外部 fetch、仓库初始化、创建或删除分支及离线重新打开。fork 按环境、仓库和 worktree 隔离缓存，服务端广播与客户端视图要一起适配。
+
+  **重看条件**　在两个仓库中用外部 Git 修改 refs，分别测在线刷新、离线保留和重连后的选择。 [#47608](https://github.com/pingdotgg/t3code/pull/47608) [5f000e19](https://github.com/pingdotgg/t3code/commit/5f000e19420551a3ce6a102ec7390b759095074d) · [#47624](https://github.com/pingdotgg/t3code/pull/47624) [5faaaa45](https://github.com/pingdotgg/t3code/commit/5faaaa4564d4ed6897f01a7141c3f2751eac41cb) · [#47714](https://github.com/pingdotgg/t3code/pull/47714) [59b69dff](https://github.com/pingdotgg/t3code/commit/59b69dff531acd79127c859e0c4268b4a9350bab) · [#47717](https://github.com/pingdotgg/t3code/pull/47717) [2872c5b7](https://github.com/pingdotgg/t3code/commit/2872c5b71078b2abdfed3042aad665dcc72cc004) · [#47730](https://github.com/pingdotgg/t3code/pull/47730) [951f1f89](https://github.com/pingdotgg/t3code/commit/951f1f899ad993a5db62736b27f3b835543eb207)
+
+- **恢复的 checkout 跨终端、重启及重复启动执行设置脚本**（Git 与工作树）
+
+  本版已有按会话记录重建结果的逻辑。官方还依赖可跨进程恢复的标记；混用两者可能漏跑或重复执行设置脚本。
+
+  **重看条件**　验证两个会话共享目录、脚本部分失败、服务中断和下次进入终端。 [#47685](https://github.com/pingdotgg/t3code/pull/47685) [60f5ae46](https://github.com/pingdotgg/t3code/commit/60f5ae46362ae8f23dda7008e28095a4980274f3) · [#47681](https://github.com/pingdotgg/t3code/pull/47681) [7c9c61be](https://github.com/pingdotgg/t3code/commit/7c9c61be62efc463d69b4c74acb0ca393de9b8cf) · [#47694](https://github.com/pingdotgg/t3code/pull/47694) [2cd40749](https://github.com/pingdotgg/t3code/commit/2cd407492583cccd698692dab127ebab25c6789a)
+
 </details>
 
 <details>
-<summary>会话生命周期（11）</summary>
+<summary>会话生命周期（10）</summary>
 
 - **长历史加载错误消息在时间线内换行**（会话生命周期）
 
@@ -402,12 +552,6 @@
   本版的 markdownGithubAlerts.ts 仍是这笔上游修改之前的版本。
 
   **重看条件**　搜索来自旧式换行消息的可见内容与隐藏标记。 [#43468](https://github.com/pingdotgg/t3code/pull/43468) [f0d45119](https://github.com/pingdotgg/t3code/commit/f0d45119216310837bf28b08f0f0671cc024a048)
-
-- **截短的新会话标题省略号前去掉多余空格**（会话生命周期）
-
-  本版的 String.ts 仍是这笔上游修改之前的版本。
-
-  **重看条件**　创建标题在空白处截断的会话。 [#43014](https://github.com/pingdotgg/t3code/pull/43014) [cecbe8a8](https://github.com/pingdotgg/t3code/commit/cecbe8a89a18b429765bb63109ab848a72a45c7d)
 
 </details>
 
@@ -878,7 +1022,7 @@
 </details>
 
 <details>
-<summary>侧栏与导航（28）</summary>
+<summary>侧栏与导航（29）</summary>
 
 - **切换会话时取消旧标签页的拖动**（侧栏与导航）
 
@@ -1047,6 +1191,12 @@
   本版的 keybindings.ts 仍是这笔上游修改之前的版本。
 
   **重看条件**　加载带未知条件的旧配置并观察可用命令。 [#43181](https://github.com/pingdotgg/t3code/pull/43181) [be5b14d8](https://github.com/pingdotgg/t3code/commit/be5b14d842f6075624d439b46f7bdb2b6172404f)
+
+- **收尾操作期间相邻会话被删除**（侧栏与导航）
+
+  本版侧栏按项目和自定义分组选择下一个会话，上游用例依赖不同的结果列表。
+
+  **重看条件**　在另一客户端删除位于下一位置的会话，看本机是否正确选择仍存在的会话。 [#48041](https://github.com/pingdotgg/t3code/pull/48041) [629d180b](https://github.com/pingdotgg/t3code/commit/629d180bac6f7a689f3827e177de184794dab886)
 
 </details>
 
@@ -1296,7 +1446,7 @@
 </details>
 
 <details>
-<summary>工单与 PR（65）</summary>
+<summary>工单与 PR（69）</summary>
 
 - **关闭 PR 检出通知时取消后续会话切换**（工单与 PR）
 
@@ -1688,10 +1838,34 @@
 
   **重看条件**　用含制表符的实际文件名生成审查摘录。 [#43234](https://github.com/pingdotgg/t3code/pull/43234) [9853cf88](https://github.com/pingdotgg/t3code/commit/9853cf885a11acfdc0b4acb8a8dd02a6a4c77bf9)
 
+- **手输 PR 筛选条件与菜单选择联动**（工单与 PR）
+
+  本版的查询解析器和筛选菜单与上游的限定符模型有差异；不能只复制菜单改变查询含义。
+
+  **重看条件**　同时验证已输入 label、作者 @me、已有筛选和多仓切换。 [#47460](https://github.com/pingdotgg/t3code/pull/47460) [d03f33c7](https://github.com/pingdotgg/t3code/commit/d03f33c777de372aa39e71fcf19c62009a3c0e55) · [#47945](https://github.com/pingdotgg/t3code/pull/47945) [f3de72d8](https://github.com/pingdotgg/t3code/commit/f3de72d8ffbfb8056a7c9b5ac0d5439378f6d116)
+
+- **发布工单评论后恢复输入焦点**（工单与 PR）
+
+  本版评论提交有自己的乐观保存和焦点逻辑；直接套用异步回调可能在用户已切换工单后抢焦点。
+
+  **重看条件**　用延迟回复验证同一评论框、切换工单以及打开弹窗后的焦点。 [#47671](https://github.com/pingdotgg/t3code/pull/47671) [623059d5](https://github.com/pingdotgg/t3code/commit/623059d5e4c5a36221db36cd73a930e267a3fd08)
+
+- **截短 PR 过滤器时保留完整 emoji**（工单与 PR）
+
+  本版筛选偏好和路由状态格式与上游不同，显示截断不能改变持久化的 URL 和筛选键。
+
+  **重看条件**　在长 URL、保存的筛选和含旗帜的末尾分别验证显示与再次打开。 [#47907](https://github.com/pingdotgg/t3code/pull/47907) [84cb0f41](https://github.com/pingdotgg/t3code/commit/84cb0f411a33906df112c3697f9052460ab30d9d)
+
+- **避免详情栏 PR 标题和操作按钮的提示重叠**（工单与 PR）
+
+  本版的 PR 行与可点击区域不同，需要同时测试按钮、标题和键盘焦点。
+
+  **重看条件**　在窄面板和键盘导航下确认同一时刻只显示一个正确提示。 [#48117](https://github.com/pingdotgg/t3code/pull/48117) [23edd5bf](https://github.com/pingdotgg/t3code/commit/23edd5bf83519a18e85277abc618d79e07447513)
+
 </details>
 
 <details>
-<summary>工作流（17）</summary>
+<summary>工作流（18）</summary>
 
 - **按媒体类型解析 Webhook 的 JSON 请求体**（工作流）
 
@@ -1794,6 +1968,12 @@
   本版会记录工作流触及的工单与 PR。上游另存运行的主题，并通过协议、命令行和两端界面提供反查。
 
   **重看条件**　需要从工单或 PR 追踪工作流时，同时核对主题声明、持久化、权限与历史数据。 [#42517](https://github.com/pingdotgg/t3code/pull/42517) [8987ba39](https://github.com/pingdotgg/t3code/commit/8987ba39d496ade970f27f7fcf04ffe6d09121f1)
+
+- **连接建立前的工作流页面与等待问题的输入焦点**（工作流）
+
+  本版工作流详情、环境选择和问题表单结构有私有差异。原补丁同时依赖上游面板状态与新的加载顺序。
+
+  **重看条件**　验证冷连接、无 run 的深链接以及步骤迟到后仍保留输入草稿与焦点。 [#47997](https://github.com/pingdotgg/t3code/pull/47997) [1fd398ce](https://github.com/pingdotgg/t3code/commit/1fd398ce6cef5a7c8411537e4a4afe741b4de527) · [#47995](https://github.com/pingdotgg/t3code/pull/47995) [79a09644](https://github.com/pingdotgg/t3code/commit/79a096445cd74865e735d6afb38b2532976c20c1)
 
 </details>
 
@@ -2636,11 +2816,11 @@
 <details>
 <summary>开发工具（21）</summary>
 
-- **在每个浏览器测试文件前清空持久化状态**（开发工具）
+- **浏览器测试文件之间清理 IndexedDB**（开发工具）
 
-  本版的 browserSetup.ts 仍是这笔上游修改之前的版本。
+  本版测试有持续的环境注册和自己的 IndexedDB 生命周期。全局删除会影响跨步骤验证的缓存。
 
-  **重看条件**　改动浏览器测试隔离方式时，连续运行复用同一存储的两个测试文件。 [#46820](https://github.com/pingdotgg/t3code/pull/46820) [4c329750](https://github.com/pingdotgg/t3code/commit/4c329750ba20240cd0fe967f66b9c3af92ad5a2c)
+  **重看条件**　用连续两组独立数据验证隔离后，再决定数据库清理时机。 [#46820](https://github.com/pingdotgg/t3code/pull/46820) [4c329750](https://github.com/pingdotgg/t3code/commit/4c329750ba20240cd0fe967f66b9c3af92ad5a2c) · [#48020](https://github.com/pingdotgg/t3code/pull/48020) [3fa42915](https://github.com/pingdotgg/t3code/commit/3fa429150c7666e342d5b687df09b5f54dbaf652)
 
 - **浏览器测试不通过 T3CODE_PORT 连接真实服务**（开发工具）
 
@@ -2764,7 +2944,129 @@
 
 </details>
 
-## 当前不适用（27）
+<details>
+<summary>搜索（1）</summary>
+
+- **通过评论或文件页链接匹配 PR 标题**（搜索）
+
+  本版合并分支 PR 和显式链接的路径不同，原补丁依赖上游归一化后的 PR 身份。
+
+  **重看条件**　对照同编号不同仓库、评论链接和 files 标签页，验证标题和搜索结果去重。 [#47471](https://github.com/pingdotgg/t3code/pull/47471) [e085342c](https://github.com/pingdotgg/t3code/commit/e085342ccae2cb446766ad487164822d00d41974)
+
+</details>
+
+<details>
+<summary>性能与编排（1）</summary>
+
+- **开始排队消息前缩小历史读取范围**（性能与编排）
+
+  本版在派发前还要检查当前工作目录、待处理消息和恢复状态；缩减读取范围时须保留这些判断依赖的记录。
+
+  **重看条件**　用长会话对照同一输入的队列顺序、失败重试、目录恢复和 SQL 读取行数。 [#47544](https://github.com/pingdotgg/t3code/pull/47544) [ab091dfe](https://github.com/pingdotgg/t3code/commit/ab091dfeddf70a8aa445350e7ed6006e6034963e)
+
+</details>
+
+<details>
+<summary>Provider 与用量（1）</summary>
+
+- **通过 agy usage 读取订阅额度**（Provider 与用量）
+
+  当前 fork 已有按 Google 账号实例读取额度的实现。官方使用 agy usage --json；尚需保证多账号和独立配置目录拿到对应账号，而不是系统默认账号。
+
+  **重看条件**　用两个独立配置分别验证正常返回、未登录、旧 CLI 回退和额度重置时间。 [#47750](https://github.com/pingdotgg/t3code/pull/47750) [2674f6dc](https://github.com/pingdotgg/t3code/commit/2674f6dcaae247f1fc3be39fca85e259c94e72d4)
+
+</details>
+
+<details>
+<summary>浏览器与预览（1）</summary>
+
+- **在地址栏中打开以双斜线开头的地址**（浏览器与预览）
+
+  共享地址解析同时涉及预览与本地路径；需要限定为用户在地址栏明确输入的导航。
+
+  **重看条件**　分别验证 //host/path、反斜线网络路径、普通搜索和本地文件链接。 [#47693](https://github.com/pingdotgg/t3code/pull/47693) [17e22395](https://github.com/pingdotgg/t3code/commit/17e22395ff4948d6735997492a4ec4c35d72f7b0)
+
+</details>
+
+<details>
+<summary>Provider 与进程（1）</summary>
+
+- **Linux 启动进程时检查工作目录可搜索性**（Provider 与进程）
+
+  本版的非阻塞启动器与上游版本不同；目录权限、符号链接和启动失败需要用真实 Linux 权限模型验证。
+
+  **重看条件**　在非 root Linux 上测试无搜索权限的目录、普通文件与可用目录。 [#47744](https://github.com/pingdotgg/t3code/pull/47744) [e36111b6](https://github.com/pingdotgg/t3code/commit/e36111b64a75221997a1cc33efcbc7cca9138a4f)
+
+</details>
+
+<details>
+<summary>聊天与会话（2）</summary>
+
+- **切换会话后保留单独工具行的展开状态**（聊天与会话）
+
+  涉及 fork 的时间线折叠与上下文明细展示，原补丁依赖不同的行状态所有者。
+
+  **重看条件**　验证跨会话返回后仅恢复原行、不复用另一会话的展开状态。 [#47746](https://github.com/pingdotgg/t3code/pull/47746) [8fc71a2e](https://github.com/pingdotgg/t3code/commit/8fc71a2eec14a8e00b98adf43bf70f8b5fd2ef78)
+
+- **后续消息、文件标签和未闭合代码块中的引用**（聊天与会话）
+
+  这些解析路径还承载 fork 私有的上下文引用，直接切换序列化器可能改变复制或发回模型的文本。
+
+  **重看条件**　用混合 ShowAI 引用、字面尖括号和未闭合围栏核对原文、复制和再次发送。 [#47967](https://github.com/pingdotgg/t3code/pull/47967) [536a33cc](https://github.com/pingdotgg/t3code/commit/536a33ccb5c5938720872266ef501ff342a6f4bf) · [#47986](https://github.com/pingdotgg/t3code/pull/47986) [3fac5b2a](https://github.com/pingdotgg/t3code/commit/3fac5b2ad2b07a60ce21a43e4191cf8f86dafcd3) · [#48011](https://github.com/pingdotgg/t3code/pull/48011) [e8821f84](https://github.com/pingdotgg/t3code/commit/e8821f84d99ab2b351b2a60dc80f4033b3b1884c)
+
+</details>
+
+<details>
+<summary>草稿与附件（1）</summary>
+
+- **召回以文件引用结尾的历史消息**（草稿与附件）
+
+  fork 的引用恢复要同时处理附件、上下文记录和私有引用；上游的末尾空格恢复使用另一版输入 token 收集器。
+
+  **重看条件**　验证最后一个 token 的光标、附件身份和发送后的原始内容。 [#47757](https://github.com/pingdotgg/t3code/pull/47757) [5b670136](https://github.com/pingdotgg/t3code/commit/5b670136d2d0fcd2c65203ea2a3f169bbf803fc8)
+
+</details>
+
+<details>
+<summary>文件预览（2）</summary>
+
+- **Word 文档在分页布局中跳转目录**（文件预览）
+
+  本版的 Office 分页与组件测试结构不同。要求迟到的布局完成后仍跳到所选书签。
+
+  **重看条件**　用长文档连续点击两个目录并切换文件，验证最后的目标。 [#48139](https://github.com/pingdotgg/t3code/pull/48139) [97d38515](https://github.com/pingdotgg/t3code/commit/97d385152c80d4d8b9741d8b5bc28b53218fc0b1)
+
+- **在 ZIP 成员大小中使用应用语言的小数分隔符**（文件预览）
+
+  上游同时更改桌面、手机和聊天附件格式化的多处接口。fork 有私有附件与引用展示，需要避免修改传输值或覆盖既有格式。
+
+  **重看条件**　在中、法、德三种语言验证 ZIP 与普通附件，并检查字节数本身。 [#48167](https://github.com/pingdotgg/t3code/pull/48167) [443e4c49](https://github.com/pingdotgg/t3code/commit/443e4c49a82f60209c8eaa7e8a6414a12e7dd214)
+
+</details>
+
+<details>
+<summary>文本与国际化（1）</summary>
+
+- **判断文本方向时识别不带空格的短破折号**（文本与国际化）
+
+  本版的方向投票与全角标点规则已有改动，不能只替换旧的分词条件。
+
+  **重看条件**　比较混排阿拉伯语、中文、英文和数字，验证聊天、编辑器和预览方向。 [#48144](https://github.com/pingdotgg/t3code/pull/48144) [0becaf00](https://github.com/pingdotgg/t3code/commit/0becaf00e829310d6a483e6c59ee2d00ab7b7d5f)
+
+</details>
+
+<details>
+<summary>文件差异（1）</summary>
+
+- **载入差异时固定骨架屏和提交菜单的位置**（文件差异）
+
+  本版差异面板布局与聚焦逻辑不同，旧面板不能直接沿用上游锚点。
+
+  **重看条件**　用较慢的仓库切换提交并滚动，检查菜单和选中行的位置。 [#47899](https://github.com/pingdotgg/t3code/pull/47899) [a1ed7da8](https://github.com/pingdotgg/t3code/commit/a1ed7da8643435b5da66a831bdf9b0c398d232a3)
+
+</details>
+
+## 当前不适用（36）
 
 <details>
 <summary>Agent 与模型（1）</summary>
@@ -2957,13 +3259,19 @@
 </details>
 
 <details>
-<summary>开发工具（1）</summary>
+<summary>开发工具（2）</summary>
 
 - **客户端基准在模型目录就绪后重试准备数据**（开发工具）
 
   本版没有这版 client-metrics 的准备数据脚本。ACP 冷启动已通过先发布模型列表处理。
 
   **重看条件**　采用官方 Web 客户端基准时，检查模型目录尚未发布的启动过程。 [#46508](https://github.com/pingdotgg/t3code/pull/46508) [f8e946ca](https://github.com/pingdotgg/t3code/commit/f8e946ca5b01c9b602f7e5b9d94233a45f34883b)
+
+- **回收官方移动行为测试会话的服务器资源**（开发工具）
+
+  补丁依赖本版没有的 scripts/mobile-behavior/session.ts 测试会话模型。
+
+  **重看条件**　采用同一套行为测试运行器后再接入进程回收。 [#47655](https://github.com/pingdotgg/t3code/pull/47655) [61a69e55](https://github.com/pingdotgg/t3code/commit/61a69e5594c6d06d46a190d42ae1fc7ddfbc88b0)
 
 </details>
 
@@ -2978,7 +3286,75 @@
 
 </details>
 
-## 已从待办合入（7）
+<details>
+<summary>依赖与运行时（1）</summary>
+
+- **新版 Effect 进程启动器的套接字修复**（依赖与运行时）
+
+  这两项修改 4.2.0 平台包里的 proxyProcess 与其工作进程。4.1.5 安装包没有这些模块。
+
+  **重看条件**　升级到带该启动器的版本时一并执行套接字丢失和迟到响应回归。 [#47858](https://github.com/pingdotgg/t3code/pull/47858) [63130cf7](https://github.com/pingdotgg/t3code/commit/63130cf701929bd42570d5a091cb0a30e7da602c) · [#48240](https://github.com/pingdotgg/t3code/pull/48240) [e3cfabea](https://github.com/pingdotgg/t3code/commit/e3cfabeaf925390fc951c247932289549f9364f9)
+
+</details>
+
+<details>
+<summary>发布与服务（5）</summary>
+
+- **把用户指南发布到 t3.codes/docs**（发布与服务）
+
+  该变更向官方站点发布 Blume 文档；私有应用的帮助文档随自己的仓库与分发渠道维护。
+
+  **重看条件**　决定部署独立文档站点时再评估构建链和域名。 [#44630](https://github.com/pingdotgg/t3code/pull/44630) [26e8ab6f](https://github.com/pingdotgg/t3code/commit/26e8ab6fa96b9d4c80b78154336e2713ef0f57d8)
+
+- **官方 WSL 发布制品和 EAS 预览流水线**（发布与服务）
+
+  变更针对官方 GitHub Release 等待作业和官方移动预览工作流，不能作为本机私有桌面或 iOS 发布的验收记录。
+
+  **重看条件**　接入同类发布作业时用私有制品验证两条 CI 路径。 [#42685](https://github.com/pingdotgg/t3code/pull/42685) [67df91f6](https://github.com/pingdotgg/t3code/commit/67df91f6845e6462f927c707f837905937e5a3a2) · [#47922](https://github.com/pingdotgg/t3code/pull/47922) [ea96d22e](https://github.com/pingdotgg/t3code/commit/ea96d22eeb340003703902f044aab2b32c633f9e)
+
+- **官方移动应用版本号 2.4.1**（发布与服务）
+
+  本版使用自己的移动端签名、版本号和构建号，官方商店版本号不能直接沿用。
+
+  **重看条件**　在下一次私有移动发行中按本版渠道决定版本。 [52682d10](https://github.com/pingdotgg/t3code/commit/52682d10f93e0f4f1741d14908304dad8f7fd22d)
+
+- **保留官方桌面自动更新提示并每小时检查**（发布与服务）
+
+  私有桌面配置关闭官方自动更新，使用独立的安装流程。
+
+  **重看条件**　启用自己的更新服务时再验证提示保留和检查周期。 [#47132](https://github.com/pingdotgg/t3code/pull/47132) [ee2203a2](https://github.com/pingdotgg/t3code/commit/ee2203a2031db5ddb1f74bbf0b17c0912940567a)
+
+- **按失败原因记录官方 PR 工具遥测**（发布与服务）
+
+  这项的目的为官方遥测分类；私有仓库的跟踪边界不随上游遥测更新扩大。
+
+  **重看条件**　如果私有诊断需要该指标，先定义本地采集范围。 [#47725](https://github.com/pingdotgg/t3code/pull/47725) [43328e8f](https://github.com/pingdotgg/t3code/commit/43328e8f0a680a491c84995b398f5c635ff37a90)
+
+</details>
+
+<details>
+<summary>贡献管理（1）</summary>
+
+- **官方贡献者名单变更**（贡献管理）
+
+  变更仅修改上游贡献审核名单。
+
+  **重看条件**　单独维护本仓库的贡献审核规则。 [#47928](https://github.com/pingdotgg/t3code/pull/47928) [f1da8a03](https://github.com/pingdotgg/t3code/commit/f1da8a034876a04ffcd39290f175914871eeceb6)
+
+</details>
+
+<details>
+<summary>远程连接（1）</summary>
+
+- **T3 Connect 后量子隧道和 QUIC 注册失败降级**（远程连接）
+
+  这两项只改变官方 T3 Connect 隧道的 cloudflared 连接；私有版保留自己的连接边界。
+
+  **重看条件**　实际运营兼容的私有隧道时再验证 QUIC、HTTP/2 和重新注册。 [#48046](https://github.com/pingdotgg/t3code/pull/48046) [b19a8430](https://github.com/pingdotgg/t3code/commit/b19a84307b8c2cd5816516bc706c1cce5492312e) · [#48218](https://github.com/pingdotgg/t3code/pull/48218) [9a08ffb8](https://github.com/pingdotgg/t3code/commit/9a08ffb84084c441dcf4a2f595682a44632ecc89)
+
+</details>
+
+## 已从待办合入（8）
 
 - **同机移动已有会话并恢复失效的工作目录**（项目与工作目录）
 
@@ -2987,6 +3363,10 @@
 - **PR 合并时是否提前收尾稍后提醒的会话**（会话生命周期）
 
   关联的 PR 合并后，未置顶的会话可以提前收尾。稍后提醒仍会推迟因闲置触发的自动收尾。 [#46857](https://github.com/pingdotgg/t3code/pull/46857) [ff26e6a6](https://github.com/pingdotgg/t3code/commit/ff26e6a63215bf01fd5f1e7e965bcd9959493d99)
+
+- **截短的新会话标题省略号前去掉多余空格**（会话生命周期）
+
+  标题截短时会清除末尾空格，并在完整 Unicode 字形边界添加省略号。 [#43014](https://github.com/pingdotgg/t3code/pull/43014) [cecbe8a8](https://github.com/pingdotgg/t3code/commit/cecbe8a89a18b429765bb63109ab848a72a45c7d)
 
 - **Codex 退出时清理会话启动的 Linux 后台进程**（Agent 与模型）
 

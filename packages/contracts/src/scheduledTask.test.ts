@@ -49,6 +49,15 @@ it.each(["literal", " ", "\t\n", "{{body.bad", "{{unknown.field}}"])(
     ).toThrow();
   },
 );
+it.each(["replayKey", "coalesceKey"])(
+  "explains a %s without a placeholder instead of 'Expected <filter>'",
+  (field) => {
+    const decode = () => decodeUpsertSchedule({ type: "webhook", dedupe: { [field]: "links" } });
+    expect(decode).toThrow(/placeholder/);
+    expect(decode).toThrow(/\{\{body\.id\}\}/);
+    expect(decode).not.toThrow(/Expected <filter>/);
+  },
+);
 describe("webhook filters", () => {
   const accepts = (filters: unknown) => {
     try {

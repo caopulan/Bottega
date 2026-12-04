@@ -592,6 +592,21 @@ describe("thread action undo", () => {
       { action: "snooze", input: { threadId: live.id, snoozedUntil: live.snoozedUntil } },
     ]);
   });
+  it("restores a pin saved without an order key instead of moving it to the top", async () => {
+    const thread = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: null });
+    state.shells = [
+      thread,
+      makeThread({
+        id: ThreadId.make("arranged"),
+        pinnedAt: "2026-09-03T00:00:00.000Z",
+        pinOrderKey: "m",
+      }),
+    ];
+    await useThreadListActions().unpinThread(thread);
+    await readThreadUndoNotice()!.undo();
+    expect(state.requests[1]).toMatchObject({ action: "pin" });
+    expect(state.requests[1]?.input).toEqual({ threadId: thread.id });
+  });
 
   // regression: #21401 restore archive and thread action undo
   it("does not restore snooze if undoing an unpin fails", async () => {

@@ -1,3 +1,5 @@
+import { PreviewAutomationWaitForInput } from "./previewAutomation.ts";
+import { PreviewAutomationPressInput } from "./previewAutomation.ts";
 import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -81,5 +83,36 @@ describe("PreviewAutomationInvalidSelectorError", () => {
     expect(message).toMatch(/CSS/);
     expect(message).toMatch(/\blocator\b/);
     expect(message).toContain("aria-ref=");
+  });
+});
+
+const decodePressInput = Schema.decodeUnknownSync(PreviewAutomationPressInput);
+
+describe("PreviewAutomationPressInput", () => {
+  it("accepts the single-space key while rejecting empty and padded keys", () => {
+    expect(decodePressInput({ key: " " })).toEqual({ key: " " });
+    expect(decodePressInput({ key: " ", modifiers: ["Shift"] })).toEqual({
+      key: " ",
+      modifiers: ["Shift"],
+    });
+    expect(decodePressInput({ key: "Enter" })).toEqual({ key: "Enter" });
+    for (const key of ["", "  ", "\t", " Enter ", " a", "a "]) {
+      expect(() => decodePressInput({ key })).toThrow();
+    }
+  });
+});
+
+const decodeWaitForInput = Schema.decodeUnknownSync(PreviewAutomationWaitForInput);
+
+const encodeWaitForInput = Schema.encodeSync(PreviewAutomationWaitForInput);
+
+describe("PreviewAutomationWaitForInput", () => {
+  it("keeps edge whitespace in wait text while rejecting blank text", () => {
+    const input = { text: "READY ", timeoutMs: 60 };
+    expect(decodeWaitForInput(input)).toEqual(input);
+    expect(encodeWaitForInput(input)).toEqual(input);
+    for (const text of ["", "   "]) {
+      expect(() => decodeWaitForInput({ text })).toThrow();
+    }
   });
 });

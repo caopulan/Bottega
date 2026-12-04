@@ -9,7 +9,11 @@ import type {
 import { Atom } from "effect/reactivity";
 
 import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";
-import { dispatchCommandPalette, isCommandPaletteMounted } from "../commandPaletteStore";
+import {
+  dispatchCommandPalette,
+  isCommandPaletteMounted,
+  useCommandPaletteStore,
+} from "../commandPaletteStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { projectEnvironment } from "./projects";
 import { serverEnvironment } from "./server";
@@ -24,17 +28,34 @@ export const canMoveThreadWorkspaceAtom = Atom.family((environmentId: Environmen
   ),
 );
 
-export const threadWorkspaceDialogAtom = Atom.make<{
+type ThreadWorkspaceDialogRequest = {
   readonly thread: ScopedThreadRef;
   readonly mode: "project" | "scratch";
-} | null>(null).pipe(Atom.keepAlive);
+};
+
+export const threadWorkspaceDialogAtom = Atom.make<ThreadWorkspaceDialogRequest | null>(null).pipe(
+  Atom.keepAlive,
+);
 
 registerThreadOverlay((threadKey) => {
   const request = appAtomRegistry.get(threadWorkspaceDialogAtom);
   if (request && scopedThreadKey(request.thread) !== threadKey) {
     appAtomRegistry.set(threadWorkspaceDialogAtom, null);
   }
+  const palette = useCommandPaletteStore.getState();
+  if (
+    palette.open &&
+    palette.openIntent?.kind === "change-workspace-folder" &&
+    scopedThreadKey(palette.openIntent.target.thread) !== threadKey
+  ) {
+    dispatchCommandPalette({ _tag: "SetOpen", open: false });
+  }
 });
+
+export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest) {
+  if (appAtomRegistry.get(threadWorkspaceDialogAtom) === request)
+    appAtomRegistry.set(threadWorkspaceDialogAtom, null);
+}
 
 export function openThreadWorkspaceDialog(
   thread: ScopedThreadRef,

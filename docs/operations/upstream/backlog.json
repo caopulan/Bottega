@@ -2,10 +2,10 @@
   "version": 1,
   "upstream": "pingdotgg/t3code",
   "reviewedThrough": {
-    "tag": "v0.1.14-nightly.20261202.5611",
-    "commit": "8f6990c03d6b8f9fc79b4d3f8e99c0cfc532507b"
+    "tag": "v0.1.14-nightly.20261203.5677",
+    "commit": "e915e31bcf47ae8d9d9e9cace684d786c12c15b7"
   },
-  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。审查截至 5611 发布版本。",
+  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。5611 至 5677 的五个已发布 Nightly 共 353 笔。本轮合入275笔，已有保护并已核验3笔，部分合入1笔，需要决定12笔，待适配与验证38笔，技术暂缓12笔，当前不适用12笔。",
   "items": [
     {
       "id": "deleted-project-action-edit",
@@ -850,7 +850,7 @@
       "id": "trim-title-ellipsis",
       "area": "会话生命周期",
       "title": "截短的新会话标题省略号前去掉多余空格",
-      "status": "needs-review",
+      "status": "integrated",
       "sources": [
         {
           "pr": 43014,
@@ -858,8 +858,7 @@
           "nightly": 5399
         }
       ],
-      "current": "本版的 String.ts 仍是这笔上游修改之前的版本。",
-      "revisitWhen": "创建标题在空白处截断的会话。",
+      "current": "标题截短时会清除末尾空格，并在完整 Unicode 字形边界添加省略号。",
       "paths": ["packages/shared/src/String.ts"]
     },
     {
@@ -7958,17 +7957,22 @@
     {
       "id": "browser-test-storage-reset",
       "area": "开发工具",
-      "title": "在每个浏览器测试文件前清空持久化状态",
+      "title": "浏览器测试文件之间清理 IndexedDB",
       "status": "needs-review",
       "sources": [
         {
           "pr": 46820,
           "commit": "4c329750ba20240cd0fe967f66b9c3af92ad5a2c",
           "nightly": 5564
+        },
+        {
+          "pr": 48020,
+          "commit": "3fa429150c7666e342d5b687df09b5f54dbaf652",
+          "nightly": 5651
         }
       ],
-      "current": "本版的 browserSetup.ts 仍是这笔上游修改之前的版本。",
-      "revisitWhen": "改动浏览器测试隔离方式时，连续运行复用同一存储的两个测试文件。",
+      "current": "本版测试有持续的环境注册和自己的 IndexedDB 生命周期。全局删除会影响跨步骤验证的缓存。",
+      "revisitWhen": "用连续两组独立数据验证隔离后，再决定数据库清理时机。",
       "paths": ["apps/web/test/browserSetup.ts"]
     },
     {
@@ -8348,6 +8352,1318 @@
       "current": "本版审批文本没有上游的 approvalTextParts 分割函数及这项压力用例。",
       "revisitWhen": "引入长审批文本分片测试时，复核测试数据量。",
       "paths": ["packages/client-runtime/src/state/threadRequests.test.ts"]
+    },
+    {
+      "id": "multi-checkout-cleanup",
+      "area": "Git 与工作树",
+      "title": "多个仓库的任务目录参加“已合并或无改动”清理",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 47898,
+          "commit": "9a46fb5e67f31d1ede72219b696789633881deaf",
+          "nightly": 5637
+        }
+      ],
+      "current": "当前任务目录按闲置、收尾或删除规则处理。官方新增按主仓和各附属 checkout 的提交状态删除整个任务目录，启用既有规则的用户会有更多目录被清走。",
+      "revisitWhen": "决定是否扩大自动删除范围，再用含未推送提交、分叉远端和正在运行的会话做保留测试。",
+      "paths": ["apps/server/src/storageCleanup.ts"]
+    },
+    {
+      "id": "antigravity-global-mcp",
+      "area": "Provider 与 MCP",
+      "title": "将系统级 Antigravity MCP 配置带进独立配置目录",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 47994,
+          "commit": "300daeb7f391f3405e6c9c82abfb44ee1e30f285",
+          "nightly": 5651
+        }
+      ],
+      "current": "本版区分账号和独立 Provider 实例。官方会把 ~/.gemini/config/mcp_config.json 链入独立目录，原来只配在用户全局的工具也可能出现在该实例里。",
+      "revisitWhen": "确定全局工具应对哪些账号和委派任务可见，再验证清除或替换配置的行为。",
+      "paths": [
+        "apps/server/src/provider/antigravityAuthSupport.ts",
+        "docs/user/providers-antigravity.md"
+      ]
+    },
+    {
+      "id": "ios-composer-selection-gesture",
+      "area": "移动端",
+      "title": "iOS 输入框横拖选择文字",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 44048,
+          "commit": "bcf08fe20e24cdaae79e3b1c39fa83e27ec11c3e",
+          "nightly": 5651
+        }
+      ],
+      "current": "输入框已有焦点时，横拖会优先选字，并改变同一区域的返回手势。",
+      "revisitWhen": "确定文字选区与系统返回手势的优先级后，在窄屏实测。",
+      "paths": [
+        "apps/mobile/modules/t3-composer-editor/ios/T3ComposerEditorView.swift",
+        "apps/mobile/modules/t3-composer-editor/tests/ios/main.swift"
+      ]
+    },
+    {
+      "id": "ios-scroll-dismiss-keyboard",
+      "area": "移动端",
+      "title": "iPhone 滚动聊天记录时收起键盘",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 47170,
+          "commit": "30d67b1c95e11b93dad0ffc2210adb72197ac67b",
+          "nightly": 5651
+        }
+      ],
+      "current": "采用官方行为后，开始拖动列表会收键盘，边看上文边打字的操作也会改变。",
+      "revisitWhen": "确定键盘应保持还是收起，并在实际设备测试输入、滚动与恢复焦点。",
+      "paths": [
+        "apps/mobile/modules/t3-composer-editor/ios/T3ComposerEditorView.swift",
+        "apps/mobile/src/features/threads/ThreadFeed.tsx"
+      ]
+    },
+    {
+      "id": "mobile-active-agents-order",
+      "area": "移动端",
+      "title": "运行中的 Agent 在手机清单里置前",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 47690,
+          "commit": "c383a39e60b07e6b17ea2c819ca48fadd399e0cc",
+          "nightly": 5637
+        }
+      ],
+      "current": "会改变现有 Agent 清单的排序和每一项的位置。",
+      "revisitWhen": "决定是否优先展示活动 Agent，再检查运行状态变化时的列表定位。",
+      "paths": [
+        "apps/mobile/src/features/threads/ThreadAgentsSheet.tsx",
+        "apps/mobile/src/features/threads/threadAgentsPresentation.ts"
+      ]
+    },
+    {
+      "id": "escape-right-panel-precedence",
+      "area": "快捷键与面板",
+      "title": "窄栏和差异评论中 Escape 的优先级",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 47846,
+          "commit": "ba712c218695702a4d2c9689d9a3bbce3152a7a8",
+          "nightly": 5637
+        },
+        {
+          "pr": 48148,
+          "commit": "ee25688e260cb1c086f6c831e8eb2745292c7524",
+          "nightly": 5677
+        }
+      ],
+      "current": "这两项涉及中断当前轮、关闭窄面板和取消正在编辑的评论。需要在 fork 的全局快捷键和面板处理器上统一三种操作的顺序。",
+      "revisitWhen": "确定优先级，实际验证正在生成、编辑评论和普通浏览三种状态。",
+      "paths": [
+        "apps/web/src/components/chat/useChatShortcuts.ts",
+        "apps/web/src/components/diffs/DiffCommentAnnotation.tsx",
+        "scripts/scenarios/t3.ts"
+      ]
+    },
+    {
+      "id": "device-default-reset-scope",
+      "area": "设置与外观",
+      "title": "“恢复本机默认设置”的作用范围",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 47764,
+          "commit": "d771f9f20142ed00a4ecee5451e9745939e4aafd",
+          "nightly": 5637
+        },
+        {
+          "pr": 47853,
+          "commit": "6b94e86631389575dec8f5115849fc6641a67fe6",
+          "nightly": 5637
+        },
+        {
+          "pr": 47970,
+          "commit": "6b12843cbe5cb98b21d3ba17e9dcb93adba1e481",
+          "nightly": 5651
+        }
+      ],
+      "current": "官方重置侧栏行布局、会话详情或字体平滑，并调整提醒选项排序是否算修改。fork 有自己的紧凑侧栏和详情设置，重置会改变用户已经保存的选项。",
+      "revisitWhen": "逐项决定哪些本机偏好归入重置，以及哪些排序要保留。",
+      "paths": [
+        "apps/web/src/components/settings/SettingsPanels.logic.ts",
+        "apps/web/src/components/settings/SettingsPanels.tsx",
+        "apps/web/src/components/settings/SnoozePresetsSettings.tsx"
+      ]
+    },
+    {
+      "id": "official-update-everything",
+      "area": "发布与服务",
+      "title": "一键更新时重新拉取服务器最新版本",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 47141,
+          "commit": "e59f9db9838fe0ad61d22d8e73fdfaf53f67ba5b",
+          "nightly": 5651
+        }
+      ],
+      "current": "官方会发现并更新到比界面上次检查更晚的服务器版。私有分发沿用自己的安装、版本确认和服务地址。",
+      "revisitWhen": "确认私有发布渠道和重启时机，再用私有版本源验收。",
+      "paths": [
+        "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
+        "apps/web/src/components/sidebar/updateEverything.logic.ts",
+        "apps/web/src/components/sidebar/useUpdateEverything.ts"
+      ]
+    },
+    {
+      "id": "chinese-thread-terms-5677",
+      "area": "翻译",
+      "title": "简体中文会话、暂缓和收尾术语",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 48331,
+          "commit": "420a68070b1c4ba05c8bdb5fc2a832278285ffdc",
+          "nightly": 5677
+        }
+      ],
+      "current": "官方编辑了移动端 81 条、Web 83 条中文文案，包括“已收尾”改成“已搞定”，“暂缓”改成“稍后处理”，“运行中”改成“工作中”。整批套用会改变 fork 的状态名称。",
+      "revisitWhen": "确定两端共用的术语表后按英文原文逐条映射，保留私有文案。",
+      "paths": [
+        "apps/mobile/src/i18n/translations/zh.json",
+        "apps/web/src/i18n/translations/zh.json"
+      ]
+    },
+    {
+      "id": "effect-42-runtime",
+      "area": "依赖与运行时",
+      "title": "Effect 4.2 与本版进程、SQLite 补丁",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 47767,
+          "commit": "42dbf4debc8947d47181098969f50ea622fa409d",
+          "nightly": 5637
+        }
+      ],
+      "current": "本版锁定 Effect 4.1.5，并带有自己的平台补丁。官方升级同时修改了 78 个文件，直接替换会改变进程启动和运行时边界。",
+      "revisitWhen": "在独立升级中重放本版补丁，验证 Windows 和 Linux 进程退出、SQLite 与打包。",
+      "paths": [
+        "apps/server/src/mcp/McpHttpServer.ts",
+        "apps/server/src/orchestration-v2/Adapters/PiAdapterV2.testkit.ts",
+        "apps/server/src/policy/managedLimits.ts",
+        "apps/server/src/process/NonBlockingSpawner.ts",
+        "packages/ssh/src/launcherTestHarness.ts",
+        "patches/@effect__platform-node-shared@4.1.6.patch",
+        "patches/@effect__platform-node-shared@4.2.0.patch",
+        "patches/@effect__vitest@4.1.6.patch",
+        "patches/@effect__vitest@4.2.0.patch",
+        "patches/effect@4.1.6.patch",
+        "patches/effect@4.2.0.patch",
+        "pnpm-workspace.yaml"
+      ]
+    },
+    {
+      "id": "effect-42-launcher-only",
+      "area": "依赖与运行时",
+      "title": "新版 Effect 进程启动器的套接字修复",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 47858,
+          "commit": "63130cf701929bd42570d5a091cb0a30e7da602c",
+          "nightly": 5637
+        },
+        {
+          "pr": 48240,
+          "commit": "e3cfabeaf925390fc951c247932289549f9364f9",
+          "nightly": 5664
+        }
+      ],
+      "current": "这两项修改 4.2.0 平台包里的 proxyProcess 与其工作进程。4.1.5 安装包没有这些模块。",
+      "revisitWhen": "升级到带该启动器的版本时一并执行套接字丢失和迟到响应回归。",
+      "paths": ["patches/@effect__platform-node-shared@4.2.0.patch"]
+    },
+    {
+      "id": "terminal-native-engine-5677",
+      "area": "移动端",
+      "title": "官方终端库、iOS 渲染引擎和长按删除",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 47842,
+          "commit": "6d49f5ec95f402cc6b88980af924cdaf732140b8",
+          "nightly": 5637
+        },
+        {
+          "pr": 47914,
+          "commit": "08acacd321992e44731d4424fa267a3e787b6a3f",
+          "nightly": 5651
+        },
+        {
+          "pr": 46951,
+          "commit": "18884987f5152de4adc7cff4b2273f77f781bd4b",
+          "nightly": 5651
+        }
+      ],
+      "current": "涉及 WebAssembly、Android 原生库及 iOS XCFramework。iOS 从现有终端实现切换到底层库会影响按键、重复删除和渲染，单测不能验收整个替换。",
+      "revisitWhen": "设备访问可用后验证 iOS 与 Android 的选区、粘贴、长按删除、尺寸变化和各 ABI，再替换二进制。",
+      "paths": [
+        "apps/mobile/modules/t3-terminal/README.md",
+        "apps/mobile/modules/t3-terminal/T3TerminalNative.podspec",
+        "apps/mobile/modules/t3-terminal/THIRD_PARTY_NOTICES.md",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/Info.plist",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/allocator.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/build_info.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/color.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/color_scheme.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/device.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/focus.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/formatter.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/grid_ref.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/grid_ref_tracked.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/io.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/key.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/key/encoder.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/key/event.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/kitty_graphics.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/modes.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/mouse.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/mouse/encoder.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/mouse/event.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/osc.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/paste.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/point.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/render.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/screen.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/search.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/selection.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/sgr.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/size_report.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/snapshot.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/style.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/sys.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/terminal.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/types.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/unicode.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/version.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/wasm.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/module.modulemap",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/libghostty-vt-fat.a",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/allocator.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/build_info.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/color.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/color_scheme.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/device.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/focus.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/formatter.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/grid_ref.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/grid_ref_tracked.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/io.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/key.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/key/encoder.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/key/event.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/kitty_graphics.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/modes.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/mouse.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/mouse/encoder.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/mouse/event.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/osc.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/paste.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/point.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/render.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/screen.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/search.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/selection.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/sgr.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/size_report.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/snapshot.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/style.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/sys.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/terminal.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/types.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/unicode.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/version.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/wasm.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/module.modulemap",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/libghostty-vt-fat.a",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework/Info.plist",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework/ios-arm64-simulator/Headers/ghostty.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework/ios-arm64-simulator/Headers/module.modulemap",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework/ios-arm64-simulator/libghostty-fat.a",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework/ios-arm64/Headers/ghostty.h",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework/ios-arm64/Headers/module.modulemap",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework/ios-arm64/libghostty-fat.a",
+        "apps/mobile/modules/t3-terminal/Vendor/libghostty/VERSION",
+        "apps/mobile/modules/t3-terminal/android/src/main/cpp/t3_terminal_jni.cpp",
+        "apps/mobile/modules/t3-terminal/android/src/main/jniLibs/arm64-v8a/libghostty-vt.so",
+        "apps/mobile/modules/t3-terminal/android/src/main/jniLibs/armeabi-v7a/libghostty-vt.so",
+        "apps/mobile/modules/t3-terminal/android/src/main/jniLibs/x86/libghostty-vt.so",
+        "apps/mobile/modules/t3-terminal/android/src/main/jniLibs/x86_64/libghostty-vt.so",
+        "apps/mobile/modules/t3-terminal/ios/T3TerminalView.swift",
+        "apps/mobile/modules/t3-terminal/ios/VTTerminalViewport.swift",
+        "apps/mobile/modules/t3-terminal/scripts/build-libghostty-android.sh",
+        "apps/mobile/modules/t3-terminal/scripts/build-libghostty-ios16.sh",
+        "apps/mobile/modules/t3-terminal/scripts/vendor-libghostty-vt-ios.sh",
+        "apps/mobile/src/features/terminal/ThreadTerminalRouteScreen.tsx",
+        "apps/web/scripts/build-libghostty-wasm.sh",
+        "apps/web/src/terminal/ghostty/README.md",
+        "apps/web/src/terminal/ghostty/core.ts",
+        "apps/web/src/terminal/ghostty/runtime.ts",
+        "apps/web/src/terminal/ghostty/vendor/ghostty-vt.wasm",
+        "apps/web/src/terminal/ghostty/vendor/ghostty-write-pty.wasm",
+        "native/libghostty-vt/VERSION",
+        "native/libghostty-vt/include/ghostty/vt.h",
+        "native/libghostty-vt/include/ghostty/vt/allocator.h",
+        "native/libghostty-vt/include/ghostty/vt/build_info.h",
+        "native/libghostty-vt/include/ghostty/vt/color.h",
+        "native/libghostty-vt/include/ghostty/vt/color_scheme.h",
+        "native/libghostty-vt/include/ghostty/vt/device.h",
+        "native/libghostty-vt/include/ghostty/vt/focus.h",
+        "native/libghostty-vt/include/ghostty/vt/formatter.h",
+        "native/libghostty-vt/include/ghostty/vt/grid_ref.h",
+        "native/libghostty-vt/include/ghostty/vt/grid_ref_tracked.h",
+        "native/libghostty-vt/include/ghostty/vt/io.h",
+        "native/libghostty-vt/include/ghostty/vt/key.h",
+        "native/libghostty-vt/include/ghostty/vt/key/encoder.h",
+        "native/libghostty-vt/include/ghostty/vt/key/event.h",
+        "native/libghostty-vt/include/ghostty/vt/kitty_graphics.h",
+        "native/libghostty-vt/include/ghostty/vt/modes.h",
+        "native/libghostty-vt/include/ghostty/vt/mouse.h",
+        "native/libghostty-vt/include/ghostty/vt/mouse/encoder.h",
+        "native/libghostty-vt/include/ghostty/vt/mouse/event.h",
+        "native/libghostty-vt/include/ghostty/vt/osc.h",
+        "native/libghostty-vt/include/ghostty/vt/paste.h",
+        "native/libghostty-vt/include/ghostty/vt/point.h",
+        "native/libghostty-vt/include/ghostty/vt/render.h",
+        "native/libghostty-vt/include/ghostty/vt/screen.h",
+        "native/libghostty-vt/include/ghostty/vt/search.h",
+        "native/libghostty-vt/include/ghostty/vt/selection.h",
+        "native/libghostty-vt/include/ghostty/vt/sgr.h",
+        "native/libghostty-vt/include/ghostty/vt/size_report.h",
+        "native/libghostty-vt/include/ghostty/vt/snapshot.h",
+        "native/libghostty-vt/include/ghostty/vt/style.h",
+        "native/libghostty-vt/include/ghostty/vt/sys.h",
+        "native/libghostty-vt/include/ghostty/vt/terminal.h",
+        "native/libghostty-vt/include/ghostty/vt/types.h",
+        "native/libghostty-vt/include/ghostty/vt/unicode.h",
+        "native/libghostty-vt/include/ghostty/vt/version.h",
+        "native/libghostty-vt/include/ghostty/vt/wasm.h",
+        "third-party-licenses.config.json"
+      ]
+    },
+    {
+      "id": "math-inline-private-markdown",
+      "area": "移动端",
+      "title": "行内数学解析失败时允许换行",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 44813,
+          "commit": "fda9e005ca0e816c070439e556db0b8a295b4344",
+          "nightly": 5651
+        }
+      ],
+      "current": "官方更新打包在富文本库 .20。本版保留 .19 的混合链接复制能力；比对确认修改前的四个数学渲染源文件与 .19 相同，可以单独移植。",
+      "revisitWhen": "把四个文件的差异回移到 .19，用 iOS 设备验证窄屏换行及复制链接。",
+      "paths": [
+        "apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.20-f4d92161.tgz",
+        "apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.20-f770272a.tgz",
+        "apps/mobile/package.json",
+        "pnpm-workspace.yaml"
+      ]
+    },
+    {
+      "id": "official-web-docs",
+      "area": "发布与服务",
+      "title": "把用户指南发布到 t3.codes/docs",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 44630,
+          "commit": "26e8ab6fa96b9d4c80b78154336e2713ef0f57d8",
+          "nightly": 5637
+        }
+      ],
+      "current": "该变更向官方站点发布 Blume 文档；私有应用的帮助文档随自己的仓库与分发渠道维护。",
+      "revisitWhen": "决定部署独立文档站点时再评估构建链和域名。",
+      "paths": [
+        "apps/docs/.gitignore",
+        "apps/docs/blume.config.ts",
+        "apps/docs/package.json",
+        "apps/docs/public/apple-touch-icon.png",
+        "apps/docs/public/favicon.ico",
+        "apps/docs/public/logo.svg",
+        "apps/docs/theme.css",
+        "apps/marketing/package.json",
+        "apps/marketing/public/robots.txt",
+        "apps/marketing/scripts/copy-docs.mjs",
+        "apps/marketing/src/i18n/de.ts",
+        "apps/marketing/src/i18n/en.ts",
+        "apps/marketing/src/i18n/es.ts",
+        "apps/marketing/src/i18n/fr.ts",
+        "apps/marketing/src/i18n/ja.ts",
+        "apps/marketing/src/i18n/ko.ts",
+        "apps/marketing/src/i18n/pl.ts",
+        "apps/marketing/src/i18n/pt-BR.ts",
+        "apps/marketing/src/i18n/ru.ts",
+        "apps/marketing/src/i18n/zh.ts",
+        "apps/marketing/src/layouts/Layout.astro",
+        "apps/marketing/src/pages/llms.txt.ts",
+        "apps/marketing/vite.config.ts",
+        "docs/user/README.md",
+        "docs/user/faq.md",
+        "docs/user/images/drag-to-settle.webp",
+        "docs/user/images/how-it-works.svg",
+        "docs/user/images/provider-instance-card.webp",
+        "docs/user/images/right-panel.webp",
+        "docs/user/install.md",
+        "docs/user/providers-codex.md",
+        "docs/user/thread-sidebar.md",
+        "knip.jsonc",
+        "pnpm-workspace.yaml",
+        "scripts/release-smoke.ts"
+      ]
+    },
+    {
+      "id": "official-release-ci",
+      "area": "发布与服务",
+      "title": "官方 WSL 发布制品和 EAS 预览流水线",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 42685,
+          "commit": "67df91f6845e6462f927c707f837905937e5a3a2",
+          "nightly": 5637
+        },
+        {
+          "pr": 47922,
+          "commit": "ea96d22eeb340003703902f044aab2b32c633f9e",
+          "nightly": 5637
+        }
+      ],
+      "current": "变更针对官方 GitHub Release 等待作业和官方移动预览工作流，不能作为本机私有桌面或 iOS 发布的验收记录。",
+      "revisitWhen": "接入同类发布作业时用私有制品验证两条 CI 路径。",
+      "paths": [
+        ".github/workflows/mobile-eas-preview-fork.yml",
+        ".github/workflows/release-desktop.yml"
+      ]
+    },
+    {
+      "id": "official-ios-store-version",
+      "area": "发布与服务",
+      "title": "官方移动应用版本号 2.4.1",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "52682d10f93e0f4f1741d14908304dad8f7fd22d",
+          "nightly": 5651
+        }
+      ],
+      "current": "本版使用自己的移动端签名、版本号和构建号，官方商店版本号不能直接沿用。",
+      "revisitWhen": "在下一次私有移动发行中按本版渠道决定版本。",
+      "paths": ["apps/mobile/app.config.ts"]
+    },
+    {
+      "id": "upstream-vouch-list",
+      "area": "贡献管理",
+      "title": "官方贡献者名单变更",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 47928,
+          "commit": "f1da8a034876a04ffcd39290f175914871eeceb6",
+          "nightly": 5651
+        }
+      ],
+      "current": "变更仅修改上游贡献审核名单。",
+      "revisitWhen": "单独维护本仓库的贡献审核规则。",
+      "paths": [".github/VOUCHED.td"]
+    },
+    {
+      "id": "private-connect-tunnel-policy",
+      "area": "远程连接",
+      "title": "T3 Connect 后量子隧道和 QUIC 注册失败降级",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 48046,
+          "commit": "b19a84307b8c2cd5816516bc706c1cce5492312e",
+          "nightly": 5651
+        },
+        {
+          "pr": 48218,
+          "commit": "9a08ffb84084c441dcf4a2f595682a44632ecc89",
+          "nightly": 5664
+        }
+      ],
+      "current": "这两项只改变官方 T3 Connect 隧道的 cloudflared 连接；私有版保留自己的连接边界。",
+      "revisitWhen": "实际运营兼容的私有隧道时再验证 QUIC、HTTP/2 和重新注册。",
+      "paths": [
+        "apps/server/src/cloud/ManagedEndpointRuntime.ts",
+        "docs/internals/06_t3-connect.md"
+      ]
+    },
+    {
+      "id": "hosted-auto-updater",
+      "area": "发布与服务",
+      "title": "保留官方桌面自动更新提示并每小时检查",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 47132,
+          "commit": "ee2203a2031db5ddb1f74bbf0b17c0912940567a",
+          "nightly": 5651
+        }
+      ],
+      "current": "私有桌面配置关闭官方自动更新，使用独立的安装流程。",
+      "revisitWhen": "启用自己的更新服务时再验证提示保留和检查周期。",
+      "paths": [
+        "apps/desktop/src/updates/DesktopUpdates.ts",
+        "apps/desktop/src/updates/updatesTestHarness.ts",
+        "apps/web/src/components/desktopUpdate.logic.ts",
+        "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
+        "apps/web/src/components/sidebar/SidebarUpdateReleaseNotes.tsx",
+        "apps/web/src/components/sidebar/UpdateEverythingDialog.tsx"
+      ]
+    },
+    {
+      "id": "forge-telemetry-errors",
+      "area": "发布与服务",
+      "title": "按失败原因记录官方 PR 工具遥测",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 47725,
+          "commit": "43328e8f0a680a491c84995b398f5c635ff37a90",
+          "nightly": 5677
+        }
+      ],
+      "current": "这项的目的为官方遥测分类；私有仓库的跟踪边界不随上游遥测更新扩大。",
+      "revisitWhen": "如果私有诊断需要该指标，先定义本地采集范围。",
+      "paths": [
+        "apps/server/src/mcp/ToolFailures.ts",
+        "apps/server/src/mcp/toolkits/pullRequests/handlers.ts",
+        "apps/server/src/mcp/toolkits/pullRequests/tools.ts",
+        "apps/server/src/pullRequest/PullRequestService.ts",
+        "packages/contracts/src/pullRequest.ts",
+        "packages/contracts/src/sourceControl.ts",
+        "packages/source-control-github/src/server/GitHubPullRequestProvider.ts",
+        "packages/source-control-github/src/server/GitHubRequestPolicy.ts",
+        "packages/source-control-github/src/server/GitHubSourceControlProvider.ts"
+      ]
+    },
+    {
+      "id": "android-cold-share",
+      "area": "移动端",
+      "title": "Android 后台进程退出后接收系统分享",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 47252,
+          "commit": "7c34669e94dd59cb22f2e2b1aeffa042d1b31687",
+          "nightly": 5677
+        }
+      ],
+      "current": "冷启动涉及原生 Intent 与 JS 接收时序，当前 T3 环境关闭 Agent 设备访问。",
+      "revisitWhen": "在 Android 上实际终止后台进程，再用系统分享发起冷启动并验证只接收一次。",
+      "paths": ["patches/expo-sharing@58.0.23.patch"]
+    },
+    {
+      "id": "android-save-video-gallery",
+      "area": "移动端",
+      "title": "Android 将视频保存到相册",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 47253,
+          "commit": "6a4651b206788c3f21dafc7b950bcced57e05ee6",
+          "nightly": 5677
+        }
+      ],
+      "current": "涉及原生媒体保存、Android 权限和用户明确选择的目标；本轮无可操作 Android 设备。",
+      "revisitWhen": "用设备验证首次授权、拒绝、成功保存和原有分享入口。",
+      "paths": [
+        "apps/mobile/app.config.ts",
+        "apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt",
+        "apps/mobile/modules/t3-native-controls/ios/T3NativeControlsModule.swift",
+        "apps/mobile/src/components/ui/VideoPreviewModal.android.tsx",
+        "apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx",
+        "apps/mobile/src/lib/saveImageToLibrary.ts",
+        "apps/mobile/src/lib/saveToMediaLibrary.ts",
+        "apps/mobile/src/state/mediaActions.ts",
+        "packages/client-runtime/src/mediaActions.ts"
+      ]
+    },
+    {
+      "id": "native-server-release-filter",
+      "area": "发布与服务",
+      "title": "裁剪服务器制品中的 WASM 与 musl 文件",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 46395,
+          "commit": "9d6d77edb5f7834e36575472272108c6fbe7e566",
+          "nightly": 5677
+        }
+      ],
+      "current": "需要确认私有服务器归档在 WSL、Linux 和桌面内嵌运行时都能加载搜索组件。",
+      "revisitWhen": "用私有发布流程生成各架构归档并在对应系统启动后再裁剪。",
+      "paths": ["apps/web/vite.config.ts", "scripts/build-desktop-artifact.ts"]
+    },
+    {
+      "id": "pr-filter-qualifiers",
+      "area": "工单与 PR",
+      "title": "手输 PR 筛选条件与菜单选择联动",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47460,
+          "commit": "d03f33c777de372aa39e71fcf19c62009a3c0e55",
+          "nightly": 5624
+        },
+        {
+          "pr": 47945,
+          "commit": "f3de72d8ffbfb8056a7c9b5ac0d5439378f6d116",
+          "nightly": 5651
+        }
+      ],
+      "current": "本版的查询解析器和筛选菜单与上游的限定符模型有差异；不能只复制菜单改变查询含义。",
+      "revisitWhen": "同时验证已输入 label、作者 @me、已有筛选和多仓切换。",
+      "paths": [
+        "apps/mobile/src/features/pull-requests/pullRequestList.ts",
+        "apps/web/src/components/pullRequest/usePullRequestListView.ts",
+        "packages/client-runtime/src/pullRequestQuery.ts"
+      ]
+    },
+    {
+      "id": "pr-search-reference-identity",
+      "area": "搜索",
+      "title": "通过评论或文件页链接匹配 PR 标题",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47471,
+          "commit": "e085342ccae2cb446766ad487164822d00d41974",
+          "nightly": 5624
+        }
+      ],
+      "current": "本版合并分支 PR 和显式链接的路径不同，原补丁依赖上游归一化后的 PR 身份。",
+      "revisitWhen": "对照同编号不同仓库、评论链接和 files 标签页，验证标题和搜索结果去重。",
+      "paths": ["packages/shared/src/threadPullRequests.ts"]
+    },
+    {
+      "id": "push-and-feature-commit-races",
+      "area": "Git 与工作树",
+      "title": "分支切换时的推送计数和新分支提交",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47553,
+          "commit": "267d1b3d8b8668f123ac36dda0b8ae702cc22ad0",
+          "nightly": 5624
+        },
+        {
+          "pr": 47617,
+          "commit": "4e2e266b3d10bbf26f0dc80d339fecb53c2a45ff",
+          "nightly": 5637
+        }
+      ],
+      "current": "本版发布操作绑定用户确认时的分支。此处还涉及计数所用的来源引用及新建分支的起点，需要与已有并发保护共同验证。",
+      "revisitWhen": "在推送前后切换分支、移动同名引用并保留其他暂存文件，分别比对计数和提交归属。",
+      "paths": [
+        "apps/server/src/git/GitManager.ts",
+        "apps/server/src/vcs/GitVcsDriver.ts",
+        "apps/server/src/vcs/GitVcsDriverCore.ts"
+      ]
+    },
+    {
+      "id": "worktree-setup-display-state",
+      "area": "Git 与工作树",
+      "title": "切换、重连和后续消息后的 worktree 准备状态",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47530,
+          "commit": "f75db5be1bbb369727fe83c3882b34b6a9cce3df",
+          "nightly": 5624
+        },
+        {
+          "pr": 47563,
+          "commit": "2366bf47a2b740b445aeb9e013e5f0f78e5960f3",
+          "nightly": 5624
+        },
+        {
+          "pr": 47540,
+          "commit": "3723edaba5b9c58408fcb4ae6df1dd7a7062ccdd",
+          "nightly": 5637
+        },
+        {
+          "pr": 47816,
+          "commit": "53988a546d17edf40d12ecd561b623c094780a15",
+          "nightly": 5637
+        }
+      ],
+      "current": "本版的移动端准备状态和 Web 入口按现有运行及会话恢复，和上游用于标识每次重试的状态不同。",
+      "revisitWhen": "同一会话连续重试两次，覆盖晚到失败、重连和下一轮已发送三种情形。",
+      "paths": [
+        "apps/mobile/src/features/threads/ThreadFeed.tsx",
+        "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+        "apps/mobile/src/features/threads/use-worktree-setup.ts",
+        "apps/mobile/src/features/threads/worktree-setup-state.ts",
+        "apps/server/src/project/WorktreeSetupTracker.ts",
+        "apps/web/src/components/ChatView.logic.ts",
+        "apps/web/src/components/ChatView.tsx",
+        "apps/web/src/components/chat/MessagesTimeline.logic.ts",
+        "apps/web/src/components/chat/useWorktreeSetup.ts",
+        "packages/client-runtime/src/worktreeSetup.ts",
+        "packages/contracts/src/worktreeSetup.ts"
+      ]
+    },
+    {
+      "id": "queued-turn-history-budget",
+      "area": "性能与编排",
+      "title": "开始排队消息前缩小历史读取范围",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47544,
+          "commit": "ab091dfeddf70a8aa445350e7ed6006e6034963e",
+          "nightly": 5624
+        }
+      ],
+      "current": "本版在派发前还要检查当前工作目录、待处理消息和恢复状态；缩减读取范围时须保留这些判断依赖的记录。",
+      "revisitWhen": "用长会话对照同一输入的队列顺序、失败重试、目录恢复和 SQL 读取行数。",
+      "paths": ["apps/server/src/orchestration-v2/Orchestrator.ts"]
+    },
+    {
+      "id": "live-branch-cache-refresh",
+      "area": "Git 与工作树",
+      "title": "分支选择器、外部 Git 操作和离线缓存",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47608,
+          "commit": "5f000e19420551a3ce6a102ec7390b759095074d",
+          "nightly": 5637
+        },
+        {
+          "pr": 47624,
+          "commit": "5faaaa4564d4ed6897f01a7141c3f2751eac41cb",
+          "nightly": 5637
+        },
+        {
+          "pr": 47714,
+          "commit": "59b69dff531acd79127c859e0c4268b4a9350bab",
+          "nightly": 5637
+        },
+        {
+          "pr": 47717,
+          "commit": "2872c5b71078b2abdfed3042aad665dcc72cc004",
+          "nightly": 5637
+        },
+        {
+          "pr": 47730,
+          "commit": "951f1f899ad993a5db62736b27f3b835543eb207",
+          "nightly": 5637
+        }
+      ],
+      "current": "涉及外部 fetch、仓库初始化、创建或删除分支及离线重新打开。fork 按环境、仓库和 worktree 隔离缓存，服务端广播与客户端视图要一起适配。",
+      "revisitWhen": "在两个仓库中用外部 Git 修改 refs，分别测在线刷新、离线保留和重连后的选择。",
+      "paths": [
+        "apps/server/src/vcs/GitVcsDriver.ts",
+        "apps/server/src/vcs/GitVcsDriverCore.ts",
+        "apps/server/src/vcs/VcsStatusBroadcaster.ts",
+        "apps/web/src/components/chat/useDraftEnvironmentRouting.ts",
+        "packages/client-runtime/src/state/runtime.ts",
+        "packages/client-runtime/src/state/vcs.ts",
+        "packages/contracts/src/git.ts",
+        "packages/shared/src/git.ts"
+      ]
+    },
+    {
+      "id": "issue-comment-focus-after-save",
+      "area": "工单与 PR",
+      "title": "发布工单评论后恢复输入焦点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47671,
+          "commit": "623059d5e4c5a36221db36cd73a930e267a3fd08",
+          "nightly": 5637
+        }
+      ],
+      "current": "本版评论提交有自己的乐观保存和焦点逻辑；直接套用异步回调可能在用户已切换工单后抢焦点。",
+      "revisitWhen": "用延迟回复验证同一评论框、切换工单以及打开弹窗后的焦点。",
+      "paths": ["apps/web/src/components/issue/IssueCommentComposer.tsx"]
+    },
+    {
+      "id": "antigravity-cli-quota-source",
+      "area": "Provider 与用量",
+      "title": "通过 agy usage 读取订阅额度",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47750,
+          "commit": "2674f6dcaae247f1fc3be39fca85e259c94e72d4",
+          "nightly": 5637
+        }
+      ],
+      "current": "当前 fork 已有按 Google 账号实例读取额度的实现。官方使用 agy usage --json；尚需保证多账号和独立配置目录拿到对应账号，而不是系统默认账号。",
+      "revisitWhen": "用两个独立配置分别验证正常返回、未登录、旧 CLI 回退和额度重置时间。",
+      "paths": [
+        "apps/server/src/provider/AntigravityProvider.ts",
+        "apps/server/src/provider/Drivers/AntigravityDriver.ts",
+        "apps/server/src/provider/antigravityAuthSupport.ts",
+        "apps/server/src/provider/antigravityUsageLimits.ts",
+        "apps/server/src/provider/model-manifest.json",
+        "docs/user/providers-antigravity.md",
+        "docs/user/usage.md",
+        "packages/shared/src/usageLimits.ts"
+      ]
+    },
+    {
+      "id": "browser-protocol-relative-address",
+      "area": "浏览器与预览",
+      "title": "在地址栏中打开以双斜线开头的地址",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47693,
+          "commit": "17e22395ff4948d6735997492a4ec4c35d72f7b0",
+          "nightly": 5637
+        }
+      ],
+      "current": "共享地址解析同时涉及预览与本地路径；需要限定为用户在地址栏明确输入的导航。",
+      "revisitWhen": "分别验证 //host/path、反斜线网络路径、普通搜索和本地文件链接。",
+      "paths": ["packages/shared/src/preview.ts"]
+    },
+    {
+      "id": "restored-setup-persistence",
+      "area": "Git 与工作树",
+      "title": "恢复的 checkout 跨终端、重启及重复启动执行设置脚本",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47685,
+          "commit": "60f5ae46362ae8f23dda7008e28095a4980274f3",
+          "nightly": 5637
+        },
+        {
+          "pr": 47681,
+          "commit": "7c9c61be62efc463d69b4c74acb0ca393de9b8cf",
+          "nightly": 5637
+        },
+        {
+          "pr": 47694,
+          "commit": "2cd407492583cccd698692dab127ebab25c6789a",
+          "nightly": 5637
+        }
+      ],
+      "current": "本版已有按会话记录重建结果的逻辑。官方还依赖可跨进程恢复的标记；混用两者可能漏跑或重复执行设置脚本。",
+      "revisitWhen": "验证两个会话共享目录、脚本部分失败、服务中断和下次进入终端。",
+      "paths": [
+        "apps/server/src/git/GitManager.ts",
+        "apps/server/src/git/GitWorkflowService.ts",
+        "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+        "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+        "apps/server/src/orchestration-v2/runtimeLayer.ts",
+        "apps/server/src/orchestration-v2/testkit/ProviderReplayHarness.ts",
+        "apps/server/src/vcs/GitVcsDriver.ts",
+        "apps/server/src/vcs/GitVcsDriverCore.ts",
+        "apps/server/src/workspace/restoreMissingWorktree.ts"
+      ]
+    },
+    {
+      "id": "linux-launch-cwd-semantics",
+      "area": "Provider 与进程",
+      "title": "Linux 启动进程时检查工作目录可搜索性",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47744,
+          "commit": "e36111b64a75221997a1cc33efcbc7cca9138a4f",
+          "nightly": 5637
+        }
+      ],
+      "current": "本版的非阻塞启动器与上游版本不同；目录权限、符号链接和启动失败需要用真实 Linux 权限模型验证。",
+      "revisitWhen": "在非 root Linux 上测试无搜索权限的目录、普通文件与可用目录。",
+      "paths": ["apps/server/src/process/NonBlockingSpawner.ts"]
+    },
+    {
+      "id": "thread-tool-row-expansion",
+      "area": "聊天与会话",
+      "title": "切换会话后保留单独工具行的展开状态",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47746,
+          "commit": "8fc71a2eec14a8e00b98adf43bf70f8b5fd2ef78",
+          "nightly": 5637
+        }
+      ],
+      "current": "涉及 fork 的时间线折叠与上下文明细展示，原补丁依赖不同的行状态所有者。",
+      "revisitWhen": "验证跨会话返回后仅恢复原行、不复用另一会话的展开状态。",
+      "paths": ["apps/web/src/components/chat/TimelineWorkEntryRow.tsx"]
+    },
+    {
+      "id": "mobile-test-session-cleanup",
+      "area": "开发工具",
+      "title": "回收官方移动行为测试会话的服务器资源",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 47655,
+          "commit": "61a69e5594c6d06d46a190d42ae1fc7ddfbc88b0",
+          "nightly": 5637
+        }
+      ],
+      "current": "补丁依赖本版没有的 scripts/mobile-behavior/session.ts 测试会话模型。",
+      "revisitWhen": "采用同一套行为测试运行器后再接入进程回收。",
+      "paths": [
+        "scripts/mobile-behavior/device.ts",
+        "scripts/mobile-behavior/environment.ts",
+        "scripts/mobile-behavior/session.ts"
+      ]
+    },
+    {
+      "id": "composer-recalled-trailing-chip",
+      "area": "草稿与附件",
+      "title": "召回以文件引用结尾的历史消息",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47757,
+          "commit": "5b670136d2d0fcd2c65203ea2a3f169bbf803fc8",
+          "nightly": 5637
+        }
+      ],
+      "current": "fork 的引用恢复要同时处理附件、上下文记录和私有引用；上游的末尾空格恢复使用另一版输入 token 收集器。",
+      "revisitWhen": "验证最后一个 token 的光标、附件身份和发送后的原始内容。",
+      "paths": ["apps/web/src/components/chat/composerPromptHistory.ts"]
+    },
+    {
+      "id": "pr-filter-label-graphemes",
+      "area": "工单与 PR",
+      "title": "截短 PR 过滤器时保留完整 emoji",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47907,
+          "commit": "84cb0f411a33906df112c3697f9052460ab30d9d",
+          "nightly": 5651
+        }
+      ],
+      "current": "本版筛选偏好和路由状态格式与上游不同，显示截断不能改变持久化的 URL 和筛选键。",
+      "revisitWhen": "在长 URL、保存的筛选和含旗帜的末尾分别验证显示与再次打开。",
+      "paths": [
+        "apps/web/src/components/pullRequest/pullRequestListPreferences.ts",
+        "apps/web/src/routes/_chat.pull-requests.tsx"
+      ]
+    },
+    {
+      "id": "workflow-page-navigation-focus",
+      "area": "工作流",
+      "title": "连接建立前的工作流页面与等待问题的输入焦点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47997,
+          "commit": "1fd398ce6cef5a7c8411537e4a4afe741b4de527",
+          "nightly": 5651
+        },
+        {
+          "pr": 47995,
+          "commit": "79a096445cd74865e735d6afb38b2532976c20c1",
+          "nightly": 5651
+        }
+      ],
+      "current": "本版工作流详情、环境选择和问题表单结构有私有差异。原补丁同时依赖上游面板状态与新的加载顺序。",
+      "revisitWhen": "验证冷连接、无 run 的深链接以及步骤迟到后仍保留输入草稿与焦点。",
+      "paths": [
+        "apps/mobile/src/features/workflows/WorkflowRunRouteScreen.tsx",
+        "apps/web/src/components/workflows/WorkflowPane.tsx",
+        "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
+        "apps/web/src/components/workflows/WorkflowsPage.tsx",
+        "apps/web/src/components/workflows/useWorkflowEnvironmentIds.ts",
+        "apps/web/src/components/workflows/workflowsStartup.logic.ts",
+        "apps/web/test/fakeEnvironment.ts"
+      ]
+    },
+    {
+      "id": "markdown-private-context-text",
+      "area": "聊天与会话",
+      "title": "后续消息、文件标签和未闭合代码块中的引用",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47967,
+          "commit": "536a33ccb5c5938720872266ef501ff342a6f4bf",
+          "nightly": 5651
+        },
+        {
+          "pr": 47986,
+          "commit": "3fac5b2ad2b07a60ce21a43e4191cf8f86dafcd3",
+          "nightly": 5651
+        },
+        {
+          "pr": 48011,
+          "commit": "e8821f84d99ab2b351b2a60dc80f4033b3b1884c",
+          "nightly": 5651
+        }
+      ],
+      "current": "这些解析路径还承载 fork 私有的上下文引用，直接切换序列化器可能改变复制或发回模型的文本。",
+      "revisitWhen": "用混合 ShowAI 引用、字面尖括号和未闭合围栏核对原文、复制和再次发送。",
+      "paths": [
+        "apps/web/src/markdown/wordsHast.ts",
+        "packages/shared/src/composerContextReferences.ts",
+        "packages/shared/src/composerTrigger.ts"
+      ]
+    },
+    {
+      "id": "sidebar-settle-navigation-race",
+      "area": "侧栏与导航",
+      "title": "收尾操作期间相邻会话被删除",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 48041,
+          "commit": "629d180bac6f7a689f3827e177de184794dab886",
+          "nightly": 5651
+        }
+      ],
+      "current": "本版侧栏按项目和自定义分组选择下一个会话，上游用例依赖不同的结果列表。",
+      "revisitWhen": "在另一客户端删除位于下一位置的会话，看本机是否正确选择仍存在的会话。",
+      "paths": ["apps/web/src/components/Sidebar.tsx"]
+    },
+    {
+      "id": "held-enter-project-draft",
+      "area": "项目与工作目录",
+      "title": "长按 Enter 添加目录时保留新草稿的目标项目",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 48062,
+          "commit": "dbc5fe708254f0f517ec8720c831e56e0e5cdca4",
+          "nightly": 5664
+        }
+      ],
+      "current": "本版将新建草稿与明确移动已有草稿分成两个入口，添加项目的异步视图结构不同。",
+      "revisitWhen": "在两个入口分别长按 Enter，并验证既有草稿与附件没有换错项目。",
+      "paths": ["apps/web/src/components/CommandPalette.tsx"]
+    },
+    {
+      "id": "reuse-clean-checkpoints",
+      "area": "性能与编排",
+      "title": "对未变化的仓库复用上一轮检查点",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 48231,
+          "commit": "59d84c03d6246a62afc5148c590b307b8ffd1560",
+          "nightly": 5664
+        }
+      ],
+      "current": "本版有独立的检查点索引和竞态保护。原补丁要求缺少的复制引用接口；误判“未变化”会影响以后回退时恢复的文件。",
+      "revisitWhen": "先用多个仓库覆盖已暂存、未暂存、未跟踪、忽略文件和晚到写入，逐文件验证回退，再比较首轮和后续耗时。",
+      "paths": [
+        "apps/server/src/checkpointing/CheckpointStore.ts",
+        "apps/server/src/orchestration-v2/CheckpointService.ts",
+        "apps/server/src/vcs/GitVcsDriver.ts",
+        "apps/server/src/vcs/VcsDriver.ts",
+        "apps/server/src/vcs/checkpointCaptureIndex.ts"
+      ]
+    },
+    {
+      "id": "docx-bookmark-layout-race",
+      "area": "文件预览",
+      "title": "Word 文档在分页布局中跳转目录",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 48139,
+          "commit": "97d385152c80d4d8b9741d8b5bc28b53218fc0b1",
+          "nightly": 5677
+        }
+      ],
+      "current": "本版的 Office 分页与组件测试结构不同。要求迟到的布局完成后仍跳到所选书签。",
+      "revisitWhen": "用长文档连续点击两个目录并切换文件，验证最后的目标。",
+      "paths": [
+        "apps/web/src/components/files/office/OfficePages.tsx",
+        "apps/web/src/components/files/office/WordDocument.tsx"
+      ]
+    },
+    {
+      "id": "locale-archive-byte-sizes",
+      "area": "文件预览",
+      "title": "在 ZIP 成员大小中使用应用语言的小数分隔符",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 48167,
+          "commit": "443e4c49a82f60209c8eaa7e8a6414a12e7dd214",
+          "nightly": 5677
+        }
+      ],
+      "current": "上游同时更改桌面、手机和聊天附件格式化的多处接口。fork 有私有附件与引用展示，需要避免修改传输值或覆盖既有格式。",
+      "revisitWhen": "在中、法、德三种语言验证 ZIP 与普通附件，并检查字节数本身。",
+      "paths": [
+        "apps/mobile/src/components/ComposerContextSheet.tsx",
+        "apps/mobile/src/features/files/AttachmentFileScreen.tsx",
+        "apps/mobile/src/features/files/ZipArchiveView.tsx",
+        "apps/mobile/src/features/threads/ThreadFeed.tsx",
+        "apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx",
+        "apps/mobile/src/lib/composerChipPresentation.ts",
+        "apps/mobile/src/lib/enrichedLinkPresentation.ts",
+        "apps/mobile/src/native/T3ComposerEditor.ios.tsx",
+        "apps/mobile/src/native/T3ComposerEditor.native.tsx",
+        "apps/mobile/src/native/useEnrichedLinkVariants.ts",
+        "apps/web/src/components/chat/ComposerAttachmentStrip.tsx",
+        "apps/web/src/components/chat/GuestMessageAttachments.tsx",
+        "apps/web/src/components/chat/UserMessageContextChips.tsx",
+        "apps/web/src/components/chat/WorkspaceEntryIcon.tsx",
+        "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+        "apps/web/src/components/composerContextPresentation.tsx",
+        "apps/web/src/components/files/AttachmentFilePreview.tsx",
+        "apps/web/src/components/files/BinaryViewer.tsx",
+        "apps/web/src/components/files/EpubViewer.tsx",
+        "apps/web/src/components/files/LargeTextViewer.tsx",
+        "apps/web/src/components/files/NotebookPreview.tsx",
+        "apps/web/src/components/files/OfficeViewer.tsx",
+        "apps/web/src/components/guest/GuestPage.tsx",
+        "packages/client-runtime/src/state/attachments.ts"
+      ]
+    },
+    {
+      "id": "en-dash-prose-direction",
+      "area": "文本与国际化",
+      "title": "判断文本方向时识别不带空格的短破折号",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 48144,
+          "commit": "0becaf00e829310d6a483e6c59ee2d00ab7b7d5f",
+          "nightly": 5677
+        }
+      ],
+      "current": "本版的方向投票与全角标点规则已有改动，不能只替换旧的分词条件。",
+      "revisitWhen": "比较混排阿拉伯语、中文、英文和数字，验证聊天、编辑器和预览方向。",
+      "paths": ["packages/shared/src/textDirection.ts"]
+    },
+    {
+      "id": "thread-details-pr-tooltip",
+      "area": "工单与 PR",
+      "title": "避免详情栏 PR 标题和操作按钮的提示重叠",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 48117,
+          "commit": "23edd5bf83519a18e85277abc618d79e07447513",
+          "nightly": 5677
+        }
+      ],
+      "current": "本版的 PR 行与可点击区域不同，需要同时测试按钮、标题和键盘焦点。",
+      "revisitWhen": "在窄面板和键盘导航下确认同一时刻只显示一个正确提示。",
+      "paths": ["apps/web/src/components/chat/ThreadDetailsPrRow.tsx"]
+    },
+    {
+      "id": "diff-loading-toolbar",
+      "area": "文件差异",
+      "title": "载入差异时固定骨架屏和提交菜单的位置",
+      "status": "needs-review",
+      "sources": [
+        {
+          "pr": 47899,
+          "commit": "a1ed7da8643435b5da66a831bdf9b0c398d232a3",
+          "nightly": 5677
+        }
+      ],
+      "current": "本版差异面板布局与聚焦逻辑不同，旧面板不能直接沿用上游锚点。",
+      "revisitWhen": "用较慢的仓库切换提交并滚动，检查菜单和选中行的位置。",
+      "paths": ["apps/web/src/components/DiffPanel.tsx"]
+    },
+    {
+      "id": "truncated-thread-read-guidance",
+      "area": "代理与 MCP",
+      "title": "读取过长会话时提示如何继续",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 47602,
+          "commit": "758f73a7103c0efda3e9a4a333bde0c7a7119cce",
+          "nightly": 5624
+        }
+      ],
+      "current": "分页协议支持读取后续内容。官方新增的代理提示尚待真实模型验证。",
+      "revisitWhen": "用截断的会话检查代理能按返回偏移接着读取，并覆盖消息和活动两种视图。",
+      "paths": [
+        "apps/server/src/mcp/OrchestratorMcpService.ts",
+        "packages/contracts/src/orchestratorMcp.ts"
+      ]
+    },
+    {
+      "id": "feedback-general-subject-fallback",
+      "area": "代理与 MCP",
+      "title": "将非工具主题的反馈归入通用类别",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 47721,
+          "commit": "b020481e35c72c07183cec265dcde54e618e906a",
+          "nightly": 5677
+        }
+      ],
+      "current": "叉仓仍要求反馈主题属于支持的类别。新规则的真实模型评测因本机评测服务未运行而未完成。",
+      "revisitWhen": "恢复评测服务后运行 feedback-device-cli-subject，检查设备 CLI 报告归类与提交次数。",
+      "paths": [
+        "apps/server/src/feedback/FeedbackReport.ts",
+        "apps/server/src/feedback/FeedbackService.ts",
+        "evals/mcp-tool-use/cases/agent-feedback.ndjson",
+        "evals/mcp-tool-use/run.ts"
+      ]
+    },
+    {
+      "id": "merge-state-readback-note",
+      "area": "工单与 PR",
+      "title": "合并成功但读取状态失败时提示代理",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 47726,
+          "commit": "46b51ce6d4a9bd276d92f0f91a07c1f4b0f53c16",
+          "nightly": 5637
+        }
+      ],
+      "current": "合并后的状态读取仍可能返回错误。官方改动会扩展 MCP 返回结构，真实模型评测尚未完成。",
+      "revisitWhen": "运行 merge-done-state-unread，确认代理遇到回读失败时只查询状态。",
+      "paths": [
+        "apps/server/src/mcp/toolkits/pullRequests/handlers.ts",
+        "apps/server/src/mcp/toolkits/pullRequests/tools.ts",
+        "evals/mcp-tool-use/cases/pull-requests.ndjson"
+      ]
+    },
+    {
+      "id": "codex-native-load-effort",
+      "area": "Provider 与会话",
+      "title": "恢复和 fork Codex 会话的推理强度",
+      "status": "partial",
+      "sources": [
+        {
+          "pr": 47811,
+          "commit": "33369749ea81d5e87c98339aeb9bf9b57def2bdf",
+          "nightly": 5637
+        }
+      ],
+      "current": "已验证显式恢复与 fork 都传递所选推理强度。本版仍沿用原有的首轮加载流程；上游在已卸载线程上启动首轮时的专用重新加载路径需要单独复核。",
+      "revisitWhen": "用从进程中卸载但仍有未完成请求的线程验证首轮重试，确保保留强度和授权。",
+      "paths": ["apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts"]
     }
   ]
 }

@@ -1601,6 +1601,7 @@
   "3bdeb11fe26d3d48": "Falló la subida de «{name}» ({status}).",
   "bc3257943836b228": "Falló la subida de «{name}».",
   "cb2a561e20c4988e": "Reintenta o quita el adjunto fallido",
+  "e2d925dbbd1d0bc4": "{label} · no disponible",
   "399b1fef5f3ee450": "Quita elementos de contexto hasta que haya como máximo {max}.",
   "88b831780dfddb26": "Este borrador tiene demasiado contexto para enviarlo. Quita algunos elementos de contexto e inténtalo de nuevo.",
   "0df5fa81eb1674de": "Esta selección de contexto es demasiado grande para copiarla. Selecciona menos elementos.",

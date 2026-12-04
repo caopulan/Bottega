@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isSshRemoteUrl } from "./sourceControl.ts";
+import { isSshRemoteUrl, userlessScpRemoteHost } from "./sourceControl.ts";
 
 describe("isSshRemoteUrl", () => {
   it.each([
@@ -24,4 +24,9 @@ describe("isSshRemoteUrl", () => {
   ])("does not read %s as SSH", (remoteUrl) => {
     expect(isSshRemoteUrl(remoteUrl)).toBe(false);
   });
+});
+
+it("rejects a leading dash in a userless SCP host", () => {
+  expect(userlessScpRemoteHost("-example:team/repo.git")).toBeNull();
+  expect(isSshRemoteUrl("-example:team/repo.git")).toBe(false);
 });

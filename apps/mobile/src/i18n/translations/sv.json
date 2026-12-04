@@ -1601,6 +1601,7 @@
   "3bdeb11fe26d3d48": "Uppladdningen misslyckades för ''{name}'' ({status}).",
   "bc3257943836b228": "Uppladdningen misslyckades för ''{name}''.",
   "cb2a561e20c4988e": "Försök igen eller ta bort den misslyckade bilagan",
+  "e2d925dbbd1d0bc4": "{label} · inte tillgänglig",
   "399b1fef5f3ee450": "Ta bort kontextobjekt tills det finns högst {max}.",
   "88b831780dfddb26": "Utkastet har för mycket kontext för att skickas. Ta bort några kontextobjekt och försök igen.",
   "0df5fa81eb1674de": "Det här kontexturvalet är för stort att kopiera. Välj färre objekt.",

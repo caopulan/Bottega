@@ -59,6 +59,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   readonly cwd: string;
   readonly worktreePath: string;
   readonly force: boolean;
+  readonly gitDirArgs?: ReadonlyArray<string>;
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
   readonly run: (args: ReadonlyArray<string>) => Effect.Effect<A, E, R>;
 }) {
@@ -68,6 +69,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   const gitFile = path.join(worktreePath, ".git");
   // Git refuses to remove a worktree with untracked files unless forced, but
   // its check honors `status.showUntrackedFiles=no` and would delete them.
+  const gitDirArgs = input.gitDirArgs ?? [];
   const statusConfig = ["-c", "status.showUntrackedFiles=normal"];
   // Git's own refusals, worded the way it prints them.
   const refuse = (message: string, cause?: unknown) =>
@@ -110,6 +112,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     ));
   if (!linked) {
     return yield* input.run([
+      ...gitDirArgs,
       ...statusConfig,
       "worktree",
       "remove",
@@ -146,7 +149,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   );
   const commonDir = path.resolve(
     input.cwd,
-    (yield* gitOutput(input.cwd, ["rev-parse", "--git-common-dir"])).trim(),
+    (yield* gitOutput(input.cwd, [...gitDirArgs, "rev-parse", "--git-common-dir"])).trim(),
   );
   const pointsBack = yield* fileSystem.readFileString(path.join(adminDir, "gitdir")).pipe(
     Effect.flatMap((gitdir) => samePath(path.resolve(adminDir, gitdir.trim()), gitFile)),
@@ -212,5 +215,13 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     Effect.mapError((cause) => refuse(`failed to delete '${worktreePath}'`, cause)),
   );
   // The folder is gone, so Git only drops the worktree's metadata.
-  return yield* input.run(["worktree", "remove", "--force", "--force", "--", worktreePath]);
+  return yield* input.run([
+    ...gitDirArgs,
+    "worktree",
+    "remove",
+    "--force",
+    "--force",
+    "--",
+    worktreePath,
+  ]);
 }, Effect.scoped);

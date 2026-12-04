@@ -28,7 +28,10 @@ export function splitPullRequestBody(body: string): ReadonlyArray<PullRequestBod
   const seen = new Map<string, MarkdownFootnoteReference>();
   const numberCitations = (segment: BodySegment): PullRequestBodySegment => {
     if (segment.kind !== "markdown") return segment;
-    const citations = markdownFootnoteCitations(segment.text, labels);
+    const citations = markdownFootnoteCitations(
+      segment.sourceOffset === 0 ? segment.text.replace(/^\uFEFF/, "") : segment.text,
+      labels,
+    );
     if (citations.length === 0) return segment;
     const references = citations.map((label) => {
       const previous = seen.get(label);
