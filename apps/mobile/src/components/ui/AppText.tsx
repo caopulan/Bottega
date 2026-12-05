@@ -31,16 +31,24 @@ export function AppText({ className, textRole, ...props }: AppTextProps) {
 }
 
 export type AppTextInputProps = Omit<RNTextInputProps, "placeholderTextColor"> & {
+  readonly appearance?: "field" | "plain";
   readonly className?: string;
   readonly ref?: React.Ref<TextInputInstance>;
 };
 
-export function AppTextInput({ className, ref, ...props }: AppTextInputProps) {
+export function AppTextInput({
+  appearance = "field",
+  className,
+  ref,
+  ...props
+}: AppTextInputProps) {
   return (
     <RNTextInput
       ref={ref}
       className={cn(
-        "min-h-13.5 rounded-2xl border border-input-border bg-input px-3.5 py-3 font-sans text-base text-foreground",
+        "font-sans text-base text-foreground",
+        appearance === "field" &&
+          "min-h-13.5 rounded-2xl border border-input-border bg-input px-3.5 py-3",
         className,
       )}
       placeholderTextColorClassName="accent-placeholder"

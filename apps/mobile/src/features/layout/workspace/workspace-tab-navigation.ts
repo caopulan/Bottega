@@ -1,3 +1,6 @@
+import * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
+import { OpenClawConversationLocation } from "../../../lib/openClawLocation";
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import {
   SETTINGS_PAGE_TARGETS,
@@ -85,6 +88,9 @@ function samePullRequest(
   );
 }
 
+const readOpenClaw = Schema.decodeUnknownOption(OpenClawConversationLocation);
+const sameOpenClaw = Schema.toEquivalence(OpenClawConversationLocation);
+
 const ISSUE_IDENTITY = ["environmentId", "projectId", "tracker", "scope", "issueKey"] as const;
 
 function issueSelection(params: object | undefined): Omit<IssueSelection, "key"> | undefined {
@@ -118,25 +124,48 @@ export function workspaceSelectionsIn(
   previous: WorkspaceSelections,
 ): WorkspaceSelections {
   let next = previous;
-  const thread = routes.findLast((route) => route.name === "Thread");
-  const environmentId = stringParam(thread?.params, "environmentId");
-  const threadId = stringParam(thread?.params, "threadId");
-  if (
-    environmentId &&
-    threadId &&
-    (next.threads?.environmentId !== environmentId ||
-      next.threads.threadId !== threadId ||
-      next.threads.key !== thread?.key ||
-      next.threadsDraft)
-  ) {
-    const { threadsDraft: _, ...rest } = next;
-    next = { ...rest, threads: { environmentId, threadId, key: thread?.key } };
-  } else if (
-    thread?.key !== undefined &&
-    !threadId &&
-    (next.threadsDraft?.key !== thread.key || next.threadsDraft.params !== thread.params)
-  ) {
-    next = { ...next, threadsDraft: { key: thread.key, params: thread.params } };
+  const thread = routes.findLast(
+    (route) =>
+      route.name === "Thread" ||
+      (route.name === "OpenClawWorkspace" && stringParam(route.params, "view") !== "gateway"),
+  );
+  if (thread?.name === "OpenClawWorkspace") {
+    const current = readOpenClaw(thread.params);
+    const last = next.threads;
+    if (
+      Option.isSome(current) &&
+      (!last ||
+        !("openClaw" in last) ||
+        last.key !== thread.key ||
+        !sameOpenClaw(last.openClaw, current.value) ||
+        next.threadsDraft)
+    ) {
+      const { threadsDraft: _, ...rest } = next;
+      next = { ...rest, threads: { openClaw: current.value, key: thread.key } };
+    }
+  } else if (thread) {
+    const environmentId = stringParam(thread.params, "environmentId");
+    const threadId = stringParam(thread.params, "threadId");
+    const last = next.threads;
+    if (
+      environmentId &&
+      threadId &&
+      (!last ||
+        !("threadId" in last) ||
+        last.environmentId !== environmentId ||
+        last.threadId !== threadId ||
+        last.key !== thread.key ||
+        next.threadsDraft)
+    ) {
+      const { threadsDraft: _, ...rest } = next;
+      next = { ...rest, threads: { environmentId, threadId, key: thread.key } };
+    } else if (
+      thread.key !== undefined &&
+      !threadId &&
+      (next.threadsDraft?.key !== thread.key || next.threadsDraft.params !== thread.params)
+    ) {
+      next = { ...next, threadsDraft: { key: thread.key, params: thread.params } };
+    }
   }
   const pullRequestRoute = routes.findLast((route) => route.name === "PullRequest");
   const pullRequest = pullRequestSelection(pullRequestRoute?.params);
@@ -207,6 +236,15 @@ function detailRoute(
     }
     const thread = selections.threads;
     if (!thread || !check.thread(thread)) return undefined;
+    if ("openClaw" in thread) {
+      return (
+        state.routes.find((route) => {
+          if (route.name !== "OpenClawWorkspace") return false;
+          const current = readOpenClaw(route.params);
+          return Option.isSome(current) && sameOpenClaw(thread.openClaw, current.value);
+        }) ?? { key: thread.key, name: "OpenClawWorkspace", params: thread.openClaw }
+      );
+    }
     return (
       state.routes.find(
         (route) =>

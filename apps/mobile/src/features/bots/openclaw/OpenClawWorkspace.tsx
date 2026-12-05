@@ -1,17 +1,17 @@
+import { Inspector } from "../../layout/AdaptiveWorkspaceLayout";
+import { useGatewayLabels } from "./OpenClawDirectoryRows";
 import {
   isOpenClawToolsPanel,
-  openClawEntryAgent,
   openClawMainSessionKey,
   openClawProjectName,
-  type OpenClawToolsPanel,
-  type OpenClawMessageDraft,
+  OPENCLAW_TOOL_SECTIONS,
+  type OpenClawToolSection,
 } from "@t3tools/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import {
   CommonActions,
   type StaticScreenProps,
   useNavigation,
-  useFocusEffect,
   useNavigationState,
   useRoute,
 } from "@react-navigation/native";
@@ -23,7 +23,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { use, useCallback, useState } from "react";
-import { BackHandler, Keyboard, Platform, Pressable, ScrollView, View } from "react-native";
+import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -33,14 +33,15 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
-import { useBarOverlap, useContentBottomInset } from "../../../components/ui/useBarInset";
-import { SymbolView } from "../../../components/ui/AppSymbol";
-import { RowPressable } from "../../../components/ui/RowPressable";
+import { useContentTopInset, useContentBottomInset } from "../../../components/ui/useBarInset";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
-import { useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
 import { rootStackState } from "../../../lib/root-stack-reset";
-import { useWorkspacePaneState } from "../../layout/adaptive-workspace-context";
-import { OpenClawToolLinks, useOpenClawToolLabels } from "./OpenClawToolLinks";
+import {
+  useAdaptiveWorkspaceLayout,
+  useWorkspacePaneState,
+} from "../../layout/adaptive-workspace-context";
+import { InspectorSheetContext } from "../../layout/workspace-inspector-sheet";
+import { ConversationAppBar } from "../../threads/ConversationAppBar";
 import { loopbackUrlForDevice } from "../../browser/browserTabs";
 import { OpenClawChatView } from "./OpenClawChat";
 import { OpenClawSkillsView, OpenClawFileView } from "./OpenClawFiles";
@@ -57,122 +58,6 @@ import {
 } from "./controls";
 
 type Directory = typeof OpenClawDirectory.Type;
-
-function useGatewayLabels() {
-  const gt = useGT();
-  return {
-    unconfigured: gt("Connect OpenClaw"),
-    connecting: gt("Connecting…"),
-    ready: gt("Connected"),
-    offline: gt("Disconnected"),
-    pairing: gt("Approve the T3 device in OpenClaw"),
-  };
-}
-
-export function OpenClawDirectoryRows({
-  env,
-  query = "",
-  compact = false,
-  drawer = false,
-  environmentLabel,
-}: {
-  env: EnvironmentId;
-  query?: string;
-  compact?: boolean;
-  drawer?: boolean;
-  environmentLabel?: string;
-}) {
-  const gt = useGT();
-  const go = useOpenClawNavigation(env);
-  const names = useGatewayLabels();
-  const { data, error } = useEnvironmentQuery(
-    serverEnvironment.openClawDirectory({ environmentId: env, input: {} }),
-  );
-  const canConfigure = useAtomValue(serverEnvironment.openClawConfigure.permissionAtom(env));
-  const active = useNavigationState((state) => {
-    const route = state.routes[state.index];
-    return (
-      route?.name === "OpenClawWorkspace" &&
-      route.params &&
-      "bindingId" in route.params &&
-      route.params.bindingId === data?.bindingId
-    );
-  });
-  if (!data) return compact ? null : <Notice text={error} />;
-  const term = query.trim().toLowerCase();
-  const agents = data.agents.filter(
-    (a) => !term || [a.id, a.name, "openclaw"].some((v) => v.toLowerCase().includes(term)),
-  );
-  const bindingId = data.bindingId;
-  const entry = openClawEntryAgent(agents) ?? { id: "main", name: "OpenClaw" };
-  if (compact) {
-    if (!bindingId) return null;
-    return (
-      <RowPressable
-        accessibilityRole="button"
-        accessibilityLabel="OpenClaw"
-        accessibilityState={{ selected: !!active }}
-        className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${active ? "bg-thread-selected" : ""}`}
-        onPress={() =>
-          go({
-            view: "chat",
-            bindingId,
-            agentId: entry.id,
-            sessionKey: openClawMainSessionKey(entry),
-            title: "main",
-          })
-        }
-      >
-        <SymbolView
-          name="robot"
-          size={16}
-          tintColorClassName={drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"}
-        />
-        <AppText
-          className={
-            drawer ? "text-sm font-t3-medium text-drawer-foreground" : "text-sm font-t3-medium"
-          }
-        >
-          OpenClaw
-        </AppText>
-        {environmentLabel && (
-          <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
-            {environmentLabel}
-          </AppText>
-        )}
-      </RowPressable>
-    );
-  }
-  return (
-    <View className="gap-0.5">
-      {!term && (canConfigure || bindingId) && (
-        <ListActionRow
-          label={data.state === "unconfigured" ? gt("Connect OpenClaw") : gt("OpenClaw Gateway")}
-          description={data.state === "unconfigured" ? undefined : names[data.state]}
-          icon="server.rack"
-          onPress={() => go({ view: "gateway" })}
-        />
-      )}
-      {bindingId &&
-        agents.map((agent) => (
-          <ListActionRow
-            key={agent.id}
-            icon="robot"
-            label={openClawProjectName(agent)}
-            onPress={() =>
-              go({
-                view: "chat",
-                bindingId,
-                agentId: agent.id,
-                sessionKey: openClawMainSessionKey(agent),
-                title: "main",
-              })
-            }
-          />
-        ))}
-    </View>
-  );
-}
 
 function OpenConsole({
   env,
@@ -355,101 +240,98 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
 function OpenClawToolsPane({
   env,
   target,
-  mainKey,
   directory,
-  panel,
-  select,
-  onClose,
-  topInset,
+  mainKey,
+  section,
   sessionKey,
-  onOpenSession,
-  titleRowHeight,
+  select,
+  openSession,
 }: {
   env: EnvironmentId;
   target: AgentRef;
   mainKey: string;
   directory: Directory;
-  panel: OpenClawToolsPanel;
-  select: (section: OpenClawToolsPanel) => void;
-  onClose: () => void;
-  topInset: number;
+  section: OpenClawToolSection;
+  select: (section: OpenClawToolSection) => void;
   sessionKey: string;
-  onOpenSession: (key: string, title: string, agentId?: string) => void;
-  titleRowHeight: number | undefined;
+  openSession: (key: string, title: string, agentId?: string, inSheet?: boolean) => void;
 }) {
   const gt = useGT();
-  const section = panel === "tools" ? "usage" : panel;
+  const top = useContentTopInset();
   const bottomInset = useContentBottomInset();
+  const dismissSheet = use(InspectorSheetContext);
+  const onOpenSession = (key: string, title: string, agentId?: string) => {
+    if (dismissSheet) dismissSheet(() => openSession(key, title, agentId, true));
+    else openSession(key, title, agentId);
+  };
+  const labels = {
+    usage: gt("Usage"),
+    plugins: gt("Plugins"),
+    automations: gt("Automations"),
+    memory: gt("Memory", { $context: "bot long-term memory" }),
+    skills: gt("Skills"),
+    sessions: gt("Sessions"),
+  };
   return (
-    <View
-      className="flex-1 bg-screen"
-      style={{ paddingTop: topInset }}
-      onAccessibilityEscape={onClose}
-    >
-      {titleRowHeight !== undefined && (
-        <View
-          className="flex-row items-center gap-2 border-b border-border pl-3 pr-1"
-          style={{ minHeight: titleRowHeight }}
-        >
-          <AppText
-            accessibilityRole="header"
-            numberOfLines={1}
-            className="flex-1 font-t3-semibold text-foreground"
+    <View className="flex-1 bg-screen">
+      <AppBar
+        title={labels[section]}
+        menus={[
+          {
+            title: gt("Views", { $context: "workspace inspector pages" }),
+            icon: "square.grid.2x2",
+            items: OPENCLAW_TOOL_SECTIONS.map((key) => ({
+              id: key,
+              title: labels[key],
+              selected: key === section,
+              onPress: () => select(key),
+            })),
+          },
+        ]}
+      />
+      <View className="min-h-0 flex-1" style={{ paddingTop: top }}>
+        {section === "usage" || section === "plugins" || section === "automations" ? (
+          <OpenClawDashboard
+            env={env}
+            target={target}
+            scopes={directory.scopes}
+            page={section}
+            sessionKey={sessionKey}
+            openSession={(key, agentId) => onOpenSession(key, key, agentId)}
+          />
+        ) : (
+          <ScrollView
+            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            keyboardShouldPersistTaps="handled"
+            contentInsetAdjustmentBehavior="never"
+            contentContainerClassName="gap-3 px-3 pt-3"
+            contentContainerStyle={{ paddingBottom: 12 + bottomInset }}
           >
-            {gt("OpenClaw tools")}
-          </AppText>
-          <RowPressable
-            accessibilityRole="button"
-            accessibilityLabel={gt("Close")}
-            onPress={onClose}
-            className="size-[44px] android:size-[48px] items-center justify-center rounded-lg"
-          >
-            <SymbolView name="xmark" size={17} tintColorClassName="accent-foreground" />
-          </RowPressable>
-        </View>
-      )}
-      <OpenClawToolLinks selected={section} onSelect={select} />
-      {section === "usage" || section === "plugins" || section === "automations" ? (
-        <OpenClawDashboard
-          env={env}
-          target={target}
-          scopes={directory.scopes}
-          page={section}
-          sessionKey={sessionKey}
-          openSession={(key, agentId) => onOpenSession(key, key, agentId)}
-        />
-      ) : (
-        <ScrollView
-          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-          keyboardShouldPersistTaps="handled"
-          contentInsetAdjustmentBehavior="never"
-          contentContainerClassName="gap-3 px-3 pt-3"
-          contentContainerStyle={{ paddingBottom: 12 + bottomInset }}
-        >
-          {section === "sessions" ? (
-            <OpenClawSessionList
-              key={target.agentId}
-              env={env}
-              target={target}
-              mainKey={mainKey}
-              selected={sessionKey}
-              compact
-              scopes={directory.scopes}
-              onOpen={onOpenSession}
-            />
-          ) : section === "skills" ? (
-            <OpenClawSkillsView env={env} target={target} scopes={directory.scopes} />
-          ) : (
-            <OpenClawFileView
-              env={env}
-              target={target}
-              file={{ kind: "memory" }}
-              scopes={directory.scopes}
-            />
-          )}
-        </ScrollView>
-      )}
+            {section === "sessions" ? (
+              <OpenClawSessionList
+                key={target.agentId}
+                env={env}
+                target={target}
+                mainKey={mainKey}
+                selected={sessionKey}
+                compact
+                scopes={directory.scopes}
+                onOpen={onOpenSession}
+              />
+            ) : section === "skills" ? (
+              <OpenClawSkillsView env={env} target={target} scopes={directory.scopes} />
+            ) : (
+              <OpenClawFileView
+                env={env}
+                target={target}
+                file={{ kind: "memory" }}
+                scopes={directory.scopes}
+              />
+            )}
+          </ScrollView>
+        )}
+      </View>
     </View>
   );
 }
@@ -463,7 +345,8 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const routeActive = useNavigationState((state) => state.routes[state.index]?.key === routeKey);
   const env = EnvironmentId.make(p.environmentId);
-  const { fileInspector } = useWorkspacePaneState();
+  const { panes } = useWorkspacePaneState();
+  const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
   const supported = offersBots(config) && config?.openClawBots === true;
   const q = useEnvironmentQuery(
@@ -484,172 +367,106 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   }
   const mainKey = agent && openClawMainSessionKey(agent);
   const chat = p.view !== "gateway";
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, OpenClawMessageDraft>>(() => new Map());
   const go = useOpenClawNavigation(env);
   const sessionKey = p.view === "chat" ? p.sessionKey : mainKey;
-  const draftKey = chat ? JSON.stringify([env, p.bindingId, p.agentId, sessionKey]) : "";
   const projectName = agent ? openClawProjectName(agent) : "OpenClaw";
   const chatTitle =
     p.view === "chat" ? p.title || (p.sessionKey === mainKey ? "main" : gt("Chat")) : "main";
-  const panel =
-    chat && isOpenClawToolsPanel(p.panel)
-      ? p.panel
-      : p.view === "sessions"
-        ? "sessions"
-        : chat && !p.panel && fileInspector.supported
-          ? "usage"
-          : null;
+  const requestedPanel = chat
+    ? (p.panel ?? (p.view === "sessions" ? "sessions" : undefined))
+    : undefined;
+  const section =
+    isOpenClawToolsPanel(requestedPanel) && requestedPanel !== "tools" ? requestedPanel : "usage";
   const selectPanel = useCallback(
-    (panel: OpenClawToolsPanel | undefined) => {
+    (next: OpenClawToolSection) => {
       const root = rootStackState(nav);
       if (!root?.routes.some((entry) => entry.key === routeKey)) return;
-      Keyboard.dismiss();
       nav.dispatch({
-        ...CommonActions.setParams({
-          panel: panel ?? "chats",
-          ...(p.view === "sessions" && !panel ? { view: "agent" } : {}),
-        }),
+        ...CommonActions.setParams({ panel: next }),
         source: routeKey,
         target: root.key,
       });
     },
-    [nav, p.view, routeKey],
+    [nav, routeKey],
   );
-  const close = () => selectPanel(undefined);
   const toolsAvailable = chat && !!mainKey && !!directory && notice === null;
-  const showTools = toolsAvailable && tabActive && routeActive && panel !== null;
-  const overlay = showTools && !fileInspector.supported;
-  const metrics = useNativeLayoutMetrics();
-  const sideRail = metrics?.verticalBarEdge === "left" || metrics?.verticalBarEdge === "right";
-  const sharedHeader = Platform.OS === "ios" && overlay && !sideRail;
-  const barOverlap = useBarOverlap();
-  const paneTop = sideRail ? metrics.safeArea.top : barOverlap;
-  // The Duo rail leaves the top of the drawer free. A docked title shares the chat bar's height.
-  const titleRowHeight = sharedHeader
-    ? undefined
-    : Math.max(44, sideRail && !overlay ? barOverlap - paneTop : 0);
-  const labels = useOpenClawToolLabels();
-  const toolTitle = panel && panel !== "tools" ? labels[panel] : gt("OpenClaw tools");
-  const paneOwnsTitle = overlay && sideRail;
-  const pageTitle = chat ? chatTitle : gt("OpenClaw Gateway");
-  useFocusEffect(
-    useCallback(() => {
-      if (Platform.OS !== "android" || !overlay) return;
-      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        if (Keyboard.isVisible()) Keyboard.dismiss();
-        else selectPanel(undefined);
-        return true;
-      });
-      return () => sub.remove();
-    }, [overlay, selectPanel]),
-  );
   return (
     <View className="flex-1 bg-screen">
-      <AppBar
-        title={sharedHeader ? toolTitle : paneOwnsTitle ? "" : pageTitle}
-        subtitle={chat && !sharedHeader && !paneOwnsTitle ? projectName : undefined}
-        actions={
-          chat
-            ? [
-                ...(!overlay
-                  ? [
-                      {
-                        icon: "bubble.left.and.bubble.right" as const,
-                        accessibilityLabel: gt("Sessions"),
-                        selected: panel === "sessions",
-                        disabled: !toolsAvailable,
-                        onPress: () => selectPanel(panel === "sessions" ? undefined : "sessions"),
-                      },
-                    ]
-                  : []),
-                {
-                  icon: sharedHeader ? "xmark" : "sidebar.right",
-                  accessibilityLabel: sharedHeader ? gt("Close") : gt("OpenClaw tools"),
-                  selected: !!panel,
-                  disabled: !toolsAvailable,
-                  onPress: () => selectPanel(panel ? undefined : "tools"),
-                },
-              ]
-            : []
-        }
-        onBack={overlay ? close : () => nav.goBack()}
-        guardBack={overlay}
-      />
+      {chat ? (
+        <ConversationAppBar
+          title={chatTitle}
+          subtitle={projectName}
+          actions={[
+            {
+              icon: "sidebar.right",
+              accessibilityLabel: gt("OpenClaw tools"),
+              selected: panes.auxiliaryPaneVisible,
+              disabled: !toolsAvailable,
+              separateBackground: false,
+              onPress: () => {
+                Keyboard.dismiss();
+                toggleAuxiliaryPane();
+              },
+            },
+          ]}
+        />
+      ) : (
+        <AppBar title={gt("OpenClaw Gateway")} onBack={() => nav.goBack()} />
+      )}
       {chat && sessionKey ? (
-        <View className="flex-1 flex-row">
-          <View
-            className="min-w-0 flex-1"
-            accessibilityElementsHidden={overlay}
-            importantForAccessibility={overlay ? "no-hide-descendants" : "auto"}
-          >
-            <OpenClawChatView
-              key={JSON.stringify([p.bindingId, p.agentId, sessionKey])}
-              env={env}
-              target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey }}
-              draft={drafts.get(draftKey) ?? null}
-              changeDraft={(draft, expected) =>
-                setDrafts((previous) => {
-                  if (expected && previous.get(draftKey)?.requestId !== expected) return previous;
-                  const next = new Map(previous);
-                  if (draft) next.set(draftKey, draft);
-                  else next.delete(draftKey);
-                  return next;
-                })
+        <>
+          <OpenClawChatView
+            key={JSON.stringify([p.bindingId, p.agentId, sessionKey])}
+            env={env}
+            target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey }}
+            scopes={directory?.scopes ?? []}
+            available={notice === null}
+            connectionNotice={notice}
+          />
+          {toolsAvailable && mainKey && directory && tabActive && routeActive && (
+            <Inspector
+              revealKey={JSON.stringify([env, p.bindingId, p.agentId, sessionKey, requestedPanel])}
+              initialVisibility={
+                requestedPanel === "chats" ? "closed" : requestedPanel ? "open" : undefined
               }
-              scopes={directory?.scopes ?? []}
-              available={notice === null}
-              connectionNotice={notice}
+              content={{
+                active: "openclaw",
+                resetKeys: [env, p.bindingId, p.agentId],
+                panes: [
+                  {
+                    key: "openclaw",
+                    render: () => (
+                      <OpenClawToolsPane
+                        env={env}
+                        target={{ bindingId: p.bindingId, agentId: p.agentId }}
+                        directory={directory}
+                        mainKey={mainKey}
+                        section={section}
+                        select={selectPanel}
+                        sessionKey={sessionKey}
+                        openSession={(key, title, selectedAgentId, inSheet) => {
+                          if (
+                            key === sessionKey &&
+                            (!selectedAgentId || selectedAgentId === p.agentId)
+                          )
+                            return;
+                          go({
+                            view: "chat",
+                            agentId: selectedAgentId ?? p.agentId,
+                            bindingId: p.bindingId,
+                            sessionKey: key,
+                            title,
+                            panel: inSheet ? "chats" : section,
+                          });
+                        }}
+                      />
+                    ),
+                  },
+                ],
+              }}
             />
-          </View>
-          {showTools && mainKey && directory && (
-            <View
-              className={overlay ? "absolute inset-0 flex-row justify-end" : "shrink-0 flex-row"}
-              accessibilityViewIsModal={overlay}
-              onAccessibilityEscape={close}
-            >
-              {overlay && (
-                <Pressable
-                  accessible={false}
-                  importantForAccessibility="no"
-                  className="absolute inset-0 bg-black/30"
-                  onPress={close}
-                />
-              )}
-              <View
-                key="tools"
-                className={
-                  overlay
-                    ? "h-full w-[88%] max-w-96 border-l border-border bg-screen"
-                    : "border-l border-border bg-screen"
-                }
-                style={overlay ? undefined : { width: fileInspector.width ?? undefined }}
-              >
-                <OpenClawToolsPane
-                  env={env}
-                  target={{ bindingId: p.bindingId, agentId: p.agentId }}
-                  mainKey={mainKey}
-                  sessionKey={sessionKey}
-                  onOpenSession={(key, title, selectedAgentId) =>
-                    go({
-                      view: "chat",
-                      agentId: selectedAgentId ?? p.agentId,
-                      bindingId: p.bindingId,
-                      sessionKey: key,
-                      title,
-                      ...(overlay ? {} : { panel: "sessions" }),
-                    })
-                  }
-                  directory={directory}
-                  panel={panel}
-                  topInset={paneTop}
-                  titleRowHeight={titleRowHeight}
-                  select={selectPanel}
-                  onClose={close}
-                />
-              </View>
-            </View>
           )}
-        </View>
+        </>
       ) : (
         <ScreenScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}

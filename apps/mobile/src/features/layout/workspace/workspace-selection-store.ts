@@ -65,7 +65,9 @@ function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSele
   } = saved ?? {};
   return {
     ...rest,
-    ...(threads ? { threads: omitKey(threads) } : {}),
+    ...(threads
+      ? { threads: "openClaw" in threads ? { openClaw: threads.openClaw } : omitKey(threads) }
+      : {}),
     ...(pullRequests ? { pullRequests: omitKey(pullRequests) } : {}),
     ...(issues ? { issues: omitKey(issues) } : {}),
   };
@@ -115,6 +117,7 @@ function environmentRemoved(environmentId: string) {
  */
 export const workspaceSelectionCheck: WorkspaceSelectionCheck = {
   thread: (selection) => {
+    if ("openClaw" in selection) return !environmentRemoved(selection.openClaw.environmentId);
     if (environmentRemoved(selection.environmentId)) return false;
     const environmentId = selection.environmentId as EnvironmentId;
     if (!appAtomRegistry.get(threadEnvironment.snapshotAtom(environmentId))) return true;
@@ -162,9 +165,17 @@ export async function launchWorkspaceURL(): Promise<string | null> {
   await hydrateWorkspaceSelections();
   const thread = selections.threads;
   if (!thread) return null;
-  startOpeningEnvironmentThread(thread.environmentId as EnvironmentId, thread.threadId as ThreadId);
+  if ("threadId" in thread)
+    startOpeningEnvironmentThread(
+      thread.environmentId as EnvironmentId,
+      thread.threadId as ThreadId,
+    );
   await metrics;
   if (!workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
+  if ("openClaw" in thread) {
+    const { environmentId, view, ...params } = thread.openClaw;
+    return `${Linking.createURL("/")}openclaw/${encodeURIComponent(environmentId)}/${view}?${new URLSearchParams(params)}`;
+  }
   // createURL runs encodeURI over its path, which would encode each segment a second time.
   return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
 }

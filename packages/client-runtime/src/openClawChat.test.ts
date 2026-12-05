@@ -1,7 +1,9 @@
 import { expect, it } from "@effect/vitest";
-import type { OpenClawChat } from "@t3tools/contracts";
+import { EnvironmentId, type OpenClawChat } from "@t3tools/contracts";
+import { AtomRegistry } from "effect/reactivity";
 import {
   editOpenClawDraft,
+  openClawChatDraft,
   openClawMainSessionKey,
   openClawSessionRows,
   prepareOpenClawDraft,
@@ -86,4 +88,22 @@ it("requires a new session to be accepted before sending an offline draft", () =
   expect(prepareOpenClawDraft(repeatedInput, reconnected)).toEqual(message);
   expect(prepareOpenClawDraft(approved, { sessionId: "another" })).toEqual({ kind: "review" });
   expect(editOpenClawDraft(approved, { ...approved, text: "" })).toBeNull();
+});
+
+it("restores a draft only in its Gateway conversation and ignores superseded send receipts", () => {
+  const registry = AtomRegistry.make();
+  const env = EnvironmentId.make("host");
+  const target = { bindingId: "gateway", agentId: "main", sessionKey: "agent:main:main" };
+  const editor = openClawChatDraft(env, target);
+  const first = { text: "first", requestId: "one", sessionId: "session" };
+  const edited = { ...first, text: "second", requestId: "two" };
+  registry.set(editor, { draft: first });
+  registry.set(editor, { draft: edited });
+  registry.set(editor, { draft: null, expectedRequest: "one" });
+  expect(registry.get(openClawChatDraft(env, { ...target }))).toEqual(edited);
+  expect(registry.get(openClawChatDraft(env, { ...target, bindingId: "replacement" }))).toBeNull();
+  expect(registry.get(openClawChatDraft(EnvironmentId.make("remote"), target))).toBeNull();
+  registry.set(editor, { draft: null, expectedRequest: "two" });
+  expect(registry.get(editor)).toBeNull();
+  registry.dispose();
 });

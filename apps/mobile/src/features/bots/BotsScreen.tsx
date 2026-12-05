@@ -19,7 +19,7 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { useGT, useMessages } from "gt-react-native";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { OpenClawDirectoryRows } from "./openclaw/OpenClawWorkspace";
+import { OpenClawDirectoryRows } from "./openclaw/OpenClawDirectoryRows";
 import { GrokBotImport } from "./GrokBotImport";
 import { BotChats } from "./BotChats";
 import { BotConnectors } from "./BotConnectors";

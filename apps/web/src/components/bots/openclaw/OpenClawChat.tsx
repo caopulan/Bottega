@@ -1,25 +1,26 @@
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { composerSubmissionIntentForKey } from "~/composer-logic";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import {
   editOpenClawDraft,
   prepareOpenClawDraft,
-  type OpenClawMessageDraft,
+  openClawChatDraft,
 } from "@t3tools/client-runtime/openClawChat";
 import type { OpenClawChat, OpenClawQuestion } from "@t3tools/contracts";
 import { openClawAllows } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import {
-  ArrowDownIcon,
-  ChevronLeftIcon,
-  LoaderCircleIcon,
-  SendIcon,
-  SquareIcon,
-} from "lucide-react";
+import { ArrowDownIcon, ChevronLeftIcon, LoaderCircleIcon, SquareIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import ChatMarkdown from "../../ChatMarkdown";
+import { ComposerSurface } from "../../chat/ComposerSurface";
+import { ComposerSendButton } from "../../chat/ComposerSendButton";
+import { Spinner } from "../../ui/spinner";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Textarea } from "../../ui/textarea";
@@ -198,13 +199,11 @@ function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   );
 }
 
-export function OpenClawChatView(
-  target: Target & {
-    draft: OpenClawMessageDraft | undefined;
-    changeDraft: (next: OpenClawMessageDraft | null, expectedRequest?: string) => void;
-  },
-) {
+export function OpenClawChatView(target: Target) {
   const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const softwareKeyboard = useSoftwareKeyboardOpen();
   const { env, agent, sessionKey } = target;
   const [pages, setPages] = useState<string[]>([]);
   const before = pages.at(-1);
@@ -225,7 +224,7 @@ export function OpenClawChatView(
   const current = before ? history : live;
   const chat = live.data;
   const shown = current.data;
-  const draft = target.draft;
+  const [draft, changeDraft] = useAtom(openClawChatDraft(env, { ...agent, sessionKey }));
   const text = draft?.text ?? "";
   const delivery = prepareOpenClawDraft(draft, chat);
   const sessionChanged = delivery?.kind === "review";
@@ -250,7 +249,7 @@ export function OpenClawChatView(
   const send = () => {
     if (!writable || delivery?.kind !== "send") return;
     void action.submit({ ...agent, sessionKey, ...delivery }, () => {
-      target.changeDraft(null, delivery.requestId);
+      changeDraft({ draft: null, expectedRequest: delivery.requestId });
       setPages([]);
       following.current = true;
     });
@@ -344,7 +343,7 @@ export function OpenClawChatView(
         </div>
       </div>
       <form
-        className="mx-auto grid w-full max-w-3xl gap-2 px-4 pb-4 sm:px-6"
+        className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5"
         onSubmit={(e) => {
           e.preventDefault();
           send();
@@ -364,79 +363,102 @@ export function OpenClawChatView(
               size="xs"
               variant="outline"
               onClick={() =>
-                target.changeDraft({ ...draft, sessionId: chat.sessionId, requestId: randomUUID() })
+                changeDraft({
+                  draft: { ...draft, sessionId: chat.sessionId, requestId: randomUUID() },
+                })
               }
             >
               {gt("Use this session")}
             </Button>
           </div>
         )}
-        <Textarea
-          aria-label={gt("Message")}
-          maxLength={32000}
-          rows={2}
-          placeholder={gt("Message this assistant…")}
-          value={text}
-          disabled={action.busy || !canCompose}
-          onChange={(e) => {
-            const value = e.target.value;
-            target.changeDraft(
-              editOpenClawDraft(draft, {
-                text: value,
-                sessionId: chat?.sessionId ?? null,
-                requestId: randomUUID(),
-              }),
-            );
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {chat?.active && (
-            <span
-              role="status"
-              className="mr-auto inline-flex items-center gap-1 text-xs text-muted-foreground"
-            >
-              <LoaderCircleIcon className="size-3" />
-              {gt("Running")}
-            </span>
-          )}
-          {chat?.activeRunIds.map((runId, index) => (
-            <Button
-              key={runId}
-              size="sm"
-              type="button"
-              variant="outline"
-              disabled={!writable || action.busy}
-              onClick={() =>
-                void action.submit({
-                  kind: "stop",
-                  ...agent,
-                  sessionKey,
-                  ...(chat.sessionId ? { sessionId: chat.sessionId } : {}),
-                  runId,
-                })
-              }
-            >
-              <SquareIcon />
-              {chat.activeRunIds.length === 1
-                ? gt("Stop")
-                : gt("Stop run {number}", { number: index + 1 })}
-            </Button>
-          ))}
-          <Button
-            size="sm"
-            type="submit"
-            disabled={!writable || action.busy || delivery?.kind !== "send"}
-          >
-            <SendIcon />
-            {gt("Send")}
-          </Button>
-        </div>
+        <ComposerSurface.Shell>
+          <ComposerSurface.Host>
+            <ComposerSurface.Main>
+              <div data-chat-composer-surface className="px-2 py-2 text-sm">
+                <Textarea
+                  unstyled
+                  className="block w-full [&_textarea]:resize-none"
+                  aria-label={gt("Message")}
+                  maxLength={32000}
+                  rows={2}
+                  placeholder={gt("Message this assistant…")}
+                  value={text}
+                  disabled={action.busy || !canCompose}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    changeDraft({
+                      draft: editOpenClawDraft(draft, {
+                        text: value,
+                        sessionId: chat?.sessionId ?? null,
+                        requestId: randomUUID(),
+                      }),
+                    });
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      composerSubmissionIntentForKey({
+                        event: e.nativeEvent,
+                        keybindings,
+                        context: { editableFocus: true },
+                        isSoftwareKeyboardOpen: softwareKeyboard,
+                        isDraftThread: false,
+                        sendShortcut,
+                        prompt: text,
+                      }) === "foreground"
+                    ) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+                <div className="flex flex-wrap items-center justify-end gap-2 px-1">
+                  {chat?.active && (
+                    <span
+                      role="status"
+                      className="mr-auto inline-flex items-center gap-1 text-xs text-muted-foreground"
+                    >
+                      <LoaderCircleIcon className="size-3" />
+                      {gt("Running")}
+                    </span>
+                  )}
+                  {chat?.activeRunIds.map((runId, index) => (
+                    <Button
+                      key={runId}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                      disabled={!writable || action.busy}
+                      onClick={() =>
+                        void action.submit({
+                          kind: "stop",
+                          ...agent,
+                          sessionKey,
+                          ...(chat.sessionId ? { sessionId: chat.sessionId } : {}),
+                          runId,
+                        })
+                      }
+                    >
+                      <SquareIcon />
+                      {chat.activeRunIds.length === 1
+                        ? gt("Stop")
+                        : gt("Stop run {number}", { number: index + 1 })}
+                    </Button>
+                  ))}
+                  <ComposerSendButton
+                    type="submit"
+                    aria-label={gt("Send")}
+                    title={gt("Send")}
+                    disabled={!writable || action.busy || delivery?.kind !== "send"}
+                    aria-busy={action.busy || undefined}
+                  >
+                    {action.busy ? <Spinner size="sm" aria-hidden="true" /> : null}
+                  </ComposerSendButton>
+                </div>
+              </div>
+            </ComposerSurface.Main>
+          </ComposerSurface.Host>
+        </ComposerSurface.Shell>
       </form>
     </div>
   );

@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { isLoopbackHost } from "@t3tools/shared/preview";
@@ -402,18 +401,5 @@ export function OpenClawConnection({
         </form>
       </DialogPopup>
     </Dialog>
-  );
-}
-
-export function ClawBack({ env }: { env: EnvironmentId }) {
-  const gt = useGT();
-  return (
-    <Link
-      to="/bots"
-      search={{ env }}
-      className="text-sm text-muted-foreground hover:text-foreground"
-    >
-      {gt("Bots")}
-    </Link>
   );
 }

@@ -1,0 +1,24 @@
+import { OPENCLAW_TOOL_SECTIONS } from "@t3tools/client-runtime/openClawChat";
+import { OpenClawAgentRef } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+const target = {
+  ...OpenClawAgentRef.fields,
+  environmentId: Schema.String,
+  panel: Schema.optionalKey(Schema.Literals(["chats", "tools", ...OPENCLAW_TOOL_SECTIONS])),
+};
+const agent = Schema.Struct({ ...target, view: Schema.Literals(["agent", "sessions"]) });
+const chat = Schema.Struct({
+  ...target,
+  view: Schema.Literal("chat"),
+  sessionKey: Schema.String,
+  title: Schema.optionalKey(Schema.String),
+});
+export const OpenClawConversationLocation = Schema.Union([agent, chat]);
+export type OpenClawWorkspaceParams =
+  | typeof OpenClawConversationLocation.Type
+  | { view: "gateway"; environmentId: string };
+export type OpenClawWorkspacePage =
+  | Omit<typeof agent.Type, "environmentId">
+  | Omit<typeof chat.Type, "environmentId">
+  | { view: "gateway" };

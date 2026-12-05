@@ -1,34 +1,40 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useAtomValue } from "@effect/atom-react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  OPENCLAW_TOOL_SECTIONS,
   openClawMainSessionKey,
   openClawProjectName,
-  type OpenClawMessageDraft,
+  type OpenClawToolSection,
 } from "@t3tools/client-runtime/openClawChat";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import {
-  PanelLeftOpenIcon,
-  ChevronRightIcon,
-  PanelRightOpenIcon,
-  SettingsIcon,
-  XIcon,
-} from "lucide-react";
-import { type CSSProperties, useState } from "react";
-
-import { useResizableWidth } from "../../../hooks/useResizableWidth";
-import { RightPanelResizeHandle } from "../../preview/RightPanelResizeHandle";
-import { WorkspacePageHeader } from "../../WorkspacePageHeader";
-import { isElectron } from "~/env";
-import { Button } from "../../ui/button";
-import { ClawAvatar } from "./OpenClawDirectory";
-import { ClawBack, ClawState, OpenClawConnection } from "./OpenClawConnection";
-import { OpenClawSessionList } from "./OpenClawSessionList";
+import { MessagesSquare, SettingsIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
+import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { observeResize } from "~/lib/observeResize";
-import { OpenClawDashboard } from "./OpenClawDashboard";
-import { OpenClawToolLinks } from "./OpenClawToolLinks";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { ChatHeaderBar, ConversationTitleButton } from "../../chat/ChatHeaderBar";
+import { WorkspaceRightPanel } from "../../chat/ChatRightPanel";
+import { RightPanelMaximizeControl, WorkspacePanelToggle } from "../../chat/PanelLayoutControls";
+import { PreviewPanelShell } from "../../preview/PreviewPanelShell";
+import {
+  WorkspaceBreadcrumb,
+  WorkspaceBreadcrumbItem,
+  WorkspaceBreadcrumbSeparator,
+  WorkspaceBreadcrumbText,
+} from "../../WorkspaceBreadcrumb";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { OpenClawChatView } from "./OpenClawChat";
+import { ClawState, OpenClawConnection } from "./OpenClawConnection";
+import { OpenClawDashboard } from "./OpenClawDashboard";
+import { ClawAvatar } from "./OpenClawDirectory";
 import { OpenClawFiles } from "./OpenClawManagement";
+import { OpenClawPanelTabs, openClawPanelShortcutContext } from "./OpenClawPanelTabs";
+import { OpenClawSessionList } from "./OpenClawSessionList";
 import {
   agentSearch,
   ClawNotice,
@@ -37,17 +43,22 @@ import {
   useClawDirectory,
 } from "./shared";
 
+const Section = Schema.Literals(OPENCLAW_TOOL_SECTIONS);
+const Tabs = Schema.Struct({
+  tabs: Schema.Array(Section),
+  selected: Section,
+  open: Schema.optionalKey(Schema.Boolean),
+});
+const initialTabs: typeof Tabs.Type = { tabs: ["usage"], selected: "usage" };
+
 export function OpenClawWorkspace(
   props: AgentTarget & { conversation?: string | undefined; panel?: AgentView | undefined },
 ) {
   const { env, agent, panel } = props;
-  const [wide, setWide] = useState(false);
-  const [sessionsOpen, setSessionsOpen] = useState(false);
   const gt = useGT();
   const navigate = useNavigate();
   const directory = useClawDirectory(env);
   const [configure, setConfigure] = useState(false);
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, OpenClawMessageDraft>>(() => new Map());
   const state = directory.data;
   const currentAgent = state?.agents.find((a) => a.id === agent.agentId);
   const mainKey = openClawMainSessionKey(currentAgent ?? { id: agent.agentId });
@@ -65,211 +76,226 @@ export function OpenClawWorkspace(
   const conversationTitle =
     conversation === mainKey
       ? "main"
-      : sessions.data?.sessions.find((session) => session.key === conversation)?.title ||
-        conversation;
-  const resize = useResizableWidth({
-    storageKey: "t3.openClawDashboard.width",
-    defaultWidth: 446,
-    minWidth: 310,
-    maxWidth: 840,
-    edge: "left",
-  });
-  const select = (page: AgentView) =>
-    void navigate({ to: "/bots", search: agentSearch(props, conversation, page) });
-  const showTools = panel === undefined ? wide : panel !== "chats";
-  const section = !panel || panel === "chats" || panel === "tools" ? "usage" : panel;
-  const showSessions = sessionsOpen && section !== "sessions";
+      : sessions.data?.sessions.find((s) => s.key === conversation)?.title || conversation;
+  const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId, conversation]);
+  const [saved, save] = useLocalStorage("t3.openClawPanel.tabs:" + storageKey, initialTabs, Tabs);
+  const section = panel && panel !== "tools" && panel !== "chats" ? panel : saved.selected;
+  const tabs = saved.tabs.includes(section) ? saved.tabs : [...saved.tabs, section];
+  const [maximized, setMaximized] = useState(false);
+  const narrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const open = !!(
+    connected &&
+    currentAgent &&
+    !directory.error &&
+    (panel === undefined ? (!narrow || maximized) && saved.open !== false : panel !== "chats")
+  );
+  const sheet = narrow && !maximized;
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+  const { active: animated, durationMs } = usePanelAnimationSettings();
+  const presence = usePanelPresence(open, section, animated, storageKey, durationMs);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const select = (view: AgentView) =>
+    void navigate({ to: "/bots", search: agentSearch(props, conversation, view) });
+  const activate = (next: OpenClawToolSection) => {
+    save({ tabs: tabs.includes(next) ? tabs : [...tabs, next], selected: next, open: true });
+    select(next);
+  };
+  const closePanel = () => {
+    setMaximized(false);
+    save({ tabs, selected: section, open: false });
+    select("chats");
+  };
+  const togglePanel = () => (open ? closePanel() : activate(section));
+  const closeTabs = (closed: readonly OpenClawToolSection[]) => {
+    const next = tabs.filter((tab) => !closed.includes(tab));
+    if (!next.length) {
+      setMaximized(false);
+      save({ ...initialTabs, open: false });
+      select("chats");
+      return;
+    }
+    const active = closed.includes(section)
+      ? (next[Math.min(tabs.indexOf(section), next.length - 1)] ?? "usage")
+      : section;
+    save({ tabs: next, selected: active, open: true });
+    if (closed.includes(section)) select(active);
+  };
+  const moveTab = (id: string, index: number) => {
+    const from = tabs.findIndex((tab) => tab === id),
+      moved = tabs[from];
+    if (!moved || index < 0 || index >= tabs.length || from === index) return;
+    const next = tabs.filter((tab) => tab !== moved);
+    next.splice(index, 0, moved);
+    save({ tabs: next, selected: section, open: true });
+  };
   const pickSession = (key: string, selectedAgentId?: string) => {
     const agentId = selectedAgentId ?? agent.agentId;
-    if (!wide) setSessionsOpen(false);
     void navigate({
       to: "/bots",
-      search: agentSearch({ env, agent: { ...agent, agentId } }, key, wide ? panel : "chats"),
+      search: agentSearch({ env, agent: { ...agent, agentId } }, key, sheet ? "chats" : panel),
     });
   };
+  const runPanelCommand = useEffectEvent((action: string | null) => {
+    if (!connected || !currentAgent || directory.error) return false;
+    if (action === "rightPanel.toggle") togglePanel();
+    else if (action === "rightPanel.toggleMaximized" && open && !sheet) setMaximized(!maximized);
+    else if (action === "rightPanel.close" && open) closeTabs([section]);
+    else return false;
+    return true;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispatch the workspace panel's keyboard and desktop menu commands while this conversation is mounted
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      const action = resolveShortcutCommand(event, keybindings, {
+        context: { ...openClawPanelShortcutContext(), rightPanelOpen: open },
+      });
+      if (runPanelCommand(action)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", keydown);
+    const stop = window.desktopBridge?.onMenuAction(runPanelCommand);
+    return () => {
+      window.removeEventListener("keydown", keydown);
+      stop?.();
+    };
+  }, [open, keybindings]);
+  const toggle = (
+    <WorkspacePanelToggle
+      open={open}
+      available={!!connected}
+      shortcut={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
+      onToggle={togglePanel}
+    />
+  );
+  const controls = (
+    <div className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+      {!sheet && open && (
+        <RightPanelMaximizeControl
+          maximized={maximized}
+          onToggle={() => setMaximized(!maximized)}
+        />
+      )}
+      {toggle}
+    </div>
+  );
   return (
     <main
-      className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col"
-      ref={(el) =>
-        el
-          ? observeResize(el, ([entry]) => {
-              if (entry) setWide(entry.contentRect.width >= 760);
-            })
-          : undefined
-      }
+      ref={setContainer}
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
-      <WorkspacePageHeader electron={isElectron} className="gap-2 border-b border-border">
-        <ClawBack env={env} />
-        <ChevronRightIcon className="size-3 text-muted-foreground" />
-        <ClawAvatar small />
-        {connected && (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={gt("Sessions")}
-            title={gt("Sessions")}
-            aria-expanded={showSessions || (section === "sessions" && showTools)}
-            onClick={() => {
-              if (!wide) select(section === "sessions" && showTools ? "chats" : "sessions");
-              else if (section === "sessions" && showTools) {
-                select("chats");
-                setSessionsOpen(false);
-              } else setSessionsOpen(!sessionsOpen);
-            }}
-          >
-            <PanelLeftOpenIcon />
-          </Button>
-        )}
-        <h1 className="min-w-0 flex-1 truncate font-semibold">
-          {currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
-          {connected && (
-            <span className="ml-2 font-normal text-muted-foreground">{conversationTitle}</span>
-          )}
-        </h1>
-        {state && (
-          <>
-            <ClawState env={env} directory={state} compact />
-            {connected && currentAgent ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={gt("OpenClaw tools")}
-                title={gt("OpenClaw tools")}
-                aria-expanded={showTools}
-                onClick={() => select(showTools ? "chats" : "tools")}
+      <div
+        data-chat-column
+        className={
+          open && maximized
+            ? "flex w-0 flex-none flex-col overflow-hidden"
+            : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        }
+        inert={open && maximized}
+      >
+        <ChatHeaderBar reserveNativeControls={!open || sheet}>
+          <WorkspaceBreadcrumb ariaLabel={gt("Thread breadcrumb")} className="min-w-0 flex-1">
+            <WorkspaceBreadcrumbItem className="shrink">
+              <Link
+                to="/bots"
+                search={{ env }}
+                className="flex min-w-0 items-center gap-1.5 rounded-sm hover:text-foreground"
               >
-                <PanelRightOpenIcon />
-                <span className="@max-[520px]:sr-only">{gt("OpenClaw tools")}</span>
-              </Button>
-            ) : (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={gt("OpenClaw connection")}
-                onClick={() => setConfigure(true)}
-              >
-                <SettingsIcon />
-              </Button>
-            )}
-          </>
-        )}
-      </WorkspacePageHeader>
-      {configure && state && (
-        <OpenClawConnection env={env} directory={state} close={() => setConfigure(false)} />
-      )}
-      {!connected || !currentAgent || directory.error ? (
-        <div className="p-5">
-          <ClawNotice
-            message={
-              directory.error ||
-              (state?.bindingId && state.bindingId !== agent.bindingId
-                ? gt("This Gateway connection has changed. Select an assistant from Bots.")
-                : state?.state === "ready"
-                  ? gt("This assistant is no longer available.")
-                  : state?.detail ||
-                    (state
-                      ? gt("Connect the OpenClaw Gateway to open this conversation.")
-                      : gt("Loading…")))
-            }
-          />
-        </div>
-      ) : (
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          {wide && showSessions && (
-            <aside
-              aria-label={gt("Sessions")}
-              className="w-40 shrink-0 overflow-y-auto border-r border-border bg-sidebar/40 p-2 @min-[1150px]:w-48"
-            >
-              <div className="mb-2 flex items-center justify-between gap-2 px-1">
-                <h2 className="text-xs font-semibold text-muted-foreground">{gt("Sessions")}</h2>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt("Close")}
-                  onClick={() => setSessionsOpen(false)}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-              <OpenClawSessionList
-                target={props}
-                mainKey={mainKey}
-                scopes={scopes}
-                selected={conversation}
-                panel={panel}
-                onOpen={pickSession}
-              />
-            </aside>
-          )}
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col" inert={!wide && showTools}>
-            <OpenClawChatView
-              key={conversation}
-              env={env}
-              agent={agent}
-              sessionKey={conversation}
-              draft={drafts.get(conversation)}
-              changeDraft={(nextDraft, expectedRequest) =>
-                setDrafts((previous) => {
-                  if (expectedRequest && previous.get(conversation)?.requestId !== expectedRequest)
-                    return previous;
-                  const next = new Map(previous);
-                  if (nextDraft) next.set(conversation, nextDraft);
-                  else next.delete(conversation);
-                  return next;
-                })
-              }
-              scopes={scopes}
-            />
-          </section>
-          {showTools && (
-            <>
-              {!wide && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={gt("Close")}
-                  className="absolute inset-0 z-10 bg-black/25"
-                  onClick={() => select("chats")}
-                />
-              )}
-              <aside
-                aria-label={gt("OpenClaw tools")}
-                className="absolute inset-y-0 right-0 z-20 flex w-[min(92%,32rem)] min-w-0 flex-col border-l border-border bg-background @min-[760px]:relative @min-[760px]:z-auto @min-[760px]:w-[min(var(--resizable-width),50%)] @min-[760px]:shrink-0"
-                style={{ "--resizable-width": resize.width + "px" } as CSSProperties}
-              >
-                {wide && (
-                  <RightPanelResizeHandle
-                    tabIndex={0}
-                    aria-valuenow={resize.width}
-                    aria-valuemin={310}
-                    aria-valuemax={840}
-                    handlers={resize.handlers}
-                    label={gt("Resize bot details")}
-                    onKeyDown={(event) => {
-                      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                        event.preventDefault();
-                        resize.setWidth(resize.width + (event.key === "ArrowLeft" ? 16 : -16));
-                      }
-                    }}
-                  />
-                )}
-                <div className="flex min-w-0 items-center border-b border-border">
-                  <div className="min-w-0 flex-1">
-                    <OpenClawToolLinks
-                      target={props}
-                      conversation={conversation}
-                      selected={section}
+                <ClawAvatar small />
+                <WorkspaceBreadcrumbText>
+                  {currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
+                </WorkspaceBreadcrumbText>
+              </Link>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator />
+            <WorkspaceBreadcrumbItem current className="min-w-0">
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <ConversationTitleButton
+                      title={conversationTitle}
+                      aria-label={gt("Thread actions for {title}", { title: conversationTitle })}
                     />
-                  </div>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={gt("Close")}
-                    onClick={() => select("chats")}
-                  >
-                    <XIcon />
-                  </Button>
-                </div>
+                  }
+                />
+                <MenuPopup align="start">
+                  <MenuItem disabled={!connected} onClick={() => activate("sessions")}>
+                    <MessagesSquare />
+                    {gt("Sessions")}
+                  </MenuItem>
+                  <MenuItem disabled={!state} onClick={() => setConfigure(true)}>
+                    <SettingsIcon />
+                    {gt("OpenClaw connection")}
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            </WorkspaceBreadcrumbItem>
+          </WorkspaceBreadcrumb>
+          {!connected && state && <ClawState env={env} directory={state} compact />}
+          {(!open || sheet) && toggle}
+        </ChatHeaderBar>
+        {configure && state && (
+          <OpenClawConnection env={env} directory={state} close={() => setConfigure(false)} />
+        )}
+        {!connected || !currentAgent || directory.error ? (
+          <div className="p-5">
+            <ClawNotice
+              message={
+                directory.error ||
+                (state?.bindingId && state.bindingId !== agent.bindingId
+                  ? gt("This Gateway connection has changed. Select an assistant from Bots.")
+                  : state?.state === "ready"
+                    ? gt("This assistant is no longer available.")
+                    : state?.detail ||
+                      (state
+                        ? gt("Connect the OpenClaw Gateway to open this conversation.")
+                        : gt("Loading…")))
+              }
+            />
+          </div>
+        ) : (
+          <OpenClawChatView
+            key={conversation}
+            env={env}
+            agent={agent}
+            sessionKey={conversation}
+            scopes={scopes}
+          />
+        )}
+      </div>
+      {presence.present && connected && currentAgent && (
+        <WorkspaceRightPanel
+          sheet={sheet}
+          workspaceLayoutElement={container}
+          open={open}
+          widthStorageKey="t3.openClawDashboard.width"
+          sheetAnimationDurationMs={durationMs}
+          onCloseSheet={closePanel}
+        >
+          {(mode, size) => (
+            <PreviewPanelShell
+              mode={mode}
+              inlineSize={size}
+              maximized={maximized}
+              open={open}
+              workspaceArea
+              workspaceFocusKey={storageKey + ":" + section}
+              workspaceLabel={gt("Workspace panel")}
+            >
+              <OpenClawPanelTabs
+                mode={mode}
+                active={section}
+                tabs={tabs}
+                controls={controls}
+                open={open}
+                maximized={maximized}
+                select={activate}
+                close={closeTabs}
+                move={moveTab}
+              />
+              <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
                 {section === "usage" || section === "plugins" || section === "automations" ? (
                   <OpenClawDashboard
                     {...props}
@@ -286,7 +312,7 @@ export function OpenClawWorkspace(
                         mainKey={mainKey}
                         scopes={scopes}
                         selected={conversation}
-                        panel={wide ? panel : "chats"}
+                        panel={sheet ? "chats" : section}
                         onOpen={pickSession}
                       />
                     ) : (
@@ -294,10 +320,10 @@ export function OpenClawWorkspace(
                     )}
                   </div>
                 )}
-              </aside>
-            </>
+              </div>
+            </PreviewPanelShell>
           )}
-        </div>
+        </WorkspaceRightPanel>
       )}
     </main>
   );

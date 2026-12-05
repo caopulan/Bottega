@@ -1,11 +1,12 @@
+import {
+  surfaceShortcutActionForKey,
+  surfaceShortcutTargetsTypingContext,
+} from "~/lib/surfaceShortcutKey";
+
 import { EnvironmentId, type ThreadPullRequestLink } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  resolvePullRequestTabLink,
-  surfaceShortcutActionForKey,
-  surfaceShortcutTargetsTypingContext,
-} from "./RightPanelTabs";
+import { resolvePullRequestTabLink } from "./RightPanelTabs";
 
 function shortcutEvent(
   key: string,

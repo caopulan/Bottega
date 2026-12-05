@@ -1,9 +1,9 @@
 import {
   editOpenClawDraft,
   prepareOpenClawDraft,
-  type OpenClawMessageDraft,
+  openClawChatDraft,
 } from "@t3tools/client-runtime/openClawChat";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   openClawAllows,
   type EnvironmentId,
@@ -14,7 +14,14 @@ import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Platform, type ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  ComposerSurface,
+  useComposerChrome,
+  useComposerBottomInset,
+  COMPOSER_BOTTOM_GUTTER,
+} from "../../../components/ComposerSurface";
+import { ComposerActionButton } from "../../../components/ComposerToolbar";
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
@@ -112,19 +119,17 @@ export function OpenClawChatView({
   scopes,
   available,
   connectionNotice,
-  draft,
-  changeDraft,
 }: {
   env: EnvironmentId;
   target: Session;
   scopes: readonly string[];
   available: boolean;
   connectionNotice: string | null;
-  draft: OpenClawMessageDraft | null;
-  changeDraft: (draft: OpenClawMessageDraft | null, expectedRequest?: string) => void;
 }) {
   const gt = useGT();
-  const inset = useSafeAreaInsets();
+  const [draft, changeDraft] = useAtom(openClawChatDraft(env, target));
+  const bottom = useComposerBottomInset();
+  const chrome = useComposerChrome();
   const headerOverlap = useBarOverlap();
   const markdown = useMarkdownPreviewStyles();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null),
@@ -295,8 +300,8 @@ export function OpenClawChatView({
         )}
       </ScreenScrollView>
       <View
-        className="gap-2 border-t border-border bg-screen px-3 pt-2"
-        style={{ paddingBottom: Math.max(8, inset.bottom) }}
+        className="gap-2 px-3 pt-1.5"
+        style={{ paddingBottom: bottom + COMPOSER_BOTTOM_GUTTER }}
       >
         <Notice text={cmd.online ? cmd.error : gt("Environment offline")} />
         {delivery?.kind === "review" && draft && c && (
@@ -310,39 +315,61 @@ export function OpenClawChatView({
             />
             <Button
               label={gt("Use this session")}
-              onPress={() => changeDraft({ ...draft, sessionId: c.sessionId, requestId: uuidv4() })}
+              onPress={() =>
+                changeDraft({ draft: { ...draft, sessionId: c.sessionId, requestId: uuidv4() } })
+              }
             />
           </View>
         )}
-        <View className="flex-row items-end gap-2">
-          <AppTextInput
-            className="max-h-28 min-w-0 flex-1"
-            multiline
-            maxLength={32_000}
-            value={draft?.text ?? ""}
-            accessibilityLabel={gt("Message")}
-            placeholder={gt("Message")}
-            onChangeText={(value) => {
-              const next = { text: value, sessionId: c?.sessionId ?? null, requestId: uuidv4() };
-              changeDraft(editOpenClawDraft(draft, next));
-            }}
-            editable={!cmd.busy}
-          />
-          <Button
-            label={gt("Send")}
-            icon="arrow.up"
-            tone="primary"
-            disabled={!chat || !!q.error || !!before || delivery?.kind !== "send"}
-            loading={cmd.busy}
-            onPress={() => {
-              if (delivery?.kind !== "send") return;
-              void cmd.run({ ...target, ...delivery }, () => {
-                changeDraft(null, delivery.requestId);
-                atEnd.current = true;
-              });
-            }}
-          />
-        </View>
+        <ComposerSurface
+          animateLayout={false}
+          style={{
+            borderRadius: chrome.borderRadius,
+            borderCurve: "circular",
+            overflow: "hidden",
+            paddingVertical: chrome.paddingVertical,
+          }}
+        >
+          <View className="flex-row items-center gap-1 pl-4 pr-1">
+            <AppTextInput
+              appearance="plain"
+              className="min-h-11 max-h-28 min-w-0 flex-1 py-2"
+              multiline
+              maxLength={32_000}
+              value={draft?.text ?? ""}
+              accessibilityLabel={gt("Message")}
+              placeholder={gt("Message")}
+              onChangeText={(value) => {
+                const next = { text: value, sessionId: c?.sessionId ?? null, requestId: uuidv4() };
+                changeDraft({ draft: editOpenClawDraft(draft, next) });
+              }}
+              editable={!cmd.busy}
+            />
+            {cmd.busy ? (
+              <View className="size-11 items-center justify-center">
+                <AppActivityIndicator
+                  accessibilityLabel={gt("Sending…")}
+                  colorClassName="accent-foreground-muted"
+                />
+              </View>
+            ) : (
+              <ComposerActionButton
+                accessibilityLabel={gt("Send")}
+                size={chrome.usesLargeControls ? "large" : "regular"}
+                icon="arrow.up"
+                variant="primary"
+                disabled={!chat || !!q.error || !!before || delivery?.kind !== "send"}
+                onPress={() => {
+                  if (delivery?.kind !== "send") return;
+                  void cmd.run({ ...target, ...delivery }, () => {
+                    changeDraft({ draft: null, expectedRequest: delivery.requestId });
+                    atEnd.current = true;
+                  });
+                }}
+              />
+            )}
+          </View>
+        </ComposerSurface>
       </View>
     </KeyboardAvoidingView>
   );

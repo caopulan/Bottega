@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { OpenClawConversationLocation } from "../lib/openClawLocation";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import {
   EnvironmentAvatars,
@@ -85,11 +86,17 @@ export type PullRequestListPreferences = typeof PullRequestListPreferences.Type;
  */
 const WorkspaceSelections = Schema.Struct({
   threads: Schema.optional(
-    Schema.Struct({
-      environmentId: Schema.String,
-      threadId: Schema.String,
-      key: Schema.optional(Schema.String),
-    }),
+    Schema.Union([
+      Schema.Struct({
+        environmentId: Schema.String,
+        threadId: Schema.String,
+        key: Schema.optional(Schema.String),
+      }),
+      Schema.Struct({
+        openClaw: OpenClawConversationLocation,
+        key: Schema.optional(Schema.String),
+      }),
+    ]),
   ),
   pullRequests: Schema.optional(
     Schema.Struct({
@@ -127,7 +134,7 @@ export type PullRequestActivityVisibility = typeof PullRequestActivityVisibility
 
 const isThreadListFilters = Schema.is(ThreadListFilters);
 const isPullRequestActivityVisibility = Schema.is(PullRequestActivityVisibility);
-const isWorkspaceSelections = Schema.is(WorkspaceSelections);
+const decodeWorkspaceSelections = Schema.decodeUnknownOption(WorkspaceSelections);
 const isPullRequestListPreferences = Schema.is(PullRequestListPreferences);
 const ThreadProject = Schema.Struct({
   environmentId: Schema.NonEmptyString,
@@ -458,9 +465,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isPullRequestListPreferences(parsed.pullRequestListFilters)) {
     preferences.pullRequestListFilters = parsed.pullRequestListFilters;
   }
-  if (isWorkspaceSelections(parsed.workspaceSelections)) {
-    preferences.workspaceSelections = parsed.workspaceSelections;
-  }
+  const workspaceSelections = decodeWorkspaceSelections(parsed.workspaceSelections);
+  if (Option.isSome(workspaceSelections))
+    preferences.workspaceSelections = workspaceSelections.value;
   if (Array.isArray(parsed.pullRequestSavedViews)) {
     preferences.pullRequestSavedViews = parsed.pullRequestSavedViews.filter(isPullRequestSavedView);
   }

@@ -84,10 +84,7 @@ const css = files
   .filter((file) => file.fileName.endsWith(".css"))
   .map((file) => file.source)
   .join("\n");
-const frameCss = `html,body,#root{margin:0;width:100%;height:100%;min-width:0}body{overflow:auto}
-#root{height:auto;min-height:100%;display:flow-root}#root>*{display:block;min-width:0}
-:root{--font-body:system-ui,sans-serif;--font-mono:ui-monospace,monospace}
-html{overflow-x:clip}body{color:var(--text);background:var(--bg)}`;
+const frameCss = await NodeFSP.readFile(new URL("panel.css", import.meta.url), "utf8");
 const scriptHash = NodeCrypto.createHash("sha256").update(script).digest("base64");
 const notices = files.find((file) => file.fileName === "THIRD_PARTY_NOTICES.md");
 const license = await NodeFSP.readFile(NodePath.join(source, "LICENSE"), "utf8");

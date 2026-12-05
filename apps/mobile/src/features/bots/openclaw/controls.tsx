@@ -1,4 +1,8 @@
-import type { OpenClawToolsPanel } from "@t3tools/client-runtime/openClawChat";
+import type {
+  OpenClawWorkspacePage as WorkspacePage,
+  OpenClawWorkspaceParams as WorkspaceParams,
+} from "../../../lib/openClawLocation";
+export type { OpenClawWorkspaceParams as WorkspaceParams } from "../../../lib/openClawLocation";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentPresentations } from "../../../state/presentation";
 import { useGT } from "gt-react-native";
@@ -14,32 +18,25 @@ import {
 import { AppText, AppTextInput, type AppTextInputProps } from "../../../components/ui/AppText";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { Button } from "../../../components/ui/Button";
-import { selectWorkspaceDetail } from "../../layout/workspace/workspace-detail-selection";
+import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { useAtomCommand } from "../../../state/use-atom-command";
 
 export type AgentRef = typeof OpenClawAgentRef.Type;
-export type WorkspacePage =
-  | { view: "gateway" }
-  | (AgentRef & { panel?: OpenClawToolsPanel | "chats" } & (
-        | { view: "agent" | "sessions" }
-        | { view: "chat"; sessionKey: string; title?: string }
-      ));
-export type WorkspaceParams = WorkspacePage & { environmentId: string };
-
 export function useOpenClawNavigation(env: EnvironmentId) {
   const nav = useNavigation();
-  return (page: WorkspacePage) =>
-    nav.dispatch(
-      page.view === "gateway"
-        ? StackActions.push("OpenClawWorkspace", {
-            environmentId: env,
-            ...page,
-          } satisfies WorkspaceParams)
-        : selectWorkspaceDetail({
-            name: "OpenClawWorkspace",
-            params: { environmentId: env, ...page },
-          }),
-    );
+  const selectDetail = useSelectWorkspaceDetail();
+  return (page: WorkspacePage) => {
+    if (page.view === "gateway") {
+      nav.dispatch(
+        StackActions.push("OpenClawWorkspace", {
+          environmentId: env,
+          ...page,
+        } satisfies WorkspaceParams),
+      );
+    } else {
+      selectDetail({ name: "OpenClawWorkspace", params: { environmentId: env, ...page } });
+    }
+  };
 }
 
 export function useOpenClawCommand<I, A, E>(

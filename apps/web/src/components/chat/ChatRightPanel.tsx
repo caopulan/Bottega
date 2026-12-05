@@ -1,21 +1,46 @@
-import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
+import type { ReactNode } from "react";
+import {
+  usePreviewPanelInlineSize,
+  type PreviewPanelInlineSize,
+} from "../../hooks/usePreviewPanelInlineSize";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
-type ChatRightPanelProps = Omit<RightPanelTabsProps, "mode" | "inlineSize" | "maximized"> & {
+type PanelPresentation = {
   readonly sheet: boolean;
-  readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
   readonly widthStorageKey: string;
   readonly sheetAnimationDurationMs: number;
   readonly onCloseSheet: () => void;
 };
 
-/**
- * The right panel, inline beside the chat column or as a sheet on narrow
- * layouts. Its width follows a resize drag every frame, so the width state
- * lives here rather than in ChatView.
- */
+export function WorkspaceRightPanel(
+  props: PanelPresentation & {
+    readonly open: boolean;
+    readonly children: (mode: "sheet" | "inline", size: PreviewPanelInlineSize) => ReactNode;
+  },
+) {
+  const size = usePreviewPanelInlineSize({
+    container: props.workspaceLayoutElement,
+    widthStorageKey: props.widthStorageKey,
+  });
+  if (!props.sheet) return props.children("inline", size);
+  return (
+    <RightPanelSheet
+      animationDurationMs={props.sheetAnimationDurationMs}
+      open={props.open}
+      onClose={props.onCloseSheet}
+    >
+      {props.children("sheet", size)}
+    </RightPanelSheet>
+  );
+}
+
+type ChatRightPanelProps = PanelPresentation &
+  Omit<RightPanelTabsProps, "mode" | "inlineSize" | "maximized"> & {
+    readonly maximized: boolean;
+  };
+
 export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
     sheet,
@@ -27,25 +52,23 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     layoutControls,
     ...tabs
   } = props;
-  const inlineSize = usePreviewPanelInlineSize({
-    container: workspaceLayoutElement,
-    widthStorageKey,
-  });
-  if (!sheet) {
-    return <RightPanelTabs {...tabs} mode="inline" maximized={maximized} inlineSize={inlineSize} />;
-  }
   return (
-    <RightPanelSheet
-      animationDurationMs={sheetAnimationDurationMs}
+    <WorkspaceRightPanel
+      sheet={sheet}
+      workspaceLayoutElement={workspaceLayoutElement}
+      widthStorageKey={widthStorageKey}
+      sheetAnimationDurationMs={sheetAnimationDurationMs}
+      onCloseSheet={onCloseSheet}
       open={tabs.open === true}
-      onClose={onCloseSheet}
     >
-      <RightPanelTabs
-        {...tabs}
-        mode="sheet"
-        inlineSize={inlineSize}
-        layoutControls={layoutControls}
-      />
-    </RightPanelSheet>
+      {(mode, size) => (
+        <RightPanelTabs
+          {...tabs}
+          mode={mode}
+          inlineSize={size}
+          {...(mode === "inline" ? { maximized } : { layoutControls })}
+        />
+      )}
+    </WorkspaceRightPanel>
   );
 }

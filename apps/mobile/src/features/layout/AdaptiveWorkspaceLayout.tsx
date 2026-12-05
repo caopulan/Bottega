@@ -140,6 +140,7 @@ export function Inspector(props: {
   readonly content: InspectorContent;
   /** Opens the column the first time this key registers while its route stays on the stack. */
   readonly revealKey?: string;
+  readonly initialVisibility?: "open" | "closed" | undefined;
 }) {
   const { registerWorkspaceInspector } = useAdaptiveWorkspaceLayout();
   const navigation = use(NavigationContext);
@@ -166,7 +167,12 @@ export function Inspector(props: {
       deactivateRef.current?.();
       return;
     }
-    deactivateRef.current = registerWorkspaceInspector(content, route?.key, props.revealKey);
+    deactivateRef.current = registerWorkspaceInspector(
+      content,
+      route?.key,
+      props.revealKey,
+      props.initialVisibility,
+    );
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Navigation focus events own the inspector registration lifetime.
@@ -199,7 +205,7 @@ export function Inspector(props: {
       syncRegistration();
     }
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Changed column content replaces its existing native workspace registration.
-  }, [props.content, props.revealKey]);
+  }, [props.content, props.revealKey, props.initialVisibility]);
   return null;
 }
 
@@ -216,8 +222,8 @@ function useStableActions(actions: Required<AdaptiveWorkspaceActions>): Adaptive
   const [stable] = useState((): AdaptiveWorkspaceActions => ({
     startNewTask: () => latest.current.startNewTask(),
     selectDetail: (detail, sheet) => latest.current.selectDetail(detail, sheet),
-    registerWorkspaceInspector: (content, routeKey, revealKey) =>
-      latest.current.registerWorkspaceInspector(content, routeKey, revealKey),
+    registerWorkspaceInspector: (content, routeKey, revealKey, initialVisibility) =>
+      latest.current.registerWorkspaceInspector(content, routeKey, revealKey, initialVisibility),
     setPrimarySidebarSearchQuery: (query) => latest.current.setPrimarySidebarSearchQuery(query),
     showInspector: () => latest.current.showInspector(),
     toggleAuxiliaryPane: () => latest.current.toggleAuxiliaryPane(),
@@ -454,6 +460,7 @@ function AdaptiveWorkspaceLayoutContent(
     content: InspectorContent,
     routeKey: string | undefined,
     revealKey?: string,
+    initialVisibility?: "open" | "closed",
   ) => {
     const owner = Symbol("workspace-inspector");
     workspaceInspectorOwner.current = owner;
@@ -470,7 +477,11 @@ function AdaptiveWorkspaceLayoutContent(
           ([key]) => live.has(key) || key === routeKey,
         ),
       );
-      setFileInspectorPreferredVisible(true);
+      setFileInspectorPreferredVisible(initialVisibility !== "closed");
+      if (initialVisibility !== undefined)
+        setInspectorSheetRoute(
+          initialVisibility === "open" && !fileInspector.supported ? routeKey : null,
+        );
     }
 
     return () => {

@@ -1,4 +1,4 @@
-import { OpenClawDirectoryRows } from "./openclaw/OpenClawWorkspace";
+import { OpenClawDirectoryRows } from "./openclaw/OpenClawDirectoryRows";
 import { BotChats } from "./BotChats";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, useNavigationState } from "@react-navigation/native";

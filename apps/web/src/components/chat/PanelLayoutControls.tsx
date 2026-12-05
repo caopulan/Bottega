@@ -119,33 +119,58 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
         </Tooltip>
       ) : null}
       {showRightPanelControl ? (
-        <Tooltip>
-          <TooltipTrigger render={<span className="flex shrink-0" />}>
-            <Toggle
-              className="shrink-0 [-webkit-app-region:no-drag]"
-              pressed={rightPanelOpen}
-              onPressedChange={onToggleRightPanel}
-              aria-label={gt("Toggle right panel")}
-              data-right-panel-toggle
-              variant="ghost"
-              size="sm"
-              disabled={!rightPanelAvailable}
-            >
-              <PanelRightIcon className="size-4" />
-            </Toggle>
-          </TooltipTrigger>
-          <TooltipPopup side="bottom">
-            {rightPanelAvailable
-              ? rightPanelShortcutLabel
-                ? gt("Toggle right panel ({shortcut})", { shortcut: rightPanelShortcutLabel })
-                : gt("Toggle right panel")
-              : (rightPanelUnavailableLabel ?? gt("Right panel is unavailable"))}
-          </TooltipPopup>
-        </Tooltip>
+        <WorkspacePanelToggle
+          open={rightPanelOpen}
+          available={rightPanelAvailable}
+          shortcut={rightPanelShortcutLabel}
+          unavailableLabel={rightPanelUnavailableLabel}
+          onToggle={onToggleRightPanel}
+        />
       ) : null}
     </div>
   );
 });
+
+export function WorkspacePanelToggle({
+  open,
+  available = true,
+  shortcut,
+  unavailableLabel,
+  onToggle,
+}: {
+  open: boolean;
+  available?: boolean;
+  shortcut: string | null;
+  unavailableLabel?: string | undefined;
+  onToggle: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="flex shrink-0" />}>
+        <Toggle
+          className="shrink-0 [-webkit-app-region:no-drag]"
+          pressed={open}
+          onPressedChange={onToggle}
+          aria-label={gt("Toggle right panel")}
+          data-right-panel-toggle
+          variant="ghost"
+          size="sm"
+          disabled={!available}
+        >
+          <PanelRightIcon className="size-4" />
+        </Toggle>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">
+        {available
+          ? shortcut
+            ? gt("Toggle right panel ({shortcut})", { shortcut: shortcut })
+            : gt("Toggle right panel")
+          : (unavailableLabel ?? gt("Right panel is unavailable"))}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
 
 export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl({
   maximized,

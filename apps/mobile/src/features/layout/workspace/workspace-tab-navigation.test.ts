@@ -154,6 +154,44 @@ describe("opening a workspace tab", () => {
     expect(back.routes.at(-1)).toMatchObject({ key: "thread", params: thread.params });
   });
 
+  it("restores the selected OpenClaw conversation and inspector in the chats tab", () => {
+    const chat = {
+      key: "claw",
+      name: "OpenClawWorkspace",
+      params: {
+        environmentId: "env",
+        bindingId: "gateway",
+        agentId: "research",
+        view: "chat",
+        sessionKey: "agent:research:review",
+        title: "Review",
+        panel: "plugins",
+      },
+    };
+    const selected = workspaceSelectionsIn([home, chat], workspaceSelectionsIn([home, thread], {}));
+    expect(workspaceSelectionsIn([home, chat], selected)).toBe(selected);
+    const away = workspaceTabNavigationState(
+      { routes: [home, chat] },
+      "pullRequests",
+      selected,
+      columns,
+    );
+    const back = workspaceTabNavigationState(
+      away,
+      "threads",
+      workspaceSelectionsIn(away.routes, selected),
+      columns,
+    );
+    expect(back.routes.at(-1)).toEqual(chat);
+    expect(
+      workspaceSelectionsIn(
+        [home, { name: "OpenClawWorkspace", params: { view: "gateway" } }],
+        selected,
+      ),
+    ).toBe(selected);
+    expect(workspaceSelectionsIn([home, thread], selected).threads).toMatchObject(thread.params);
+  });
+
   it("reopens a draft the tab showed after its last chat, until another chat opens", () => {
     const columns = { columns: true, check: available };
     const draft = { key: "draft", name: "Thread", params: { draft: { requestId: "r" } } };

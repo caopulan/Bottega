@@ -11,7 +11,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ensureLocalApi } from "~/localApi";
 import { useTheme } from "~/hooks/useTheme";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { resolveShortcutCommand } from "~/keybindings";
+import { surfaceShortcutTargetsTypingContext } from "~/lib/surfaceShortcutKey";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../../ui/button";
 import { OpenClawJobsView } from "./OpenClawManagement";
@@ -89,6 +92,47 @@ function PanelFrame({
 }) {
   const gt = useGT();
   const frame = useRef<HTMLIFrameElement>(null);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const forwardPanelKey = useStableCallback((event: KeyboardEvent) => {
+    const host = frame.current;
+    if (event.defaultPrevented || event.isComposing || !host) return;
+    const doc = host.contentDocument;
+    if (doc?.URL !== "about:srcdoc") return;
+    const action = resolveShortcutCommand(event, keybindings, {
+      context: {
+        rightPanelOpen: true,
+        editableFocus: surfaceShortcutTargetsTypingContext(doc.activeElement),
+      },
+    });
+    const dismiss =
+      event.key === "Escape" &&
+      host.closest('[role="dialog"]') &&
+      !Array.from(doc.querySelectorAll('[aria-expanded="true"],[role="dialog"]')).some((el) =>
+        el.checkVisibility(),
+      );
+    if (
+      !dismiss &&
+      action !== "rightPanel.new" &&
+      action !== "rightPanel.close" &&
+      action !== "rightPanel.toggle" &&
+      action !== "rightPanel.toggleMaximized" &&
+      action !== "workspace.focusNext" &&
+      action !== "workspace.focusPrevious"
+    )
+      return;
+    const forwarded = new KeyboardEvent("keydown", {
+      key: event.key,
+      code: event.code,
+      metaKey: event.metaKey,
+      ctrlKey: event.ctrlKey,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      repeat: event.repeat,
+      bubbles: true,
+      cancelable: true,
+    });
+    if (!host.dispatchEvent(forwarded)) event.preventDefault();
+  });
   const [html, setHtml] = useState("");
   const [error, setError] = useState("");
   const execute = useAtomCommand(serverEnvironment.openClawPanelRequest, { reportFailure: false });
@@ -167,6 +211,11 @@ function PanelFrame({
       ref={frame}
       title={gt("OpenClaw tools")}
       srcDoc={html}
+      onLoad={(event) => {
+        const doc = event.currentTarget.contentDocument;
+        if (doc?.URL === "about:srcdoc")
+          doc.defaultView?.addEventListener("keydown", forwardPanelKey);
+      }}
       // The pinned Control UI script is hash-checked by its CSP. An opaque frame rasterizes Retina text at 1×.
       // oxlint-disable-next-line react/iframe-missing-sandbox -- this first-party document needs the parent device pixel ratio
       sandbox="allow-scripts allow-same-origin allow-downloads"

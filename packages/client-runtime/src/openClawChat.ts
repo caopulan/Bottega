@@ -1,9 +1,12 @@
+import { Atom } from "effect/reactivity";
 import type {
   OpenClawAgent,
   OpenClawDirectoryAgent,
   OpenClawChat,
   OpenClawChatUpdate,
   OpenClawSessions,
+  EnvironmentId,
+  OpenClawSessionRef,
 } from "@t3tools/contracts";
 
 export const OPENCLAW_TOOL_SECTIONS = [
@@ -55,6 +58,31 @@ export interface OpenClawMessageDraft {
   readonly text: string;
   readonly requestId: string;
   readonly sessionId: string | null;
+}
+
+type DraftChange = { draft: OpenClawMessageDraft | null; expectedRequest?: string };
+const drafts = Atom.make<ReadonlyMap<string, OpenClawMessageDraft>>(new Map()).pipe(Atom.keepAlive);
+const sessionDraft = Atom.family((key: string) =>
+  Atom.writable(
+    (get) => get(drafts).get(key) ?? null,
+    (context, change: DraftChange) => {
+      const current = context.get(drafts);
+      if (change.expectedRequest && current.get(key)?.requestId !== change.expectedRequest) return;
+      if ((current.get(key) ?? null) === change.draft) return;
+      const next = new Map(current);
+      if (change.draft) next.set(key, change.draft);
+      else next.delete(key);
+      context.set(drafts, next);
+    },
+  ),
+);
+export function openClawChatDraft(
+  environmentId: EnvironmentId,
+  target: typeof OpenClawSessionRef.Type,
+) {
+  return sessionDraft(
+    JSON.stringify([environmentId, target.bindingId, target.agentId, target.sessionKey]),
+  );
 }
 
 export function editOpenClawDraft(

@@ -12,3 +12,30 @@ export function surfaceShortcutKey(event: SurfaceKeyEvent): string | null {
       : undefined;
   return physical ?? typed;
 }
+
+type SurfaceShortcutEvent = Pick<
+  KeyboardEvent,
+  "altKey" | "ctrlKey" | "defaultPrevented" | "isComposing" | "key" | "metaKey"
+> &
+  Partial<Pick<KeyboardEvent, "code" | "getModifierState">>;
+
+export function surfaceShortcutActionForKey<
+  const Action extends { available: boolean; shortcut: string },
+>(actions: readonly Action[], event: SurfaceShortcutEvent): Action | null {
+  if (event.defaultPrevented || event.isComposing) return null;
+  if (event.metaKey || event.ctrlKey || event.altKey) return null;
+  const key = surfaceShortcutKey(event);
+  return (
+    actions.find((action) => action.available && action.shortcut.toLowerCase() === key) ?? null
+  );
+}
+
+/** Skip contenteditable=false islands to find their editable host, matching the composer typing guard. */
+export function surfaceShortcutTargetsTypingContext(
+  target: { closest(selectors: string): unknown } | null,
+): boolean {
+  return (
+    target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !=
+    null
+  );
+}

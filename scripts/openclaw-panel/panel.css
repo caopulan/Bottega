@@ -1,0 +1,69 @@
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+body {
+  overflow: auto;
+}
+#root {
+  height: auto;
+  min-height: 100%;
+  display: flow-root;
+}
+#root > * {
+  display: block;
+  min-width: 0;
+}
+:root {
+  --font-body: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+}
+html {
+  overflow-x: clip;
+}
+body {
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* The workspace tab or native inspector bar already names the page. Keep its commands and help link. */
+#root :is(openclaw-usage-page, openclaw-cron-page) .hub-page-header__title > .page-title,
+#root openclaw-plugins-page .content-header--intro:not(:has(a, button, input, select)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#root :is(openclaw-usage-page, openclaw-cron-page) .hub-page-header .page-subtitle {
+  font-size: 0;
+}
+#root :is(openclaw-usage-page, openclaw-cron-page) .hub-page-header .learn-more-link {
+  font-size: 0.8125rem;
+}
+
+html.openclaw-native-ios {
+  --panel-control-size: 44px;
+}
+html.openclaw-native-android {
+  --panel-control-size: 48px;
+}
+html:is(.openclaw-native-ios, .openclaw-native-android) openclaw-plugins-page {
+  & .plugin-settings-hub-tabs {
+    min-height: calc(var(--panel-control-size) + 4px);
+  }
+  & .plugin-settings-hub-tabs [role="tab"],
+  & .plugins-settings-search .settings-input,
+  & .plugins-settings-row__link {
+    min-height: var(--panel-control-size);
+  }
+  & .plugin-settings-hub-tabs [role="tab"] {
+    min-width: var(--panel-control-size);
+  }
+}
