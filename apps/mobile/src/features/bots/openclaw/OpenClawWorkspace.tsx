@@ -31,6 +31,8 @@ import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { InspectorPanes } from "../../layout/inspector-host";
+import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
+import { rootStackState } from "../../../lib/root-stack-reset";
 import { useWorkspacePaneState } from "../../layout/adaptive-workspace-context";
 import {
   WorkspaceInspectorSheet,
@@ -420,6 +422,9 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     nav = useNavigation(),
     p = route.params;
   const routeKey = useRoute().key;
+  // Native tab slots keep old screens mounted. Only the foreground route can present its sheet.
+  const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
+  const routeActive = useNavigationState((state) => state.routes[state.index]?.key === routeKey);
   const env = EnvironmentId.make(p.environmentId);
   const { fileInspector } = useWorkspacePaneState();
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
@@ -449,6 +454,8 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const panel =
     chat && isOpenClawToolsPanel(p.panel) ? p.panel : p.view === "sessions" ? "sessions" : null;
   const selectPanel = (panel: OpenClawToolsPanel | undefined) => {
+    const root = rootStackState(nav);
+    if (!root?.routes.some((entry) => entry.key === routeKey)) return;
     Keyboard.dismiss();
     nav.dispatch({
       ...CommonActions.setParams({
@@ -456,6 +463,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
         ...(p.view === "sessions" && !panel ? { view: "agent" } : {}),
       }),
       source: routeKey,
+      target: root.key,
     });
   };
   const close = () => selectPanel(undefined);
@@ -523,7 +531,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
             </View>
           ) : null}
           <WorkspaceInspectorSheet
-            open={!!panel && !!tools && !fileInspector.supported}
+            open={tabActive && routeActive && !!panel && !!tools && !fileInspector.supported}
             onClose={close}
             content={tools}
           />
