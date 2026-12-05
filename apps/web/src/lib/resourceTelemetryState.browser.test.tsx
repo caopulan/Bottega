@@ -49,6 +49,7 @@ vi.mock("../components/settings/settingsLayout", () => ({
   ),
 }));
 
+vi.mock("../i18n/runtime", () => ({ getFormattingLocale: () => "en" }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironment: () => null }));
 vi.mock("../state/session", () => ({
   readEnvironmentScope: () => true,
@@ -310,4 +311,22 @@ describe("resource monitor retry", () => {
       .element(screen.getByRole("button", { name: "Refresh resource telemetry" }))
       .toBeEnabled();
   });
+});
+
+it("translates resource history period controls for Russian", async () => {
+  using fixture = setup();
+  await using screen = await render(
+    <RegistryContext.Provider value={fixture.registry}>
+      <ResourceTelemetryDiagnostics environmentId={environmentId} />
+    </RegistryContext.Provider>,
+    { locale: "ru" },
+  );
+
+  const periodGroup = screen.getByRole("group", { name: "Период истории ресурсов" });
+  await expect.element(periodGroup).toBeVisible();
+  for (const label of ["5 мин", "15 мин", "30 мин", "1 ч"]) {
+    await expect
+      .element(periodGroup.getByRole("button", { name: label, exact: true }))
+      .toBeVisible();
+  }
 });

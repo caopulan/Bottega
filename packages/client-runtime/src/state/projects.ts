@@ -165,7 +165,11 @@ export function inferProjectTitleFromPath(value: string): string {
   const normalized = normalizeProjectPathForDispatch(value);
   const absolutePath = splitAbsolutePath(normalized);
   if (absolutePath) {
-    return absolutePath.segments.findLast(Boolean) ?? normalized;
+    const rootName =
+      absolutePath.separator === "/" || isUncPath(normalized)
+        ? splitPathSegments(absolutePath.root, absolutePath.separator).findLast(Boolean)
+        : undefined;
+    return absolutePath.segments.findLast(Boolean) ?? rootName ?? normalized;
   }
   const segments = normalized.split(/[/\\]/);
   return segments.findLast(Boolean) ?? normalized;

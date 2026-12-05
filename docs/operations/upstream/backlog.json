@@ -2,10 +2,10 @@
   "version": 1,
   "upstream": "pingdotgg/t3code",
   "reviewedThrough": {
-    "tag": "v0.1.14-nightly.20261203.5677",
-    "commit": "e915e31bcf47ae8d9d9e9cace684d786c12c15b7"
+    "tag": "v0.1.15-nightly.20261205.5786",
+    "commit": "be521199aace1a0b446f4db4a1181ef994aaa1e2"
   },
-  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。5611 至 5677 的五个已发布 Nightly 共 353 笔。本轮合入275笔，已有保护并已核验3笔，部分合入1笔，需要决定12笔，待适配与验证38笔，技术暂缓12笔，当前不适用12笔。",
+  "coverage": "5508 至 5564 的 254 笔发布提交已逐条与叉仓源码及验收记录核对，205 笔进入台账，其余 49 笔已由当批或后续实现覆盖。5564 至 5611 的 254 笔中，原已完整合入 230 笔；其余 24 笔全部列入，其中 7 笔随后合入，涵盖会话移动、侧栏新建、手机停止确认和照片草稿、PR 收尾与 Codex 子进程管理。自 v0.1.12 到 5399 的 1,111 笔及 5399 至 5508 的 598 笔已按发布边界与叉仓文件比对，收录 294 笔有历史决定、功能依赖或仍保留修改前实现的记录。早期两段尚未完成逐笔行为验收；5399 和 5508 表示回溯核对的截止批次。待复核项可包含其他入口已覆盖的行为。5611 至 5677 的五个已发布 Nightly 共 353 笔。本轮合入275笔，已有保护并已核验3笔，部分合入1笔，需要决定12笔，待适配与验证38笔，技术暂缓12笔，当前不适用12笔。 5677 至 5786 的九个 Nightly 共 573 笔第一父链提交。正式版 v0.1.14 与 5772 指向同一提交。完整合入 339 笔，部分适配 36 笔，需要决定 12 笔，待适配验证 135 笔，技术暂缓 13 笔，当前不适用 38 笔。",
   "items": [
     {
       "id": "deleted-project-action-edit",
@@ -166,11 +166,26 @@
           "pr": 47438,
           "commit": "12d84638f9d826c26fd91d994d122a3c6cc191a5",
           "nightly": 5611
+        },
+        {
+          "commit": "8e622fca1ae8675924b21cc5ebbc9dcc59fee141",
+          "nightly": 5765,
+          "pr": 49294
+        },
+        {
+          "commit": "7b490195ab1d50d39337fbe96d89c1afe048d454",
+          "nightly": 5786,
+          "pr": 49482
         }
       ],
       "current": "同一 checkout 中有活跃会话仍可提交到新分支。上游连发起操作的会话自己也会触发占用检查，需要稍后重试。",
       "revisitWhen": "加强分支占用保护时，分别决定发起会话和其他活跃会话是否应阻挡提交。",
-      "paths": ["apps/server/src/git/GitManager.ts", "apps/server/src/ws.ts"]
+      "paths": [
+        "apps/server/src/git/GitManager.ts",
+        "apps/server/src/git/sharedCheckoutGuard.ts",
+        "apps/server/src/workspace/WorkspaceFolders.ts",
+        "apps/server/src/ws.ts"
+      ]
     },
     {
       "id": "bare-repository-worktree-cleanup",
@@ -904,11 +919,27 @@
           "pr": 46363,
           "commit": "2576936451f41cf310455d96f4efcf93c1c7e200",
           "nightly": 5530
+        },
+        {
+          "commit": "9f6a9303565e34d63d7ec6a89b82f9ddf8db4f3e",
+          "nightly": 5748,
+          "pr": 49126
+        },
+        {
+          "commit": "218140360728f39a0b5075e5d2ee1ed785803f30",
+          "nightly": 5765,
+          "pr": 49128
         }
       ],
       "current": "保留 Grok ACP 与 Cursor SDK 各自的驱动和身份。上游停用原 Grok ACP，把 Cursor 驱动改称 Grok Build，继续旧会话会涉及认证和原生会话切换。",
       "revisitWhen": "准备迁移 Grok 身份、历史和模型设置时，一起验证现有 ACP 与 SDK 会话。",
-      "paths": ["packages/provider-cursor/", "packages/provider-grok/", "apps/server/src/provider/"]
+      "paths": [
+        "README.md",
+        "apps/server/src/provider/",
+        "apps/web/src/components/settings/ProviderSettingsForm.tsx",
+        "packages/provider-cursor/",
+        "packages/provider-grok/"
+      ]
     },
     {
       "id": "cursor-sdk-upgrade",
@@ -9664,6 +9695,3917 @@
       "current": "已验证显式恢复与 fork 都传递所选推理强度。本版仍沿用原有的首轮加载流程；上游在已卸载线程上启动首轮时的专用重新加载路径需要单独复核。",
       "revisitWhen": "用从进程中卸载但仍有未完成请求的线程验证首轮重试，确保保留强度和授权。",
       "paths": ["apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts"]
+    },
+    {
+      "id": "nightly-5786-48142",
+      "area": "文件与预览",
+      "title": "SQLite 预览分页时保持键盘焦点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "58fdc24e67a79c7fc5bbfa27a94978a4e6526963",
+          "nightly": 5690,
+          "pr": 48142
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `fileSurfaceChrome.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/files/BinaryViewer.tsx",
+        "apps/web/src/components/files/fileSurfaceChrome.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48356",
+      "area": "文件与预览",
+      "title": "删除侧聊后不再重新打开旧标签",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8b9558986e8703bfb91c44ae0ae1b5052d732598",
+          "nightly": 5690,
+          "pr": 48356
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `useRightPanelSurfaceClose.ts`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/closedViewStore.ts",
+        "apps/web/src/components/chat/SideThreadPane.tsx",
+        "apps/web/src/hooks/useRightPanelSurfaceClose.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48413",
+      "area": "侧栏与导航",
+      "title": "通过日语标题搜索版本控制设置",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "a94df7ee9125c3e9335875af8591ffe4535a2553",
+          "nightly": 5690,
+          "pr": 48413
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`settingsSearch.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": ["apps/web/src/components/settings/settingsSearch.ts"]
+    },
+    {
+      "id": "nightly-5786-48415",
+      "area": "输入与草稿",
+      "title": "用分解重音搜索法语快捷键",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "314aa326d724cd6beb57230e91e822a59d6f7500",
+          "nightly": 5690,
+          "pr": 48415
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `KeybindingsSettings.logic.ts`。",
+      "revisitWhen": "在真实编辑器中验证选区、草稿保存、快捷键、输入法和焦点。",
+      "paths": [
+        "apps/web/src/components/settings/KeybindingsSettings.logic.ts",
+        "apps/web/src/components/settings/KeybindingsSettings.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48457",
+      "area": "文件与预览",
+      "title": "滚动时取消等待排版的 Word 目录跳转",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "b2d430e7b19da051ffcd9c271c3d343e5f7e45f5",
+          "nightly": 5690,
+          "pr": 48457
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `OfficePages.tsx`、`WordDocument.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/files/office/OfficePages.tsx",
+        "apps/web/src/components/files/office/WordDocument.tsx"
+      ]
+    },
+    {
+      "id": "cursor-sdk-update",
+      "area": "Provider 与会话",
+      "title": "升级打过补丁的 Cursor SDK",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7efcb353cacd5a3adeb362617b4ed4d06774a1a2",
+          "nightly": 5690,
+          "pr": 48531
+        },
+        {
+          "commit": "e381aa7c0787c0b4f3cd2d6e06d7902c491d647b",
+          "nightly": 5765,
+          "pr": 35704
+        }
+      ],
+      "current": "叉仓在原 SDK 上保留可执行文件、恢复和流终止行为。",
+      "revisitWhen": "迁移本地补丁并在真实 Cursor 恢复会话后再升级。",
+      "paths": [
+        "apps/server/package.json",
+        "packages/provider-cursor/package.json",
+        "packages/provider-cursor/src/server/CursorAgentSdk.ts",
+        "patches/@cursor__sdk@1.5.3.patch",
+        "patches/@cursor__sdk@1.5.4.patch",
+        "patches/@cursor__sdk@1.5.5.patch",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml"
+      ]
+    },
+    {
+      "id": "nightly-5786-48115",
+      "area": "文本与链接",
+      "title": "链接 Markdown 行内代码里跨行的路径",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "1594341f0780dee379730bcb483175480d97869f",
+          "nightly": 5690,
+          "pr": 48115
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `markdownDocument.ts`。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": ["apps/mobile/src/lib/markdownDocument.ts"]
+    },
+    {
+      "id": "nightly-5786-48460",
+      "area": "文件与预览",
+      "title": "表格切换超时时保留原滚动位置",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "dd458e8549a35ca72a0e27a22df4a72eb70552c8",
+          "nightly": 5690,
+          "pr": 48460
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `Spreadsheet.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": ["apps/web/src/components/files/office/Spreadsheet.tsx"]
+    },
+    {
+      "id": "nightly-5786-48495",
+      "area": "客户端与服务",
+      "title": "性能采样遇到缺少源码映射的帧时继续运行",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "49cf444a1b73c5d001df8f0ce1369910452d419a",
+          "nightly": 5690,
+          "pr": 48495
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `client-metrics.ts`、`trace.ts`。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["scripts/metrics/web/client-metrics.ts", "scripts/metrics/web/trace.ts"]
+    },
+    {
+      "id": "browser-trust",
+      "area": "浏览器与设备",
+      "title": "网页标注、预览桥及远程设备信任边界",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "6035509917319d443e958be66074feea052dc727",
+          "nightly": 5690,
+          "pr": 47731
+        },
+        {
+          "commit": "b87b8aa91d8718664a127a49e2351a6b52a905a4",
+          "nightly": 5765,
+          "pr": 46519
+        },
+        {
+          "commit": "3aaa4098f6e5366d5dc2a2886eb7373438777ddc",
+          "nightly": 5765,
+          "pr": 46611
+        },
+        {
+          "commit": "89822a0bfb143a6c0b0b1d9835fd89a0c262661c",
+          "nightly": 5765,
+          "pr": 49267
+        },
+        {
+          "commit": "25281fba6bc998bd20ce2b40fcf1a2c5974c43df",
+          "nightly": 5765,
+          "pr": 46617
+        }
+      ],
+      "current": "叉仓浏览器预览和设备转发有独立的授权、来源与进程所有权约束。",
+      "revisitWhen": "在授权的预览页面与设备宿主验证来源、正常操作和撤销。",
+      "paths": [
+        ".cursor/rules/cursor-cloud.mdc",
+        "apps/desktop/src/preview/PickPreload.ts",
+        "apps/desktop/src/preview/RecordingCursor.ts",
+        "apps/desktop/src/preview/SvgIcon.ts",
+        "apps/mobile/src/features/threads/McpAppWebView.tsx",
+        "apps/mobile/src/features/threads/mcpAppRelayDocument.ts",
+        "apps/server/src/assets/AssetAccess.ts",
+        "apps/server/src/cli/config.ts",
+        "apps/server/src/cloud/ConnectReachability.ts",
+        "apps/server/src/cloud/bootService.ts",
+        "apps/server/src/device/DeviceService.ts",
+        "apps/server/src/device/SimlockDeviceHost.ts",
+        "apps/server/src/device/SshDeviceHost.ts",
+        "apps/server/src/http.ts",
+        "apps/server/src/mcp/OrchestratorMcpService.ts",
+        "apps/server/src/terminal/Manager.ts",
+        "apps/server/src/textGeneration/CodexTextGeneration.ts",
+        "apps/server/src/usage/UsageService.ts",
+        "apps/server/src/usage/cliproxyApi.ts",
+        "apps/web/src/components/chat/McpAppFrame.tsx",
+        "apps/web/src/components/chat/mcpAppDocumentLink.ts",
+        "apps/web/vite.config.ts",
+        "packages/client-runtime/src/mcpApps/host.ts",
+        "packages/client-runtime/src/state/assets.ts",
+        "packages/contracts/src/assets.ts",
+        "packages/provider-core/src/server/instanceEnvironment.ts",
+        "packages/shared/src/mcpApp.ts",
+        "packages/ssh/src/launcherTestHarness.ts",
+        "packages/ssh/src/tunnel.ts",
+        "scripts/dev-runner.ts",
+        "scripts/lib/dev-share.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48520",
+      "area": "文件与预览",
+      "title": "文件面板的文稿预览使用一行工具栏",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "6ba504aad18276b80c9a7ed334ee1ce9f5374da2",
+          "nightly": 5690,
+          "pr": 48520
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `AttachmentFilePreview.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/files/AttachmentFilePreview.tsx",
+        "apps/web/src/components/files/FilePreviewPanel.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48516",
+      "area": "工作流",
+      "title": "弹层打开时暂停工作流右栏快捷键",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "4cacb2104aa77cb8a017e5c26732f8f5c9671b03",
+          "nightly": 5690,
+          "pr": 48516
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowsPage.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/web/src/components/workflows/WorkflowsPage.tsx"]
+    },
+    {
+      "id": "nightly-5786-47882",
+      "area": "客户端与服务",
+      "title": "缩短标签时保留完整文字组合",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "66526def86ff720a1e7f845b339a78931e0830e3",
+          "nightly": 5690,
+          "pr": 47882
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`middle-truncate.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["apps/web/src/components/ui/middle-truncate.tsx"]
+    },
+    {
+      "id": "nightly-5786-48534",
+      "area": "工作流",
+      "title": "重复的工作流信号显示已送达",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "c1abdd94c53f6ead4aa470b8278e6d417fd00831",
+          "nightly": 5690,
+          "pr": 48534
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowEngine.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/server/src/cli/workflow.ts",
+        "apps/server/src/mcp/toolkits/workflow/handlers.ts",
+        "apps/server/src/mcp/toolkits/workflow/tools.ts",
+        "apps/server/src/workflows/WorkflowEngine.ts",
+        "apps/server/src/workflows/Workflows.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-41557",
+      "area": "输入与草稿",
+      "title": "紧凑语音录音控件的圆角",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "f83e156de3e51cb7426395df1e8967ea558156c5",
+          "nightly": 5706,
+          "pr": 41557
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `VoiceInputErrorPill.tsx`。",
+      "revisitWhen": "在真实编辑器中验证选区、草稿保存、快捷键、输入法和焦点。",
+      "paths": [
+        "apps/web/src/components/chat/ComposerSpeechButton.tsx",
+        "apps/web/src/components/chat/VoiceInputErrorPill.tsx",
+        "apps/web/src/components/chat/VoiceInputPill.tsx",
+        "apps/web/src/components/ui/button.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48502",
+      "area": "工作流",
+      "title": "恢复后执行刚到点的定时任务",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "27e86abafc92b43998c535ee7afc6e4633ff3c83",
+          "nightly": 5706,
+          "pr": 48502
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ScheduledTaskService.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/server/src/scheduledTasks/Schedule.ts",
+        "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+        "apps/server/src/workflows/WorkflowEngine.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48563",
+      "area": "用量与诊断",
+      "title": "诊断进程名保留完整旗帜字符",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "28a4a03a519b6458f1fcdd29354da159d5b84751",
+          "nightly": 5706,
+          "pr": 48563
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `DiagnosticsSettings.logic.ts`。",
+      "revisitWhen": "在本地诊断或用量界面核对真实记录、单位、权限与刷新行为。",
+      "paths": ["apps/web/src/components/settings/DiagnosticsSettings.logic.ts"]
+    },
+    {
+      "id": "nightly-5786-48573",
+      "area": "客户端与服务",
+      "title": "侧聊提交链接在父会话差异页打开",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8472581f89f18b137a7cc389e388cb197bcad79b",
+          "nightly": 5706,
+          "pr": 48573
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `openPullRequestLink.ts`。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["apps/web/src/lib/openPullRequestLink.ts"]
+    },
+    {
+      "id": "mobile-resume-parity",
+      "area": "连接与同步",
+      "title": "手机恢复时更快替换过期连接",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "dfa94efccf352d51e7de6980c969b9a303eb0867",
+          "nightly": 5706,
+          "pr": 48468
+        }
+      ],
+      "current": "叉仓已有在后台保持原会话同时验证或重连的实现。",
+      "revisitWhen": "逐项验证本地、LAN、过期连接和并发恢复，再决定是否需要补充。",
+      "paths": ["packages/client-runtime/src/connection/supervisor.ts"]
+    },
+    {
+      "id": "official-marketing",
+      "area": "官方网站",
+      "title": "官方网站的下载页、首页和品牌",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "7d43fb81192e67db133bcfc5118802257a757ca3",
+          "nightly": 5706,
+          "pr": 47320
+        },
+        {
+          "commit": "d4cb8efacde4e8637efdbad1d31f1c007cbf2b2a",
+          "nightly": 5765,
+          "pr": 49132
+        },
+        {
+          "commit": "11ca700528d85b7770ce3dd821435321eaa10106",
+          "nightly": 5765,
+          "pr": 49127
+        },
+        {
+          "commit": "1e561f6fb20ad68ca8d08400ad1e287654c42e81",
+          "nightly": 5765,
+          "pr": 49255
+        },
+        {
+          "commit": "7f0d9a7e1a4025eb52946c585d0d811c239fb431",
+          "nightly": 5765,
+          "pr": 49280
+        },
+        {
+          "commit": "e2c8c7b3e472ab338ba118fa67adea70fd2866df",
+          "nightly": 5765,
+          "pr": 49268
+        },
+        {
+          "commit": "855860191bf78785e293cb651529c1e1aebfbc84",
+          "nightly": 5765,
+          "pr": 49286
+        }
+      ],
+      "current": "这些提交改动官方站点的发行渠道、下载页面或宣传素材。",
+      "revisitWhen": "本仓重新采用对应公开页面时核对。",
+      "paths": [
+        "apps/marketing/public/harnesses/meta.svg",
+        "apps/marketing/src/assets/social-card.webp",
+        "apps/marketing/src/lib/platform.ts",
+        "apps/marketing/src/lib/releases.ts",
+        "apps/marketing/src/pages/[...locale]/download.astro",
+        "apps/marketing/src/pages/[...locale]/index.astro",
+        "apps/marketing/src/pages/llms.txt.ts",
+        "apps/web/src/appInit.tsx",
+        "apps/web/src/components/GitHubStarPrompt.tsx",
+        "packages/contracts/src/settings.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48082",
+      "area": "文本与链接",
+      "title": "保留 Markdown 中的大写邮件协议链接",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "6ac963b680b6a40c7cbde8b4f56000643b290ea1",
+          "nightly": 5706,
+          "pr": 48082
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `markdownHast.ts`。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": ["packages/shared/src/markdownHast.ts"]
+    },
+    {
+      "id": "nightly-5786-48593",
+      "area": "用量与诊断",
+      "title": "关闭高级设置后归还后台活动控件焦点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "9719d0ad24d38581421a2d1fb87d12f5ea2a71d6",
+          "nightly": 5706,
+          "pr": 48593
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `BackgroundActivitySettings.tsx`。",
+      "revisitWhen": "在本地诊断或用量界面核对真实记录、单位、权限与刷新行为。",
+      "paths": ["apps/web/src/components/settings/BackgroundActivitySettings.tsx"]
+    },
+    {
+      "id": "nightly-5786-48571",
+      "area": "界面与设置",
+      "title": "允许供应商实例使用 Cursor 或 Grok 名称",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8f69a9a46d06a240c69e2e404ba86a043ef2e0d4",
+          "nightly": 5706,
+          "pr": 48571
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `serverSettings.ts`。",
+      "revisitWhen": "在实际设置页验证保存、旧服务器的反馈和键盘操作。",
+      "paths": ["apps/server/src/serverSettings.ts", "packages/contracts/src/settings.ts"]
+    },
+    {
+      "id": "nightly-5786-48599",
+      "area": "Provider 与会话",
+      "title": "卸载 Codex 会话时同步处理其原生子代理",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8cda315079ae2b0d5ec1ab71cc0138c7090438f4",
+          "nightly": 5706,
+          "pr": 48599
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ProviderSessionManager.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": ["apps/server/src/orchestration-v2/ProviderSessionManager.ts"]
+    },
+    {
+      "id": "nightly-5786-48607",
+      "area": "侧栏与导航",
+      "title": "通过法语标题搜索语音清理设置",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "d1ca5ac3b18d6e54bf6f7b382e0275d986025cc0",
+          "nightly": 5706,
+          "pr": 48607
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`settingsSearch.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": ["apps/web/src/components/settings/settingsSearch.ts"]
+    },
+    {
+      "id": "nightly-5786-48605",
+      "area": "终端",
+      "title": "终端字号使用界面语言的小数点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7b3400aeb3f2c8e50a19ec4d4592fd4e05c0740f",
+          "nightly": 5706,
+          "pr": 48605
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `TerminalAppearanceSection.tsx`。",
+      "revisitWhen": "用真实终端验证启动、输入、关闭与第二客户端订阅。",
+      "paths": [
+        "apps/mobile/src/features/settings/appearance/sections/TerminalAppearanceSection.tsx",
+        "apps/mobile/src/features/terminal/ThreadTerminalRouteScreen.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48613",
+      "area": "工单与 PR",
+      "title": "用分解重音匹配 PR 作者和标签",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "ff0318ba16f178008913b951ddc862fa33a1b2b4",
+          "nightly": 5706,
+          "pr": 48613
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `pullRequestList.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "apps/mobile/src/features/pull-requests/pullRequestList.ts",
+        "apps/web/src/components/pullRequest/pullRequestList.logic.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48614",
+      "area": "工作流",
+      "title": "PR 筛选匹配作者与标签的等价重音",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "3c7d7f8e61a1b6cf259fb3e263d57bdbed396553",
+          "nightly": 5706,
+          "pr": 48614
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`runtimeLayer.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/server/src/workflows/WorkflowAgentThreads.ts"]
+    },
+    {
+      "id": "workflows-workspace",
+      "area": "工作流",
+      "title": "重组工作流页面和运行详情",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "b338d3de2512dfeda5562e93878769ae72e6ae57",
+          "nightly": 5706,
+          "pr": 48616
+        }
+      ],
+      "current": "官方改动重排工作流列表、选择操作和右栏，本仓保留现有工作流导航决定。",
+      "revisitWhen": "复核运行列表、问题选择、草稿与右栏导航后采用。",
+      "paths": [
+        "apps/server/src/workflows/WorkflowEngine.ts",
+        "apps/server/src/workflows/WorkflowStore.ts",
+        "apps/web/src/components/ui/scroll-area.tsx",
+        "apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx",
+        "apps/web/src/components/workflows/WorkflowInbox.tsx",
+        "apps/web/src/components/workflows/WorkflowPane.tsx",
+        "apps/web/src/components/workflows/WorkflowReferences.tsx",
+        "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
+        "apps/web/src/components/workflows/WorkflowRunProgress.tsx",
+        "apps/web/src/components/workflows/WorkflowRunsView.tsx",
+        "apps/web/src/components/workflows/WorkflowThreadPane.tsx",
+        "apps/web/src/components/workflows/WorkflowsEmpty.tsx",
+        "apps/web/src/components/workflows/WorkflowsPage.tsx",
+        "apps/web/src/components/workflows/workflowInbox.logic.ts",
+        "apps/web/src/components/workflows/workflowPane.logic.ts",
+        "apps/web/src/rightPanelStore.ts",
+        "apps/web/src/routes/_chat.workflows.tsx",
+        "packages/client-runtime/src/workflows.ts",
+        "packages/contracts/src/workflow.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48629",
+      "area": "工作流",
+      "title": "处理工作流信号的无限有效期",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "e95cb8114d77933072579ce0a1e82568cd3e0138",
+          "nightly": 5706,
+          "pr": 48629
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowEngine.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/server/src/workflows/WorkflowEngine.ts"]
+    },
+    {
+      "id": "nightly-5786-48625",
+      "area": "工单与 PR",
+      "title": "关闭检出通知时释放临时草稿",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "d1d936498577935e069e80d62fb343819d3f68de",
+          "nightly": 5706,
+          "pr": 48625
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `PullRequestDetailPanel.tsx`、`usePullRequestActions.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
+        "apps/web/src/components/pullRequest/usePullRequestActions.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48640",
+      "area": "文件与预览",
+      "title": "流式预览页自行处理撤销快捷键",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "c87ab1dbfb1b9e317c8f903749d5cb7b15681e64",
+          "nightly": 5706,
+          "pr": 48640
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `GuestInput.ts`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": ["apps/desktop/src/preview/GuestInput.ts"]
+    },
+    {
+      "id": "nightly-5786-48664",
+      "area": "工作流",
+      "title": "切换工作流筛选后保留已答问题所在运行",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "a9278bdf0f49dc3d621a80577acb2601f9c4a47f",
+          "nightly": 5706,
+          "pr": 48664
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `WorkflowInbox.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/web/src/components/workflows/WorkflowInbox.tsx"]
+    },
+    {
+      "id": "nightly-5786-48658",
+      "area": "侧栏与导航",
+      "title": "项目内容搜索采用正确的单复数",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8d8762646e0b1d1e6736d6923e5e9f304e5fdabc",
+          "nightly": 5706,
+          "pr": 48658
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ProjectContentSearchDialog.tsx`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": ["apps/web/src/components/search/ProjectContentSearchDialog.tsx"]
+    },
+    {
+      "id": "nightly-5786-48671",
+      "area": "工作流",
+      "title": "打开工作流运行后保留所选问题",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "ef9e09041b95f6dc76c07ff643200e72586ad76d",
+          "nightly": 5706,
+          "pr": 48671
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `WorkflowInbox.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/web/src/components/workflows/WorkflowInbox.tsx"]
+    },
+    {
+      "id": "nightly-5786-44833",
+      "area": "输入与草稿",
+      "title": "减少输入、滚动和切换会话时的重渲染",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "93f85f48fb439059bb683ab543ebf1f0c29d7be2",
+          "nightly": 5706,
+          "pr": 44833
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `client-metrics.ts`、`probes.ts`、`report.ts`。",
+      "revisitWhen": "在真实编辑器中验证选区、草稿保存、快捷键、输入法和焦点。",
+      "paths": [
+        "apps/web/src/components/ChatView.tsx",
+        "apps/web/src/components/chat/ChatComposer.tsx",
+        "apps/web/src/components/chat/useTimelineFollow.ts",
+        "scripts/metrics/web/client-metrics.ts",
+        "scripts/metrics/web/probes.ts",
+        "scripts/metrics/web/report.ts"
+      ]
+    },
+    {
+      "id": "managed-updates",
+      "area": "发布与打包",
+      "title": "远程自动更新和回滚",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "f8125c712f1ec9d9568fa97e10bca4b984ff787d",
+          "nightly": 5706,
+          "pr": 48684
+        },
+        {
+          "commit": "8380c7121c496199bbc5aedfc830a6b3edf66954",
+          "nightly": 5706,
+          "pr": 48688
+        },
+        {
+          "commit": "84767997f07673f7572bf4c74b6a660ef8112100",
+          "nightly": 5706,
+          "pr": 48687
+        },
+        {
+          "commit": "8f704c6560f7f9a0f119531c89c10936c7774cc6",
+          "nightly": 5765,
+          "pr": 23956
+        },
+        {
+          "commit": "266d397f0d5cadc6c02e6867f8108d8f62400339",
+          "nightly": 5786,
+          "pr": 49459
+        }
+      ],
+      "current": "本仓使用独立的服务器和桌面发行渠道。",
+      "revisitWhen": "在自己的升级源对最新版、失败重试与回滚做完整演练。",
+      "paths": [
+        "apps/desktop/src/updates/DesktopRemoteUpdates.ts",
+        "apps/desktop/src/updates/DesktopUpdates.ts",
+        "apps/desktop/src/updates/remoteUpdateFlow.ts",
+        "apps/server/src/serviceLauncher.ts",
+        "apps/web/src/components/sidebar/DesktopUpdateStatusIcon.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48693",
+      "area": "客户端与服务",
+      "title": "聊天链接保留浏览器的修饰键行为",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "3e0f458c13141fb4056c6c349331d0253cc8546c",
+          "nightly": 5706,
+          "pr": 48693
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `V2ItemInspector.tsx`。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": [
+        "apps/web/src/browser/browserLinkTarget.ts",
+        "apps/web/src/browser/useOpenLink.ts",
+        "apps/web/src/components/chat/V2ItemInspector.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48712",
+      "area": "Provider 与会话",
+      "title": "Codex 停止后准确标出未发送的跟进消息",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7ad756c5cad373e0a981405a2c93059d8c8ae053",
+          "nightly": 5706,
+          "pr": 48712
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `CodexAdapterV2.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+        "apps/server/src/provider/CodexProvider.ts",
+        "packages/effect-codex-app-server/scripts/generate.ts",
+        "packages/effect-codex-app-server/src/_generated/schema.gen.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48696",
+      "area": "工单与 PR",
+      "title": "已关联 PR 行共用摘要详情",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "1e53e4255a18ce04c87b40439e3df65242793df3",
+          "nightly": 5706,
+          "pr": 48696
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ThreadPullRequestsPanel.tsx`、`pullRequests.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx",
+        "apps/web/src/components/pullRequest/pullRequestList.logic.ts",
+        "apps/web/src/state/pullRequests.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48713",
+      "area": "工单与 PR",
+      "title": "限制 PR 标签筛选数量时保留不同标签",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "0077a0db1e5811d3ea79a6d083e61bad3bdee81d",
+          "nightly": 5719,
+          "pr": 48713
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `pullRequestQuery.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["packages/client-runtime/src/pullRequestQuery.ts"]
+    },
+    {
+      "id": "agent-instructions",
+      "area": "代理与 MCP",
+      "title": "调整模型的操作说明和默认行为",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "8b88237213be616d336712f800f3c2bfef7524e3",
+          "nightly": 5719,
+          "pr": 48739
+        },
+        {
+          "commit": "fe2261aeb77bbd18346ad0118911cc340ea55860",
+          "nightly": 5719,
+          "pr": 48762
+        },
+        {
+          "commit": "30351f789f4f0a6c6556eeb15ff1c950c32a83a1",
+          "nightly": 5719,
+          "pr": 48777
+        },
+        {
+          "commit": "915054b0a277a70db3862b9398210f9baa065bc6",
+          "nightly": 5734,
+          "pr": 49008
+        },
+        {
+          "commit": "2fe9f93296e63a7f20f6e2f44afa804960594d65",
+          "nightly": 5766,
+          "pr": 49373
+        }
+      ],
+      "current": "变更影响模型选工具、委派或生成 PR 文稿时的行为。",
+      "revisitWhen": "用对应真实模型评测比较现行与候选提示。",
+      "paths": [
+        "apps/server/src/mcp/threadAccess.ts",
+        "apps/server/src/mcp/toolkits/pullRequests/tools.ts",
+        "apps/server/src/provider/agentContextBudget.json",
+        "packages/provider-core/src/server/runtimeInstructions.ts",
+        "packages/provider-core/src/server/textGenerationPrompts.ts",
+        "skills/t3-workflows/SKILL.md"
+      ]
+    },
+    {
+      "id": "nightly-5786-48244",
+      "area": "工单与 PR",
+      "title": "减少流式聊天、侧栏和差异面板的渲染",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "17a92a4adf41484342d488ae6c1d0e6c3927fb03",
+          "nightly": 5719,
+          "pr": 48244
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `Sidebar.tsx`、`ThreadStatusIndicators.tsx`、`ThreadDetailsMachineLoad.tsx`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "apps/web/src/components/ChatMarkdown.tsx",
+        "apps/web/src/components/ChatView.tsx",
+        "apps/web/src/components/DiffPanel.tsx",
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/components/ThreadStatusIndicators.tsx",
+        "apps/web/src/components/chat/ChatCanvas.tsx",
+        "apps/web/src/components/chat/ChatCanvasContext.ts",
+        "apps/web/src/components/chat/ChatComposer.tsx",
+        "apps/web/src/components/chat/ComposerSurface.tsx",
+        "apps/web/src/components/chat/MessagesTimeline.tsx",
+        "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+        "apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx",
+        "apps/web/src/components/chat/TimelineToolActivityIcon.tsx",
+        "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+        "apps/web/src/components/chat/TimelineWorkGroupRows.tsx",
+        "apps/web/src/components/chat/useComposerMultilinePrompt.ts",
+        "apps/web/src/components/diffs/DiffFileStatus.tsx",
+        "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
+        "apps/web/src/components/settings/SidebarRowLayoutRow.tsx",
+        "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
+        "apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx",
+        "apps/web/src/components/sidebar/SidebarThreadHostPressure.tsx",
+        "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+        "apps/web/src/composerDraftStore.ts",
+        "apps/web/src/state/entities.ts",
+        "apps/web/src/state/issues.ts",
+        "apps/web/src/state/presentation.ts",
+        "apps/web/src/state/terminalSessions.ts",
+        "apps/web/src/state/vcs.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48761",
+      "area": "工单与 PR",
+      "title": "多行 PR 行内代码中的媒体地址保持原文",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "343c22e04113a3bbb94f8b5a525afadab9ff9fb9",
+          "nightly": 5719,
+          "pr": 48761
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `pullRequestMarkdown.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "packages/client-runtime/src/pullRequestMarkdown.ts",
+        "packages/shared/src/markdownChunks.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48755",
+      "area": "工作流",
+      "title": "工作流问题使用独立键盘焦点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "9c493981a34e3e8f4a6c325186ed545d72b5fd6b",
+          "nightly": 5719,
+          "pr": 48755
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `WorkflowInbox.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/web/src/components/workflows/WorkflowInbox.tsx"]
+    },
+    {
+      "id": "nightly-5786-48768",
+      "area": "会话生命周期",
+      "title": "读取 ID 未编码的远程委派会话",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "a2b1b80a1d6b8164bf86a2592497452154d0d77f",
+          "nightly": 5719,
+          "pr": 48768
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `threadAccess.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/server/src/mcp/OrchestratorMcpService.ts",
+        "apps/server/src/mcp/threadAccess.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48716",
+      "area": "侧栏与导航",
+      "title": "侧栏行超宽时保持暂缓菜单开放",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "faa1e25734893046e25bd2838e74dbc9857e4075",
+          "nightly": 5719,
+          "pr": 48716
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `SidebarThreadRow.tsx`、`fakeEnvironment.ts`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": [
+        "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+        "apps/web/test/fakeEnvironment.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48799",
+      "area": "终端",
+      "title": "终端启动中粘贴后按回车提交",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "d1bcb92d39b8d0eb2af49624fc657dfafae96aed",
+          "nightly": 5719,
+          "pr": 48799
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `Manager.ts`。",
+      "revisitWhen": "用真实终端验证启动、输入、关闭与第二客户端订阅。",
+      "paths": ["apps/server/src/terminal/Manager.ts"]
+    },
+    {
+      "id": "nightly-5786-48747",
+      "area": "侧栏与导航",
+      "title": "手机会话列表避开机器负载指示",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "888b4a476460705f29d343c8efdc794141afb677",
+          "nightly": 5719,
+          "pr": 48747
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `Toast.tsx`、`HomeRouteScreen.tsx`、`HostPressurePill.tsx`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": [
+        "apps/mobile/src/components/ui/Toast.tsx",
+        "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+        "apps/mobile/src/features/home/HomeScreen.tsx",
+        "apps/mobile/src/features/home/HostPressurePill.tsx",
+        "apps/mobile/src/features/home/ThreadUndoNotice.tsx",
+        "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48793",
+      "area": "终端",
+      "title": "取消初始化时关闭正在启动的终端",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "7a336afa08def843883571db6ccbe3b5298f04ca",
+          "nightly": 5719,
+          "pr": 48793
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`Manager.startup.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "用真实终端验证启动、输入、关闭与第二客户端订阅。",
+      "paths": [
+        "apps/server/src/project/ProjectSetupScriptRunner.ts",
+        "apps/server/src/terminal/Manager.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48796",
+      "area": "文本与链接",
+      "title": "嵌套 HTML 链接之后的文件路径可点击",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "0f995c7f714037b9edb713cf2f3fe6173279e139",
+          "nightly": 5719,
+          "pr": 48796
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`markdownPipeline.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": ["apps/web/src/markdown/wordsHast.ts", "packages/shared/src/markdownPipeline.ts"]
+    },
+    {
+      "id": "nightly-5786-48810",
+      "area": "Provider 与会话",
+      "title": "无法重建工作树时提供工作区恢复入口",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "076a4493da8f0868d9789e021203ba8de58bfd5d",
+          "nightly": 5719,
+          "pr": 48810
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ProviderTurnStartService.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": ["apps/server/src/orchestration-v2/ProviderTurnStartService.ts"]
+    },
+    {
+      "id": "nightly-5786-48802",
+      "area": "文件与预览",
+      "title": "其他客户端关闭终端后移除后台终端标签",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "ec5b28fd0b4f3310519fbf945ee1e033deee1225",
+          "nightly": 5719,
+          "pr": 48802
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `rightPanelStore.ts`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/ChatView.tsx",
+        "apps/web/src/components/PersistentThreadTerminals.tsx",
+        "apps/web/src/rightPanelStore.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48815",
+      "area": "工单与 PR",
+      "title": "滚动换出 PR 标题后关闭基准分支菜单",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "751a04bd483a32aaa12926e4012edf2df8a38076",
+          "nightly": 5719,
+          "pr": 48815
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `PullRequestDetailPanel.tsx`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "apps/web/src/components/pullRequest/PullRequestBaseBranch.tsx",
+        "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48833",
+      "area": "工单与 PR",
+      "title": "再次打开过滤器时保留其他主机",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "fc171536e42aba6dd6179a87fa854772adff168e",
+          "nightly": 5719,
+          "pr": 48833
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`PullRequestsColumn.browser.test.tsx`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "apps/web/src/components/pullRequest/PullRequestsPage.tsx",
+        "apps/web/src/components/pullRequest/pullRequestList.logic.ts",
+        "apps/web/src/components/pullRequest/usePullRequestListView.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48838",
+      "area": "输入与草稿",
+      "title": "预览标注保留较长的选择器和元素名称",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "2a89bf96805615b311a2a90d353d49c72ba6db83",
+          "nightly": 5719,
+          "pr": 48838
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `composerContextRecords.ts`、`elementContext.ts`。",
+      "revisitWhen": "在真实编辑器中验证选区、草稿保存、快捷键、输入法和焦点。",
+      "paths": [
+        "apps/web/src/lib/composerContextRecords.ts",
+        "apps/web/src/lib/elementContext.ts",
+        "packages/contracts/src/composerContext.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48871",
+      "area": "Git 与工作树",
+      "title": "正确解释外部工单系统的仓库错误",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "7430b43b2df23f96412c8c5cee8133b9e9164d13",
+          "nightly": 5719,
+          "pr": 48871
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`ForgejoIssueTracker.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": [
+        "packages/source-control-forgejo/src/server/ForgejoIssueTracker.ts",
+        "packages/source-control-forgejo/src/server/forgejoIssueJson.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48858",
+      "area": "文件与预览",
+      "title": "离开后返回仍能取消旧的 Word 目录跳转",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "a4a4332704e70ba03a3d8c48b2d54aa91fd512df",
+          "nightly": 5719,
+          "pr": 48858
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WordDocument.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": ["apps/web/src/components/files/office/WordDocument.tsx"]
+    },
+    {
+      "id": "nightly-5786-48869",
+      "area": "客户端与服务",
+      "title": "面板尺寸变化后保留输入光标位置",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "207cba75ca17c9a938405944544039fd1a4993fe",
+          "nightly": 5719,
+          "pr": 48869
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`preserveReadingPosition.browser.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["apps/web/src/lib/preserveReadingPosition.ts"]
+    },
+    {
+      "id": "nightly-5786-48860",
+      "area": "工单与 PR",
+      "title": "HTML 后代码片段中的视频 URL 保持原文",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "bebd041103231b8e7c0eff8f14f49f481bb05936",
+          "nightly": 5719,
+          "pr": 48860
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `pullRequestMarkdown.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["packages/client-runtime/src/pullRequestMarkdown.ts"]
+    },
+    {
+      "id": "hosted-connect",
+      "area": "远程与服务",
+      "title": "官方托管隧道及账号服务",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "4eb4cd8f2b182c11ca00a47ded09138cca0b1855",
+          "nightly": 5719,
+          "pr": 48888
+        },
+        {
+          "commit": "2798e4e64f431001b9a11e72e86c1310d956fca6",
+          "nightly": 5765,
+          "pr": 49266
+        },
+        {
+          "commit": "da7084a0c385cae46edf97167a22aa1caf79d62c",
+          "nightly": 5765,
+          "pr": 48714
+        }
+      ],
+      "current": "本仓的服务边界保留本地、局域网及自管连接。",
+      "revisitWhen": "仅在采用对应托管服务时复核。",
+      "paths": [
+        "apps/desktop/src/preview/LoopbackTunnel.test.ts",
+        "apps/mobile-nitro/Modules/T3Clerk/Package.swift",
+        "apps/mobile-nitro/README.md",
+        "apps/mobile-nitro/src/features/settings/licenses.ts",
+        "apps/mobile/package.json",
+        "apps/server/src/cloud/CloudLink.ts",
+        "apps/server/src/server.ts",
+        "patches/@clerk__expo-native-components@0.4.8.patch",
+        "patches/@clerk__expo-native-components@1.0.0.patch",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml"
+      ]
+    },
+    {
+      "id": "nightly-5786-48870",
+      "area": "客户端与服务",
+      "title": "查找混合大小写的 Windows 可执行文件",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "66b4d681b6831ca5efe458327a266e28d0ea98f5",
+          "nightly": 5719,
+          "pr": 48870
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`shell.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["packages/shared/src/shell.ts"]
+    },
+    {
+      "id": "nightly-5786-48893",
+      "area": "客户端与服务",
+      "title": "并发添加目录时打开最新选择",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "25808f034575a2fcc5b7dc55fe4eae09ceeac528",
+          "nightly": 5719,
+          "pr": 48893
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `CommandPalette.tsx`。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["apps/web/src/components/CommandPalette.tsx"]
+    },
+    {
+      "id": "nightly-5786-48902",
+      "area": "文件与预览",
+      "title": "以实际编码打开 HTML 页面源码",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "735b6a32e67e6e823cd7d6ce6799d4755cf5bfb6",
+          "nightly": 5719,
+          "pr": 48902
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `FilePreviewPanel.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/files/AttachmentFilePreview.tsx",
+        "apps/web/src/components/files/FilePreviewPanel.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-48906",
+      "area": "会话生命周期",
+      "title": "空工作树会话首条消息等待阻塞式初始化",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "4905a43a3c5a346d081212e5e419c9f477c2c0f2",
+          "nightly": 5719,
+          "pr": 48906
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `Orchestrator.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": ["apps/server/src/orchestration-v2/Orchestrator.ts"]
+    },
+    {
+      "id": "nightly-5786-48892",
+      "area": "文件与预览",
+      "title": "表格切换超时后保留原选区",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "316f8edd9c6b32182ed7cdd285c3b6cf12a4475b",
+          "nightly": 5734,
+          "pr": 48892
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `Spreadsheet.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": ["apps/web/src/components/files/office/Spreadsheet.tsx"]
+    },
+    {
+      "id": "nightly-5786-48865",
+      "area": "终端",
+      "title": "终端启动时取消等待中的长粘贴",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "9f5dc8d7ab9d0bc082cb5c34f5891a9c2093e3c0",
+          "nightly": 5734,
+          "pr": 48865
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `terminalPaste.ts`、`Manager.ts`、`ThreadTerminalDrawer.tsx`。",
+      "revisitWhen": "用真实终端验证启动、输入、关闭与第二客户端订阅。",
+      "paths": [
+        "apps/mobile/src/features/terminal/terminalPaste.ts",
+        "apps/server/src/terminal/Manager.ts",
+        "apps/web/src/components/ThreadTerminalDrawer.tsx",
+        "apps/web/src/components/terminal/terminalInputWriter.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48924",
+      "area": "工作流",
+      "title": "工作流步骤时间按应用语言格式化",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "39c7e3759e6858f29a404b3ba5b791a589f0c9a9",
+          "nightly": 5734,
+          "pr": 48924
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowTimeline.tsx`、`WorkflowRunFeed.tsx`、`workflows.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/mobile/src/features/workflows/WorkflowTimeline.tsx",
+        "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
+        "packages/client-runtime/src/workflows.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48928",
+      "area": "Git 与工作树",
+      "title": "重试初始化钩子时补齐子模块",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "52fa2d8ab7f2224a9a1d7ab798d237a3111f08a3",
+          "nightly": 5734,
+          "pr": 48928
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `restoreMissingWorktree.ts`。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": ["apps/server/src/workspace/restoreMissingWorktree.ts"]
+    },
+    {
+      "id": "nightly-5786-48889",
+      "area": "工单与 PR",
+      "title": "堆叠 PR 合并操作的提示",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "ba9e26c7f4100e0292fe9831dce1e64ec282aba8",
+          "nightly": 5734,
+          "pr": 48889
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `PullRequestSpeedActions.tsx`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["apps/web/src/components/pullRequest/PullRequestSpeedActions.tsx"]
+    },
+    {
+      "id": "nightly-5786-48949",
+      "area": "用量与诊断",
+      "title": "用应用语言显示用量费用和会话数",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "97163606c5aa640a18b5d89c5d1d126497650de7",
+          "nightly": 5734,
+          "pr": 48949
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `UsageRouteScreen.tsx`。",
+      "revisitWhen": "在本地诊断或用量界面核对真实记录、单位、权限与刷新行为。",
+      "paths": ["apps/mobile/src/features/usage/UsageRouteScreen.tsx"]
+    },
+    {
+      "id": "nightly-5786-48931",
+      "area": "侧栏与导航",
+      "title": "无图标的检出目录沿用项目图标",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "456816fea96f364117e3ef8ff4baf9436b371ce2",
+          "nightly": 5734,
+          "pr": 48931
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ThreadNavigationSidebar.tsx`、`thread-list-v2-items.tsx`、`Sidebar.tsx`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": [
+        "apps/mobile/src/features/home/HomeScreen.tsx",
+        "apps/mobile/src/features/home/homeThreadList.ts",
+        "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+        "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/components/sidebar/SidebarDraftBlock.tsx",
+        "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+        "packages/client-runtime/src/state/projectGrouping.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48943",
+      "area": "工作流",
+      "title": "刷新工作流时复用未变化的进度",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "266e191b8b54a0edd5a0c86026993d6b3039b709",
+          "nightly": 5734,
+          "pr": 48943
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowEngine.ts`、`WorkflowStore.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/server/src/workflows/WorkflowEngine.ts",
+        "apps/server/src/workflows/WorkflowStore.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48952",
+      "area": "Provider 与会话",
+      "title": "会话报告模型后更新原生子代理信息",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "d0799705f949dcac194725c1c4e684d55aa42fa1",
+          "nightly": 5734,
+          "pr": 48952
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`AntigravityAdapterV2.test.ts`、`AntigravityChildWork.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "apps/server/src/provider/acp/AntigravityChildWork.ts",
+        "packages/provider-acp/src/server/adapter.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48910",
+      "area": "会话生命周期",
+      "title": "重启后继续已排队的收尾脚本",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "2bfbbbca7709b9378023e891acbbac51228c88cb",
+          "nightly": 5734,
+          "pr": 48910
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `PendingSettleScripts.ts`、`ThreadSettlementService.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/server/src/orchestration-v2/PendingSettleScripts.ts",
+        "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
+        "apps/server/src/persistence/Migrations.ts",
+        "apps/server/src/persistence/Migrations/129_PendingSettleScripts.ts",
+        "apps/server/src/project/ProjectSetupScriptRunner.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48977",
+      "area": "界面与设置",
+      "title": "简易主题设置拒绝无效颜色",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "6d5aac6960a210328359f5975c372a979416a047",
+          "nightly": 5734,
+          "pr": 48977
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`ThemeEditorPanel.browser.test.tsx`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在实际设置页验证保存、旧服务器的反馈和键盘操作。",
+      "paths": ["apps/web/src/components/settings/ThemeEditorPanel.tsx"]
+    },
+    {
+      "id": "nightly-5786-48984",
+      "area": "文件与预览",
+      "title": "PowerPoint 预览末页附近不再多跳一页",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "369a4474c5fc3012e381ab92aeb80e210185add5",
+          "nightly": 5734,
+          "pr": 48984
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `OfficePages.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": ["apps/web/src/components/files/office/OfficePages.tsx"]
+    },
+    {
+      "id": "nightly-5786-48989",
+      "area": "工作流",
+      "title": "在进度中统计有名称的工作流步骤",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "a9fa6b1e5e50bb059a79a71f1272f2163a331a14",
+          "nightly": 5734,
+          "pr": 48989
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowStore.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/server/src/workflows/WorkflowStore.ts"]
+    },
+    {
+      "id": "nightly-5786-49000",
+      "area": "侧栏与导航",
+      "title": "部分隐藏的设置搜索结果不会因鼠标悬停而滚动",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "9e8cf5901e2dc3f44cb4bdeafc52b256d687d4d8",
+          "nightly": 5734,
+          "pr": 49000
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `SettingsSidebarNav.tsx`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": ["apps/web/src/components/settings/SettingsSidebarNav.tsx"]
+    },
+    {
+      "id": "nightly-5786-49042",
+      "area": "文件与预览",
+      "title": "表格和大文本预览保留修饰方向键",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7e1d3747621e9a8d50deea1884c49ac1028f4426",
+          "nightly": 5734,
+          "pr": 49042
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `VirtualTablePreview.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": ["apps/web/src/components/files/VirtualTablePreview.tsx"]
+    },
+    {
+      "id": "nightly-5786-49051",
+      "area": "工作流",
+      "title": "工作流列表导航和数字选项快捷键",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "a74c8e5612bd690b660d97d4e9c5c26b2664189b",
+          "nightly": 5734,
+          "pr": 49051
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `WorkflowInbox.tsx`、`WorkflowRunProgress.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/web/src/components/workflows/WorkflowInbox.tsx",
+        "apps/web/src/components/workflows/WorkflowRunProgress.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-49026",
+      "area": "会话生命周期",
+      "title": "后续检出目录的会话标题随项目改名",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "eac703df302935f91f93f591af80eaefa074fc75",
+          "nightly": 5734,
+          "pr": 49026
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ThreadRouteScreen.tsx`、`DraftHeroHeadline.tsx`、`projectGrouping.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+        "apps/web/src/components/chat/ChatHeader.tsx",
+        "apps/web/src/components/chat/DraftHeroHeadline.tsx",
+        "packages/client-runtime/src/state/projectGrouping.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49037",
+      "area": "客户端与服务",
+      "title": "兼容大小写敏感目录中带括号的 Windows 启动器",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "1876a9ee92e8679f32ebd8726d21f543dfe72f35",
+          "nightly": 5734,
+          "pr": 49037
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`shell.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["packages/shared/src/shell.ts"]
+    },
+    {
+      "id": "nightly-5786-49057",
+      "area": "Provider 与会话",
+      "title": "在首条回答后正确排列中途指示",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "e389f8cbcc93d36d34e99207b61c35f724c7e303",
+          "nightly": 5734,
+          "pr": 49057
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `AntigravityProtocol.ts`、`adapter.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.ts",
+        "apps/server/src/provider/acp/AntigravityProtocol.ts",
+        "packages/provider-acp/src/server/adapter.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49065",
+      "area": "Git 与工作树",
+      "title": "下次发送时补齐中断的子模块恢复",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "cf0d9386b3d5882382c87d58dab12428f43f770f",
+          "nightly": 5734,
+          "pr": 49065
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `restoreMissingWorktree.ts`。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": ["apps/server/src/workspace/restoreMissingWorktree.ts"]
+    },
+    {
+      "id": "nightly-5786-49061",
+      "area": "会话生命周期",
+      "title": "关闭终端时发生重启也能执行收尾动作",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "193196e071ecdd814bbe586d3cb67620f3d9ddcd",
+          "nightly": 5734,
+          "pr": 49061
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ThreadSettlementService.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/server/src/orchestration-v2/ProjectionStore.ts",
+        "apps/server/src/orchestration-v2/ThreadSettlementService.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49050",
+      "area": "工作流",
+      "title": "限制发给客户端的工作流运行列表",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "b46456401b35251c28be393915d7e0cc2072394c",
+          "nightly": 5734,
+          "pr": 49050
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `WorkflowEngine.ts`、`WorkflowStore.ts`、`WorkflowInbox.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/mobile/src/features/workflows/WorkflowRunRouteScreen.tsx",
+        "apps/server/src/workflows/WorkflowEngine.ts",
+        "apps/server/src/workflows/WorkflowStore.ts",
+        "apps/server/src/workflows/Workflows.ts",
+        "apps/web/src/components/workflows/WorkflowInbox.tsx",
+        "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
+        "packages/client-runtime/src/workflows.ts",
+        "packages/contracts/src/workflow.ts"
+      ]
+    },
+    {
+      "id": "handoff-link-notice-model",
+      "area": "跨机器续做",
+      "title": "连接后让模型区分委派任务与移动当前会话",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "91db08de0877c551b1a4a8bd34498da05b8f3eb4",
+          "nightly": 5734,
+          "pr": 49075
+        }
+      ],
+      "current": "实际交接入口和用户确认已验证。官方另行调整了链接成功后的模型提示，本机评测服务未响应，两个真实模型样本均未产生结果。",
+      "revisitWhen": "恢复评测服务后分别运行 linked-then-remote-task-delegates 和 linked-then-move-request-hands-off。",
+      "paths": ["apps/server/src/peer/PeerLinkRequests.ts"]
+    },
+    {
+      "id": "nightly-5786-49039",
+      "area": "用量与诊断",
+      "title": "用应用语言显示用量百分比",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8ce78ccf427aa58ae0462bad9a3350eb79083af6",
+          "nightly": 5748,
+          "pr": 49039
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `UsageRouteScreen.tsx`、`UsageModelDialog.tsx`、`UsagePage.tsx`。",
+      "revisitWhen": "在本地诊断或用量界面核对真实记录、单位、权限与刷新行为。",
+      "paths": [
+        "apps/mobile/src/features/usage/UsageRouteScreen.tsx",
+        "apps/web/src/components/usage/UsageModelDialog.tsx",
+        "apps/web/src/components/usage/UsagePage.tsx",
+        "apps/web/src/components/usage/UsageShareBar.tsx",
+        "packages/shared/src/usageFormat.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49090",
+      "area": "会话生命周期",
+      "title": "拖入附件的文件名保留元音和重音符号",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "c20f77934ff44dafc92bc501b1e92e2d7b4558fe",
+          "nightly": 5748,
+          "pr": 49090
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `threadContextAttachment.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": ["apps/web/src/lib/threadContextAttachment.ts"]
+    },
+    {
+      "id": "independent-release",
+      "area": "发布与打包",
+      "title": "官方发行渠道和构建流程",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "276d1ee5fa90b8f0d46ef42049aca2ce6325aa91",
+          "nightly": 5748
+        },
+        {
+          "commit": "74fbcc3f5b31fcabc851562421704fbc0244438d",
+          "nightly": 5748,
+          "pr": 49194
+        },
+        {
+          "commit": "d21a120b7c652bd04bdf54c9e08610b4d2b7a73b",
+          "nightly": 5765
+        },
+        {
+          "commit": "d33052b012394cfbad0d915f3731bd8f3e7e791f",
+          "nightly": 5765,
+          "pr": 46184
+        },
+        {
+          "commit": "f851cd3e2a4af4b851d87a2e1699c8aadbe6de52",
+          "nightly": 5765,
+          "pr": 46859
+        },
+        {
+          "commit": "6be1ac51ef4dd3c252eaf4ba1e78888fb4d173b1",
+          "nightly": 5765,
+          "pr": 49328
+        },
+        {
+          "commit": "c0eed7328db2609e5a535be704e90638aef1c111",
+          "nightly": 5772,
+          "pr": 49429
+        },
+        {
+          "commit": "8e229d05a10ba4b35fcb6ffddcd123b4f92e5e20",
+          "nightly": 5786
+        }
+      ],
+      "current": "本仓使用独立版本号、安装包和发布流程。",
+      "revisitWhen": "同步发行配置时对照本地打包和分发渠道。",
+      "paths": [
+        ".agents/skills/test-t3-mobile/SKILL.md",
+        ".github/actions/setup-apt-mirrors/action.yml",
+        ".github/scripts/check-nightly-release.cjs",
+        ".github/workflows/mobile-dev-client.yml",
+        ".github/workflows/mobile-nitro-cd.yml",
+        ".github/workflows/release-desktop.yml",
+        "apps/desktop/package.json",
+        "apps/mobile-nitro/README.md",
+        "apps/mobile-nitro/package.json",
+        "apps/mobile-nitro/scripts/ios-release-identity.ts",
+        "apps/mobile-nitro/scripts/native-fingerprint.ts",
+        "apps/mobile-nitro/vite.config.ts",
+        "apps/mobile/app.config.ts",
+        "apps/server/package.json",
+        "apps/web/package.json",
+        "infra/task-cache/README.md",
+        "infra/task-cache/scripts/manage.ts",
+        "infra/task-cache/src/observability.ts",
+        "packages/contracts/package.json",
+        "scripts/build-desktop-artifact.ts",
+        "scripts/mobile-native-client.ts"
+      ]
+    },
+    {
+      "id": "provider-lifetime",
+      "area": "Provider 与会话",
+      "title": "改变供应商空闲回收及后台进程的生命周期",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "a36b40bdb0e3a1ca2941527e6bbd840cb47f58cd",
+          "nightly": 5748,
+          "pr": 49083
+        },
+        {
+          "commit": "8c9654f3ec5cacd635bc003ac31a8f19b10077dc",
+          "nightly": 5765,
+          "pr": 49350
+        },
+        {
+          "commit": "926a41f7f001b6e16b035e6acb0af55be577546d",
+          "nightly": 5772,
+          "pr": 49438
+        }
+      ],
+      "current": "叉仓会保留特定的长任务、会话恢复及 Bot 后台活动。",
+      "revisitWhen": "用真实后台任务、空闲恢复与正常关闭验证进程所有权。",
+      "paths": [
+        "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+        "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+        "packages/provider-pi/src/server/adapter.ts"
+      ]
+    },
+    {
+      "id": "navigation-redesign",
+      "area": "侧栏与导航",
+      "title": "合并手机与网页会话行布局并隐藏导航项",
+      "status": "decision",
+      "sources": [
+        {
+          "commit": "61524cc81b871e582ac2194c7ce388e6beb52de5",
+          "nightly": 5748,
+          "pr": 49113
+        },
+        {
+          "commit": "bce7294f7bfa82e821ba701169e6eee934c363aa",
+          "nightly": 5748,
+          "pr": 48707
+        },
+        {
+          "commit": "e8112509ad3a64f58051ac8d1e895b024bf47400",
+          "nightly": 5748,
+          "pr": 45136
+        },
+        {
+          "commit": "1fb06d14cc3e3b53fef3f9cd557cc7f4eece3bad",
+          "nightly": 5748,
+          "pr": 45139
+        },
+        {
+          "commit": "314b0136731c5355bee60e0477606311c2d14040",
+          "nightly": 5765,
+          "pr": 48717
+        }
+      ],
+      "current": "新布局与叉仓的 Bot 导航、会话状态环及 Duo 布局共享入口。",
+      "revisitWhen": "在两种移动布局和网页逐项对照入口与可达性。",
+      "paths": [
+        "apps/mobile/app.config.ts",
+        "apps/mobile/assets/android-splash-icon-dev.png",
+        "apps/mobile/assets/android-splash-icon-nightly.png",
+        "apps/mobile/assets/android-splash-icon-prod.png",
+        "apps/mobile/src/features/home/HomeScreen.tsx",
+        "apps/mobile/src/features/keyboard/CommandPalette.tsx",
+        "apps/mobile/src/features/layout/workspace/SharedSlotTitle.tsx",
+        "apps/mobile/src/features/layout/workspace/WorkspaceTabsContext.tsx",
+        "apps/mobile/src/features/layout/workspace/navigation-tab-order.ts",
+        "apps/mobile/src/features/layout/workspace/navigation-tabs.ts",
+        "apps/mobile/src/features/settings/SettingsAppearanceRouteScreen.tsx",
+        "apps/mobile/src/features/settings/SettingsNavigationRouteScreen.tsx",
+        "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
+        "apps/mobile/src/features/settings/SettingsThreadRowsRouteScreen.tsx",
+        "apps/mobile/src/features/settings/ThreadRowLayoutLanes.tsx",
+        "apps/mobile/src/features/settings/settings-search.ts",
+        "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+        "apps/mobile/src/features/threads/thread-list-shelf-anchor.tsx",
+        "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
+        "apps/mobile/src/features/threads/thread-row-emphasis.ts",
+        "apps/mobile/src/features/threads/threadListV2.ts",
+        "apps/mobile/src/features/threads/useThreadListV2.ts",
+        "apps/mobile/src/state/use-thread-pr.ts",
+        "apps/web/src/components/Sidebar.logic.ts",
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/components/ThreadNotificationCoordinator.tsx",
+        "apps/web/src/components/chat/ThreadDetailsBlocks.tsx",
+        "apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx",
+        "apps/web/src/components/chat/ThreadDetailsTasks.tsx",
+        "apps/web/src/components/chat/ThreadDetailsUsage.tsx",
+        "apps/web/src/components/settings/SettingsPanels.tsx",
+        "apps/web/src/components/settings/SidebarNavigationSettings.tsx",
+        "apps/web/src/components/settings/SidebarRowLayoutRow.tsx",
+        "apps/web/src/components/settings/settingsSearch.ts",
+        "apps/web/src/components/settings/sidebarRowPreviewThreads.ts",
+        "apps/web/src/components/sidebar/SidebarChrome.tsx",
+        "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+        "apps/web/src/components/sidebar/routeReveal.ts",
+        "apps/web/src/hooks/useHiddenNavigationEntries.ts",
+        "assets/README.md",
+        "packages/client-runtime/package.json",
+        "packages/client-runtime/src/navigationEntries.ts",
+        "packages/client-runtime/src/state/threadList.ts",
+        "packages/client-runtime/src/state/threadStatus.ts",
+        "packages/client-runtime/src/threadRowPreviewThreads.ts",
+        "scripts/export-android-icons.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49108",
+      "area": "侧栏与导航",
+      "title": "悬停部分可见的侧栏搜索结果时保持位置",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "0398b7119d963dc588f03c9d1197314bc3205e52",
+          "nightly": 5748,
+          "pr": 49108
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `Sidebar.tsx`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": [
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/components/sidebar/SidebarThreadRow.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-47713",
+      "area": "会话生命周期",
+      "title": "待批准的操作使用可访问按钮",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "128f7ff596a0bfccf162f8deb99184289dc0f742",
+          "nightly": 5748,
+          "pr": 47713
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ComposerPendingApprovalActions.tsx`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/web/src/components/chat/ChildThreadApprovals.tsx",
+        "apps/web/src/components/chat/ComposerPendingApprovalActions.tsx",
+        "apps/web/src/components/chat/TimelinePendingApprovalRow.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-45130",
+      "area": "Git 与工作树",
+      "title": "网页与手机记住最近的会话搜索",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "2d5730fe152755ac0e52187bf9a53e77e1f832ee",
+          "nightly": 5748,
+          "pr": 45130
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkspaceListHeader.android.tsx`、`WorkspaceListHeader.tsx`、`ThreadNavigationSidebar.tsx`。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": [
+        "apps/mobile/src/components/ui/AppBar.android.tsx",
+        "apps/mobile/src/components/ui/AppBar.tsx",
+        "apps/mobile/src/components/ui/AppBar.types.ts",
+        "apps/mobile/src/components/ui/SearchField.tsx",
+        "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+        "apps/mobile/src/features/home/useThreadSearchHistory.ts",
+        "apps/mobile/src/features/layout/workspace/WorkspaceListHeader.android.tsx",
+        "apps/mobile/src/features/layout/workspace/WorkspaceListHeader.tsx",
+        "apps/mobile/src/features/layout/workspace/WorkspaceToolbar.tsx",
+        "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+        "apps/mobile/src/persistence/mobile-preferences.ts",
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/components/sidebar/SidebarThreadHeader.tsx",
+        "apps/web/src/searchQueryHistoryStore.ts",
+        "packages/client-runtime/package.json",
+        "packages/client-runtime/src/searchQueryHistory.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49106",
+      "area": "客户端与服务",
+      "title": "斜向移动指针时保持子菜单和悬浮卡片",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "8182e5301c048a937dae2e8832d87071731381e6",
+          "nightly": 5748,
+          "pr": 49106
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`QueuedRunsControl.browser.test.tsx`、`contextMenuFallback.keyboard.browser.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": [
+        "apps/web/src/components/ui/shared-tooltip.tsx",
+        "apps/web/src/contextMenuFallback.ts",
+        "apps/web/src/lib/safePolygon.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49143",
+      "area": "文件与预览",
+      "title": "自动换行控件出现时保持预览按钮位置",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "3e1c47bef29cac250d696b116cb701993920e826",
+          "nightly": 5748,
+          "pr": 49143
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `AttachmentFilePreview.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/files/AttachmentFilePreview.tsx",
+        "apps/web/src/components/files/FilePreviewPanel.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-47797",
+      "area": "文件与预览",
+      "title": "将预览中的文件直接加入聊天草稿",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "5113a69098310617f87dc6341e86309ab465865e",
+          "nightly": 5748,
+          "pr": 47797
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ThreadRouteScreen.tsx`、`mediaActions.ts`、`use-composer-attachment-actions.ts`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/mobile/src/components/ui/FilePreviewModal.android.tsx",
+        "apps/mobile/src/components/ui/FilePreviewModal.types.ts",
+        "apps/mobile/src/components/ui/FilePreviewSession.tsx",
+        "apps/mobile/src/components/ui/VideoPreviewModal.android.tsx",
+        "apps/mobile/src/components/ui/VideoPreviewModal.tsx",
+        "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+        "apps/mobile/src/features/threads/ThreadFeed.tsx",
+        "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+        "apps/mobile/src/lib/attachmentDownload.ts",
+        "apps/mobile/src/lib/composerImages.ts",
+        "apps/mobile/src/lib/mediaActionsSource.ts",
+        "apps/mobile/src/state/composerDraftOperations.ts",
+        "apps/mobile/src/state/mediaActions.ts",
+        "apps/mobile/src/state/use-composer-attachment-actions.ts",
+        "apps/mobile/src/state/use-thread-composer-state.ts",
+        "apps/web/src/components/ChatView.tsx",
+        "apps/web/src/components/chat/ChatComposer.tsx",
+        "apps/web/src/components/chat/ExpandedImageDialog.tsx",
+        "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+        "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+        "apps/web/src/components/files/AttachmentFilePreview.tsx",
+        "apps/web/src/components/files/FilePreviewPanel.tsx",
+        "apps/web/src/components/media/MediaActions.tsx",
+        "apps/web/src/components/media/mediaContent.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-45153",
+      "area": "工单与 PR",
+      "title": "从普通目录项目内的仓库创建 PR",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "397d3a1525db5d4598b65cd134f1e8341301708d",
+          "nightly": 5748,
+          "pr": 45153
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `handlers.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["apps/server/src/mcp/toolkits/pullRequests/handlers.ts"]
+    },
+    {
+      "id": "nitro-trial",
+      "area": "移动端",
+      "title": "平行试验版 Nitro UI 客户端",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "faa07394bd25a1de652e96eba7cfcf833eeba7c2",
+          "nightly": 5748,
+          "pr": 49141
+        },
+        {
+          "commit": "7db3a555674d37c7adad05eb919cc155c37caffe",
+          "nightly": 5748,
+          "pr": 49181
+        },
+        {
+          "commit": "57b352d65810e8b043dc5f7f815b59a78fb6adfb",
+          "nightly": 5765,
+          "pr": 49262
+        },
+        {
+          "commit": "73005cfb0270a7f6110a7b2fe0e2cd8f2fb9b7f3",
+          "nightly": 5765,
+          "pr": 49237
+        },
+        {
+          "commit": "b0306425112b05acc3a92d74aef0cb12043e0d42",
+          "nightly": 5765,
+          "pr": 49239
+        },
+        {
+          "commit": "14d682fb2a5a41cdd4a9dc0b75e357bcfcb702bf",
+          "nightly": 5765,
+          "pr": 49296
+        },
+        {
+          "commit": "32d8583a1c745027d8c4b23b36a8f82da3dfd35a",
+          "nightly": 5765,
+          "pr": 49312
+        },
+        {
+          "commit": "e91e6274aa5e4ccda6ff2986ec55c84938ed78f7",
+          "nightly": 5765,
+          "pr": 49318
+        },
+        {
+          "commit": "1e9f1d69aa4a18f53c97899226712df14561af25",
+          "nightly": 5772,
+          "pr": 49399
+        },
+        {
+          "commit": "19c3ed92eccc51eda5b490b10b681a34f785d727",
+          "nightly": 5786,
+          "pr": 49441
+        },
+        {
+          "commit": "92833c31b5fbdd54c8482b9b95ad8f1486549696",
+          "nightly": 5786,
+          "pr": 49454
+        },
+        {
+          "commit": "dc545e9177bf48bc070dfb59c5ccab0ad7fd486b",
+          "nightly": 5786,
+          "pr": 49466
+        },
+        {
+          "commit": "5f01bfe0bdb614d9cb777d53b650d8fe517c7801",
+          "nightly": 5786,
+          "pr": 49509
+        },
+        {
+          "commit": "6425a53eb3732ab8fd4fa59e48e580159bf44a53",
+          "nightly": 5786,
+          "pr": 49572
+        },
+        {
+          "commit": "2a882aed746fd93d0548965400b7bd0c3a99ff70",
+          "nightly": 5786,
+          "pr": 49546
+        },
+        {
+          "commit": "3ec71bb90c101e497205f23f69dee10f5fb1984d",
+          "nightly": 5786,
+          "pr": 49569
+        },
+        {
+          "commit": "09b11c3e7209a8f255a0d711ea778f97fd734d5a",
+          "nightly": 5786,
+          "pr": 49590
+        },
+        {
+          "commit": "bbc36b356979d926b066edd1fb1fb1eb758050c2",
+          "nightly": 5786,
+          "pr": 49597
+        }
+      ],
+      "current": "本仓的手机、iPad 和 Duo 使用 apps/mobile。官方变更针对 apps/mobile-nitro。",
+      "revisitWhen": "决定评估第二套移动客户端时，分别验证会话、Bot 和设备布局。",
+      "paths": [
+        "apps/mobile-nitro/README.md",
+        "apps/mobile-nitro/package.json",
+        "pnpm-workspace.yaml"
+      ]
+    },
+    {
+      "id": "nitro-migration-notes",
+      "area": "移动端",
+      "title": "试验客户端的开发记录",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "ee88b2fd387e98792e9153efb967caa247799274",
+          "nightly": 5748,
+          "pr": 49175
+        },
+        {
+          "commit": "b10b0f7f6b688627723a5b941d77fd0af8ea93f3",
+          "nightly": 5748,
+          "pr": 49182
+        }
+      ],
+      "current": "该提交只更新独立试验客户端的维护文档。",
+      "revisitWhen": "接入独立试验客户端时复核。",
+      "paths": [
+        ".github/workflows/mobile-nitro-cd.yml",
+        "AGENTS.md",
+        "apps/mobile-nitro/.agents/skills/nitro-ui-native-code/SKILL.md",
+        "apps/mobile-nitro/.agents/skills/nitro-ui-performance/SKILL.md",
+        "apps/mobile-nitro/.agents/skills/nitro-ui-upgrade/SKILL.md",
+        "apps/mobile-nitro/.agents/skills/nitro-ui/SKILL.md",
+        "apps/mobile-nitro/.agents/skills/react-nitro-native-code/SKILL.md",
+        "apps/mobile-nitro/.agents/skills/react-nitro-performance/SKILL.md",
+        "apps/mobile-nitro/.agents/skills/react-nitro-upgrade/SKILL.md",
+        "apps/mobile-nitro/.agents/skills/react-nitro/SKILL.md",
+        "apps/mobile-nitro/Modules/T3Platform/src/T3Platform.nitro.ts",
+        "apps/mobile-nitro/Modules/T3UIKit/src/T3UIKit.nitro.ts",
+        "apps/mobile-nitro/README.md",
+        "apps/mobile-nitro/scripts/app-icons.ts",
+        "apps/mobile-nitro/scripts/provider-icons.ts",
+        "apps/mobile-nitro/src/features/settings/AboutScreens.tsx",
+        "apps/mobile-nitro/src/platform/globals.ts",
+        "apps/mobile-nitro/src/platform/webSocketConnection.ts",
+        "apps/mobile-nitro/tsconfig.json"
+      ]
+    },
+    {
+      "id": "nightly-5786-49169",
+      "area": "工作流",
+      "title": "工作流按先后次序读取保留的信号",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "9794468ce4a885432ae15f1374be8eb6f69bb46b",
+          "nightly": 5748,
+          "pr": 49169
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowStore.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/server/src/workflows/WorkflowStore.ts"]
+    },
+    {
+      "id": "nightly-5786-49167",
+      "area": "终端",
+      "title": "裁剪终端历史时保留后续转义序列",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "6e926a7db743d4cbf1b69b59cd48da866f71898d",
+          "nightly": 5748,
+          "pr": 49167
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `terminal.ts`。",
+      "revisitWhen": "用真实终端验证启动、输入、关闭与第二客户端订阅。",
+      "paths": ["packages/contracts/src/terminal.ts"]
+    },
+    {
+      "id": "nightly-5786-49162",
+      "area": "会话生命周期",
+      "title": "简化后台活动的详情入口",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "b335ab66928dcad47d0d4b22622726a1a246dcb3",
+          "nightly": 5748,
+          "pr": 49162
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `BackgroundWorkDetails.tsx`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/web/src/components/chat/BackgroundWorkDetails.tsx",
+        "apps/web/src/components/chat/ThreadActivityBanners.tsx",
+        "apps/web/src/components/chat/ThreadNow.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-49192",
+      "area": "文本与链接",
+      "title": "打开常用目录以外、无扩展名的 Codex 引用",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7fa12e11097f73b0de0c423f9a606d385d7bef70",
+          "nightly": 5765,
+          "pr": 49192
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `codexFileCitations.ts`。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": ["packages/shared/src/codexFileCitations.ts"]
+    },
+    {
+      "id": "mcp-gateway",
+      "area": "代理与 MCP",
+      "title": "向各代理提供 T3 账户管理的 MCP 服务器",
+      "status": "decision",
+      "sources": [
+        {
+          "commit": "8532924644352bc128d5c96e75868d74f66e2353",
+          "nightly": 5765,
+          "pr": 47943
+        },
+        {
+          "commit": "be12c40832a271b32f7a47eb77cf4db6e6ae74d3",
+          "nightly": 5765,
+          "pr": 47948
+        },
+        {
+          "commit": "46ae2790204b28b104c376e39417b67620cbfd1e",
+          "nightly": 5786,
+          "pr": 49516
+        }
+      ],
+      "current": "会改变凭据与 MCP 工具对不同代理实例的可见范围。",
+      "revisitWhen": "先确定哪些账号和实例共享，每条授权连接单独验证。",
+      "paths": [
+        "apps/mobile/src/features/threads/McpServerIconsContext.tsx",
+        "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+        "apps/mobile/src/features/threads/ThreadFeed.tsx",
+        "apps/mobile/src/features/threads/thread-work-log.tsx",
+        "apps/server/package.json",
+        "apps/server/src/auth/RpcAuthorization.ts",
+        "apps/server/src/http.ts",
+        "apps/server/src/mcp/AgentMcpServers.ts",
+        "apps/server/src/mcp/McpClientOAuth.ts",
+        "apps/server/src/mcp/McpGateway.ts",
+        "apps/server/src/mcp/McpGatewayHttp.ts",
+        "apps/server/src/mcp/McpServerIcons.ts",
+        "apps/server/src/mcp/McpSignInNotices.ts",
+        "apps/server/src/mcp/mcpEnvironmentReferences.ts",
+        "apps/server/src/mcp/mcpGatewayPolicy.ts",
+        "apps/server/src/mcp/mcpUpstreamDestination.ts",
+        "apps/server/src/mcp/toolkits/environment/handlers.ts",
+        "apps/server/src/mcp/toolkits/environment/tools.ts",
+        "apps/server/src/mcpApps/McpSignIn.ts",
+        "apps/server/src/observability/RpcInstrumentation.ts",
+        "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+        "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+        "apps/server/src/orchestration-v2/runtimeLayer.ts",
+        "apps/server/src/server.ts",
+        "apps/server/src/ws.ts",
+        "apps/web/src/components/McpServerIcon.tsx",
+        "apps/web/src/components/chat/McpServerIconsContext.tsx",
+        "apps/web/src/components/chat/McpSignInAction.tsx",
+        "apps/web/src/components/chat/McpSignInCard.tsx",
+        "apps/web/src/components/chat/McpSignInDialog.tsx",
+        "apps/web/src/components/chat/MessagesTimeline.logic.ts",
+        "apps/web/src/components/chat/MessagesTimeline.tsx",
+        "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+        "apps/web/src/components/chat/TimelineWorkGroupRows.tsx",
+        "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+        "apps/web/src/components/settings/McpServerDialog.tsx",
+        "apps/web/src/components/settings/SettingsSidebarNav.tsx",
+        "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
+        "apps/web/src/components/settings/mcpServerForm.logic.ts",
+        "apps/web/src/components/settings/settingsLayout.tsx",
+        "apps/web/src/components/settings/settingsSearch.ts",
+        "apps/web/src/components/settings/useAvailableSettingsSearchItems.ts",
+        "apps/web/src/routeTree.gen.ts",
+        "apps/web/src/routes/_chat.settings.tools.tsx",
+        "apps/web/src/routes/_chat.settings.tsx",
+        "packages/client-runtime/src/state/mcpGatewayRevision.ts",
+        "packages/client-runtime/src/state/server.ts",
+        "packages/client-runtime/src/state/threadCommands.ts",
+        "packages/client-runtime/src/t3ToolSummary.ts",
+        "packages/client-runtime/src/work-log/presentation.ts",
+        "packages/client-runtime/src/work-log/t3ToolSentences.ts",
+        "packages/client-runtime/src/work-log/threadFeed.ts",
+        "packages/contracts/src/agentTools.ts",
+        "packages/contracts/src/clientRpcPermissions.ts",
+        "packages/contracts/src/orchestrationV2.ts",
+        "packages/contracts/src/provider.ts",
+        "packages/contracts/src/rpc.ts",
+        "packages/contracts/src/settings.ts",
+        "packages/provider-acp/src/server/adapter.ts",
+        "packages/provider-core/src/server/ProviderAdapter.ts",
+        "packages/provider-core/src/server/mcpSession.ts",
+        "packages/provider-cursor/package.json",
+        "packages/shared/src/t3McpToolPresentation.ts",
+        "packages/shared/src/t3McpToolPresentationCopy.ts",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml"
+      ]
+    },
+    {
+      "id": "nightly-5786-49219",
+      "area": "工作流",
+      "title": "区分工作流中的工单和 PR 对象",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7fcd24cbd776deba9ff66a267e3c6cc0ca8fe43e",
+          "nightly": 5765,
+          "pr": 49219
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `workflowInbox.logic.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/web/src/components/workflows/workflowInbox.logic.ts"]
+    },
+    {
+      "id": "nightly-5786-49223",
+      "area": "计划任务",
+      "title": "重启后保留尚未派发的一次性任务",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "54b25f7f4259323e26e1c9124d50e154ef099d66",
+          "nightly": 5765,
+          "pr": 49223
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ScheduledTaskService.ts`。",
+      "revisitWhen": "用隔离调度器比较运行中断或重启前后的派发次数与保存记录。",
+      "paths": ["apps/server/src/scheduledTasks/ScheduledTaskService.ts"]
+    },
+    {
+      "id": "nightly-5786-49215",
+      "area": "工单与 PR",
+      "title": "浏览器返回时收起已清空的工单详情",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "eeb9fe2e8153bc3983bb91166c65aa6f1045caff",
+          "nightly": 5765,
+          "pr": 49215
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`IssuesPage.browser.test.tsx`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["apps/web/src/components/issue/IssuesPage.tsx"]
+    },
+    {
+      "id": "nightly-5786-49105",
+      "area": "Git 与工作树",
+      "title": "读取和打开 TanStack Source 私有 PR",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "99d4addcab741239d1e539e7b0346943c5cfbce4",
+          "nightly": 5765,
+          "pr": 49105
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `GitManager.ts`、`Orchestrator.ts`、`PullRequestDetailPanel.tsx`。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": [
+        "apps/server/src/git/GitManager.ts",
+        "apps/server/src/orchestration-v2/Orchestrator.ts",
+        "apps/server/src/vcs/GitVcsDriver.ts",
+        "apps/server/src/vcs/GitVcsDriverCore.ts",
+        "apps/web/src/components/PullRequestThreadDialog.tsx",
+        "apps/web/src/components/chat/useRightPanelActions.ts",
+        "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx",
+        "apps/web/src/components/pullRequest/pullRequestDetail.logic.ts",
+        "apps/web/src/components/pullRequest/useThreadLinkedPullRequest.ts",
+        "apps/web/src/hooks/useOpenPanelPullRequestUrl.ts",
+        "apps/web/src/hooks/useProactivePanels.ts",
+        "apps/web/src/rightPanelStore.ts",
+        "packages/source-control-core/src/shared/threadPullRequests.ts",
+        "packages/source-control-tanstack-source/src/server/TanStackSourcePullRequestProvider.ts",
+        "packages/source-control-tanstack-source/src/server/TanStackSourceSourceControlProvider.ts",
+        "packages/source-control-tanstack-source/src/server/tanStackSourceEvents.ts",
+        "packages/source-control-tanstack-source/src/server/tanStackSourceJson.ts",
+        "packages/source-control-tanstack-source/src/shared/definition.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49222",
+      "area": "会话生命周期",
+      "title": "无项目启动时保持项目选择器焦点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "0d03fc48fb939eeb7271142ef60c645420a82c18",
+          "nightly": 5765,
+          "pr": 49222
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `DraftHeroHeadline.tsx`、`fakeEnvironment.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/web/src/components/chat/DraftHeroHeadline.tsx",
+        "apps/web/src/components/chat/useFocusComposerOnThreadOpen.ts",
+        "apps/web/test/fakeEnvironment.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49160",
+      "area": "Provider 与会话",
+      "title": "优化用量页加载与时间窗口切换",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "fcad47a7ae50570d9a52c92745091c3930c196c6",
+          "nightly": 5765,
+          "pr": 49160
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `usage.ts`、`AntigravityUsage.ts`、`UsageService.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "apps/mobile/src/state/usage.ts",
+        "apps/server/src/provider/Drivers/AntigravityUsage.ts",
+        "apps/server/src/provider/Drivers/antigravityUsageReader.ts",
+        "apps/server/src/usage/UsageService.ts",
+        "apps/server/src/usage/usageAggregation.ts",
+        "apps/server/src/usage/usagePricing.ts",
+        "apps/server/src/usage/usageScanCache.ts",
+        "apps/server/src/usage/usageTranscriptReader.ts",
+        "apps/web/src/state/usage.ts",
+        "packages/client-runtime/src/state/server.ts",
+        "packages/contracts/src/usage.ts",
+        "packages/provider-core/src/server/usage.ts",
+        "packages/provider-muse/src/server/MuseUsageHome.ts",
+        "packages/provider-opencode/src/server/usage.ts",
+        "packages/provider-pi/src/server/usage.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49166",
+      "area": "输入与草稿",
+      "title": "多环境连接新设备时仅弹一次审批",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "575f8ef55f72e2f7dce8c166b247e6c5bb146b9d",
+          "nightly": 5765,
+          "pr": 49166
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ConnectDeviceApprovalCoordinator.tsx`、`ConnectDeviceApprovalCoordinator.tsx`。",
+      "revisitWhen": "在真实编辑器中验证选区、草稿保存、快捷键、输入法和焦点。",
+      "paths": [
+        "apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx",
+        "apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx",
+        "packages/client-runtime/src/connectDeviceNotices.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49225",
+      "area": "输入与草稿",
+      "title": "外观对比度设置强化高亮、边框和焦点环",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "fc49d97b2b3c8ccd53e22b8543224239b0fb085d",
+          "nightly": 5765,
+          "pr": 49225
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `command.tsx`。",
+      "revisitWhen": "在真实编辑器中验证选区、草稿保存、快捷键、输入法和焦点。",
+      "paths": [
+        "apps/web/src/components/chat/ComposerSurface.tsx",
+        "apps/web/src/components/ui/command.tsx",
+        "apps/web/src/index.css"
+      ]
+    },
+    {
+      "id": "nightly-5786-49249",
+      "area": "客户端与服务",
+      "title": "折叠以回车符换行的长计划",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "5b639a69fcf8684f4d1ef824bbbd3e72159adf3b",
+          "nightly": 5765,
+          "pr": 49249
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`ProposedPlanCard.browser.test.tsx`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["apps/web/src/components/chat/ProposedPlanCard.tsx"]
+    },
+    {
+      "id": "nightly-5786-49258",
+      "area": "Provider 与会话",
+      "title": "校验 Pi 工作区编辑及不支持的计划模式",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "b2f1868feffe382122865973c33a36ada81942e5",
+          "nightly": 5765,
+          "pr": 49258
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`providers-pi.md`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "packages/provider-pi/src/server/adapter.ts",
+        "packages/provider-pi/src/server/mcpExtensionSource.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49254",
+      "area": "Git 与工作树",
+      "title": "初始化脚本检查项目命令权限",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "9f28d61c0d7ea990f6b174238d1c312e2d8cf059",
+          "nightly": 5765,
+          "pr": 49254
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ProjectSetupScriptRunner.ts`、`Manager.ts`。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": [
+        "apps/server/src/mcp/WorktreeMcpService.ts",
+        "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+        "apps/server/src/project/ProjectSetupScriptRunner.ts",
+        "apps/server/src/terminal/Manager.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49265",
+      "area": "文件与预览",
+      "title": "本机图片的 HTML 工具访问权限",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "6e29bdfca3dac9f510302427c4baeceba63e4588",
+          "nightly": 5765,
+          "pr": 49265
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`html-renders.md`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/server/src/htmlRender/HtmlRender.ts",
+        "apps/server/src/mcp/toolkits/html/handlers.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-47191",
+      "area": "计划任务",
+      "title": "跨环境搜索控制子任务及委派结果数量",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7183ecbaaae1597f3f8d9cdc2b16e586864224d2",
+          "nightly": 5765,
+          "pr": 47191
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `HomeScreen.tsx`、`CommandPalette.tsx`、`ScheduledTaskPickerScreens.tsx`。",
+      "revisitWhen": "用隔离调度器比较运行中断或重启前后的派发次数与保存记录。",
+      "paths": [
+        "apps/mobile-nitro/src/features/home/HomeScreen.tsx",
+        "apps/mobile-nitro/src/features/settings/ScheduledTaskPickers.tsx",
+        "apps/mobile/src/features/archive/archivedThreadList.ts",
+        "apps/mobile/src/features/home/HomeScreen.tsx",
+        "apps/mobile/src/features/keyboard/CommandPalette.tsx",
+        "apps/mobile/src/features/settings/ScheduledTaskPickerScreens.tsx",
+        "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+        "apps/mobile/src/features/threads/threadListV2.ts",
+        "apps/mobile/src/features/threads/useThreadListSearchMatches.ts",
+        "apps/mobile/src/features/threads/useThreadListV2.ts",
+        "apps/mobile/src/state/queries.ts",
+        "apps/server/src/orchestration-v2/ProjectionStore.ts",
+        "apps/server/src/orchestration-v2/ThreadSearch.ts",
+        "apps/server/src/orchestration-v2/messageSearchIndex.ts",
+        "apps/server/src/persistence/Migrations.ts",
+        "apps/server/src/persistence/Migrations/130_CleanMessageSearchIndex.ts",
+        "apps/web/src/components/CommandPalette.logic.ts",
+        "apps/web/src/components/CommandPalette.tsx",
+        "apps/web/src/components/CommandPaletteProjectItems.tsx",
+        "apps/web/src/components/CommandPaletteThreadItems.tsx",
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/components/ThreadCommandSubtitle.tsx",
+        "apps/web/src/components/ThreadLinkPicker.tsx",
+        "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
+        "apps/web/src/components/settings/scheduledTasksSettings.logic.ts",
+        "apps/web/src/state/queries.ts",
+        "packages/client-runtime/src/composerThreadItems.ts",
+        "packages/client-runtime/src/state/threadList.ts",
+        "packages/client-runtime/src/state/threadSearch.ts",
+        "packages/shared/src/paletteSearch.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-48103",
+      "area": "工单与 PR",
+      "title": "提交工单标题后回到编辑按钮",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "3ce85a8c3d30650f235700be388ba01d1937388a",
+          "nightly": 5765,
+          "pr": 48103
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`IssueDetailPanel.browser.test.tsx`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["apps/web/src/components/issue/IssueDetailPanel.tsx"]
+    },
+    {
+      "id": "nightly-5786-49263",
+      "area": "文本与链接",
+      "title": "复制多行标题后仍保留同一标题",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "3f6371bcea0a58f7c1986b1113061fddf4f7599d",
+          "nightly": 5765,
+          "pr": 49263
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`markdown-clipboard.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": ["apps/web/src/markdown-clipboard.ts"]
+    },
+    {
+      "id": "nightly-5786-49257",
+      "area": "Git 与工作树",
+      "title": "禁用环境后在所筛选项目继续写草稿",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "432ee275800919db0980cb71b467e744974ce5c5",
+          "nightly": 5765,
+          "pr": 49257
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `AdaptiveWorkspaceLayout.tsx`。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": [
+        "apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx",
+        "apps/mobile/src/features/threads/new-task-project-selection.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49260",
+      "area": "计划任务",
+      "title": "比较分支的希腊语名称搜索",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "ca8fd208f15da875c07bc36058b4d36ede9f12db",
+          "nightly": 5765,
+          "pr": 49260
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。本次适配当前客户端，官方的独立试验客户端或发布目录另行维护。",
+      "revisitWhen": "用隔离调度器比较运行中断或重启前后的派发次数与保存记录。",
+      "paths": [
+        "apps/mobile-nitro/src/features/settings/ScheduledTaskPickers.tsx",
+        "apps/mobile/src/features/settings/ScheduledTaskPickerScreens.tsx",
+        "apps/mobile/src/features/threads/new-task-context-presentation.ts",
+        "apps/server/src/vcs/GitVcsDriverCore.ts",
+        "apps/web/src/components/BranchToolbar.logic.ts",
+        "apps/web/src/lib/baseRefChoices.ts",
+        "packages/shared/src/git.ts"
+      ]
+    },
+    {
+      "id": "acp-bindings",
+      "area": "Provider 与会话",
+      "title": "更新 ACP 协议绑定",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "2ba59aa6b6d191b323aae780510574b4d8215f94",
+          "nightly": 5765,
+          "pr": 46397
+        }
+      ],
+      "current": "叉仓的 ACP 依赖与多家 provider 的选项和权限检查共同工作。",
+      "revisitWhen": "验证多种 ACP 实例和原有补丁后升级。",
+      "paths": [
+        "apps/server/src/provider/acp/AntigravityProtocol.ts",
+        "packages/effect-acp/scripts/generate.ts",
+        "packages/effect-acp/src/_generated/schema-v1.gen.ts"
+      ]
+    },
+    {
+      "id": "mcp-host-redaction",
+      "area": "远程与服务",
+      "title": "对齐官方遥测和外部服务地址的隐私处理",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "c58ce1b30f0c1e04165890f7781c2aa31f1df1f3",
+          "nightly": 5765,
+          "pr": 46614
+        }
+      ],
+      "current": "上游同时修改托管 relay、采集器和多个客户端。本仓的服务出口已经单独裁剪。",
+      "revisitWhen": "仅移植确实存在的本地展示与日志脱敏路径，并检查私有服务地址。",
+      "paths": [
+        "apps/server/src/cloud/pinnedRuntime.ts",
+        "apps/server/src/http.ts",
+        "apps/server/src/observability/OtlpEndpointCheck.ts",
+        "apps/server/src/serverSettings.ts",
+        "apps/server/src/ws.ts",
+        "apps/web/src/components/files/fullFileText.ts",
+        "infra/relay/src/hooks/HookForwarder.ts",
+        "packages/shared/src/httpObservability.ts",
+        "packages/shared/src/otelEnvironment.ts",
+        "packages/ssh/src/tunnel.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49271",
+      "area": "文本与链接",
+      "title": "保留嵌套引用中的 Mermaid 代码边界",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "511a1e264be699343e5dddbd602e74539e477ce8",
+          "nightly": 5765,
+          "pr": 49271
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `MarkdownCodeBlock.logic.ts`。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": ["apps/web/src/components/chat/MarkdownCodeBlock.logic.ts"]
+    },
+    {
+      "id": "server-settings",
+      "area": "连接与同步",
+      "title": "精简服务器配置与跨客户端推送",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "1c05ccbc42d070b99c0a84c9c63c8d49f630ad28",
+          "nightly": 5765,
+          "pr": 46798
+        }
+      ],
+      "current": "叉仓传递额外的 Bot、设备、权限和项目配置。",
+      "revisitWhen": "分别对比本地、远端与旧版客户端的配置字段和订阅。",
+      "paths": [
+        "apps/mobile-nitro/src/connection/runtime.ts",
+        "apps/mobile/src/connection/runtime.ts",
+        "apps/mobile/src/state/server.ts",
+        "apps/server/src/ws.ts",
+        "apps/web/src/connection/runtime.ts",
+        "apps/web/src/state/server.ts",
+        "packages/client-runtime/src/rpc/session.ts",
+        "packages/client-runtime/src/state/server.ts",
+        "packages/client-runtime/src/state/serverConfigProjection.ts",
+        "packages/contracts/src/model.ts",
+        "packages/contracts/src/rpc.ts",
+        "packages/contracts/src/server.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-46610",
+      "area": "文件与预览",
+      "title": "清理远程地址、MCP 请求头和标注中的登录信息",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "32fd940de5cae9cda0d9f7d92e77697ddeb72fdb",
+          "nightly": 5765
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `PickPreload.ts`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/desktop/src/preview/PickPreload.ts",
+        "apps/desktop/src/preview/PreviewAssetUrl.ts",
+        "apps/server/src/serverSettings.ts",
+        "packages/shared/src/cloneUrl.ts",
+        "packages/shared/src/git.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-46604",
+      "area": "文件与预览",
+      "title": "按机器配对、建立连接及预览 SVG 附件",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "3ab00e2eb371b7ed24f0943a0060119d9e13d362",
+          "nightly": 5765,
+          "pr": 46604
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`EnvironmentsMap.browser.test.tsx`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/contextChipParts.tsx",
+        "apps/web/src/components/files/AttachmentFilePreview.tsx",
+        "apps/web/src/components/files/archiveImageUrl.ts",
+        "apps/web/src/components/settings/AddEnvironmentDialog.tsx",
+        "apps/web/src/components/settings/ConnectionsSettings.tsx",
+        "apps/web/src/components/settings/EnvironmentsMap.tsx",
+        "apps/web/src/components/settings/EnvironmentsMapDetails.tsx",
+        "apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx",
+        "apps/web/src/components/settings/environmentsMap.logic.ts"
+      ]
+    },
+    {
+      "id": "model-auth",
+      "area": "Provider 与会话",
+      "title": "托管 Codex 身份刷新",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "f5f318d2e50887e21d79a267688936d33584a526",
+          "nightly": 5765,
+          "pr": 49277
+        }
+      ],
+      "current": "不同账号、托管实例与本机订阅在叉仓有不同来源。",
+      "revisitWhen": "用隔离的受管实例验证刷新、登出和过期错误提示。",
+      "paths": [
+        "apps/server/src/provider/CodexChatGptAuth.ts",
+        "apps/server/src/provider/CodexManagedRuntime.ts",
+        "apps/server/src/provider/CodexManagedTokenProtocol.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-46799",
+      "area": "会话生命周期",
+      "title": "恢复连接和重复推送时减少重复计算",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "223dd1694c85d7fdc4807916f852f4ff6821abc6",
+          "nightly": 5765,
+          "pr": 46799
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `supervisor.ts`、`shell.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "packages/client-runtime/src/connection/registry.ts",
+        "packages/client-runtime/src/connection/supervisor.ts",
+        "packages/client-runtime/src/connection/wakeups.ts",
+        "packages/client-runtime/src/rpc/clientGroup.ts",
+        "packages/client-runtime/src/rpc/http.ts",
+        "packages/client-runtime/src/rpc/protocol.ts",
+        "packages/client-runtime/src/state/models.ts",
+        "packages/client-runtime/src/state/sameData.ts",
+        "packages/client-runtime/src/state/shell.ts",
+        "packages/client-runtime/src/state/shellReducer.ts",
+        "packages/client-runtime/src/state/threadDetail.ts",
+        "packages/client-runtime/src/state/threadShell.ts",
+        "packages/client-runtime/src/state/threadTriageOutbox.ts",
+        "packages/contracts/src/rpc.ts",
+        "packages/shared/src/projectFavicon.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49247",
+      "area": "工单与 PR",
+      "title": "减少移动端启动、恢复和进后台时的重复工作",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "de88e313c2009e1ffa627a6e330b9f7bde146854",
+          "nightly": 5765,
+          "pr": 49247
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `backgroundActivity.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": [
+        "apps/mobile/src/App.tsx",
+        "apps/mobile/src/features/cloud/dpop.ts",
+        "apps/mobile/src/features/pull-requests/usePullRequestListActions.ts",
+        "apps/mobile/src/features/sharing/incoming-share-inbox.ts",
+        "apps/mobile/src/i18n/intl-polyfills.ts",
+        "apps/mobile/src/lib/appState.ts",
+        "apps/mobile/src/lib/markdownDocument.ts",
+        "apps/mobile/src/lib/modelOptions.ts",
+        "apps/mobile/src/lib/nativeTheme.ts",
+        "apps/mobile/src/lib/projectIcon.ts",
+        "apps/mobile/src/lib/useUiRuntimeMemoryWarningGc.ts",
+        "apps/mobile/src/state/thread-triage-outbox-storage.ts",
+        "packages/client-runtime/src/rpc/backgroundActivity.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49321",
+      "area": "客户端与服务",
+      "title": "重新打开较早收尾会话的标签页",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "fb8873cea7368ed7e9cd942953d996e6b06e74e4",
+          "nightly": 5765,
+          "pr": 49321
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ReopenClosedViewShortcut.tsx`。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["apps/web/src/components/ReopenClosedViewShortcut.tsx"]
+    },
+    {
+      "id": "nightly-5786-49332",
+      "area": "侧栏与导航",
+      "title": "侧栏导航设置改为下拉菜单",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "70ec4c2d737917b35b24889435c2747e86301fc3",
+          "nightly": 5765,
+          "pr": 49332
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `SidebarNavigationSettings.tsx`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": [
+        "apps/web/src/components/settings/SidebarNavigationSettings.tsx",
+        "apps/web/src/components/ui/menu.tsx"
+      ]
+    },
+    {
+      "id": "test-policy",
+      "area": "测试与检查",
+      "title": "官方删减测试及调整贡献评测",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "c4c0b716c2e144c3f8a0ddedd4dbe8a0d19fd616",
+          "nightly": 5765,
+          "pr": 49319
+        },
+        {
+          "commit": "c5579fe5d7c547f6100cf2e1473b7e19d69920d7",
+          "nightly": 5765,
+          "pr": 49340
+        }
+      ],
+      "current": "批量移除测试会同时影响叉仓保留的功能和回归覆盖。",
+      "revisitWhen": "按测试文件核查私有功能依赖，逐份决定删除或保留。",
+      "paths": ["docs/internals/15_testing.md", "scripts/check-changed.ts"]
+    },
+    {
+      "id": "nightly-5786-49326",
+      "area": "Git 与工作树",
+      "title": "文件路径提示按目录分隔符换行",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "3f1c1722f3e423850fe63dff499b2b314eb8d5e5",
+          "nightly": 5765,
+          "pr": 49326
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `StartTruncatedPath.tsx`、`MarkdownFileLink.tsx`、`FileBreadcrumbs.tsx`。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": [
+        "apps/web/src/components/StartTruncatedPath.tsx",
+        "apps/web/src/components/chat/MarkdownFileLink.tsx",
+        "apps/web/src/components/chat/WorkspaceEntryIcon.tsx",
+        "apps/web/src/components/files/FileBreadcrumbs.tsx",
+        "apps/web/src/components/media/MediaActions.tsx",
+        "apps/web/src/components/onboarding/WelcomePage.tsx",
+        "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx",
+        "apps/web/src/components/settings/ProjectSettingsPanel.tsx",
+        "apps/web/src/components/ui/shared-tooltip.tsx",
+        "apps/web/src/components/ui/tooltip.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-49341",
+      "area": "文件与预览",
+      "title": "文件读取结果使用独立代码查看器",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "2228b5f7e732b42110313308f4f6358eacfcf4e5",
+          "nightly": 5765,
+          "pr": 49341
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `TimelineWorkEntryRow.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/chat/FileReadResult.tsx",
+        "apps/web/src/components/chat/FileSearchResults.tsx",
+        "apps/web/src/components/chat/FileToolResult.tsx",
+        "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+        "apps/web/src/components/chat/TimelineWorkGroupRows.tsx",
+        "apps/web/src/components/chat/V2ItemInspector.logic.ts",
+        "apps/web/src/components/chat/V2ItemInspector.tsx",
+        "apps/web/src/components/chat/useFileReadHighlighting.ts",
+        "packages/client-runtime/src/work-log/itemDetail.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49329",
+      "area": "Git 与工作树",
+      "title": "提交链接避免误判普通文件名和 UUID",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "5a0ef1a848f9ce12c8d3a86b16f5bfa98c358799",
+          "nightly": 5765,
+          "pr": 49329
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`referenceAutolinks.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": ["packages/source-control-gitlab/src/shared/referenceAutolinks.ts"]
+    },
+    {
+      "id": "nightly-5786-49316",
+      "area": "文件与预览",
+      "title": "表格选区用快捷键跨越合并单元格",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "1e1e2f9a5a91e5bf85ab90e5308396b90ea30a28",
+          "nightly": 5765,
+          "pr": 49316
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`sheet-cells.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/web/src/components/files/office/Spreadsheet.tsx",
+        "apps/web/src/components/files/office/sheet-cells.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49356",
+      "area": "文件与预览",
+      "title": "全屏 HTML 预览自动获得焦点",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "6124e54940765274c2e3d76f50b6980e3e8cc83d",
+          "nightly": 5765,
+          "pr": 49356
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `HtmlRenderFrame.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/server/src/http.ts",
+        "apps/web/src/components/chat/HtmlRenderDialog.tsx",
+        "apps/web/src/components/chat/HtmlRenderFrame.tsx",
+        "apps/web/src/components/files/BrowserDocumentFrame.tsx",
+        "packages/shared/src/htmlRender.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49355",
+      "area": "会话生命周期",
+      "title": "选择问题选项时保留自定义答案的附件",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "6c6ff76a6746c29c374a6d47a43c99ffc186022c",
+          "nightly": 5765,
+          "pr": 49355
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`thread-task-permissions.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/mobile/src/state/use-selected-thread-requests.ts",
+        "apps/web/src/components/chat/usePendingThreadRequests.ts",
+        "apps/web/src/composerDraftStore.ts",
+        "apps/web/src/questionAttachments.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49370",
+      "area": "文件与预览",
+      "title": "渲染视图隐藏旧的源码截断提示",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8f68a97b4d5dd4e9b960597d95210a37bd056303",
+          "nightly": 5772,
+          "pr": 49370
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `AttachmentFilePreview.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": ["apps/web/src/components/files/AttachmentFilePreview.tsx"]
+    },
+    {
+      "id": "nightly-5786-49382",
+      "area": "Provider 与会话",
+      "title": "隐藏技能时同步隐藏 Claude 的技能命令",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "0ac6e29b503ebbb96b3be2fba763e0fd1699b6bb",
+          "nightly": 5772,
+          "pr": 49382
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`providerSkills.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "apps/web/src/components/chat/useComposerMenuItems.ts",
+        "packages/client-runtime/src/providerSkills.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49406",
+      "area": "侧栏与导航",
+      "title": "内存警告先显示对应机器",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "67c6b8a40522d7fd92271aef8154fac88d9bd0bf",
+          "nightly": 5772,
+          "pr": 49406
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `HostPressurePill.tsx`、`ThreadHostPressureIcon.tsx`、`SidebarHostPressureWarning.tsx`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": [
+        "apps/mobile-nitro/src/features/home/HostPressurePill.tsx",
+        "apps/mobile-nitro/src/features/thread/ThreadHostPressureIcon.tsx",
+        "apps/mobile/src/features/home/HostPressurePill.tsx",
+        "apps/mobile/src/features/threads/ThreadHostPressureIcon.tsx",
+        "apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx",
+        "apps/web/src/components/sidebar/SidebarThreadHostPressure.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-49391",
+      "area": "客户端与服务",
+      "title": "取消创建项目时清理新建目录",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "edcdc5e959a4a038923ecd6378502624ded7f85e",
+          "nightly": 5772,
+          "pr": 49391
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`ManagedProjectFolders.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["apps/server/src/project/ManagedProjectFolders.ts"]
+    },
+    {
+      "id": "nightly-5786-49395",
+      "area": "工单与 PR",
+      "title": "同一提交多次运行 CI 仅报告一次通过",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "3ab8694e2d2deec9d51d80ea5c6c06f2606249aa",
+          "nightly": 5772,
+          "pr": 49395
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `pullRequestWatch.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["apps/server/src/orchestration-v2/pullRequestWatch.ts"]
+    },
+    {
+      "id": "nightly-5786-49392",
+      "area": "Provider 与会话",
+      "title": "委派任务停止提示忽略已回滚的运行",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "e0a63d52cab2e16e9dbdbc9792c98a85bbee1a03",
+          "nightly": 5772,
+          "pr": 49392
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ProviderTurnStartService.ts`、`RestartBackgroundNote.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+        "apps/server/src/orchestration-v2/RestartBackgroundNote.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49420",
+      "area": "Provider 与会话",
+      "title": "Claude 会话清屏后保留任务列表",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "f276ed3af38924876587be83ac3287cb7be5206a",
+          "nightly": 5772,
+          "pr": 49420
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`ClaudeAdapterV2.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": ["apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts"]
+    },
+    {
+      "id": "nightly-5786-49375",
+      "area": "会话生命周期",
+      "title": "停止委派任务时限制读取的运行记录",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "7dc50dc099dcb112dcc296f530a186c8053a759a",
+          "nightly": 5772,
+          "pr": 49375
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`Orchestrator.control-reads.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/server/src/orchestration-v2/Orchestrator.ts",
+        "apps/server/src/orchestration-v2/ProjectionStore.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49381",
+      "area": "工单与 PR",
+      "title": "识别多行命令之后发生的 PR 创建或推送",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "d24add9428894233a1239a8c92a96c030e7cee84",
+          "nightly": 5772,
+          "pr": 49381
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `PullRequestSyncReactor.ts`。",
+      "revisitWhen": "验证项目、分支和工单身份匹配，并覆盖并发刷新与失败重试。",
+      "paths": ["apps/server/src/orchestration-v2/PullRequestSyncReactor.ts"]
+    },
+    {
+      "id": "nightly-5786-49434",
+      "area": "会话生命周期",
+      "title": "聊天栏宽度变化后保留阅读位置",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "d7e2aff88d4687d9baa0b5439410a1adb7950b6a",
+          "nightly": 5772,
+          "pr": 49434
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`thread-feed-scroll-position.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/mobile/src/features/threads/ThreadFeed.tsx",
+        "apps/mobile/src/features/threads/thread-feed-scroll-position.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49436",
+      "area": "客户端与服务",
+      "title": "大于缓存上限的图标也能更新项目显示",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "5ba0e7a909f81dcff6693f75d1ebe4494aade78b",
+          "nightly": 5772,
+          "pr": 49436
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`projectFaviconCache.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["packages/client-runtime/src/projectFaviconCache.ts"]
+    },
+    {
+      "id": "nightly-5786-49409",
+      "area": "Provider 与会话",
+      "title": "运行时退出时结束相应后台活动",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "5f93716816d138653d387744a2185cb3b79abae9",
+          "nightly": 5772,
+          "pr": 49409
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `adapter.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": [
+        "packages/provider-acp/src/server/AcpSessionRuntime.ts",
+        "packages/provider-acp/src/server/adapter.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49435",
+      "area": "Provider 与会话",
+      "title": "Codex 在启动中被停止时保留已接受的回合",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8b306d5d8fa44f4e038671fbbf729e65da3f750f",
+          "nightly": 5786,
+          "pr": 49435
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `CodexAdapterV2.ts`。",
+      "revisitWhen": "在对应供应商的启动、停止及恢复路径验证，并检查权限没有扩大。",
+      "paths": ["apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts"]
+    },
+    {
+      "id": "nightly-5786-49437",
+      "area": "工作流",
+      "title": "打开较早工作流启动的运行",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "583992c03ef92ddf91f0ca8968f7fc2a849bc43c",
+          "nightly": 5786,
+          "pr": 49437
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowEngine.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/mobile-nitro/src/features/workflows/WorkflowRunScreen.tsx",
+        "apps/mobile-nitro/src/features/workflows/WorkflowStepCard.tsx",
+        "apps/mobile-nitro/src/features/workflows/WorkflowStepScreen.tsx",
+        "apps/mobile/src/features/workflows/WorkflowRunRouteScreen.tsx",
+        "apps/mobile/src/features/workflows/WorkflowStepCard.tsx",
+        "apps/mobile/src/features/workflows/WorkflowStepSheet.tsx",
+        "apps/server/src/workflows/WorkflowEngine.ts",
+        "apps/server/src/workflows/WorkflowStore.ts",
+        "apps/server/src/workflows/Workflows.ts",
+        "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
+        "packages/client-runtime/src/workflows.ts",
+        "packages/contracts/src/workflow.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49452",
+      "area": "客户端与服务",
+      "title": "空文件读取不显示逆序行号",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "4215e0de2a262cebc44458b24db8ffae9e460e8a",
+          "nightly": 5786,
+          "pr": 49452
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `itemDetail.ts`。",
+      "revisitWhen": "在对应产品入口验证正常、取消和失败路径，与当前实现对照。",
+      "paths": ["packages/client-runtime/src/work-log/itemDetail.ts"]
+    },
+    {
+      "id": "nightly-5786-49470",
+      "area": "文件与预览",
+      "title": "用户确认后载入超过默认上限的文件",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "7c5298b96a40ed417c7d2262290df5a8b389a971",
+          "nightly": 5786,
+          "pr": 49470
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ZipArchiveView.tsx`、`AttachmentFilePreview.tsx`、`PdfViewer.tsx`。",
+      "revisitWhen": "在实际文件或预览面板中验证打开、编辑、切页、返回及失败状态。",
+      "paths": [
+        "apps/mobile-nitro/src/features/files/ZipArchiveView.tsx",
+        "apps/mobile/src/features/files/ZipArchiveView.tsx",
+        "apps/web/src/components/files/AttachmentFilePreview.tsx",
+        "apps/web/src/components/files/BinaryFilePreview.tsx",
+        "apps/web/src/components/files/BinaryViewer.tsx",
+        "apps/web/src/components/files/BrowserDocumentFrame.tsx",
+        "apps/web/src/components/files/FilePreviewPanel.tsx",
+        "apps/web/src/components/files/LargeFilePreview.tsx",
+        "apps/web/src/components/files/LargeTextViewer.tsx",
+        "apps/web/src/components/files/OfficeFilePreview.tsx",
+        "apps/web/src/components/files/OfficeViewer.tsx",
+        "apps/web/src/components/files/OpenXmlOfficeViewer.tsx",
+        "apps/web/src/components/files/PdfViewer.tsx",
+        "apps/web/src/components/files/PreviewImage.tsx",
+        "apps/web/src/components/files/PreviewImageContent.tsx",
+        "apps/web/src/components/files/binaryPreview.worker.ts",
+        "apps/web/src/components/files/binaryPreviewProtocol.ts",
+        "apps/web/src/components/files/decodeImagePreview.ts",
+        "apps/web/src/components/files/diskImage.ts",
+        "apps/web/src/components/files/extendedDocumentPreview.ts",
+        "apps/web/src/components/files/fileSurfaceChrome.tsx",
+        "apps/web/src/components/files/imageDecode.worker.ts",
+        "apps/web/src/components/files/largeText.worker.ts",
+        "apps/web/src/components/files/largeTextProtocol.ts",
+        "apps/web/src/components/files/officeArchive.ts",
+        "apps/web/src/components/files/officePreviewProtocol.ts",
+        "apps/web/src/components/files/previewFailure.ts",
+        "apps/web/src/components/files/previewFailureMessages.ts",
+        "apps/web/src/components/files/readBinaryPreview.ts",
+        "apps/web/src/components/files/readBoundedDocument.ts",
+        "apps/web/src/components/media/AttachmentImage.tsx",
+        "apps/web/src/components/media/MediaActions.tsx",
+        "apps/web/src/epubPreviewMain.tsx",
+        "packages/client-runtime/src/filePreview.ts",
+        "packages/client-runtime/src/zip/boundedZip.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49458",
+      "area": "会话生命周期",
+      "title": "后台命令晚完成时刷新文件预览",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "04e8681f21ca0f8acd20e8edf5207bd14a061b41",
+          "nightly": 5786,
+          "pr": 49458
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`threadDetail.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": ["packages/client-runtime/src/state/threadDetail.ts"]
+    },
+    {
+      "id": "nightly-5786-49417",
+      "area": "计划任务",
+      "title": "派发前中断的定时任务保留本次执行机会",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "59c04d8461a149c7b1c93d20167b243209165657",
+          "nightly": 5786,
+          "pr": 49417
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ScheduledTaskService.ts`。",
+      "revisitWhen": "用隔离调度器比较运行中断或重启前后的派发次数与保存记录。",
+      "paths": ["apps/server/src/scheduledTasks/ScheduledTaskService.ts"]
+    },
+    {
+      "id": "nightly-5786-49449",
+      "area": "文本与链接",
+      "title": "会话搜索不跨越用户 HTML 的换行",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "e85320e5199dd30ddfae831e54a2a1cbf521155f",
+          "nightly": 5786,
+          "pr": 49449
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `threadFindText.ts`。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": [
+        "packages/shared/src/markdownListIndentation.ts",
+        "packages/shared/src/threadFindText.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49479",
+      "area": "文本与链接",
+      "title": "文件链接中的父目录片段按实际路径解析",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "6c0626ae605ac2fa390dba27e0bc6013c050719a",
+          "nightly": 5786,
+          "pr": 49479
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `filePath.ts`。",
+      "revisitWhen": "在普通消息、代码块、合成字符和跨行输入中对照渲染与复制结果。",
+      "paths": [
+        "apps/mobile-nitro/src/features/thread/MessageMarkdown.tsx",
+        "apps/mobile/src/features/files/filePath.ts",
+        "packages/shared/src/fileLinks.ts",
+        "packages/shared/src/markdownLinks.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49486",
+      "area": "会话生命周期",
+      "title": "目标运行收尾时完成强制停止",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "5f43964b488ffe1bbdeddc8eaf35a5ad8950df5f",
+          "nightly": 5786,
+          "pr": 49486
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `Orchestrator.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/server/src/orchestration-v2/Orchestrator.ts",
+        "apps/server/src/orchestration-v2/ThreadManagementService.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49475",
+      "area": "侧栏与导航",
+      "title": "打开会话时复用静默的会话摘要",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "8855df77a6511a7226da0145baca6cddcd8bc642",
+          "nightly": 5786,
+          "pr": 49475
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `threads.ts`、`Sidebar.tsx`、`threadShell.ts`。",
+      "revisitWhen": "在网页和手机检查过滤、当前项目、焦点、滚动位置及快捷键。",
+      "paths": [
+        "apps/mobile-nitro/src/features/home/HomeScreen.tsx",
+        "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+        "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+        "apps/mobile/src/state/threads.ts",
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/state/entities.ts",
+        "packages/client-runtime/src/state/threadShell.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49484",
+      "area": "工作流",
+      "title": "读取已保存的工作流列表预览",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "713337430597a773ce704d1119c915802b119ffb",
+          "nightly": 5786,
+          "pr": 49484
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowEngine.ts`、`WorkflowStore.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/server/src/persistence/Migrations.ts",
+        "apps/server/src/persistence/Migrations/131_WorkflowRunResultPreviews.ts",
+        "apps/server/src/workflows/WorkflowEngine.ts",
+        "apps/server/src/workflows/WorkflowStore.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49506",
+      "area": "工作流",
+      "title": "工作流编辑器保存时正确处理修饰键",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "8ab94127204af1074822a783ae2a5a00cba7469e",
+          "nightly": 5786,
+          "pr": 49506
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`WorkflowDefinitionEditor.logic.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/web/src/components/workflows/WorkflowDefinitionEditor.logic.ts",
+        "apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx"
+      ]
+    },
+    {
+      "id": "nightly-5786-49526",
+      "area": "Git 与工作树",
+      "title": "检出过程中连接也可取得最新 Git 状态",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "6903ffa43c74777ae9e44071ea84a282c379ef3d",
+          "nightly": 5786,
+          "pr": 49526
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`VcsStatusBroadcaster.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在临时仓库中验证普通检出、多工作树、切分支及未提交改动。",
+      "paths": ["apps/server/src/vcs/VcsStatusBroadcaster.ts"]
+    },
+    {
+      "id": "nightly-5786-49543",
+      "area": "工作流",
+      "title": "在全部运行中定位链接指向的工作流",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "3c4913b8c4aeeb76d5b9ed1ea7f3f40ca39da74d",
+          "nightly": 5786,
+          "pr": 49543
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `WorkflowInbox.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/web/src/components/workflows/WorkflowInbox.tsx"]
+    },
+    {
+      "id": "nightly-5786-49517",
+      "area": "会话生命周期",
+      "title": "选择问题选项时保留仅含图片的草稿",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "e7a610766fd8f8d3b8a94406bc4649dc343304a9",
+          "nightly": 5786,
+          "pr": 49517
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`thread-task-permissions.test.ts`、`use-composer-drafts.test.ts`、`ComposerPendingUserInputPanel.browser.test.tsx`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/mobile/src/state/question-attachment-preparation.ts",
+        "apps/mobile/src/state/use-composer-drafts.ts",
+        "apps/mobile/src/state/use-selected-thread-requests.ts",
+        "apps/web/src/components/chat/ChatComposer.tsx",
+        "apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx",
+        "apps/web/src/components/chat/usePendingThreadRequests.ts",
+        "apps/web/src/questionAttachments.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49561",
+      "area": "工作流",
+      "title": "取消清理停滞时其他工作流仍可超时",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "eea48966f03bc6b4a7b562155ed25ffa85be0ec2",
+          "nightly": 5786,
+          "pr": 49561
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowEngine.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/server/src/workflows/WorkflowEngine.ts"]
+    },
+    {
+      "id": "nightly-5786-49560",
+      "area": "用量与诊断",
+      "title": "用应用语言显示缓存节省比例",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "9c66c4dea202dfaeacde19472dcfb20a55a368b7",
+          "nightly": 5786,
+          "pr": 49560
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `UsageRouteScreen.tsx`。",
+      "revisitWhen": "在本地诊断或用量界面核对真实记录、单位、权限与刷新行为。",
+      "paths": ["apps/mobile/src/features/usage/UsageRouteScreen.tsx"]
+    },
+    {
+      "id": "nightly-5786-49567",
+      "area": "工作流",
+      "title": "归还工作池位置后保留请求的恢复",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "ca4dd71a32b3ef5cbbac81474f20cffae44ee3a3",
+          "nightly": 5786,
+          "pr": 49567
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `WorkflowEngine.ts`、`WorkflowStore.ts`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": [
+        "apps/server/src/workflows/WorkflowEngine.ts",
+        "apps/server/src/workflows/WorkflowStore.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49573",
+      "area": "会话生命周期",
+      "title": "项目动作保存失败后可以重试",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "307dc643d0c2d1e1cec87a304f78be18e92722e4",
+          "nightly": 5786,
+          "pr": 49573
+        }
+      ],
+      "current": "官方修改与本仓实现改到了同一段代码，涉及 `ProjectService.ts`。",
+      "revisitWhen": "用新会话和既有会话检查切换、异步操作及重连后的状态。",
+      "paths": [
+        "apps/server/src/orchestration-v2/EventSink.ts",
+        "apps/server/src/project/ProjectService.ts"
+      ]
+    },
+    {
+      "id": "nightly-5786-49582",
+      "area": "工作流",
+      "title": "代理步骤无需等待工单系统即可启动",
+      "status": "partial",
+      "sources": [
+        {
+          "commit": "0432c3e7fcdccfa94b9b04f3ad3310eebdddca63",
+          "nightly": 5786,
+          "pr": 49582
+        }
+      ],
+      "current": "本仓对应的功能代码已移植。官方的`runtimeLayer.test.ts`与现有验证或文档结构不同，仍有部分内容待适配。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/server/src/workflows/WorkflowAgentThreads.ts"]
+    },
+    {
+      "id": "nightly-5786-49603",
+      "area": "工作流",
+      "title": "环境重连时保留尚未发送的工作流说明",
+      "status": "needs-review",
+      "sources": [
+        {
+          "commit": "5870e987a585434dccac862377ff15cd11a03650",
+          "nightly": 5786,
+          "pr": 49603
+        }
+      ],
+      "current": "官方与本仓的文件或组件结构不同，涉及 `WorkflowInbox.tsx`。",
+      "revisitWhen": "在含等待中运行、已完成运行和未保存输入的工作流里验证操作与恢复。",
+      "paths": ["apps/web/src/components/workflows/WorkflowInbox.tsx"]
     }
   ]
 }

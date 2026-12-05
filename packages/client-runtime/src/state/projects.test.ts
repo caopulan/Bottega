@@ -37,3 +37,8 @@ it("collapses dot segments in a typed home path so the project is not named ..",
   expect(resolveProjectPathForDispatch("~/code/./app/../lib/", null)).toBe("~/code/lib");
   expect(resolveProjectPathForDispatch("~/../shared", null)).toBe("~/../shared");
 });
+
+it("names a Windows share root after the share with either separator", () => {
+  expect(inferProjectTitleFromPath(String.raw`\\server\share`)).toBe("share");
+  expect(inferProjectTitleFromPath("//server/share")).toBe("share");
+});

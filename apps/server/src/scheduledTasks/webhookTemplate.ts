@@ -27,6 +27,12 @@ export function redactHeaders(headers: Readonly<Record<string, string>>): Record
   );
 }
 
+function paramsObject(params: URLSearchParams): Record<string, string> {
+  const first = new Map<string, string>();
+  for (const [name, value] of params) if (!first.has(name)) first.set(name, value);
+  return Object.fromEntries(first);
+}
+
 export function redactQuery(query: string): string {
   if (query === "") return query;
   return query
@@ -54,7 +60,7 @@ const MENTION = /[\p{Sc}@]|(?<=^|\s)\/(?=[^\s/]+(?:\s|$))|t3-context(?=:)|webhoo
 function parseBody(request: WebhookRequest): unknown {
   const contentType = (request.headers["content-type"] ?? "").toLowerCase();
   if (contentType.includes("application/x-www-form-urlencoded")) {
-    return Object.fromEntries(new URLSearchParams(request.bodyText));
+    return paramsObject(new URLSearchParams(request.bodyText));
   }
   // Senders mislabel content types; accept any parseable JSON body.
   try {
@@ -136,7 +142,7 @@ export function webhookExpressionResolver(
       }
       case "query": {
         if (segments.length === 0) {
-          return Object.fromEntries(new URLSearchParams(redactQuery(request.query)));
+          return paramsObject(new URLSearchParams(redactQuery(request.query)));
         }
         return new URLSearchParams(request.query).get(segments.join(".")) ?? undefined;
       }
