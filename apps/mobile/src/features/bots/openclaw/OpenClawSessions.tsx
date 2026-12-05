@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  type OpenClawToolSection,
   openClawMainSessionKey,
   openClawProjectName,
   openClawSessionRows,
@@ -18,6 +19,7 @@ import { Button } from "../../../components/ui/Button";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
+import { OpenClawToolLinks } from "./OpenClawToolLinks";
 import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
@@ -38,12 +40,14 @@ export function OpenClawSessionList({
   selected,
   compact = false,
   drawer = false,
+  onOpen,
 }: {
   env: EnvironmentId;
   target: AgentRef;
   mainKey: string;
   scopes: readonly string[];
   selected?: string | undefined;
+  onOpen?: (key: string, title: string) => void;
   compact?: boolean;
   drawer?: boolean;
 }) {
@@ -51,6 +55,9 @@ export function OpenClawSessionList({
   const go = useOpenClawNavigation(env);
   const [offset, setOffset] = useState(0);
   const [requestId, setRequestId] = useState(uuidv4);
+  const openSession =
+    onOpen ??
+    ((sessionKey: string, title: string) => go({ ...target, view: "chat", sessionKey, title }));
   const size = 12;
   const q = useEnvironmentQuery(
     serverEnvironment.openClawSessions({
@@ -68,7 +75,7 @@ export function OpenClawSessionList({
       {openClawSessionRows(mainKey, q.data?.sessions ?? []).map((session) => {
         const title = session.title || gt("New conversation");
         const icon = session.key === mainKey ? "house" : "text.bubble";
-        const open = () => go({ ...target, view: "chat", sessionKey: session.key, title });
+        const open = () => openSession(session.key, title);
         return compact ? (
           <RowPressable
             key={session.key}
@@ -120,12 +127,7 @@ export function OpenClawSessionList({
           onPress={() =>
             void command.run({ ...target, kind: "create", requestId }, (r) => {
               setRequestId(uuidv4());
-              go({
-                ...target,
-                view: "chat",
-                sessionKey: r.sessionKey,
-                title: gt("New conversation"),
-              });
+              openSession(r.sessionKey, gt("New conversation"));
             })
           }
         />
@@ -142,6 +144,8 @@ export function OpenClawProjectRow({
   scopes,
   active,
   currentSession,
+  selectedTool,
+  onSelectTool,
   compact,
   drawer,
   environmentLabel,
@@ -152,6 +156,8 @@ export function OpenClawProjectRow({
   scopes: readonly string[];
   active: boolean;
   currentSession: string | null | undefined;
+  selectedTool: OpenClawToolSection | undefined;
+  onSelectTool: (section: OpenClawToolSection) => void;
   compact: boolean;
   drawer: boolean;
   environmentLabel?: string | undefined;
@@ -224,6 +230,13 @@ export function OpenClawProjectRow({
       </View>
       {expanded && (
         <View className="ml-4 border-l border-border pl-2">
+          <OpenClawToolLinks
+            compact
+            drawer={drawer}
+            selected={selectedTool}
+            onSelect={onSelectTool}
+          />
+          <View className="my-1 border-t border-border" />
           <OpenClawSessionList
             env={env}
             target={target}

@@ -552,7 +552,7 @@ export function OpenClawJobsView(target: Target) {
   return (
     <section className="grid gap-3">
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{gt("Automations")}</h2>
+        <h2 className="text-lg font-semibold">{gt("Scheduled tasks")}</h2>
         {can && (
           <Button size="sm" onClick={() => setEdit("new")}>
             <PlusIcon />

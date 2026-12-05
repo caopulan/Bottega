@@ -1,3 +1,7 @@
+import {
+  isOpenClawToolsPanel,
+  type OpenClawToolsPanel,
+} from "@t3tools/client-runtime/openClawChat";
 import { ThreadId } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { BotsPage } from "../components/bots/BotsPage";
@@ -11,7 +15,7 @@ export const Route = createFileRoute("/_chat/bots")({
     claw?: string;
     agent?: string;
     conversation?: string;
-    panel?: "chats" | "memory" | "skills" | "automations";
+    panel?: "chats" | OpenClawToolsPanel;
     item?: string;
     session?: ThreadId;
     view?:
@@ -31,12 +35,7 @@ export const Route = createFileRoute("/_chat/bots")({
     ...(typeof raw.conversation === "string" && raw.conversation.length <= 1024
       ? { conversation: raw.conversation }
       : {}),
-    ...(raw.panel === "chats" ||
-    raw.panel === "memory" ||
-    raw.panel === "skills" ||
-    raw.panel === "automations"
-      ? { panel: raw.panel }
-      : {}),
+    ...(raw.panel === "chats" || isOpenClawToolsPanel(raw.panel) ? { panel: raw.panel } : {}),
     ...(typeof raw.env === "string" ? { env: raw.env } : {}),
     ...(typeof raw.session === "string" && raw.session.trim()
       ? { session: ThreadId.make(raw.session) }

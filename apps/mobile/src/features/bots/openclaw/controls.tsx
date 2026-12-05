@@ -1,3 +1,4 @@
+import type { OpenClawToolsPanel } from "@t3tools/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentPresentations } from "../../../state/presentation";
 import { useGT } from "gt-react-native";
@@ -18,8 +19,10 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 export type AgentRef = typeof OpenClawAgentRef.Type;
 export type WorkspacePage =
   | { view: "gateway" }
-  | (AgentRef &
-      ({ view: "agent" | "sessions" } | { view: "chat"; sessionKey: string; title?: string }));
+  | (AgentRef & { panel?: OpenClawToolsPanel } & (
+        | { view: "agent" | "sessions" }
+        | { view: "chat"; sessionKey: string; title?: string }
+      ));
 export type WorkspaceParams = WorkspacePage & { environmentId: string };
 
 export function useOpenClawNavigation(env: EnvironmentId) {

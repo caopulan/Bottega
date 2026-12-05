@@ -8,6 +8,8 @@ import { useState } from "react";
 
 import { useEnvironment } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
+import { useSidebarMobile } from "../../ui/sidebar";
+import { OpenClawToolLinks } from "./OpenClawToolLinks";
 import { Button } from "../../ui/button";
 import openClawLogo from "../../mcp/logos/openclaw.png";
 import { OpenClawConnection } from "./OpenClawConnection";
@@ -43,6 +45,8 @@ function OpenClawProjectRow({
   hostLabel?: string | undefined;
 }) {
   const gt = useGT();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const closeDrawer = compact && isMobile ? () => setOpenMobile(false) : undefined;
   const [fold, setFold] = useState<boolean>();
   const search = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   const active = search?.env === env && search.claw === bindingId && search.agent === agent.id;
@@ -60,6 +64,7 @@ function OpenClawProjectRow({
         <Link
           to="/bots"
           search={agentSearch(target, mainKey)}
+          onClick={closeDrawer}
           aria-current={!expanded && selected === mainKey ? "page" : undefined}
           className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 ${compact ? "py-1 text-sm" : "py-2"} aria-[current=page]:bg-accent`}
         >
@@ -88,7 +93,16 @@ function OpenClawProjectRow({
       </div>
       {expanded && (
         <div className="ml-4 border-l border-border pl-2">
+          <OpenClawToolLinks
+            target={target}
+            conversation={(active && search.conversation) || mainKey}
+            selected={active && search.panel !== "chats" ? search.panel : undefined}
+            includeSessions={false}
+            onSelect={closeDrawer}
+          />
+          <div className="my-1 border-t border-border/60" />
           <OpenClawSessionList
+            onSelect={closeDrawer}
             target={target}
             mainKey={mainKey}
             scopes={scopes}

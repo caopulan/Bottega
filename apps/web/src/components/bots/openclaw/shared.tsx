@@ -1,3 +1,4 @@
+import type { OpenClawToolsPanel } from "@t3tools/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure, type AtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { offersBots, type EnvironmentId, type OpenClawAgentRef } from "@t3tools/contracts";
@@ -14,7 +15,7 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../../ui/button";
 
 export type AgentTarget = { env: EnvironmentId; agent: typeof OpenClawAgentRef.Type };
-export type AgentView = "chats" | "memory" | "skills" | "automations";
+export type AgentView = "chats" | OpenClawToolsPanel;
 export const agentSearch = (
   { env, agent }: AgentTarget,
   conversation?: string,

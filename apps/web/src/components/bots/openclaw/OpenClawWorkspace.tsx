@@ -1,20 +1,28 @@
-import { Link } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
   openClawMainSessionKey,
   openClawProjectName,
   type OpenClawMessageDraft,
 } from "@t3tools/client-runtime/openClawChat";
 import { useGT } from "gt-react";
-import { ChevronRightIcon, ListIcon, SettingsIcon } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowLeftIcon,
+  ChevronRightIcon,
+  PanelRightOpenIcon,
+  SettingsIcon,
+  XIcon,
+} from "lucide-react";
+import { type CSSProperties, useState } from "react";
 
+import { useResizableWidth } from "../../../hooks/useResizableWidth";
+import { RightPanelResizeHandle } from "../../preview/RightPanelResizeHandle";
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { Button } from "../../ui/button";
 import { ClawAvatar } from "./OpenClawDirectory";
 import { ClawBack, ClawState, OpenClawConnection, OpenClawConsole } from "./OpenClawConnection";
-import { Popover, PopoverTrigger, PopoverPopup } from "../../ui/popover";
 import { OpenClawSessionList } from "./OpenClawSessionList";
+import { OpenClawToolLinks } from "./OpenClawToolLinks";
 import { OpenClawChatView } from "./OpenClawChat";
 import { OpenClawFiles, OpenClawJobsView } from "./OpenClawManagement";
 import {
@@ -30,22 +38,26 @@ export function OpenClawWorkspace(
 ) {
   const { env, agent, panel = "chats" } = props;
   const gt = useGT();
+  const navigate = useNavigate();
   const directory = useClawDirectory(env);
   const [configure, setConfigure] = useState(false);
-  const [listOpen, setListOpen] = useState(false);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, OpenClawMessageDraft>>(() => new Map());
   const state = directory.data;
   const currentAgent = state?.agents.find((a) => a.id === agent.agentId);
   const mainKey = openClawMainSessionKey(currentAgent ?? { id: agent.agentId });
   const conversation = props.conversation ?? mainKey;
   const connected = state?.bindingId === agent.bindingId && state.state === "ready";
-  const scope = state?.scopes ?? [];
-  const tabs: readonly { id: AgentView; title: string }[] = [
-    { id: "chats", title: gt("Chats") },
-    { id: "memory", title: gt("Memory") },
-    { id: "skills", title: gt("Skills") },
-    { id: "automations", title: gt("Automations") },
-  ];
+  const scopes = state?.scopes ?? [];
+  const resize = useResizableWidth({
+    storageKey: "t3.botDetails.width",
+    defaultWidth: 336,
+    minWidth: 272,
+    maxWidth: 560,
+    edge: "left",
+  });
+  const select = (page: AgentView) =>
+    void navigate({ to: "/bots", search: agentSearch(props, conversation, page) });
+  const showTools = panel !== "chats";
   return (
     <main className="@container flex h-full min-h-0 flex-1 flex-col">
       <WorkspacePageHeader electron={isElectron} className="gap-2 border-b border-border">
@@ -58,15 +70,28 @@ export function OpenClawWorkspace(
         {state && (
           <>
             <ClawState env={env} directory={state} compact />
-            <OpenClawConsole env={env} directory={state} compact />
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={gt("OpenClaw connection")}
-              onClick={() => setConfigure(true)}
-            >
-              <SettingsIcon />
-            </Button>
+            {connected && currentAgent ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={gt("OpenClaw tools")}
+                title={gt("OpenClaw tools")}
+                aria-expanded={showTools}
+                onClick={() => select(showTools ? "chats" : "tools")}
+              >
+                <PanelRightOpenIcon />
+                <span className="@max-[520px]:sr-only">{gt("OpenClaw tools")}</span>
+              </Button>
+            ) : (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt("OpenClaw connection")}
+                onClick={() => setConfigure(true)}
+              >
+                <SettingsIcon />
+              </Button>
+            )}
           </>
         )}
       </WorkspacePageHeader>
@@ -90,51 +115,10 @@ export function OpenClawWorkspace(
           />
         </div>
       ) : (
-        <>
-          <nav
-            aria-label={gt("Bot workspace")}
-            className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-3"
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <section
+            className={`min-h-0 min-w-0 flex-1 flex-col ${showTools ? "hidden @min-[680px]:flex" : "flex"}`}
           >
-            {tabs.map((t) => (
-              <Link
-                key={t.id}
-                to="/bots"
-                search={agentSearch(props, conversation, t.id)}
-                aria-current={t.id === panel ? "page" : undefined}
-                className="border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:text-foreground"
-              >
-                {t.title}
-              </Link>
-            ))}
-            {panel === "chats" && (
-              <div className="ml-auto flex items-center">
-                <Popover open={listOpen} onOpenChange={setListOpen}>
-                  <PopoverTrigger
-                    aria-label={gt("Conversations")}
-                    render={<Button size="sm" variant="ghost" />}
-                  >
-                    <ListIcon />
-                    <span className="@max-[520px]:sr-only">{gt("Conversations")}</span>
-                  </PopoverTrigger>
-                  <PopoverPopup
-                    align="end"
-                    width="sm"
-                    padding="compact"
-                    aria-label={gt("Conversations")}
-                  >
-                    <OpenClawSessionList
-                      target={props}
-                      mainKey={mainKey}
-                      scopes={scope}
-                      selected={conversation}
-                      onSelect={() => setListOpen(false)}
-                    />
-                  </PopoverPopup>
-                </Popover>
-              </div>
-            )}
-          </nav>
-          {panel === "chats" ? (
             <OpenClawChatView
               key={conversation}
               env={env}
@@ -151,20 +135,78 @@ export function OpenClawWorkspace(
                   return next;
                 })
               }
-              scopes={scope}
+              scopes={scopes}
             />
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto scrollbar-gutter-both">
-              <div className="mx-auto grid w-full max-w-3xl gap-4 p-4 sm:p-6">
-                {panel === "automations" ? (
-                  <OpenClawJobsView {...props} scopes={scope} />
+          </section>
+          {showTools && (
+            <aside
+              aria-label={gt("OpenClaw tools")}
+              className="relative flex min-h-0 w-full min-w-0 shrink-0 flex-col border-l bg-sidebar/40 @min-[680px]:w-[min(var(--resizable-width),48%)]"
+              style={{ "--resizable-width": resize.width + "px" } as CSSProperties}
+            >
+              <RightPanelResizeHandle
+                className="hidden @min-[680px]:block"
+                tabIndex={0}
+                aria-valuenow={resize.width}
+                aria-valuemin={272}
+                aria-valuemax={560}
+                handlers={resize.handlers}
+                label={gt("Resize bot details")}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                    event.preventDefault();
+                    resize.setWidth(resize.width + (event.key === "ArrowLeft" ? 16 : -16));
+                  }
+                }}
+              />
+              <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+                {panel === "tools" ? (
+                  <h2 className="flex-1 text-sm font-semibold">{gt("OpenClaw tools")}</h2>
                 ) : (
-                  <OpenClawFiles key={panel} {...props} scopes={scope} view={panel} />
+                  <div className="flex-1">
+                    <Button size="sm" variant="ghost" onClick={() => select("tools")}>
+                      <ArrowLeftIcon />
+                      {gt("OpenClaw tools")}
+                    </Button>
+                  </div>
+                )}
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={gt("Close")}
+                  onClick={() => select("chats")}
+                >
+                  <XIcon />
+                </Button>
+              </div>
+              <div className="@container min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+                {panel === "tools" ? (
+                  <>
+                    <OpenClawToolLinks target={props} conversation={conversation} />
+                    <div className="flex flex-col items-start gap-2 border-t border-border pt-2">
+                      <Button size="sm" variant="outline" onClick={() => setConfigure(true)}>
+                        <SettingsIcon />
+                        {gt("OpenClaw connection")}
+                      </Button>
+                      <OpenClawConsole env={env} directory={state} />
+                    </div>
+                  </>
+                ) : panel === "sessions" ? (
+                  <OpenClawSessionList
+                    target={props}
+                    mainKey={mainKey}
+                    scopes={scopes}
+                    selected={conversation}
+                  />
+                ) : panel === "automations" ? (
+                  <OpenClawJobsView {...props} scopes={scopes} />
+                ) : (
+                  <OpenClawFiles key={panel} {...props} scopes={scopes} view={panel} />
                 )}
               </div>
-            </div>
+            </aside>
           )}
-        </>
+        </div>
       )}
     </main>
   );

@@ -22,7 +22,7 @@ export function OpenClawSessionList({
   mainKey: string;
   scopes: readonly string[];
   selected?: string | undefined;
-  onSelect?: () => void;
+  onSelect?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
