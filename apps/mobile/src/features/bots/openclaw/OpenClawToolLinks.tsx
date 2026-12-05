@@ -29,9 +29,10 @@ export function OpenClawToolLinks({
 }) {
   const labels = useOpenClawToolLabels();
   return (
-    <View className="shrink-0">
+    <View className="shrink-0 border-b border-border">
       <ScrollView
         horizontal
+        keyboardShouldPersistTaps="handled"
         accessibilityRole="tablist"
         showsHorizontalScrollIndicator={false}
         contentContainerClassName="items-stretch px-1"

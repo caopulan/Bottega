@@ -386,24 +386,29 @@ function OpenClawToolsPane({
       style={{ paddingTop: topInset }}
       onAccessibilityEscape={onClose}
     >
-      <View
-        className="flex-row items-center border-b border-border"
-        style={titleRowHeight === undefined ? undefined : { minHeight: titleRowHeight }}
-      >
-        <View className="min-w-0 flex-1">
-          <OpenClawToolLinks selected={section} onSelect={select} />
-        </View>
-        {titleRowHeight !== undefined && (
+      {titleRowHeight !== undefined && (
+        <View
+          className="flex-row items-center gap-2 border-b border-border pl-3 pr-1"
+          style={{ minHeight: titleRowHeight }}
+        >
+          <AppText
+            accessibilityRole="header"
+            numberOfLines={1}
+            className="flex-1 font-t3-semibold text-foreground"
+          >
+            {gt("OpenClaw tools")}
+          </AppText>
           <RowPressable
             accessibilityRole="button"
             accessibilityLabel={gt("Close")}
             onPress={onClose}
-            className="size-[44px] android:size-[48px] items-center justify-center"
+            className="size-[44px] android:size-[48px] items-center justify-center rounded-lg"
           >
             <SymbolView name="xmark" size={17} tintColorClassName="accent-foreground" />
           </RowPressable>
-        )}
-      </View>
+        </View>
+      )}
+      <OpenClawToolLinks selected={section} onSelect={select} />
       {section === "usage" || section === "plugins" || section === "automations" ? (
         <OpenClawDashboard
           key={section}
