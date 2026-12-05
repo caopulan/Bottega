@@ -21,6 +21,7 @@ export const flag = Schema.optional(Schema.NullOr(Schema.Boolean));
 export const Roster = Schema.Struct({
   defaultId: Schema.String,
   mainKey: Schema.String,
+  scope: Schema.optional(Schema.Literals(["per-sender", "global"])),
   agents: Schema.Array(
     Schema.Struct({
       id: Schema.String,

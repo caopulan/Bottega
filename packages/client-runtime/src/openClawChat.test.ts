@@ -1,6 +1,33 @@
 import { expect, it } from "@effect/vitest";
 import type { OpenClawChat } from "@t3tools/contracts";
-import { editOpenClawDraft, prepareOpenClawDraft, reduceOpenClawChat } from "./openClawChat.ts";
+import {
+  editOpenClawDraft,
+  openClawMainSessionKey,
+  openClawSessionRows,
+  prepareOpenClawDraft,
+  reduceOpenClawChat,
+} from "./openClawChat.ts";
+
+it("pins the same main conversation even when a page omits it or another chat is named main", () => {
+  const agent = { id: "research", name: "Research" };
+  const key = openClawMainSessionKey(agent);
+  expect(key).toBe("agent:research:main");
+  expect(openClawMainSessionKey({ ...agent, mainSessionKey: "global" })).toBe("global");
+  const child = {
+    key: "agent:research:review",
+    title: "main",
+    sessionId: "review",
+    updatedAt: 9,
+    active: false,
+  };
+  const main = { ...child, key, title: "From another channel", active: true };
+  expect(openClawSessionRows(key, [child, main]).map((s) => [s.key, s.title, s.active])).toEqual([
+    [key, "main", true],
+    [child.key, "main", false],
+  ]);
+  expect(openClawSessionRows(key, [child]).map((s) => s.key)).toEqual([key, child.key]);
+  expect(openClawSessionRows(key, []).map((s) => s.key)).toEqual([key]);
+});
 
 it("keeps interleaved runs separate and restores the Gateway snapshot after reconnect", () => {
   const history: typeof OpenClawChat.Type = {

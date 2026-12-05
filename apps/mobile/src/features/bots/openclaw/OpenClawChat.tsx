@@ -12,10 +12,12 @@ import {
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, type ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { uuidv4 } from "../../../lib/uuid";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -118,6 +120,7 @@ export function OpenClawChatView({
 }) {
   const gt = useGT();
   const inset = useSafeAreaInsets();
+  const headerOverlap = useBarOverlap();
   const markdown = useMarkdownPreviewStyles();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null),
     atEnd = useRef(true);
@@ -152,13 +155,15 @@ export function OpenClawChatView({
       className="flex-1"
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ScrollView
+      <ScreenScrollView
         ref={scroll}
         className="flex-1"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="gap-3 px-4 py-3"
+        contentInsetAdjustmentBehavior="never"
+        contentContainerClassName="gap-3 px-4 pb-3"
+        contentContainerStyle={{ paddingTop: headerOverlap + 12 }}
+        scrollIndicatorInsets={{ top: headerOverlap }}
         scrollEventThrottle={64}
         onScroll={({ nativeEvent: e }) => {
           atEnd.current =
@@ -282,7 +287,7 @@ export function OpenClawChatView({
             )}
           </>
         )}
-      </ScrollView>
+      </ScreenScrollView>
       <View
         className="gap-2 border-t border-border bg-screen px-3 pt-2"
         style={{ paddingBottom: Math.max(8, inset.bottom) }}

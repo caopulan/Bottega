@@ -1,3 +1,4 @@
+import { openClawMainSessionKey, openClawProjectName } from "@t3tools/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type StaticScreenProps,
@@ -7,7 +8,6 @@ import {
 import {
   EnvironmentId,
   offersBots,
-  openClawAllows,
   type OpenClawConfigure,
   type OpenClawDirectory,
 } from "@t3tools/contracts";
@@ -18,23 +18,20 @@ import { AppBar } from "../../../components/ui/AppBar";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
-import { SymbolView } from "../../../components/ui/AppSymbol";
-import { RowPressable } from "../../../components/ui/RowPressable";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
-import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { loopbackUrlForDevice } from "../../browser/browserTabs";
 import { OpenClawChatView } from "./OpenClawChat";
 import { OpenClawSkillsView, OpenClawFileView } from "./OpenClawFiles";
+import { OpenClawProjectRow, OpenClawSessionList } from "./OpenClawSessions";
 import { OpenClawJobsView } from "./OpenClawJobs";
 import {
   Field,
   Loading,
   Notice,
-  Pages,
   useOpenClawCommand,
   useOpenClawNavigation,
   type AgentRef,
@@ -85,7 +82,15 @@ export function OpenClawDirectoryRows({
     )
       return null;
     return route.params.environmentId === env && route.params.bindingId === data?.bindingId
-      ? route.params.agentId
+      ? {
+          agentId: route.params.agentId,
+          currentSession:
+            "sessionKey" in route.params && typeof route.params.sessionKey === "string"
+              ? route.params.sessionKey
+              : "view" in route.params && route.params.view === "agent"
+                ? undefined
+                : null,
+        }
       : null;
   });
   if (!data) return compact ? null : <Notice text={error} />;
@@ -95,50 +100,6 @@ export function OpenClawDirectoryRows({
   );
   const bindingId = data.bindingId;
   const showGateway = !compact && !term && (canConfigure || bindingId !== null);
-  if (compact && bindingId)
-    return (
-      <View className="gap-0.5">
-        {agents.slice(0, 5).map((agent) => (
-          <RowPressable
-            key={agent.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active === agent.id }}
-            className={
-              "min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 py-1.5" +
-              (active === agent.id ? " bg-thread-selected" : "")
-            }
-            interactionClassName={drawer ? "bg-thread-hover" : "bg-row-hover"}
-            onPress={() => go({ view: "agent", bindingId, agentId: agent.id })}
-          >
-            <SymbolView
-              name="robot"
-              size={14}
-              tintColorClassName={
-                drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-              }
-            />
-            <AppText
-              numberOfLines={1}
-              className={drawer ? "shrink text-sm text-drawer-foreground" : "shrink text-sm"}
-            >
-              {agent.name}
-            </AppText>
-            <AppText
-              numberOfLines={1}
-              className={
-                drawer
-                  ? "flex-1 text-xs text-drawer-foreground-muted"
-                  : "flex-1 text-xs text-foreground-muted"
-              }
-            >
-              {environmentLabel
-                ? gt("OpenClaw · {environment}", { environment: environmentLabel })
-                : "OpenClaw"}
-            </AppText>
-          </RowPressable>
-        ))}
-      </View>
-    );
   if (!showGateway && !agents.length) return null;
   return (
     <View className="gap-0.5">
@@ -150,22 +111,21 @@ export function OpenClawDirectoryRows({
           onPress={() => go({ view: "gateway" })}
         />
       )}
-      {agents.map(
-        (agent) =>
-          bindingId && (
-            <ListActionRow
-              key={agent.id}
-              label={agent.name}
-              description={
-                environmentLabel
-                  ? gt("OpenClaw · {environment}", { environment: environmentLabel })
-                  : "OpenClaw"
-              }
-              icon="robot"
-              onPress={() => go({ view: "agent", bindingId, agentId: agent.id })}
-            />
-          ),
-      )}
+      {bindingId &&
+        (compact ? agents.slice(0, 5) : agents).map((agent) => (
+          <OpenClawProjectRow
+            key={JSON.stringify([bindingId, agent.id])}
+            env={env}
+            bindingId={bindingId}
+            agent={agent}
+            scopes={data.scopes}
+            compact={compact}
+            drawer={drawer}
+            environmentLabel={environmentLabel}
+            active={active?.agentId === agent.id}
+            currentSession={active?.currentSession}
+          />
+        ))}
     </View>
   );
 }
@@ -329,7 +289,7 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
         directory.agents.map((agent) => (
           <ListActionRow
             key={agent.id}
-            label={agent.name}
+            label={openClawProjectName(agent)}
             icon="robot"
             onPress={() => go({ view: "agent", bindingId: bind, agentId: agent.id })}
           />
@@ -338,93 +298,15 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
   );
 }
 
-function Sessions({
-  env,
-  target,
-  scopes,
-}: {
-  env: EnvironmentId;
-  target: AgentRef;
-  scopes: readonly string[];
-}) {
-  const gt = useGT(),
-    go = useOpenClawNavigation(env);
-  const [offset, setOffset] = useState(0),
-    [requestId, setRequestId] = useState(uuidv4);
-  const q = useEnvironmentQuery(
-    serverEnvironment.openClawSessions({
-      environmentId: env,
-      input: { ...target, offset, limit: 30 },
-    }),
-  );
-  const command = useOpenClawCommand(env, serverEnvironment.openClawOperate);
-  const canCreate =
-    useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env)) &&
-    openClawAllows(scopes, "chat");
-  return (
-    <>
-      {canCreate && (
-        <Button
-          label={gt("New chat")}
-          icon="plus"
-          tone="primary"
-          loading={command.busy}
-          onPress={() =>
-            void command.run(
-              {
-                ...target,
-                kind: "create",
-                requestId,
-              },
-              (r) => {
-                setRequestId(uuidv4());
-                go({ ...target, view: "chat", sessionKey: r.sessionKey });
-              },
-            )
-          }
-        />
-      )}
-      <Notice text={command.error} />
-      {!q.data ? (
-        <Loading error={q.error} retry={q.refresh} />
-      ) : (
-        <>
-          {q.data.sessions.map((s) => (
-            <ListActionRow
-              key={s.key}
-              label={s.title || gt("New conversation")}
-              icon="text.bubble"
-              description={[
-                s.active ? gt("Running") : null,
-                s.updatedAt ? new Date(s.updatedAt).toLocaleString() : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              onPress={() =>
-                go({
-                  ...target,
-                  view: "chat",
-                  sessionKey: s.key,
-                  title: s.title || gt("New conversation"),
-                })
-              }
-            />
-          ))}
-          {!q.data.sessions.length && <Notice text={gt("No conversations yet.")} />}
-          <Pages offset={offset} size={30} hasMore={q.data.hasMore} change={setOffset} />
-        </>
-      )}
-    </>
-  );
-}
-
 function AgentWorkspace({
   env,
   target,
+  mainKey,
   directory,
 }: {
   env: EnvironmentId;
   target: AgentRef;
+  mainKey: string;
   directory: Directory;
 }) {
   const gt = useGT();
@@ -448,7 +330,12 @@ function AgentWorkspace({
         ))}
       </View>
       {tab === "chats" ? (
-        <Sessions env={env} target={target} scopes={directory.scopes} />
+        <OpenClawSessionList
+          env={env}
+          target={target}
+          mainKey={mainKey}
+          scopes={directory.scopes}
+        />
       ) : tab === "jobs" ? (
         <OpenClawJobsView env={env} target={target} scopes={directory.scopes} />
       ) : tab === "skills" ? (
@@ -471,6 +358,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     nav = useNavigation(),
     p = route.params;
   const env = EnvironmentId.make(p.environmentId);
+  const go = useOpenClawNavigation(env);
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
   const supported = offersBots(config) && config?.openClawBots === true;
   const q = useEnvironmentQuery(
@@ -489,22 +377,36 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
       notice = [names[directory.state], directory.detail].filter(Boolean).join(" · ");
     else if (!agent) notice = gt("This agent is no longer available.");
   }
+  const mainKey = agent && openClawMainSessionKey(agent);
+  const chat = p.view === "chat" || p.view === "agent";
+  const sessionKey = p.view === "chat" ? p.sessionKey : mainKey;
+  const projectName = agent ? openClawProjectName(agent) : "OpenClaw";
+  const chatTitle =
+    p.view === "chat" ? p.title || (p.sessionKey === mainKey ? "main" : gt("Chat")) : "main";
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={
-          p.view === "chat"
-            ? p.title || agent?.name || gt("Chat")
-            : agent?.name || gt("OpenClaw Gateway")
+        title={chat ? chatTitle : p.view === "gateway" ? gt("OpenClaw Gateway") : projectName}
+        subtitle={chat ? projectName : undefined}
+        actions={
+          chat
+            ? [
+                {
+                  icon: "bubble.left.and.bubble.right",
+                  accessibilityLabel: gt("Conversations"),
+                  onPress: () =>
+                    go({ view: "sessions", bindingId: p.bindingId, agentId: p.agentId }),
+                },
+              ]
+            : []
         }
-        subtitle={p.view === "gateway" ? undefined : "OpenClaw"}
         onBack={() => nav.goBack()}
       />
-      {p.view === "chat" ? (
+      {chat && sessionKey ? (
         <OpenClawChatView
-          key={JSON.stringify([p.bindingId, p.agentId, p.sessionKey])}
+          key={JSON.stringify([p.bindingId, p.agentId, sessionKey])}
           env={env}
-          target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey: p.sessionKey }}
+          target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey }}
           scopes={directory?.scopes ?? []}
           available={notice === null}
           connectionNotice={notice}
@@ -523,14 +425,15 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
             <Notice text={notice} />
           ) : p.view === "gateway" ? (
             <Gateway key={directory.bindingId ?? "new"} env={env} directory={directory} />
-          ) : (
+          ) : agent ? (
             <AgentWorkspace
               key={JSON.stringify([p.bindingId, p.agentId])}
               env={env}
               target={{ bindingId: p.bindingId, agentId: p.agentId }}
+              mainKey={openClawMainSessionKey(agent)}
               directory={directory}
             />
-          )}
+          ) : null}
         </ScreenScrollView>
       )}
     </View>

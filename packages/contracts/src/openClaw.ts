@@ -31,8 +31,9 @@ export const OpenClawDirectory = Schema.Struct({
   publicConsoleUrl: NullableString,
   detail: NullableString,
   scopes: Schema.Array(Schema.String),
-  agents: Schema.Array(OpenClawAgent),
+  agents: Schema.Array(Schema.Struct({ ...OpenClawAgent.fields, mainSessionKey: Optional(Key) })),
 });
+export type OpenClawDirectoryAgent = (typeof OpenClawDirectory.Type.agents)[number];
 export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
 export const OpenClawSessionRef = Schema.Struct({ ...OpenClawAgentRef.fields, sessionKey: Key });
 export const OpenClawSessionsInput = Schema.Struct({

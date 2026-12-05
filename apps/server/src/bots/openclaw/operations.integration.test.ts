@@ -140,6 +140,17 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await childExit;
     if (root) await NodeFSP.rm(root, { recursive: true, force: true });
   });
+  it("opens each assistant's main chat before any other conversation exists", async () => {
+    const agents = await operations.agents();
+    for (const agentId of ["main", "second"]) {
+      const sessionKey = `agent:${agentId}:main`;
+      expect(agents.find((a) => a.id === agentId)?.mainSessionKey).toBe(sessionKey);
+      await expect(operations.chat({ ...target, agentId, sessionKey })).resolves.toMatchObject({
+        sessionKey,
+        messages: [],
+      });
+    }
+  });
   it("resumes a retried conversation and admits each human decision only in its own conversation", async () => {
     const created = await operations.operate({ ...target, kind: "create", requestId: "one" });
     const retry = await operations.operate({ ...target, kind: "create", requestId: "one" });

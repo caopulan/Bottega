@@ -1,4 +1,37 @@
-import type { OpenClawChat, OpenClawChatUpdate } from "@t3tools/contracts";
+import type {
+  OpenClawAgent,
+  OpenClawDirectoryAgent,
+  OpenClawChat,
+  OpenClawChatUpdate,
+  OpenClawSessions,
+} from "@t3tools/contracts";
+
+export function openClawMainSessionKey(
+  agent: Pick<OpenClawDirectoryAgent, "id" | "mainSessionKey">,
+) {
+  return agent.mainSessionKey ?? `agent:${agent.id}:main`;
+}
+
+export function openClawProjectName(agent: typeof OpenClawAgent.Type) {
+  return agent.id === "main" && agent.name === "main" ? "OpenClaw" : agent.name;
+}
+
+export function openClawSessionRows(
+  mainKey: string,
+  sessions: typeof OpenClawSessions.Type.sessions,
+) {
+  const main = sessions.find((session) => session.key === mainKey);
+  return [
+    {
+      key: mainKey,
+      title: "main",
+      sessionId: main?.sessionId ?? null,
+      active: main?.active ?? false,
+      updatedAt: main?.updatedAt ?? 0,
+    },
+    ...sessions.filter((session) => session.key !== mainKey),
+  ];
+}
 
 export interface OpenClawMessageDraft {
   readonly text: string;

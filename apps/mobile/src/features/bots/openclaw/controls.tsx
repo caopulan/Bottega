@@ -18,7 +18,8 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 export type AgentRef = typeof OpenClawAgentRef.Type;
 export type WorkspacePage =
   | { view: "gateway" }
-  | (AgentRef & ({ view: "agent" } | { view: "chat"; sessionKey: string; title?: string }));
+  | (AgentRef &
+      ({ view: "agent" | "sessions" } | { view: "chat"; sessionKey: string; title?: string }));
 export type WorkspaceParams = WorkspacePage & { environmentId: string };
 
 export function useOpenClawNavigation(env: EnvironmentId) {
