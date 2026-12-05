@@ -50,10 +50,8 @@ body {
   font-size: 0.8125rem;
 }
 
-html.openclaw-native-ios {
-  --panel-control-size: 44px;
-}
-html.openclaw-native-android {
+/* WebKit can fit the layout viewport to the narrower native sheet. */
+html:is(.openclaw-native-ios, .openclaw-native-android) {
   --panel-control-size: 48px;
 }
 html:is(.openclaw-native-ios, .openclaw-native-android) openclaw-plugins-page {
