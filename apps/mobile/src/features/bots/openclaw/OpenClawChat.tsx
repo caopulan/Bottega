@@ -112,12 +112,16 @@ export function OpenClawChatView({
   scopes,
   available,
   connectionNotice,
+  draft,
+  changeDraft,
 }: {
   env: EnvironmentId;
   target: Session;
   scopes: readonly string[];
   available: boolean;
   connectionNotice: string | null;
+  draft: OpenClawMessageDraft | null;
+  changeDraft: (draft: OpenClawMessageDraft | null, expectedRequest?: string) => void;
 }) {
   const gt = useGT();
   const inset = useSafeAreaInsets();
@@ -141,7 +145,6 @@ export function OpenClawChatView({
   const chat = allowed && openClawAllows(scopes, "chat");
   const canAnswer = allowed && openClawAllows(scopes, "question");
   const canApprove = allowed && openClawAllows(scopes, "approval");
-  const [draft, setDraft] = useState<OpenClawMessageDraft | null>(null);
   const delivery = prepareOpenClawDraft(draft, c);
 
   const destination = { ...target, ...(c?.sessionId ? { sessionId: c.sessionId } : {}) };
@@ -307,7 +310,7 @@ export function OpenClawChatView({
             />
             <Button
               label={gt("Use this session")}
-              onPress={() => setDraft({ ...draft, sessionId: c.sessionId, requestId: uuidv4() })}
+              onPress={() => changeDraft({ ...draft, sessionId: c.sessionId, requestId: uuidv4() })}
             />
           </View>
         )}
@@ -321,7 +324,7 @@ export function OpenClawChatView({
             placeholder={gt("Message")}
             onChangeText={(value) => {
               const next = { text: value, sessionId: c?.sessionId ?? null, requestId: uuidv4() };
-              setDraft((previous) => editOpenClawDraft(previous, next));
+              changeDraft(editOpenClawDraft(draft, next));
             }}
             editable={!cmd.busy}
           />
@@ -334,7 +337,7 @@ export function OpenClawChatView({
             onPress={() => {
               if (delivery?.kind !== "send") return;
               void cmd.run({ ...target, ...delivery }, () => {
-                setDraft((current) => (current?.requestId === delivery.requestId ? null : current));
+                changeDraft(null, delivery.requestId);
                 atEnd.current = true;
               });
             }}

@@ -1,15 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type OpenClawToolSection,
-  openClawMainSessionKey,
-  openClawProjectName,
-  openClawSessionRows,
-} from "@t3tools/client-runtime/openClawChat";
-import {
-  openClawAllows,
-  type EnvironmentId,
-  type OpenClawDirectoryAgent,
-} from "@t3tools/contracts";
+import { openClawSessionRows } from "@t3tools/client-runtime/openClawChat";
+import { openClawAllows, type EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -19,7 +10,6 @@ import { Button } from "../../../components/ui/Button";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
-import { OpenClawToolLinks } from "./OpenClawToolLinks";
 import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
@@ -133,121 +123,6 @@ export function OpenClawSessionList({
         />
       )}
       <Notice text={command.error} />
-    </View>
-  );
-}
-
-export function OpenClawProjectRow({
-  env,
-  bindingId,
-  agent,
-  scopes,
-  active,
-  currentSession,
-  selectedTool,
-  onSelectTool,
-  compact,
-  drawer,
-  environmentLabel,
-}: {
-  env: EnvironmentId;
-  bindingId: string;
-  agent: OpenClawDirectoryAgent;
-  scopes: readonly string[];
-  active: boolean;
-  currentSession: string | null | undefined;
-  selectedTool: OpenClawToolSection | undefined;
-  onSelectTool: (section: OpenClawToolSection) => void;
-  compact: boolean;
-  drawer: boolean;
-  environmentLabel?: string | undefined;
-}) {
-  const gt = useGT();
-  const go = useOpenClawNavigation(env);
-  const [fold, setFold] = useState<boolean>();
-  const expanded = fold ?? active;
-  const target = { bindingId, agentId: agent.id };
-  const mainKey = openClawMainSessionKey(agent);
-  const selected = active && currentSession !== null ? (currentSession ?? mainKey) : undefined;
-  const name = openClawProjectName(agent);
-  const detail =
-    name === "OpenClaw"
-      ? environmentLabel
-      : environmentLabel
-        ? gt("OpenClaw · {environment}", { environment: environmentLabel })
-        : "OpenClaw";
-  const tint = drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
-  return (
-    <View>
-      <View className="flex-row items-center">
-        <RowPressable
-          accessibilityRole="button"
-          accessibilityLabel={name}
-          accessibilityState={{ selected: !expanded && selected === mainKey }}
-          className={cn(
-            "min-h-[44px] android:min-h-[48px] flex-1 flex-row items-center gap-2 rounded-lg px-2",
-            !expanded && selected === mainKey && "bg-thread-selected",
-          )}
-          interactionClassName={drawer ? "bg-thread-hover" : "bg-row-hover"}
-          onPress={() => go({ ...target, view: "chat", sessionKey: mainKey, title: "main" })}
-        >
-          <SymbolView name="robot" size={compact ? 15 : 18} tintColorClassName={tint} />
-          <AppText
-            className={cn(
-              "shrink font-t3-medium",
-              compact && "text-sm",
-              drawer && "text-drawer-foreground",
-            )}
-            numberOfLines={1}
-          >
-            {name}
-          </AppText>
-          {detail && (
-            <AppText
-              numberOfLines={1}
-              className={cn(
-                "flex-1 text-xs",
-                drawer ? "text-drawer-foreground-muted" : "text-foreground-muted",
-              )}
-            >
-              {detail}
-            </AppText>
-          )}
-        </RowPressable>
-        <RowPressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Conversations") + " · " + name}
-          accessibilityState={{ expanded }}
-          className="size-[44px] android:size-[48px] items-center justify-center"
-          onPress={() => setFold(!expanded)}
-        >
-          <SymbolView
-            name={expanded ? "chevron.down" : "chevron.right"}
-            size={14}
-            tintColorClassName={tint}
-          />
-        </RowPressable>
-      </View>
-      {expanded && (
-        <View className="ml-4 border-l border-border pl-2">
-          <OpenClawToolLinks
-            compact
-            drawer={drawer}
-            selected={selectedTool}
-            onSelect={onSelectTool}
-          />
-          <View className="my-1 border-t border-border" />
-          <OpenClawSessionList
-            env={env}
-            target={target}
-            mainKey={mainKey}
-            scopes={scopes}
-            selected={selected}
-            compact
-            drawer={drawer}
-          />
-        </View>
-      )}
     </View>
   );
 }

@@ -14,12 +14,13 @@ import {
 import { AppText, AppTextInput, type AppTextInputProps } from "../../../components/ui/AppText";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { Button } from "../../../components/ui/Button";
+import { selectWorkspaceDetail } from "../../layout/workspace/workspace-detail-selection";
 import { useAtomCommand } from "../../../state/use-atom-command";
 
 export type AgentRef = typeof OpenClawAgentRef.Type;
 export type WorkspacePage =
   | { view: "gateway" }
-  | (AgentRef & { panel?: OpenClawToolsPanel } & (
+  | (AgentRef & { panel?: OpenClawToolsPanel | "chats" } & (
         | { view: "agent" | "sessions" }
         | { view: "chat"; sessionKey: string; title?: string }
       ));
@@ -29,10 +30,15 @@ export function useOpenClawNavigation(env: EnvironmentId) {
   const nav = useNavigation();
   return (page: WorkspacePage) =>
     nav.dispatch(
-      StackActions.push("OpenClawWorkspace", {
-        environmentId: env,
-        ...page,
-      } satisfies WorkspaceParams),
+      page.view === "gateway"
+        ? StackActions.push("OpenClawWorkspace", {
+            environmentId: env,
+            ...page,
+          } satisfies WorkspaceParams)
+        : selectWorkspaceDetail({
+            name: "OpenClawWorkspace",
+            params: { environmentId: env, ...page },
+          }),
     );
 }
 

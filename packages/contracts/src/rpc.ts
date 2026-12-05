@@ -570,6 +570,7 @@ import {
 } from "./botGitHub.ts";
 export const WS_METHODS = {
   openClawDirectory: "openClaw.directory",
+  openClawDashboard: "openClaw.dashboard",
   openClawSessions: "openClaw.sessions",
   openClawChat: "openClaw.chat",
   openClawJobs: "openClaw.jobs",
@@ -2611,6 +2612,12 @@ const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecyc
 });
 
 const openClawRpcError = Schema.Union([OpenClaw.OpenClawError, EnvironmentAuthorizationError]);
+const WsOpenClawDashboardRpc = Rpc.make(WS_METHODS.openClawDashboard, {
+  payload: OpenClaw.OpenClawDashboardInput,
+  success: OpenClaw.OpenClawDashboardPage,
+  stream: true,
+  error: openClawRpcError,
+});
 const WsOpenClawDirectoryRpc = Rpc.make(WS_METHODS.openClawDirectory, {
   payload: Schema.Struct({}),
   success: OpenClaw.OpenClawDirectory,
@@ -3172,6 +3179,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsOpenClawDirectoryRpc,
+  WsOpenClawDashboardRpc,
   WsOpenClawSessionsRpc,
   WsOpenClawChatRpc,
   WsOpenClawJobsRpc,

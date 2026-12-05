@@ -8,6 +8,7 @@ import * as PubSub from "effect/PubSub";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import { dashboardThread } from "../bots/openclaw/dashboard.ts";
 import * as PreviewManager from "./Manager.ts";
 
 const DRAIN_LIMIT = 100;
@@ -37,6 +38,36 @@ const layer = PreviewManager.layer.pipe(
 );
 
 it.layer(layer)("PreviewManager", (it) => {
+  it.effect("keeps dashboard tabs out of ordinary preview lists and editing commands", () =>
+    Effect.gen(function* () {
+      const manager = yield* PreviewManager.PreviewManager;
+      const threadId = dashboardThread("a signed in device", "gateway");
+      const url = "http://localhost:7890/";
+      const tab = yield* manager.open({
+        threadId,
+        runtime: "server",
+        url,
+        openClawDashboard: {
+          consoleUrl: url,
+          gatewayUrl: "ws://localhost:7890/",
+          language: "en",
+          platform: "macos",
+        },
+      });
+      expect((yield* manager.list({ threadId })).sessions).toEqual([]);
+      expect((yield* manager.list({ threadId, internal: true })).sessions).toEqual([tab]);
+      const input = { threadId, tabId: tab.tabId };
+      for (const operation of [
+        manager.open({ threadId, url }),
+        manager.close(input),
+        manager.resize({ ...input, viewport: { _tag: "fill" } }),
+      ]) {
+        expect((yield* Effect.exit(operation.pipe(Effect.asVoid)))._tag).toBe("Failure");
+      }
+      yield* manager.close({ ...input, dashboardOwner: true });
+      expect((yield* manager.list({ threadId, internal: true })).sessions).toEqual([]);
+    }),
+  );
   it.effect("keeps one ShowAI tab per thread, project and page under simultaneous opens", () =>
     Effect.gen(function* () {
       const manager = yield* PreviewManager.PreviewManager;

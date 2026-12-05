@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { openClawSessionRows } from "@t3tools/client-runtime/openClawChat";
 import { openClawAllows } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -9,23 +9,32 @@ import { randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../../ui/button";
-import { agentSearch, ClawNotice, ClawPages, type AgentTarget, useClawMutation } from "./shared";
+import {
+  agentSearch,
+  ClawNotice,
+  ClawPages,
+  type AgentTarget,
+  type AgentView,
+  useClawMutation,
+} from "./shared";
 
 export function OpenClawSessionList({
   target,
   mainKey,
   scopes,
   selected,
-  onSelect,
+  panel,
+  onOpen,
 }: {
   target: AgentTarget;
   mainKey: string;
   scopes: readonly string[];
   selected?: string | undefined;
-  onSelect?: (() => void) | undefined;
+  panel?: AgentView | undefined;
+  onOpen: (session: string) => void;
 }) {
   const gt = useGT();
-  const navigate = useNavigate();
+
   const [offset, setOffset] = useState(0);
   const [requestId, setRequestId] = useState(randomUUID);
   const size = 12;
@@ -45,10 +54,15 @@ export function OpenClawSessionList({
             <Link
               key={s.key}
               to="/bots"
-              search={agentSearch(target, s.key)}
+              search={agentSearch(target, s.key, panel)}
               title={s.title || s.key}
               aria-current={s.key === selected ? "page" : undefined}
-              onClick={onSelect}
+              onClick={(e) => {
+                if (!e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey) {
+                  e.preventDefault();
+                  onOpen(s.key);
+                }
+              }}
               className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-accent"
             >
               <Icon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -78,8 +92,7 @@ export function OpenClawSessionList({
           onClick={() =>
             void create.submit({ kind: "create", ...target.agent, requestId }, (receipt) => {
               setRequestId(randomUUID());
-              onSelect?.();
-              void navigate({ to: "/bots", search: agentSearch(target, receipt.sessionKey) });
+              onOpen(receipt.sessionKey);
             })
           }
         >

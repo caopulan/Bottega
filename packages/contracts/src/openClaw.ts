@@ -35,6 +35,13 @@ export const OpenClawDirectory = Schema.Struct({
 });
 export type OpenClawDirectoryAgent = (typeof OpenClawDirectory.Type.agents)[number];
 export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
+export const OpenClawDashboardInput = Schema.Struct({
+  ...OpenClawAgentRef.fields,
+  page: Schema.Literals(["usage", "plugins", "automations"]),
+  platform: Schema.Literals(["macos", "ios", "android"]),
+  language: bounded(64),
+});
+export const OpenClawDashboardPage = Schema.Struct({ threadId: ThreadId, tabId: Id });
 export const OpenClawSessionRef = Schema.Struct({ ...OpenClawAgentRef.fields, sessionKey: Key });
 export const OpenClawSessionsInput = Schema.Struct({
   ...OpenClawAgentRef.fields,

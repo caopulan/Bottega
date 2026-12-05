@@ -97,6 +97,12 @@ function BotSection({
     const route = state.routes[state.index];
     return route?.params && "environmentId" in route.params ? route.params.environmentId : null;
   });
+  const clawHosts = useAtomValue(
+    serverEnvironment.openClawHosts(
+      JSON.stringify(ids.filter((id) => configs.get(id)?.openClawBots)),
+    ),
+  );
+  const clawHost = clawHosts.find((id) => id === routeEnvironment) ?? clawHosts[0];
   const createEnvironment =
     writableEnvironments.find((id) => id === routeEnvironment) ?? writableEnvironments[0];
 
@@ -248,17 +254,14 @@ function BotSection({
               </View>
             );
           })}
-          {ids
-            .filter((id) => configs.get(id)?.openClawBots)
-            .map((id) => (
-              <OpenClawDirectoryRows
-                key={id}
-                env={id}
-                compact
-                drawer={sidebar}
-                environmentLabel={ids.length > 1 ? environmentLabel(id) : undefined}
-              />
-            ))}
+          {clawHost && (
+            <OpenClawDirectoryRows
+              env={clawHost}
+              compact
+              drawer={sidebar}
+              environmentLabel={clawHosts.length > 1 ? environmentLabel(clawHost) : undefined}
+            />
+          )}
           {total > 5 ? (
             <Pressable
               accessibilityRole="button"

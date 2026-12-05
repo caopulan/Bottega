@@ -53,6 +53,12 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
   const selected = match?.search;
   const configs = useServerConfigs();
   const selectedEnvironment = usePreferredBotHost(ids, selected?.env);
+  const clawHosts = useAtomValue(
+    serverEnvironment.openClawHosts(
+      JSON.stringify(ids.filter((id) => configs.get(id)?.openClawBots)),
+    ),
+  );
+  const clawHost = usePreferredBotHost(clawHosts, selected?.env);
   const createEnvironment = usePreferredBotHost(useWritableBotHosts(), selected?.env);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   return (
@@ -154,11 +160,7 @@ function BotSection({ ids }: { ids: readonly EnvironmentId[] }) {
               </div>
             );
           })}
-          {ids
-            .filter((id) => configs.get(id)?.openClawBots)
-            .map((env) => (
-              <OpenClawSidebarRows key={env} env={env} showHost={ids.length > 1} />
-            ))}
+          {clawHost && <OpenClawSidebarRows env={clawHost} showHost={clawHosts.length > 1} />}
           {selected?.bot &&
             selectedEnvironment &&
             configs.get(selectedEnvironment)?.botChatSessions &&

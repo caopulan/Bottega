@@ -6,11 +6,22 @@ import type {
   OpenClawSessions,
 } from "@t3tools/contracts";
 
-export const OPENCLAW_TOOL_SECTIONS = ["sessions", "memory", "automations", "skills"] as const;
+export const OPENCLAW_TOOL_SECTIONS = [
+  "usage",
+  "plugins",
+  "automations",
+  "memory",
+  "skills",
+  "sessions",
+] as const;
 export type OpenClawToolSection = (typeof OPENCLAW_TOOL_SECTIONS)[number];
 export type OpenClawToolsPanel = "tools" | OpenClawToolSection;
 export function isOpenClawToolsPanel(value: unknown): value is OpenClawToolsPanel {
   return value === "tools" || OPENCLAW_TOOL_SECTIONS.some((section) => section === value);
+}
+
+export function openClawEntryAgent(agents: readonly OpenClawDirectoryAgent[]) {
+  return agents.find((agent) => agent.id === "main") ?? agents[0];
 }
 
 export function openClawMainSessionKey(

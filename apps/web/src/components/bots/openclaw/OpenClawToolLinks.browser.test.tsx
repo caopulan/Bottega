@@ -13,13 +13,15 @@ it("opens the sidebar tools for the current assistant and its selected child con
       }}
       conversation={conversation}
       selected="memory"
-      includeSessions={false}
     />,
   );
   for (const [name, panel] of [
+    ["Usage", "usage"],
+    ["Plugins", "plugins"],
+    ["Automations", "automations"],
     ["Memory", "memory"],
-    ["Scheduled tasks", "automations"],
     ["Skills", "skills"],
+    ["Sessions", "sessions"],
   ] as const) {
     const link = screen.getByRole("link", { name });
     await expect.element(link).toBeVisible();

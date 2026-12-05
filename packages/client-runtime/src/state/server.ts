@@ -1558,6 +1558,21 @@ export function createServerEnvironmentAtoms<R, E>(
     concurrency: configConcurrency,
   });
 
+  const openClawDirectory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:openClaw.directory",
+    tag: WS_METHODS.openClawDirectory,
+    idleTtlMs: 0,
+  });
+  const openClawHosts = Atom.family((key: string) => {
+    const ids: EnvironmentId[] = JSON.parse(key);
+    return Atom.make((get) =>
+      ids.filter((environmentId) => {
+        const directory = AsyncResult.value(get(openClawDirectory({ environmentId, input: {} })));
+        return Option.isSome(directory) && !!directory.value.bindingId;
+      }),
+    );
+  });
+
   return {
     configValueAtom,
     showAiLibrary: createEnvironmentRpcCommand(runtime, {
@@ -1733,9 +1748,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:botGitHub.webhook",
       tag: WS_METHODS.botGitHubWebhook,
     }),
-    openClawDirectory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:openClaw.directory",
-      tag: WS_METHODS.openClawDirectory,
+    openClawDirectory,
+    openClawHosts,
+    openClawDashboard: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.dashboard",
+      tag: WS_METHODS.openClawDashboard,
       idleTtlMs: 0,
     }),
     openClawSessions: createEnvironmentRpcSubscriptionAtomFamily(runtime, {

@@ -131,7 +131,7 @@ function DesktopConsole({
   );
 }
 
-export function OpenClawConsole({
+function OpenClawConsole({
   env,
   directory,
   compact = false,

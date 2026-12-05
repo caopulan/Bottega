@@ -71,6 +71,25 @@ const page = (state: State) => ({
   index: state.index,
 });
 
+it("selects a linked OpenClaw chat in the workspace and keeps Gateway settings as a drill-in", () => {
+  const target = {
+    environmentId: "mac",
+    bindingId: "gateway",
+    agentId: "main",
+    view: "chat",
+    sessionKey: "agent:main:notes",
+  } as const;
+  expect(
+    workspaceDetailLinkAction({
+      routes: [{ name: "Home" }, { name: "OpenClawWorkspace", params: target }],
+    }),
+  ).toEqual(selectWorkspaceDetail({ name: "OpenClawWorkspace", params: target }));
+  expect(
+    workspaceDetailLinkAction({
+      routes: [{ name: "OpenClawWorkspace", params: { environmentId: "mac", view: "gateway" } }],
+    }),
+  ).toBeUndefined();
+});
 describe("selectWorkspaceDetail", () => {
   it("swaps the open thread in place instead of pushing another", () => {
     const first = select(home(), threadA);

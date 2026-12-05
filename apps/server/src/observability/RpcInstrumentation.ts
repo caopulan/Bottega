@@ -116,6 +116,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverSignalProcess]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",
   [WS_METHODS.openClawDirectory]: "bots",
+  [WS_METHODS.openClawDashboard]: "bots",
   [WS_METHODS.openClawSessions]: "bots",
   [WS_METHODS.openClawChat]: "bots",
   [WS_METHODS.openClawJobs]: "bots",
