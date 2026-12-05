@@ -11,9 +11,11 @@ import type { OpenClawChat, OpenClawQuestion } from "@t3tools/contracts";
 import { openClawAllows } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ChevronLeftIcon, LoaderCircleIcon, SquareIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { observeResize } from "~/lib/observeResize";
+import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
@@ -199,7 +201,7 @@ function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   );
 }
 
-export function OpenClawChatView(target: Target) {
+export function OpenClawChatView(target: Target & { viewing: boolean }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
@@ -231,6 +233,41 @@ export function OpenClawChatView(target: Target) {
   const action = useClawMutation(env, serverEnvironment.openClawOperate);
   const scrolling = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const [atLatest, setAtLatest] = useState(true);
+  const windowActivity = useSyncExternalStore(subscribeDocumentActivity, getDocumentActivity);
+  const markRead = useAtomCommand(serverEnvironment.openClawOperate, { reportFailure: false });
+  const sessionId = chat?.sessionId;
+  const marker =
+    target.viewing &&
+    !before &&
+    atLatest &&
+    windowActivity.visible &&
+    windowActivity.focused &&
+    action.allowed &&
+    action.online &&
+    !live.error &&
+    !chat?.active &&
+    openClawAllows(target.scopes, "readReceipt")
+      ? chat?.readMarker
+      : undefined;
+  const markedUnreadAt = marker?.markedUnreadAt;
+  const activityAt = marker?.activityAt;
+  const { agentId, bindingId } = agent;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acknowledge only the unread snapshot visible in this window
+  useEffect(() => {
+    if (sessionId && activityAt !== undefined && markedUnreadAt !== undefined)
+      void markRead({
+        environmentId: env,
+        input: {
+          kind: "read",
+          bindingId,
+          agentId,
+          sessionKey,
+          sessionId,
+          expectedMarkedUnreadAt: markedUnreadAt,
+        },
+      });
+  }, [env, bindingId, agentId, sessionKey, sessionId, markedUnreadAt, activityAt, markRead]);
   const transcript = useRef<HTMLDivElement>(null);
   const streaming = before === undefined ? chat?.liveReplies : undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the live transcript at its tail only while the reader follows it
@@ -262,6 +299,7 @@ export function OpenClawChatView(target: Target) {
         onScroll={(e) => {
           const el = e.currentTarget;
           following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 80;
+          setAtLatest(following.current);
         }}
       >
         <div ref={transcript} className="mx-auto grid w-full max-w-3xl gap-5 px-4 py-5 sm:px-6">

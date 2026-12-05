@@ -7,7 +7,7 @@ import {
   type OpenClawChatInput,
   type OpenClawChatUpdate,
   type OpenClawConfigure,
-  type OpenClawDirectory,
+  OpenClawDirectory,
   type OpenClawFileInput,
   type OpenClawJobsInput,
   OpenClawManage,
@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as Secrets from "../../auth/ServerSecretStore.ts";
 import * as BotStore from "../BotStore.ts";
 import { makeAssignments, type ActiveGateway } from "./assignments.ts";
+import { makeOpenClawActivity } from "./activity.ts";
 import {
   Binding,
   DeviceToken,
@@ -166,6 +167,12 @@ const make = Effect.gen(function* () {
   const configure = Effect.fn("OpenClawBots.configure")(function* (
     input: typeof OpenClawConfigure.Type,
   ) {
+    if (input.kind === "createAgent") {
+      const a = yield* selected(input.bindingId);
+      yield* remote(() => a.operations.createAgent(input));
+      publish({ event: "agents.changed" });
+      return;
+    }
     yield* gate;
     yield* get.pipe(
       Effect.catchIf(
@@ -234,26 +241,60 @@ const make = Effect.gen(function* () {
         ),
       coalesce ? { bufferSize: 1, strategy: "sliding" } : { bufferSize: 256 },
     );
-  const directory = () =>
-    events(
-      (e) => serverUpdate(e) || e.event === "agents.changed" || e.event === "config.changed",
+  const rosterChanged = (e: GatewayEvent) =>
+    serverUpdate(e) || e.event === "agents.changed" || e.event === "config.changed";
+  const directory = yield* Stream.suspend(() => {
+    const activity = makeOpenClawActivity();
+    let roster: Awaited<ReturnType<ActiveGateway["operations"]["agents"]>> | undefined;
+    let needsSnapshot = true;
+    let owner: ActiveGateway | null = null;
+    return events(
+      (e) => rosterChanged(e) || e.event === "sessions.changed" || e.event === "session.message",
+      false,
     ).pipe(
       Stream.mapEffect(
-        Effect.fnUntraced(function* () {
+        Effect.fnUntraced(function* (event): Effect.fn.Return<
+          typeof OpenClawDirectory.Type,
+          OpenClawError
+        > {
           yield* gate;
-          const a = yield* get;
+          const a = yield* get.pipe(Effect.mapError(toError));
+          if (owner !== a) {
+            roster = undefined;
+            owner = a;
+          }
           if (!a) return emptyDirectory;
           const status = a.gateway.status();
           if (status.state !== "ready") return { ...status, agents: [] };
-          return yield* remote(() => a.operations.agents()).pipe(
-            Effect.map((agents) => ({ ...status, agents })),
+          return yield* remote(async () => {
+            const reload = rosterChanged(event) || !roster;
+            if (reload) roster = await a.operations.agents();
+            if (reload || needsSnapshot || !activity.apply(event.payload)) {
+              needsSnapshot = true;
+              await activity.load(a.gateway.request);
+              needsSnapshot = false;
+            }
+            return {
+              ...status,
+              agents: (roster ?? []).map((agent) => {
+                const current = activity.forAgent(agent.id);
+                if (!current) return agent;
+                const mainStatus = activity.sessionStatus(agent.id, agent.mainSessionKey);
+                return { ...agent, activity: current, ...(mainStatus ? { mainStatus } : {}) };
+              }),
+            };
+          }).pipe(
             Effect.catch((error) =>
-              Effect.succeed({ ...status, agents: [], detail: error.message }),
+              Effect.succeed({ ...status, agents: roster ?? [], detail: error.message }),
             ),
           );
         }),
       ),
     );
+  }).pipe(
+    Stream.changesWith(Schema.toEquivalence(OpenClawDirectory)),
+    Stream.share({ capacity: 1, replay: 1 }),
+  );
   const watch = <A>(
     id: string,
     accept: (e: GatewayEvent) => boolean,
@@ -580,7 +621,7 @@ const make = Effect.gen(function* () {
   return {
     panel,
     panelRequest,
-    directory,
+    directory: () => directory,
     sessions,
     chat,
     jobs,

@@ -261,6 +261,7 @@ export function OpenClawWorkspace(
             env={env}
             agent={agent}
             sessionKey={conversation}
+            viewing={!configure && !(presence.present && (sheet || maximized))}
             scopes={scopes}
           />
         )}
@@ -310,6 +311,7 @@ export function OpenClawWorkspace(
                       <OpenClawSessionList
                         target={props}
                         mainKey={mainKey}
+                        mainStatus={currentAgent?.mainStatus}
                         scopes={scopes}
                         selected={conversation}
                         panel={sheet ? "chats" : section}

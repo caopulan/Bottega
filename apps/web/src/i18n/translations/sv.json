@@ -13644,5 +13644,11 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "403fb273740c9f92": "Lägg till agent",
+  "287ad3ab3cdd19ea": "Agent-ID",
+  "ce411e1657018118": "Visningsnamn (valfritt)",
+  "7bfb429740d1c289": "Använd ett ID med små bokstäver, till exempel research eller code-review.",
+  "5b90ce426535845f": "Det finns redan en agent med detta ID.",
+  "377dfc92ccd381a6": "Nytt meddelande"
 }

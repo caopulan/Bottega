@@ -6194,5 +6194,11 @@
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
   "1d7cade347f52bbd": "Autorisations limitées",
-  "e75b02456d027f16": "Vues"
+  "e75b02456d027f16": "Vues",
+  "403fb273740c9f92": "Ajouter un agent",
+  "287ad3ab3cdd19ea": "Identifiant de l’agent",
+  "ce411e1657018118": "Nom affiché (facultatif)",
+  "7bfb429740d1c289": "Utilisez un identifiant en minuscules, comme research ou code-review.",
+  "5b90ce426535845f": "Un agent utilise déjà cet identifiant.",
+  "377dfc92ccd381a6": "Nouveau message"
 }

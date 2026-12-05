@@ -6200,5 +6200,11 @@
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
   "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
   "1d7cade347f52bbd": "Eingeschränkte Berechtigungen",
-  "e75b02456d027f16": "Ansichten"
+  "e75b02456d027f16": "Ansichten",
+  "403fb273740c9f92": "Agent hinzufügen",
+  "287ad3ab3cdd19ea": "Agenten-ID",
+  "ce411e1657018118": "Anzeigename (optional)",
+  "7bfb429740d1c289": "Verwende eine kleingeschriebene ID wie research oder code-review.",
+  "5b90ce426535845f": "Ein Agent mit dieser ID ist bereits vorhanden.",
+  "377dfc92ccd381a6": "Neue Nachricht"
 }

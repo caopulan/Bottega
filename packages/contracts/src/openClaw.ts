@@ -10,6 +10,10 @@ const Optional = Schema.optionalKey;
 const NullableString = Schema.NullOr(Schema.String);
 const Length = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }));
 const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const OpenClawNewAgentId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+);
+export const isOpenClawNewAgentId = Schema.is(OpenClawNewAgentId);
 
 export const OpenClawConfigure = Schema.Union([
   Schema.Struct({
@@ -20,8 +24,18 @@ export const OpenClawConfigure = Schema.Union([
     credential: Optional(bounded(8192)),
   }),
   Schema.Struct({ kind: Schema.Literal("disconnect"), bindingId: Id }),
+  Schema.Struct({
+    kind: Schema.Literal("createAgent"),
+    bindingId: Id,
+    agentId: OpenClawNewAgentId,
+    name: Optional(bounded(180)),
+  }),
 ]);
 export const OpenClawAgent = Schema.Struct({ id: Id, name: Schema.String });
+const OpenClawActivity = Schema.Struct({
+  kind: Schema.Literals(["running", "unread"]),
+  sessionKey: Key,
+});
 export const OpenClawDirectory = Schema.Struct({
   state: Schema.Literals(["unconfigured", "connecting", "ready", "offline", "pairing"]),
   auth: Schema.NullOr(Schema.Literals(["token", "password", "bootstrap"])),
@@ -31,7 +45,15 @@ export const OpenClawDirectory = Schema.Struct({
   publicConsoleUrl: NullableString,
   detail: NullableString,
   scopes: Schema.Array(Schema.String),
-  agents: Schema.Array(Schema.Struct({ ...OpenClawAgent.fields, mainSessionKey: Optional(Key) })),
+  canCreateAgent: Optional(Schema.Boolean),
+  agents: Schema.Array(
+    Schema.Struct({
+      ...OpenClawAgent.fields,
+      mainSessionKey: Optional(Key),
+      activity: Optional(OpenClawActivity),
+      mainStatus: Optional(OpenClawActivity.fields.kind),
+    }),
+  ),
 });
 export type OpenClawDirectoryAgent = (typeof OpenClawDirectory.Type.agents)[number];
 export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
@@ -117,6 +139,7 @@ export const OpenClawSessions = Schema.Struct({
       sessionId: NullableString,
       updatedAt: Schema.Number,
       active: Schema.Boolean,
+      unread: Optional(Schema.Boolean),
     }),
   ),
   hasMore: Schema.Boolean,
@@ -160,6 +183,12 @@ export const OpenClawChat = Schema.Struct({
   ),
   activeRunIds: Schema.Array(Id),
   active: Schema.Boolean,
+  readMarker: Optional(
+    Schema.Struct({
+      markedUnreadAt: Schema.NullOr(Schema.Number),
+      activityAt: Schema.Number,
+    }),
+  ),
   liveReplies: Schema.Array(Schema.Struct({ runId: Id, text: Schema.String })),
   earlier: NullableString,
   questions: Schema.Array(OpenClawQuestion),
@@ -177,6 +206,12 @@ export const OpenClawChatUpdate = Schema.Union([
 const activeTarget = { ...OpenClawSessionRef.fields, sessionId: Optional(Id) };
 export const OpenClawOperate = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("create"), ...OpenClawAgentRef.fields, requestId: Id }),
+  Schema.Struct({
+    kind: Schema.Literal("read"),
+    ...OpenClawSessionRef.fields,
+    sessionId: Id,
+    expectedMarkedUnreadAt: Schema.NullOr(Offset),
+  }),
   Schema.Struct({ kind: Schema.Literal("send"), ...activeTarget, requestId: Id, text: Text }),
   Schema.Struct({ kind: Schema.Literal("stop"), ...activeTarget, runId: Id }),
   Schema.Struct({
@@ -386,6 +421,7 @@ export class OpenClawError extends Schema.TaggedError<OpenClawError>()("OpenClaw
 const gatewayScopes = {
   read: ["operator.read", "operator.write", "operator.sessions.read", "operator.sessions.write"],
   chat: ["operator.write", "operator.sessions.write"],
+  readReceipt: ["operator.write"],
   cron: ["operator.cron", "operator.write"],
   admin: [],
   approval: ["operator.approvals"],

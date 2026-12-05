@@ -1,11 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useMatch } from "@tanstack/react-router";
-import {
-  openClawEntryAgent,
-  openClawMainSessionKey,
-  openClawProjectName,
-} from "@t3tools/client-runtime/openClawChat";
-import type { EnvironmentId, OpenClawDirectoryAgent, OpenClawDirectory } from "@t3tools/contracts";
+import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
+import type { EnvironmentId, OpenClawDirectory } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
@@ -16,7 +12,7 @@ import { useSidebarMobile } from "../../ui/sidebar";
 import { Button } from "../../ui/button";
 import openClawLogo from "../../mcp/logos/openclaw.png";
 import { OpenClawConnection } from "./OpenClawConnection";
-import { agentSearch, ClawNotice, useClawDirectory } from "./shared";
+import { agentSearch, ClawActivity, ClawNotice, useClawDirectory } from "./shared";
 
 type Directory = typeof OpenClawDirectory.Type;
 
@@ -40,30 +36,25 @@ function OpenClawProjectRow({
 }: {
   env: EnvironmentId;
   bindingId: string;
-  agent: OpenClawDirectoryAgent;
+  agent: ReturnType<typeof openClawDirectoryRows>[number];
   compact: boolean;
   hostLabel?: string | undefined;
 }) {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const search = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
-  const active =
-    search?.env === env && search.claw === bindingId && (compact || search.agent === agent.id);
+  const active = search?.env === env && search.claw === bindingId && search.agent === agent.agentId;
   return (
     <Link
       to="/bots"
-      search={agentSearch(
-        { env, agent: { bindingId, agentId: agent.id } },
-        openClawMainSessionKey(agent),
-      )}
+      search={agentSearch({ env, agent: { bindingId, agentId: agent.agentId } }, agent.sessionKey)}
       onClick={compact && isMobile ? () => setOpenMobile(false) : undefined}
       aria-current={active ? "page" : undefined}
       className={`flex min-w-0 items-center gap-2 rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
     >
       <ClawAvatar small={compact} />
-      <span className="min-w-0 truncate font-medium">
-        {compact ? "OpenClaw" : openClawProjectName(agent)}
-      </span>
+      <span className="min-w-0 truncate font-medium">{agent.label}</span>
       {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
+      {agent.status && <ClawActivity status={agent.status} />}
     </Link>
   );
 }
@@ -83,15 +74,22 @@ export function OpenClawDirectoryRows({
 }) {
   const bindingId = directory.bindingId;
   if (!bindingId) return null;
-  const text = query?.trim().toLowerCase() ?? "";
-  const agents = directory.agents.filter((a) =>
-    `OpenClaw ${a.name} ${a.id}`.toLowerCase().includes(text),
-  );
-  const entry =
-    openClawEntryAgent(agents) ?? (compact ? { id: "main", name: "OpenClaw" } : undefined);
-  return (compact ? (entry ? [entry] : []) : agents).map((agent) => (
+  if (compact && !directory.agents.length && !query) {
+    return (
+      <Link
+        to="/bots"
+        search={{ env }}
+        className="flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent"
+      >
+        <ClawAvatar small />
+        OpenClaw
+        {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
+      </Link>
+    );
+  }
+  return openClawDirectoryRows(directory.agents, query).map((agent) => (
     <OpenClawProjectRow
-      key={JSON.stringify([bindingId, agent.id])}
+      key={agent.agentId}
       env={env}
       bindingId={bindingId}
       agent={agent}

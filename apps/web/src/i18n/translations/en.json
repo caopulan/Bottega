@@ -13646,5 +13646,11 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "403fb273740c9f92": "Add agent",
+  "287ad3ab3cdd19ea": "Agent ID",
+  "ce411e1657018118": "Display name (optional)",
+  "7bfb429740d1c289": "Use a lowercase ID such as research or code-review.",
+  "5b90ce426535845f": "An agent with this ID already exists.",
+  "377dfc92ccd381a6": "New message"
 }

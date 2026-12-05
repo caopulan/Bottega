@@ -6202,5 +6202,11 @@
   "856812e7e1fc445e": "Tool calls in chat",
   "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
   "1d7cade347f52bbd": "Limited permissions",
-  "e75b02456d027f16": "Views"
+  "e75b02456d027f16": "Views",
+  "403fb273740c9f92": "Add agent",
+  "287ad3ab3cdd19ea": "Agent ID",
+  "ce411e1657018118": "Display name (optional)",
+  "7bfb429740d1c289": "Use a lowercase ID such as research or code-review.",
+  "5b90ce426535845f": "An agent with this ID already exists.",
+  "377dfc92ccd381a6": "New message"
 }

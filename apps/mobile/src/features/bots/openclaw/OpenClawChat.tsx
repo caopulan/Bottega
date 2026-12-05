@@ -11,7 +11,7 @@ import {
   type OpenClawSessionRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, type ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
@@ -29,6 +29,8 @@ import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { uuidv4 } from "../../../lib/uuid";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useEnvironmentQuery } from "../../../state/query";
+import { useAppActive } from "../../../lib/appState";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import { serverEnvironment } from "../../../state/server";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
 import { Field, Loading, Notice, useOpenClawCommand } from "./controls";
@@ -118,12 +120,14 @@ export function OpenClawChatView({
   target,
   scopes,
   available,
+  viewing,
   connectionNotice,
 }: {
   env: EnvironmentId;
   target: Session;
   scopes: readonly string[];
   available: boolean;
+  viewing: boolean;
   connectionNotice: string | null;
 }) {
   const gt = useGT();
@@ -135,6 +139,7 @@ export function OpenClawChatView({
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null),
     atEnd = useRef(true);
   const [before, setBefore] = useState<string | undefined>();
+  const [atLatest, setAtLatest] = useState(true);
   const q = useEnvironmentQuery(
     available
       ? serverEnvironment.openClawChat({
@@ -148,6 +153,38 @@ export function OpenClawChatView({
   const allowed =
     useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env)) && available && cmd.online;
   const chat = allowed && openClawAllows(scopes, "chat");
+  const foreground = useAppActive();
+  const markRead = useAtomCommand(serverEnvironment.openClawOperate, { reportFailure: false });
+  const marker =
+    viewing &&
+    foreground &&
+    allowed &&
+    !before &&
+    atLatest &&
+    !c?.active &&
+    !q.error &&
+    openClawAllows(scopes, "readReceipt")
+      ? c?.readMarker
+      : undefined;
+  const markedUnreadAt = marker?.markedUnreadAt;
+  const activityAt = marker?.activityAt;
+  const sessionId = c?.sessionId;
+  const { agentId, bindingId, sessionKey } = target;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acknowledge the visible chat only while this screen is in the foreground
+  useEffect(() => {
+    if (sessionId && activityAt !== undefined && markedUnreadAt !== undefined)
+      void markRead({
+        environmentId: env,
+        input: {
+          kind: "read",
+          bindingId,
+          agentId,
+          sessionKey,
+          sessionId,
+          expectedMarkedUnreadAt: markedUnreadAt,
+        },
+      });
+  }, [env, bindingId, agentId, sessionKey, sessionId, markedUnreadAt, activityAt, markRead]);
   const canAnswer = allowed && openClawAllows(scopes, "question");
   const canApprove = allowed && openClawAllows(scopes, "approval");
   const delivery = prepareOpenClawDraft(draft, c);
@@ -179,6 +216,7 @@ export function OpenClawChatView({
         onScroll={({ nativeEvent: e }) => {
           atEnd.current =
             e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y < 80;
+          setAtLatest(atEnd.current);
         }}
         onContentSizeChange={() => {
           if (atEnd.current && !before) scroll.current?.scrollToEnd({ animated: false });

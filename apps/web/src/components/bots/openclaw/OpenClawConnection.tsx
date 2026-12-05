@@ -24,6 +24,7 @@ import { Button } from "../../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { BotSelect } from "../BotSelect";
+import { OpenClawAddAgent } from "./OpenClawAddAgent";
 import { openClawConsoleTarget } from "./consoleTarget";
 import { ClawNotice, useClawMutation } from "./shared";
 
@@ -294,6 +295,7 @@ export function OpenClawConnection({
           <OpenClawConsole env={env} directory={directory} />
         </div>
         <ClawNotice message={directory.detail} />
+        <OpenClawAddAgent key={directory.bindingId} env={env} directory={directory} close={close} />
         {directory.state === "pairing" && (
           <p className="text-sm text-muted-foreground">
             {gt("Approve this T3 device in OpenClaw to finish connecting.")}

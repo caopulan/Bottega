@@ -43,6 +43,7 @@ import {
 import { InspectorSheetContext } from "../../layout/workspace-inspector-sheet";
 import { ConversationAppBar } from "../../threads/ConversationAppBar";
 import { loopbackUrlForDevice } from "../../browser/browserTabs";
+import { OpenClawAddAgent } from "./OpenClawAddAgent";
 import { OpenClawChatView } from "./OpenClawChat";
 import { OpenClawSkillsView, OpenClawFileView } from "./OpenClawFiles";
 import { OpenClawSessionList } from "./OpenClawSessions";
@@ -224,6 +225,7 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
         </>
       )}
       <Notice text={command.error} />
+      {!editing && <OpenClawAddAgent env={env} directory={directory} />}
       {bind &&
         directory.agents.map((agent) => (
           <ListActionRow
@@ -314,6 +316,9 @@ function OpenClawToolsPane({
                 env={env}
                 target={target}
                 mainKey={mainKey}
+                mainStatus={
+                  directory.agents.find((agent) => agent.id === target.agentId)?.mainStatus
+                }
                 selected={sessionKey}
                 compact
                 scopes={directory.scopes}
@@ -345,7 +350,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const routeActive = useNavigationState((state) => state.routes[state.index]?.key === routeKey);
   const env = EnvironmentId.make(p.environmentId);
-  const { panes } = useWorkspacePaneState();
+  const { panes, inspectorSheetOpen } = useWorkspacePaneState();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
   const supported = offersBots(config) && config?.openClawBots === true;
@@ -421,6 +426,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
             target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey }}
             scopes={directory?.scopes ?? []}
             available={notice === null}
+            viewing={tabActive && routeActive && !inspectorSheetOpen}
             connectionNotice={notice}
           />
           {toolsAvailable && mainKey && directory && tabActive && routeActive && (

@@ -4,11 +4,34 @@ import { AtomRegistry } from "effect/reactivity";
 import {
   editOpenClawDraft,
   openClawChatDraft,
+  openClawDirectoryRows,
   openClawMainSessionKey,
   openClawSessionRows,
   prepareOpenClawDraft,
   reduceOpenClawChat,
 } from "./openClawChat.ts";
+
+it("lists each agent with its own destination and distinguishes agents with the same name", () => {
+  const rows = openClawDirectoryRows([
+    { id: "main", name: "main" },
+    {
+      id: "research",
+      name: "Review",
+      activity: { kind: "running", sessionKey: "agent:research:work" },
+    },
+    { id: "editor", name: "Review", activity: { kind: "unread", sessionKey: "global" } },
+  ]);
+  expect(rows).toEqual([
+    { agentId: "main", label: "OpenClaw", sessionKey: "agent:main:main", status: undefined },
+    {
+      agentId: "research",
+      label: "Review (research)",
+      sessionKey: "agent:research:work",
+      status: "running",
+    },
+    { agentId: "editor", label: "Review (editor)", sessionKey: "global", status: "unread" },
+  ]);
+});
 
 it("pins the same main conversation even when a page omits it or another chat is named main", () => {
   const agent = { id: "research", name: "Research" };
@@ -29,6 +52,7 @@ it("pins the same main conversation even when a page omits it or another chat is
   ]);
   expect(openClawSessionRows(key, [child]).map((s) => s.key)).toEqual([key, child.key]);
   expect(openClawSessionRows(key, []).map((s) => s.key)).toEqual([key]);
+  expect(openClawSessionRows(key, [child], "unread")[0]).toMatchObject({ key, unread: true });
 });
 
 it("keeps interleaved runs separate and restores the Gateway snapshot after reconnect", () => {

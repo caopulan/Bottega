@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
-import {
-  openClawEntryAgent,
-  openClawMainSessionKey,
-  openClawProjectName,
-} from "@t3tools/client-runtime/openClawChat";
+import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
@@ -47,63 +43,28 @@ export function OpenClawDirectoryRows({
     serverEnvironment.openClawDirectory({ environmentId: env, input: {} }),
   );
   const canConfigure = useAtomValue(serverEnvironment.openClawConfigure.permissionAtom(env));
-  const active = useNavigationState((state) => {
+  const selectedAgent = useNavigationState((state) => {
     const route = state.routes[state.index];
-    return (
-      route?.name === "OpenClawWorkspace" &&
-      route.params &&
-      "bindingId" in route.params &&
-      route.params.bindingId === data?.bindingId
-    );
+    if (
+      route?.name !== "OpenClawWorkspace" ||
+      !route.params ||
+      !("agentId" in route.params) ||
+      !("environmentId" in route.params) ||
+      route.params.environmentId !== env ||
+      !("bindingId" in route.params) ||
+      route.params.bindingId !== data?.bindingId
+    )
+      return null;
+    return route.params.agentId;
   });
   if (!data) return compact ? null : <Notice text={error} />;
   const term = query.trim().toLowerCase();
-  const agents = data.agents.filter(
-    (a) => !term || [a.id, a.name, "openclaw"].some((v) => v.toLowerCase().includes(term)),
-  );
+  const agents = openClawDirectoryRows(data.agents, term);
   const bindingId = data.bindingId;
-  const entry = openClawEntryAgent(agents) ?? { id: "main", name: "OpenClaw" };
-  if (compact) {
-    if (!bindingId) return null;
-    return (
-      <RowPressable
-        accessibilityRole="button"
-        accessibilityLabel="OpenClaw"
-        accessibilityState={{ selected: !!active }}
-        className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${active ? "bg-thread-selected" : ""}`}
-        onPress={() =>
-          go({
-            view: "chat",
-            bindingId,
-            agentId: entry.id,
-            sessionKey: openClawMainSessionKey(entry),
-            title: "main",
-          })
-        }
-      >
-        <SymbolView
-          name="robot"
-          size={16}
-          tintColorClassName={drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"}
-        />
-        <AppText
-          className={
-            drawer ? "text-sm font-t3-medium text-drawer-foreground" : "text-sm font-t3-medium"
-          }
-        >
-          OpenClaw
-        </AppText>
-        {environmentLabel && (
-          <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
-            {environmentLabel}
-          </AppText>
-        )}
-      </RowPressable>
-    );
-  }
+  const labels = { running: gt("Running"), unread: gt("New message") };
   return (
     <View className="gap-0.5">
-      {!term && (canConfigure || bindingId) && (
+      {!term && (compact ? bindingId && !agents.length : canConfigure || bindingId) && (
         <ListActionRow
           label={data.state === "unconfigured" ? gt("Connect OpenClaw") : gt("OpenClaw Gateway")}
           description={data.state === "unconfigured" ? undefined : names[data.state]}
@@ -112,22 +73,57 @@ export function OpenClawDirectoryRows({
         />
       )}
       {bindingId &&
-        agents.map((agent) => (
-          <ListActionRow
-            key={agent.id}
-            icon="robot"
-            label={openClawProjectName(agent)}
-            onPress={() =>
-              go({
-                view: "chat",
-                bindingId,
-                agentId: agent.id,
-                sessionKey: openClawMainSessionKey(agent),
-                title: "main",
-              })
-            }
-          />
-        ))}
+        agents.map((agent) => {
+          const status = agent.status && labels[agent.status];
+          const open = () =>
+            go({ view: "chat", bindingId, agentId: agent.agentId, sessionKey: agent.sessionKey });
+          if (!compact)
+            return (
+              <ListActionRow
+                key={agent.agentId}
+                icon="robot"
+                label={agent.label}
+                description={status}
+                onPress={open}
+              />
+            );
+          return (
+            <RowPressable
+              key={agent.agentId}
+              accessibilityRole="button"
+              accessibilityLabel={[agent.label, status].filter(Boolean).join(", ")}
+              accessibilityState={{ selected: selectedAgent === agent.agentId }}
+              className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${selectedAgent === agent.agentId ? "bg-thread-selected" : ""}`}
+              onPress={open}
+            >
+              <SymbolView
+                name="robot"
+                size={16}
+                tintColorClassName={
+                  drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+                }
+              />
+              <AppText
+                numberOfLines={1}
+                className={
+                  drawer
+                    ? "min-w-0 flex-1 text-sm font-t3-medium text-drawer-foreground"
+                    : "min-w-0 flex-1 text-sm font-t3-medium"
+                }
+              >
+                {agent.label}
+              </AppText>
+              {environmentLabel && (
+                <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
+                  {environmentLabel}
+                </AppText>
+              )}
+              {status && (
+                <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
+              )}
+            </RowPressable>
+          );
+        })}
     </View>
   );
 }

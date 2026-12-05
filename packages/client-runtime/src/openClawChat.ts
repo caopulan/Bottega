@@ -23,10 +23,6 @@ export function isOpenClawToolsPanel(value: unknown): value is OpenClawToolsPane
   return value === "tools" || OPENCLAW_TOOL_SECTIONS.some((section) => section === value);
 }
 
-export function openClawEntryAgent(agents: readonly OpenClawDirectoryAgent[]) {
-  return agents.find((agent) => agent.id === "main") ?? agents[0];
-}
-
 export function openClawMainSessionKey(
   agent: Pick<OpenClawDirectoryAgent, "id" | "mainSessionKey">,
 ) {
@@ -37,9 +33,32 @@ export function openClawProjectName(agent: typeof OpenClawAgent.Type) {
   return agent.id === "main" && agent.name === "main" ? "OpenClaw" : agent.name;
 }
 
+export function openClawDirectoryRows(agents: readonly OpenClawDirectoryAgent[], query = "") {
+  const term = query.trim().toLowerCase();
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const agent of agents) {
+    const name = openClawProjectName(agent);
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+  }
+  return agents
+    .filter((agent) => `OpenClaw ${agent.name} ${agent.id}`.toLowerCase().includes(term))
+    .map((agent) => {
+      const name = openClawProjectName(agent);
+      return {
+        agentId: agent.id,
+        label: duplicates.has(name) ? `${name} (${agent.id})` : name,
+        status: agent.activity?.kind,
+        sessionKey: agent.activity?.sessionKey ?? openClawMainSessionKey(agent),
+      };
+    });
+}
+
 export function openClawSessionRows(
   mainKey: string,
   sessions: typeof OpenClawSessions.Type.sessions,
+  mainStatus?: OpenClawDirectoryAgent["mainStatus"],
 ) {
   const main = sessions.find((session) => session.key === mainKey);
   return [
@@ -47,7 +66,8 @@ export function openClawSessionRows(
       key: mainKey,
       title: "main",
       sessionId: main?.sessionId ?? null,
-      active: main?.active ?? false,
+      active: main?.active ?? mainStatus === "running",
+      unread: main?.unread ?? mainStatus === "unread",
       updatedAt: main?.updatedAt ?? 0,
     },
     ...sessions.filter((session) => session.key !== mainKey),

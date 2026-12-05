@@ -44,6 +44,7 @@ const Session = Schema.Struct({
   updatedAt: integer,
   hasActiveRun: flag,
   activeRunIds: Schema.optional(strings),
+  unread: flag,
 });
 const SessionPage = Schema.Struct({ sessions: Schema.Array(Session), hasMore: flag });
 const History = Schema.Struct({
@@ -53,7 +54,15 @@ const History = Schema.Struct({
   nextOffset: integer,
   hasMore: flag,
   sessionInfo: Schema.optional(
-    Schema.Struct({ hasActiveRun: flag, activeRunIds: Schema.optional(strings), agentId: text }),
+    Schema.Struct({
+      hasActiveRun: flag,
+      activeRunIds: Schema.optional(strings),
+      agentId: text,
+      unread: flag,
+      markedUnreadAt: integer,
+      lastActivityAt: integer,
+      updatedAt: integer,
+    }),
   ),
   inFlightRun: Schema.optional(Schema.Struct({ runId: Schema.String, text })),
 });
@@ -280,6 +289,7 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
       await request("sessions.list", {
         source: "agent-roster",
         agentId: input.agentId,
+        includeGlobal: true,
         offset: input.offset ?? 0,
         limit: input.limit ?? 50,
         includeDerivedTitles: true,
@@ -307,6 +317,7 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
             (/^agent:[^:]+:t3-(?:chat|project)-[a-f0-9]{64}$/.test(s.key) ? "" : s.key),
           updatedAt: s.updatedAt ?? 0,
           active: Boolean(s.hasActiveRun || s.activeRunIds?.length),
+          unread: s.unread === true,
         })),
       hasMore: page.hasMore === true,
     };
@@ -381,6 +392,14 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
       messages: projectMessages(h.messages),
       activeRunIds: [...activeRunIds],
       active: activeRunIds.size > 0 || h.sessionInfo?.hasActiveRun === true,
+      ...(h.sessionInfo?.unread && h.sessionId && !input.before
+        ? {
+            readMarker: {
+              markedUnreadAt: h.sessionInfo.markedUnreadAt ?? null,
+              activityAt: h.sessionInfo.lastActivityAt ?? h.sessionInfo.updatedAt ?? 0,
+            },
+          }
+        : {}),
       liveReplies: h.inFlightRun?.text
         ? [{ runId: h.inFlightRun.runId, text: h.inFlightRun.text }]
         : [],
@@ -496,6 +515,16 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
       runId: null,
     };
     switch (input.kind) {
+      case "read": {
+        await request("sessions.patch", {
+          key: input.sessionKey,
+          agentId: input.agentId,
+          expectedSessionId: input.sessionId,
+          unread: false,
+          expectedMarkedUnreadAt: input.expectedMarkedUnreadAt,
+        });
+        return receipt;
+      }
       case "send":
         return send(input);
       case "stop": {

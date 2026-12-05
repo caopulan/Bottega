@@ -71,6 +71,17 @@ export function useClawMutation<I, A, E>(
   return { allowed, online, busy, error, submit };
 }
 
+export function ClawActivity({ status }: { status: "running" | "unread" }) {
+  const gt = useGT();
+  return (
+    <span
+      className={`ml-auto shrink-0 text-xs font-medium ${status === "running" ? "text-info-foreground" : "text-success-foreground"}`}
+    >
+      {status === "running" ? gt("Running") : gt("New message")}
+    </span>
+  );
+}
+
 export function ClawNotice({ message }: { message?: string | null | undefined }) {
   return message ? (
     <p role="status" className="break-words text-sm text-muted-foreground">

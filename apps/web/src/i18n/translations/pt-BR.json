@@ -13637,5 +13637,11 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "403fb273740c9f92": "Adicionar agente",
+  "287ad3ab3cdd19ea": "ID do agente",
+  "ce411e1657018118": "Nome de exibição (opcional)",
+  "7bfb429740d1c289": "Use um ID em minúsculas, como research ou code-review.",
+  "5b90ce426535845f": "Já existe um agente com este ID.",
+  "377dfc92ccd381a6": "Nova mensagem"
 }

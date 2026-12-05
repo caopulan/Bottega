@@ -6194,5 +6194,11 @@
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
   "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
   "1d7cade347f52bbd": "Permissões limitadas",
-  "e75b02456d027f16": "Visualizações"
+  "e75b02456d027f16": "Visualizações",
+  "403fb273740c9f92": "Adicionar agente",
+  "287ad3ab3cdd19ea": "ID do agente",
+  "ce411e1657018118": "Nome de exibição (opcional)",
+  "7bfb429740d1c289": "Use um ID em minúsculas, como research ou code-review.",
+  "5b90ce426535845f": "Já existe um agente com este ID.",
+  "377dfc92ccd381a6": "Nova mensagem"
 }

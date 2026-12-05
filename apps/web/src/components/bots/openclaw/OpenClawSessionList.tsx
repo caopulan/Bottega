@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { openClawSessionRows } from "@t3tools/client-runtime/openClawChat";
-import { openClawAllows } from "@t3tools/contracts";
+import { openClawAllows, type OpenClawDirectoryAgent } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { HouseIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { Button } from "../../ui/button";
 import {
   agentSearch,
   ClawNotice,
+  ClawActivity,
   ClawPages,
   type AgentTarget,
   type AgentView,
@@ -21,6 +22,7 @@ import {
 export function OpenClawSessionList({
   target,
   mainKey,
+  mainStatus,
   scopes,
   selected,
   panel,
@@ -28,6 +30,7 @@ export function OpenClawSessionList({
 }: {
   target: AgentTarget;
   mainKey: string;
+  mainStatus?: OpenClawDirectoryAgent["mainStatus"];
   scopes: readonly string[];
   selected?: string | undefined;
   panel?: AgentView | undefined;
@@ -48,7 +51,7 @@ export function OpenClawSessionList({
   return (
     <div className="min-w-0">
       <nav aria-label={gt("Conversations")}>
-        {openClawSessionRows(mainKey, sessions.data?.sessions ?? []).map((s) => {
+        {openClawSessionRows(mainKey, sessions.data?.sessions ?? [], mainStatus).map((s) => {
           const Icon = s.key === mainKey ? HouseIcon : MessageSquareIcon;
           return (
             <Link
@@ -67,12 +70,7 @@ export function OpenClawSessionList({
             >
               <Icon className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="flex-1 truncate">{s.title || gt("New conversation")}</span>
-              {s.active && (
-                <span
-                  aria-label={gt("Running")}
-                  className="size-1.5 shrink-0 rounded-full bg-primary"
-                />
-              )}
+              {(s.active || s.unread) && <ClawActivity status={s.active ? "running" : "unread"} />}
             </Link>
           );
         })}

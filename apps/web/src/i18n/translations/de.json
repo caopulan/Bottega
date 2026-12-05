@@ -13637,5 +13637,11 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "403fb273740c9f92": "Agent hinzufügen",
+  "287ad3ab3cdd19ea": "Agenten-ID",
+  "ce411e1657018118": "Anzeigename (optional)",
+  "7bfb429740d1c289": "Verwende eine kleingeschriebene ID wie research oder code-review.",
+  "5b90ce426535845f": "Ein Agent mit dieser ID ist bereits vorhanden.",
+  "377dfc92ccd381a6": "Neue Nachricht"
 }

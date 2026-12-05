@@ -311,6 +311,8 @@ export async function connectGateway(
         url: binding.url,
         consoleUrl: consoleUrl.href,
         publicConsoleUrl: binding.publicConsoleUrl,
+        canCreateAgent:
+          state === "ready" && methods.has("agents.create") && openClawAllows(scopes, "admin"),
         detail,
         scopes,
       };

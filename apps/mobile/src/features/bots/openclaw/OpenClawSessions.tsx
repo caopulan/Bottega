@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { openClawSessionRows } from "@t3tools/client-runtime/openClawChat";
-import { openClawAllows, type EnvironmentId } from "@t3tools/contracts";
+import {
+  openClawAllows,
+  type EnvironmentId,
+  type OpenClawDirectoryAgent,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -26,6 +30,7 @@ export function OpenClawSessionList({
   env,
   target,
   mainKey,
+  mainStatus,
   scopes,
   selected,
   compact = false,
@@ -35,6 +40,7 @@ export function OpenClawSessionList({
   env: EnvironmentId;
   target: AgentRef;
   mainKey: string;
+  mainStatus?: OpenClawDirectoryAgent["mainStatus"];
   scopes: readonly string[];
   selected?: string | undefined;
   onOpen?: (key: string, title: string) => void;
@@ -62,15 +68,16 @@ export function OpenClawSessionList({
   const tint = drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
   return (
     <View className="gap-0.5">
-      {openClawSessionRows(mainKey, q.data?.sessions ?? []).map((session) => {
+      {openClawSessionRows(mainKey, q.data?.sessions ?? [], mainStatus).map((session) => {
         const title = session.title || gt("New conversation");
+        const status = session.active ? gt("Running") : session.unread ? gt("New message") : null;
         const icon = session.key === mainKey ? "house" : "text.bubble";
         const open = () => openSession(session.key, title);
         return compact ? (
           <RowPressable
             key={session.key}
             accessibilityRole="button"
-            accessibilityLabel={title}
+            accessibilityLabel={[title, status].filter(Boolean).join(", ")}
             accessibilityState={{ selected: session.key === selected }}
             className={cn(
               "min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2",
@@ -86,8 +93,8 @@ export function OpenClawSessionList({
             >
               {title}
             </AppText>
-            {session.active && (
-              <AppText className="text-xs text-foreground-muted">{gt("Running")}</AppText>
+            {status && (
+              <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
             )}
           </RowPressable>
         ) : (
@@ -96,7 +103,7 @@ export function OpenClawSessionList({
             icon={icon}
             label={title}
             description={[
-              session.active ? gt("Running") : null,
+              status,
               session.updatedAt ? new Date(session.updatedAt).toLocaleString() : null,
             ]
               .filter(Boolean)

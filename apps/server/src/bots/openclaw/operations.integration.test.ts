@@ -14,6 +14,7 @@ import {
   type OpenClawGateway,
 } from "./gateway.ts";
 import { makeOpenClawOperations } from "./operations.ts";
+import { makeOpenClawActivity } from "./activity.ts";
 
 const binary = process.env.T3_OPENCLAW_TEST_BINARY;
 const ApprovalId = Schema.Struct({ id: Schema.String });
@@ -166,6 +167,78 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
         messages: [],
       });
     }
+  });
+  it("reads an unread conversation on one agent without clearing the other", async () => {
+    const first = await operations.operate({
+      ...target,
+      kind: "create",
+      requestId: "first-unread",
+    });
+    const second = await operations.operate({
+      ...target,
+      agentId: "second",
+      kind: "create",
+      requestId: "second-unread",
+    });
+    for (const [agentId, session] of [
+      ["main", first],
+      ["second", second],
+    ] as const) {
+      await requester.request("sessions.patch", { agentId, key: session.sessionKey, unread: true });
+    }
+    const input = { ...target, sessionKey: first.sessionKey };
+    const activity = makeOpenClawActivity();
+    await activity.load(gateway.request);
+    expect(activity.forAgent("main")).toEqual({ kind: "unread", sessionKey: first.sessionKey });
+    expect(activity.forAgent("second")).toEqual({ kind: "unread", sessionKey: second.sessionKey });
+    const session = (await operations.sessions(target)).sessions.find(
+      (s) => s.key === first.sessionKey,
+    );
+    expect(session?.unread).toBe(true);
+    const chat = await operations.chat(input);
+    expect(chat.readMarker?.markedUnreadAt).toEqual(expect.any(Number));
+    if (!chat.readMarker || !chat.sessionId) throw new Error("Missing Gateway read marker");
+    await operations.operate({
+      ...input,
+      sessionId: chat.sessionId,
+      kind: "read",
+      expectedMarkedUnreadAt: null,
+    });
+    expect((await operations.chat(input)).readMarker).toEqual(chat.readMarker);
+    await operations.operate({
+      ...input,
+      sessionId: chat.sessionId,
+      kind: "read",
+      expectedMarkedUnreadAt: chat.readMarker.markedUnreadAt,
+    });
+    expect((await operations.chat(input)).readMarker).toBeUndefined();
+    expect(
+      (await operations.chat({ ...target, agentId: "second", sessionKey: second.sessionKey }))
+        .readMarker,
+    ).toBeDefined();
+    await activity.load(gateway.request);
+    expect(activity.forAgent("main")).toBeUndefined();
+    expect(activity.forAgent("second")?.kind).toBe("unread");
+  });
+  it("adds a named agent to the connected Gateway and opens its independent main conversation", async () => {
+    const input = {
+      kind: "createAgent",
+      bindingId: "test",
+      agentId: "research",
+      name: "研究助手",
+    } as const;
+    await operations.createAgent(input);
+    await expect(operations.createAgent(input)).rejects.toThrow();
+    const agents = await operations.agents();
+    expect(agents.map((agent) => agent.id)).toEqual(
+      expect.arrayContaining(["main", "second", "research"]),
+    );
+    expect(agents.filter((agent) => agent.id === "research")).toEqual([
+      { id: "research", name: "研究助手", mainSessionKey: "agent:research:main" },
+    ]);
+    await expect(
+      operations.chat({ ...target, agentId: "research", sessionKey: "agent:research:main" }),
+    ).resolves.toMatchObject({ messages: [] });
   });
   it("resumes a retried conversation and admits each human decision only in its own conversation", async () => {
     const created = await operations.operate({ ...target, kind: "create", requestId: "one" });

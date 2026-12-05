@@ -13637,5 +13637,11 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "403fb273740c9f92": "Ajouter un agent",
+  "287ad3ab3cdd19ea": "Identifiant de l’agent",
+  "ce411e1657018118": "Nom affiché (facultatif)",
+  "7bfb429740d1c289": "Utilisez un identifiant en minuscules, comme research ou code-review.",
+  "5b90ce426535845f": "Un agent utilise déjà cet identifiant.",
+  "377dfc92ccd381a6": "Nouveau message"
 }
