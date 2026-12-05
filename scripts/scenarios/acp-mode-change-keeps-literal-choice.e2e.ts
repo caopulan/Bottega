@@ -1,3 +1,4 @@
+import * as Stream from "effect/Stream";
 // @effect-diagnostics nodeBuiltinImport:off -- The scenario stages a local ACP replay.
 import * as NodePath from "node:path";
 
@@ -93,6 +94,28 @@ test(
           commandArgs: [NodePath.join(project, "replay.mjs")],
         },
       });
+      await runPromise(
+        Effect.gen(function* () {
+          const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
+          yield* client.subscribeServerConfig({}).pipe(
+            Stream.filter((event) => {
+              const providers =
+                event.type === "snapshot"
+                  ? event.config.providers
+                  : event.type === "providerStatuses"
+                    ? event.payload.providers
+                    : [];
+              return providers.some(
+                (provider) =>
+                  provider.instanceId === instanceId &&
+                  provider.models.some((model) => model.slug === "literal-mode-demo"),
+              );
+            }),
+            Stream.runHead,
+            Effect.timeout("35 seconds"),
+          );
+        }).pipe(Effect.scoped),
+      );
       const thread = await t3.thread({
         project,
         title: "Mode demo",

@@ -90,7 +90,7 @@ test(
     );
 
     await t3.open(previous);
-    await screen.getByRole("button", "New thread in Destination", { exact: true }).tap();
+    await screen.getByRole("button", "New thread in Destination", { exact: true }).first().tap();
     const picker = browser.locator("[data-draft-project-trigger]");
     await picker.tap();
     await screen.getByRole("option", "Source", { exact: true }).tap();

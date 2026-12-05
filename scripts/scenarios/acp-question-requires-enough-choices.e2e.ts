@@ -92,7 +92,7 @@ test(
           "--provider",
           instanceId,
           "--model",
-          "default",
+          "showcase",
           "--wait",
           "--json",
         ],

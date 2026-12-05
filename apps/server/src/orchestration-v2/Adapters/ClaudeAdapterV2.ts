@@ -6092,14 +6092,22 @@ const readClaudeTaskList = Effect.fnUntraced(
     readonly environment: NodeJS.ProcessEnv;
     readonly cwd: string | null | undefined;
     readonly threadId: ThreadId;
+    readonly nativeThreadId: string;
   }) {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const directory = yield* claudeTaskListDirectory(
+    const pinnedDirectory = yield* claudeTaskListDirectory(
       input.environment,
       input.cwd,
       claudeTaskListId(input.environment, input.threadId),
     );
+    // A running session from before per-thread lists can report a task before its directory is adopted.
+    const directory =
+      !input.environment.CLAUDE_CODE_TASK_LIST_ID?.trim() &&
+      input.nativeThreadId !== input.threadId &&
+      !(yield* fileSystem.exists(pinnedDirectory))
+        ? yield* claudeTaskListDirectory(input.environment, input.cwd, input.nativeThreadId)
+        : pinnedDirectory;
     const tasks = new Map<string, Omit<OrchestrationV2PlanStep, "id">>();
     const names = (yield* fileSystem.readDirectory(directory))
       .filter((name) => /^\d+\.json$/.test(name))
@@ -12557,6 +12565,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       environment: adapterOptions.environment,
                       cwd: context.input.runtimePolicy.cwd,
                       threadId: context.input.threadId,
+                      nativeThreadId: liveQuery.nativeThreadId,
                     }).pipe(
                       Effect.provideService(FileSystem.FileSystem, fileSystem),
                       Effect.provideService(Path.Path, path),

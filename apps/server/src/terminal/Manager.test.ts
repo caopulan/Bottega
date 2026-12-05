@@ -3384,6 +3384,37 @@ it.layer(
     }),
   );
 
+  it.effect("preserves a queued reopen when the preceding setup shell is cancelled", () =>
+    Effect.gen(function* () {
+      const ptyAdapter = new GatedPtyAdapter();
+      const { manager } = yield* createManager(5, { ptyAdapter });
+      const input = openInput({ terminalId: "setup-session" });
+      const gate = {
+        spawning: yield* Deferred.make<void>(),
+        release: yield* Deferred.make<void>(),
+      };
+      yield* Effect.addFinalizer(() => Deferred.succeed(gate.release, undefined));
+      ptyAdapter.gate = gate;
+      const first = yield* manager
+        .open(input, { closeOnInterrupt: true })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(gate.spawning);
+      const next = yield* manager
+        .open({ ...input, env: { TERMINAL_TEST: "changed" } })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      const interrupted = yield* Fiber.interrupt(first).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.succeed(gate.release, undefined);
+      yield* Fiber.join(interrupted);
+      expect((yield* Fiber.join(next)).status).toBe("running");
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true, false]);
+      expect(
+        yield* manager.getShell({ threadId: input.threadId, terminalId: input.terminalId }),
+      ).toBeTruthy();
+    }),
+  );
+
   it.effect("closes a setup shell when the worktree launch is cancelled during spawn", () =>
     Effect.gen(function* () {
       const ptyAdapter = new GatedPtyAdapter();
