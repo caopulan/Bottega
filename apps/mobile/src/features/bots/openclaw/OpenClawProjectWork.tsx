@@ -42,7 +42,7 @@ export function OpenClawSourceCards({ env, threadId }: { env: EnvironmentId; thr
           <Pressable
             key={i.id}
             accessibilityRole="button"
-            className="min-h-11 justify-center rounded-lg bg-subtle px-3 py-1.5"
+            className="min-h-[44px] android:min-h-[48px] justify-center rounded-lg bg-subtle px-3 py-1.5"
             onPress={() =>
               go({
                 view: "chat",
@@ -64,7 +64,6 @@ export function OpenClawSourceCards({ env, threadId }: { env: EnvironmentId; thr
       </ScrollView>
       {items.length > 1 && (
         <Button
-          size="compact"
           tone="text"
           label={
             expanded ? gt("Show less") : gt("All {count} assignments", { count: items.length })
@@ -130,7 +129,7 @@ export function OpenClawProjectAssignment({
           label={gt("Assign")}
           tone="primary"
           loading={command.busy}
-          disabled={!can || !text.trim()}
+          disabled={!command.online || !can || !text.trim()}
           onPress={() =>
             void command.run(
               {

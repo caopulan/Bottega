@@ -120,6 +120,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.openClawChat]: "bots",
   [WS_METHODS.openClawJobs]: "bots",
   [WS_METHODS.openClawRuns]: "bots",
+  [WS_METHODS.openClawRunHistory]: "bots",
   [WS_METHODS.openClawSkills]: "bots",
   [WS_METHODS.openClawFile]: "bots",
   [WS_METHODS.openClawSource]: "bots",

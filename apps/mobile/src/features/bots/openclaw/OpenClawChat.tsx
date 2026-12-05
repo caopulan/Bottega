@@ -59,7 +59,6 @@ function QuestionForm({
                   key={option}
                   label={option}
                   disabled={disabled}
-                  size="compact"
                   tone={selected.includes(option) ? "primary" : "secondary"}
                   onPress={() => {
                     setChoices({
@@ -133,7 +132,8 @@ export function OpenClawChatView({
   );
   const c = q.data,
     cmd = useOpenClawCommand(env, serverEnvironment.openClawOperate);
-  const allowed = useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env)) && available;
+  const allowed =
+    useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env)) && available && cmd.online;
   const chat = allowed && openClawAllows(scopes, "chat");
   const canAnswer = allowed && openClawAllows(scopes, "question");
   const canApprove = allowed && openClawAllows(scopes, "approval");
@@ -155,6 +155,7 @@ export function OpenClawChatView({
       <ScrollView
         ref={scroll}
         className="flex-1"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-3 px-4 py-3"
@@ -174,7 +175,6 @@ export function OpenClawChatView({
             {c.earlier && (
               <Button
                 label={gt("Earlier messages")}
-                size="compact"
                 onPress={() => {
                   setBefore(c.earlier ?? undefined);
                   scroll.current?.scrollTo({ y: 0, animated: false });
@@ -184,7 +184,6 @@ export function OpenClawChatView({
             {before && (
               <Button
                 label={gt("Latest messages")}
-                size="compact"
                 onPress={() => {
                   atEnd.current = true;
                   setBefore(undefined);
@@ -250,7 +249,6 @@ export function OpenClawChatView({
                           key={decision}
                           label={decision === "allow-once" ? gt("Allow once") : gt("Deny")}
                           tone={decision === "allow-once" ? "primary" : "secondary"}
-                          size="compact"
                           disabled={!canApprove || cmd.busy}
                           onPress={() =>
                             void cmd.run({
@@ -271,7 +269,6 @@ export function OpenClawChatView({
                     <Button
                       key={runId}
                       icon="stop.fill"
-                      size="compact"
                       label={
                         c.activeRunIds.length > 1
                           ? gt("Stop run {id}", { id: runId })
@@ -290,7 +287,7 @@ export function OpenClawChatView({
         className="gap-2 border-t border-border bg-screen px-3 pt-2"
         style={{ paddingBottom: Math.max(8, inset.bottom) }}
       >
-        <Notice text={cmd.error} />
+        <Notice text={cmd.online ? cmd.error : gt("Environment offline")} />
         {delivery?.kind === "review" && draft && c && (
           <View className="gap-1">
             <Notice
@@ -301,7 +298,6 @@ export function OpenClawChatView({
               }
             />
             <Button
-              size="compact"
               label={gt("Use this session")}
               onPress={() => setDraft({ ...draft, sessionId: c.sessionId, requestId: uuidv4() })}
             />
@@ -324,7 +320,6 @@ export function OpenClawChatView({
           <Button
             label={gt("Send")}
             icon="arrow.up"
-            size="compact"
             tone="primary"
             disabled={!chat || !!q.error || !!before || delivery?.kind !== "send"}
             loading={cmd.busy}

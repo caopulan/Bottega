@@ -2564,6 +2564,7 @@ export const layerWsRpc = (
             s.chat(input, currentSession.scopes.includes(AuthOrchestrationOperateScope)),
           ),
         [WS_METHODS.openClawJobs]: (input) => openClaw.stream((s) => s.jobs(input)),
+        [WS_METHODS.openClawRunHistory]: (input) => openClaw.stream((s) => s.runHistory(input)),
         [WS_METHODS.openClawRuns]: (input) => openClaw.stream((s) => s.runs(input)),
         [WS_METHODS.openClawSkills]: (input) => openClaw.stream((s) => s.skills(input)),
         [WS_METHODS.openClawFile]: (input) => openClaw.stream((s) => s.file(input)),

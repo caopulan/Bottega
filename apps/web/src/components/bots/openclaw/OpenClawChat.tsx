@@ -245,8 +245,8 @@ export function OpenClawChatView(
     follow();
     return observeResize(body, follow);
   }, [before]);
-  const writable =
-    openClawAllows(target.scopes, "chat") && action.allowed && !live.error && chat !== null;
+  const canCompose = openClawAllows(target.scopes, "chat") && action.allowed && chat !== null;
+  const writable = canCompose && action.online && !live.error;
   const send = () => {
     if (!writable || delivery?.kind !== "send") return;
     void action.submit({ ...agent, sessionKey, ...delivery }, () => {
@@ -377,7 +377,7 @@ export function OpenClawChatView(
           rows={2}
           placeholder={gt("Message this assistant…")}
           value={text}
-          disabled={action.busy || !writable}
+          disabled={action.busy || !canCompose}
           onChange={(e) => {
             const value = e.target.value;
             target.changeDraft(

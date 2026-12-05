@@ -13,7 +13,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -104,7 +104,7 @@ export function OpenClawDirectoryRows({
             accessibilityRole="button"
             accessibilityState={{ selected: active === agent.id }}
             className={
-              "min-h-10 flex-row items-center gap-2 rounded-lg px-2 py-1.5" +
+              "min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 py-1.5" +
               (active === agent.id ? " bg-thread-selected" : "")
             }
             interactionClassName={drawer ? "bg-thread-hover" : "bg-row-hover"}
@@ -180,7 +180,6 @@ function OpenConsole({ env, directory }: { env: EnvironmentId; directory: Direct
   return (
     <View className="gap-1">
       <Button
-        size="compact"
         icon="safari"
         label={gt("Open OpenClaw console")}
         onPress={async () => {
@@ -226,7 +225,9 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
     <>
       {directory.state !== "unconfigured" && (
         <View className="gap-1">
-          <AppText className="font-t3-medium">{names[directory.state]}</AppText>
+          <AppText className="font-t3-medium">
+            {names[command.online ? directory.state : "offline"]}
+          </AppText>
           <Notice text={directory.url} />
           <Notice text={directory.detail} />
         </View>
@@ -256,7 +257,6 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
                 key={choice}
                 label={authLabels[choice]}
                 tone={auth === choice ? "primary" : "secondary"}
-                size="compact"
                 onPress={() => {
                   setAuth(choice);
                   setCredential("");
@@ -278,7 +278,7 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
               tone="primary"
               label={gt("Connect")}
               loading={command.busy}
-              disabled={!url.trim()}
+              disabled={!command.online || !url.trim()}
               onPress={() =>
                 void command.run(
                   {
@@ -311,17 +311,12 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
           <OpenConsole env={env} directory={directory} />
           {can && (
             <View className="flex-row flex-wrap gap-2">
-              <Button
-                size="compact"
-                label={gt("Edit connection")}
-                onPress={() => setEditing(true)}
-              />
+              <Button label={gt("Edit connection")} onPress={() => setEditing(true)} />
               {bind && (
                 <Button
-                  size="compact"
                   label={gt("Disconnect")}
                   tone="danger"
-                  disabled={command.busy}
+                  disabled={command.busy || !command.online}
                   onPress={disconnect}
                 />
               )}
@@ -446,7 +441,6 @@ function AgentWorkspace({
         {(["chats", "jobs", "memory", "skills"] as const).map((t) => (
           <Button
             key={t}
-            size="compact"
             tone={tab === t ? "primary" : "text"}
             label={tabs[t]}
             onPress={() => setTab(t)}
@@ -517,6 +511,8 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
         />
       ) : (
         <ScreenScrollView
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerClassName="gap-3 px-4 py-4"

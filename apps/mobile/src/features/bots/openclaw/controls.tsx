@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { environmentPresentations } from "../../../state/presentation";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
@@ -36,11 +38,19 @@ export function useOpenClawCommand<I, A, E>(
 ) {
   const gt = useGT();
   const execute = useAtomCommand(command);
+  const online = useAtomValue(
+    environmentPresentations.presentationAtom(env),
+    (state) => state?.connection.phase === "connected",
+  );
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async (input: I, success?: (value: A) => void) => {
     if (pending.current) return;
+    if (!online) {
+      setError(gt("Environment offline"));
+      return;
+    }
     pending.current = true;
     setBusy(true);
     setError("");
@@ -56,7 +66,7 @@ export function useOpenClawCommand<I, A, E>(
           : String(squashAtomCommandFailure(result)),
       );
   };
-  return { run, busy, error };
+  return { run, busy, error, online };
 }
 
 export function Notice({ text }: { text: string | null | undefined }) {
@@ -72,7 +82,7 @@ export function Loading({ error, retry }: { error: string | null; retry: () => v
   return error ? (
     <View className="gap-2">
       <Notice text={error} />
-      <Button label={gt("Retry")} size="compact" onPress={retry} />
+      <Button label={gt("Retry")} onPress={retry} />
     </View>
   ) : (
     <AppActivityIndicator
@@ -107,15 +117,9 @@ export function Pages({
   return (
     <View className="flex-row flex-wrap gap-2">
       {offset > 0 && (
-        <Button
-          label={gt("Previous")}
-          size="compact"
-          onPress={() => change(Math.max(0, offset - size))}
-        />
+        <Button label={gt("Previous")} onPress={() => change(Math.max(0, offset - size))} />
       )}
-      {hasMore && (
-        <Button label={gt("Next")} size="compact" onPress={() => change(offset + size)} />
-      )}
+      {hasMore && <Button label={gt("Next")} onPress={() => change(offset + size)} />}
     </View>
   );
 }

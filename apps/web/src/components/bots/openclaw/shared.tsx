@@ -6,6 +6,7 @@ import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
+import { useEnvironment } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -44,6 +45,8 @@ export function useClawMutation<I, A, E>(
   },
   operation?: { readonly kind: string },
 ) {
+  const gt = useGT();
+  const online = useEnvironment(env)?.connection.phase === "connected";
   const allowed = useAtomValue(command.permissionAtom(env, operation));
   const execute = useAtomCommand(command, { reportFailure: false });
   const [busy, setBusy] = useState(false);
@@ -51,6 +54,10 @@ export function useClawMutation<I, A, E>(
   const [error, setError] = useState("");
   const submit = async (input: I, onSuccess?: (value: A) => void) => {
     if (!allowed || inFlight.current) return;
+    if (!online) {
+      setError(gt("Environment offline"));
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -60,7 +67,7 @@ export function useClawMutation<I, A, E>(
     if (result._tag === "Failure") setError(String(squashAtomCommandFailure(result)));
     else onSuccess?.(result.value);
   };
-  return { allowed, busy, error, submit };
+  return { allowed, online, busy, error, submit };
 }
 
 export function ClawNotice({ message }: { message?: string | null | undefined }) {

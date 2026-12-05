@@ -144,7 +144,7 @@ export function OpenClawWorkspace(
         </h1>
         {state && (
           <>
-            <ClawState directory={state} compact />
+            <ClawState env={env} directory={state} compact />
             <OpenClawConsole env={env} directory={state} compact />
             <Button
               size="icon-sm"

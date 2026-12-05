@@ -1,9 +1,10 @@
-import { Link } from "@tanstack/react-router";
 import {
   openClawAllows,
   type OpenClawFile,
   type OpenClawFileInput,
   type OpenClawJob,
+  type OpenClawRunHistoryInput,
+  type OpenClawRunRef,
   type OpenClawSchedule,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -24,14 +25,7 @@ import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { Textarea } from "../../ui/textarea";
 import { BotSelect } from "../BotSelect";
-import {
-  agentSearch,
-  ClawNotice,
-  ClawPages,
-  ClawTime,
-  useClawMutation,
-  type AgentTarget,
-} from "./shared";
+import { ClawNotice, ClawPages, ClawTime, useClawMutation, type AgentTarget } from "./shared";
 
 type Target = AgentTarget & { scopes: readonly string[] };
 type FileType = typeof OpenClawFileInput.Type.file;
@@ -416,15 +410,96 @@ function NewOrEditJob({
   );
 }
 
-function JobHistory({ target, id }: { target: Target; id: string }) {
+function RunTranscript({
+  target,
+  input,
+  close,
+}: {
+  target: Target;
+  input: typeof OpenClawRunHistoryInput.Type;
+  close: () => void;
+}) {
   const gt = useGT();
-  const [offset, setOffset] = useState(0);
+  const [pages, setPages] = useState<string[]>([]);
+  const cursor = pages.at(-1);
   const query = useEnvironmentQuery(
-    serverEnvironment.openClawRuns({
+    serverEnvironment.openClawRunHistory({
       environmentId: target.env,
-      input: { ...target.agent, jobId: id, offset },
+      input: { ...input, ...(cursor ? { cursor } : {}) },
     }),
   );
+  const roles = {
+    user: gt("You"),
+    assistant: gt("Assistant"),
+    tool: gt("Tool output"),
+    system: gt("System message"),
+  };
+  return (
+    <section className="grid gap-3 border-t border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-sm font-medium">{gt("Transcript")}</h4>
+        <Button size="xs" variant="ghost" onClick={close}>
+          {gt("Close")}
+        </Button>
+      </div>
+      <ClawNotice
+        message={
+          query.error ||
+          (!query.data
+            ? gt("Loading…")
+            : !query.data.messages.length
+              ? gt("No messages yet.")
+              : null)
+        }
+      />
+      {query.data?.messages.map((m) => (
+        <article key={m.id} className="grid gap-1">
+          <span className="text-xs text-muted-foreground">{roles[m.role]}</span>
+          <p className="whitespace-pre-wrap break-words text-sm">{m.text}</p>
+        </article>
+      ))}
+      <div className="flex gap-2">
+        {pages.length > 0 && (
+          <Button size="xs" variant="ghost" onClick={() => setPages(pages.slice(0, -1))}>
+            {gt("Previous")}
+          </Button>
+        )}
+        {query.data?.nextCursor && (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              if (query.data?.nextCursor) setPages([...pages, query.data.nextCursor]);
+            }}
+          >
+            {gt("Next")}
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function JobHistory({ target, id }: { target: Target; id: string }) {
+  const gt = useGT();
+  const [selected, setSelected] = useState<typeof OpenClawRunRef.Type | null>(null);
+  const [offset, setOffset] = useState(0);
+  const query = useEnvironmentQuery(
+    selected
+      ? null
+      : serverEnvironment.openClawRuns({
+          environmentId: target.env,
+          input: { ...target.agent, jobId: id, offset },
+        }),
+  );
+  if (selected)
+    return (
+      <RunTranscript
+        target={target}
+        input={{ ...target.agent, jobId: id, run: selected }}
+        close={() => setSelected(null)}
+      />
+    );
   return (
     <div className="grid gap-2 border-t border-border p-3">
       <ClawNotice
@@ -441,14 +516,10 @@ function JobHistory({ target, id }: { target: Target; id: string }) {
           <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
             <ClawTime at={run.at} />
             <span>{run.status}</span>
-            {run.sessionKey && (
-              <Link
-                to="/bots"
-                search={agentSearch(target, run.sessionKey)}
-                className="text-foreground underline"
-              >
-                {gt("Open conversation")}
-              </Link>
+            {run.history && (
+              <Button size="xs" variant="ghost" onClick={() => setSelected(run.history ?? null)}>
+                {gt("Transcript")}
+              </Button>
             )}
           </div>
           {run.summary && <p className="whitespace-pre-wrap break-words text-sm">{run.summary}</p>}

@@ -311,6 +311,13 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     if (!paused) throw new Error("Disabled job is missing.");
     expect(paused.enabled).toBe(false);
     expect((await operations.runs({ ...target, jobId: paused.id })).runs).toEqual([]);
+    const unavailableRun = { ...target, jobId: paused.id, run: { runId: "unknown-test-run" } };
+    await expect(operations.runHistory(unavailableRun)).rejects.toMatchObject({
+      reason: "missing",
+    });
+    await expect(
+      operations.runHistory({ ...unavailableRun, agentId: "second" }),
+    ).rejects.toMatchObject({ reason: "missing" });
     await operations.manage({
       ...target,
       kind: "removeJob",

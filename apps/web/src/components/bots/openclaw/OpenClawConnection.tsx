@@ -224,13 +224,16 @@ export function OpenClawConsole({
 }
 
 export function ClawState({
+  env,
   directory,
   compact = false,
 }: {
+  env: EnvironmentId;
   directory: Directory;
   compact?: boolean;
 }) {
   const gt = useGT();
+  const phase = useEnvironment(env)?.connection.phase === "connected" ? directory.state : "offline";
   const names = {
     unconfigured: gt("Not connected"),
     connecting: gt("Connecting…"),
@@ -241,11 +244,9 @@ export function ClawState({
   return (
     <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       <span
-        className={`size-1.5 rounded-full ${directory.state === "ready" ? "bg-success" : directory.state === "pairing" ? "bg-warning" : "bg-muted-foreground/60"}`}
+        className={`size-1.5 rounded-full ${phase === "ready" ? "bg-success" : phase === "pairing" ? "bg-warning" : "bg-muted-foreground/60"}`}
       />
-      <span className={compact ? "sr-only @lg:not-sr-only" : undefined}>
-        {names[directory.state]}
-      </span>
+      <span className={compact ? "sr-only @lg:not-sr-only" : undefined}>{names[phase]}</span>
     </span>
   );
 }
@@ -290,7 +291,7 @@ export function OpenClawConnection({
       <DialogPopup>
         <DialogTitle>{gt("OpenClaw Gateway")}</DialogTitle>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <ClawState directory={directory} />
+          <ClawState env={env} directory={directory} />
           <OpenClawConsole env={env} directory={directory} />
         </div>
         <ClawNotice message={directory.detail} />

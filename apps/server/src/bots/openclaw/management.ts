@@ -13,10 +13,12 @@ import {
   type OpenClawManage,
   type OpenClawRuns,
   type OpenClawRunsInput,
+  type OpenClawRunHistoryInput,
   type OpenClawSkills,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { readRecordedHistory } from "./conversations.ts";
 import { flag, integer, invalid, read, readRoster, text, type GatewayRequest } from "./wire.ts";
 
 const isOpenClawError = Schema.is(OpenClawError);
@@ -241,7 +243,11 @@ export function makeManagement(
       runs: page.entries
         .filter((r) => r.jobId === input.jobId)
         .map((r) => ({
-          ...(r.runId ? { id: r.runId } : {}),
+          ...(r.runId
+            ? { id: r.runId, history: { runId: r.runId } }
+            : r.runAtMs != null
+              ? { history: { runAtMs: r.runAtMs } }
+              : {}),
           at: r.runAtMs ?? r.ts,
           status: r.status ?? "",
           summary: (r.summary ?? r.error ?? "").slice(0, 8192),
@@ -249,6 +255,17 @@ export function makeManagement(
         })),
       hasMore: page.hasMore === true,
     };
+  }
+  async function runHistory(input: typeof OpenClawRunHistoryInput.Type) {
+    await jobFor(input.agentId, input.jobId);
+    return readRecordedHistory(
+      await request("cron.history", {
+        id: input.jobId,
+        ...input.run,
+        limit: 16,
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+      }),
+    );
   }
   async function inventory(agentId: string) {
     const report = read(SkillReport, await request("skills.status", { agentId }));
@@ -505,5 +522,5 @@ export function makeManagement(
       }
     }
   }
-  return { jobs, runs, skills, file, manage, hasJobDeclaration };
+  return { jobs, runs, runHistory, skills, file, manage, hasJobDeclaration };
 }

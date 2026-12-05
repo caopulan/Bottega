@@ -56,7 +56,7 @@ export function OpenClawFileView({
         autoCapitalize="none"
         autoCorrect={false}
         editable={!save.busy}
-        className="min-h-56 font-mono"
+        className="min-h-56 max-h-80 font-mono"
         textAlignVertical="top"
         maxLength={128_000}
         value={edit.content}
@@ -68,7 +68,13 @@ export function OpenClawFileView({
           label={gt("Save")}
           tone="primary"
           loading={save.busy}
-          disabled={!canWrite || !latest.editable || changed || edit.content === edit.base.content}
+          disabled={
+            !save.online ||
+            !canWrite ||
+            !latest.editable ||
+            changed ||
+            edit.content === edit.base.content
+          }
           onPress={() =>
             void save.run(
               {
@@ -107,7 +113,6 @@ export function OpenClawFileView({
       {canWrite && latest.editable && (
         <Button
           label={gt("Edit")}
-          size="compact"
           onPress={() => setEdit({ base: latest, content: latest.content })}
         />
       )}
@@ -149,13 +154,11 @@ export function OpenClawSkillsView({
           {!!s.description && <Notice text={s.description} />}
           <View className="flex-row flex-wrap gap-2">
             <Button
-              size="compact"
               label={opened === s.key ? gt("Close") : gt("Instructions")}
               onPress={() => setOpened(opened === s.key ? null : s.key)}
             />
             {canManage && (
               <Button
-                size="compact"
                 label={s.enabled ? gt("Disable") : gt("Enable")}
                 disabled={change.busy}
                 onPress={() =>

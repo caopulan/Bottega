@@ -212,9 +212,11 @@ function messageRole(role: string) {
   if (role === "tool" || role === "toolResult" || role === "tool_result") return "tool";
   return null;
 }
-function projectMessages(history: typeof History.Type): typeof OpenClawChat.Type.messages {
+function projectMessages(
+  messages: typeof History.Type.messages,
+): typeof OpenClawChat.Type.messages {
   const siblings = new Map<string, number>();
-  return history.messages.flatMap((m) => {
+  return messages.flatMap((m) => {
     const role = messageRole(m.role);
     if (!role) return [];
     const body = messageText(m);
@@ -231,6 +233,18 @@ function projectMessages(history: typeof History.Type): typeof OpenClawChat.Type
         : (m.__openclaw?.recordTimestampMs ?? (m.timestamp ? Date.parse(m.timestamp) : 0));
     return [{ id: base + ":" + n, role, text: body, at: Number.isFinite(at) ? at : 0 }];
   });
+}
+const RecordedHistory = Schema.Struct({ messages: History.fields.messages, nextCursor: text });
+export function readRecordedHistory(value: unknown) {
+  const page = read(RecordedHistory, value);
+  return {
+    messages: projectMessages(page.messages).map((message) =>
+      message.text.length > 16_384
+        ? { ...message, text: message.text.slice(0, 16_383) + "…" }
+        : message,
+    ),
+    nextCursor: page.nextCursor ?? null,
+  };
 }
 function pageOffset(cursor?: string) {
   if (cursor === undefined) return 0;
@@ -364,7 +378,7 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
     return {
       sessionKey: h.sessionKey,
       sessionId: h.sessionId ?? null,
-      messages: projectMessages(h),
+      messages: projectMessages(h.messages),
       activeRunIds: [...activeRunIds],
       active: activeRunIds.size > 0 || h.sessionInfo?.hasActiveRun === true,
       liveReplies: h.inFlightRun?.text

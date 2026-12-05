@@ -162,10 +162,25 @@ export const OpenClawRunsInput = Schema.Struct({
   jobId: Id,
   offset: Optional(Offset),
 });
+export const OpenClawRunRef = Schema.Union([
+  Schema.Struct({ runId: Id }),
+  Schema.Struct({ runAtMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+]);
+export const OpenClawRunHistoryInput = Schema.Struct({
+  ...OpenClawAgentRef.fields,
+  jobId: Id,
+  run: OpenClawRunRef,
+  cursor: Optional(bounded(8192)),
+});
+export const OpenClawRunHistory = Schema.Struct({
+  messages: OpenClawChat.fields.messages,
+  nextCursor: Schema.NullOr(bounded(8192)),
+});
 export const OpenClawRuns = Schema.Struct({
   runs: Schema.Array(
     Schema.Struct({
       id: Optional(Id),
+      history: Optional(OpenClawRunRef),
       at: Schema.Number,
       status: Schema.String,
       summary: Schema.String,

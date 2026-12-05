@@ -4,6 +4,8 @@ import {
   openClawAllows,
   type EnvironmentId,
   type OpenClawJob,
+  type OpenClawRunHistoryInput,
+  type OpenClawRunRef,
   type OpenClawSchedule,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
@@ -16,15 +18,7 @@ import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
-import {
-  Field,
-  Loading,
-  Notice,
-  Pages,
-  useOpenClawCommand,
-  useOpenClawNavigation,
-  type AgentRef,
-} from "./controls";
+import { Field, Loading, Notice, Pages, useOpenClawCommand, type AgentRef } from "./controls";
 
 type Job = typeof OpenClawJob.Type;
 type Schedule = typeof OpenClawSchedule.Type;
@@ -156,7 +150,7 @@ function JobForm({
           label={gt("Save")}
           tone="primary"
           loading={command.busy}
-          disabled={!name.trim() || !prompt.trim() || !schedule}
+          disabled={!command.online || !name.trim() || !prompt.trim() || !schedule}
           onPress={() => {
             if (!schedule) return;
             const data = { ...target, name: name.trim(), prompt: prompt.trim(), schedule };
@@ -181,17 +175,89 @@ function JobForm({
   );
 }
 
+function RunTranscript({
+  env,
+  input,
+  close,
+}: {
+  env: EnvironmentId;
+  input: typeof OpenClawRunHistoryInput.Type;
+  close: () => void;
+}) {
+  const gt = useGT();
+  const [pages, setPages] = useState<string[]>([]);
+  const cursor = pages.at(-1);
+  const q = useEnvironmentQuery(
+    serverEnvironment.openClawRunHistory({
+      environmentId: env,
+      input: { ...input, ...(cursor ? { cursor } : {}) },
+    }),
+  );
+  const roles = {
+    user: gt("You"),
+    assistant: gt("Assistant"),
+    tool: gt("Tool"),
+    system: gt("System"),
+  };
+  return (
+    <View className="gap-3">
+      <View className="flex-row items-center justify-between gap-2">
+        <AppText className="font-t3-semibold">{gt("Transcript")}</AppText>
+        <Button label={gt("Close")} onPress={close} />
+      </View>
+      {!q.data ? (
+        <Loading error={q.error} retry={q.refresh} />
+      ) : (
+        <>
+          {!q.data.messages.length && <Notice text={gt("No messages yet.")} />}
+          {q.data.messages.map((m) => (
+            <View key={m.id} className="gap-1">
+              <AppText className="font-t3-medium text-xs text-foreground-muted">
+                {roles[m.role]}
+              </AppText>
+              <AppText selectable>{m.text}</AppText>
+            </View>
+          ))}
+          <View className="flex-row flex-wrap gap-2">
+            {pages.length > 0 && (
+              <Button label={gt("Previous")} onPress={() => setPages(pages.slice(0, -1))} />
+            )}
+            {q.data.nextCursor && (
+              <Button
+                label={gt("Next")}
+                onPress={() => {
+                  if (q.data?.nextCursor) setPages([...pages, q.data.nextCursor]);
+                }}
+              />
+            )}
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
 function JobRuns({ env, target, job }: { env: EnvironmentId; target: AgentRef; job: Job }) {
   const gt = useGT(),
-    go = useOpenClawNavigation(env),
+    [selected, setSelected] = useState<typeof OpenClawRunRef.Type | null>(null),
     [offsets, setOffsets] = useState([0]);
   const offset = offsets.at(-1) ?? 0;
   const q = useEnvironmentQuery(
-    serverEnvironment.openClawRuns({
-      environmentId: env,
-      input: { ...target, jobId: job.id, offset },
-    }),
+    selected
+      ? null
+      : serverEnvironment.openClawRuns({
+          environmentId: env,
+          input: { ...target, jobId: job.id, offset },
+        }),
   );
+  if (selected)
+    return (
+      <RunTranscript
+        env={env}
+        input={{ ...target, jobId: job.id, run: selected }}
+        close={() => setSelected(null)}
+      />
+    );
   if (!q.data) return <Loading error={q.error} retry={q.refresh} />;
   return (
     <View className="gap-2">
@@ -205,29 +271,17 @@ function JobRuns({ env, target, job }: { env: EnvironmentId; target: AgentRef; j
             {new Date(r.at).toLocaleString()} · {r.status}
           </AppText>
           {!!r.summary && <AppText selectable>{r.summary}</AppText>}
-          {r.sessionKey && (
-            <Button
-              size="compact"
-              label={gt("Open conversation")}
-              onPress={() => {
-                if (r.sessionKey)
-                  go({ ...target, view: "chat", sessionKey: r.sessionKey, title: job.name });
-              }}
-            />
+          {r.history && (
+            <Button label={gt("Transcript")} onPress={() => setSelected(r.history ?? null)} />
           )}
         </View>
       ))}
       <View className="flex-row flex-wrap gap-2">
         {offsets.length > 1 && (
-          <Button
-            size="compact"
-            label={gt("Previous")}
-            onPress={() => setOffsets(offsets.slice(0, -1))}
-          />
+          <Button label={gt("Previous")} onPress={() => setOffsets(offsets.slice(0, -1))} />
         )}
         {q.data.hasMore && q.data.runs.length > 0 && (
           <Button
-            size="compact"
             label={gt("Next")}
             onPress={() => {
               if (q.data) setOffsets([...offsets, offset + q.data.runs.length]);
@@ -310,19 +364,15 @@ export function OpenClawJobsView({
               {!!job.status && <Notice text={job.status} />}
               <View className="flex-row flex-wrap gap-1">
                 <Button
-                  size="compact"
                   label={gt("Runs")}
                   onPress={() => setRuns(runs === job.id ? null : job.id)}
                 />
                 {canManage && (
                   <>
-                    {job.editable && (
-                      <Button size="compact" label={gt("Edit")} onPress={() => setEdit(job)} />
-                    )}
+                    {job.editable && <Button label={gt("Edit")} onPress={() => setEdit(job)} />}
                     <Button
-                      size="compact"
                       label={job.enabled ? gt("Pause") : gt("Resume")}
-                      disabled={command.busy}
+                      disabled={command.busy || !command.online}
                       onPress={() =>
                         void command.run(
                           {
@@ -337,10 +387,9 @@ export function OpenClawJobsView({
                       }
                     />
                     <Button
-                      size="compact"
                       tone="danger"
                       label={gt("Delete")}
-                      disabled={command.busy}
+                      disabled={command.busy || !command.online}
                       onPress={() =>
                         Dialog.confirm({
                           title: gt("Delete {name}?", { name: job.name }),

@@ -574,6 +574,7 @@ export const WS_METHODS = {
   openClawChat: "openClaw.chat",
   openClawJobs: "openClaw.jobs",
   openClawRuns: "openClaw.runs",
+  openClawRunHistory: "openClaw.runHistory",
   openClawSkills: "openClaw.skills",
   openClawFile: "openClaw.file",
   openClawSource: "openClaw.source",
@@ -2634,6 +2635,12 @@ const WsOpenClawJobsRpc = Rpc.make(WS_METHODS.openClawJobs, {
   stream: true,
   error: openClawRpcError,
 });
+const WsOpenClawRunHistoryRpc = Rpc.make(WS_METHODS.openClawRunHistory, {
+  payload: OpenClaw.OpenClawRunHistoryInput,
+  success: OpenClaw.OpenClawRunHistory,
+  stream: true,
+  error: openClawRpcError,
+});
 const WsOpenClawRunsRpc = Rpc.make(WS_METHODS.openClawRuns, {
   payload: OpenClaw.OpenClawRunsInput,
   success: OpenClaw.OpenClawRuns,
@@ -3169,6 +3176,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOpenClawChatRpc,
   WsOpenClawJobsRpc,
   WsOpenClawRunsRpc,
+  WsOpenClawRunHistoryRpc,
   WsOpenClawSkillsRpc,
   WsOpenClawFileRpc,
   WsOpenClawSourceRpc,

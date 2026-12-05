@@ -152,6 +152,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.openClawChat]: AuthOrchestrationReadScope,
   [WS_METHODS.openClawJobs]: AuthOrchestrationReadScope,
   [WS_METHODS.openClawRuns]: AuthOrchestrationReadScope,
+  [WS_METHODS.openClawRunHistory]: AuthOrchestrationReadScope,
   [WS_METHODS.openClawSkills]: AuthOrchestrationReadScope,
   [WS_METHODS.openClawFile]: AuthFilesystemReadScope,
   [WS_METHODS.openClawSource]: AuthOrchestrationReadScope,

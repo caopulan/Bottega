@@ -109,7 +109,7 @@ export function mapGatewayError(error: unknown): OpenClawError {
       ? "forbidden"
       : /conflict|mismatch|changed since|stale|precondition|revision/.test(text)
         ? "conflict"
-        : /not.found|unknown session|unknown agent/.test(text)
+        : /not.found|unknown session|unknown agent|chat for this run is unavailable/.test(text)
           ? "missing"
           : /unknown.method|not.supported|method.not.found/.test(text)
             ? "unsupported"

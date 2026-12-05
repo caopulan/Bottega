@@ -1758,6 +1758,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.openClawJobs,
       idleTtlMs: 0,
     }),
+    openClawRunHistory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.runHistory",
+      tag: WS_METHODS.openClawRunHistory,
+      idleTtlMs: 0,
+    }),
     openClawRuns: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:openClaw.runs",
       tag: WS_METHODS.openClawRuns,

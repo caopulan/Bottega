@@ -10,6 +10,7 @@ import {
   type OpenClawJobsInput,
   OpenClawManage,
   type OpenClawOperate,
+  type OpenClawRunHistoryInput,
   type OpenClawRunsInput,
   type OpenClawSessionsInput,
   type OpenClawSource,
@@ -266,6 +267,8 @@ const make = Effect.gen(function* () {
     e.event === "cron" || e.event.startsWith("cron.") || e.event === "t3.managed";
   const jobs = (input: typeof OpenClawJobsInput.Type) =>
     watch(input.bindingId, jobUpdate, (o) => o.jobs(input));
+  const runHistory = (input: typeof OpenClawRunHistoryInput.Type) =>
+    watch(input.bindingId, jobUpdate, (o) => o.runHistory(input));
   const runs = (input: typeof OpenClawRunsInput.Type) =>
     watch(input.bindingId, jobUpdate, (o) => o.runs(input));
   const manageUpdate = (e: GatewayEvent) =>
@@ -517,6 +520,7 @@ const make = Effect.gen(function* () {
     chat,
     jobs,
     runs,
+    runHistory,
     skills,
     file,
     source,
