@@ -1,6 +1,7 @@
 import { render } from "@solidjs/web";
 import { createSignal, Errored, onCleanup } from "solid-js";
 import { ApplicationProvider } from "@control-ui/lib/reactive/context.ts";
+import { createAgentIdentityCapability } from "@control-ui/lib/agents/identity.ts";
 import { createAgentCapability } from "@control-ui/lib/agents/index.ts";
 import { createAgentSelectionCapability } from "@control-ui/app/agent-selection.ts";
 import { createChannelCapability } from "@control-ui/lib/channels/index.ts";
@@ -224,6 +225,7 @@ async function mount(input) {
     resourceBasePath: "",
     gateway,
     agents,
+    agentIdentity: createAgentIdentityCapability(gateway),
     agentSelection,
     get runtimeConfig() {
       return (runtimeConfig ??= createRuntimeConfigCapability(gateway));
