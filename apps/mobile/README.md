@@ -8,11 +8,7 @@
 > [!NOTE]
 > Uses native modules so using Expo Go is not supported. You need to use the Expo Dev Client.
 
-This app has three variants:
-
-- `development`: Expo dev client, installable side-by-side as `T3 Code Dev`
-- `preview`: persistent internal preview build, installable side-by-side as `T3 Code Preview`
-- `production`: store/release build as `T3 Code`
+The development variant loads JavaScript from Metro. Preview and production builds include a JavaScript bundle. T3 Chunqiu uses the private app identity across all three variants by default. Use a separate simulator when you want to keep another build on your device. `mobile:install` prints the bundle identifier and URL scheme for the checkout it installed.
 
 Run commands from `apps/mobile`.
 

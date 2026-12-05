@@ -35,16 +35,24 @@ if [[ -z "$pairing_url" ]]; then
   exit 1
 fi
 
-deep_link="$(PAIRING_URL="$pairing_url" node - <<'NODE'
-const query = new URLSearchParams({
-  pairingUrl: process.env.PAIRING_URL,
-  autoConnect: "1",
-});
-process.stdout.write(`t3code-dev://connections/new?${query}`);
+mobile_target="$(APP_VARIANT=development PAIRING_URL="$pairing_url" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --input-type=module - "$@" <<'NODE'
+import config from "./apps/mobile/app.config.ts";
+const args = process.argv.slice(2);
+const platformIndex = args.indexOf("--platform");
+const platform = platformIndex >= 0 ? args[platformIndex + 1] : undefined;
+const bundleId = platform === "android" ? config.android?.package : config.ios?.bundleIdentifier;
+if ((platform && platform !== "android" && platform !== "ios") || !bundleId || typeof config.scheme !== "string" ||
+    (!platform && config.ios?.bundleIdentifier !== config.android?.package)) {
+  throw new Error("Pass an iOS or Android target with the configured development app identifier.");
+}
+const query = new URLSearchParams({ pairingUrl: process.env.PAIRING_URL, autoConnect: "1" });
+process.stdout.write(`${bundleId}\n${config.scheme}://connections/new?${query}`);
 NODE
 )"
+bundle_id="${mobile_target%%$'\n'*}"
+deep_link="${mobile_target#*$'\n'}"
 
-if ! "$agent_device_command" open com.t3tools.t3code.dev "$deep_link" "$@" \
+if ! "$agent_device_command" open "$bundle_id" "$deep_link" "$@" \
   >/dev/null 2>&1; then
   echo "AgentDevice could not open the pairing route. Check the Device panel and retry with a fresh credential." >&2
   exit 1

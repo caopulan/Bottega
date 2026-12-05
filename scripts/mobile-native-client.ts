@@ -135,7 +135,6 @@ export const hashBundle = Effect.fn("hashBundle")(function* (root: string) {
 });
 type FileSystemError = import("effect/PlatformError").PlatformError;
 
-const bundleId = "com.t3tools.t3code.dev";
 const roots = Effect.gen(function* () {
   const path = yield* Path.Path;
   const repo = yield* path.fromFileUrl(new URL("../", import.meta.url));
@@ -250,6 +249,38 @@ const command = Effect.fn("nativeClient.command")(function* (
     });
   return stdout.trim();
 }, Effect.scoped);
+
+const decodeMobileConfig = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      scheme: Schema.String,
+      ios: Schema.Struct({ bundleIdentifier: Schema.String }),
+      android: Schema.Struct({ package: Schema.String }),
+    }),
+  ),
+);
+const nativeIdentity = Effect.fn("nativeClient.identity")(function* (platform: NativePlatform) {
+  const config = yield* command("vp", [
+    "exec",
+    "expo",
+    "config",
+    "--type",
+    "public",
+    "--json",
+  ]).pipe(
+    Effect.flatMap(decodeMobileConfig),
+    Effect.mapError(
+      () =>
+        new NativeClientError({
+          message: "Could not resolve the development app identifier and scheme from Expo.",
+        }),
+    ),
+  );
+  return {
+    bundleId: platform === "ios" ? config.ios.bundleIdentifier : config.android.package,
+    scheme: config.scheme,
+  };
+});
 
 const fingerprint = Effect.fn("nativeClient.fingerprint")(function* (platform: NativePlatform) {
   const output = yield* command(yield* HostProcess.ExecutablePath, [
@@ -368,6 +399,7 @@ const resolveDevice = Effect.fn("nativeClient.resolveDevice")(function* (
 export const installedBinary = Effect.fn("installedBinary")(function* (
   platform: NativePlatform,
   device: string,
+  bundleId: string,
   run: typeof command = command,
 ) {
   if (platform === "ios") {
@@ -736,16 +768,23 @@ const build = Effect.fn("nativeClient.build")(function* (
       yield* buildIosOnEas(staging);
     } else if (platform === "ios") {
       const output = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-client-" });
-      yield* command("pod", ["install"], true, path.join(mobile, "ios"));
+      const ios = path.join(mobile, "ios");
+      yield* command("pod", ["install"], true, ios);
+      const projects = (yield* fs.readDirectory(ios)).filter((name) => name.endsWith(".xcodeproj"));
+      if (projects.length !== 1 || !projects[0])
+        return yield* new NativeClientError({
+          message: "Expected one generated iOS application project after Expo prebuild.",
+        });
+      const targetName = path.basename(projects[0], ".xcodeproj");
       // One device-independent arm64 simulator build installs on every iPhone and iPad simulator.
       yield* command(
         "xcrun",
         [
           "xcodebuild",
           "-workspace",
-          path.join(mobile, "ios/T3CodeDev.xcworkspace"),
+          path.join(ios, targetName + ".xcworkspace"),
           "-scheme",
-          "T3CodeDev",
+          targetName,
           "-configuration",
           "Debug",
           "-destination",
@@ -759,7 +798,7 @@ const build = Effect.fn("nativeClient.build")(function* (
         true,
       );
       yield* command("ditto", [
-        path.join(output, "Build/Products/Debug-iphonesimulator", artifactNames.ios),
+        path.join(output, "Build/Products/Debug-iphonesimulator", targetName + ".app"),
         path.join(staging, artifactNames.ios),
       ]);
     } else {
@@ -1050,6 +1089,7 @@ const install = Effect.fn("nativeClient.install")(function* (
   platform: NativePlatform,
   device: string,
   file: string,
+  bundleId: string,
 ) {
   if (platform === "ios") {
     yield* command("xcrun", ["simctl", "install", device, file], true);
@@ -1127,6 +1167,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
   metro: string | undefined,
   config: string | undefined,
 ) {
+  const { bundleId, scheme } = yield* nativeIdentity(platform);
   const started = yield* Clock.currentTimeMillis;
   const path = yield* Path.Path;
   const node = yield* HostProcess.ExecutablePath;
@@ -1193,7 +1234,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
         agentDevice,
         "open",
         bundleId,
-        `t3code-dev://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
+        `${scheme}://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
         ...target,
       ],
       true,
@@ -1218,6 +1259,8 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
       fingerprint: current,
       session,
       seconds,
+      bundleId,
+      scheme,
     }),
   );
 });
@@ -1342,9 +1385,10 @@ const main = Command.make(
     });
     let task = `native-client:${platform}`;
     let savedMs = 0;
+    const { bundleId, scheme } = yield* nativeIdentity(platform);
     const operations = {
       fingerprint: fingerprint(platform),
-      installedBinary: installedBinary(platform, device),
+      installedBinary: installedBinary(platform, device, bundleId),
       readRecord: fs.readFileString(recordPath).pipe(
         Effect.flatMap(decodeRecord),
         Effect.catchTags({ SchemaError: () => Effect.succeed(null) }),
@@ -1359,7 +1403,7 @@ const main = Command.make(
         const artifact = yield* resolveArtifact(home, platform, deviceAbi, fingerprint);
         savedMs = artifact.buildMs;
         yield* Console.error(`Installing on ${target.label}...`);
-        yield* install(platform, device, artifact.file);
+        yield* install(platform, device, artifact.file, bundleId);
         return artifact.source;
       }),
       saveRecord: Effect.fn(function* (record: NativeClientRecord) {
@@ -1410,7 +1454,7 @@ const main = Command.make(
         ? `Installed on ${target.label} in ${seconds}s (${result.source}). Next: start Metro with vp run dev:client.`
         : `${target.label} already has the client for this checkout. Next: start Metro with vp run dev:client.`,
     );
-    yield* Console.log(yield* encodeOutput({ ...result, device, seconds }));
+    yield* Console.log(yield* encodeOutput({ ...result, device, seconds, bundleId, scheme }));
   }),
 );
 
