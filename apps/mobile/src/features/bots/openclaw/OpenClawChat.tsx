@@ -12,7 +12,8 @@ import {
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, Platform, type ScrollView, View } from "react-native";
+import { Platform, type ScrollView, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -153,7 +154,9 @@ export function OpenClawChatView({
   return (
     <KeyboardAvoidingView
       className="flex-1"
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      automaticOffset
+      enabled={Platform.OS === "ios"}
+      behavior="padding"
     >
       <ScreenScrollView
         ref={scroll}

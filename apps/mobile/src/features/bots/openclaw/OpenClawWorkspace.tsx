@@ -9,6 +9,7 @@ import {
   CommonActions,
   type StaticScreenProps,
   useNavigation,
+  useFocusEffect,
   useNavigationState,
   useRoute,
 } from "@react-navigation/native";
@@ -19,8 +20,8 @@ import {
   type OpenClawDirectory,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { use, useState } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { use, useCallback, useState } from "react";
+import { BackHandler, Keyboard, Platform, Pressable, ScrollView, View } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -30,14 +31,12 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
-import { InspectorPanes } from "../../layout/inspector-host";
+import { useBarOverlap, useContentBottomInset } from "../../../components/ui/useBarInset";
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { RowPressable } from "../../../components/ui/RowPressable";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 import { rootStackState } from "../../../lib/root-stack-reset";
 import { useWorkspacePaneState } from "../../layout/adaptive-workspace-context";
-import {
-  WorkspaceInspectorSheet,
-  InspectorSheetContext,
-} from "../../layout/workspace-inspector-sheet";
 import { OpenClawToolLinks, useOpenClawToolLabels } from "./OpenClawToolLinks";
 import { loopbackUrlForDevice } from "../../browser/browserTabs";
 import { OpenClawChatView } from "./OpenClawChat";
@@ -161,10 +160,17 @@ export function OpenClawDirectoryRows({
   );
 }
 
-function OpenConsole({ env, directory }: { env: EnvironmentId; directory: Directory }) {
+function OpenConsole({
+  env,
+  directory,
+  leave,
+}: {
+  env: EnvironmentId;
+  directory: Directory;
+  leave?: () => void;
+}) {
   const gt = useGT();
   const nav = useNavigation();
-  const closeSheet = use(InspectorSheetContext);
   const [error, setError] = useState("");
   const value = directory.publicConsoleUrl ?? directory.consoleUrl;
   if (!value) return null;
@@ -176,10 +182,8 @@ function OpenConsole({ env, directory }: { env: EnvironmentId; directory: Direct
         label={gt("Open OpenClaw console")}
         onPress={async () => {
           if (local) {
-            const open = () =>
-              nav.navigate("ThreadLocalPreview", { environmentId: env, url: local });
-            if (closeSheet) closeSheet(open);
-            else open();
+            leave?.();
+            nav.navigate("ThreadLocalPreview", { environmentId: env, url: local });
           } else if (!value.startsWith("https://") || !(await tryOpenExternalUrl(value)))
             setError(gt("Could not open the Gateway console."));
         }}
@@ -354,23 +358,42 @@ function OpenClawToolsPane({
   const gt = useGT();
   const labels = useOpenClawToolLabels();
   const go = useOpenClawNavigation(env);
-  const closeSheet = use(InspectorSheetContext);
+  const headerInset = useBarOverlap();
+  const bottomInset = useContentBottomInset();
   const leave = (open: () => void) => {
-    if (closeSheet) closeSheet(open);
-    else {
-      onClose();
-      open();
-    }
+    onClose();
+    open();
   };
   return (
-    <View className="flex-1 bg-screen">
-      <AppBar title={panel === "tools" ? gt("OpenClaw tools") : labels[panel]} />
-      <ScreenScrollView
+    <View
+      className="flex-1 bg-screen"
+      style={{ paddingTop: headerInset }}
+      onAccessibilityEscape={onClose}
+    >
+      <View className="min-h-[44px] flex-row items-center gap-2 border-b border-border pl-3 pr-1">
+        <AppText
+          accessibilityRole="header"
+          className="flex-1 font-t3-semibold text-foreground"
+          numberOfLines={1}
+        >
+          {panel === "tools" ? gt("OpenClaw tools") : labels[panel]}
+        </AppText>
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Close")}
+          onPress={onClose}
+          className="size-[44px] android:size-[48px] items-center justify-center rounded-lg"
+        >
+          <SymbolView name="xmark" size={17} tintColorClassName="accent-foreground" />
+        </RowPressable>
+      </View>
+      <ScrollView
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="gap-3 px-4 py-3"
+        contentInsetAdjustmentBehavior="never"
+        contentContainerClassName="gap-3 px-3 pt-3"
+        contentContainerStyle={{ paddingBottom: 12 + bottomInset }}
       >
         {panel !== "tools" && (
           <Button
@@ -388,7 +411,7 @@ function OpenClawToolsPane({
               icon="server.rack"
               onPress={() => leave(() => go({ view: "gateway" }))}
             />
-            <OpenConsole env={env} directory={directory} />
+            <OpenConsole env={env} directory={directory} leave={onClose} />
           </>
         ) : panel === "sessions" ? (
           <OpenClawSessionList
@@ -412,7 +435,7 @@ function OpenClawToolsPane({
             scopes={directory.scopes}
           />
         )}
-      </ScreenScrollView>
+      </ScrollView>
     </View>
   );
 }
@@ -422,7 +445,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     nav = useNavigation(),
     p = route.params;
   const routeKey = useRoute().key;
-  // Native tab slots keep old screens mounted. Only the foreground route can present its sheet.
+  // A retained native tab can still render its old route while another tab owns the sidebar.
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const routeActive = useNavigationState((state) => state.routes[state.index]?.key === routeKey);
   const env = EnvironmentId.make(p.environmentId);
@@ -453,43 +476,37 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     p.view === "chat" ? p.title || (p.sessionKey === mainKey ? "main" : gt("Chat")) : "main";
   const panel =
     chat && isOpenClawToolsPanel(p.panel) ? p.panel : p.view === "sessions" ? "sessions" : null;
-  const selectPanel = (panel: OpenClawToolsPanel | undefined) => {
-    const root = rootStackState(nav);
-    if (!root?.routes.some((entry) => entry.key === routeKey)) return;
-    Keyboard.dismiss();
-    nav.dispatch({
-      ...CommonActions.setParams({
-        panel,
-        ...(p.view === "sessions" && !panel ? { view: "agent" } : {}),
-      }),
-      source: routeKey,
-      target: root.key,
-    });
-  };
+  const selectPanel = useCallback(
+    (panel: OpenClawToolsPanel | undefined) => {
+      const root = rootStackState(nav);
+      if (!root?.routes.some((entry) => entry.key === routeKey)) return;
+      Keyboard.dismiss();
+      nav.dispatch({
+        ...CommonActions.setParams({
+          panel,
+          ...(p.view === "sessions" && !panel ? { view: "agent" } : {}),
+        }),
+        source: routeKey,
+        target: root.key,
+      });
+    },
+    [nav, p.view, routeKey],
+  );
   const close = () => selectPanel(undefined);
-  const tools =
-    chat && mainKey && directory && notice === null
-      ? {
-          active: "tools",
-          resetKeys: [env, p.bindingId, p.agentId],
-          panes: [
-            {
-              key: "tools",
-              render: () => (
-                <OpenClawToolsPane
-                  env={env}
-                  target={{ bindingId: p.bindingId, agentId: p.agentId }}
-                  mainKey={mainKey}
-                  directory={directory}
-                  panel={panel ?? "tools"}
-                  select={selectPanel}
-                  onClose={close}
-                />
-              ),
-            },
-          ],
-        }
-      : undefined;
+  const toolsAvailable = chat && !!mainKey && !!directory && notice === null;
+  const showTools = toolsAvailable && tabActive && routeActive && panel !== null;
+  const overlay = showTools && !fileInspector.supported;
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android" || !overlay) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (Keyboard.isVisible()) Keyboard.dismiss();
+        else selectPanel(undefined);
+        return true;
+      });
+      return () => sub.remove();
+    }, [overlay, selectPanel]),
+  );
   return (
     <View className="flex-1 bg-screen">
       <AppBar
@@ -502,17 +519,22 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
                   icon: "sidebar.right",
                   accessibilityLabel: gt("OpenClaw tools"),
                   selected: !!panel,
-                  disabled: !tools,
+                  disabled: !toolsAvailable,
                   onPress: () => selectPanel(panel ? undefined : "tools"),
                 },
               ]
             : []
         }
-        onBack={() => nav.goBack()}
+        onBack={overlay ? close : () => nav.goBack()}
+        guardBack={overlay}
       />
       {chat && sessionKey ? (
         <View className="flex-1 flex-row">
-          <View className="min-w-0 flex-1">
+          <View
+            className="min-w-0 flex-1"
+            accessibilityElementsHidden={overlay}
+            importantForAccessibility={overlay ? "no-hide-descendants" : "auto"}
+          >
             <OpenClawChatView
               key={JSON.stringify([p.bindingId, p.agentId, sessionKey])}
               env={env}
@@ -522,19 +544,41 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
               connectionNotice={notice}
             />
           </View>
-          {fileInspector.supported && fileInspector.width && panel && tools ? (
+          {showTools && mainKey && directory && (
             <View
-              className="border-l border-border bg-screen"
-              style={{ width: fileInspector.width }}
+              className={overlay ? "absolute inset-0 flex-row justify-end" : "shrink-0 flex-row"}
+              accessibilityViewIsModal={overlay}
+              onAccessibilityEscape={close}
             >
-              <InspectorPanes content={tools} onClose={close} />
+              {overlay && (
+                <Pressable
+                  accessible={false}
+                  importantForAccessibility="no"
+                  className="absolute inset-0 bg-black/30"
+                  onPress={close}
+                />
+              )}
+              <View
+                key="tools"
+                className={
+                  overlay
+                    ? "h-full w-[88%] max-w-96 border-l border-border bg-screen"
+                    : "border-l border-border bg-screen"
+                }
+                style={overlay ? undefined : { width: fileInspector.width ?? undefined }}
+              >
+                <OpenClawToolsPane
+                  env={env}
+                  target={{ bindingId: p.bindingId, agentId: p.agentId }}
+                  mainKey={mainKey}
+                  directory={directory}
+                  panel={panel}
+                  select={selectPanel}
+                  onClose={close}
+                />
+              </View>
             </View>
-          ) : null}
-          <WorkspaceInspectorSheet
-            open={tabActive && routeActive && !!panel && !!tools && !fileInspector.supported}
-            onClose={close}
-            content={tools}
-          />
+          )}
         </View>
       ) : (
         <ScreenScrollView
