@@ -35,6 +35,7 @@ import { useBarOverlap, useContentBottomInset } from "../../../components/ui/use
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
+import { useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
 import { rootStackState } from "../../../lib/root-stack-reset";
 import { useWorkspacePaneState } from "../../layout/adaptive-workspace-context";
 import { OpenClawToolLinks, useOpenClawToolLabels } from "./OpenClawToolLinks";
@@ -346,6 +347,8 @@ function OpenClawToolsPane({
   panel,
   select,
   onClose,
+  topInset,
+  titleRowHeight,
 }: {
   env: EnvironmentId;
   target: AgentRef;
@@ -354,11 +357,12 @@ function OpenClawToolsPane({
   panel: OpenClawToolsPanel;
   select: (section: OpenClawToolsPanel) => void;
   onClose: () => void;
+  topInset: number;
+  titleRowHeight: number | undefined;
 }) {
   const gt = useGT();
   const labels = useOpenClawToolLabels();
   const go = useOpenClawNavigation(env);
-  const headerInset = useBarOverlap();
   const bottomInset = useContentBottomInset();
   const leave = (open: () => void) => {
     onClose();
@@ -367,26 +371,31 @@ function OpenClawToolsPane({
   return (
     <View
       className="flex-1 bg-screen"
-      style={{ paddingTop: headerInset }}
+      style={{ paddingTop: topInset }}
       onAccessibilityEscape={onClose}
     >
-      <View className="min-h-[44px] flex-row items-center gap-2 border-b border-border pl-3 pr-1">
-        <AppText
-          accessibilityRole="header"
-          className="flex-1 font-t3-semibold text-foreground"
-          numberOfLines={1}
+      {titleRowHeight !== undefined && (
+        <View
+          className="flex-row items-center gap-2 border-b border-border pl-3 pr-1"
+          style={{ minHeight: titleRowHeight }}
         >
-          {panel === "tools" ? gt("OpenClaw tools") : labels[panel]}
-        </AppText>
-        <RowPressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Close")}
-          onPress={onClose}
-          className="size-[44px] android:size-[48px] items-center justify-center rounded-lg"
-        >
-          <SymbolView name="xmark" size={17} tintColorClassName="accent-foreground" />
-        </RowPressable>
-      </View>
+          <AppText
+            accessibilityRole="header"
+            className="flex-1 font-t3-semibold text-foreground"
+            numberOfLines={1}
+          >
+            {panel === "tools" ? gt("OpenClaw tools") : labels[panel]}
+          </AppText>
+          <RowPressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Close")}
+            onPress={onClose}
+            className="size-[44px] android:size-[48px] items-center justify-center rounded-lg"
+          >
+            <SymbolView name="xmark" size={17} tintColorClassName="accent-foreground" />
+          </RowPressable>
+        </View>
+      )}
       <ScrollView
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
@@ -496,6 +505,19 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const toolsAvailable = chat && !!mainKey && !!directory && notice === null;
   const showTools = toolsAvailable && tabActive && routeActive && panel !== null;
   const overlay = showTools && !fileInspector.supported;
+  const metrics = useNativeLayoutMetrics();
+  const sideRail = metrics?.verticalBarEdge === "left" || metrics?.verticalBarEdge === "right";
+  const sharedHeader = Platform.OS === "ios" && showTools && !sideRail;
+  const barOverlap = useBarOverlap();
+  const paneTop = sideRail ? metrics.safeArea.top : barOverlap;
+  // The Duo rail leaves the top of the drawer free. A docked title shares the chat bar's height.
+  const titleRowHeight = sharedHeader
+    ? undefined
+    : Math.max(44, sideRail && !overlay ? barOverlap - paneTop : 0);
+  const labels = useOpenClawToolLabels();
+  const toolTitle = panel && panel !== "tools" ? labels[panel] : gt("OpenClaw tools");
+  const paneOwnsTitle = overlay && sideRail;
+  const pageTitle = chat ? chatTitle : gt("OpenClaw Gateway");
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== "android" || !overlay) return;
@@ -510,14 +532,14 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={chat ? chatTitle : gt("OpenClaw Gateway")}
-        subtitle={chat ? projectName : undefined}
+        title={sharedHeader ? toolTitle : paneOwnsTitle ? "" : pageTitle}
+        subtitle={chat && !sharedHeader && !paneOwnsTitle ? projectName : undefined}
         actions={
           chat
             ? [
                 {
-                  icon: "sidebar.right",
-                  accessibilityLabel: gt("OpenClaw tools"),
+                  icon: sharedHeader ? "xmark" : "sidebar.right",
+                  accessibilityLabel: sharedHeader ? gt("Close") : gt("OpenClaw tools"),
                   selected: !!panel,
                   disabled: !toolsAvailable,
                   onPress: () => selectPanel(panel ? undefined : "tools"),
@@ -573,6 +595,8 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
                   mainKey={mainKey}
                   directory={directory}
                   panel={panel}
+                  topInset={paneTop}
+                  titleRowHeight={titleRowHeight}
                   select={selectPanel}
                   onClose={close}
                 />

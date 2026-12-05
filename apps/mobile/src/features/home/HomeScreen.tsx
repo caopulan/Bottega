@@ -730,9 +730,10 @@ export function HomeScreen(props: HomeScreenProps) {
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
 
   if (!hasAnyThreads) {
+    const rowsInset = Math.min(contentTopInset, emptyTopInset);
     return (
       <View className={containerClassName}>
-        <View style={{ paddingTop: emptyTopInset }}>
+        <View style={{ paddingTop: rowsInset }}>
           <BotSidebar sidebar={sidebarSurface} />
         </View>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -744,7 +745,7 @@ export function HomeScreen(props: HomeScreenProps) {
             style={{
               paddingBottom:
                 Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-              paddingTop: 0,
+              paddingTop: emptyTopInset - rowsInset,
               paddingLeft: 32 + (contentSideInsets?.left ?? 0),
               paddingRight: 32 + (contentSideInsets?.right ?? 0),
             }}
