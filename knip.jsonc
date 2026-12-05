@@ -36,6 +36,7 @@
         "linux-after-pack.ts",
         "mobile-behavior/run.ts",
         "mobile-native-client.ts",
+        "openclaw-panel/build.mjs",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
         "prove-scenario.ts",
@@ -50,7 +51,8 @@
       // The `t3` npm package's files: copied into the package, never imported.
       // knip-schemas.test.ts writes a throwaway project to .knip-test-*, which a
       // knip run beside it in check:changed must not report.
-      "ignore": ["npm-launcher/**", ".knip-test-*/**"],
+      // Vite resolves the embedded Solid entry against the pinned OpenClaw source tree.
+      "ignore": ["npm-launcher/**", ".knip-test-*/**", "openclaw-panel/entry.jsx"],
     },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.

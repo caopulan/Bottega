@@ -21,19 +21,19 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
-export const OPENCLAW_DASHBOARD_SCOPES = [
+const OPENCLAW_PANEL_SCOPES = [
   AuthAccessWriteScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthFilesystemWriteScope,
-  AuthPreviewOperateScope,
 ] as const;
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
-  [WS_METHODS.openClawDashboard]: AuthAccessWriteScope,
+  [WS_METHODS.openClawPanel]: AuthAccessWriteScope,
+  [WS_METHODS.openClawPanelRequest]: AuthAccessWriteScope,
   [WS_METHODS.openClawConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.openClawOperate]: AuthOrchestrationOperateScope,
   [WS_METHODS.openClawManage]: AuthSettingsWriteScope,
@@ -181,7 +181,8 @@ export function clientRpcRequiredScopes(
   ) {
     return [AuthPreviewOperateScope, AuthAccessWriteScope];
   }
-  if (method === WS_METHODS.openClawDashboard) return OPENCLAW_DASHBOARD_SCOPES;
+  if (method === WS_METHODS.openClawPanel || method === WS_METHODS.openClawPanelRequest)
+    return OPENCLAW_PANEL_SCOPES;
   if (method === WS_METHODS.openClawConfigure)
     return [AuthSettingsWriteScope, AuthProvidersManageScope, AuthAccessWriteScope];
   if (method === WS_METHODS.openClawManage) {

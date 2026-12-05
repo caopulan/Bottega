@@ -1,49 +1,178 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  receivePanelMessage,
+  type PanelMessage,
+  type OpenClawPanelView,
+} from "@t3tools/client-runtime/openClawPanel";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { OpenClawPanelPage } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
-import type { OpenClawDashboardInput } from "@t3tools/contracts";
-import { ServerBrowserSurface } from "~/browser/ServerBrowserSurface";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { ensureLocalApi } from "~/localApi";
+import { useTheme } from "~/hooks/useTheme";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
-import { OpenClawJobsView } from "./OpenClawManagement";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../../ui/button";
+import { OpenClawJobsView } from "./OpenClawManagement";
 import { ClawNotice, type AgentTarget } from "./shared";
 
-export function OpenClawDashboard({
-  env,
-  agent,
-  page,
-  scopes,
-}: AgentTarget & { page: typeof OpenClawDashboardInput.Type.page; scopes: readonly string[] }) {
+const loadDocument = () => import("@t3tools/client-runtime/openClawPanel/document.html?raw");
+
+type Props = AgentTarget & {
+  page: OpenClawPanelPage;
+  scopes: readonly string[];
+  sessionKey: string;
+  openSession: (key: string, agentId: string) => void;
+};
+
+export function OpenClawDashboard(props: Props) {
+  const { env, agent, page, scopes } = props;
   const gt = useGT();
   const language = useLocale();
+  const { resolvedTheme } = useTheme();
+  const allowed = useAtomValue(serverEnvironment.openClawPanelRequest.permissionAtom(env));
   const query = useEnvironmentQuery(
-    serverEnvironment.openClawDashboard({
-      environmentId: env,
-      input: { ...agent, page, language, platform: "macos" },
-    }),
+    allowed ? serverEnvironment.openClawPanel({ environmentId: env, input: agent }) : null,
   );
-  if (!query.data || query.error)
+  const [attempt, setAttempt] = useState(0);
+  if (!allowed || !query.data || query.error) {
+    const error = allowed ? query.error : gt("Limited permissions");
     return (
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        <ClawNotice message={query.error || gt("Loading…")} />
-        {query.error && page === "automations" && (
+        <ClawNotice message={error || gt("Loading…")} />
+        {error && page === "automations" && (
           <OpenClawJobsView env={env} agent={agent} scopes={scopes} />
         )}
-        {query.error && (
+        {error && allowed && (
           <Button size="sm" variant="outline" onClick={query.refresh}>
             {gt("Retry")}
           </Button>
         )}
       </div>
     );
+  }
   return (
-    <ServerBrowserSurface
-      key={query.data.tabId}
-      environmentId={env}
-      {...query.data}
-      visible
-      followSize
-      privateDashboard
-      className="min-h-0 flex-1"
+    <PanelFrame
+      key={JSON.stringify([
+        env,
+        agent.bindingId,
+        agent.agentId,
+        language,
+        query.data.generation,
+        attempt,
+      ])}
+      {...props}
+      state={query.data}
+      language={language}
+      dark={resolvedTheme === "dark"}
+      retry={() => setAttempt(attempt + 1)}
     />
+  );
+}
+
+function PanelFrame({
+  env,
+  agent,
+  state,
+  page,
+  sessionKey,
+  openSession,
+  language,
+  dark,
+  retry,
+}: Props & {
+  state: OpenClawPanelView;
+  language: string;
+  dark: boolean;
+  retry: () => void;
+}) {
+  const gt = useGT();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [html, setHtml] = useState("");
+  const [error, setError] = useState("");
+  const execute = useAtomCommand(serverEnvironment.openClawPanelRequest, { reportFailure: false });
+  const receive = useEffectEvent((event: MessageEvent<unknown>) => {
+    const guest = frame.current?.contentWindow;
+    if (
+      !guest ||
+      event.source !== guest ||
+      event.origin !== location.origin ||
+      frame.current?.contentDocument?.URL !== "about:srcdoc"
+    )
+      return;
+    const send = (message: PanelMessage) => {
+      if (frame.current?.contentWindow === guest) guest.postMessage(message, event.origin);
+    };
+    void receivePanelMessage(event.data, {
+      send,
+      init: {
+        page,
+        sessionKey,
+        agentId: agent.agentId,
+        language,
+        dark,
+        platform: "macos",
+        hello: state.hello,
+      },
+      request: async (args) => {
+        const result = await execute({ environmentId: env, input: { ...agent, ...args } });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+        return result.value;
+      },
+      openSession,
+      openExternal: (url) =>
+        void ensureLocalApi()
+          .shell.openExternal(url)
+          .catch((error: unknown) => setError(String(error))),
+      onError: setError,
+    }).catch((cause: unknown) => setError(String(cause)));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the guest listener before loading its document
+  useEffect(() => {
+    const scope = new AbortController();
+    window.addEventListener("message", receive, { signal: scope.signal });
+    void loadDocument().then(
+      ({ default: document }) => {
+        if (!scope.signal.aborted) setHtml(document);
+      },
+      (cause: unknown) => {
+        if (!scope.signal.aborted) setError(String(cause));
+      },
+    );
+    return () => scope.abort();
+  }, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver Gateway events to the mounted OpenClaw document
+  useEffect(() => {
+    if (state.event) frame.current?.contentWindow?.postMessage(state.event, location.origin);
+  }, [state.event]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the local document when its selected page, conversation or theme changes
+  useEffect(() => {
+    frame.current?.contentWindow?.postMessage(
+      { kind: "present", page, dark, sessionKey },
+      location.origin,
+    );
+  }, [page, dark, sessionKey]);
+  if (error)
+    return (
+      <div className="p-3">
+        <ClawNotice message={error} />
+        <Button variant="outline" size="sm" onClick={retry}>
+          {gt("Retry")}
+        </Button>
+      </div>
+    );
+  return html ? (
+    <iframe
+      ref={frame}
+      title={gt("OpenClaw tools")}
+      srcDoc={html}
+      // The pinned Control UI script is hash-checked by its CSP. An opaque frame rasterizes Retina text at 1×.
+      // oxlint-disable-next-line react/iframe-missing-sandbox -- this first-party document needs the parent device pixel ratio
+      sandbox="allow-scripts allow-same-origin allow-downloads"
+      className="min-h-0 w-full flex-1 border-0"
+    />
+  ) : (
+    <ClawNotice message={gt("Loading…")} />
   );
 }

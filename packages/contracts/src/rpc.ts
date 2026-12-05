@@ -570,7 +570,8 @@ import {
 } from "./botGitHub.ts";
 export const WS_METHODS = {
   openClawDirectory: "openClaw.directory",
-  openClawDashboard: "openClaw.dashboard",
+  openClawPanel: "openClaw.panel",
+  openClawPanelRequest: "openClaw.panelRequest",
   openClawSessions: "openClaw.sessions",
   openClawChat: "openClaw.chat",
   openClawJobs: "openClaw.jobs",
@@ -2612,9 +2613,14 @@ const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecyc
 });
 
 const openClawRpcError = Schema.Union([OpenClaw.OpenClawError, EnvironmentAuthorizationError]);
-const WsOpenClawDashboardRpc = Rpc.make(WS_METHODS.openClawDashboard, {
-  payload: OpenClaw.OpenClawDashboardInput,
-  success: OpenClaw.OpenClawDashboardPage,
+const WsOpenClawPanelRequestRpc = Rpc.make(WS_METHODS.openClawPanelRequest, {
+  payload: OpenClaw.OpenClawPanelRequest,
+  success: Schema.Json,
+  error: openClawRpcError,
+});
+const WsOpenClawPanelRpc = Rpc.make(WS_METHODS.openClawPanel, {
+  payload: OpenClaw.OpenClawAgentRef,
+  success: OpenClaw.OpenClawPanelUpdate,
   stream: true,
   error: openClawRpcError,
 });
@@ -3179,7 +3185,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsOpenClawDirectoryRpc,
-  WsOpenClawDashboardRpc,
+  WsOpenClawPanelRpc,
+  WsOpenClawPanelRequestRpc,
   WsOpenClawSessionsRpc,
   WsOpenClawChatRpc,
   WsOpenClawJobsRpc,

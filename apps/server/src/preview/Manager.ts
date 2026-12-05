@@ -22,7 +22,6 @@ import {
   newPreviewTabId,
   normalizePreviewUrl,
 } from "@t3tools/shared/preview";
-import { isDashboardThread } from "../bots/openclaw/dashboard.ts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -41,7 +40,6 @@ export class PreviewManager extends Context.Service<
       input: PreviewOpenInput & {
         readonly automationOwner?: string;
         readonly showAi?: ShowAiPreview;
-        readonly openClawDashboard?: NonNullable<PreviewSessionSnapshot["openClawDashboard"]>;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
@@ -61,16 +59,13 @@ export class PreviewManager extends Context.Service<
       input: PreviewCloseInput & { readonly tabId: string; readonly force: boolean },
     ) => Effect.Effect<void, PreviewError>;
     readonly resize: (
-      input: PreviewResizeInput & { readonly dashboardOwner?: boolean },
+      input: PreviewResizeInput,
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
     readonly adjust: (
-      input: PreviewAdjustInput & { readonly dashboardOwner?: boolean },
+      input: PreviewAdjustInput,
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
     readonly close: (
-      input: PreviewCloseInput & {
-        readonly excludeShowAi?: boolean;
-        readonly dashboardOwner?: boolean;
-      },
+      input: PreviewCloseInput & { readonly excludeShowAi?: boolean },
     ) => Effect.Effect<void, PreviewError>;
     /** Runs before closed events publish, while clients still own their page surfaces. */
     readonly registerBeforeClose: (
@@ -78,9 +73,7 @@ export class PreviewManager extends Context.Service<
         snapshots: ReadonlyArray<PreviewSessionSnapshot>,
       ) => Effect.Effect<void, PreviewCloseBlockedError>,
     ) => Effect.Effect<void, never, Scope.Scope>;
-    readonly list: (
-      input: PreviewListInput & { readonly internal?: boolean },
-    ) => Effect.Effect<PreviewListResult>;
+    readonly list: (input: PreviewListInput) => Effect.Effect<PreviewListResult>;
     readonly events: Stream.Stream<PreviewEvent>;
     readonly subscribeEvents: Effect.Effect<PubSub.Subscription<PreviewEvent>, never, Scope.Scope>;
   }
@@ -208,8 +201,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
-      if (isDashboardThread(input.threadId) !== !!input.openClawDashboard)
-        return yield* new PreviewControlRequiredError({ tabId: input.threadId });
       const runtime = input.runtime;
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${input.showAi ? SHOW_AI_TAB_PREFIX : ""}${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
@@ -225,7 +216,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
         ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
         ...(input.showAi ? { showAi: input.showAi } : {}),
-        ...(input.openClawDashboard ? { openClawDashboard: input.openClawDashboard } : {}),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
@@ -384,9 +374,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const resize: PreviewManager["Service"]["resize"] = Effect.fn("PreviewManager.resize")(
     function* (input) {
-      if (isDashboardThread(input.threadId) && !input.dashboardOwner)
-        return yield* new PreviewControlRequiredError({ tabId: input.tabId });
-
       return yield* mutateExistingSession(
         input.threadId,
         input.tabId,
@@ -415,9 +402,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const adjust: PreviewManager["Service"]["adjust"] = Effect.fn("PreviewManager.adjust")(
     function* (input) {
-      if (isDashboardThread(input.threadId) && !input.dashboardOwner)
-        return yield* new PreviewControlRequiredError({ tabId: input.tabId });
-
       return yield* mutateExistingSession(
         input.threadId,
         input.tabId,
@@ -457,9 +441,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const close: PreviewManager["Service"]["close"] = Effect.fn("PreviewManager.close")(
     function* (input) {
-      if (isDashboardThread(input.threadId) && !input.dashboardOwner)
-        return yield* new PreviewControlRequiredError({ tabId: input.tabId ?? input.threadId });
-
       // Unload runs outside the state lock; tabs opened meanwhile belong to a later close.
       const current = yield* SynchronizedRef.get(stateRef);
       const targets = input.tabId
@@ -508,10 +489,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     function* (input) {
       return yield* SynchronizedRef.get(stateRef).pipe(
         Effect.map((state): PreviewListResult => ({
-          sessions: (isDashboardThread(input.threadId) && !input.internal
-            ? []
-            : sessionsForThread(state, input.threadId)
-          )
+          sessions: sessionsForThread(state, input.threadId)
             .map((s) => s.snapshot)
             .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)),
           serverEpoch,

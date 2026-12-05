@@ -136,10 +136,6 @@ export const presentAsChrome = async (
 export class ServerBrowserContexts {
   private readonly options: Options;
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
-  private readonly dashboardUsers = new Map<
-    string,
-    { count: number; timer?: ReturnType<typeof setTimeout> }
-  >();
   private readonly clearing = new Map<string, Promise<void>>();
   private browser: Promise<Browser> | undefined;
   private closing: Promise<void> | undefined;
@@ -237,68 +233,25 @@ export class ServerBrowserContexts {
   }
 
   contextFor(profileId: string, isolationKey?: string): Promise<BrowserContext> {
-    return this.cachedContext(JSON.stringify([profileId, isolationKey ?? null]), () =>
-      this.createContext(profileId, isolationKey),
-    );
-  }
-
-  async acquireDashboard(profile: string, locale: string) {
-    const key = JSON.stringify(["openclaw", profile, "dashboard"]);
-    const directory = NodePath.join(
-      NodePath.dirname(this.options.profilesDir),
-      "openclaw-dashboards",
-      profile,
-    );
-    const users = this.dashboardUsers.get(key) ?? { count: 0 };
-    this.dashboardUsers.set(key, users);
-    clearTimeout(users.timer);
-    users.count++;
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      if (--users.count > 0) return;
-      users.timer = setTimeout(() => {
-        this.dashboardUsers.delete(key);
-        const pending = this.contexts.get(key);
-        if (!pending) return;
-        this.contexts.delete(key);
-        const closing = pending.then((context) => context.close()).catch(constVoid);
-        this.clearing.set(key, closing);
-        void closing.then(() => {
-          if (this.clearing.get(key) === closing) this.clearing.delete(key);
-        });
-      }, this.options.idleBrowserMs ?? 15_000);
-      users.timer.unref();
-    };
-    try {
-      return {
-        context: await this.cachedContext(key, () => this.persistentContext(directory, locale)),
-        release,
-      };
-    } catch (error) {
-      release();
-      throw error;
-    }
-  }
-
-  private cachedContext(key: string, create: () => Promise<BrowserContext>) {
     if (this.closing) return Promise.reject(new Error("The preview browser is closed."));
+    const key = JSON.stringify([profileId, isolationKey ?? null]);
     const cached = this.contexts.get(key);
     if (cached) return cached;
     const cleared = this.clearing.get(key)?.catch(constVoid) ?? Promise.resolve();
-    const pending = cleared.then(create).then(async (context) => {
-      context.on("close", () => {
-        if (this.contexts.get(key) === pending) this.contexts.delete(key);
-        this.options.onContextClose?.(context);
+    const pending = cleared
+      .then(() => this.createContext(profileId, isolationKey))
+      .then(async (context) => {
+        context.on("close", () => {
+          if (this.contexts.get(key) === pending) this.contexts.delete(key);
+          this.options.onContextClose?.(context);
+        });
+        for (const page of context.pages()) await page.close().catch(constVoid);
+        if (this.closing) {
+          await context.close().catch(constVoid);
+          throw new Error("The preview browser is closed.");
+        }
+        return context;
       });
-      for (const page of context.pages()) await page.close().catch(constVoid);
-      if (this.closing) {
-        await context.close().catch(constVoid);
-        throw new Error("The preview browser is closed.");
-      }
-      return context;
-    });
     this.contexts.set(key, pending);
     void pending.catch(() => {
       if (this.contexts.get(key) === pending) this.contexts.delete(key);
@@ -311,19 +264,14 @@ export class ServerBrowserContexts {
     if (isolationKey !== undefined || profileId === INCOGNITO_BROWSER_PROFILE_ID) {
       return this.sharedContext(contextOptions);
     }
-    return this.persistentContext(this.profileDirectory(profileId));
-  }
-
-  private async persistentContext(directory: string, locale?: string) {
+    const directory = this.profileDirectory(profileId);
     await NodeFSP.mkdir(directory, { recursive: true });
     const { executable, ...options } = await this.launchOptions();
     const { chromium } = loadPlaywright();
     const context = await this.launch(executable, (executablePath) =>
       chromium.launchPersistentContext(directory, {
         ...options,
-        viewport: { width: 1280, height: 800 },
-        deviceScaleFactor: 2,
-        ...(locale ? { locale } : {}),
+        ...contextOptions,
         executablePath,
       }),
     );
@@ -392,8 +340,6 @@ export class ServerBrowserContexts {
   }
 
   private async dispose() {
-    for (const users of this.dashboardUsers.values()) clearTimeout(users.timer);
-    this.dashboardUsers.clear();
     clearTimeout(this.idleTimer);
     await Promise.allSettled(
       [...this.contexts.values()].map(async (pending) => (await pending).close()),
@@ -401,6 +347,5 @@ export class ServerBrowserContexts {
     const browser = await this.browser?.catch(() => undefined);
     await browser?.close().catch(constVoid);
     this.contexts.clear();
-    await Promise.allSettled(this.clearing.values());
   }
 }

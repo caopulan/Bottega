@@ -49,11 +49,6 @@ import {
   SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   type PreviewAppearancePreference,
 } from "@t3tools/contracts";
-import {
-  dashboardProfileKey,
-  isDashboardThread,
-  prepareDashboardPage,
-} from "../bots/openclaw/dashboard.ts";
 import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
 import { showAiWorkbenchTarget } from "@t3tools/shared/showAiPageLink";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -467,7 +462,6 @@ interface Recording {
 
 interface ServerTab {
   readonly showAi: PreviewSessionSnapshot["showAi"];
-  readonly releaseDashboard: (() => void) | undefined;
   readonly threadId: ThreadId;
   readonly tabId: string;
   readonly page: Page;
@@ -802,9 +796,7 @@ const make = Effect.gen(function* () {
       dropTab(tab, false, true);
       // A context that is still closing would take the new page down with it.
       if (tab.isolatedContext) await tab.page.context().close().catch(constVoid);
-      const { sessions } = await runPromise(
-        manager.list({ internal: true, threadId: tab.threadId }),
-      );
+      const { sessions } = await runPromise(manager.list({ threadId: tab.threadId }));
       const snapshot = sessions.find(
         (session) => session.tabId === tab.tabId && session.runtime === "server",
       );
@@ -869,7 +861,6 @@ const make = Effect.gen(function* () {
   };
 
   const report = (tab: ServerTab, navStatus: PreviewNavStatus) => {
-    if (isDashboardThread(tab.threadId)) return;
     const generation = tab.navigationGeneration;
     const loadError = tab.loadError;
     void tab.cdp
@@ -1202,16 +1193,11 @@ const make = Effect.gen(function* () {
         .catch(constVoid);
       if (tab.isolatedContext) void closed.then(() => page.context().close()).catch(constVoid);
     }
-    tab.releaseDashboard?.();
     void tab.recording?.encoder.close().catch(constVoid);
     void NodeFSP.rm(downloadDir(tab), { recursive: true, force: true }).catch(constVoid);
     reportLiveTabs();
     if (closeSession) {
-      runFork(
-        manager
-          .close({ dashboardOwner: true, threadId: tab.threadId, tabId: tab.tabId })
-          .pipe(Effect.ignore),
-      );
+      runFork(manager.close({ threadId: tab.threadId, tabId: tab.tabId }).pipe(Effect.ignore));
     }
   };
 
@@ -1276,7 +1262,7 @@ const make = Effect.gen(function* () {
     const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
     adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
     const desktop =
-      adopted === undefined && !snapshot.openClawDashboard && (await desktopRenders(snapshot))
+      adopted === undefined && (await desktopRenders(snapshot))
         ? await connectDesktop(snapshot)
         : null;
     if (desktop) opened.push(desktop.close);
@@ -1296,15 +1282,7 @@ const make = Effect.gen(function* () {
       (snapshot.showAi !== undefined ||
         (snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
         snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
-    const guest = snapshot.openClawDashboard
-      ? await contexts.acquireDashboard(
-          dashboardProfileKey(snapshot.threadId),
-          snapshot.openClawDashboard.language,
-        )
-      : null;
-    if (guest) opened.push(async () => guest.release());
     const context =
-      guest?.context ??
       adopted?.page.context() ??
       desktop?.page.context() ??
       (await contexts.contextFor(
@@ -1316,7 +1294,6 @@ const make = Effect.gen(function* () {
     if (!desktop) await prepareContext(context);
     const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
     if (!desktop) opened.push(() => page.close());
-    if (snapshot.openClawDashboard) await prepareDashboardPage(page, snapshot.openClawDashboard);
     const cdp = await context.newCDPSession(page);
     await installPdfDocumentNavigation(cdp);
     // The desktop's page is already a normal browser. A popup's first request
@@ -1331,7 +1308,6 @@ const make = Effect.gen(function* () {
     let pendingFileChooserOffer = Promise.resolve();
     const tab: ServerTab = {
       showAi: snapshot.showAi,
-      releaseDashboard: guest?.release,
       threadId: ThreadId.make(snapshot.threadId),
       tabId: snapshot.tabId,
       page,
@@ -1904,7 +1880,7 @@ const make = Effect.gen(function* () {
   };
 
   const adoptPopup = async (opener: ServerTab, popup: Page) => {
-    if (opener.closing || isDashboardThread(opener.threadId)) {
+    if (opener.closing) {
       await popup.close().catch(constVoid);
       return;
     }
@@ -1992,7 +1968,7 @@ const make = Effect.gen(function* () {
   const findTab = Effect.fn("ServerBrowser.findTab")(function* (threadId: string, tabId: string) {
     const existing = tabs.get(tabKey(threadId, tabId));
     if (existing) return existing;
-    const { sessions } = yield* manager.list({ internal: true, threadId: ThreadId.make(threadId) });
+    const { sessions } = yield* manager.list({ threadId: ThreadId.make(threadId) });
     const snapshot = sessions.find(
       (session) => session.tabId === tabId && session.runtime === "server",
     );
@@ -2767,11 +2743,6 @@ const make = Effect.gen(function* () {
     request: PreviewAutomationRequest,
     deadlineMs: number,
   ): Promise<unknown> => {
-    if (isDashboardThread(request.threadId))
-      throw new BrowserControlInterrupted({
-        reason: "humanControl",
-        message: "OpenClaw dashboard sessions belong to the signed-in viewer.",
-      });
     const input = request.input;
     switch (request.operation) {
       case "status":
@@ -3044,12 +3015,7 @@ const make = Effect.gen(function* () {
         const to = fixedViewportSize(setting);
         const drawn = tab.desktopResize.promise;
         await runPromise(
-          manager.resize({
-            dashboardOwner: true,
-            threadId: tab.threadId,
-            tabId: tab.tabId,
-            viewport: setting,
-          }),
+          manager.resize({ threadId: tab.threadId, tabId: tab.tabId, viewport: setting }),
         );
         await applySetting(tab, setting);
         if (!tab.desktop) {
@@ -3116,12 +3082,7 @@ const make = Effect.gen(function* () {
       case "setColorScheme": {
         const { colorScheme } = input as PreviewAutomationSetColorSchemeInput;
         const snapshot = await runPromise(
-          manager.adjust({
-            dashboardOwner: true,
-            threadId: tab.threadId,
-            tabId: tab.tabId,
-            colorScheme,
-          }),
+          manager.adjust({ threadId: tab.threadId, tabId: tab.tabId, colorScheme }),
         );
         await applyRendering(tab, snapshot);
         return { tabId: tab.tabId, colorScheme };
@@ -3494,12 +3455,7 @@ const make = Effect.gen(function* () {
       case "viewport": {
         const setting = decodeViewportSetting(message.setting);
         await runPromise(
-          manager.resize({
-            dashboardOwner: true,
-            threadId: tab.threadId,
-            tabId: tab.tabId,
-            viewport: setting,
-          }),
+          manager.resize({ threadId: tab.threadId, tabId: tab.tabId, viewport: setting }),
         );
         await applySetting(tab, setting);
         return;
@@ -3876,10 +3832,7 @@ const make = Effect.gen(function* () {
     Stream.runForEach((key) =>
       Effect.gen(function* () {
         if (tabs.has(tabKey(key.threadId, key.tabId))) return;
-        const { sessions } = yield* manager.list({
-          internal: true,
-          threadId: ThreadId.make(key.threadId),
-        });
+        const { sessions } = yield* manager.list({ threadId: ThreadId.make(key.threadId) });
         const snapshot = sessions.find(
           (session) => session.tabId === key.tabId && session.runtime === "server",
         );

@@ -79,9 +79,13 @@ export function OpenClawWorkspace(
   const showTools = panel === undefined ? wide : panel !== "chats";
   const section = !panel || panel === "chats" || panel === "tools" ? "usage" : panel;
   const showSessions = sessionsOpen && section !== "sessions";
-  const pickSession = (key: string) => {
+  const pickSession = (key: string, selectedAgentId?: string) => {
+    const agentId = selectedAgentId ?? agent.agentId;
     if (!wide) setSessionsOpen(false);
-    void navigate({ to: "/bots", search: agentSearch(props, key, wide ? panel : "chats") });
+    void navigate({
+      to: "/bots",
+      search: agentSearch({ env, agent: { ...agent, agentId } }, key, wide ? panel : "chats"),
+    });
   };
   return (
     <main
@@ -267,7 +271,13 @@ export function OpenClawWorkspace(
                   </Button>
                 </div>
                 {section === "usage" || section === "plugins" || section === "automations" ? (
-                  <OpenClawDashboard key={section} {...props} scopes={scopes} page={section} />
+                  <OpenClawDashboard
+                    {...props}
+                    scopes={scopes}
+                    page={section}
+                    sessionKey={conversation}
+                    openSession={pickSession}
+                  />
                 ) : (
                   <div className="@container min-h-0 flex-1 overflow-y-auto p-3">
                     {section === "sessions" ? (

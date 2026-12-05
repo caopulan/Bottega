@@ -26,6 +26,7 @@ import {
   type WorkflowRunsSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { reduceOpenClawPanel } from "../openclaw-panel/bridge.ts";
 import { reduceOpenClawChat } from "../openClawChat.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1750,9 +1751,18 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     openClawDirectory,
     openClawHosts,
-    openClawDashboard: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:openClaw.dashboard",
-      tag: WS_METHODS.openClawDashboard,
+    openClawPanelRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:openClaw.panelRequest",
+      tag: WS_METHODS.openClawPanelRequest,
+    }),
+    openClawPanel: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.panel",
+      tag: WS_METHODS.openClawPanel,
+      transform: (updates) =>
+        updates.pipe(
+          Stream.scan(() => null, reduceOpenClawPanel),
+          Stream.filter((state) => state !== null),
+        ),
       idleTtlMs: 0,
     }),
     openClawSessions: createEnvironmentRpcSubscriptionAtomFamily(runtime, {

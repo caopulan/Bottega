@@ -182,6 +182,7 @@ export default defineConfig({
       ".repos/**",
       "infra/task-cache/vendor/**",
       "apps/web/src/components/chat/context/upstream/{charts.js,*.css,messages.json}",
+      "packages/client-runtime/src/openclaw-panel/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
       ".alchemy",
@@ -219,6 +220,7 @@ export default defineConfig({
       ".repos/**",
       "infra/task-cache/vendor/**",
       "apps/web/src/components/chat/context/upstream/{charts.js,*.css,messages.json}",
+      "packages/client-runtime/src/openclaw-panel/vendor/**",
       "dist",
       "dist-electron",
       "node_modules",

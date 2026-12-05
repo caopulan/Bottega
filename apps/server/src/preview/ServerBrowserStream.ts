@@ -1,5 +1,3 @@
-import { isDashboardThread, ownsDashboardThread } from "../bots/openclaw/dashboard.ts";
-import { OPENCLAW_DASHBOARD_SCOPES } from "@t3tools/contracts";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AuthAccessWriteScope,
@@ -68,15 +66,6 @@ const authorizeTab = Effect.fn("ServerBrowserStream.authorizeTab")(function* (
   scope: typeof AuthOrchestrationReadScope | typeof AuthPreviewOperateScope,
 ) {
   const session = yield* authenticateMediaRequest(scope);
-  const threadId = params.get("threadId") ?? "";
-  if (isDashboardThread(threadId)) {
-    if (!ownsDashboardThread(threadId, session.sessionId))
-      return yield* failEnvironmentScopeRequired(AuthAccessWriteScope);
-    const missing = OPENCLAW_DASHBOARD_SCOPES.find(
-      (required) => !session.scopes.includes(required),
-    );
-    if (missing) return yield* failEnvironmentScopeRequired(missing);
-  }
   if (isShowAiTabId(params.get("tabId")) && !session.scopes.includes(AuthAccessWriteScope))
     return yield* failEnvironmentScopeRequired(AuthAccessWriteScope);
   return session;

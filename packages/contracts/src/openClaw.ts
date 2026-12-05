@@ -35,13 +35,74 @@ export const OpenClawDirectory = Schema.Struct({
 });
 export type OpenClawDirectoryAgent = (typeof OpenClawDirectory.Type.agents)[number];
 export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
-export const OpenClawDashboardInput = Schema.Struct({
-  ...OpenClawAgentRef.fields,
-  page: Schema.Literals(["usage", "plugins", "automations"]),
-  platform: Schema.Literals(["macos", "ios", "android"]),
-  language: bounded(64),
+export const OpenClawPanelPage = Schema.Literals(["usage", "plugins", "automations"]);
+export type OpenClawPanelPage = typeof OpenClawPanelPage.Type;
+
+// Only methods used by the three embedded Control UI routes cross the host binding.
+export const OpenClawPanelMethod = Schema.Literals([
+  "agents.list",
+  "agent.identity.get",
+  "users.self",
+  "users.list",
+  "update.status",
+  "update.run.get",
+  "sessions.usage",
+  "sessions.usage.logs",
+  "sessions.usage.timeseries",
+  "usage.status",
+  "plugins.list",
+  "plugins.inspect",
+  "plugins.catalog.browse",
+  "plugins.catalog.categories",
+  "plugins.catalog.get",
+  "plugins.credentials.inspect",
+  "plugins.skills.read",
+  "plugins.install",
+  "plugins.uninstall",
+  "plugins.setEnabled",
+  "plugins.reload",
+  "config.get",
+  "config.schema",
+  "config.schema.lookup",
+  "config.patch",
+  "config.set",
+  "cron.list",
+  "cron.status",
+  "cron.get",
+  "cron.runs",
+  "cron.scratch.get",
+  "cron.scratch.set",
+  "cron.add",
+  "cron.update",
+  "cron.remove",
+  "cron.run",
+  "mcp.events.list",
+  "models.list",
+  "channels.status",
+  "conversations.list",
+  "sessions.list",
+  "sessions.create",
+  "mcp.authLogin",
+  "mcp.authLogout",
+]);
+export const OpenClawPanelArgs = Schema.Struct({
+  method: OpenClawPanelMethod,
+  params: Schema.Record(Schema.String, Schema.Json),
 });
-export const OpenClawDashboardPage = Schema.Struct({ threadId: ThreadId, tabId: Id });
+export const OpenClawPanelRequest = Schema.Struct({
+  ...OpenClawAgentRef.fields,
+  ...OpenClawPanelArgs.fields,
+});
+export const OpenClawPanelHello = Schema.Struct({
+  gatewayUrl: Schema.String,
+  scopes: Schema.Array(Schema.String),
+  methods: Schema.Array(OpenClawPanelMethod),
+  events: Schema.Array(Schema.String),
+});
+export const OpenClawPanelUpdate = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("connected"), hello: OpenClawPanelHello }),
+  Schema.Struct({ kind: Schema.Literal("event"), event: Schema.String, payload: Schema.Json }),
+]);
 export const OpenClawSessionRef = Schema.Struct({ ...OpenClawAgentRef.fields, sessionKey: Key });
 export const OpenClawSessionsInput = Schema.Struct({
   ...OpenClawAgentRef.fields,

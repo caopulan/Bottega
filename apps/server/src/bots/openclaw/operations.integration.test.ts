@@ -140,6 +140,22 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await childExit;
     if (root) await NodeFSP.rm(root, { recursive: true, force: true });
   });
+  it("serves the embedded control pages from the paired Gateway, including its unadvertised usage read", async () => {
+    const hello = gateway.panelHello();
+    expect(hello.methods).toContain("plugins.list");
+    expect(hello.methods).not.toContain("sessions.usage");
+    expect(Object.keys(hello).sort()).toEqual(["events", "gatewayUrl", "methods", "scopes"]);
+    await expect(
+      gateway.request("sessions.usage", { agentId: "main", projection: "overview", limit: 1 }),
+    ).resolves.toMatchObject({ sessions: expect.any(Array) });
+    await expect(gateway.request("plugins.list", {})).resolves.toMatchObject({
+      plugins: expect.any(Array),
+    });
+    await expect(gateway.request("cron.list", {})).resolves.toMatchObject({
+      jobs: expect.any(Array),
+    });
+  });
+
   it("opens each assistant's main chat before any other conversation exists", async () => {
     const agents = await operations.agents();
     for (const agentId of ["main", "second"]) {

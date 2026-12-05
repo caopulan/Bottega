@@ -1,4 +1,3 @@
-import { isDashboardThread } from "./bots/openclaw/dashboard.ts";
 import * as ShowAi from "./showAiLibrary.ts";
 import {
   AuthAccessWriteScope,
@@ -2567,8 +2566,9 @@ export const layerWsRpc = (
         [WS_METHODS.openClawJobs]: (input) => openClaw.stream((s) => s.jobs(input)),
         [WS_METHODS.openClawRunHistory]: (input) => openClaw.stream((s) => s.runHistory(input)),
         [WS_METHODS.openClawRuns]: (input) => openClaw.stream((s) => s.runs(input)),
-        [WS_METHODS.openClawDashboard]: (input) =>
-          openClaw.stream((s) => s.dashboard(input, currentSessionId, previewManager)),
+        [WS_METHODS.openClawPanel]: (input) => openClaw.stream((s) => s.panel(input)),
+        [WS_METHODS.openClawPanelRequest]: (input) =>
+          openClaw.command((s) => s.panelRequest(input)),
         [WS_METHODS.openClawSkills]: (input) => openClaw.stream((s) => s.skills(input)),
         [WS_METHODS.openClawFile]: (input) => openClaw.stream((s) => s.file(input)),
         [WS_METHODS.openClawSource]: (input) => openClaw.stream((s) => s.source(input)),
@@ -3802,12 +3802,9 @@ export const layerWsRpc = (
         [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
         [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
         [WS_METHODS.subscribePreviewEvents]: (_input) =>
-          previewManager.events.pipe(
-            Stream.filter(
-              (event) =>
-                !isDashboardThread(event.threadId) && (canSeeShowAi || !isShowAiTabId(event.tabId)),
-            ),
-          ),
+          canSeeShowAi
+            ? previewManager.events
+            : previewManager.events.pipe(Stream.filter((event) => !isShowAiTabId(event.tabId))),
         [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
           threadViewers.watchPreviewTheme(threadId, theme),
         [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),

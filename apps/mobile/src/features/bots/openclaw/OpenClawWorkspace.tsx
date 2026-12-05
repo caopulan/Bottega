@@ -374,7 +374,7 @@ function OpenClawToolsPane({
   onClose: () => void;
   topInset: number;
   sessionKey: string;
-  onOpenSession: (key: string, title: string) => void;
+  onOpenSession: (key: string, title: string, agentId?: string) => void;
   titleRowHeight: number | undefined;
 }) {
   const gt = useGT();
@@ -411,11 +411,12 @@ function OpenClawToolsPane({
       <OpenClawToolLinks selected={section} onSelect={select} />
       {section === "usage" || section === "plugins" || section === "automations" ? (
         <OpenClawDashboard
-          key={section}
           env={env}
           target={target}
           scopes={directory.scopes}
           page={section}
+          sessionKey={sessionKey}
+          openSession={(key, agentId) => onOpenSession(key, key, agentId)}
         />
       ) : (
         <ScrollView
@@ -628,10 +629,10 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
                   target={{ bindingId: p.bindingId, agentId: p.agentId }}
                   mainKey={mainKey}
                   sessionKey={sessionKey}
-                  onOpenSession={(key, title) =>
+                  onOpenSession={(key, title, selectedAgentId) =>
                     go({
                       view: "chat",
-                      agentId: p.agentId,
+                      agentId: selectedAgentId ?? p.agentId,
                       bindingId: p.bindingId,
                       sessionKey: key,
                       title,

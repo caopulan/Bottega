@@ -1,6 +1,7 @@
 import {
   OpenClawError,
-  type OpenClawDashboardInput,
+  type OpenClawPanelRequest,
+  type OpenClawPanelUpdate,
   type OpenClawAgentRef,
   type OpenClawAssign,
   type OpenClawChatInput,
@@ -28,8 +29,6 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Secrets from "../../auth/ServerSecretStore.ts";
-import type { PreviewManager } from "../../preview/Manager.ts";
-import { dashboardPageUrl, dashboardThread } from "./dashboard.ts";
 import * as BotStore from "../BotStore.ts";
 import { makeAssignments, type ActiveGateway } from "./assignments.ts";
 import {
@@ -40,10 +39,21 @@ import {
   createBinding,
   mapGatewayError,
   isOpenClawError,
+  isPanelEvent,
 } from "./gateway.ts";
 import { makeOpenClawOperations, openClawChatEvent } from "./operations.ts";
 
 export const toError = mapGatewayError;
+const usagePublication = Schema.Struct({
+  agentId: Schema.String,
+  usageUpdatedAt: Schema.Number,
+  usageRefreshFailed: Schema.optionalKey(Schema.Boolean),
+});
+const isUsagePublication = Schema.is(usagePublication);
+const readUsagePublication = Schema.decodeUnknownSync(usagePublication);
+const decodePanelJson = Schema.decodeUnknownEffect(Schema.Json);
+const panelJson = (value: unknown) =>
+  decodePanelJson(value).pipe(Effect.mapError(() => new OpenClawError({ reason: "unsupported" })));
 const storedBinding = Schema.decodeUnknownEffect(Schema.fromJsonString(Binding));
 const storedToken = Schema.decodeUnknownEffect(Schema.fromJsonString(DeviceToken));
 const readBinding = (value: Uint8Array) =>
@@ -402,54 +412,56 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  const dashboard = (
-    input: typeof OpenClawDashboardInput.Type,
-    sessionId: string,
-    previews: PreviewManager["Service"],
-  ) =>
-    directory().pipe(
+  const panelGateway = Effect.fn("OpenClawBots.panelGateway")(function* (id: string) {
+    const activeGateway = yield* selected(id);
+    if (activeGateway.gateway.status().state !== "ready")
+      return yield* new OpenClawError({ reason: "disconnected" });
+    if (!activeGateway.gateway.scopes.includes("operator.admin"))
+      return yield* new OpenClawError({ reason: "forbidden" });
+    return activeGateway;
+  });
+  const panel = (input: typeof OpenClawAgentRef.Type) =>
+    events(
+      (event) =>
+        serverUpdate(event) ||
+        (isPanelEvent(event.event) &&
+          (event.event !== "chat.metadata.changed" || isUsagePublication(event.payload))),
+      false,
+    ).pipe(
       Stream.mapEffect(
-        Effect.fn("OpenClawBots.dashboard")(function* (state) {
-          if (state.bindingId !== input.bindingId)
-            return yield* new OpenClawError({ reason: "conflict" });
-          if (state.state !== "ready" || !state.url || !state.consoleUrl)
-            return yield* new OpenClawError({ reason: "disconnected" });
-          if (!state.scopes.includes("operator.admin"))
-            return yield* new OpenClawError({ reason: "forbidden" });
-          if (!state.agents.some((agent) => agent.id === input.agentId))
-            return yield* new OpenClawError({ reason: "missing" });
-          return { consoleUrl: state.publicConsoleUrl ?? state.consoleUrl, gatewayUrl: state.url };
+        Effect.fnUntraced(function* (event) {
+          const a = yield* panelGateway(input.bindingId);
+          if (serverUpdate(event)) {
+            if (
+              !(yield* remote(() => a.operations.agents())).some(
+                (agent) => agent.id === input.agentId,
+              )
+            )
+              return yield* new OpenClawError({ reason: "missing" });
+            return {
+              kind: "connected",
+              hello: a.gateway.panelHello(),
+            } satisfies typeof OpenClawPanelUpdate.Type;
+          }
+          return {
+            kind: "event",
+            event: event.event,
+            payload:
+              event.event === "chat.metadata.changed"
+                ? readUsagePublication(event.payload)
+                : yield* panelJson(event.payload ?? null),
+          } satisfies typeof OpenClawPanelUpdate.Type;
         }),
       ),
-      Stream.changesWith((a, b) => a.consoleUrl === b.consoleUrl && a.gatewayUrl === b.gatewayUrl),
-      Stream.switchMap((location) =>
-        Stream.unwrap(
-          Effect.gen(function* () {
-            const threadId = dashboardThread(sessionId, input.bindingId);
-            const tab = yield* Effect.acquireRelease(
-              previews
-                .open({
-                  threadId,
-                  url: dashboardPageUrl(location.consoleUrl, input.page),
-                  runtime: "server",
-                  reveal: false,
-                  openClawDashboard: {
-                    ...location,
-                    language: input.language,
-                    platform: input.platform,
-                  },
-                })
-                .pipe(Effect.mapError(toError)),
-              (opened) =>
-                previews
-                  .close({ threadId, tabId: opened.tabId, dashboardOwner: true })
-                  .pipe(Effect.ignore),
-            );
-            return Stream.concat(Stream.succeed({ threadId, tabId: tab.tabId }), Stream.never);
-          }),
-        ),
-      ),
     );
+  const panelRequest = Effect.fn("OpenClawBots.panelRequest")(function* (
+    input: typeof OpenClawPanelRequest.Type,
+  ) {
+    const a = yield* panelGateway(input.bindingId);
+    return yield* remote(() => a.gateway.request(input.method, input.params)).pipe(
+      Effect.flatMap(panelJson),
+    );
+  });
   const manage = Effect.fn("OpenClawBots.manage")(function* (input: typeof OpenClawManage.Type) {
     const a = yield* selected(input.bindingId);
     if (input.kind === "createJob") yield* createJob(a, input);
@@ -566,7 +578,8 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
   return {
-    dashboard,
+    panel,
+    panelRequest,
     directory,
     sessions,
     chat,

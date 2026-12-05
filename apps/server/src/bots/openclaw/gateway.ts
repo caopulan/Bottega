@@ -3,6 +3,7 @@ import type { DeviceIdentity, GatewayClient, GatewayClientOptions } from "@openc
 import * as NodeCrypto from "node:crypto";
 import {
   OpenClawError,
+  OpenClawPanelMethod,
   openClawAllows,
   type OpenClawConfigure,
   type OpenClawDirectory,
@@ -119,6 +120,24 @@ export function mapGatewayError(error: unknown): OpenClawError {
   return new OpenClawError({ reason });
 }
 
+const unadvertisedUsageReads = new Set([
+  "sessions.usage",
+  "sessions.usage.timeseries",
+  "sessions.usage.logs",
+]);
+const panelEvents = new Set([
+  "cron",
+  "cron.inventory.changed",
+  "config.changed",
+  "agents.changed",
+  "plugins.changed",
+  "update.run.changed",
+  "plugins.install.progress",
+  "plugins.controlUi.changed",
+  "chat.metadata.changed",
+]);
+export const isPanelEvent = (event: string) => panelEvents.has(event);
+
 export type OpenClawGateway = Awaited<ReturnType<typeof connectGateway>>;
 export async function connectGateway(
   binding: Binding,
@@ -135,6 +154,7 @@ export async function connectGateway(
   let detail: string | null = null;
   let scopes: readonly string[] = [];
   let methods = new Set<string>();
+  let panelEvents: string[] = [];
   let epoch = 0;
   const selected = new Map<string, { agentId: string; key: string; count: number }>();
   const activeLeases = new Map<string, () => void>();
@@ -226,6 +246,7 @@ export async function connectGateway(
       detail = null;
       scopes = hello.auth?.scopes ?? token?.scopes ?? [];
       methods = new Set(hello.features.methods);
+      panelEvents = hello.features.events.filter(isPanelEvent);
       if (methods.has("sessions.subscribe"))
         void client.request("sessions.subscribe", {}).catch(() => undefined);
       for (const s of selected.values()) void syncSelected(s.agentId, s.key);
@@ -272,6 +293,14 @@ export async function connectGateway(
     get scopes() {
       return scopes;
     },
+    panelHello() {
+      return {
+        gatewayUrl: binding.url,
+        scopes,
+        methods: [...methods].filter(Schema.is(OpenClawPanelMethod)),
+        events: panelEvents,
+      };
+    },
     status() {
       const consoleUrl = new URL(binding.url);
       consoleUrl.protocol = consoleUrl.protocol === "wss:" ? "https:" : "http:";
@@ -305,7 +334,9 @@ export async function connectGateway(
     async request(method: string, params: Record<string, unknown>) {
       if (!current || state !== "ready")
         throw new OpenClawError({ reason: state === "pairing" ? "pairing" : "disconnected" });
-      if (!methods.has(method)) throw new OpenClawError({ reason: "unsupported" });
+      // OpenClaw serves its three historical usage reads without advertising them in hello.
+      if (!methods.has(method) && !unadvertisedUsageReads.has(method))
+        throw new OpenClawError({ reason: "unsupported" });
       return client.request<unknown>(method, params).catch((cause) => {
         throw mapGatewayError(cause);
       });
