@@ -1,4 +1,7 @@
-import type { SidebarSessionFrame as FrameKind } from "@t3tools/client-runtime/state/sidebar-presentation";
+import {
+  sidebarStatusHasFlow,
+  type SidebarSessionFrame as FrameKind,
+} from "@t3tools/client-runtime/state/sidebar-presentation";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, {
@@ -13,8 +16,7 @@ import Animated, {
 import Svg, { Rect } from "react-native-svg";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
-type MobileFrameKind = FrameKind | "working";
-const COLORS: Record<MobileFrameKind, readonly [string, string]> = {
+const COLORS: Record<FrameKind, readonly [string, string]> = {
   working: ["#0ea5e9", "#bae6fd"],
   waiting: ["#71717a", "#e4e4e7"],
   approval: ["#eab308", "#fef08a"],
@@ -30,14 +32,48 @@ export function SidebarSessionFrame({
   active,
   round = false,
 }: {
-  readonly kind: MobileFrameKind;
+  readonly kind: FrameKind;
   readonly active: boolean;
   readonly round?: boolean;
+}) {
+  const [color, highlight] = COLORS[kind];
+  if (sidebarStatusHasFlow(kind)) {
+    return (
+      <AnimatedSessionFrame color={color} highlight={highlight} active={active} round={round} />
+    );
+  }
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          borderRadius: round ? 999 : 8,
+          backgroundColor: `${color}14`,
+          borderColor: `${color}bf`,
+          borderWidth: 1.5,
+        },
+      ]}
+    />
+  );
+}
+
+function AnimatedSessionFrame({
+  color,
+  highlight,
+  active,
+  round,
+}: {
+  readonly color: string;
+  readonly highlight: string;
+  readonly active: boolean;
+  readonly round: boolean;
 }) {
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(0);
-  const [color, highlight] = COLORS[kind];
   const width = Math.max(0, bounds.width - 2);
   const height = Math.max(0, bounds.height - 2);
   const radius = round ? Math.min(width, height) / 2 : Math.min(7, height / 2);

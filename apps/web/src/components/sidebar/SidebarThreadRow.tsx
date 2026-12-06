@@ -1,4 +1,7 @@
-import { resolveSidebarSessionFrame } from "@t3tools/client-runtime/state/sidebar-presentation";
+import {
+  resolveSidebarSessionFrame,
+  sidebarStatusHasFlow,
+} from "@t3tools/client-runtime/state/sidebar-presentation";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
@@ -926,7 +929,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       : null;
   const isWokeStatus = topStatus?.icon === "woke";
   const sessionStatusFrame = resolveSidebarSessionFrame({ status, woke: isWoke, unread: isUnread });
-  const observeFrame = sessionStatusFrame === undefined ? undefined : observeVisibleAnimation;
+  const hasFrameFlow = sidebarStatusHasFlow(sessionStatusFrame);
+  const observeFrame = hasFrameFlow ? observeVisibleAnimation : undefined;
   const rowRef = (row: HTMLElement | null) => {
     const stopReveal =
       row === null || locateHighlight != null ? undefined : revealRef?.(row, threadKey);
@@ -1430,6 +1434,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 tabIndex={0}
                 data-sidebar-row={threadKey}
                 data-session-status={sessionStatusFrame}
+                data-session-flow={hasFrameFlow ? "" : undefined}
                 data-sidebar-parent={props.navigationParent}
                 data-sidebar-located={locateHighlight?.tone}
                 aria-label={accessibility.label}
@@ -1687,6 +1692,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               tabIndex={0}
               data-sidebar-row={threadKey}
               data-session-status={sessionStatusFrame}
+              data-session-flow={hasFrameFlow ? "" : undefined}
               data-sidebar-parent={props.navigationParent}
               data-sidebar-located={locateHighlight?.tone}
               aria-label={accessibility.label}

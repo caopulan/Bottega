@@ -255,6 +255,7 @@ export type SidebarSessionFrame =
   | "input"
   | "request"
   | "failed"
+  | "working"
   | "waiting"
   | "woke"
   | "done";
@@ -271,14 +272,18 @@ export function resolveSidebarSessionFrame(input: {
     case "input":
     case "request":
     case "failed":
+    case "working":
     case "waiting":
       return input.status;
-    case "working":
     case "preparing":
       return undefined;
     case "ready":
       return input.woke ? "woke" : input.unread ? "done" : undefined;
   }
+}
+
+export function sidebarStatusHasFlow(kind: SidebarSessionFrame | "attention" | undefined): boolean {
+  return kind !== undefined && kind !== "working" && kind !== "waiting";
 }
 
 type SidebarProject = {

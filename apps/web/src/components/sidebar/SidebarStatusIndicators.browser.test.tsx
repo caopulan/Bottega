@@ -87,7 +87,7 @@ vi.mock("../../hooks/useShownThreadRouteTarget", () => ({
 }));
 
 describe("SidebarStatusIndicators", () => {
-  it("renders status count badges with flowing rings, shows sessions on hover, and locates on click", async () => {
+  it("renders status count badges, shows sessions on hover, and locates on click", async () => {
     using cleanup = new DisposableStack();
     const settings = getClientSettings();
     cleanup.defer(() => __setClientSettingsForTests(settings));

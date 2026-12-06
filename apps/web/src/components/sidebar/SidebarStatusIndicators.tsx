@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { sidebarStatusHasFlow } from "@t3tools/client-runtime/state/sidebar-presentation";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
@@ -229,6 +230,7 @@ function SidebarStatusBadge({
   const meta = GROUP_META[group.kind];
   const count = group.items.length;
   const displayCount = count > 99 ? "99+" : String(count);
+  const hasFlow = sidebarStatusHasFlow(group.kind);
 
   const handleSelect = (item: SidebarStatusSessionItem) => {
     setOpen(false);
@@ -246,20 +248,25 @@ function SidebarStatusBadge({
             type="button"
             data-testid={`sidebar-status-badge-${group.kind}`}
             data-status-tone={group.kind}
+            data-status-flow={hasFlow ? "" : undefined}
             aria-label={m(meta.ariaSummary, { count })}
             className="sidebar-status-ring relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset active:scale-95"
           />
         }
       >
-        <span
-          aria-hidden
-          ref={observeVisibleAnimation}
-          className="sidebar-status-ring-beam pointer-events-none absolute -inset-1/2"
-        />
-        <span
-          aria-hidden
-          className="sidebar-status-ring-core pointer-events-none absolute inset-[1.75px] rounded-full"
-        />
+        {hasFlow && (
+          <>
+            <span
+              aria-hidden
+              ref={observeVisibleAnimation}
+              className="sidebar-status-ring-beam pointer-events-none absolute -inset-1/2"
+            />
+            <span
+              aria-hidden
+              className="sidebar-status-ring-core pointer-events-none absolute inset-[1.75px] rounded-full"
+            />
+          </>
+        )}
         <span
           className={cn(
             "relative z-10 text-3xs leading-none font-semibold tracking-tight tabular-nums select-none",

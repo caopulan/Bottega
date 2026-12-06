@@ -88,7 +88,9 @@ export function OpenClawDirectoryRows({
                 ? "failed"
                 : agent.status === "unread"
                   ? "done"
-                  : undefined;
+                  : agent.status === "running"
+                    ? "working"
+                    : undefined;
           const open = () =>
             go({ view: "chat", bindingId, agentId: agent.agentId, sessionKey: agent.sessionKey });
           if (!compact)

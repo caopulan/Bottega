@@ -229,6 +229,9 @@ final class T3WorkspaceDockView: ExpoView {
     default: return .secondaryLabel
     }
   }
+  private func statusHasFlow(_ kind: String) -> Bool {
+    kind != "working" && kind != "waiting"
+  }
   private func actions(for group: WorkspaceStatusGroup) -> [UIMenuElement] {
     group.items.map { item in UIAction(title: item.title, subtitle: item.subtitle) { [weak self] _ in self?.onSessionSelect(["id": item.id]) } }
   }
@@ -258,9 +261,9 @@ final class T3WorkspaceDockView: ExpoView {
       let label = groups.map { "\($0.label), \($0.items.count)" }.joined(separator: ", ")
       let priority = ["attention", "failed", "working", "waiting", "done"].first { kind in groups.contains { $0.kind == kind } } ?? "working"
       let menu = UIMenu(children: groups.map { UIMenu(title: "\($0.label) (\($0.items.count))", children: actions(for: $0)) })
-      rings = [WorkspaceStatusRingButton(count: count, color: color(for: priority), label: label, menu: menu, animated: true)]
+      rings = [WorkspaceStatusRingButton(count: count, color: color(for: priority), label: label, menu: menu, animated: statusHasFlow(priority))]
     } else {
-      rings = groups.map { group in WorkspaceStatusRingButton(count: group.items.count, color: color(for: group.kind), label: "\(group.label), \(group.items.count)", menu: UIMenu(title: group.label, children: actions(for: group)), animated: true) }
+      rings = groups.map { group in WorkspaceStatusRingButton(count: group.items.count, color: color(for: group.kind), label: "\(group.label), \(group.items.count)", menu: UIMenu(title: group.label, children: actions(for: group)), animated: statusHasFlow(group.kind)) }
     }
     var cursor = T3WorkspaceStatusGeometry.padding
     for ring in rings {

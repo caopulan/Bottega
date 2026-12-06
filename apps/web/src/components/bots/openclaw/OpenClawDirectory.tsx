@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useMatch } from "@tanstack/react-router";
 import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
+import { sidebarStatusHasFlow } from "@t3tools/client-runtime/state/sidebar-presentation";
 import type { EnvironmentId, OpenClawDirectory } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { SettingsIcon } from "lucide-react";
@@ -52,7 +53,10 @@ function OpenClawProjectRow({
         ? "failed"
         : agent.status === "unread"
           ? "done"
-          : undefined;
+          : agent.status === "running"
+            ? "working"
+            : undefined;
+  const hasFrameFlow = sidebarStatusHasFlow(frame);
   const statusLabel =
     agent.status === "needs_you"
       ? gt("Needs you")
@@ -63,7 +67,7 @@ function OpenClawProjectRow({
           : null;
   return (
     <Link
-      ref={frame ? observeVisibleAnimation : undefined}
+      ref={hasFrameFlow ? observeVisibleAnimation : undefined}
       to="/bots"
       search={agentSearch({ env, agent: { bindingId, agentId: agent.agentId } }, agent.sessionKey)}
       onClick={compact && isMobile ? () => setOpenMobile(false) : undefined}
@@ -73,6 +77,7 @@ function OpenClawProjectRow({
       }
       data-sidebar-row={frame ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
       data-session-status={frame}
+      data-session-flow={hasFrameFlow ? "" : undefined}
       className={`relative flex min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
     >
       <ClawAvatar small={compact} />
