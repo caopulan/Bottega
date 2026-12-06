@@ -236,21 +236,18 @@ describe("resolveSidebarThreadStatus", () => {
   const idle = { hasPendingApprovals: false, hasPendingUserInput: false, runtime: null };
 
   it("prioritizes awaiting input over a running runtime, below approval", () => {
+    const waitingOnChild = { ...idle, runtime, blockedOnThreadWait: true };
     expect(
       resolveSidebarThreadStatus({
-        ...idle,
+        ...waitingOnChild,
         hasPendingUserInput: true,
-        runtime,
-        blockedOnThreadWait: true,
       }),
     ).toBe("input");
     expect(
       resolveSidebarThreadStatus({
-        ...idle,
+        ...waitingOnChild,
         hasPendingApprovals: true,
         hasPendingUserInput: true,
-        blockedOnThreadWait: true,
-        runtime,
       }),
     ).toBe("approval");
   });
@@ -475,12 +472,12 @@ describe("resolveThreadStatusPill", () => {
     },
   };
 
-  it("shows an active thread wait without a pulse and resumes Working when it ends", () => {
+  it("keeps a thread working with a pulse while it waits for a subsession and after it resumes", () => {
     const blocked = { ...baseThread, blockedOnThreadWait: true };
-    expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
+    expect(resolveSidebarThreadStatus(blocked)).toBe("working");
     expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({
-      label: "Waiting",
-      pulse: false,
+      label: "Working",
+      pulse: true,
     });
 
     const resumed = { ...blocked, blockedOnThreadWait: false };
@@ -596,14 +593,14 @@ describe("resolveThreadStatusPill", () => {
     };
     expect(isSidebarThreadWorking(watching)).toBe(false);
     expect(resolveThreadStatusPill({ thread: watching })).toMatchObject({ label: "Failed" });
-    // A run blocked on another thread is still waiting, as its sidebar row says.
+    // A run blocked on another thread is still working, as its sidebar row says.
     const blocked = {
       ...watching,
       runtime: { ...failed.runtime, status: "running" as const },
       blockedOnThreadWait: true,
     };
-    expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
-    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Waiting" });
+    expect(resolveSidebarThreadStatus(blocked)).toBe("working");
+    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Working" });
   });
 
   it("shows failed, not plan ready, when a plan run proposed a plan and then failed", () => {
@@ -1038,6 +1035,13 @@ describe("unseen completion with background work", () => {
       working: true,
       pill: "Waiting",
     },
+    {
+      roster: "running subagent",
+      task: { kind: "subagent" },
+      status: "working",
+      working: true,
+      pill: "Working",
+    },
   ] as const)("presents a completed thread with a $roster roster", (expected) => {
     const thread = presentThreadShell(localEnvironmentId, {
       ...makeThreadFixture().source,
@@ -1054,6 +1058,9 @@ describe("unseen completion with background work", () => {
     expect(status).toBe(expected.status);
     expect(isSidebarThreadWorking(thread)).toBe(expected.working);
     expect(resolveThreadStatusPill({ thread })).toMatchObject({ label: expected.pill });
+    expect(resolveWindowTitleThreadStatus(thread)).toBe(
+      expected.status === "working" ? "Working" : null,
+    );
   });
 });
 
@@ -1817,6 +1824,16 @@ describe("isSidebarThreadActive", () => {
       status: "running",
     });
     expect(isSidebarThreadActive(runningThread, undefined, now)).toBe(true);
+    expect(
+      isSidebarThreadActive(
+        presentThreadShell(localEnvironmentId, {
+          ...oldThread.source,
+          pendingBackgroundTasks: [{ kind: "subagent", taskId: "child" }],
+        }),
+        completedAt,
+        now,
+      ),
+    ).toBe(true);
   });
 });
 

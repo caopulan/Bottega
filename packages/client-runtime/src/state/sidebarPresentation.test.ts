@@ -48,6 +48,12 @@ describe("shared sidebar presentation", () => {
     expect(resolveSidebarSessionFrame({ status: "waiting", woke: false, unread: true })).toBe(
       "waiting",
     );
+    expect(
+      resolveSidebarSessionFrame({ status: "working", woke: false, unread: true }),
+    ).toBeUndefined();
+    expect(
+      resolveSidebarSessionFrame({ status: "preparing", woke: true, unread: true }),
+    ).toBeUndefined();
     expect(resolveSidebarSessionFrame({ status: "ready", woke: true, unread: true })).toBe("woke");
     expect(resolveSidebarSessionFrame({ status: "ready", woke: false, unread: true })).toBe("done");
   });

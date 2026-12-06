@@ -6010,9 +6010,23 @@ describe("OrchestratorMcpService thread list", () => {
         statuses: ["preparing", "queued", "starting", "running", "waiting"],
       });
       assert.deepStrictEqual(
-        listed.threads.map((thread) => thread.threadId),
-        ["thread:a-awaiting-command"],
+        listed.threads.map((thread) => [thread.threadId, thread.status]),
+        [["thread:a-awaiting-command", "waiting"]],
       );
+
+      const delegated = yield* mcp.listThreads(client, {
+        projectId: ProjectId.make("project:b"),
+        statuses: ["running"],
+      });
+      assert.deepStrictEqual(
+        delegated.threads.map((thread) => [thread.threadId, thread.status]),
+        [["thread:b-snoozed", "running"]],
+      );
+      const waiting = yield* mcp.listThreads(client, {
+        projectId: ProjectId.make("project:b"),
+        statuses: ["waiting"],
+      });
+      assert.equal(waiting.total, 0);
     }).pipe(Effect.provide(service)),
   );
 

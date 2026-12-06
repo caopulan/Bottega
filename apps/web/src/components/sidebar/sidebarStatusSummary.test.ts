@@ -56,7 +56,7 @@ describe("buildSidebarStatusGroups", () => {
     [`${envId}:${projectBetaId}`, "Beta Workspace"],
   ]);
 
-  it("lists waits on another thread or background work and removes them when the wait ends", () => {
+  it("groups work delegated to subsessions as working until only other waits remain", () => {
     const source = makeShell({}).source;
     const runId = RunId.make("run");
     const running = {
@@ -78,21 +78,28 @@ describe("buildSidebarStatusGroups", () => {
         group.items.map((item) => [group.kind, item.subStatus, item.thread.id]),
       );
 
+    const working = [["working", "working", source.id]];
     const waiting = [["waiting", "waiting", source.id]];
-    expect(itemsFor({ ...running, blockedOnThreadWait: true })).toEqual(waiting);
-    expect(itemsFor(running)).toEqual([["working", "working", source.id]]);
+    expect(itemsFor({ ...running, blockedOnThreadWait: true })).toEqual(working);
+    expect(itemsFor(running)).toEqual(working);
+    const child = { kind: "subagent", taskId: "child" } as const;
+    const watch = { kind: "monitor", taskId: "pull-request-watch:1", awaited: true } as const;
     expect(
       itemsFor({
         ...completed,
-        pendingBackgroundTasks: [{ kind: "subagent", taskId: "child" }],
+        pendingBackgroundTasks: [child],
       }),
-    ).toEqual(waiting);
+    ).toEqual(working);
     expect(
       itemsFor({
         ...completed,
-        pendingBackgroundTasks: [
-          { kind: "monitor", taskId: "pull-request-watch:1", awaited: true },
-        ],
+        pendingBackgroundTasks: [child, watch],
+      }),
+    ).toEqual(working);
+    expect(
+      itemsFor({
+        ...completed,
+        pendingBackgroundTasks: [watch],
       }),
     ).toEqual(waiting);
     expect(itemsFor(completed)).toEqual([]);

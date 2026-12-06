@@ -299,7 +299,7 @@ it("readThread preserves caller access errors and matches shell status and lates
       activityRunStatus: "waiting",
     };
     const waitingRun = yield* service.readThread(makeScope(), { threadId: parentThreadId });
-    expect(waitingRun.thread.status).toBe("waiting");
+    expect(waitingRun.thread.status).toBe("running");
     expect(waitingRun.thread.latestRunId).toBe(activeRunId);
     expect(waitingRun.thread.activeRunId).toBe(activeRunId);
 
@@ -316,7 +316,7 @@ it("readThread preserves caller access errors and matches shell status and lates
       activityRunStatus: null,
     };
     const awaiting = yield* service.readThread(makeScope(), { threadId: parentThreadId });
-    expect(awaiting.thread.status).toBe("waiting");
+    expect(awaiting.thread.status).toBe("running");
     expect(awaiting.thread.latestRunId).toBe(activeRunId);
 
     Object.assign(projection, {
@@ -340,6 +340,9 @@ it("readThread preserves caller access errors and matches shell status and lates
       activeRunId: null,
       activityRunStatus: null,
     };
+    pendingBackgroundTasks = [{ taskId: "pr-watch", kind: "monitor", awaited: true }];
+    const monitoring = yield* service.readThread(makeScope(), { threadId: parentThreadId });
+    expect(monitoring.thread.status).toBe("waiting");
     // An unawaited command (a dev server) does not hold the thread once its turn ends.
     pendingBackgroundTasks = [{ taskId: "dev-server", kind: "command" }];
     const released = yield* service.readThread(makeScope(), {

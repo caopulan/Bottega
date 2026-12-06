@@ -629,7 +629,6 @@ type ThreadStatusInput = Pick<
 > & {
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
-  blockedOnThreadWait?: boolean | undefined;
 };
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
@@ -887,9 +886,6 @@ export function resolveWindowTitleThreadStatus(
     case "preparing":
     case "working":
       return resolve(THREAD_STATUS_TEXT.working);
-    case "waiting":
-      // Waiting on a child thread is still this turn, so it must not read as finished.
-      return thread.runtime?.status === "running" ? resolve(THREAD_STATUS_TEXT.working) : null;
     default:
       return null;
   }
@@ -1055,8 +1051,9 @@ export function resolveThreadStatusPill(input: {
   thread: ThreadStatusInput;
 }): ThreadStatusPill | null {
   const { thread } = input;
+  const status = resolveSidebarThreadStatus(thread);
 
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (status === "approval") {
     return {
       label: msg("Pending Approval"),
       colorClass: "text-amber-600 dark:text-amber-300/90",
@@ -1065,7 +1062,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (status === "input") {
     return {
       label: msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",
@@ -1074,7 +1071,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if ((thread.pendingGuestMessageCount ?? 0) > 0) {
+  if (status === "request") {
     return {
       label: msg("Guest Request"),
       colorClass: "text-guest-foreground",
@@ -1085,8 +1082,9 @@ export function resolveThreadStatusPill(input: {
 
   if (
     thread.remoteWorking ||
-    (thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
-    thread.runtime?.status === "waiting"
+    (status === "working" &&
+      thread.runtime?.status !== "starting" &&
+      thread.runtime?.status !== "queued")
   ) {
     return {
       label: msg("Working"),
@@ -1115,8 +1113,6 @@ export function resolveThreadStatusPill(input: {
     dotClass: "bg-sidebar-muted-foreground",
     pulse: false,
   };
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
-
   // A failed run goes to the inbox even while background work holds the thread.
   if (hasUnseenRunFailure(thread)) {
     return {

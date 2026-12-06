@@ -1,4 +1,7 @@
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  backgroundWorkHoldsCompletion,
+  backgroundWorkThreadStatus,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { isBotExecutionThread } from "@t3tools/contracts";
 import { threadPullRequestsOf } from "../threadPullRequests.ts";
 import type {
@@ -265,9 +268,25 @@ function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
   );
 }
 
+/** A session can still be visibly working after its own run ends, through a subagent. */
+export function threadRuntimeIsWorking(
+  thread: Pick<EnvironmentThreadShell, "runtime"> & {
+    readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
+  },
+): boolean {
+  return (
+    threadRuntimeIsActive(thread.runtime) ||
+    (thread.runtime?.status === "idle" &&
+      backgroundWorkThreadStatus(thread.pendingBackgroundTasks ?? []) === "running")
+  );
+}
+
 /** Whether a delegated child's thread is at work now, read the way its own row reads. */
 export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boolean {
-  return threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true;
+  return threadRuntimeIsWorking({
+    runtime: shellRuntime(thread),
+    pendingBackgroundTasks: thread.pendingBackgroundTasks,
+  });
 }
 
 // Only work the agent waits on holds it: commands and monitors it left running

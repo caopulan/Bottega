@@ -1794,7 +1794,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                             <span aria-hidden>
                               <WorkingDuration
                                 environmentId={thread.environmentId}
-                                startedAt={resolveWorkingStartedAt(thread)}
+                                startedAt={
+                                  thread.runtime?.status === "idle"
+                                    ? (thread.latestRun?.completedAt ?? null)
+                                    : resolveWorkingStartedAt(thread)
+                                }
                               />
                             </span>
                           ) : status === "waiting" ? (

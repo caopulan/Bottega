@@ -171,7 +171,7 @@ describe("layoutThreadListV2RowMenuActions", () => {
 });
 
 describe("resolveThreadListV2Status", () => {
-  it("presents decoded thread waits as Waiting while preserving requests and older servers", () => {
+  it("presents decoded thread waits as Working while preserving requests and older servers", () => {
     const raw = makeRawThreadShell({
       status: "running",
       activeRunId: RunId.make("run-wait"),
@@ -189,7 +189,7 @@ describe("resolveThreadListV2Status", () => {
       }),
     ).toBe("approval");
     expect(resolveThreadListV2Status({ ...blocked, hasPendingUserInput: true })).toBe("input");
-    expect(resolveThreadListV2Status(blocked)).toBe("waiting");
+    expect(resolveThreadListV2Status(blocked)).toBe("working");
     expect(resolveThreadListV2Status(present({ ...raw, blockedOnThreadWait: false }))).toBe(
       "working",
     );
@@ -227,6 +227,7 @@ describe("resolveThreadListV2Status", () => {
     { roster: "dev server", task: { kind: "command" }, status: "ready" },
     { roster: "dev server watchdog", task: { kind: "monitor" }, status: "ready" },
     { roster: "awaited command", task: { kind: "command", awaited: true }, status: "waiting" },
+    { roster: "running subagent", task: { kind: "subagent" }, status: "working" },
   ] as const)(
     "presents an unseen completion with a $roster roster as $status",
     ({ task, status }) => {

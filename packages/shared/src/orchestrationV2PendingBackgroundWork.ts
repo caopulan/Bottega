@@ -107,6 +107,14 @@ export function backgroundWorkHoldsCompletion(
   );
 }
 
+/** The displayed session status while background work holds its completion. */
+export function backgroundWorkThreadStatus(
+  tasks: ReadonlyArray<Pick<PendingBackgroundWorkTask, "kind" | "awaited">>,
+): "running" | "waiting" | null {
+  if (tasks.some((task) => task.kind === "subagent")) return "running";
+  return backgroundWorkHoldsCompletion(tasks) ? "waiting" : null;
+}
+
 // Commands and monitors are as often a dev server or its watchdog as a wait, so they hold
 // only when the agent marks them awaited.
 function backgroundWorkKindHoldsCompletion(kind: PendingBackgroundWorkTask["kind"]): boolean {

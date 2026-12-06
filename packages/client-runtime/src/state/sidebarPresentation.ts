@@ -1,6 +1,6 @@
 import { isBotExecutionThread, type EnvironmentId } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { threadRuntimeIsActive } from "./models.ts";
+import { threadRuntimeIsWorking } from "./models.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import { threadKey } from "./entities.ts";
 import {
@@ -76,15 +76,16 @@ export function hasUnseenCompletion(
 export function isSidebarThreadActive(
   thread: Pick<
     EnvironmentThreadShell,
-    "latestUserMessageAt" | "latestRun" | "updatedAt" | "runtime" | "remoteWorking"
-  >,
+    "latestUserMessageAt" | "latestRun" | "updatedAt" | "remoteWorking"
+  > &
+    Parameters<typeof threadRuntimeIsWorking>[0],
   lastVisitedAt: string | undefined,
   nowMs: number,
 ): boolean {
   const activityAt = resolveThreadActivityTimestamp(thread);
   return (
     thread.remoteWorking === true ||
-    threadRuntimeIsActive(thread.runtime) ||
+    threadRuntimeIsWorking(thread) ||
     hasUnseenCompletion({ latestRun: thread.latestRun, lastVisitedAt }) ||
     (activityAt !== null && Date.parse(activityAt) >= nowMs - 60 * 60_000)
   );
@@ -107,10 +108,9 @@ type SidebarThreadStatusInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
-  | "runtime"
-  | "blockedOnThreadWait"
   | "remoteWorking"
->;
+> &
+  Parameters<typeof threadRuntimeIsWorking>[0];
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
@@ -123,16 +123,10 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return "request";
   }
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
-    return "waiting";
-  }
   if (thread.runtime?.status === "preparing") {
     return "preparing";
   }
-  if (
-    thread.runtime !== null &&
-    ["queued", "starting", "running", "waiting"].includes(thread.runtime.status)
-  ) {
+  if (threadRuntimeIsWorking(thread)) {
     return "working";
   }
   if (thread.runtime?.status === "idle") {
@@ -279,7 +273,10 @@ export function resolveSidebarSessionFrame(input: {
     case "failed":
     case "waiting":
       return input.status;
-    default:
+    case "working":
+    case "preparing":
+      return undefined;
+    case "ready":
       return input.woke ? "woke" : input.unread ? "done" : undefined;
   }
 }

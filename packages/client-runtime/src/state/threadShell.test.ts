@@ -498,6 +498,25 @@ describe("v2 thread shell lists", () => {
       expect(registry.get(list).map((thread) => thread.id)).toEqual([parent.id]);
       expect(resolveSidebarRowStatus(current())).toBe("working");
       expect(isThreadWorking(current())).toBe(true);
+
+      registry.set(snapshotAtom(remoteEnvironmentId), {
+        ...v2ShellSnapshot,
+        threads: [{ ...child, blockedOnThreadWait: true }],
+      });
+      expect(resolveSidebarRowStatus(current())).toBe("working");
+      registry.set(snapshotAtom(remoteEnvironmentId), {
+        ...v2ShellSnapshot,
+        threads: [
+          {
+            ...child,
+            status: "completed",
+            activityRunStatus: null,
+            pendingBackgroundTasks: [{ kind: "subagent", taskId: "nested-task" }],
+          },
+        ],
+      });
+      expect(resolveSidebarRowStatus(current())).toBe("working");
+      registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [child] });
       registry.set(connectedEnvironmentIdsAtom, [environmentId]);
       expect(resolveSidebarRowStatus(current())).toBe("ready");
       registry.set(connectedEnvironmentIdsAtom, [environmentId, remoteEnvironmentId]);

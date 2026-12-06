@@ -790,7 +790,11 @@ function ThreadDetailBody(
     if (pendingBackgroundWork === null || contentPresentationKind !== "ready") return null;
     return {
       key: "background",
-      icon: pendingBackgroundWork.waiting ? "person.2" : "terminal",
+      icon:
+        pendingBackgroundWork.waiting ||
+        pendingBackgroundWork.items.some((task) => task.kind === "subagent")
+          ? "person.2"
+          : "terminal",
       label: pendingBackgroundWork.title,
       accessibilityLabel: `${pendingBackgroundWork.title}: ${pendingBackgroundWork.items
         .map((item) => item.label)

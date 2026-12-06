@@ -30,6 +30,7 @@ import {
 } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
+  backgroundWorkThreadStatus,
   derivePendingBackgroundWork,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
@@ -791,7 +792,7 @@ export function presentPendingBackgroundWork(
   resolve: MFunctionType = mFallback,
 ): PendingBackgroundWorkPresentation | null {
   if (tasks.length === 0) return null;
-  const waiting = backgroundWorkHoldsCompletion(tasks);
+  const waiting = backgroundWorkThreadStatus(tasks) === "waiting";
   const items = tasks
     .map((task): PendingBackgroundWorkItem => {
       const description = task.description?.trim();

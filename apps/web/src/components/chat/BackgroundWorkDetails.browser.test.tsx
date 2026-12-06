@@ -119,9 +119,9 @@ it("gives a subagent the same status as the background work line", async () => {
       })}
     />,
   );
-  await expect.element(page.getByText("Waiting · Review refactor diffs")).toBeVisible();
+  await expect.element(page.getByText("Running · Review refactor diffs")).toBeVisible();
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   await expect
-    .element(page.getByRole("dialog").getByText("Waiting", { exact: true }))
+    .element(page.getByRole("dialog").getByText("Running", { exact: true }))
     .toBeVisible();
 });
