@@ -1708,8 +1708,7 @@ export const CODEX_THREAD_CONFIG = {
 
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-// Holds T3 tools Codex must call directly, never from Code Mode. Calls arrive as
-// `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
+// Calls on this registration arrive as `t3-code-direct.<tool>`; the shared tool presenter resolves that alias.
 const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
 const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"];
 
@@ -1785,7 +1784,8 @@ function codexThreadRuntimeParams(input: {
             // keeps polling it. A second, direct-only registration makes it a plain tool call.
             [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
               ...t3Server,
-              enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
+              // A move asks for user confirmation; surface it alongside the separate-task action.
+              enabled_tools: [...CODEX_DIRECT_ONLY_T3_TOOLS, "t3_thread_handoff"],
               omit_tools_from: ["code_mode", "deferred"],
             },
           }),
