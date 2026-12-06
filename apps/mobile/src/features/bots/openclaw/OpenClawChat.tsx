@@ -27,12 +27,11 @@ import { Button } from "../../../components/ui/Button";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { uuidv4 } from "../../../lib/uuid";
-import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
+import { OpenClawTranscript } from "./OpenClawTranscript";
 import { useEnvironmentQuery } from "../../../state/query";
 import { useAppActive } from "../../../lib/appState";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { serverEnvironment } from "../../../state/server";
-import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
 import { Field, Loading, Notice, useOpenClawCommand } from "./controls";
 
 type Session = typeof OpenClawSessionRef.Type;
@@ -135,7 +134,6 @@ export function OpenClawChatView({
   const bottom = useComposerBottomInset();
   const chrome = useComposerChrome();
   const headerOverlap = useBarOverlap();
-  const markdown = useMarkdownPreviewStyles();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null),
     atEnd = useRef(true);
   const [before, setBefore] = useState<string | undefined>();
@@ -190,12 +188,6 @@ export function OpenClawChatView({
   const delivery = prepareOpenClawDraft(draft, c);
 
   const destination = { ...target, ...(c?.sessionId ? { sessionId: c.sessionId } : {}) };
-  const role = {
-    user: gt("You"),
-    assistant: gt("Assistant"),
-    system: gt("System"),
-    tool: gt("Tool"),
-  };
   return (
     <KeyboardAvoidingView
       className="flex-1"
@@ -245,35 +237,12 @@ export function OpenClawChatView({
               />
             )}
             {!c.messages.length && !c.active && <Notice text={gt("No messages yet.")} />}
-            {c.messages.map((m) => (
-              <View
-                key={m.id}
-                className={
-                  m.role === "user"
-                    ? "self-end max-w-[92%] gap-1 rounded-2xl bg-secondary px-3.5 py-2.5"
-                    : "gap-1"
-                }
-              >
-                <AppText className="font-t3-medium text-xs text-foreground-muted">
-                  {role[m.role]}
-                </AppText>
-                {m.role === "assistant" ? (
-                  <SelectableMarkdownText markdown={m.text} textStyle={markdown.nativeTextStyle} />
-                ) : (
-                  <AppText selectable>{m.text}</AppText>
-                )}
-              </View>
-            ))}
+            <OpenClawTranscript
+              messages={c.messages}
+              liveReplies={before ? undefined : c.liveReplies}
+            />
             {!before && (
               <>
-                {c.liveReplies.map((reply) => (
-                  <View key={reply.runId} className="gap-1">
-                    <AppText className="font-t3-medium text-xs text-foreground-muted">
-                      {role.assistant}
-                    </AppText>
-                    <AppText selectable>{reply.text}</AppText>
-                  </View>
-                ))}
                 {!c.liveReplies.length && c.active ? <Notice text={gt("Running…")} /> : null}
                 {c.questions.map((question) => (
                   <QuestionForm

@@ -13508,7 +13508,6 @@
   "044286af877f7f1e": "Tidszon",
   "0fff18a262cb9718": "Intervall i minuter",
   "4eecf992379bf8f2": "Lokalt datum och klockslag",
-  "649d1e2534341bbc": "Assistent",
   "4c7d339a2286d416": "Konversationshistorik",
   "ec1d36be2fa0c643": "Inga automatiseringar ännu.",
   "c0554b7fe1c99cf0": "Nästa körning",
@@ -13669,5 +13668,13 @@
   "ce411e1657018118": "Visningsnamn (valfritt)",
   "7bfb429740d1c289": "Använd ett ID med små bokstäver, till exempel research eller code-review.",
   "5b90ce426535845f": "Det finns redan en agent med detta ID.",
-  "377dfc92ccd381a6": "Nytt meddelande"
+  "377dfc92ccd381a6": "Nytt meddelande",
+  "169c47b517da71bc": "Bild",
+  "93ade1a4fd485bc3": "Ljud",
+  "77c61ac22770f619": "Video",
+  "e96b2911a5d12031": "Fil",
+  "6dae91e037271b00": "Bilagan är inte tillgänglig",
+  "0dfc582858939130": "Överhoppad",
+  "bdbc3800fcc2daab": "Förlopp",
+  "b3edc8560f74757a": "Sessionen återställdes"
 }

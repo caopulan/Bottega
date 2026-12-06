@@ -13500,7 +13500,6 @@
   "044286af877f7f1e": "Fuso horário",
   "0fff18a262cb9718": "Intervalo em minutos",
   "4eecf992379bf8f2": "Data e hora locais",
-  "649d1e2534341bbc": "Assistente",
   "4c7d339a2286d416": "Histórico da conversa",
   "ec1d36be2fa0c643": "Ainda não há automações.",
   "c0554b7fe1c99cf0": "Próxima execução",
@@ -13662,5 +13661,13 @@
   "ce411e1657018118": "Nome de exibição (opcional)",
   "7bfb429740d1c289": "Use um ID em minúsculas, como research ou code-review.",
   "5b90ce426535845f": "Já existe um agente com este ID.",
-  "377dfc92ccd381a6": "Nova mensagem"
+  "377dfc92ccd381a6": "Nova mensagem",
+  "169c47b517da71bc": "Imagem",
+  "93ade1a4fd485bc3": "Áudio",
+  "77c61ac22770f619": "Vídeo",
+  "e96b2911a5d12031": "Arquivo",
+  "6dae91e037271b00": "Anexo indisponível",
+  "0dfc582858939130": "Ignorado",
+  "bdbc3800fcc2daab": "Progresso",
+  "b3edc8560f74757a": "Sessão redefinida"
 }

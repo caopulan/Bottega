@@ -5854,9 +5854,6 @@
   "45a94c724845ec1d": "Övrigt",
   "01f1b7ea80a6d537": "Ditt svar",
   "a19cd00a1a71c5f2": "Skicka svar",
-  "649d1e2534341bbc": "Assistent",
-  "a03e4c1348ad9ba8": "System",
-  "5587c14c7cb7f94b": "Verktyg",
   "218009d3c2d28658": "Äldre meddelanden",
   "b8acc38d2a57fd00": "Senaste meddelandena",
   "0c961a7a766462ab": "Inga meddelanden ännu.",
@@ -6207,5 +6204,12 @@
   "ce411e1657018118": "Visningsnamn (valfritt)",
   "7bfb429740d1c289": "Använd ett ID med små bokstäver, till exempel research eller code-review.",
   "5b90ce426535845f": "Det finns redan en agent med detta ID.",
-  "377dfc92ccd381a6": "Nytt meddelande"
+  "377dfc92ccd381a6": "Nytt meddelande",
+  "e96b2911a5d12031": "Fil",
+  "6dae91e037271b00": "Bilagan är inte tillgänglig",
+  "0dfc582858939130": "Överhoppad",
+  "9990309b1e797a2f": "Verktygsutdata",
+  "bdbc3800fcc2daab": "Förlopp",
+  "b3edc8560f74757a": "Sessionen återställdes",
+  "decf497657233636": "Systemmeddelande"
 }

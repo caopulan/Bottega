@@ -1,0 +1,478 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Older Gateways can omit transcript IDs.
+import * as NodeCrypto from "node:crypto";
+import type { OpenClawChatMessage } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { flag, integer, text } from "./wire.ts";
+
+const Metadata = Schema.Struct({
+  id: text,
+  seq: integer,
+  runId: text,
+  recordTimestampMs: integer,
+  kind: text,
+  tokensBefore: integer,
+  tokensAfter: integer,
+  steerTargetRunId: text,
+});
+const ToolFields = {
+  name: text,
+  toolName: text,
+  toolCallId: text,
+  tool_call_id: text,
+  toolUseId: text,
+  tool_use_id: text,
+  isError: flag,
+  is_error: flag,
+  content: Schema.optional(Schema.Unknown),
+};
+const Message = Schema.Struct({
+  ...ToolFields,
+  role: Schema.String,
+  id: text,
+  timestamp: Schema.optional(Schema.NullOr(Schema.Union([Schema.Number, Schema.String]))),
+  text,
+  runId: text,
+  senderLabel: text,
+  display: flag,
+  isReasoning: flag,
+  phase: text,
+  customType: text,
+  errorMessage: text,
+  stopReason: text,
+  openclawRunError: Schema.optional(Schema.NullOr(Schema.Struct({ summary: text }))),
+  __openclaw: Schema.optional(Metadata),
+});
+const Activity = Schema.Struct({
+  itemId: Schema.String,
+  toolCallId: text,
+  title: Schema.String,
+  name: text,
+  status: text,
+  unpairedCall: flag,
+  phase: text,
+  meta: text,
+  summary: text,
+  error: text,
+});
+const ActivityGroup = Schema.Struct({
+  messageId: Schema.String,
+  items: Schema.Array(Schema.Unknown),
+});
+export const GatewayTranscript = Schema.Struct({
+  messages: Schema.Array(Schema.Unknown),
+  activity: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+});
+
+const Block = Schema.Struct({
+  ...ToolFields,
+  type: Schema.String,
+  text,
+  thinking: text,
+  phase: text,
+  display: flag,
+  redacted: flag,
+  id: text,
+  alt: text,
+  fileName: text,
+  filename: text,
+  mimeType: text,
+  attachment: Schema.optional(Schema.Unknown),
+  arguments: Schema.optional(Schema.Unknown),
+  args: Schema.optional(Schema.Unknown),
+  input: Schema.optional(Schema.Unknown),
+  output: Schema.optional(Schema.Unknown),
+});
+const decodeBlock = Schema.decodeUnknownOption(Block);
+const decodeMessage = Schema.decodeUnknownOption(Message);
+const decodeActivityGroup = Schema.decodeUnknownOption(ActivityGroup);
+const decodeActivity = Schema.decodeUnknownOption(Activity);
+const decodeAttachment = Schema.decodeUnknownOption(
+  Schema.Struct({
+    label: text,
+    filename: text,
+    fileName: text,
+    kind: text,
+    mimeType: text,
+  }),
+);
+const decodeArgs = Schema.decodeUnknownOption(
+  Schema.Struct({
+    command: text,
+    path: text,
+    file_path: text,
+    query: text,
+  }),
+);
+
+type Presentation = NonNullable<OpenClawChatMessage["presentation"]>;
+type Part = Extract<Presentation, { kind: "content" }>["parts"][number];
+type Media = Exclude<Part, { type: "text" }>;
+type ActivityItem = typeof Activity.Type;
+type Tool = Extract<Presentation, { kind: "tool" }>;
+type ToolSource = Pick<typeof Block.Type, keyof typeof ToolFields>;
+function clip(value: string, limit: number) {
+  return value.length <= limit ? value : value.slice(0, limit - 1) + "…";
+}
+
+function mediaPart(block: typeof Block.Type): Media | null {
+  const a = Option.getOrUndefined(decodeAttachment(block.attachment));
+  const kind = a?.kind || a?.mimeType?.split("/")[0] || block.mimeType?.split("/")[0];
+  let type: Media["type"];
+  switch (block.type) {
+    case "image":
+    case "image_url":
+    case "input_image":
+      type = "image";
+      break;
+    case "audio":
+    case "input_audio":
+      type = "audio";
+      break;
+    case "video":
+    case "input_video":
+      type = "video";
+      break;
+    case "attachment_error":
+      type = "attachment_error";
+      break;
+    case "attachment":
+    case "document":
+    case "file":
+    case "input_file":
+      type = kind === "image" || kind === "audio" || kind === "video" ? kind : "file";
+      break;
+    default:
+      return null;
+  }
+  const filename =
+    a?.label || a?.filename || a?.fileName || block.filename || block.fileName || block.name;
+  const name = filename?.split(/[\\/]/).pop() || block.alt || "";
+  return { type, name: clip(name.replace(/[\r\n]/g, " ").trim(), 180) };
+}
+
+function partText(part: Part) {
+  if (part.type === "text") return part.text;
+  const labels = {
+    image: "Image",
+    audio: "Audio",
+    video: "Video",
+    file: "File",
+    attachment_error: "Attachment unavailable",
+  };
+  return "[" + labels[part.type] + (part.name ? ": " + part.name : "") + "]";
+}
+
+function boundedParts(parts: Part[], limit: number) {
+  let remaining = limit;
+  const bounded: Part[] = [];
+  for (const part of parts) {
+    if (remaining <= 0) break;
+    const value = part.type === "text" ? { ...part, text: clip(part.text, remaining) } : part;
+    bounded.push(value);
+    remaining -= partText(value).length + 1;
+  }
+  return bounded;
+}
+
+function visibleBlocks(content: unknown) {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((raw) => {
+    const block = Option.getOrUndefined(decodeBlock(raw));
+    return block && block.display !== false && !block.redacted ? [block] : [];
+  });
+}
+
+function publicText(content: unknown) {
+  if (typeof content === "string") return content;
+  return visibleBlocks(content)
+    .map((b) => {
+      if (isText(b.type)) return b.text;
+      const media = mediaPart(b);
+      return media ? partText(media) : undefined;
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function isText(type: string) {
+  return type === "text" || type === "input_text" || type === "output_text";
+}
+
+function toolType(type: string) {
+  switch (type.toLowerCase()) {
+    case "toolcall":
+    case "tool_call":
+    case "tooluse":
+    case "tool_use":
+      return "call";
+    case "tool":
+    case "function":
+    case "toolresult":
+    case "tool_result":
+      return "result";
+    default:
+      return null;
+  }
+}
+
+function toolId(source: ToolSource) {
+  return source.toolCallId || source.tool_call_id || source.toolUseId || source.tool_use_id;
+}
+
+function toolStatus(
+  item: ActivityItem | undefined,
+  source: ToolSource,
+  result: boolean,
+): Tool["status"] {
+  if (item?.unpairedCall) return undefined;
+  switch (item?.status) {
+    case "running":
+    case "completed":
+    case "failed":
+    case "blocked":
+    case "skipped":
+      return item.status;
+  }
+  const error = source.isError ?? source.is_error;
+  return result && error != null ? (error ? "failed" : "completed") : undefined;
+}
+
+type ToolFragment = { index: number; details: string[]; presentation: Tool; result: boolean };
+
+function mergeToolResults(rows: OpenClawChatMessage[], pairs: Map<string, ToolFragment[]>) {
+  const merged = new Set<number>();
+  for (const fragments of pairs.values()) {
+    // Older transcripts reuse call IDs. Only one ordered call/result pair establishes an outcome.
+    const [call, result] = fragments;
+    if (fragments.length !== 2 || !call || !result || call.result || !result.result) continue;
+    const row = rows[call.index]!;
+    rows[call.index] = {
+      ...row,
+      text: clip([...new Set([...call.details, ...result.details])].join("\n"), 8192),
+      presentation: {
+        ...result.presentation,
+        title: result.presentation.title || call.presentation.title,
+      },
+    };
+    merged.add(result.index);
+  }
+  return merged.size ? rows.filter((_, index) => !merged.has(index)) : rows;
+}
+
+function activityGroups(
+  page: typeof GatewayTranscript.Type,
+  messages: ReadonlyArray<typeof Message.Type>,
+) {
+  const groups = new Map<
+    string,
+    { items: ActivityItem[]; unused: Set<ActivityItem>; last?: typeof Message.Type }
+  >();
+  for (const raw of page.activity ?? []) {
+    const group = Option.getOrUndefined(decodeActivityGroup(raw));
+    if (!group) continue;
+    let entries = groups.get(group.messageId);
+    if (!entries) {
+      entries = { items: [], unused: new Set() };
+      groups.set(group.messageId, entries);
+    }
+    for (const item of group.items) {
+      const decoded = Option.getOrUndefined(decodeActivity(item));
+      if (decoded) {
+        entries.items.push(decoded);
+        entries.unused.add(decoded);
+      }
+    }
+  }
+  for (const message of messages) {
+    const sourceId = message.__openclaw?.id || message.id;
+    const group = sourceId && groups.get(sourceId);
+    if (group) group.last = message;
+  }
+  return groups;
+}
+
+export function projectOpenClawTranscript(
+  page: typeof GatewayTranscript.Type,
+  limit = 32_000,
+): OpenClawChatMessage[] {
+  const messages = page.messages.flatMap((raw) => {
+    const message = Option.getOrUndefined(decodeMessage(raw));
+    return message &&
+      message.display !== false &&
+      !message.isReasoning &&
+      message.customType !== "openclaw.runtime-context"
+      ? [message]
+      : [];
+  });
+  const groups = activityGroups(page, messages);
+  const rows: OpenClawChatMessage[] = [];
+  const siblings = new Map<string, number>();
+  const pairs = new Map<string, ToolFragment[]>();
+  let turn = 0;
+  for (const m of messages) {
+    const meta = m.__openclaw;
+    const resultEnvelope = toolType(m.role) === "result";
+    const role = resultEnvelope
+      ? "tool"
+      : m.role === "custom" && m.display === true
+        ? "system"
+        : m.role;
+    if (role !== "user" && role !== "assistant" && role !== "system" && role !== "tool") continue;
+    if ((role === "user" && !meta?.steerTargetRunId) || meta?.kind === "reset") turn++;
+    const runId = meta?.runId || m.runId;
+    const sourceId = meta?.id || m.id;
+    const base =
+      sourceId ??
+      String(meta?.seq ?? NodeCrypto.createHash("sha256").update(JSON.stringify(m)).digest("hex"));
+    const sibling = siblings.get(base) ?? 0;
+    siblings.set(base, sibling + 1);
+    const id = base + ":" + sibling;
+    let ordinal = 0;
+    const stamp =
+      typeof m.timestamp === "number"
+        ? m.timestamp
+        : (meta?.recordTimestampMs ?? (m.timestamp ? Date.parse(m.timestamp) : 0));
+    const at = Number.isFinite(stamp) && Math.abs(stamp) <= 8.64e15 ? stamp : 0;
+    const add = (
+      rowRole: OpenClawChatMessage["role"],
+      body: string,
+      presentation?: Presentation,
+    ) => {
+      const index = ordinal++;
+      rows.push({
+        id: index ? id + ":" + index : id,
+        at,
+        role: rowRole,
+        text: clip(body, limit),
+        ...(presentation && { presentation }),
+        ...(m.senderLabel && { senderLabel: m.senderLabel }),
+        ...(runId && { runId }),
+      });
+    };
+    if (meta?.kind === "compaction" || meta?.kind === "reset") {
+      add(
+        "system",
+        publicText(m.content) || meta.kind,
+        meta.kind === "reset"
+          ? { kind: "reset" }
+          : {
+              kind: "compaction",
+              ...(meta.tokensBefore != null && { beforeTokenCount: meta.tokensBefore }),
+              ...(meta.tokensAfter != null && { afterTokenCount: meta.tokensAfter }),
+            },
+      );
+      continue;
+    }
+    if (
+      m.customType === "run-failed-before-reply" ||
+      (role === "assistant" && m.stopReason === "error")
+    ) {
+      const body = m.openclawRunError?.summary || m.errorMessage || publicText(m.content) || m.text;
+      if (body) add("system", body, { kind: "error" });
+      continue;
+    }
+    const group = sourceId ? groups.get(sourceId) : undefined;
+    const addTool = (
+      source: ToolSource,
+      callId: string | null | undefined,
+      result: boolean,
+      detail: string,
+      item?: ActivityItem,
+    ) => {
+      if (group && !item) {
+        const matches = (candidate: ActivityItem) =>
+          !callId || candidate.toolCallId === callId || candidate.itemId === "tool:" + callId;
+        for (const candidate of group.unused) {
+          if (matches(candidate)) {
+            item = candidate;
+            break;
+          }
+        }
+        item ??= callId ? group.items.find(matches) : undefined;
+        if (!item) return;
+      }
+      if (item) group?.unused.delete(item);
+      const pair = item?.toolCallId || callId || item?.itemId;
+      const status = toolStatus(item, source, result);
+      const name = item?.title || source.toolName || source.name || item?.name || "";
+      const title = clip([name, item?.meta].filter(Boolean).join(" "), 512);
+      const details = [
+        item?.summary,
+        item?.error,
+        result || !item?.meta?.includes(detail) ? detail : "",
+      ]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => clip(value, 4096));
+      const presentation: Tool = { kind: "tool", title, ...(status && { status }) };
+      if (pair && !item?.unpairedCall) {
+        const key = JSON.stringify([turn, runId || "", pair]);
+        const fragments = pairs.get(key) ?? [];
+        fragments.push({ index: rows.length, details, presentation, result });
+        pairs.set(key, fragments);
+      }
+      add("tool", clip([...new Set(details)].join("\n"), 4096), presentation);
+    };
+    if (resultEnvelope) {
+      const nested = visibleBlocks(m.content).find((block) => toolType(block.type) === "result");
+      const body =
+        publicText(m.content) ||
+        publicText(nested?.content ?? nested?.output) ||
+        nested?.text ||
+        m.text ||
+        "";
+      addTool(m, toolId(m) || (nested && toolId(nested)), true, body);
+    } else {
+      let parts: Part[] = [];
+      const flush = () => {
+        if (!parts.length) return;
+        const bounded = boundedParts(parts, limit);
+        const body = bounded.map(partText).join("\n");
+        const rich = bounded.some((p) => p.type !== "text");
+        add(
+          role,
+          body,
+          rich
+            ? { kind: "content", parts: bounded }
+            : m.phase === "commentary" && role === "assistant"
+              ? { kind: "commentary" }
+              : undefined,
+        );
+        parts = [];
+      };
+      if (typeof m.content === "string" || !m.content) {
+        const value = typeof m.content === "string" ? m.content : m.text;
+        if (value) parts.push({ type: "text", text: clip(value, limit) });
+      }
+      for (const b of visibleBlocks(m.content)) {
+        const op = toolType(b.type);
+        if (op) {
+          flush();
+          const args = Option.getOrUndefined(decodeArgs(b.arguments ?? b.args ?? b.input));
+          const detail =
+            op === "result"
+              ? publicText(b.content ?? b.output) || b.text
+              : args?.command || args?.path || args?.file_path || args?.query;
+          addTool(b, toolId(b) || b.id, op === "result", detail || "");
+        } else if (role === "assistant" && b.type === "thinking" && b.thinking) {
+          flush();
+          add("assistant", b.thinking, { kind: "reasoning" });
+        } else if (isText(b.type) && b.text) {
+          if (role === "assistant" && b.phase === "commentary") {
+            flush();
+            add(role, b.text, { kind: "commentary" });
+          } else parts.push({ type: "text", text: clip(b.text, limit) });
+        } else {
+          const media = mediaPart(b);
+          if (media) parts.push(media);
+        }
+      }
+      flush();
+    }
+    if (group?.last === m) {
+      for (const item of group.unused)
+        addTool(m, item.toolCallId, item.phase === "end" && !item.unpairedCall, "", item);
+    }
+  }
+  return mergeToolResults(rows, pairs);
+}

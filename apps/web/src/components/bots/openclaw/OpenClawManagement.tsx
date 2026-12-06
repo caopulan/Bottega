@@ -1,3 +1,4 @@
+import { OpenClawTranscript } from "./OpenClawTranscript";
 import {
   openClawAllows,
   type OpenClawFile,
@@ -428,12 +429,6 @@ function RunTranscript({
       input: { ...input, ...(cursor ? { cursor } : {}) },
     }),
   );
-  const roles = {
-    user: gt("You"),
-    assistant: gt("Assistant"),
-    tool: gt("Tool output"),
-    system: gt("System message"),
-  };
   return (
     <section className="grid gap-3 border-t border-border p-3">
       <div className="flex items-center justify-between gap-2">
@@ -452,12 +447,7 @@ function RunTranscript({
               : null)
         }
       />
-      {query.data?.messages.map((m) => (
-        <article key={m.id} className="grid gap-1">
-          <span className="text-xs text-muted-foreground">{roles[m.role]}</span>
-          <p className="whitespace-pre-wrap break-words text-sm">{m.text}</p>
-        </article>
-      ))}
+      {query.data && <OpenClawTranscript messages={query.data.messages} />}
       <div className="flex gap-2">
         {pages.length > 0 && (
           <Button size="xs" variant="ghost" onClick={() => setPages(pages.slice(0, -1))}>

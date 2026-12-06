@@ -403,6 +403,7 @@
       "types": "./src/botCreation.ts",
       "default": "./src/botCreation.ts"
     },
+    "./openClawTranscript": "./src/openClawTranscript.ts",
     "./openClawPanel": "./src/openclaw-panel/bridge.ts",
     "./openClawPanel/document.html": "./src/openclaw-panel/vendor/panel.html",
     "./openClawChat": {

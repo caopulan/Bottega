@@ -170,17 +170,42 @@ export const OpenClawApproval = Schema.Struct({
   title: Schema.String,
   detail: Schema.String,
 });
+const ContentPart = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literals(["image", "audio", "video", "file", "attachment_error"]),
+    name: Schema.String,
+  }),
+]);
+export const OpenClawChatMessage = Schema.Struct({
+  id: Schema.String,
+  role: Schema.Literals(["user", "assistant", "tool", "system"]),
+  text: Schema.String,
+  at: Schema.Number,
+  senderLabel: Optional(Schema.String),
+  runId: Optional(Schema.String),
+  presentation: Optional(
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("content"), parts: Schema.Array(ContentPart) }),
+      Schema.Struct({
+        kind: Schema.Literal("tool"),
+        title: Schema.String,
+        status: Optional(Schema.Literals(["running", "completed", "failed", "blocked", "skipped"])),
+      }),
+      Schema.Struct({
+        kind: Schema.Literal("compaction"),
+        beforeTokenCount: Optional(Schema.Number),
+        afterTokenCount: Optional(Schema.Number),
+      }),
+      Schema.Struct({ kind: Schema.Literals(["reasoning", "commentary", "reset", "error"]) }),
+    ]),
+  ),
+});
+export type OpenClawChatMessage = typeof OpenClawChatMessage.Type;
 export const OpenClawChat = Schema.Struct({
   sessionKey: Key,
   sessionId: NullableString,
-  messages: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      role: Schema.Literals(["user", "assistant", "tool", "system"]),
-      text: Schema.String,
-      at: Schema.Number,
-    }),
-  ),
+  messages: Schema.Array(OpenClawChatMessage),
   activeRunIds: Schema.Array(Id),
   active: Schema.Boolean,
   readMarker: Optional(

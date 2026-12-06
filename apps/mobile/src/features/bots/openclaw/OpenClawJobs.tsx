@@ -1,3 +1,4 @@
+import { OpenClawTranscript } from "./OpenClawTranscript";
 import { useAtomValue } from "@effect/atom-react";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import {
@@ -193,12 +194,6 @@ function RunTranscript({
       input: { ...input, ...(cursor ? { cursor } : {}) },
     }),
   );
-  const roles = {
-    user: gt("You"),
-    assistant: gt("Assistant"),
-    tool: gt("Tool"),
-    system: gt("System"),
-  };
   return (
     <View className="gap-3">
       <View className="flex-row items-center justify-between gap-2">
@@ -210,14 +205,7 @@ function RunTranscript({
       ) : (
         <>
           {!q.data.messages.length && <Notice text={gt("No messages yet.")} />}
-          {q.data.messages.map((m) => (
-            <View key={m.id} className="gap-1">
-              <AppText className="font-t3-medium text-xs text-foreground-muted">
-                {roles[m.role]}
-              </AppText>
-              <AppText selectable>{m.text}</AppText>
-            </View>
-          ))}
+          <OpenClawTranscript messages={q.data.messages} />
           <View className="flex-row flex-wrap gap-2">
             {pages.length > 0 && (
               <Button label={gt("Previous")} onPress={() => setPages(pages.slice(0, -1))} />

@@ -13495,7 +13495,6 @@
   "044286af877f7f1e": "Zona horaria",
   "0fff18a262cb9718": "Intervalo en minutos",
   "4eecf992379bf8f2": "Fecha y hora locales",
-  "649d1e2534341bbc": "Asistente",
   "4c7d339a2286d416": "Transcripción",
   "ec1d36be2fa0c643": "Todavía no hay automatizaciones.",
   "c0554b7fe1c99cf0": "Próxima ejecución",
@@ -13657,5 +13656,13 @@
   "ce411e1657018118": "Nombre visible (opcional)",
   "7bfb429740d1c289": "Usa un ID en minúsculas, como research o code-review.",
   "5b90ce426535845f": "Ya existe un agente con este ID.",
-  "377dfc92ccd381a6": "Mensaje nuevo"
+  "377dfc92ccd381a6": "Mensaje nuevo",
+  "169c47b517da71bc": "Imagen",
+  "93ade1a4fd485bc3": "Audio",
+  "77c61ac22770f619": "Vídeo",
+  "e96b2911a5d12031": "Archivo",
+  "6dae91e037271b00": "Archivo adjunto no disponible",
+  "0dfc582858939130": "Omitido",
+  "bdbc3800fcc2daab": "Progreso",
+  "b3edc8560f74757a": "Sesión restablecida"
 }

@@ -19,14 +19,14 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
-import ChatMarkdown from "../../ChatMarkdown";
+import { OpenClawTranscript } from "./OpenClawTranscript";
 import { ComposerSurface } from "../../chat/ComposerSurface";
 import { ComposerSendButton } from "../../chat/ComposerSendButton";
 import { Spinner } from "../../ui/spinner";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Textarea } from "../../ui/textarea";
-import { ClawNotice, ClawTime, useClawMutation, type AgentTarget } from "./shared";
+import { ClawNotice, useClawMutation, type AgentTarget } from "./shared";
 
 type Target = AgentTarget & { sessionKey: string; scopes: readonly string[] };
 type Live = typeof OpenClawChat.Type;
@@ -302,7 +302,10 @@ export function OpenClawChatView(target: Target & { viewing: boolean }) {
           setAtLatest(following.current);
         }}
       >
-        <div ref={transcript} className="mx-auto grid w-full max-w-3xl gap-5 px-4 py-5 sm:px-6">
+        <div
+          ref={transcript}
+          className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-3 px-3 py-4 sm:px-5"
+        >
           <div className="flex items-center justify-between gap-1">
             {shown?.earlier && (
               <Button
@@ -336,44 +339,7 @@ export function OpenClawChatView(target: Target & { viewing: boolean }) {
           <ClawNotice
             message={current.error || (!shown && current.isPending ? gt("Loading…") : null)}
           />
-          {shown?.messages.map((message) =>
-            message.role === "assistant" ? (
-              <article key={message.id} className="min-w-0">
-                <ChatMarkdown text={message.text} cwd={undefined} parseRawHtml={false} />
-              </article>
-            ) : message.role === "user" ? (
-              <article
-                key={message.id}
-                className="max-w-[88%] justify-self-end whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2 text-sm"
-              >
-                {message.text}
-              </article>
-            ) : (
-              <details key={message.id} className="min-w-0 text-xs text-muted-foreground">
-                <summary className="cursor-pointer">
-                  {message.role === "tool" ? gt("Tool output") : gt("System message")}
-                  {message.at > 0 && (
-                    <>
-                      {" "}
-                      · <ClawTime at={message.at} />
-                    </>
-                  )}
-                </summary>
-                <pre className="mt-2 overflow-auto whitespace-pre-wrap break-words">
-                  {message.text}
-                </pre>
-              </details>
-            ),
-          )}
-          {streaming?.map((reply) => (
-            <ChatMarkdown
-              key={reply.runId}
-              text={reply.text}
-              cwd={undefined}
-              isStreaming
-              parseRawHtml={false}
-            />
-          ))}
+          {shown && <OpenClawTranscript messages={shown.messages} liveReplies={streaming} />}
           {!before && chat && <ClawAttention target={target} chat={chat} />}
           {shown && !shown.messages.length && !streaming?.length && !before && !chat?.active && (
             <ClawNotice message={gt("No messages yet.")} />

@@ -13500,7 +13500,6 @@
   "044286af877f7f1e": "Fuseau horaire",
   "0fff18a262cb9718": "Intervalle en minutes",
   "4eecf992379bf8f2": "Date et heure locales",
-  "649d1e2534341bbc": "Assistant",
   "4c7d339a2286d416": "Transcription",
   "ec1d36be2fa0c643": "Aucune automatisation pour le moment.",
   "c0554b7fe1c99cf0": "Prochaine exécution",
@@ -13662,5 +13661,13 @@
   "ce411e1657018118": "Nom affiché (facultatif)",
   "7bfb429740d1c289": "Utilisez un identifiant en minuscules, comme research ou code-review.",
   "5b90ce426535845f": "Un agent utilise déjà cet identifiant.",
-  "377dfc92ccd381a6": "Nouveau message"
+  "377dfc92ccd381a6": "Nouveau message",
+  "169c47b517da71bc": "Image",
+  "93ade1a4fd485bc3": "Audio",
+  "77c61ac22770f619": "Vidéo",
+  "e96b2911a5d12031": "Fichier",
+  "6dae91e037271b00": "Pièce jointe indisponible",
+  "0dfc582858939130": "Ignoré",
+  "bdbc3800fcc2daab": "Progression",
+  "b3edc8560f74757a": "Session réinitialisée"
 }

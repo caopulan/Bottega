@@ -13,25 +13,10 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, invalid, read, scopedKey, text, type GatewayRequest } from "./wire.ts";
+import { GatewayTranscript, projectOpenClawTranscript } from "./transcript.ts";
 
 const isOpenClawError = Schema.is(OpenClawError);
 const strings = Schema.Array(Schema.String);
-const RecordMetadata = Schema.Struct({
-  id: text,
-  seq: integer,
-  runId: text,
-  recordTimestampMs: integer,
-});
-const Block = Schema.Struct({ type: Schema.String, text, filename: text, name: text, alt: text });
-const Content = Schema.optional(Schema.Union([Schema.String, Schema.Array(Schema.Unknown)]));
-const Message = Schema.Struct({
-  role: Schema.String,
-  id: text,
-  timestamp: Schema.optional(Schema.NullOr(Schema.Union([Schema.Number, Schema.String]))),
-  text,
-  content: Content,
-  __openclaw: Schema.optional(RecordMetadata),
-});
 const Session = Schema.Struct({
   key: Schema.String,
   agentId: text,
@@ -50,7 +35,7 @@ const SessionPage = Schema.Struct({ sessions: Schema.Array(Session), hasMore: fl
 const History = Schema.Struct({
   sessionKey: Schema.String,
   sessionId: text,
-  messages: Schema.Array(Message),
+  ...GatewayTranscript.fields,
   nextOffset: integer,
   hasMore: flag,
   sessionInfo: Schema.optional(
@@ -136,7 +121,6 @@ const Wait = Schema.Struct({
 });
 
 const decodeChatEvent = Schema.decodeUnknownOption(Event);
-const decodeBlock = Schema.decodeUnknownOption(Block);
 
 export function openClawChatEvent(payload: unknown) {
   const event = decodeChatEvent(payload);
@@ -192,68 +176,10 @@ function optionLabel(field: QuestionField, option: QuestionField["options"][numb
     ? option.label + " (" + option.value + ")"
     : option.label;
 }
-function messageText(message: typeof Message.Type) {
-  if (typeof message.content === "string") return message.content;
-  if (!message.content) return message.text ?? "";
-  const texts: string[] = [];
-  for (const item of message.content) {
-    const block = decodeBlock(item);
-    if (Option.isNone(block)) continue;
-    const value = block.value;
-    if (["text", "input_text", "output_text"].includes(value.type) && value.text)
-      texts.push(value.text);
-    else if (["image", "image_url", "input_image"].includes(value.type))
-      texts.push(value.alt?.trim() || "[Image]");
-    else if (["audio", "input_audio"].includes(value.type)) texts.push("[Audio]");
-    else if (["document", "file", "input_file"].includes(value.type)) {
-      const name = (value.filename || value.name)
-        ?.split(/[\\/]/)
-        .pop()
-        ?.replace(/[\r\n]/g, " ")
-        .slice(0, 180);
-      texts.push(name ? "[File: " + name + "]" : "[File]");
-    }
-  }
-  return texts.join("\n");
-}
-function messageRole(role: string) {
-  if (role === "user" || role === "assistant" || role === "system") return role;
-  if (role === "tool" || role === "toolResult" || role === "tool_result") return "tool";
-  return null;
-}
-function projectMessages(
-  messages: typeof History.Type.messages,
-): typeof OpenClawChat.Type.messages {
-  const siblings = new Map<string, number>();
-  return messages.flatMap((m) => {
-    const role = messageRole(m.role);
-    if (!role) return [];
-    const body = messageText(m);
-    if (!body) return [];
-    const base =
-      m.__openclaw?.id ??
-      m.id ??
-      String(m.__openclaw?.seq ?? NodeCrypto.createHash("sha256").update(body).digest("hex"));
-    const n = siblings.get(base) ?? 0;
-    siblings.set(base, n + 1);
-    const at =
-      typeof m.timestamp === "number"
-        ? m.timestamp
-        : (m.__openclaw?.recordTimestampMs ?? (m.timestamp ? Date.parse(m.timestamp) : 0));
-    return [{ id: base + ":" + n, role, text: body, at: Number.isFinite(at) ? at : 0 }];
-  });
-}
-const RecordedHistory = Schema.Struct({ messages: History.fields.messages, nextCursor: text });
+const RecordedHistory = Schema.Struct({ ...GatewayTranscript.fields, nextCursor: text });
 export function readRecordedHistory(value: unknown) {
   const page = read(RecordedHistory, value);
-  return {
-    messages: projectMessages(page.messages).map((message) =>
-      message.text.length > 16_384
-        ? { ...message, text: message.text.slice(0, 16_383) + "…" }
-        : message,
-    ),
-    nextCursor: page.nextCursor ?? null,
-  };
+  return { messages: projectOpenClawTranscript(page, 16_384), nextCursor: page.nextCursor ?? null };
 }
 function pageOffset(cursor?: string) {
   if (cursor === undefined) return 0;
@@ -389,7 +315,7 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
     return {
       sessionKey: h.sessionKey,
       sessionId: h.sessionId ?? null,
-      messages: projectMessages(h.messages),
+      messages: projectOpenClawTranscript(h),
       activeRunIds: [...activeRunIds],
       active: activeRunIds.size > 0 || h.sessionInfo?.hasActiveRun === true,
       ...(h.sessionInfo?.unread && h.sessionId && !input.before

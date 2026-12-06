@@ -5848,9 +5848,6 @@
   "45a94c724845ec1d": "Autres",
   "01f1b7ea80a6d537": "Votre réponse",
   "a19cd00a1a71c5f2": "Envoyer la réponse",
-  "649d1e2534341bbc": "Assistant",
-  "a03e4c1348ad9ba8": "Système",
-  "5587c14c7cb7f94b": "Outil",
   "218009d3c2d28658": "Messages précédents",
   "b8acc38d2a57fd00": "Derniers messages",
   "0c961a7a766462ab": "Aucun message pour le moment.",
@@ -6201,5 +6198,12 @@
   "ce411e1657018118": "Nom affiché (facultatif)",
   "7bfb429740d1c289": "Utilisez un identifiant en minuscules, comme research ou code-review.",
   "5b90ce426535845f": "Un agent utilise déjà cet identifiant.",
-  "377dfc92ccd381a6": "Nouveau message"
+  "377dfc92ccd381a6": "Nouveau message",
+  "e96b2911a5d12031": "Fichier",
+  "6dae91e037271b00": "Pièce jointe indisponible",
+  "0dfc582858939130": "Ignoré",
+  "9990309b1e797a2f": "Sortie de l’outil",
+  "bdbc3800fcc2daab": "Progression",
+  "b3edc8560f74757a": "Session réinitialisée",
+  "decf497657233636": "Message système"
 }

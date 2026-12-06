@@ -5854,9 +5854,6 @@
   "45a94c724845ec1d": "Sonstige",
   "01f1b7ea80a6d537": "Deine Antwort",
   "a19cd00a1a71c5f2": "Antwort senden",
-  "649d1e2534341bbc": "Assistent",
-  "a03e4c1348ad9ba8": "System",
-  "5587c14c7cb7f94b": "Werkzeug",
   "218009d3c2d28658": "Ältere Nachrichten",
   "b8acc38d2a57fd00": "Neueste Nachrichten",
   "0c961a7a766462ab": "Noch keine Nachrichten.",
@@ -6207,5 +6204,12 @@
   "ce411e1657018118": "Anzeigename (optional)",
   "7bfb429740d1c289": "Verwende eine kleingeschriebene ID wie research oder code-review.",
   "5b90ce426535845f": "Ein Agent mit dieser ID ist bereits vorhanden.",
-  "377dfc92ccd381a6": "Neue Nachricht"
+  "377dfc92ccd381a6": "Neue Nachricht",
+  "e96b2911a5d12031": "Datei",
+  "6dae91e037271b00": "Anhang nicht verfügbar",
+  "0dfc582858939130": "Übersprungen",
+  "9990309b1e797a2f": "Werkzeugausgabe",
+  "bdbc3800fcc2daab": "Fortschritt",
+  "b3edc8560f74757a": "Sitzung zurückgesetzt",
+  "decf497657233636": "Systemnachricht"
 }

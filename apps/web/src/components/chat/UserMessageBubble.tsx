@@ -1,0 +1,138 @@
+import type { ScopedThreadRef, ServerProviderSkill } from "@t3tools/contracts";
+import { readShowAiPageMessage } from "@t3tools/shared/showAiPageLink";
+import { T } from "gt-react";
+import { useState, type ReactNode } from "react";
+import { cn } from "~/lib/utils";
+import type { MarkdownExtensions } from "~/markdown/wordsHast";
+import ChatMarkdown, { type ChatMarkdownContextReference } from "../ChatMarkdown";
+import { Button } from "../ui/button";
+import { findRevealRef } from "./markdownFindContext";
+import { ShowAiCard } from "./ShowAiActions";
+import { MESSAGE_HEADING_LEVEL } from "./TimelineRowParts";
+import { useTallEnoughToFold } from "./useTallEnoughToFold";
+
+const BUBBLE_CHIP_CLASS_NAME =
+  "[&_[data-slot=context-chip]]:[--context-chip-message-ink:var(--context-chip-message)]";
+
+export function UserMessageBubble({
+  children,
+  className,
+  filled = true,
+  padded = true,
+}: {
+  children: ReactNode;
+  className?: string | undefined;
+  filled?: boolean;
+  padded?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
+        BUBBLE_CHIP_CLASS_NAME,
+        filled && "bg-message",
+        padded && "p-3",
+        className,
+      )}
+      data-user-message-bubble=""
+    >
+      {children}
+    </div>
+  );
+}
+
+const COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM = 1.75;
+
+const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(100% - ${COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM}rem), transparent)`;
+
+type UserBodyProps = {
+  text: string;
+  renderContextReference?: ((reference: ChatMarkdownContextReference) => ReactNode) | undefined;
+  skills?: ReadonlyArray<ServerProviderSkill> | undefined;
+  markdownCwd?: string | undefined;
+  threadRef?: ScopedThreadRef | undefined;
+};
+
+export function CollapsibleUserMessageBody({
+  collapsible,
+  ...props
+}: UserBodyProps & {
+  collapsible?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const revealForFind = () => setExpanded(true);
+  const revealRef = findRevealRef(revealForFind);
+  const hasVisibleBody = props.text.trim().length > 0;
+  const { ref: contentRef, tallEnough: canCollapse } = useTallEnoughToFold(
+    collapsible !== false && hasVisibleBody,
+  );
+  const isCollapsed = canCollapse && !expanded;
+
+  return (
+    <div>
+      {hasVisibleBody ? (
+        <div
+          ref={revealRef}
+          className={cn("relative", isCollapsed && "max-h-44 overflow-hidden")}
+          data-user-message-body="true"
+          data-thread-find-text="true"
+          data-thread-find-fold={isCollapsed ? "" : undefined}
+          data-user-message-collapsed={isCollapsed ? "true" : "false"}
+          data-user-message-collapsible={canCollapse ? "true" : "false"}
+          data-user-message-fade={isCollapsed ? "true" : "false"}
+          style={
+            isCollapsed
+              ? {
+                  WebkitMaskImage: COLLAPSED_USER_MESSAGE_FADE_MASK,
+                  maskImage: COLLAPSED_USER_MESSAGE_FADE_MASK,
+                }
+              : undefined
+          }
+        >
+          <div ref={contentRef}>
+            <UserMessageBody {...props} />
+          </div>
+        </div>
+      ) : null}
+      {canCollapse ? (
+        <div className="mt-1.5 flex items-center justify-end gap-2" data-user-message-footer="true">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            aria-expanded={expanded}
+            data-scroll-anchor-ignore
+            onClick={() => setExpanded((value) => !value)}
+            className="-ml-1"
+          >
+            {expanded ? <T>Show less</T> : <T>Show full message</T>}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true };
+
+export function UserMessageBody(props: UserBodyProps) {
+  const page = props.threadRef && readShowAiPageMessage(props.text);
+  if (page && props.threadRef) return <ShowAiCard threadRef={props.threadRef} page={page} />;
+  if (props.text.length === 0) {
+    return null;
+  }
+  return (
+    <ChatMarkdown
+      text={props.text}
+      cwd={props.markdownCwd}
+      threadRef={props.threadRef}
+      {...(props.skills && { skills: props.skills })}
+      className="text-message-foreground user-message-markdown"
+      lineBreaks
+      parseRawHtml={false}
+      extensions={USER_MESSAGE_MARKDOWN}
+      renderContextReference={props.renderContextReference}
+      headingLevelOffset={MESSAGE_HEADING_LEVEL}
+    />
+  );
+}

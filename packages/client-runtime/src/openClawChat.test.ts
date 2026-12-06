@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, type OpenClawChat } from "@t3tools/contracts";
+import { EnvironmentId, type OpenClawChat, type OpenClawChatMessage } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
+import { mFallback } from "gt-i18n";
+import { openClawHistoryRows } from "./openClawTranscript.ts";
 import {
   editOpenClawDraft,
   openClawChatDraft,
@@ -10,6 +12,53 @@ import {
   prepareOpenClawDraft,
   reduceOpenClawChat,
 } from "./openClawChat.ts";
+
+it("uses the same tool visibility for current and legacy history and keeps each run's final reply", () => {
+  const text = { role: "assistant", at: 0, text: "reply" } as const;
+  const rows: OpenClawChatMessage[] = [
+    { ...text, id: "user", role: "user" },
+    { ...text, id: "one-intro", runId: "one" },
+    { ...text, id: "two-final", runId: "two" },
+    { ...text, id: "thought", presentation: { kind: "reasoning" } },
+    {
+      ...text,
+      id: "pass",
+      role: "tool",
+      presentation: { kind: "tool", title: "Read", status: "completed" },
+    },
+    {
+      ...text,
+      id: "fail",
+      role: "tool",
+      presentation: { kind: "tool", title: "Read", status: "failed" },
+    },
+    { ...text, id: "old-tool", role: "tool" },
+    { ...text, id: "one-final", runId: "one" },
+  ];
+  const hidden = openClawHistoryRows(rows, "hideSuccessful", mFallback);
+  expect(hidden.map((r) => r.message.id)).toEqual([
+    "user",
+    "one-intro",
+    "two-final",
+    "thought",
+    "fail",
+    "old-tool",
+    "one-final",
+  ]);
+  expect(hidden.find((r) => r.message.id === "one-intro")?.showMeta).toBe(false);
+  expect(openClawHistoryRows(rows, "hideAll", mFallback).map((r) => r.message.id)).toEqual([
+    "user",
+    "one-intro",
+    "two-final",
+    "thought",
+    "one-final",
+  ]);
+  expect(openClawHistoryRows(rows, "zen", mFallback).map((r) => r.message.id)).toEqual([
+    "user",
+    "two-final",
+    "one-final",
+  ]);
+});
 
 it("lists each agent with its own destination and distinguishes agents with the same name", () => {
   const rows = openClawDirectoryRows([

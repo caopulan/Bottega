@@ -35,7 +35,7 @@ export function WorkLogPressable({
   ...props
 }: Omit<ComponentProps<typeof Pressable>, "children" | "className" | "style" | "hitSlop"> & {
   children: ReactNode;
-  rowSizing?: ReturnType<typeof deriveThreadWorkLogSizing>;
+  rowSizing?: Pick<ReturnType<typeof deriveThreadWorkLogSizing>, "estimatedRowHeight">;
   trailing?: ReactNode;
 }) {
   const pressable = (

@@ -13502,7 +13502,6 @@
   "044286af877f7f1e": "Zeitzone",
   "0fff18a262cb9718": "Intervall in Minuten",
   "4eecf992379bf8f2": "Lokales Datum und Uhrzeit",
-  "649d1e2534341bbc": "Assistent",
   "4c7d339a2286d416": "Gesprächsverlauf",
   "ec1d36be2fa0c643": "Noch keine Automatisierungen.",
   "c0554b7fe1c99cf0": "Nächste Ausführung",
@@ -13662,5 +13661,13 @@
   "ce411e1657018118": "Anzeigename (optional)",
   "7bfb429740d1c289": "Verwende eine kleingeschriebene ID wie research oder code-review.",
   "5b90ce426535845f": "Ein Agent mit dieser ID ist bereits vorhanden.",
-  "377dfc92ccd381a6": "Neue Nachricht"
+  "377dfc92ccd381a6": "Neue Nachricht",
+  "169c47b517da71bc": "Bild",
+  "93ade1a4fd485bc3": "Audio",
+  "77c61ac22770f619": "Video",
+  "e96b2911a5d12031": "Datei",
+  "6dae91e037271b00": "Anhang nicht verfügbar",
+  "0dfc582858939130": "Übersprungen",
+  "bdbc3800fcc2daab": "Fortschritt",
+  "b3edc8560f74757a": "Sitzung zurückgesetzt"
 }
