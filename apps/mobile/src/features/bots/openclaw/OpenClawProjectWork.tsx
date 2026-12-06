@@ -1,21 +1,12 @@
-import { useAtomValue } from "@effect/atom-react";
-import { type EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import { useProjects } from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
-import { uuidv4 } from "../../../lib/uuid";
-import {
-  Field,
-  Notice,
-  useOpenClawCommand,
-  useOpenClawNavigation,
-  type AgentRef,
-} from "./controls";
+import { useOpenClawNavigation } from "./controls";
 
 export function OpenClawSourceCards({ env, threadId }: { env: EnvironmentId; threadId: ThreadId }) {
   const gt = useGT(),
@@ -71,81 +62,6 @@ export function OpenClawSourceCards({ env, threadId }: { env: EnvironmentId; thr
           onPress={() => setExpanded(!expanded)}
         />
       )}
-    </View>
-  );
-}
-
-export function OpenClawProjectAssignment({
-  env,
-  projectId,
-  threadId,
-  target,
-  name,
-  initial,
-  hasAttachments,
-  close,
-  sent,
-}: {
-  env: EnvironmentId;
-  projectId: ProjectId;
-  threadId: ThreadId;
-  target: AgentRef;
-  name: string;
-  initial: string;
-  hasAttachments: boolean;
-  close: () => void;
-  sent: () => void;
-}) {
-  const gt = useGT(),
-    command = useOpenClawCommand(env, serverEnvironment.openClawAssign);
-  const can = useAtomValue(serverEnvironment.openClawAssign.permissionAtom(env));
-  const project = useProjects().find((p) => p.environmentId === env && p.id === projectId);
-  const [text, setText] = useState(initial),
-    [requestId, setRequestId] = useState(uuidv4);
-  return (
-    <View className="gap-2 rounded-xl border border-border bg-screen p-3">
-      <AppText className="font-t3-medium">{gt("{name} · OpenClaw", { name })}</AppText>
-      <Notice text={gt("Project workspace: {project}", { project: project?.title ?? projectId })} />
-      <Field
-        label={gt("Assignment")}
-        multiline
-        value={text}
-        maxLength={32_000}
-        editable={!command.busy}
-        onChangeText={(v) => {
-          setText(v);
-          setRequestId(uuidv4());
-        }}
-      />
-      {hasAttachments && (
-        <Notice
-          text={gt(
-            "This assignment sends the instructions and project workspace. Attachments stay in your draft.",
-          )}
-        />
-      )}
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          label={gt("Assign")}
-          tone="primary"
-          loading={command.busy}
-          disabled={!command.online || !can || !text.trim()}
-          onPress={() =>
-            void command.run(
-              {
-                ...target,
-                projectId,
-                sourceThreadId: threadId,
-                instruction: text.trim(),
-                requestId,
-              },
-              sent,
-            )
-          }
-        />
-        <Button label={gt("Cancel")} disabled={command.busy} onPress={close} />
-      </View>
-      <Notice text={command.error} />
     </View>
   );
 }

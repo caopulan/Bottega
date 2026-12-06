@@ -336,7 +336,7 @@ export function useComposerCommandMenu({
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
   readonly onOpenClaw?:
-    | ((bindingId: string, agentId: string, name: string, text: string) => void)
+    | ((bindingId: string, agentId: string, name: string, mainSessionKey?: string) => void)
     | undefined;
   readonly onBot?: ((id: string, name: string, text: string) => void) | undefined;
   readonly onOpenModelPicker: () => void;
@@ -398,7 +398,7 @@ export function useComposerCommandMenu({
     return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
   const openClawDirectory = useEnvironmentQuery(
-    onOpenClaw && environmentId && pullRequestProjectId && trigger?.kind === "path"
+    onOpenClaw && environmentId && currentThreadId && trigger?.kind === "path"
       ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
       : null,
   );
@@ -616,8 +616,9 @@ export function useComposerCommandMenu({
                 type: "openclaw" as const,
                 bindingId,
                 agentId: agent.id,
+                mainSessionKey: agent.mainSessionKey,
                 label: agent.name,
-                description: gt("Assign to OpenClaw"),
+                description: gt("Send to OpenClaw"),
               }))
           : []),
         ...(botDirectory.data?.bots ?? []).flatMap((b) =>
@@ -669,12 +670,7 @@ export function useComposerCommandMenu({
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
     if (item.type === "openclaw") {
-      onOpenClaw?.(
-        item.bindingId,
-        item.agentId,
-        item.label,
-        (draftMessage.slice(0, trigger.rangeStart) + draftMessage.slice(trigger.rangeEnd)).trim(),
-      );
+      onOpenClaw?.(item.bindingId, item.agentId, item.label, item.mainSessionKey);
       return;
     }
     if (item.type === "bot") {

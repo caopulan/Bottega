@@ -6,6 +6,7 @@ import type {
   OpenClawChatUpdate,
   OpenClawSessions,
   EnvironmentId,
+  ThreadId,
   OpenClawSessionRef,
 } from "@t3tools/contracts";
 
@@ -24,10 +25,27 @@ export function isOpenClawToolsPanel(value: unknown): value is OpenClawToolsPane
   return value === "tools" || OPENCLAW_TOOL_SECTIONS.some((section) => section === value);
 }
 
-export function openClawMainSessionKey(
-  agent: Pick<OpenClawDirectoryAgent, "id" | "mainSessionKey">,
-) {
+export function openClawMainSessionKey(agent: {
+  readonly id: string;
+  readonly mainSessionKey?: string | undefined;
+}) {
   return agent.mainSessionKey ?? `agent:${agent.id}:main`;
+}
+
+export function openClawDirectMessage(input: {
+  readonly agent: { readonly id: string; readonly mainSessionKey?: string | undefined };
+  readonly threadId: ThreadId;
+  readonly requestId: string;
+  readonly text: string;
+}) {
+  return {
+    kind: "send" as const,
+    agentId: input.agent.id,
+    sessionKey: openClawMainSessionKey(input.agent),
+    requestId: input.requestId,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- protocol content sent to the agent, not copy rendered by T3
+    text: `用户在会话中发送了一条消息\nT3会话ID：${input.threadId}\n消息：${input.text}`,
+  };
 }
 
 export function openClawProjectName(agent: typeof OpenClawAgent.Type) {

@@ -32,7 +32,7 @@ Select an agent to open its main conversation. Its sidebar row only reflects act
 
 In **Files**, browse the current workspace or find a conversation attachment. Search by name, or filter to files OpenClaw changed or read. Open a file to preview or download it. To edit a text file, your T3 connection needs filesystem write permission and OpenClaw must grant administrator access. If the file changes elsewhere, the editor keeps your draft and asks you to reload.
 
-In a project conversation, type `@`, select the OpenClaw assistant, and review the assignment. The source conversation shows its progress, requests for input and result, with a link to the OpenClaw conversation. For a Gateway on the T3 host, the assignment uses the current project checkout under OpenClaw's workspace policy. For a Gateway on another computer, use its secure WebSocket address to send the project name and instructions and keep work in its own workspace. A forwarded loopback port is treated as sharing the T3 host’s folders.
+In an existing conversation, type `@` and select an OpenClaw assistant to send the full message to that agent's main conversation. T3 includes the current thread ID; it does not start a separate project assignment, transfer attachments, change the working directory, or reuse the current model. The draft clears after the Gateway accepts the message. Open the agent's main conversation in **Bots** to follow its response. Existing project assignments remain linked to their source conversations. For a Gateway on another computer, use its secure WebSocket address. A forwarded loopback port is treated as sharing the T3 host’s folders.
 
 ## Keep instructions, memory and files in the bot's workspace
 

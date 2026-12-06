@@ -130,15 +130,14 @@ export function useComposerMenuItems({
   const isPathTrigger = composerTriggerKind === "path";
   const botConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const botsEnabled = offersBots(botConfig);
-  const canAssignClaw = useAtomValue(
-    serverEnvironment.openClawAssign.permissionAtom(environmentId),
+  const canMessageClaw = useAtomValue(
+    serverEnvironment.openClawOperate.permissionAtom(environmentId, { kind: "send" }),
   );
   const claw = useEnvironmentQuery(
     isPathTrigger &&
       botsEnabled &&
       botConfig?.openClawBots &&
-      canAssignClaw &&
-      pullRequestProjectId &&
+      canMessageClaw &&
       activeThreadId &&
       questionAttachmentTarget === null
       ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
@@ -257,8 +256,9 @@ export function useComposerMenuItems({
                 type: "openclaw" as const,
                 bindingId: claw.bindingId!,
                 agentId: a.id,
+                mainSessionKey: a.mainSessionKey,
                 label: a.name,
-                description: gt("Assign to OpenClaw"),
+                description: gt("Send to OpenClaw"),
               }))
           : []),
         ...(botDirectory.data?.bots ?? []).flatMap((b) =>

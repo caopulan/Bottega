@@ -43,6 +43,7 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { uuidv4 } from "../../lib/uuid";
 import {
   getComposerDraftSnapshot,
   setComposerDraftText,
@@ -113,10 +114,9 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
-import {
-  OpenClawProjectAssignment,
-  OpenClawSourceCards,
-} from "../bots/openclaw/OpenClawProjectWork";
+import { openClawDirectMessage } from "@t3tools/client-runtime/openClawChat";
+import { OpenClawSourceCards } from "../bots/openclaw/OpenClawProjectWork";
+import { Notice, useOpenClawCommand } from "../bots/openclaw/controls";
 import { BotComposerWork, SourceWork } from "../bots/BotComposerWork";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
@@ -448,31 +448,32 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     text: string;
     original: string;
   } | null>(null);
-  const [clawAssignment, setClawAssignment] = useState<{
+  const [clawSentTo, setClawSentTo] = useState("");
+  const [clawRecipient, setClawRecipient] = useState<{
     bindingId: string;
     agentId: string;
+    mainSessionKey?: string | undefined;
     name: string;
-    text: string;
-    original: string;
   } | null>(null);
-  const canAssignClaw = useAtomValue(
-    serverEnvironment.openClawAssign.permissionAtom(props.environmentId),
+  const canMessageClaw = useAtomValue(
+    serverEnvironment.openClawOperate.permissionAtom(props.environmentId, { kind: "send" }),
   );
+  const clawMessage = useOpenClawCommand(props.environmentId, serverEnvironment.openClawOperate);
   const clawAvailable =
     offersBots(props.serverConfig) && props.serverConfig?.openClawBots === true && !props.isDraft;
   const composerMenu = useComposerCommandMenu({
     onOpenClaw:
-      clawAvailable && canAssignClaw
-        ? (bindingId, agentId, name, text) => {
+      clawAvailable && canMessageClaw
+        ? (bindingId, agentId, name, mainSessionKey) => {
             setBotAssignment(null);
-            setClawAssignment({ bindingId, agentId, name, text, original: draftMessage });
-            inputRef.current?.blur();
+            setClawSentTo("");
+            setClawRecipient({ bindingId, agentId, mainSessionKey, name });
           }
         : undefined,
     onBot:
       offersBots(props.serverConfig) && !props.isDraft
         ? (id, name, text) => {
-            setClawAssignment(null);
+            setClawSentTo("");
             setBotAssignment({ id, name, text, original: draftMessage });
             inputRef.current?.blur();
           }
@@ -623,6 +624,30 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     inFlightThreadIdsRef.current.add(threadKey);
     await inputRef.current?.flushPendingInput();
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
+    if (clawRecipient) {
+      await clawMessage.run(
+        {
+          bindingId: clawRecipient.bindingId,
+          ...openClawDirectMessage({
+            agent: {
+              id: clawRecipient.agentId,
+              mainSessionKey: clawRecipient.mainSessionKey,
+            },
+            threadId: props.selectedThread.id,
+            requestId: uuidv4(),
+            text: draftAtSend.text,
+          }),
+        },
+        () => {
+          if (getComposerDraftSnapshot(composerDraftKey).text === draftAtSend.text)
+            onChangeDraftMessage("");
+          setClawRecipient(null);
+          setClawSentTo(clawRecipient.name);
+        },
+      );
+      inFlightThreadIdsRef.current.delete(threadKey);
+      return;
+    }
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
       return (
@@ -805,26 +830,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       {clawAvailable && (
         <OpenClawSourceCards env={props.environmentId} threadId={props.selectedThread.id} />
       )}
-      {clawAvailable && clawAssignment && (
-        <OpenClawProjectAssignment
-          key={JSON.stringify([
-            props.selectedThread.id,
-            clawAssignment.bindingId,
-            clawAssignment.agentId,
-          ])}
-          env={props.environmentId}
-          projectId={props.selectedThread.projectId}
-          threadId={props.selectedThread.id}
-          target={{ bindingId: clawAssignment.bindingId, agentId: clawAssignment.agentId }}
-          name={clawAssignment.name}
-          initial={clawAssignment.text}
-          hasAttachments={draftAttachments.length > 0}
-          close={() => setClawAssignment(null)}
-          sent={() => {
-            if (draftMessage === clawAssignment.original) onChangeDraftMessage("");
-            setClawAssignment(null);
-          }}
-        />
+      {clawAvailable && (clawRecipient || clawMessage.error || clawSentTo) && (
+        <View className="flex-row flex-wrap items-center gap-2 px-3 pb-1">
+          {clawRecipient && (
+            <Button
+              label={gt("Send to {name}", { name: clawRecipient.name })}
+              icon="xmark"
+              accessibilityLabel={gt("Cancel sending to {name}", { name: clawRecipient.name })}
+              onPress={() => setClawRecipient(null)}
+            />
+          )}
+          <Notice
+            text={
+              clawMessage.error || (clawSentTo ? gt("Sent to {name}", { name: clawSentTo }) : null)
+            }
+          />
+        </View>
       )}
       {botAssignment && (
         <BotComposerWork
@@ -860,7 +881,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         {props.draftControls}
         {!isSubmissionLocked &&
         !botAssignment &&
-        !clawAssignment &&
+        !clawRecipient &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
           <ComposerPopoverAnchor>

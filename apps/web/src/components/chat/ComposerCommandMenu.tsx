@@ -44,6 +44,7 @@ export type ComposerCommandItem =
       type: "openclaw";
       bindingId: string;
       agentId: string;
+      mainSessionKey?: string | undefined;
       label: string;
       description: string;
     }

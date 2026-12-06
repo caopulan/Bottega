@@ -1,11 +1,17 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, type OpenClawChat, type OpenClawChatMessage } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+  type OpenClawChat,
+  type OpenClawChatMessage,
+} from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import { mFallback } from "gt-i18n";
 import { openClawHistoryRows } from "./openClawTranscript.ts";
 import {
   editOpenClawDraft,
   openClawChatDraft,
+  openClawDirectMessage,
   openClawDirectoryRows,
   openClawMainSessionKey,
   openClawSessionRows,
@@ -189,6 +195,24 @@ it("pins the same main conversation even when a page omits it or another chat is
   expect(openClawSessionRows(key, [child]).map((s) => s.key)).toEqual([key, child.key]);
   expect(openClawSessionRows(key, []).map((s) => s.key)).toEqual([key]);
   expect(openClawSessionRows(key, [child], "unread")[0]).toMatchObject({ key, unread: true });
+});
+
+it("sends the original mention to the agent's main conversation with its T3 thread ID", () => {
+  const text = "@openclaw-agent 跟进一下这个\n保留第二行";
+  expect(
+    openClawDirectMessage({
+      agent: { id: "research", mainSessionKey: "agent:research:custom" },
+      threadId: ThreadId.make("thread-1"),
+      requestId: "request-1",
+      text,
+    }),
+  ).toEqual({
+    kind: "send",
+    agentId: "research",
+    sessionKey: "agent:research:custom",
+    requestId: "request-1",
+    text: `用户在会话中发送了一条消息\nT3会话ID：thread-1\n消息：${text}`,
+  });
 });
 
 it("keeps interleaved runs separate and restores the Gateway snapshot after reconnect", () => {
