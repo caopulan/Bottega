@@ -794,14 +794,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     recipient: NonNullable<typeof openClawRecipient>,
     original: string,
   ) => {
-    if (!activeThreadId) return;
+    if (!activeThread) return;
     void sendOpenClaw({
       environmentId,
       input: {
         bindingId: recipient.bindingId,
         ...openClawDirectMessage({
           agent: { id: recipient.agentId, mainSessionKey: recipient.mainSessionKey },
-          threadId: activeThreadId,
+          threadId: activeThread.id,
+          environmentId,
+          projectName: projectName ?? activeThread.projectId,
           requestId: randomUUID(),
           text: original,
         }),

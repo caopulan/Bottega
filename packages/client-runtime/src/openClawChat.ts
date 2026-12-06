@@ -1,4 +1,5 @@
 import { Atom } from "effect/reactivity";
+import { openClawSourceMessage } from "@t3tools/contracts";
 import type {
   OpenClawAgent,
   OpenClawDirectoryAgent,
@@ -35,6 +36,8 @@ export function openClawMainSessionKey(agent: {
 export function openClawDirectMessage(input: {
   readonly agent: { readonly id: string; readonly mainSessionKey?: string | undefined };
   readonly threadId: ThreadId;
+  readonly environmentId: EnvironmentId;
+  readonly projectName: string;
   readonly requestId: string;
   readonly text: string;
 }) {
@@ -43,8 +46,7 @@ export function openClawDirectMessage(input: {
     agentId: input.agent.id,
     sessionKey: openClawMainSessionKey(input.agent),
     requestId: input.requestId,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- protocol content sent to the agent, not copy rendered by T3
-    text: `用户在会话中发送了一条消息\nT3会话ID：${input.threadId}\n消息：${input.text}`,
+    text: openClawSourceMessage(input),
   };
 }
 

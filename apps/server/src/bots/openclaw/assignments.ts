@@ -3,6 +3,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
 import * as Clock from "effect/Clock";
 import {
+  openClawSourceMessage,
   OpenClawError,
   type OpenClawAssign,
   type OpenClawAssignments,
@@ -13,6 +14,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import {
@@ -58,6 +60,8 @@ export const makeAssignments = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
+  const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const environmentId = yield* identity.getEnvironmentId;
   const locks = yield* KeyedLock.make<string>();
   const dispatch = Effect.fn("OpenClawAssignments.dispatch")(function* (
     active: ActiveGateway,
@@ -140,7 +144,12 @@ export const makeAssignments = Effect.gen(function* () {
         )
           return yield* new OpenClawError({ reason: "missing" });
         const sessionKey = openClawSessionKey(input.agentId, id, "project");
-        const message = input.instruction + "\n\nT3 project: " + project.value.title;
+        const message = openClawSourceMessage({
+          text: input.instruction,
+          projectName: project.value.title,
+          threadId: input.sourceThreadId,
+          environmentId,
+        });
         yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,phase,created_at)
         VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},'pending',${yield* Clock.currentTimeMillis})
         ON CONFLICT(binding_id,source_thread_id,request_id) DO NOTHING`;

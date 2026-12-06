@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { type EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 const bounded = (length: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(length));
 const Id = bounded(256);
@@ -409,6 +409,14 @@ export const OpenClawAssign = Schema.Struct({
   requestId: Id,
   instruction: Text,
 });
+export function openClawSourceMessage(input: {
+  readonly text: string;
+  readonly projectName: string;
+  readonly threadId: ThreadId;
+  readonly environmentId: EnvironmentId;
+}) {
+  return `${input.text}\n\nT3 project: ${input.projectName}\nT3 thread ID: ${input.threadId}\nT3 environment ID: ${input.environmentId}`;
+}
 export const OpenClawSource = Schema.Struct({ threadId: ThreadId });
 export const OpenClawAssignments = Schema.Struct({
   items: Schema.Array(

@@ -5,8 +5,20 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeNet from "node:net";
+import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
+import * as ServerConfig from "../../config.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeAssignments } from "./assignments.ts";
 import {
   connectGateway,
   createBinding,
@@ -210,6 +222,111 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       });
     }
   });
+  it.live(
+    "delivers the original assignment with the source T3 project, thread and environment",
+    () =>
+      Effect.gen(function* () {
+        const instruction = "Review this project\nKeep the second line";
+        const projectId = ProjectId.make("assignment-project");
+        const projectName = "Assignment project";
+        const sourceThreadId = ThreadId.make("assignment-source-thread");
+        const providerInstanceId = ProviderInstanceId.make("codex");
+        const at = DateTime.makeUnsafe("2026-12-01T00:00:00Z");
+        const iso = DateTime.formatIso(at);
+        const projects = yield* ProjectStore.ProjectStoreV2;
+        const projection = yield* ProjectionStore.ProjectionStoreV2;
+        const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+        const environmentId = yield* identity.getEnvironmentId;
+        yield* projects.apply({
+          sequence: 1,
+          eventId: EventId.make("assignment-project-created"),
+          aggregateKind: "project",
+          aggregateId: projectId,
+          occurredAt: iso,
+          commandId: null,
+          causationEventId: null,
+          correlationId: null,
+          metadata: {},
+          type: "project.created",
+          payload: {
+            projectId,
+            title: projectName,
+            workspaceRoot: NodePath.join(root, "workspace"),
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: iso,
+            updatedAt: iso,
+          },
+        });
+        yield* projection.apply({
+          id: EventId.make("assignment-thread-created"),
+          type: "thread.created",
+          threadId: sourceThreadId,
+          providerInstanceId,
+          occurredAt: at,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: sourceThreadId,
+            projectId,
+            title: "Source conversation",
+            providerInstanceId,
+            modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: sourceThreadId,
+            },
+            forkedFrom: null,
+            createdAt: at,
+            updatedAt: at,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        const assignments = yield* makeAssignments;
+        const receipt = yield* assignments.assign(
+          { gateway, operations },
+          {
+            bindingId: gateway.binding.id,
+            agentId: "main",
+            projectId,
+            sourceThreadId,
+            requestId: "assignment-source-context",
+            instruction,
+          },
+        );
+        expect(receipt.runId).toBeTruthy();
+        const chat = yield* Effect.promise(() =>
+          operations.chat({ ...target, sessionKey: receipt.sessionKey }, false),
+        );
+        expect(chat.messages).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              role: "user",
+              text: `${instruction}\n\nT3 project: ${projectName}\nT3 thread ID: ${sourceThreadId}\nT3 environment ID: ${environmentId}`,
+            }),
+          ]),
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer).pipe(
+            Layer.provideMerge(Sqlite.layerMemory),
+            Layer.provideMerge(ServerEnvironment.layerIdentity),
+            Layer.provide(ServerConfig.layerTest(root, { prefix: "t3-assignment-source-" })),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, EffectNodeCrypto.layer)),
+          ),
+        ),
+      ),
+  );
   it("reads an unread conversation on one agent without clearing the other", async () => {
     const first = await operations.operate({
       ...target,

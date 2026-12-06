@@ -197,12 +197,14 @@ it("pins the same main conversation even when a page omits it or another chat is
   expect(openClawSessionRows(key, [child], "unread")[0]).toMatchObject({ key, unread: true });
 });
 
-it("sends the original mention to the agent's main conversation with its T3 thread ID", () => {
+it("sends the original mention to the agent's main conversation with its T3 source", () => {
   const text = "@openclaw-agent 跟进一下这个\n保留第二行";
   expect(
     openClawDirectMessage({
       agent: { id: "research", mainSessionKey: "agent:research:custom" },
       threadId: ThreadId.make("thread-1"),
+      environmentId: EnvironmentId.make("host-1"),
+      projectName: "Research project",
       requestId: "request-1",
       text,
     }),
@@ -211,7 +213,7 @@ it("sends the original mention to the agent's main conversation with its T3 thre
     agentId: "research",
     sessionKey: "agent:research:custom",
     requestId: "request-1",
-    text: `用户在会话中发送了一条消息\nT3会话ID：thread-1\n消息：${text}`,
+    text: `${text}\n\nT3 project: Research project\nT3 thread ID: thread-1\nT3 environment ID: host-1`,
   });
 });
 

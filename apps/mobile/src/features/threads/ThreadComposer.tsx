@@ -634,6 +634,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               mainSessionKey: clawRecipient.mainSessionKey,
             },
             threadId: props.selectedThread.id,
+            environmentId: props.environmentId,
+            projectName: project?.title ?? props.selectedThread.projectId,
             requestId: uuidv4(),
             text: draftAtSend.text,
           }),
