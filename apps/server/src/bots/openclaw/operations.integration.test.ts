@@ -141,7 +141,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await childExit;
     if (root) await NodeFSP.rm(root, { recursive: true, force: true });
   });
-  it("reads the current workspace and preserves an external edit when Files saves an old revision", async () => {
+  it("defaults Files to each agent's workspace and preserves an external edit when saving an old revision", async () => {
     const scope = { agentId: "main", sessionKey: "agent:main:files-check" };
     await gateway.request("sessions.create", { agentId: scope.agentId, key: scope.sessionKey });
     const name = "review.txt";
@@ -150,6 +150,17 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await expect(
       gateway.request("sessions.files.list", { ...scope, path: "", search: name }),
     ).resolves.toMatchObject({ browser: { entries: [expect.objectContaining({ name })] } });
+    const secondScope = { agentId: "second", sessionKey: "agent:second:files-check" };
+    const sharedName = "agent-workspace.txt";
+    await gateway.request("sessions.create", {
+      agentId: secondScope.agentId,
+      key: secondScope.sessionKey,
+    });
+    await NodeFSP.writeFile(NodePath.join(root, "workspace", sharedName), "main");
+    await NodeFSP.writeFile(NodePath.join(root, "second", sharedName), "second");
+    await expect(
+      gateway.request("sessions.files.get", { ...secondScope, path: sharedName }),
+    ).resolves.toMatchObject({ file: { content: "second" } });
     const result = await gateway.request("sessions.files.get", { ...scope, path: name });
     if (
       !result ||

@@ -3,30 +3,29 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawPanelTabs } from "./OpenClawPanelTabs";
 
-it("opens a Gateway tool through the workspace add menu and closes an existing tab", async () => {
-  const selected: string[] = [],
-    closed: string[] = [];
+it("shows every Gateway tool as a fixed tab", async () => {
+  const selected: string[] = [];
   await using screen = await render(
     <OpenClawPanelTabs
       mode="inline"
       active="usage"
-      tabs={["usage", "sessions"]}
       controls={null}
       open
       maximized={false}
       select={(section) => selected.push(section)}
-      close={(sections) => closed.push(...sections)}
-      move={() => {}}
     />,
   );
+  for (const label of ["Files", "Usage", "Plugins", "Automations", "Memory", "Skills", "Sessions"])
+    await expect.element(screen.getByRole("button", { name: label, exact: true })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Usage", exact: true }))
     .toHaveAttribute("aria-current", "page");
-  await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
-  for (const label of ["Usage", "Plugins", "Automations", "Memory", "Skills", "Sessions"])
-    await expect.element(screen.getByRole("menuitem", { name: new RegExp(label) })).toBeVisible();
-  await userEvent.click(screen.getByRole("menuitem", { name: /Plugins/ }));
+  await expect
+    .element(screen.getByRole("button", { name: "Add panel surface" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Close Sessions" }))
+    .not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Plugins", exact: true }));
   expect(selected).toEqual(["plugins"]);
-  await userEvent.click(screen.getByRole("button", { name: "Close Sessions" }));
-  expect(closed).toEqual(["sessions"]);
 });

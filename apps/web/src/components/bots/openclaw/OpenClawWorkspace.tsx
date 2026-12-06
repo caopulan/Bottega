@@ -44,12 +44,11 @@ import {
 } from "./shared";
 
 const Section = Schema.Literals(OPENCLAW_TOOL_SECTIONS);
-const Tabs = Schema.Struct({
-  tabs: Schema.Array(Section),
+const PanelState = Schema.Struct({
   selected: Section,
   open: Schema.optionalKey(Schema.Boolean),
 });
-const initialTabs: typeof Tabs.Type = { tabs: ["usage"], selected: "usage" };
+const initialPanelState: typeof PanelState.Type = { selected: "usage" };
 
 export function OpenClawWorkspace(
   props: AgentTarget & { conversation?: string | undefined; panel?: AgentView | undefined },
@@ -78,9 +77,12 @@ export function OpenClawWorkspace(
       ? "main"
       : sessions.data?.sessions.find((s) => s.key === conversation)?.title || conversation;
   const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId, conversation]);
-  const [saved, save] = useLocalStorage("t3.openClawPanel.tabs:" + storageKey, initialTabs, Tabs);
+  const [saved, save] = useLocalStorage(
+    "t3.openClawPanel.tabs:" + storageKey,
+    initialPanelState,
+    PanelState,
+  );
   const section = panel && panel !== "tools" && panel !== "chats" ? panel : saved.selected;
-  const tabs = saved.tabs.includes(section) ? saved.tabs : [...saved.tabs, section];
   const [maximized, setMaximized] = useState(false);
   const narrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const open = !!(
@@ -97,37 +99,15 @@ export function OpenClawWorkspace(
   const select = (view: AgentView) =>
     void navigate({ to: "/bots", search: agentSearch(props, conversation, view) });
   const activate = (next: OpenClawToolSection) => {
-    save({ tabs: tabs.includes(next) ? tabs : [...tabs, next], selected: next, open: true });
+    save({ selected: next, open: true });
     select(next);
   };
   const closePanel = () => {
     setMaximized(false);
-    save({ tabs, selected: section, open: false });
+    save({ selected: section, open: false });
     select("chats");
   };
   const togglePanel = () => (open ? closePanel() : activate(section));
-  const closeTabs = (closed: readonly OpenClawToolSection[]) => {
-    const next = tabs.filter((tab) => !closed.includes(tab));
-    if (!next.length) {
-      setMaximized(false);
-      save({ ...initialTabs, open: false });
-      select("chats");
-      return;
-    }
-    const active = closed.includes(section)
-      ? (next[Math.min(tabs.indexOf(section), next.length - 1)] ?? "usage")
-      : section;
-    save({ tabs: next, selected: active, open: true });
-    if (closed.includes(section)) select(active);
-  };
-  const moveTab = (id: string, index: number) => {
-    const from = tabs.findIndex((tab) => tab === id),
-      moved = tabs[from];
-    if (!moved || index < 0 || index >= tabs.length || from === index) return;
-    const next = tabs.filter((tab) => tab !== moved);
-    next.splice(index, 0, moved);
-    save({ tabs: next, selected: section, open: true });
-  };
   const pickSession = (key: string, selectedAgentId?: string) => {
     const agentId = selectedAgentId ?? agent.agentId;
     void navigate({
@@ -139,7 +119,7 @@ export function OpenClawWorkspace(
     if (!connected || !currentAgent || directory.error) return false;
     if (action === "rightPanel.toggle") togglePanel();
     else if (action === "rightPanel.toggleMaximized" && open && !sheet) setMaximized(!maximized);
-    else if (action === "rightPanel.close" && open) closeTabs([section]);
+    else if (action === "rightPanel.close" && open) closePanel();
     else return false;
     return true;
   });
@@ -288,13 +268,10 @@ export function OpenClawWorkspace(
               <OpenClawPanelTabs
                 mode={mode}
                 active={section}
-                tabs={tabs}
                 controls={controls}
                 open={open}
                 maximized={maximized}
                 select={activate}
-                close={closeTabs}
-                move={moveTab}
               />
               <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
                 {section === "files" ||

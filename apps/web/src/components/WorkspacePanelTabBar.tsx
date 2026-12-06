@@ -122,7 +122,7 @@ export function WorkspacePanelTab(props: {
   active: boolean;
   dragDisabled: boolean;
   ownsDesktopTitleBar: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   onContextMenu?: MouseEventHandler;
   children: ReactNode;
 }) {
@@ -139,7 +139,7 @@ export function WorkspacePanelTab(props: {
         if (event.button === 1) {
           event.preventDefault();
           event.stopPropagation();
-          props.onClose();
+          props.onClose?.();
         }
       }}
       onContextMenu={props.onContextMenu}
@@ -171,11 +171,12 @@ export function WorkspacePanelTabBar(props: {
   getShortcutContext: () => ShortcutMatchContext;
   layoutControls?: ReactNode;
   children: ReactNode;
-  menuItems: (closeMenu: () => void) => ReactNode;
-  shortcutAction: (event: KeyboardEvent) => (() => void) | undefined;
+  menuItems?: (closeMenu: () => void) => ReactNode;
+  shortcutAction?: (event: KeyboardEvent) => (() => void) | undefined;
 }) {
   const gt = useGT();
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
+  const canAddSurface = props.menuItems !== undefined;
   const tabListRef = useRef<HTMLDivElement>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
   const [addSurfaceMenuOpen, setAddSurfaceMenuOpen] = useState(false);
@@ -190,7 +191,7 @@ export function WorkspacePanelTabBar(props: {
   const addSurfaceMenuBlocked = () =>
     !addSurfaceMenuOpen && document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS) !== null;
   const onNewSurfaceKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing) return;
+    if (!canAddSurface || event.defaultPrevented || event.isComposing) return;
     if (
       resolveShortcutCommand(event, props.keybindings, {
         context: { ...props.getShortcutContext(), rightPanelOpen: true },
@@ -208,18 +209,19 @@ export function WorkspacePanelTabBar(props: {
   // Forwarded from a focused browser page. Focusing the trigger here would let ChatView's
   // window-focus handler see a plain button and refocus the composer, closing the menu.
   const onMenuAction = useEffectEvent((action: string) => {
-    if (action === "rightPanel.new" && !addSurfaceMenuBlocked()) setAddSurfaceMenuOpen(true);
+    if (canAddSurface && action === "rightPanel.new" && !addSurfaceMenuBlocked())
+      setAddSurfaceMenuOpen(true);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes document keydown and the desktop menu action (forwarded from a focused browser page) for the new surface shortcut while the panel is open
   useEffect(() => {
-    if (props.open === false) return;
+    if (props.open === false || !canAddSurface) return;
     document.addEventListener("keydown", onNewSurfaceKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction(onMenuAction);
     return () => {
       document.removeEventListener("keydown", onNewSurfaceKeyDown, true);
       unsubscribe?.();
     };
-  }, [props.open]);
+  }, [props.open, canAddSurface]);
 
   const updateTabScrollState = (viewport: HTMLDivElement) => {
     const hasOverflow = viewport.scrollWidth - viewport.clientWidth > TAB_SCROLL_EDGE_TOLERANCE;
@@ -250,7 +252,7 @@ export function WorkspacePanelTabBar(props: {
   };
 
   const handleAddSurfaceMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const action = props.shortcutAction(event.nativeEvent);
+    const action = props.shortcutAction?.(event.nativeEvent);
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
@@ -326,7 +328,7 @@ export function WorkspacePanelTabBar(props: {
           <SortableTabList ids={props.tabIds} onMove={props.onMove}>
             {props.children}
           </SortableTabList>
-          {props.open !== false ? (
+          {canAddSurface && props.open !== false ? (
             <Menu open={addSurfaceMenuOpen} onOpenChange={setAddSurfaceMenuOpen}>
               <MenuTrigger
                 ref={addSurfaceTriggerRef}
@@ -347,7 +349,7 @@ export function WorkspacePanelTabBar(props: {
                 sideOffset={6}
                 onKeyDownCapture={handleAddSurfaceMenuKeyDown}
               >
-                {props.menuItems(() => setAddSurfaceMenuOpen(false))}
+                {props.menuItems?.(() => setAddSurfaceMenuOpen(false))}
               </MenuPopup>
             </Menu>
           ) : null}
