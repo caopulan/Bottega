@@ -23,6 +23,7 @@ import type { ChatFileAttachment } from "./types";
 const RIGHT_PANEL_KINDS = [
   "context",
   "showai",
+  "collaboration",
   "diff",
   "files",
   "file",
@@ -55,6 +56,7 @@ export interface ContextTabView {
 export type RightPanelSurface =
   | { id: "context"; kind: "context"; view?: ContextTabView }
   | { id: "showai"; kind: "showai" }
+  | { id: "collaboration"; kind: "collaboration" }
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
@@ -306,6 +308,8 @@ const singletonSurface = (
       return { id: "context", kind };
     case "showai":
       return { id: "showai", kind };
+    case "collaboration":
+      return { id: "collaboration", kind };
     case "diff":
       return { id: "diff", kind };
     case "files":

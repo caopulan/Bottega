@@ -127,7 +127,9 @@ export function workspaceSelectionsIn(
   const thread = routes.findLast(
     (route) =>
       route.name === "Thread" ||
-      (route.name === "OpenClawWorkspace" && stringParam(route.params, "view") !== "gateway"),
+      (route.name === "OpenClawWorkspace" &&
+        stringParam(route.params, "view") !== "gateway" &&
+        stringParam(route.params, "view") !== "new-room"),
   );
   if (thread?.name === "OpenClawWorkspace") {
     const current = readOpenClaw(thread.params);

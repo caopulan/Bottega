@@ -26,7 +26,7 @@ export function useOpenClawNavigation(env: EnvironmentId) {
   const nav = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
   return (page: WorkspacePage) => {
-    if (page.view === "gateway") {
+    if (page.view === "gateway" || page.view === "new-room") {
       nav.dispatch(
         StackActions.push("OpenClawWorkspace", {
           environmentId: env,

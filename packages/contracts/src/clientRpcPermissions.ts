@@ -39,6 +39,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.openClawOperate]: AuthOrchestrationOperateScope,
   [WS_METHODS.openClawManage]: AuthSettingsWriteScope,
   [WS_METHODS.openClawAssign]: AuthOrchestrationOperateScope,
+  [WS_METHODS.collaborationCommand]: AuthOrchestrationOperateScope,
+  [WS_METHODS.collaborationDecide]: AuthOrchestrationOperateScope,
   [WS_METHODS.showAiLibrary]: AuthAccessWriteScope,
   [WS_METHODS.showAiOpen]: AuthAccessWriteScope,
   [WS_METHODS.showAiOpenDesktop]: AuthAccessWriteScope,

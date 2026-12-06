@@ -34,6 +34,16 @@ In **Files**, browse the current workspace or find a conversation attachment. Se
 
 In an existing conversation, type `@` and select an OpenClaw assistant to send the full message to that agent's main conversation. T3 includes the source project name, thread ID and environment ID. It does not start a separate project assignment, transfer attachments, change the working directory, or reuse the current model. The draft clears after the Gateway accepts the message. Open the agent's main conversation in **Bots** to follow its response. Existing project assignments remain linked to their source conversations. For a Gateway on another computer, use its secure WebSocket address. A forwarded loopback port is treated as sharing the T3 host’s folders.
 
+### Chat with several OpenClaw agents
+
+Install and enable the [T3 Collaboration channel](../../integrations/openclaw-t3-channel/README.md) on the OpenClaw Gateway. In **Bots**, create a Bot chat and select one or more existing OpenClaw agents. You can associate the chat with a project or keep it separate. Each agent has its own native OpenClaw session in the room; adding another agent keeps the existing sessions and shared conversation history.
+
+In a multi-agent chat, choose the intended participants with their @ buttons or mention them in your message. **Follow room** also wakes a participant for untargeted messages and completed Worker results. **Silent observer** skips automatic notifications and @all; a direct mention can still start a discussion. **Paused** prevents new discussion deliveries. The room's shared history remains available. Discussion turns do not have model tools enabled.
+
+To collaborate around work that already exists, open the Worker's Bot room and invite agents there. Their replies and suggestions appear alongside Worker results; the original Worker remains available for your own messages and controls. Review the exact target and instruction of any proposed new Worker turn before choosing **Confirm & run turn**, or reject it. Removing an agent or archiving the room stops future deliveries. You can restore an archived room to continue the discussion.
+
+If another T3 environment is linked with operating access, you can also invite agents from its authorized Gateway. That Gateway needs the collaboration plugin too. A disconnected Gateway keeps local messages and pending delivery state; an unrecoverable discussion outcome appears as a notice so you can decide whether to send a new message.
+
 ## Keep instructions, memory and files in the bot's workspace
 
 Open the bot and select **Files**. The path at the top is under `bots/` in the environment's T3 home. The default T3 Chunqiu installation keeps these folders in `~/.t3-chunqiu/bots/`. On desktop or web, **Open folder** opens it on that machine. You can also browse and edit Markdown or text from a connected client. The workspace keeps its path when the bot is renamed.

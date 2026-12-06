@@ -189,6 +189,26 @@ describe("opening a workspace tab", () => {
         selected,
       ),
     ).toBe(selected);
+    expect(
+      workspaceSelectionsIn(
+        [home, { name: "OpenClawWorkspace", params: { view: "new-room" } }],
+        selected,
+      ),
+    ).toBe(selected);
+    const room = {
+      key: "room-1",
+      name: "OpenClawWorkspace",
+      params: { environmentId: "env", view: "room", roomId: "collab-1", title: "Release room" },
+    };
+    const withRoom = workspaceSelectionsIn([home, room], selected);
+    expect(
+      workspaceTabNavigationState(
+        { routes: [home, pullRequest] },
+        "threads",
+        withRoom,
+        columns,
+      ).routes.at(-1),
+    ).toEqual(room);
     expect(workspaceSelectionsIn([home, thread], selected).threads).toMatchObject(thread.params);
   });
 

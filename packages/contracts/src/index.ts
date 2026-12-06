@@ -85,4 +85,5 @@ export * from "./secretReference.ts";
 export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./openClaw.ts";
+export * from "./collaboration.ts";
 export * from "./privatePush.ts";

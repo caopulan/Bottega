@@ -34,6 +34,7 @@ export function ThreadHeader(props: {
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
   readonly onOpenShowAi?: () => void;
+  readonly onOpenCollaboration?: () => void;
   readonly onPromote?: () => void;
   readonly onOpenContext?: () => void;
   readonly onOpenBotWorkspace?: () => void;
@@ -68,6 +69,14 @@ export function ThreadHeader(props: {
       separateBackground: false,
       onPress: props.onOpenBotWorkspace,
     });
+  if (props.onOpenCollaboration) {
+    actions.push({
+      accessibilityLabel: gt("Bot room"),
+      icon: "bubble.left.and.bubble.right",
+      separateBackground: false,
+      onPress: props.onOpenCollaboration,
+    });
+  }
   if (props.onOpenShowAi) {
     actions.push({
       accessibilityLabel: "ShowAI",

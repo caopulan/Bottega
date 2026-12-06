@@ -1,6 +1,7 @@
 import { AuthAccessWriteScope } from "@t3tools/contracts";
 import * as Crypto from "expo-crypto";
 import { ShowAiLibrarySheet } from "./ShowAiLibrarySheet";
+import { useMobileCollaborationSupported } from "../bots/collaboration/shared";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -1220,6 +1221,7 @@ function ThreadRouteContent(
   const startLocalThread = useAtomCommand(threadEnvironment.startTurn, "work locally");
   const [showAiOpen, setShowAiOpen] = useState(false);
   const canReadShowAi = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const canCollaborate = useMobileCollaborationSupported(environmentId);
   const sendShowAiCard = async (text: string) => {
     if (!selectedThread) return false;
     const result = await startLocalThread({
@@ -1433,6 +1435,17 @@ function ThreadRouteContent(
                 }}
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
+                {...(canCollaborate
+                  ? {
+                      onOpenCollaboration: () =>
+                        navigation.dispatch(
+                          StackActions.push("ThreadCollaboration", {
+                            environmentId: selectedThread.environmentId,
+                            threadId: selectedThread.id,
+                          }),
+                        ),
+                    }
+                  : {})}
                 {...(canReadShowAi && canOperateThread
                   ? { onOpenShowAi: () => setShowAiOpen(true) }
                   : {})}

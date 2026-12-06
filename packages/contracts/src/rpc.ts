@@ -1,4 +1,5 @@
 import * as OpenClaw from "./openClaw.ts";
+import * as Collaboration from "./collaboration.ts";
 import { GrokBotExport, GrokBotImportResult } from "./grokBotImport.ts";
 import { ShowAiId, ShowAiOpenInput, ShowAiPageTarget } from "./showAi.ts";
 import {
@@ -584,6 +585,10 @@ export const WS_METHODS = {
   openClawOperate: "openClaw.operate",
   openClawManage: "openClaw.manage",
   openClawAssign: "openClaw.assign",
+  collaborationDirectory: "collaboration.directory",
+  collaborationRoom: "collaboration.room",
+  collaborationCommand: "collaboration.command",
+  collaborationDecide: "collaboration.decide",
   botGitHubList: "botGitHub.list",
   botGitHubConnect: "botGitHub.connect",
   botGitHubReviewMode: "botGitHub.reviewMode",
@@ -2697,6 +2702,33 @@ const WsOpenClawAssignRpc = Rpc.make(WS_METHODS.openClawAssign, {
   error: openClawRpcError,
 });
 
+const collaborationRpcError = Schema.Union([
+  Collaboration.CollaborationError,
+  EnvironmentAuthorizationError,
+]);
+const WsCollaborationDirectoryRpc = Rpc.make(WS_METHODS.collaborationDirectory, {
+  payload: Schema.Struct({}),
+  success: Collaboration.CollaborationDirectory,
+  stream: true,
+  error: collaborationRpcError,
+});
+const WsCollaborationRoomRpc = Rpc.make(WS_METHODS.collaborationRoom, {
+  payload: Collaboration.CollaborationRoomInput,
+  success: Collaboration.CollaborationRoomSnapshot,
+  stream: true,
+  error: collaborationRpcError,
+});
+const WsCollaborationCommandRpc = Rpc.make(WS_METHODS.collaborationCommand, {
+  payload: Collaboration.CollaborationCommand,
+  success: Collaboration.CollaborationReceipt,
+  error: collaborationRpcError,
+});
+const WsCollaborationDecideRpc = Rpc.make(WS_METHODS.collaborationDecide, {
+  payload: Collaboration.CollaborationDecision,
+  success: Collaboration.CollaborationDecisionReceipt,
+  error: collaborationRpcError,
+});
+
 const WsbotGitHubListRpc = Rpc.make(WS_METHODS.botGitHubList, {
   payload: BotRef,
   success: BotGitHubBindings,
@@ -3199,6 +3231,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsOpenClawOperateRpc,
   WsOpenClawManageRpc,
   WsOpenClawAssignRpc,
+  WsCollaborationDirectoryRpc,
+  WsCollaborationRoomRpc,
+  WsCollaborationCommandRpc,
+  WsCollaborationDecideRpc,
   WsbotGitHubListRpc,
   WsBotGitHubReviewModeRpc,
   WsbotGitHubConnectRpc,

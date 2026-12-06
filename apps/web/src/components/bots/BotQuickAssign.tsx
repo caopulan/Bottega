@@ -12,6 +12,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { CollaborationWorkerBar } from "./collaboration/CollaborationDirectorySection";
 import { OpenClawSourceCards } from "./openclaw/OpenClawProjectWork";
 import { Textarea } from "../ui/textarea";
 
@@ -31,6 +32,7 @@ export function BotSourceCards({
   const gt = useGT();
   return (
     <>
+      <CollaborationWorkerBar environmentId={environmentId} threadId={threadId} />
       <OpenClawSourceCards
         env={environmentId}
         threadId={threadId}

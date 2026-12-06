@@ -14,11 +14,20 @@ const chat = Schema.Struct({
   sessionKey: Schema.String,
   title: Schema.optionalKey(Schema.String),
 });
-export const OpenClawConversationLocation = Schema.Union([agent, chat]);
+const room = Schema.Struct({
+  environmentId: Schema.String,
+  view: Schema.Literal("room"),
+  roomId: Schema.String,
+  title: Schema.optionalKey(Schema.String),
+});
+export const OpenClawConversationLocation = Schema.Union([agent, chat, room]);
 export type OpenClawWorkspaceParams =
   | typeof OpenClawConversationLocation.Type
-  | { view: "gateway"; environmentId: string };
+  | { view: "gateway"; environmentId: string }
+  | { view: "new-room"; environmentId: string; projectId?: string };
 export type OpenClawWorkspacePage =
   | Omit<typeof agent.Type, "environmentId">
   | Omit<typeof chat.Type, "environmentId">
-  | { view: "gateway" };
+  | Omit<typeof room.Type, "environmentId">
+  | { view: "gateway" }
+  | { view: "new-room"; projectId?: string };

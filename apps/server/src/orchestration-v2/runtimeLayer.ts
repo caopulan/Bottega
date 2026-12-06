@@ -68,6 +68,8 @@ import * as BotGitHub from "../bots/BotGitHub.ts";
 import * as BotSecrets from "../secrets/SecretResolver.ts";
 import * as BotSecretStore from "../auth/ServerSecretStore.ts";
 import * as OpenClawBots from "../bots/openclaw/service.ts";
+import * as Collaboration from "../bots/collaboration/service.ts";
+import * as CollaborationStore from "../bots/collaboration/store.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -331,6 +333,7 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
 const layerThreadImportProvided = ThreadImportService.layer.pipe(
   Layer.provide(Layer.merge(layerEventSink, layerThreadManagementProvided)),
 );
+const layerPeerMcpProvided = PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer));
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -340,7 +343,7 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
   // Layers memoize by reference, so these are the links Settings and agents use.
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(layerPeerMcpProvided),
 );
 const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
@@ -466,6 +469,26 @@ export const layer = Layer.mergeAll(
   layerLegacyV1ThreadImporterProvided,
 );
 
+const layerOpenClawProvided = OpenClawBots.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, BotStore.layer, BotSecretStore.layer),
+  ),
+);
+const layerCollaborationProvided = Collaboration.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      CollaborationStore.layer,
+      layerOpenClawProvided,
+      ProjectionStore.layer,
+      ProjectStore.layer,
+      BotStore.layer,
+      layerThreadManagementProvided,
+      layerEventSink,
+      layerPeerMcpProvided,
+    ),
+  ),
+);
+
 export const layerProduction = Layer.mergeAll(
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
@@ -473,16 +496,8 @@ export const layerProduction = Layer.mergeAll(
   layer,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
-  OpenClawBots.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectionStore.layer,
-        ProjectStore.layer,
-        BotStore.layer,
-        BotSecretStore.layer,
-      ),
-    ),
-  ),
+  layerOpenClawProvided,
+  layerCollaborationProvided,
   layerBotsProvided,
   layerBotGitHubProvided,
   layerThreadImportProvided,

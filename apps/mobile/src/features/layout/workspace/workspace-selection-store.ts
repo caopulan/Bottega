@@ -174,7 +174,10 @@ export async function launchWorkspaceURL(): Promise<string | null> {
   if (!workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
   if ("openClaw" in thread) {
     const { environmentId, view, ...params } = thread.openClaw;
-    return `${Linking.createURL("/")}openclaw/${encodeURIComponent(environmentId)}/${view}?${new URLSearchParams(params)}`;
+    const entries = Object.entries(params).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    );
+    return `${Linking.createURL("/")}openclaw/${encodeURIComponent(environmentId)}/${view}?${new URLSearchParams(entries)}`;
   }
   // createURL runs encodeURI over its path, which would encode each segment a second time.
   return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;

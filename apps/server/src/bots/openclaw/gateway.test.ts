@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { createBinding } from "./gateway.ts";
+import { createBinding, mapGatewayError } from "./gateway.ts";
 
 describe("OpenClaw Gateway bindings", () => {
   it("keeps the device during a local credential update and isolates another endpoint", () => {
@@ -29,5 +29,8 @@ describe("OpenClaw Gateway bindings", () => {
     "wss://remote.example/#token",
   ])("rejects invalid Gateway address %s", (url) => {
     expect(() => createBinding({ kind: "connect", url, auth: "token" }, null)).toThrow();
+  });
+  it("preserves interrupted Gateway requests as disconnected for reconnect recovery", () => {
+    expect(mapGatewayError(new Error("gateway closed (1006): ")).reason).toBe("disconnected");
   });
 });

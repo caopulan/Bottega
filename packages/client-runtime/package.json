@@ -411,6 +411,10 @@
       "types": "./src/openClawChat.ts",
       "default": "./src/openClawChat.ts"
     },
+    "./collaboration": {
+      "types": "./src/collaboration.ts",
+      "default": "./src/collaboration.ts"
+    },
     "./botWork": {
       "types": "./src/botWork.ts",
       "default": "./src/botWork.ts"

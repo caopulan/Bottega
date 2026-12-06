@@ -116,6 +116,7 @@ import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { openClawDirectMessage } from "@t3tools/client-runtime/openClawChat";
 import { OpenClawSourceCards } from "../bots/openclaw/OpenClawProjectWork";
+import { CollaborationWorkerCard } from "../bots/collaboration/CollaborationDirectoryRows";
 import { Notice, useOpenClawCommand } from "../bots/openclaw/controls";
 import { BotComposerWork, SourceWork } from "../bots/BotComposerWork";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
@@ -830,7 +831,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         <SourceWork env={props.environmentId} threadId={props.selectedThread.id} />
       )}
       {clawAvailable && (
-        <OpenClawSourceCards env={props.environmentId} threadId={props.selectedThread.id} />
+        <>
+          <CollaborationWorkerCard env={props.environmentId} threadId={props.selectedThread.id} />
+          <OpenClawSourceCards env={props.environmentId} threadId={props.selectedThread.id} />
+        </>
       )}
       {clawAvailable && (clawRecipient || clawMessage.error || clawSentTo) && (
         <View className="flex-row flex-wrap items-center gap-2 px-3 pb-1">

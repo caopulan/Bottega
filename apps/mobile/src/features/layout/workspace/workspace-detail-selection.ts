@@ -14,7 +14,10 @@ type RootParams = ReactNavigation.RootParamList;
 export type WorkspaceDetail =
   | {
       readonly name: "OpenClawWorkspace";
-      readonly params: Exclude<RootParams["OpenClawWorkspace"], { view: "gateway" }>;
+      readonly params: Exclude<
+        RootParams["OpenClawWorkspace"],
+        { view: "gateway" } | { view: "new-room" }
+      >;
     }
   | { readonly name: "Thread"; readonly params: RootParams["Thread"] }
   | { readonly name: "PullRequest"; readonly params: RootParams["PullRequest"] }
@@ -45,7 +48,7 @@ export function selectWorkspaceDetail(
 }
 
 const IDENTITY = {
-  OpenClawWorkspace: ["environmentId", "bindingId", "agentId", "sessionKey"],
+  OpenClawWorkspace: ["environmentId", "view", "bindingId", "agentId", "sessionKey", "roomId"],
   Thread: ["environmentId", "threadId"],
   PullRequest: ["environmentId", "projectId", "repository", "number", "host"],
   Issue: ["environmentId", "projectId", "tracker", "host", "scope", "issueKey"],
@@ -118,12 +121,16 @@ export function workspaceDetailLinkAction(
   if (pages.length !== 1 || !page || page.state) return undefined;
   if (page.name === "OpenClawWorkspace") {
     const p = page.params;
+    if (!p || !("view" in p) || !("environmentId" in p) || typeof p.environmentId !== "string") {
+      return undefined;
+    }
+    if (p.view === "room") {
+      return "roomId" in p && typeof p.roomId === "string"
+        ? selectWorkspaceDetail({ name: page.name, params: p } as WorkspaceDetail)
+        : undefined;
+    }
     if (
-      !p ||
-      !("view" in p) ||
       !["agent", "sessions", "chat"].includes(String(p.view)) ||
-      !("environmentId" in p) ||
-      typeof p.environmentId !== "string" ||
       !("bindingId" in p) ||
       typeof p.bindingId !== "string" ||
       !("agentId" in p) ||

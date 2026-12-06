@@ -36,6 +36,14 @@ import type { CSSProperties } from "react";
 import { OpenClawDirectoryRows, OpenClawSetupButton } from "./openclaw/OpenClawDirectory";
 import { OpenClawWorkspace } from "./openclaw/OpenClawWorkspace";
 import { useClawDirectory } from "./openclaw/shared";
+import {
+  CollaborationCreateDialog,
+  CollaborationDirectorySection,
+  CollaborationNewRoomButton,
+} from "./collaboration/CollaborationDirectorySection";
+import { CollaborationRoomWorkspace } from "./collaboration/CollaborationRoomView";
+import { useCollaborationDirectory } from "./collaboration/shared";
+import { filterCollaborationRooms } from "@t3tools/client-runtime/collaboration";
 import { BotConnectors } from "./BotConnectors";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { randomUUID } from "../../lib/utils";
@@ -68,6 +76,7 @@ type View =
   | "import"
   | "overview"
   | "create"
+  | "new-room"
   | "settings"
   | "memory"
   | "automation"
@@ -75,7 +84,15 @@ type View =
   | "items"
   | "connectors"
   | "chat";
-type Search = { env?: string; bot?: string; item?: string; session?: ThreadId; view?: View };
+type Search = {
+  env?: string;
+  bot?: string;
+  room?: string;
+  project?: ProjectId;
+  item?: string;
+  session?: ThreadId;
+  view?: View;
+};
 const stateOrder: BotWorkState[] = [
   "needs_you",
   "running",
@@ -125,9 +142,19 @@ export function BotsPage() {
       ? (preferred ?? known[0]?.environmentId)
       : known.find((e) => e.environmentId === search.env)?.environmentId;
   const offline = env !== undefined && !ids.includes(env);
+  const roomSupported =
+    known.find((e) => e.environmentId === env)?.serverConfig?.openClawCollaboration === true;
   const content =
     env === undefined ? (
       <Notice message={gt("Connect to an environment that supports bots.")} />
+    ) : (search.room || search.view === "new-room") && !roomSupported ? (
+      <Notice message={gt("OpenClaw bot collaboration is not enabled on this environment.")} />
+    ) : search.room ? (
+      <CollaborationRoomWorkspace
+        key={JSON.stringify([env, search.room])}
+        env={env}
+        roomId={search.room}
+      />
     ) : search.claw && search.agent ? (
       <OpenClawWorkspace
         key={JSON.stringify([env, search.claw, search.agent])}
@@ -141,6 +168,15 @@ export function BotsPage() {
         env={env}
         onImported={(bot) => void navigate({ to: "/bots", search: { env, bot } })}
       />
+    ) : search.view === "new-room" ? (
+      <>
+        <BotDirectory key={env} env={env} />
+        <CollaborationCreateDialog
+          env={env}
+          initialProjectId={search.project}
+          onClose={() => void navigate({ to: "/bots", search: { env }, replace: true })}
+        />
+      </>
     ) : search.view === "create" ? (
       <>
         <BotDirectory key={env} env={env} />
@@ -156,8 +192,9 @@ export function BotsPage() {
     );
   if (
     env &&
-    ((search.bot && !offline) || (search.claw && search.agent)) &&
-    search.view !== "create"
+    ((search.bot && !offline) || search.room || (search.claw && search.agent)) &&
+    search.view !== "create" &&
+    search.view !== "new-room"
   ) {
     return <SidebarInset className="h-dvh min-h-0 overflow-hidden">{content}</SidebarInset>;
   }
@@ -208,6 +245,11 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
   );
   const save = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
   const claw = useClawDirectory(env);
+  const collaboration = useCollaborationDirectory(env);
+  const matchingRooms = filterCollaborationRooms(collaboration.data?.rooms ?? [], {
+    query: q,
+    archived,
+  });
   const grokImport = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
   return (
     <>
@@ -233,6 +275,7 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
           {archived ? gt("Active bots") : gt("Archived bots")}
         </Button>
         <OpenClawSetupButton env={env} />
+        <CollaborationNewRoomButton env={env} />
         {grokImport && save && (
           <Button variant="outline" onClick={() => open({ view: "import" })}>
             <DownloadIcon />
@@ -254,6 +297,7 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
           returnFocus={createButton}
         />
       )}
+      {offset === 0 && <CollaborationDirectorySection env={env} query={q} archived={archived} />}
       <Notice message={data.error} />
       <div className="divide-y divide-border">
         {data.data?.bots.map((b) => (
@@ -280,6 +324,7 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
         )}
       </div>
       {data.data?.total === 0 &&
+        matchingRooms.length === 0 &&
         (archived ||
           !claw.data?.agents.some((a) =>
             ("OpenClaw " + a.name + " " + a.id).toLowerCase().includes(q.trim().toLowerCase()),
@@ -480,7 +525,11 @@ function BotWorkplace({ env, id, search }: { env: EnvironmentId; id: string; sea
     );
   const panel: BotDetailView = search.item
     ? "items"
-    : search.view === "chat" || search.view === "create" || search.view === "import" || !search.view
+    : search.view === "chat" ||
+        search.view === "create" ||
+        search.view === "new-room" ||
+        search.view === "import" ||
+        !search.view
       ? "overview"
       : search.view;
   const showPanel = search.view !== "chat",

@@ -1826,6 +1826,24 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:openClaw.assign",
       tag: WS_METHODS.openClawAssign,
     }),
+    collaborationDirectory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:collaboration.directory",
+      tag: WS_METHODS.collaborationDirectory,
+      idleTtlMs: 0,
+    }),
+    collaborationRoom: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:collaboration.room",
+      tag: WS_METHODS.collaborationRoom,
+      idleTtlMs: 0,
+    }),
+    collaborationCommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:collaboration.command",
+      tag: WS_METHODS.collaborationCommand,
+    }),
+    collaborationDecide: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:collaboration.decide",
+      tag: WS_METHODS.collaborationDecide,
+    }),
     botGitHubReview: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:botGitHub.review",
       tag: WS_METHODS.botGitHubReview,

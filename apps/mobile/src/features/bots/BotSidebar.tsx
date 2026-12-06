@@ -1,4 +1,5 @@
 import { OpenClawDirectoryRows } from "./openclaw/OpenClawDirectoryRows";
+import { CollaborationDirectoryRows } from "./collaboration/CollaborationDirectoryRows";
 import { BotChats } from "./BotChats";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, useNavigationState } from "@react-navigation/native";
@@ -260,6 +261,16 @@ function BotSection({
               compact
               drawer={sidebar}
               environmentLabel={clawHosts.length > 1 ? environmentLabel(clawHost) : undefined}
+            />
+          )}
+          {(clawHost ?? createEnvironment ?? ids[0]) && (
+            <CollaborationDirectoryRows
+              env={(clawHost ?? createEnvironment ?? ids[0])!}
+              compact
+              drawer={sidebar}
+              environmentLabel={
+                clawHosts.length > 1 && clawHost ? environmentLabel(clawHost) : undefined
+              }
             />
           )}
           {total > 5 ? (

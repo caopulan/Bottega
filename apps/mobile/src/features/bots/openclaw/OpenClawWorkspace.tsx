@@ -18,6 +18,7 @@ import {
 import {
   EnvironmentId,
   offersBots,
+  ProjectId,
   type OpenClawConfigure,
   type OpenClawDirectory,
 } from "@t3tools/contracts";
@@ -45,6 +46,10 @@ import { ConversationAppBar } from "../../threads/ConversationAppBar";
 import { loopbackUrlForDevice } from "../../browser/browserTabs";
 import { OpenClawAddAgent } from "./OpenClawAddAgent";
 import { OpenClawChatView } from "./OpenClawChat";
+import {
+  CollaborationCreateView,
+  CollaborationRoomChatView,
+} from "../collaboration/CollaborationRoomScreen";
 import { OpenClawSkillsView, OpenClawFileView } from "./OpenClawFiles";
 import { OpenClawSessionList } from "./OpenClawSessions";
 import { OpenClawDashboard } from "./OpenClawDashboard";
@@ -357,31 +362,39 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const { panes, inspectorSheetOpen } = useWorkspacePaneState();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
-  const supported = offersBots(config) && config?.openClawBots === true;
+  const roomPage = p.view === "room" || p.view === "new-room";
+  const supported =
+    offersBots(config) &&
+    (roomPage ? config?.openClawCollaboration : config?.openClawBots) === true;
+  const isAgentChat = p.view === "agent" || p.view === "sessions" || p.view === "chat";
   const q = useEnvironmentQuery(
-    supported ? serverEnvironment.openClawDirectory({ environmentId: env, input: {} }) : null,
+    supported && (isAgentChat || p.view === "gateway")
+      ? serverEnvironment.openClawDirectory({ environmentId: env, input: {} })
+      : null,
   );
   const directory = q.data;
-  const agent = p.view === "gateway" ? null : directory?.agents.find((a) => a.id === p.agentId);
-  const bound = p.view !== "gateway" && p.bindingId === directory?.bindingId;
+  const agent = isAgentChat ? directory?.agents.find((a) => a.id === p.agentId) : null;
+  const bound = isAgentChat && p.bindingId === directory?.bindingId;
   const names = useGatewayLabels();
   let notice: string | null = null;
   if (!supported) notice = gt("Connect to an environment that supports OpenClaw.");
-  else if (!directory) notice = q.error ?? gt("Connecting…");
-  else if (p.view !== "gateway") {
-    if (!bound) notice = gt("This Gateway is no longer connected.");
-    else if (directory.state !== "ready")
-      notice = [names[directory.state], directory.detail].filter(Boolean).join(" · ");
-    else if (!agent) notice = gt("This agent is no longer available.");
+  else if (p.view === "gateway" || isAgentChat) {
+    if (!directory) notice = q.error ?? gt("Connecting…");
+    else if (isAgentChat) {
+      if (!bound) notice = gt("This Gateway is no longer connected.");
+      else if (directory.state !== "ready")
+        notice = [names[directory.state], directory.detail].filter(Boolean).join(" · ");
+      else if (!agent) notice = gt("This agent is no longer available.");
+    }
   }
   const mainKey = agent && openClawMainSessionKey(agent);
-  const chat = p.view !== "gateway";
+  const chat = isAgentChat;
   const go = useOpenClawNavigation(env);
   const sessionKey = p.view === "chat" ? p.sessionKey : mainKey;
   const projectName = agent ? openClawProjectName(agent) : "OpenClaw";
   const chatTitle =
     p.view === "chat" ? p.title || (p.sessionKey === mainKey ? "main" : gt("Chat")) : "main";
-  const requestedPanel = chat
+  const requestedPanel = isAgentChat
     ? (p.panel ?? (p.view === "sessions" ? "sessions" : undefined))
     : undefined;
   const section =
@@ -399,6 +412,43 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     [nav, routeKey],
   );
   const toolsAvailable = chat && !!mainKey && !!directory && notice === null;
+  if (p.view === "room") {
+    return (
+      <View className="flex-1 bg-screen">
+        <ConversationAppBar title={p.title || gt("Bot room")} subtitle={gt("Bot chats")} />
+        {!supported ? (
+          <View className="p-4">
+            <Notice text={notice} />
+          </View>
+        ) : (
+          <CollaborationRoomChatView key={p.roomId} env={env} roomId={p.roomId} />
+        )}
+      </View>
+    );
+  }
+  if (p.view === "new-room") {
+    return (
+      <View className="flex-1 bg-screen">
+        <AppBar title={gt("New bot chat")} onBack={() => nav.goBack()} />
+        <ScreenScrollView
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerClassName="gap-3 px-4 py-4"
+        >
+          {!supported ? (
+            <Notice text={notice} />
+          ) : (
+            <CollaborationCreateView
+              env={env}
+              initialProjectId={p.projectId ? ProjectId.make(p.projectId) : null}
+            />
+          )}
+        </ScreenScrollView>
+      </View>
+    );
+  }
   return (
     <View className="flex-1 bg-screen">
       {chat ? (

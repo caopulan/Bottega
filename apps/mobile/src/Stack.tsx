@@ -145,6 +145,7 @@ import { SettingsProjectOverviewRouteScreen } from "./features/settings/Settings
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitCards";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { OpenClawWorkspaceScreen } from "./features/bots/openclaw/OpenClawWorkspace";
+import { ThreadCollaborationSheet } from "./features/bots/collaboration/CollaborationRoomScreen";
 import { BotWorkspaceScreen } from "./features/bots/BotsScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
@@ -821,6 +822,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadAgents: createNativeStackScreen({
       screen: ThreadAgentsSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+    }),
+    ThreadCollaboration: createNativeStackScreen({
+      screen: ThreadCollaborationSheet,
+      options: sheetRoute({ detent: 0.88, android: "fullScreen" }),
     }),
     LinkedThread: createNativeStackScreen({
       screen: LinkedThreadSheet,

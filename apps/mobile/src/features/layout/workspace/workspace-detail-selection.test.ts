@@ -79,6 +79,11 @@ it("selects a linked OpenClaw chat in the workspace and keeps Gateway settings a
     view: "chat",
     sessionKey: "agent:main:notes",
   } as const;
+  const roomTarget = {
+    environmentId: "mac",
+    view: "room",
+    roomId: "room-alpha",
+  } as const;
   expect(
     workspaceDetailLinkAction({
       routes: [{ name: "Home" }, { name: "OpenClawWorkspace", params: target }],
@@ -86,7 +91,17 @@ it("selects a linked OpenClaw chat in the workspace and keeps Gateway settings a
   ).toEqual(selectWorkspaceDetail({ name: "OpenClawWorkspace", params: target }));
   expect(
     workspaceDetailLinkAction({
+      routes: [{ name: "Home" }, { name: "OpenClawWorkspace", params: roomTarget }],
+    }),
+  ).toEqual(selectWorkspaceDetail({ name: "OpenClawWorkspace", params: roomTarget }));
+  expect(
+    workspaceDetailLinkAction({
       routes: [{ name: "OpenClawWorkspace", params: { environmentId: "mac", view: "gateway" } }],
+    }),
+  ).toBeUndefined();
+  expect(
+    workspaceDetailLinkAction({
+      routes: [{ name: "OpenClawWorkspace", params: { environmentId: "mac", view: "new-room" } }],
     }),
   ).toBeUndefined();
 });

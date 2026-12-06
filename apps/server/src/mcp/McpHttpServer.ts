@@ -85,7 +85,14 @@ import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as OpenClawBots from "../bots/openclaw/service.ts";
 import * as BotHandlers from "./toolkits/bots/handlers.ts";
-import { BotRuntime, BotToolkit, OpenClawRuntime } from "./toolkits/bots/tools.ts";
+import {
+  BotRuntime,
+  BotToolkit,
+  CollaborationRuntime,
+  CollaborationPeerRuntime,
+  OpenClawRuntime,
+} from "./toolkits/bots/tools.ts";
+import * as Collaboration from "../bots/collaboration/service.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
@@ -1428,6 +1435,14 @@ const layerBotToolkit = toolkitRegistration(BotToolkit, BotHandlers.layer).pipe(
       ),
       Layer.effect(
         OpenClawRuntime,
+        Effect.serviceOption(OpenClawBots.OpenClawBots).pipe(Effect.map(Option.getOrNull)),
+      ),
+      Layer.effect(
+        CollaborationRuntime,
+        Effect.serviceOption(Collaboration.CollaborationService).pipe(Effect.map(Option.getOrNull)),
+      ),
+      Layer.effect(
+        CollaborationPeerRuntime,
         Effect.serviceOption(OpenClawBots.OpenClawBots).pipe(Effect.map(Option.getOrNull)),
       ),
     ),

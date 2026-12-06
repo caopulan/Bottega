@@ -161,6 +161,7 @@ import Migration0141 from "./Migrations/141_OpenClawAssignments.ts";
 import Migration0142 from "./Migrations/142_OpenClawJobReceipts.ts";
 import Migration0143 from "./Migrations/143_ScheduledRunPromptIndex.ts";
 import Migration0144 from "./Migrations/144_RunRestartContinuationIndex.ts";
+import Migration0145 from "./Migrations/145_OpenClawCollaboration.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -308,6 +309,7 @@ const migrationEntries = [
   [142, "OpenClawJobReceipts", Migration0142],
   [143, "ScheduledRunPromptIndex", Migration0143],
   [144, "RunRestartContinuationIndex", Migration0144],
+  [145, "OpenClawCollaboration", Migration0145],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

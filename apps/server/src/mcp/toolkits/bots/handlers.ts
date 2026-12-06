@@ -6,7 +6,16 @@ import * as OpenClaw from "../../../bots/openclaw/service.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import { assertFullAccess, assertLiveCaller, readCaller, type Caller } from "../../threadAccess.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { BotRuntime, BotToolkit, OpenClawRuntime, type ProjectOpenClaw } from "./tools.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import {
+  BotRuntime,
+  BotToolkit,
+  CollaborationRuntime,
+  CollaborationPeerRuntime,
+  OpenClawRuntime,
+  type ProjectOpenClaw,
+} from "./tools.ts";
+import { toCollaborationError } from "../../../bots/collaboration/store.ts";
 const failure = (error: unknown) =>
   new OrchestratorMcpFailure({
     code: "invalid_request",
@@ -85,6 +94,131 @@ const assistants = Effect.fn("BotToolkit.openClawAssistants")(function* (service
 });
 
 export const layer = McpToolAccess.toLayer(BotToolkit, {
+  t3_collaboration_peer_roster: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      if (scope.client?.linked !== true)
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only authorized linked environments can read this roster.",
+        });
+      const service = yield* CollaborationPeerRuntime;
+      if (!service)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Collaboration is unavailable.",
+        });
+      const directory = yield* Stream.runHead(service.directory()).pipe(
+        Effect.mapError(openClawFailure),
+      );
+      if (
+        Option.isNone(directory) ||
+        directory.value.state !== "ready" ||
+        !directory.value.bindingId
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The linked OpenClaw Gateway is unavailable.",
+        });
+      }
+      const query = input.query?.toLowerCase();
+      return {
+        bindingId: directory.value.bindingId,
+        agents: directory.value.agents
+          .filter(
+            (agent) =>
+              !query ||
+              agent.id.toLowerCase().includes(query) ||
+              agent.name.toLowerCase().includes(query),
+          )
+          .map(({ id, name }) => ({ id, name })),
+      };
+    }),
+  ),
+  t3_collaboration_peer_discuss: McpToolAccess.writes(
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.client?.linked !== true)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only authorized linked environments can deliver discussion messages.",
+          });
+        const service = yield* CollaborationPeerRuntime;
+        if (!service)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Collaboration is unavailable.",
+          });
+        return yield* service
+          .discuss(input.bindingId, input.discussion)
+          .pipe(Effect.mapError(openClawFailure));
+      }),
+    { linkedCallers: "allowed" },
+  ),
+  t3_collaboration_read: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const context = yield* readCaller();
+      if (
+        !context.caller ||
+        context.scope.client ||
+        context.caller.id !== context.scope.thread?.threadId
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Use this tool inside the attached T3 Worker.",
+        });
+      }
+      const service = yield* CollaborationRuntime;
+      if (!service)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Collaboration is unavailable.",
+        });
+      const chat = yield* service.readForWorker(context.caller.id, input.limit).pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: toCollaborationError(error).message,
+            }),
+        ),
+      );
+      return { chat };
+    }),
+  ),
+  t3_collaboration_post: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const context = yield* readCaller();
+      if (
+        !context.caller ||
+        context.scope.client ||
+        context.caller.id !== context.scope.thread?.threadId ||
+        context.limits.interactionMode === "plan"
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Use this tool inside the attached operating T3 Worker.",
+        });
+      }
+      yield* assertLiveCaller(context);
+      const service = yield* CollaborationRuntime;
+      if (!service)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Collaboration is unavailable.",
+        });
+      return yield* service.postFromWorker(context.caller.id, input).pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: toCollaborationError(error).message,
+            }),
+        ),
+      );
+    }),
+  ),
   t3_openclaw_assistants: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { service } = yield* openClawCaller();

@@ -46,11 +46,18 @@ import {
   isPanelEvent,
 } from "./gateway.ts";
 import { makeOpenClawOperations, openClawChatEvent } from "./operations.ts";
+import {
+  DiscussionCapability,
+  DiscussionResult,
+  type DiscussionInput,
+} from "../collaboration/gatewayProtocol.ts";
 
 import { openClawDownload } from "./fileDownload.ts";
 import { scopedKey } from "./wire.ts";
 
 export const toError = mapGatewayError;
+const isDiscussionCapability = Schema.is(DiscussionCapability);
+const decodeDiscussionResult = Schema.decodeUnknownEffect(DiscussionResult);
 const usagePublication = Schema.Struct({
   agentId: Schema.String,
   usageUpdatedAt: Schema.Number,
@@ -438,6 +445,57 @@ const make = Effect.gen(function* () {
     });
     return result;
   });
+  const collaborationStatus = Effect.fn("OpenClawBots.collaborationStatus")(function* () {
+    yield* gate;
+    const a = yield* get;
+    if (!a || a.gateway.status().state !== "ready") {
+      return { state: "offline" as const, detail: "Connect an OpenClaw Gateway." };
+    }
+    return yield* remote(() => a.gateway.request("t3.collaboration.status", {})).pipe(
+      Effect.map((value) =>
+        isDiscussionCapability(value)
+          ? { state: "ready" as const, detail: null }
+          : {
+              state: "unsupported" as const,
+              detail: "The installed channel does not prove a tool-disabled discussion surface.",
+            },
+      ),
+      Effect.catch((error) =>
+        Effect.succeed({
+          state: error.reason === "unsupported" ? ("missing" as const) : ("offline" as const),
+          detail:
+            error.reason === "unsupported"
+              ? "Install and enable the T3 Collaboration channel plugin on this OpenClaw Gateway."
+              : error.message,
+        }),
+      ),
+    );
+  });
+  const discuss = Effect.fn("OpenClawBots.discuss")(function* (
+    bindingId: string,
+    input: DiscussionInput,
+  ) {
+    const a = yield* selected(bindingId);
+    const proof = yield* remote(() => a.gateway.request("t3.collaboration.status", {}));
+    if (!isDiscussionCapability(proof)) return yield* new OpenClawError({ reason: "unsupported" });
+    const agents = yield* remote(() => a.operations.agents());
+    if (!agents.some((agent) => agent.id === input.agentId))
+      return yield* new OpenClawError({ reason: "missing" });
+    // The plugin responds when the native model finishes, not when it accepts the message.
+    const result = yield* remote(() =>
+      a.gateway.request("t3.collaboration.discuss", input, { timeoutMs: null }),
+    );
+    const decoded = yield* decodeDiscussionResult(result).pipe(
+      Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
+    );
+    if (
+      decoded.agentId !== input.agentId ||
+      decoded.sessionKey !== `agent:${input.agentId}:t3:group:${input.roomId}`
+    ) {
+      return yield* new OpenClawError({ reason: "conflict" });
+    }
+    return decoded;
+  });
   const createJob = Effect.fn("OpenClawBots.createJob")(function* (
     a: ActiveGateway,
     input: Extract<typeof OpenClawManage.Type, { kind: "createJob" }>,
@@ -707,6 +765,15 @@ const make = Effect.gen(function* () {
     source,
     configure,
     operate,
+    collaborationStatus,
+    collaborationChanges: () =>
+      events(
+        (event) =>
+          serverUpdate(event) ||
+          event.event === "config.changed" ||
+          event.event === "plugins.changed",
+      ).pipe(Stream.map(() => undefined)),
+    discuss,
     manage,
     assign,
   };

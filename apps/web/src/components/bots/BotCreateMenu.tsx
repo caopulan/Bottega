@@ -2,19 +2,31 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { BotIcon, DownloadIcon, LayoutTemplateIcon, PlusIcon } from "lucide-react";
+import {
+  BotIcon,
+  DownloadIcon,
+  LayoutTemplateIcon,
+  MessagesSquareIcon,
+  PlusIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
+import { CollaborationCreateDialog } from "./collaboration/CollaborationDirectorySection";
 import { NewBotDialog } from "./orca/NewBotDialog";
 
 export function BotCreateMenu({ env }: { env: EnvironmentId }) {
   const gt = useGT(),
     navigate = useNavigate();
-  const [view, setView] = useState<"new" | "templates" | null>(null);
+  const [view, setView] = useState<"new" | "templates" | "room" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const imports = useAtomValue(serverEnvironment.configValueAtom(env))?.botGrokImport;
+  const config = useAtomValue(serverEnvironment.configValueAtom(env));
+  const collaborateAllowed = useAtomValue(
+    serverEnvironment.collaborationCommand.permissionAtom(env),
+  );
+  const imports = config?.botGrokImport;
+  const canCollaborate = config?.openClawCollaboration === true && collaborateAllowed;
   return (
     <>
       <Menu>
@@ -25,6 +37,12 @@ export function BotCreateMenu({ env }: { env: EnvironmentId }) {
           <PlusIcon />
         </MenuTrigger>
         <MenuPopup align="start">
+          {canCollaborate && (
+            <MenuItem onClick={() => setView("room")}>
+              <MessagesSquareIcon />
+              {gt("New bot chat")}
+            </MenuItem>
+          )}
           <MenuItem onClick={() => setView("new")}>
             <BotIcon />
             {gt("New bot")}
@@ -43,7 +61,7 @@ export function BotCreateMenu({ env }: { env: EnvironmentId }) {
           )}
         </MenuPopup>
       </Menu>
-      {view && (
+      {(view === "new" || view === "templates") && (
         <NewBotDialog
           initialHost={env}
           templates={view === "templates"}
@@ -52,6 +70,7 @@ export function BotCreateMenu({ env }: { env: EnvironmentId }) {
           onCreated={() => setView(null)}
         />
       )}
+      {view === "room" && <CollaborationCreateDialog env={env} onClose={() => setView(null)} />}
     </>
   );
 }

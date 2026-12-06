@@ -1,4 +1,5 @@
 import { ShowAiPanel } from "./ShowAiPanel";
+import { CollaborationThreadPanel } from "../bots/collaboration/CollaborationRoomView";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -108,6 +109,8 @@ export function RightPanelSurfaceContent(props: {
       ) : null;
     case "showai":
       return <ShowAiPanel threadRef={threadRef} onSend={props.onSendShowAiCard} />;
+    case "collaboration":
+      return <CollaborationThreadPanel threadRef={threadRef} />;
     case "preview":
       return (
         <Suspense fallback={null}>

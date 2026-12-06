@@ -85,6 +85,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.openClawSkills
   | typeof WS_METHODS.openClawFile
   | typeof WS_METHODS.openClawSource
+  | typeof WS_METHODS.collaborationDirectory
+  | typeof WS_METHODS.collaborationRoom
   | typeof WS_METHODS.botWorkSource
   | typeof WS_METHODS.botRemovalPlan
   | typeof WS_METHODS.botsDirectory

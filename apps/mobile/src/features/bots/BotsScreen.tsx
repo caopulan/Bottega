@@ -20,6 +20,8 @@ import { useGT, useMessages } from "gt-react-native";
 import { botWorkReason } from "@t3tools/client-runtime/botWork";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { OpenClawDirectoryRows } from "./openclaw/OpenClawDirectoryRows";
+import { CollaborationDirectoryRows } from "./collaboration/CollaborationDirectoryRows";
+import { useOpenClawNavigation } from "./openclaw/controls";
 import { GrokBotImport } from "./GrokBotImport";
 import { BotChats } from "./BotChats";
 import { BotConnectors } from "./BotConnectors";
@@ -181,6 +183,8 @@ function Directory({ env }: { env: EnvironmentId }) {
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
   const grokImport = config?.botGrokImport;
   const can = useAtomValue(serverEnvironment.botsSave.permissionAtom(env));
+  const canCollaborate = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
+  const goClaw = useOpenClawNavigation(env);
   return (
     <>
       <BotWeeklyUsage environmentId={env} />
@@ -201,6 +205,13 @@ function Directory({ env }: { env: EnvironmentId }) {
             onPress={() => go({ environmentId: env, view: "import" })}
           />
         )}
+        {config?.openClawCollaboration && canCollaborate && (
+          <Button
+            label={gt("New bot chat")}
+            icon="plus.bubble"
+            onPress={() => goClaw({ view: "new-room" })}
+          />
+        )}
         {can && (
           <Button
             label={gt("New bot")}
@@ -216,6 +227,9 @@ function Directory({ env }: { env: EnvironmentId }) {
           }}
         />
       </View>
+      {offset === 0 && config?.openClawCollaboration && (
+        <CollaborationDirectoryRows env={env} query={query} archived={archived} />
+      )}
       {!archived && config?.openClawBots && <OpenClawDirectoryRows env={env} query={query} />}
       <Notice text={q.error} />
       {q.data?.bots.map((b) => (

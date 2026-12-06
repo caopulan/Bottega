@@ -565,6 +565,8 @@ function surfaceTitle(
       return resolve(msg("Context window"));
     case "showai":
       return resolve(msg("ShowAI pages"));
+    case "collaboration":
+      return resolve(msg("Bot room"));
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -663,6 +665,8 @@ function SurfaceIcon({
       return <ChartPie className="size-3 shrink-0" />;
     case "showai":
       return <Files className="size-3 shrink-0" />;
+    case "collaboration":
+      return <MessagesSquare className="size-3 shrink-0" />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
     case "files":

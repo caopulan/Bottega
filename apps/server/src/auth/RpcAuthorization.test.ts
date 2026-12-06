@@ -81,6 +81,19 @@ describe("RPC authorization scopes", () => {
     ]);
   });
 
+  it("requires operating access for collaboration mutations and explicit proposal decisions", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.collaborationDirectory)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.collaborationRoom)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    for (const method of [WS_METHODS.collaborationCommand, WS_METHODS.collaborationDecide]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+      expect(clientRpcRequiredScopes(method, {})).toEqual([AuthOrchestrationOperateScope]);
+    }
+  });
+
   it("separates conversation file reads and saves from Gateway management", () => {
     const target = { fileSession: "agent:main:main" };
     expect(

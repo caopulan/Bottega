@@ -1,0 +1,36 @@
+import * as Schema from "effect/Schema";
+
+// The only new runtime invocation accepted by the collaboration transport is
+// the plugin's tool-disabled discussion operation. It does not expose a
+// general agent, session-send, or worker-execution RPC.
+export const DiscussionCapability = Schema.Struct({
+  version: Schema.Literal(1),
+  policy: Schema.Literal("text-only"),
+});
+export const DiscussionInput = Schema.Struct({
+  deliveryId: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  roomId: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  agentId: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/)),
+  title: Schema.String.check(Schema.isMaxLength(200)),
+  text: Schema.String.check(Schema.isMaxLength(48_000)),
+  workerLinked: Schema.Boolean,
+});
+export type DiscussionInput = typeof DiscussionInput.Type;
+export const DiscussionResult = Schema.Struct({
+  policy: Schema.Literal("text-only"),
+  agentId: Schema.String,
+  sessionKey: Schema.String,
+  sessionId: Schema.NullOr(Schema.String),
+  text: Schema.String.check(Schema.isMaxLength(32_000)),
+  proposal: Schema.NullOr(Schema.String.check(Schema.isMaxLength(16_000))),
+  error: Schema.NullOr(Schema.String.check(Schema.isMaxLength(1000))),
+});
+export type DiscussionResult = typeof DiscussionResult.Type;
+export const DiscussionPeerRoster = Schema.Struct({
+  bindingId: Schema.String,
+  agents: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+});
+export const DiscussionPeerInput = Schema.Struct({
+  bindingId: Schema.String,
+  discussion: DiscussionInput,
+});

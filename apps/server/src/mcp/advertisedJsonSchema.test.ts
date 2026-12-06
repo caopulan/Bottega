@@ -5,6 +5,7 @@ import { Tool } from "effect/ai";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
+import { BotToolkit } from "./toolkits/bots/tools.ts";
 
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
@@ -92,4 +93,19 @@ it("merges nullable tagged unions in project group icon schemas", () => {
       kind: { enum: ["lucide", "emoji", "monogram", "image"] },
     },
   });
+});
+
+it("advertises object inputs only for collaboration messaging and exposes no proposal decision tool", () => {
+  const collaborationTools = Object.values(BotToolkit.tools).filter((tool) =>
+    tool.name.startsWith("t3_collaboration_"),
+  );
+  expect(collaborationTools.map((tool) => tool.name).sort()).toEqual([
+    "t3_collaboration_peer_discuss",
+    "t3_collaboration_peer_roster",
+    "t3_collaboration_post",
+    "t3_collaboration_read",
+  ]);
+  for (const tool of collaborationTools) {
+    expect(advertisedJsonSchema(tool)).toMatchObject({ type: "object" });
+  }
 });

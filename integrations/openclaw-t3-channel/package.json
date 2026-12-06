@@ -1,0 +1,19 @@
+{
+  "name": "@t3tools/openclaw-t3-channel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "openclaw": "2026.12.2"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ],
+    "channel": {
+      "id": "t3",
+      "label": "T3 Collaboration",
+      "blurb": "Tool-disabled discussion with T3; Worker instructions are suggestions until a human confirms them."
+    }
+  }
+}

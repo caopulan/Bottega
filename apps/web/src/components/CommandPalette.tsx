@@ -51,6 +51,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+  offersBots,
   type DesktopWslState,
   type EnvironmentId,
   type FilesystemBrowseResult,
@@ -595,9 +596,18 @@ function OpenCommandPaletteDialog(props: {
         ? scopeThreadRef(activeThread.environmentId, activeThread.id)
         : null;
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
-  const botsReachable = useBotEnvironmentIds().length > 0;
+  const botEnvironmentIds = useBotEnvironmentIds();
+  const botsReachable = botEnvironmentIds.length > 0;
+  const serverConfigs = useServerConfigs();
+  const openClawBotEnvId =
+    botEnvironmentIds.find(
+      (id) =>
+        id === activeThread?.environmentId && serverConfigs.get(id)?.openClawCollaboration === true,
+    ) ??
+    botEnvironmentIds.find((id) => serverConfigs.get(id)?.openClawCollaboration === true) ??
+    null;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
-  const activeThreadServerConfig = useServerConfigs().get(
+  const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
   const canShareActiveThreadWithGuest = useAtomValue(
@@ -1906,6 +1916,45 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/bots" });
+      },
+    });
+  }
+  if (openClawBotEnvId) {
+    actionItems.push({
+      kind: "action",
+      value: "action:new-bot-chat",
+      searchTerms: ["bot", "bots", "chat", "room", "openclaw", "collaborate"],
+      title: gt("New bot chat"),
+      icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/bots",
+          search: {
+            env: openClawBotEnvId,
+            view: "new-room",
+            ...(contextualProjectRef && contextualProjectRef.environmentId === openClawBotEnvId
+              ? { project: contextualProjectRef.projectId }
+              : {}),
+          },
+        });
+      },
+    });
+  }
+  if (
+    activeThread &&
+    offersBots(activeThreadServerConfig) &&
+    activeThreadServerConfig?.openClawCollaboration === true
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "action:thread-collaboration",
+      searchTerms: ["bot", "bots", "room", "openclaw", "collaborate", "worker", "invite"],
+      title: gt("Open bot room for thread"),
+      icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore
+          .getState()
+          .open(scopeThreadRef(activeThread.environmentId, activeThread.id), "collaboration");
       },
     });
   }

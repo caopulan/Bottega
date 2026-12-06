@@ -1,0 +1,161 @@
+import { assert, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  CollaborationCommand,
+  type CollaborationProposal,
+} from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import { CollaborationStore, layer as storeLayer } from "./store.ts";
+import { discussionRecipients, proposalMatches } from "./service.ts";
+
+const layer = storeLayer.pipe(
+  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provide(NodeCrypto.layer),
+);
+const environmentId = EnvironmentId.make("environment");
+const projectId = ProjectId.make("project");
+const workerThreadId = ThreadId.make("worker");
+const agent = (id: string) => ({ environmentId, bindingId: "gateway", agentId: id });
+const isCollaborationCommand = Schema.is(CollaborationCommand);
+
+it.effect(
+  "keeps the original Worker association and native member identity across invitations",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* CollaborationStore;
+      yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
+      const first = yield* store.upsertMember("room", agent("planner"), "Planner", "follow");
+      yield* store.recordSession(first, "agent:planner:t3:group:room", "native-session-1");
+      const second = yield* store.upsertMember("room", agent("reviewer"), "Reviewer", "follow");
+      const again = yield* store.upsertMember("room", agent("planner"), "Planner", "mention");
+      const room = yield* store.readRoom("room");
+      assert.equal(first, again);
+      assert.notEqual(first, second);
+      assert.equal(room.workerThreadId, workerThreadId);
+      assert.equal(room.members.length, 2);
+      assert.equal(
+        room.members.find((member) => member.id === first)?.sessionId,
+        "native-session-1",
+      );
+      assert.equal(room.members.find((member) => member.id === first)?.mode, "follow");
+      assert.deepEqual(discussionRecipients(room, []), [first, second]);
+      assert.deepEqual(discussionRecipients(room, [first]), [first]);
+      yield* store.updateMemberMode("room", first, "silent");
+      yield* store.updateMemberMode("room", second, "paused");
+      const quiet = yield* store.readRoom("room");
+      assert.deepEqual(discussionRecipients(quiet, []), []);
+      assert.deepEqual(discussionRecipients(quiet, [first, second]), [first]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("deduplicates deliveries and cancels queued discussion when a participant pauses", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
+    const member = yield* store.upsertMember("room", agent("planner"), "Planner", "follow");
+    const message = {
+      id: "result",
+      roomId: "room",
+      author: { kind: "worker" as const, threadId: workerThreadId, name: "Worker" },
+      kind: "worker-result" as const,
+      text: "Finished",
+      mentions: [],
+    };
+    assert.isTrue(yield* store.addMessage(message));
+    assert.isFalse(yield* store.addMessage(message));
+    yield* store.enqueue(message.id, [member, member]);
+    const delivery = yield* store.nextDelivery();
+    assert.isNotNull(delivery);
+    if (!delivery) return;
+    yield* store.setDelivery(delivery.id, "sending");
+    yield* store.setMemberState(member, "running");
+    assert.isTrue(yield* store.deliveryIsSending(delivery.id));
+    yield* store.cancelWorkerDeliveries("room");
+    assert.isFalse(yield* store.deliveryIsSending(delivery.id));
+    assert.equal((yield* store.readRoom("room")).members[0]?.state, "ready");
+    assert.isNull(yield* store.nextDelivery());
+    assert.equal((yield* store.snapshot({ roomId: "room" })).messages.length, 1);
+    yield* store.addMessage({ ...message, id: "next-result" });
+    yield* store.enqueue("next-result", [member]);
+    const next = yield* store.nextDelivery();
+    assert.isNotNull(next);
+    if (!next) return;
+    yield* store.setDelivery(next.id, "sending");
+    yield* store.setMemberState(member, "running");
+    yield* store.updateMemberMode("room", member, "paused");
+    assert.isFalse(yield* store.deliveryIsSending(next.id));
+    assert.equal((yield* store.readRoom("room")).members[0]?.state, "ready");
+    assert.isNull(yield* store.nextDelivery());
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("claims work from another chat while a chat has an in-flight discussion", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    for (const id of ["room-a", "room-b"]) {
+      yield* store.createRoom({ id, title: id, projectId: null, workerThreadId: null });
+      const participant = yield* store.upsertMember(id, agent("planner"), "Planner", "mention");
+      yield* store.addMessage({
+        id: `${id}-message`,
+        roomId: id,
+        author: { kind: "user", name: "You" },
+        kind: "chat",
+        text: "Discuss",
+        mentions: [],
+      });
+      yield* store.enqueue(`${id}-message`, [participant]);
+    }
+    const first = yield* store.nextDelivery();
+    assert.isNotNull(first);
+    if (!first) return;
+    const second = yield* store.nextDelivery(undefined, [first.roomId]);
+    assert.isNotNull(second);
+    assert.notEqual(first.roomId, second?.roomId);
+    assert.isNull(yield* store.nextDelivery(undefined, ["room-a", "room-b"]));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "retains identical suggestion text until a distinct human decision and revokes it on member removal",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* CollaborationStore;
+      yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
+      const member = yield* store.upsertMember("room", agent("reviewer"), "Reviewer", "follow");
+      yield* store.addProposal({
+        id: "proposal",
+        roomId: "room",
+        workerThreadId,
+        memberId: member,
+        memberName: "Reviewer",
+        instruction: "Run the existing unit tests.",
+      });
+      const proposal = yield* store.getProposal("room", "proposal");
+      assert.equal(proposal.state, "pending");
+      assert.isNull(proposal.runId);
+      const approval = {
+        roomId: "room",
+        proposalId: "proposal",
+        workerThreadId,
+        instruction: proposal.instruction,
+        requestId: "human-click",
+        decision: "approve" as const,
+      };
+      assert.isTrue(proposalMatches(proposal, approval));
+      assert.isFalse(proposalMatches(proposal, { ...approval, instruction: "Changed" }));
+      assert.isFalse(
+        proposalMatches(proposal, { ...approval, workerThreadId: ThreadId.make("other") }),
+      );
+      assert.isFalse(isCollaborationCommand({ ...approval, kind: "decide" }));
+      yield* store.removeMember("room", member);
+      const resolved: CollaborationProposal = yield* store.getProposal("room", "proposal");
+      assert.equal(resolved.state, "cancelled");
+      assert.isNull(resolved.runId);
+    }).pipe(Effect.provide(layer)),
+);

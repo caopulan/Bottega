@@ -2,7 +2,7 @@ import {
   isOpenClawToolsPanel,
   type OpenClawToolsPanel,
 } from "@t3tools/client-runtime/openClawChat";
-import { ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { BotsPage } from "../components/bots/BotsPage";
 
@@ -12,6 +12,8 @@ export const Route = createFileRoute("/_chat/bots")({
   ): {
     env?: string;
     bot?: string;
+    room?: string;
+    project?: ProjectId;
     claw?: string;
     agent?: string;
     conversation?: string;
@@ -22,6 +24,7 @@ export const Route = createFileRoute("/_chat/bots")({
       | "import"
       | "overview"
       | "create"
+      | "new-room"
       | "settings"
       | "memory"
       | "automation"
@@ -30,6 +33,12 @@ export const Route = createFileRoute("/_chat/bots")({
       | "connectors"
       | "chat";
   } => ({
+    ...(typeof raw.room === "string" && raw.room.trim() && raw.room.length <= 256
+      ? { room: raw.room.trim() }
+      : {}),
+    ...(typeof raw.project === "string" && raw.project.trim()
+      ? { project: ProjectId.make(raw.project.trim()) }
+      : {}),
     ...(typeof raw.claw === "string" && raw.claw.length <= 256 ? { claw: raw.claw } : {}),
     ...(typeof raw.agent === "string" && raw.agent.length <= 256 ? { agent: raw.agent } : {}),
     ...(typeof raw.conversation === "string" && raw.conversation.length <= 1024
@@ -45,6 +54,7 @@ export const Route = createFileRoute("/_chat/bots")({
     ...(raw.view === "import" ||
     raw.view === "overview" ||
     raw.view === "create" ||
+    raw.view === "new-room" ||
     raw.view === "settings" ||
     raw.view === "memory" ||
     raw.view === "files" ||

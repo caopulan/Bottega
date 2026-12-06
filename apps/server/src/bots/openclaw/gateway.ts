@@ -110,17 +110,19 @@ export function mapGatewayError(error: unknown): OpenClawError {
   const text = [code, detail, error.message].join(" ").toLowerCase();
   const reason = /pairing.required|not.paired/.test(text)
     ? "pairing"
-    : /scope|permission|unauthoriz|forbidden|access.denied|not.allowed/.test(text)
-      ? "forbidden"
-      : /conflict|mismatch|changed since|stale|precondition|revision/.test(text)
-        ? "conflict"
-        : /not.found|unknown session|unknown agent|chat for this run is unavailable/.test(text)
-          ? "missing"
-          : /unknown.method|not.supported|method.not.found/.test(text)
-            ? "unsupported"
-            : /invalid.request|invalid.param/.test(text)
-              ? "invalid"
-              : "unavailable";
+    : /^gateway closed \(/i.test(error.message)
+      ? "disconnected"
+      : /scope|permission|unauthoriz|forbidden|access.denied|not.allowed/.test(text)
+        ? "forbidden"
+        : /conflict|mismatch|changed since|stale|precondition|revision/.test(text)
+          ? "conflict"
+          : /not.found|unknown session|unknown agent|chat for this run is unavailable/.test(text)
+            ? "missing"
+            : /unknown.method|not.supported|method.not.found/.test(text)
+              ? "unsupported"
+              : /invalid.request|invalid.param/.test(text)
+                ? "invalid"
+                : "unavailable";
   return new OpenClawError({ reason });
 }
 
@@ -337,13 +339,17 @@ export async function connectGateway(
         activeLeases.delete(id);
       };
     },
-    async request(method: string, params: Record<string, unknown>) {
+    async request(
+      method: string,
+      params: Record<string, unknown>,
+      options?: Parameters<GatewayClient["request"]>[2],
+    ) {
       if (!current || state !== "ready")
         throw new OpenClawError({ reason: state === "pairing" ? "pairing" : "disconnected" });
       // OpenClaw serves its three historical usage reads without advertising them in hello.
       if (!methods.has(method) && !unadvertisedUsageReads.has(method))
         throw new OpenClawError({ reason: "unsupported" });
-      return client.request<unknown>(method, params).catch((cause) => {
+      return client.request<unknown>(method, params, options).catch((cause) => {
         const error = mapGatewayError(cause);
         if (
           isOpenClawSessionFileMethod(method) &&

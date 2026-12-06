@@ -150,6 +150,8 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import { botRpc, optionalRpc } from "./bots/botRpc.ts";
 import * as BotGitHub from "./bots/BotGitHub.ts";
 import * as OpenClawBots from "./bots/openclaw/service.ts";
+import * as Collaboration from "./bots/collaboration/service.ts";
+import { toCollaborationError } from "./bots/collaboration/store.ts";
 import * as Bots from "./bots/BotService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
@@ -783,6 +785,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "collaboration",
 ] as const;
 type SplitWsRpc = Extract<
   ServerWsRpc,
@@ -1557,6 +1560,10 @@ export const layerWsRpc = (
         yield* Effect.serviceOption(OpenClawBots.OpenClawBots),
         OpenClawBots.toError,
       );
+      const collaboration = optionalRpc(
+        yield* Effect.serviceOption(Collaboration.CollaborationService),
+        toCollaborationError,
+      );
       const bots = botRpc(yield* Effect.serviceOption(Bots.BotService), Bots.toBotError);
       const botGitHub = botRpc(
         yield* Effect.serviceOption(BotGitHub.BotGitHub),
@@ -2053,6 +2060,7 @@ export const layerWsRpc = (
           bots: bots.available,
           botWorkspaces: bots.available,
           openClawBots: openClaw.available,
+          openClawCollaboration: collaboration.available,
           botChatSessions: bots.available,
           botChatWorkspaces: bots.available,
           botAppearance: bots.available,
@@ -2599,6 +2607,11 @@ export const layerWsRpc = (
         [WS_METHODS.openClawOperate]: (input) => openClaw.command((s) => s.operate(input)),
         [WS_METHODS.openClawManage]: (input) => openClaw.command((s) => s.manage(input)),
         [WS_METHODS.openClawAssign]: (input) => openClaw.command((s) => s.assign(input)),
+        [WS_METHODS.collaborationDirectory]: () => collaboration.stream((s) => s.directory()),
+        [WS_METHODS.collaborationRoom]: (input) => collaboration.stream((s) => s.room(input)),
+        [WS_METHODS.collaborationCommand]: (input) =>
+          collaboration.command((s) => s.command(input)),
+        [WS_METHODS.collaborationDecide]: (input) => collaboration.command((s) => s.decide(input)),
         [WS_METHODS.botChatCreate]: (input) => bots.command((s) => s.createChat(input)),
         [WS_METHODS.botsHome]: (input) => bots.command((service) => service.home(input.botId)),
         [WS_METHODS.botWorkList]: (input) => bots.query((service) => service.list(input)),

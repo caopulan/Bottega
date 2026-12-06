@@ -16,8 +16,9 @@ import {
 import { T, useGT, Var } from "gt-react";
 import { ConversationTitleButton } from "./ChatHeaderBar";
 import { ShowAiOpenButton } from "./ShowAiActions";
+import { useCollaborationSupported } from "../bots/collaboration/shared";
 import { Button } from "../ui/button";
-import { ListTree } from "lucide-react";
+import { ListTree, MessagesSquareIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -105,6 +106,7 @@ export const ChatHeader = memo(function ChatHeader({
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
   const canReadShowAi = useEnvironmentScope(activeThreadEnvironmentId, AuthAccessWriteScope);
+  const canCollaborate = useCollaborationSupported(activeThreadEnvironmentId);
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -432,6 +434,18 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {workspaceHeader?.actions}
+      {isServerThread && canCollaborate ? (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt("Bot room")}
+          title={gt("Bot room")}
+          onClick={() => useRightPanelStore.getState().open(activeThreadRef, "collaboration")}
+        >
+          <MessagesSquareIcon />
+        </Button>
+      ) : null}
       {isServerThread && canReadShowAi ? (
         <div className="flex shrink-0 items-center">
           <ShowAiOpenButton
