@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useEnvironment } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useSidebarMobile } from "../../ui/sidebar";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../../ui/button";
 import openClawLogo from "../../mcp/logos/openclaw.png";
 import { OpenClawConnection } from "./OpenClawConnection";
@@ -40,21 +41,29 @@ function OpenClawProjectRow({
   compact: boolean;
   hostLabel?: string | undefined;
 }) {
+  const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const search = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   const active = search?.env === env && search.claw === bindingId && search.agent === agent.agentId;
+  const unread = agent.status === "unread";
   return (
     <Link
+      ref={unread ? observeVisibleAnimation : undefined}
       to="/bots"
       search={agentSearch({ env, agent: { bindingId, agentId: agent.agentId } }, agent.sessionKey)}
       onClick={compact && isMobile ? () => setOpenMobile(false) : undefined}
       aria-current={active ? "page" : undefined}
-      className={`flex min-w-0 items-center gap-2 rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
+      aria-label={
+        unread ? [agent.label, hostLabel, gt("New message")].filter(Boolean).join(", ") : undefined
+      }
+      data-sidebar-row={unread ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
+      data-session-status={unread ? "done" : undefined}
+      className={`relative flex min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
     >
       <ClawAvatar small={compact} />
       <span className="min-w-0 truncate font-medium">{agent.label}</span>
       {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
-      {agent.status && <ClawActivity status={agent.status} />}
+      {agent.status === "running" && <ClawActivity status="running" />}
     </Link>
   );
 }

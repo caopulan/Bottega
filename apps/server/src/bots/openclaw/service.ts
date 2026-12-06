@@ -255,7 +255,11 @@ const make = Effect.gen(function* () {
     let needsSnapshot = true;
     let owner: ActiveGateway | null = null;
     return events(
-      (e) => rosterChanged(e) || e.event === "sessions.changed" || e.event === "session.message",
+      (e) =>
+        rosterChanged(e) ||
+        e.event === "sessions.changed" ||
+        e.event === "session.message" ||
+        e.event === "t3.session.changed",
       false,
     ).pipe(
       Stream.mapEffect(
@@ -283,10 +287,14 @@ const make = Effect.gen(function* () {
             return {
               ...status,
               agents: (roster ?? []).map((agent) => {
-                const current = activity.forAgent(agent.id);
-                if (!current) return agent;
-                const mainStatus = activity.sessionStatus(agent.id, agent.mainSessionKey);
-                return { ...agent, activity: current, ...(mainStatus ? { mainStatus } : {}) };
+                const sessionKey = agent.mainSessionKey ?? `agent:${agent.id}:main`;
+                const status = activity.sessionStatus(agent.id, sessionKey);
+                if (!status) return agent;
+                return {
+                  ...agent,
+                  activity: { kind: status, sessionKey },
+                  mainStatus: status,
+                };
               }),
             };
           }).pipe(

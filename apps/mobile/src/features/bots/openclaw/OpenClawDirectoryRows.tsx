@@ -11,6 +11,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { Notice, useOpenClawNavigation } from "./controls";
+import { SidebarSessionFrame } from "../../threads/SidebarSessionFrame";
 
 export function useGatewayLabels() {
   const gt = useGT();
@@ -93,9 +94,10 @@ export function OpenClawDirectoryRows({
               accessibilityRole="button"
               accessibilityLabel={[agent.label, status].filter(Boolean).join(", ")}
               accessibilityState={{ selected: selectedAgent === agent.agentId }}
-              className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${selectedAgent === agent.agentId ? "bg-thread-selected" : ""}`}
+              className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${selectedAgent === agent.agentId ? "bg-thread-selected" : ""} ${agent.status === "unread" ? "overflow-hidden" : ""}`}
               onPress={open}
             >
+              {agent.status === "unread" && <SidebarSessionFrame kind="done" active={false} />}
               <SymbolView
                 name="robot"
                 size={16}
@@ -118,7 +120,7 @@ export function OpenClawDirectoryRows({
                   {environmentLabel}
                 </AppText>
               )}
-              {status && (
+              {agent.status === "running" && status && (
                 <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
               )}
             </RowPressable>

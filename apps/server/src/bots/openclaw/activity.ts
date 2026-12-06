@@ -15,11 +15,10 @@ const Session = Schema.Struct({
 });
 const Page = Schema.Struct({ sessions: Schema.Array(Session), hasMore: flag, nextOffset: integer });
 const readEvent = Schema.decodeUnknownOption(Schema.Struct({ session: Session }));
-type Activity = NonNullable<OpenClawDirectoryAgent["activity"]>;
-type Entry = Activity & { at: number };
+type Status = NonNullable<OpenClawDirectoryAgent["mainStatus"]>;
 
 export function makeOpenClawActivity() {
-  const sessions = new Map<string, Map<string, Entry>>();
+  const sessions = new Map<string, Map<string, Status>>();
   function update(row: typeof Session.Type) {
     const agent = row.agentId ?? /^agent:([^:]+):/.exec(row.key)?.[1];
     if (!agent) return;
@@ -30,12 +29,8 @@ export function makeOpenClawActivity() {
       if (!entries?.size) sessions.delete(agent);
       return;
     }
-    const byKey = entries ?? new Map<string, Entry>();
-    byKey.set(row.key, {
-      kind: active ? "running" : "unread",
-      sessionKey: row.key,
-      at: row.lastActivityAt ?? row.updatedAt ?? 0,
-    });
+    const byKey = entries ?? new Map<string, Status>();
+    byKey.set(row.key, active ? "running" : "unread");
     if (!entries) sessions.set(agent, byKey);
   }
   return {
@@ -67,15 +62,7 @@ export function makeOpenClawActivity() {
       return true;
     },
     sessionStatus(agentId: string, sessionKey: string) {
-      return sessions.get(agentId)?.get(sessionKey)?.kind;
-    },
-    forAgent(agentId: string): Activity | undefined {
-      let pick: Entry | undefined;
-      for (const entry of sessions.get(agentId)?.values() ?? []) {
-        if (!pick || (entry.kind === pick.kind ? entry.at > pick.at : entry.kind === "running"))
-          pick = entry;
-      }
-      return pick && { kind: pick.kind, sessionKey: pick.sessionKey };
+      return sessions.get(agentId)?.get(sessionKey);
     },
   };
 }

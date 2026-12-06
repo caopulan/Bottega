@@ -228,11 +228,17 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     ] as const) {
       await requester.request("sessions.patch", { agentId, key: session.sessionKey, unread: true });
     }
-    const input = { ...target, sessionKey: first.sessionKey };
+    const agents = await operations.agents();
+    const mainKey =
+      agents.find((agent) => agent.id === "main")?.mainSessionKey ?? "agent:main:main";
+    const input = { ...target, sessionKey: mainKey };
+    await operations.chat(input);
+    await requester.request("sessions.patch", { agentId: "main", key: mainKey, unread: true });
     const activity = makeOpenClawActivity();
     await activity.load(gateway.request);
-    expect(activity.forAgent("main")).toEqual({ kind: "unread", sessionKey: first.sessionKey });
-    expect(activity.forAgent("second")).toEqual({ kind: "unread", sessionKey: second.sessionKey });
+    expect(activity.sessionStatus("main", first.sessionKey)).toBe("unread");
+    expect(activity.sessionStatus("second", second.sessionKey)).toBe("unread");
+    expect(activity.sessionStatus("main", mainKey)).toBe("unread");
     const session = (await operations.sessions(target)).sessions.find(
       (s) => s.key === first.sessionKey,
     );
@@ -259,8 +265,9 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
         .readMarker,
     ).toBeDefined();
     await activity.load(gateway.request);
-    expect(activity.forAgent("main")).toBeUndefined();
-    expect(activity.forAgent("second")?.kind).toBe("unread");
+    expect(activity.sessionStatus("main", mainKey)).toBeUndefined();
+    expect(activity.sessionStatus("main", first.sessionKey)).toBe("unread");
+    expect(activity.sessionStatus("second", second.sessionKey)).toBe("unread");
   });
   it("adds a named agent to the connected Gateway and opens its independent main conversation", async () => {
     const input = {

@@ -159,7 +159,6 @@ export function OpenClawChatView({
     allowed &&
     !before &&
     atLatest &&
-    !c?.active &&
     !q.error &&
     openClawAllows(scopes, "readReceipt")
       ? c?.readMarker

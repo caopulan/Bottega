@@ -47,11 +47,12 @@ export function openClawDirectoryRows(agents: readonly OpenClawDirectoryAgent[],
     .filter((agent) => `OpenClaw ${agent.name} ${agent.id}`.toLowerCase().includes(term))
     .map((agent) => {
       const name = openClawProjectName(agent);
+      const sessionKey = openClawMainSessionKey(agent);
       return {
         agentId: agent.id,
         label: duplicates.has(name) ? `${name} (${agent.id})` : name,
-        status: agent.activity?.kind,
-        sessionKey: agent.activity?.sessionKey ?? openClawMainSessionKey(agent),
+        status: agent.activity?.sessionKey === sessionKey ? agent.activity.kind : undefined,
+        sessionKey,
       };
     });
 }

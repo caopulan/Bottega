@@ -246,7 +246,6 @@ export function OpenClawChatView(target: Target & { viewing: boolean }) {
     action.allowed &&
     action.online &&
     !live.error &&
-    !chat?.active &&
     openClawAllows(target.scopes, "readReceipt")
       ? chat?.readMarker
       : undefined;

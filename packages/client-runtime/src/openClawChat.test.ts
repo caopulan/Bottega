@@ -140,21 +140,30 @@ it("uses the same tool visibility for current and legacy history and keeps each 
 
 it("lists each agent with its own destination and distinguishes agents with the same name", () => {
   const rows = openClawDirectoryRows([
-    { id: "main", name: "main" },
+    {
+      id: "main",
+      name: "main",
+      activity: { kind: "running", sessionKey: "agent:main:main" },
+    },
     {
       id: "research",
       name: "Review",
       activity: { kind: "running", sessionKey: "agent:research:work" },
     },
-    { id: "editor", name: "Review", activity: { kind: "unread", sessionKey: "global" } },
+    {
+      id: "editor",
+      name: "Review",
+      mainSessionKey: "global",
+      activity: { kind: "unread", sessionKey: "global" },
+    },
   ]);
   expect(rows).toEqual([
-    { agentId: "main", label: "OpenClaw", sessionKey: "agent:main:main", status: undefined },
+    { agentId: "main", label: "OpenClaw", sessionKey: "agent:main:main", status: "running" },
     {
       agentId: "research",
       label: "Review (research)",
-      sessionKey: "agent:research:work",
-      status: "running",
+      sessionKey: "agent:research:main",
+      status: undefined,
     },
     { agentId: "editor", label: "Review (editor)", sessionKey: "global", status: "unread" },
   ]);
