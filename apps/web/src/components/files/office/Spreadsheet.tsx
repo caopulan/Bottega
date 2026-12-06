@@ -23,6 +23,7 @@ import {
   coverMerges,
   contains,
   lastCell,
+  selectCell,
   settleMerges,
   skipHidden,
   columnName,
@@ -172,6 +173,14 @@ export default function Spreadsheet(props: {
         aria-label={gt("Sheets")}
         className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-t border-border px-2"
         onKeyDown={(event) => {
+          if (
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.nativeEvent.isComposing
+          )
+            return;
           // Focus moves before the worker confirms the selected sheet.
           const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
           const current = Array.from(buttons).findIndex((button) => button === event.target);
@@ -279,10 +288,8 @@ function SpreadsheetGrid(props: {
     let readController: AbortController | undefined;
     let revealController: AbortController | undefined;
     const range = () => coverMerges(normalizeRange(selection), layout.merges);
-    const at = (cell: { row: number; col: number }) => {
-      const merge = layout.merges.find((item) => contains(item, cell));
-      return selectionAt(merge ? { row: merge.top, col: merge.left } : cell);
-    };
+    const at = (cell: { row: number; col: number }) =>
+      selectCell(cell, layout.merges, layout.hidden);
     const schedule = () => {
       if (raf || controller.signal.aborted) return;
       raf = requestAnimationFrame(() => {
@@ -642,7 +649,8 @@ function SpreadsheetGrid(props: {
       const found = hit(event);
       if (!found || !pressed || found.cell.row !== pressed.row || found.cell.col !== pressed.col)
         return;
-      const cell = at(found.cell).anchor;
+      const merge = layout.merges.find((item) => contains(item, found.cell));
+      const cell = merge ? { row: merge.top, col: merge.left } : found.cell;
       const list = painted?.frame;
       if (!list) return;
       const link = hyperlinkAtCell(
@@ -701,13 +709,13 @@ function SpreadsheetGrid(props: {
         schedule();
         return;
       }
+      if (event.key === "Tab" || event.altKey || event.isComposing) return;
       const command = event.ctrlKey || event.metaKey;
-      if (command && event.key.toLowerCase() === "c") {
+      if (command && !event.shiftKey && event.key.toLowerCase() === "c") {
         event.preventDefault();
         copy();
         return;
       }
-      if (event.key === "Tab" || event.altKey || event.isComposing) return;
       const action = selectionKeyReducer(selection, event, {
         rows: Math.max((layout.used?.bottom ?? 0) + 1, selection.focus.row + 1),
         cols: Math.max((layout.used?.right ?? 0) + 1, selection.focus.col + 1),
@@ -718,7 +726,7 @@ function SpreadsheetGrid(props: {
       select(
         skipHidden(
           selection.focus,
-          settleMerges(selection, action.selection, layout.merges),
+          settleMerges(selection, action.selection, layout.merges, layout.hidden, !command),
           layout.hidden,
           layout.merges,
         ),

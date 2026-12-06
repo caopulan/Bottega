@@ -820,6 +820,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   environmentId={ctx.activeThreadEnvironmentId}
                   onImageExpand={expandImage}
                   source={ctx.turnItemSource}
+                  showsViewedImage={Boolean(viewedImage)}
                 />
               ) : null}
             </>

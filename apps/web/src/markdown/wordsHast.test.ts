@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   codexDirectiveSources,
+  escapeAsterisksOutsideMath,
   markdownReferenceDefinitions,
   wordsHast,
   type WordsHastOptions,
@@ -23,6 +24,35 @@ const wordsHtml = (markdown: string, options: Partial<WordsHastOptions> = {}) =>
 // The chat's syntax in the shapes agents and review bots write it, and raw HTML, with the HTML
 // remark and the chat's plugins rendered for it before Words replaced them.
 const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
+  ["<a x><a></a>/tmp/a.ts", '<p dir="ltr"><a></a><a></a><a href="/tmp/a.ts">/tmp/a.ts</a></p>'],
+  [
+    '<a href="https://example.com">see <a> /tmp/a.ts',
+    '<p dir="ltr"><a href="https://example.com">see &#x3C;a> /tmp/a.ts</a></p>',
+  ],
+  [
+    '<a href="https://example.com/outer">outer <a><a href="https://example.com/inner">inner</a> /tmp/a.ts',
+    '<p dir="ltr"><a href="https://example.com/outer">outer &#x3C;a></a><a href="https://example.com/inner">inner</a> <a href="/tmp/a.ts">/tmp/a.ts</a></p>',
+  ],
+  [
+    '<a href="https://example.com/outer">outer <a><a><a href="https://example.com/inner">inner</a> /tmp/a.ts',
+    '<p dir="ltr"><a href="https://example.com/outer">outer &#x3C;a>&#x3C;a></a><a href="https://example.com/inner">inner</a> <a href="/tmp/a.ts">/tmp/a.ts</a></p>',
+  ],
+  [
+    '<a href="https://example.com/outer">outer <b><a><a href="https://example.com/inner">inner</a></b> /tmp/a.ts',
+    '<p dir="ltr"><a href="https://example.com/outer">outer <b>&#x3C;a></b></a><a href="https://example.com/inner">inner</a> <a href="/tmp/a.ts">/tmp/a.ts</a></p>',
+  ],
+  [
+    '<a href="https://example.com/outer">outer <b><a></b><a><a href="https://example.com/inner">inner</a> /tmp/a.ts',
+    '<p dir="ltr"><a href="https://example.com/outer">outer <b>&#x3C;a></b>&#x3C;a></a><a href="https://example.com/inner">inner</a> <a href="/tmp/a.ts">/tmp/a.ts</a></p>',
+  ],
+  [
+    '<a href="https://example.com/outer">outer <svg><a href="https://example.com/svg">svg</a></svg><a href="https://example.com/inner">inner</a> /tmp/a.ts',
+    '<p dir="ltr"><a href="https://example.com/outer">outer <a href="https://example.com/svg">svg</a></a><a href="https://example.com/inner">inner</a> <a href="/tmp/a.ts">/tmp/a.ts</a></p>',
+  ],
+  [
+    '<a>x <a href="https://example.com/outer">outer <a><a href="https://example.com/inner">inner</a> /tmp/a.ts',
+    '<p dir="ltr">&#x3C;a>x <a href="https://example.com/outer">outer &#x3C;a></a><a href="https://example.com/inner">inner</a> <a href="/tmp/a.ts">/tmp/a.ts</a></p>',
+  ],
   [
     "| a | b |\n|:-|-:|\n| `x \\| y` | **2** |\n| 3 |",
     '<table dir="ltr">\n<thead>\n<tr>\n<th align="left">a</th>\n<th align="right">b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td align="left"><code data-inline-code="" dir="ltr">x | y</code></td>\n<td align="right"><strong>2</strong></td>\n</tr>\n<tr>\n<td align="left">3</td>\n<td align="right"></td>\n</tr>\n</tbody>\n</table>',
@@ -273,6 +303,19 @@ describe("wordsHast", () => {
     );
     expect(wordsHtml("x".repeat(30), options)).toBe("x".repeat(24));
     expect(wordsHtml("<!-- only -->", options)).toBe("Thinking");
+  });
+
+  it("keeps escaped asterisks literal in a preview without touching formulas", () => {
+    const options = {
+      math: true,
+      extensions: { preview: { fallback: "Thinking", maxLength: 120 } },
+    };
+    const plain = "Compare **/foo/**, build\\** and 2**3 * 4.";
+    expect(wordsHtml(plain, options)).not.toBe(plain);
+    expect(wordsHtml(escapeAsterisksOutsideMath(plain), options)).toBe(plain);
+    expect(wordsHtml(escapeAsterisksOutsideMath("**x** $a*b$"), options)).toMatch(
+      /^\*\*x\*\* <span[^>]* data-markdown-math="inline"[^>]*><svg [^>]*aria-label="a\*b"/,
+    );
   });
 
   it("makes a saved file's Markdown inert", () => {

@@ -43,7 +43,8 @@ const definitionsOverride = Config.String("T3CODE_WORKFLOWS").pipe(Config.option
 
 // An editor saves in several writes, and a save from here is followed by its own file event.
 const RELOAD_SETTLE = "300 millis";
-// How often a change held back by unfinished runs is tried again, so it goes in once they end.
+// How often a change held back by unfinished runs, or an engine that did not start, is tried
+// again, so it goes in once the runs end or the failure clears.
 const HELD_RETRY = "15 seconds";
 // A folder that could not be listed is looked at again, since no file event may follow.
 const LIST_RETRY = "30 seconds";
@@ -116,10 +117,18 @@ const importsOf = new Map<string, Set<string>>();
 const reloadImports = () => {
   reloadingImports ??= NodeModule.registerHooks({
     resolve(specifier, context, next) {
-      const resolved = next(specifier, context);
       const load = context.parentURL?.startsWith("file:")
         ? /\?t3-workflow-load=\d+$/.exec(context.parentURL)?.[0]
         : undefined;
+      let resolved: ReturnType<typeof next>;
+      try {
+        resolved = next(specifier, context);
+      } catch (error) {
+        if (load !== undefined && /^\.{0,2}\//.test(specifier)) {
+          importsOf.get(load)?.add(NodeURL.fileURLToPath(new URL(specifier, context.parentURL)));
+        }
+        throw error;
+      }
       if (
         load === undefined ||
         !resolved.url.startsWith("file:") ||
@@ -216,6 +225,7 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
   module: string,
   load = 0,
   deadlineMs = LOAD_DEADLINE_MS,
+  imports?: Set<string>,
 ) {
   const path = yield* Path.Path;
   const file = path.resolve(module);
@@ -225,8 +235,11 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
       const evaluation: Evaluation = { registered: [], open: true };
       forget(file);
       reloadImports();
+      const query = workflowLoadQuery(load);
+      if (imports) importsOf.set(query, imports);
       return within(evaluate(url, evaluation), deadlineMs).finally(() => {
         evaluation.open = false;
+        if (imports) importsOf.delete(query);
         forget(file);
       });
     },
@@ -448,26 +461,36 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     Effect.uninterruptible,
   );
 
+  // With no engine up no run can move, so the runs last seen still need their versions.
+  let lastUnfinished: Effect.Success<Workflows.Workflows["Service"]["unfinished"]> = [];
   const unfinished = Effect.suspend(() =>
     running.length === 0
-      ? Effect.succeed([])
-      : Effect.flatMap(Deferred.await(ready), (service) => service.unfinished),
+      ? Effect.succeed(lastUnfinished)
+      : Effect.flatMap(Deferred.await(ready), (service) => service.unfinished).pipe(
+          Effect.tap((runs) =>
+            Effect.sync(() => {
+              lastUnfinished = runs;
+            }),
+          ),
+        ),
   );
   /** The workflows the file at `from` defines, or what is wrong with it as the file `name`. */
   const load = Effect.fn("WorkflowRuntime.load")(function* (from: string, name: string) {
     const load = ++loads;
     const imports = new Set<string>();
-    const query = workflowLoadQuery(load);
-    importsOf.set(query, imports);
-    const definitions = yield* loadDefinitions(from, load).pipe(
+    const definitions = yield* loadDefinitions(from, load, LOAD_DEADLINE_MS, imports).pipe(
       Effect.provideContext(services),
       Effect.result,
-      Effect.ensuring(Effect.sync(() => importsOf.delete(query))),
     );
     const helpers = [...imports].toSorted();
-    return definitions._tag === "Failure"
-      ? ({ problem: loadProblem(definitions.failure, from, name), helpers } as const)
-      : ({ definitions: definitions.success, helpers } as const);
+    if (definitions._tag === "Failure") {
+      return { problem: loadProblem(definitions.failure, from, name), helpers } as const;
+    }
+    // Alone and with no runs to keep, a file can only be wrong by defining a version twice.
+    const twice = definitionProblems([{ name, definitions: definitions.success }], [])[0];
+    return twice === undefined
+      ? ({ definitions: definitions.success, helpers } as const)
+      : ({ problem: { ...twice.problem, file: name }, helpers } as const);
   });
   /** What would run with these files, in the folder's order. */
   const gathered = (files: ReadonlyMap<string, ReadonlyArray<WorkflowDefinition>>) =>
@@ -579,11 +602,15 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       yield* report;
       return true;
     }
-    good.clear();
-    for (const [name, definitions] of next) good.set(name, definitions);
-    for (const name of taking) pending.delete(name);
     const failed = yield* boot(gathered(next).flatMap((file) => file.definitions));
     unstarted = failed !== null;
+    // Kept pending until an engine runs them, so a retry still checks them against the runs of
+    // the definitions that came back.
+    if (failed === null) {
+      good.clear();
+      for (const [name, definitions] of next) good.set(name, definitions);
+      for (const name of taking) pending.delete(name);
+    }
     between = failed === null ? standing : [...standing, { message: failed }];
     yield* report;
     return true;
@@ -629,7 +656,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
 
   yield* Effect.sleep(HELD_RETRY).pipe(
     Effect.andThen(
-      Effect.suspend(() => (held.size > 0 ? lock.withPermits(1)(reload()) : Effect.void)),
+      Effect.suspend(() =>
+        held.size > 0 || unstarted ? lock.withPermits(1)(reload()) : Effect.void,
+      ),
     ),
     Effect.catchCause((cause) =>
       Effect.logWarning("Reloading workflow definitions failed", Cause.pretty(cause)),
@@ -799,7 +828,12 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
                   return {
                     name,
                     source,
-                    workflows: (good.get(name) ?? []).map(engineTag),
+                    // A change waiting on an engine that did not start is what the file defines.
+                    workflows: (
+                      (held.has(name) ? undefined : pending.get(name)) ??
+                      good.get(name) ??
+                      []
+                    ).map(engineTag),
                     problems: [
                       ...(problem === undefined ? [] : [problem]),
                       ...(held.get(name) ?? []),

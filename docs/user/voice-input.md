@@ -137,6 +137,8 @@ environment; nothing else about the project is sent.
 
 ## Clean up transcripts
 
+- **Unload now** in **Advanced** frees the loaded model from memory while the engine is idle. The model stays downloaded and selected and loads again when you next transcribe.
+
 **Transcript cleanup** is a separate choice and is off by default. When on, the
 finished transcript and up to 1,024 characters each from before, inside, and
 after your selection are sent to the cleanup model on the draft's environment,

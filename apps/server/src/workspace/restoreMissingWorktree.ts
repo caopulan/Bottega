@@ -225,11 +225,20 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
                   branch,
                 }),
               ),
+              Effect.mapError((cause) =>
+                cause._tag === "WorktreeRecreateNoBaseError"
+                  ? cause
+                  : new WorktreeRecreateError({
+                      worktreePath: checkout.worktreePath,
+                      branch,
+                      cause,
+                    }),
+              ),
             ),
         })
         .pipe(
           Effect.mapError((cause) =>
-            cause._tag === "WorktreeRecreateNoBaseError"
+            cause._tag === "WorktreeRecreateError" || cause._tag === "WorktreeRecreateNoBaseError"
               ? cause
               : new WorktreeRecreateError({ worktreePath, branch, cause }),
           ),

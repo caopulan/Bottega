@@ -1732,6 +1732,8 @@ const make = Effect.gen(function* () {
             }),
           );
         }
+        // Only the task folder's root was checked above; its checkout may already be gone.
+        if (taskFolder !== null && !(yield* fs.exists(worktreePath))) return;
         const pathReason = yield* worktreePathReason(worktreePath);
         if (pathReason !== null) return keep(pathReason);
         if (yield* containsProjectRoot(worktreePaths, [project, ...snapshot.projects]))

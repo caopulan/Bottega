@@ -97,6 +97,23 @@ describe("renderWebhookPrompt", () => {
     assert.deepEqual(rendered.missing, []);
   });
 
+  it("uses the first value of a repeated form or query parameter", () => {
+    const rendered = renderWebhookPrompt(
+      "{{query.event}}|{{query}}|{{body.event}}",
+      {
+        ...githubPullRequest,
+        query: "event=push&event=ping",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        bodyText: "event=push&event=ping",
+      },
+      "id",
+    );
+    assert.deepEqual(rendered.missing, []);
+    assert.include(rendered.prompt, '"event": "push"');
+    assert.notInclude(rendered.prompt, "ping");
+    assert.equal(rendered.prompt.split("<webhook-data-id>push</webhook-data-id>").length, 3);
+  });
+
   it("addresses form-encoded bodies and leaves other bodies to {{body}}", () => {
     const form = renderWebhookPrompt(
       "{{body.text}} by {{body.user_name}}",

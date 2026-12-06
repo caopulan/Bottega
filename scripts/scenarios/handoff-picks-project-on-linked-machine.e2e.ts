@@ -1,5 +1,7 @@
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -13,6 +15,9 @@ const decodePairing = Schema.decodeEffect(
 );
 
 const repository = {
+  ".gitignore": "local-only.txt\n",
+  "tracked.txt": "original\n",
+  "remove-me.txt": "obsolete\n",
   ".git/config": '[remote "origin"]\nurl = https://example.com/team/repo.git\n',
 };
 
@@ -25,9 +30,32 @@ test("A move can choose between projects on a linked machine", WEB, async ({ t3,
     const remote = makeState(SECOND_HOME);
     await remote.state.project("First checkout", repository);
     const second = await remote.state.project("Second checkout", repository);
-    await runPromise(
+    const sourceCommit = await runPromise(
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         yield* run("git", ["fetch", "-u", source, "+main:main"], { cwd: second });
+        yield* run("git", ["switch", "-c", "feature/continued-work"], { cwd: source });
+        yield* fs.writeFileString(path.join(source, "tracked.txt"), "committed on the laptop\n");
+        yield* run("git", ["add", "tracked.txt"], { cwd: source });
+        yield* run(
+          "git",
+          [
+            "-c",
+            "user.name=Scenario",
+            "-c",
+            "user.email=scenario@example.com",
+            "commit",
+            "-m",
+            "Unpushed laptop work",
+          ],
+          { cwd: source },
+        );
+        const commit = yield* run("git", ["rev-parse", "HEAD"], { cwd: source });
+        yield* fs.writeFileString(path.join(source, "tracked.txt"), "latest unsaved-to-Git edit\n");
+        yield* fs.remove(path.join(source, "remove-me.txt"));
+        yield* fs.writeFileString(path.join(source, "new-notes.md"), "new file from the laptop\n");
+        yield* fs.writeFileString(path.join(source, "local-only.txt"), "ignored fixture\n");
         const primary = yield* rpcClient(T3_HOME, origin);
         const destination = yield* rpcClient(SECOND_HOME, host);
         for (const client of [primary, destination]) {
@@ -40,13 +68,14 @@ test("A move can choose between projects on a linked machine", WEB, async ({ t3,
           pairingCode: credential,
           access: "full-access",
         });
+        return commit.stdout.trim();
       }).pipe(Effect.scoped),
     );
 
     const thread = await t3.thread({
       project: source,
       title: "Ready to move",
-      messages: ["Start"],
+      messages: ["Keep the laptop findings when moving this task."],
     });
     await t3.open(thread);
     await screen.getByRole("button", "Thread actions for Ready to move").tap();
@@ -75,7 +104,36 @@ test("A move can choose between projects on a linked machine", WEB, async ({ t3,
         if (item._tag !== "Some" || item.value.kind !== "snapshot") throw Error("No snapshot");
         const { projects, threads } = item.value.snapshot;
         const moved = threads.find(({ title }) => title === "Ready to move");
-        expect(projects.find(({ id }) => id === moved?.projectId)?.workspaceRoot).toBe(second);
+        if (!moved) throw Error("The destination thread is missing");
+        expect(projects.find(({ id }) => id === moved.projectId)?.workspaceRoot).toBe(second);
+        const received = yield* destination["orchestration.getThreadProjection"]({
+          threadId: moved.id,
+        });
+        const checkout = received.thread.worktreePath;
+        if (!checkout) throw Error("The transferred thread has no worktree");
+        expect(received.messages.map((message) => message.text)).toContain(
+          "Keep the laptop findings when moving this task.",
+        );
+        expect(
+          received.messages.some(
+            (message) =>
+              message.role === "user" && message.text.includes("Continue where it left off."),
+          ),
+        ).toBe(true);
+        expect(received.thread.branch).toBe("feature/continued-work");
+        const head = yield* run("git", ["rev-parse", "HEAD"], { cwd: checkout });
+        expect(head.stdout.trim()).toBe(sourceCommit);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        expect(yield* fs.readFileString(path.join(checkout, "tracked.txt"))).toBe(
+          "latest unsaved-to-Git edit\n",
+        );
+        expect(yield* fs.readFileString(path.join(checkout, "new-notes.md"))).toBe(
+          "new file from the laptop\n",
+        );
+        expect(yield* fs.exists(path.join(checkout, "remove-me.txt"))).toBe(false);
+        expect(yield* fs.exists(path.join(checkout, "local-only.txt"))).toBe(false);
+        expect(yield* fs.exists(path.join(source, "local-only.txt"))).toBe(true);
       }).pipe(Effect.scoped),
     );
   } finally {

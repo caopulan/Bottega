@@ -58,7 +58,8 @@ export function parsePullRequestQuery(raw: string): {
     const qualifier = /^(-?)([A-Za-z][A-Za-z0-9_-]*):(.*)$/.exec(token);
     const value = qualifier === null ? "" : qualifierValue(qualifier[3] ?? "");
     const negated = qualifier?.[1] === "-";
-    switch (value.length === 0 ? "" : (qualifier?.[2]?.toLowerCase() ?? "")) {
+    const qualifierKey = qualifier?.[2]?.toLowerCase() ?? "";
+    switch (value.length === 0 ? "" : qualifierKey) {
       case "label": {
         const names = boundedNames(splitQualifierList(qualifier?.[3] ?? ""));
         if (names.length === 0) break;
@@ -67,7 +68,7 @@ export function parsePullRequestQuery(raw: string): {
         continue;
       }
       case "author": {
-        if (negated) break;
+        if (negated) continue;
         const login = value.slice(0, MAX_QUALIFIER_LENGTH).trim();
         if (author === undefined) author = login;
         else if (author === null || authorKey(author) !== authorKey(login)) author = null;
@@ -79,19 +80,18 @@ export function parsePullRequestQuery(raw: string): {
         continue;
       case "review": {
         const key = value.toLowerCase();
-        const decision =
-          !negated && Object.hasOwn(REVIEW_VALUES, key) ? REVIEW_VALUES[key] : undefined;
-        if (decision === undefined) break;
-        review = decision;
+        if (!Object.hasOwn(REVIEW_VALUES, key)) break;
+        // The list has no "not" for a scalar filter, so a negated one is dropped, not searched.
+        if (!negated) review = REVIEW_VALUES[key];
         continue;
       }
       case "status":
       case "checks": {
         const key = value.toLowerCase();
-        const state =
-          !negated && Object.hasOwn(CHECKS_VALUES, key) ? CHECKS_VALUES[key] : undefined;
-        if (state === undefined) break;
-        checks = state;
+        // GitHub's `status:pending` has no list filter; dropped like other GitHub-only qualifiers.
+        if (qualifierKey === "status" && key === "pending") continue;
+        if (!Object.hasOwn(CHECKS_VALUES, key)) break;
+        if (!negated) checks = CHECKS_VALUES[key];
         continue;
       }
       // GitHub's own search qualifiers, not labels: the list sets scope and order itself.
