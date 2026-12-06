@@ -27,6 +27,7 @@ import {
   type PreparedConnection,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as ConnectionWakeups from "../connection/wakeups.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
@@ -1216,6 +1217,7 @@ describe("environment shell cold start", () => {
       readonly input: unknown;
       readonly events: Queue.Queue<OrchestrationV2ShellStreamItem>;
     }>();
+    const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
     const saved = yield* Queue.unbounded<{
       readonly snapshot: OrchestrationV2ShellSnapshot;
       readonly origin: Persistence.ShellCacheOrigin | undefined;
@@ -1302,6 +1304,9 @@ describe("environment shell cold start", () => {
       Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       Effect.provideService(Persistence.EnvironmentCacheStore, cache),
       Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, snapshotLoader),
+      Effect.provideService(ConnectionWakeups.ConnectionWakeups, {
+        changes: Stream.fromQueue(wakeups),
+      }),
     );
     const nextConnection = Effect.suspend(() =>
       SubscriptionRef.set(
@@ -1312,6 +1317,7 @@ describe("environment shell cold start", () => {
     return {
       shellState,
       subscriptions,
+      wakeups,
       saved,
       httpLoads,
       loadOptions,
@@ -1354,6 +1360,35 @@ describe("environment shell cold start", () => {
         ),
     };
   });
+
+  it.effect(
+    "retains the live shell on a brief wake but restarts an unfinished or long resume",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeColdStart(RECENT_ORIGIN);
+        yield* Queue.take(harness.subscriptions);
+        yield* Queue.offer(harness.wakeups, "application-active-probe");
+        const active = yield* Queue.take(harness.subscriptions);
+        yield* Queue.offer(active.events, { kind: "synchronized" });
+        yield* harness.liveAt(CACHED_SEQUENCE);
+
+        yield* Queue.offer(harness.wakeups, "application-active-probe");
+        yield* TestClock.adjust("1 millis");
+        expect(yield* Queue.size(harness.subscriptions)).toBe(0);
+        expect((yield* SubscriptionRef.get(harness.shellState)).status).toBe("live");
+
+        yield* Queue.offer(active.events, {
+          kind: "thread.updated",
+          sequence: CACHED_SEQUENCE + 1,
+          location: "active",
+          thread: { ...v2ThreadShell, title: "Updated while reusing the stream" },
+        });
+        yield* harness.liveAt(CACHED_SEQUENCE + 1);
+        yield* Queue.offer(harness.wakeups, "application-active-long");
+        const resumed = yield* Queue.take(harness.subscriptions);
+        expect(resumed.input).toMatchObject({ afterSequence: CACHED_SEQUENCE + 1 });
+      }),
+  );
 
   it.effect.each([
     { label: "a recent matching origin", origin: RECENT_ORIGIN, resumes: true },

@@ -132,6 +132,25 @@ const LAN_ENTRY: ConnectionCatalogEntry = {
   enabled: true,
 };
 
+const TAILNET_TARGET = new BearerConnectionTarget({
+  environmentId: TARGET.environmentId,
+  label: TARGET.label,
+  connectionId: "bearer:tailnet-resume",
+});
+const TAILNET_ENTRY: ConnectionCatalogEntry = {
+  target: TAILNET_TARGET,
+  profile: Option.some(
+    new BearerConnectionProfile({
+      connectionId: TAILNET_TARGET.connectionId,
+      environmentId: TARGET.environmentId,
+      label: TARGET.label,
+      httpBaseUrl: "http://100.64.0.10:3773/",
+      wsBaseUrl: "ws://100.64.0.10:3773/",
+    }),
+  ),
+  enabled: true,
+};
+
 const PROBE_CAPABLE_CONFIG = {
   environment: { capabilities: { connectionProbe: true } },
 } as ServerConfig;
@@ -1436,6 +1455,51 @@ describe("EnvironmentSupervisor", () => {
       yield* TestClock.adjust("1 second");
       expect(yield* Ref.get(harness.releaseCount)).toBe(1);
       expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "keeps a healthy high-latency iOS tailnet session without a duplicate dial on a brief resume",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          prepareReplacementOnResume: true,
+          prepare: (_, target) => Effect.succeed(preparedFor(target)),
+          probe: () => Effect.sleep("350 millis"),
+          ready: (n) => (n === 2 ? Effect.never : Effect.void),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(TAILNET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        const incumbent = yield* SubscriptionRef.get(supervisor.session);
+        yield* harness.wake("application-active-probe");
+        yield* TestClock.adjust("1 second");
+        expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+        expect(yield* Ref.get(harness.releaseCount)).toBe(0);
+        expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+        expect((yield* SubscriptionRef.get(supervisor.state)).phase).toBe("connected");
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("still replaces a silent iOS tailnet session promptly after a brief resume", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepareReplacementOnResume: true,
+        prepare: (_, target) => Effect.succeed(preparedFor(target)),
+        probe: (attempt) => (attempt === 1 ? Effect.never : Effect.void),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(TAILNET_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* harness.wake("application-active-probe");
+      yield* TestClock.adjust("1 second");
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "connected",
+        generation: 2,
+      });
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

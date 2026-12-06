@@ -493,9 +493,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         sequence,
       };
     });
-    // Active projections can update many times per second and retain large tool
-    // payloads. Persist once the run settles so cache encoding stays off the
-    // streaming path. Progressive meta rides along when the window is incomplete.
+    // Active projections can update many times per second and retain large tool payloads.
+    // Their one-off synchronized checkpoint is queued below; ordinary saves wait for settlement.
     if (shouldPersistThread(thread, next.history)) {
       const snapshotSequence = yield* SubscriptionRef.get(lastSequence);
       yield* queuePersist(
@@ -721,6 +720,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // replays them). Both run under applyLock: each batch lands wholly before or after an attempt.
   let attempt: unknown;
   let catchUp: OrchestrationV2ThreadStreamItem[] = [];
+  let activeCheckpointQueued = false;
   const startAttempt = applyLock.withPermits(1)(
     Effect.sync(() => {
       attempt = undefined;
@@ -771,6 +771,24 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }
         yield* applyEventsLocked(events, live);
         yield* remember;
+        const { state: confirmed, sequence, acceptsBoundedSnapshots } = committed;
+        if (
+          !activeCheckpointQueued &&
+          confirmed.status === "live" &&
+          Option.isSome(confirmed.data) &&
+          !confirmed.history.expanded &&
+          !shouldPersistThread(confirmed.data.value, confirmed.history)
+        ) {
+          activeCheckpointQueued = true;
+          yield* queuePersist(
+            snapshotToPersist(
+              sequence,
+              confirmed.data.value,
+              confirmed.history,
+              acceptsBoundedSnapshots === true,
+            ),
+          );
+        }
       }),
     );
   });
@@ -1078,7 +1096,15 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const foregroundResubscriptions = Option.match(wakeups, {
     onNone: () => Stream.never,
     onSome: (service) =>
-      service.changes.pipe(Stream.filter(ConnectionWakeups.shouldResubscribeAfterWakeup)),
+      service.changes.pipe(
+        Stream.filterEffect((reason) =>
+          SubscriptionRef.get(state).pipe(
+            Effect.map((current) =>
+              ConnectionWakeups.shouldResubscribeAfterWakeup(reason, current.status === "live"),
+            ),
+          ),
+        ),
+      ),
   });
 
   // Only the first subscription after a warm live resume keeps the retained

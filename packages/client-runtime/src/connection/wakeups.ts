@@ -22,8 +22,15 @@ export function resetsRetryBackoff(reason: ConnectionWakeup): boolean {
   return isApplicationActiveWakeup(reason) || reason === "network-changed";
 }
 
-export function shouldResubscribeAfterWakeup(reason: ConnectionWakeup): boolean {
-  return isApplicationActiveWakeup(reason);
+export function shouldResubscribeAfterWakeup(
+  reason: ConnectionWakeup,
+  subscriptionIsLive: boolean,
+): boolean {
+  return (
+    reason === "application-active" ||
+    reason === "application-active-long" ||
+    (reason === "application-active-probe" && !subscriptionIsLive)
+  );
 }
 
 // A brief app switch (the mobile probe) does not justify listing the whole account again.

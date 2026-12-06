@@ -1058,6 +1058,41 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  it.effect(
+    "keeps a live thread subscription on a brief wake but catches up unfinished or long resumes",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ cached: BASE_PROJECTION, completionMarker: true });
+        yield* awaitSubscriptionCount(harness, 1);
+        yield* Queue.offer(harness.wakeups, "application-active-probe");
+        yield* awaitSubscriptionCount(harness, 2);
+        yield* Queue.offer(harness.inputs, synchronized());
+        yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+
+        yield* Queue.offer(harness.wakeups, "application-active-probe");
+        yield* TestClock.adjust("1 millis");
+        expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(2);
+        expect((yield* SubscriptionRef.get(harness.threadState)).status).toBe("live");
+
+        yield* Queue.offer(
+          harness.inputs,
+          titleUpdated("After the brief wake", CACHED_SNAPSHOT_SEQUENCE + 1),
+        );
+        const updated = yield* awaitThreadState(
+          harness.observed,
+          (value) => Option.getOrNull(value.data)?.thread.title === "After the brief wake",
+        );
+        expect(updated.status).toBe("live");
+        expect(updated.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE + 1);
+
+        yield* Queue.offer(harness.wakeups, "application-active-long");
+        yield* awaitSubscriptionCount(harness, 3);
+        expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(
+          CACHED_SNAPSHOT_SEQUENCE + 1,
+        );
+      }),
+  );
+
   describe("cached work (#18188)", () => {
     const at = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
     const parentThreadId = ThreadId.make("thread:parent");
@@ -2884,49 +2919,66 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
-  it.effect("caches a running thread once when its view closes, not on each update", () =>
-    Effect.gen(function* () {
-      const scope = yield* Scope.make();
-      const harness = yield* makeHarness().pipe(Effect.provideService(Scope.Scope, scope));
-      const running: OrchestrationV2ThreadProjection = {
-        ...BASE_PROJECTION,
-        runs: [
-          {
-            id: RunId.make("run-running"),
-            threadId: THREAD_ID,
-            ordinal: 1,
-            providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
-            modelSelection: BASE_PROJECTION.thread.modelSelection,
-            providerThreadId: null,
-            userMessageId: MessageId.make("message-running"),
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "running",
-            requestedAt: v2Now,
-            startedAt: v2Now,
-            completedAt: null,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        ],
-      };
-      yield* Queue.offer(harness.inputs, snapshot(running, 4));
-      yield* Queue.offer(harness.inputs, titleUpdated("Streaming update", 5));
-      yield* awaitThreadState(
-        harness.observed,
-        (value) =>
-          Option.isSome(value.data) && value.data.value.thread.title === "Streaming update",
-      );
-      yield* TestClock.adjust("10 seconds");
-      expect(yield* Ref.get(harness.savedThreads)).toHaveLength(0);
+  it.effect(
+    "checkpoints a running thread once after synchronization and again on close, not on each update",
+    () =>
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const harness = yield* makeHarness({ completionMarker: true }).pipe(
+          Effect.provideService(Scope.Scope, scope),
+        );
+        const running: OrchestrationV2ThreadProjection = {
+          ...BASE_PROJECTION,
+          runs: [
+            {
+              id: RunId.make("run-running"),
+              threadId: THREAD_ID,
+              ordinal: 1,
+              providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
+              modelSelection: BASE_PROJECTION.thread.modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make("message-running"),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "running",
+              requestedAt: v2Now,
+              startedAt: v2Now,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          ],
+        };
+        yield* Queue.offer(harness.inputs, snapshot(running, 4));
+        yield* TestClock.adjust("500 millis");
+        expect(yield* Ref.get(harness.savedThreads)).toHaveLength(0);
+        yield* Queue.offer(harness.inputs, synchronized());
+        yield* awaitThreadState(
+          harness.observed,
+          (value) => value.status === "live" && value.sequence === 4,
+        );
+        yield* TestClock.adjust("500 millis");
+        const checkpoint = yield* Ref.get(harness.savedThreads);
+        expect(checkpoint).toHaveLength(1);
+        expect(checkpoint[0]?.snapshotSequence).toBe(4);
+        expect(checkpoint[0]?.projection.runs[0]?.status).toBe("running");
 
-      yield* Scope.close(scope, Exit.void);
-      const saved = yield* Ref.get(harness.savedThreads);
-      expect(saved).toHaveLength(1);
-      expect(saved[0]?.snapshotSequence).toBe(5);
-      expect(saved[0]?.projection.thread.title).toBe("Streaming update");
-      expect(saved[0]?.projection.runs[0]?.status).toBe("running");
-    }),
+        yield* Queue.offer(harness.inputs, titleUpdated("Streaming update", 5));
+        yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            Option.isSome(value.data) && value.data.value.thread.title === "Streaming update",
+        );
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
+
+        yield* Scope.close(scope, Exit.void);
+        const saved = yield* Ref.get(harness.savedThreads);
+        expect(saved).toHaveLength(2);
+        expect(saved[1]?.snapshotSequence).toBe(5);
+        expect(saved[1]?.projection.thread.title).toBe("Streaming update");
+        expect(saved[1]?.projection.runs[0]?.status).toBe("running");
+      }),
   );
 
   it.effect("preserves data after a domain failure and resumes on a replacement session", () =>

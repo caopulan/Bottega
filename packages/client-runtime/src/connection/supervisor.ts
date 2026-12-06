@@ -70,6 +70,8 @@ const LONG_RESUME_PROBE_TIMEOUT = "1500 millis";
 // the host answers while the socket stays silent, the socket is dead.
 const SILENT_SOCKET_CHECK_AFTER = "500 millis";
 const RESUME_DIAL_GRACE = "120 millis";
+// A healthy remote socket can take several hundred milliseconds to answer one probe.
+const REMOTE_SHORT_RESUME_DIAL_GRACE = "750 millis";
 const SILENT_SOCKET_RECHECK_EVERY = "1 second";
 const FRAME_CHECK_EVERY = "100 millis";
 // Off the LAN one lost packet can stall a live socket for a second, so a remote
@@ -1020,6 +1022,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lease: ConnectedLease,
     parent: Scope.Scope,
     probe: Effect.Effect<boolean | undefined, ConnectionAttemptError, R>,
+    dialGrace: Duration.Input,
   ) {
     return yield* Effect.acquireUseRelease(
       Scope.fork(parent),
@@ -1027,7 +1030,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         Effect.gen(function* () {
           const frames = yield* lease.session.inboundFrames;
           const dial = Effect.gen(function* () {
-            yield* Effect.sleep(RESUME_DIAL_GRACE);
+            yield* Effect.sleep(dialGrace);
             if ((yield* lease.session.inboundFrames) !== frames) return yield* Effect.never;
             const candidate = yield* driver
               .connect(yield* attemptEntry, () => Effect.void)
@@ -1217,7 +1220,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           }
         }
       });
-      const outcome = yield* canRace ? raceResumeConnection(lease, parent, probeLease) : probeLease;
+      const dialGrace =
+        isLongResume(next) || answersQuickly(routeKind)
+          ? RESUME_DIAL_GRACE
+          : REMOTE_SHORT_RESUME_DIAL_GRACE;
+      const outcome = yield* canRace
+        ? raceResumeConnection(lease, parent, probeLease, dialGrace)
+        : probeLease;
       if (outcome !== undefined) return outcome;
     }
   });

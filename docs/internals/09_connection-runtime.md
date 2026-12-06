@@ -49,5 +49,10 @@ active connections stay manageable without extending the credential's lifetime.
 - Commit cached state and replay cursor together only after an update completes. Cancellation must
   not advance the cursor past applied data, and an old scope must not overwrite a newer scope's
   cache.
+- Keep one synchronized cache checkpoint for an active thread view, so an OS-terminated client can
+  reopen it without encoding every streaming update.
 - Durable subscriptions follow replacement sessions automatically. Reconnection never auto-replays
   mutations—retry and idempotency belong to each operation.
+- A brief mobile foreground wake keeps already-live subscriptions on the incumbent session.
+  Unfinished streams and long suspensions reconcile from their cursor; transport recovery still
+  follows the replacement session automatically.
