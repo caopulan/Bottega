@@ -17,7 +17,7 @@ export function optionalRpc<S, Failure>(
     available,
     stream: <A, E>(read: (service: S) => Stream.Stream<A, E>) =>
       Stream.unwrap(get.pipe(Effect.map(read))).pipe(Stream.mapError(mapError)),
-    command: <A, E>(run: (service: S) => Effect.Effect<A, E>) =>
+    command: <A, E, R>(run: (service: S) => Effect.Effect<A, E, R>) =>
       Effect.flatMap(get, run).pipe(Effect.mapError(mapError)),
   };
 }

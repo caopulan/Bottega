@@ -57,11 +57,27 @@ export const OpenClawDirectory = Schema.Struct({
 });
 export type OpenClawDirectoryAgent = (typeof OpenClawDirectory.Type.agents)[number];
 export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
-export const OpenClawPanelPage = Schema.Literals(["usage", "plugins", "automations"]);
+export const OpenClawPanelPage = Schema.Literals(["usage", "plugins", "automations", "files"]);
 export type OpenClawPanelPage = typeof OpenClawPanelPage.Type;
 
-// Only methods used by the three embedded Control UI routes cross the host binding.
-export const OpenClawPanelMethod = Schema.Literals([
+export const OpenClawSessionFileMethod = Schema.Literals([
+  "sessions.files.list",
+  "sessions.files.get",
+  "sessions.files.stat",
+  "sessions.files.assets",
+  "sessions.files.set",
+  "sessions.files.download",
+  "artifacts.list",
+  "artifacts.get",
+  "artifacts.download",
+  "sessions.diff",
+]);
+export const isOpenClawSessionFileMethod = Schema.is(OpenClawSessionFileMethod);
+export const OpenClawPanelTarget = Schema.Struct({
+  ...OpenClawAgentRef.fields,
+  fileSession: Optional(Key),
+});
+const managementMethods = Schema.Literals([
   "agents.list",
   "agent.identity.get",
   "users.self",
@@ -107,12 +123,13 @@ export const OpenClawPanelMethod = Schema.Literals([
   "mcp.authLogin",
   "mcp.authLogout",
 ]);
+export const OpenClawPanelMethod = Schema.Union([managementMethods, OpenClawSessionFileMethod]);
 export const OpenClawPanelArgs = Schema.Struct({
   method: OpenClawPanelMethod,
   params: Schema.Record(Schema.String, Schema.Json),
 });
 export const OpenClawPanelRequest = Schema.Struct({
-  ...OpenClawAgentRef.fields,
+  ...OpenClawPanelTarget.fields,
   ...OpenClawPanelArgs.fields,
 });
 export const OpenClawPanelHello = Schema.Struct({
@@ -413,7 +430,26 @@ export const OpenClawAssignments = Schema.Struct({
     }),
   ),
 });
+export const OpenClawFileErrorDetails = Schema.Struct({
+  type: Schema.Literals([
+    "session_file_conflict",
+    "session_file_source_changed",
+    "session_file_not_found",
+    "session_file_too_large",
+  ]),
+  reason: Optional(Schema.String),
+  size: Optional(Schema.Number),
+  root: Optional(Schema.String),
+  source: Optional(
+    Schema.Struct({
+      workspaceId: Schema.String,
+      root: Optional(NullableString),
+      fileRoot: Optional(NullableString),
+    }),
+  ),
+});
 export class OpenClawError extends Schema.TaggedError<OpenClawError>()("OpenClawError", {
+  fileDetails: Optional(OpenClawFileErrorDetails),
   reason: Schema.Literals([
     "unconfigured",
     "disconnected",

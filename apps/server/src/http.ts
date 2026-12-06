@@ -32,6 +32,7 @@ import { cast, pipe } from "effect/Function";
 import {
   HttpClient,
   HttpClientResponse,
+  FetchHttpClient,
   HttpEffect,
   HttpMiddleware,
   HttpRouter,
@@ -551,6 +552,40 @@ export const layerAssetRoute = HttpRouter.add(
         contentType: asset.mimeType,
         headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
       });
+    }
+    if (asset.kind === "openclaw-download") {
+      const client = yield* HttpClient.HttpClient;
+      const headers = {
+        "cache-control": "private, no-store",
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(asset.fileName).replaceAll("'", "%27")}`,
+        "content-security-policy": "default-src 'none'; sandbox",
+        "x-content-type-options": "nosniff",
+      };
+      const upstreamRequest =
+        request.method === "HEAD" ? client.head(asset.url) : client.get(asset.url);
+      return yield* upstreamRequest.pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.map((upstream) => {
+          if (upstream.status !== 200)
+            return HttpServerResponse.empty({
+              status: upstream.status === 404 ? 404 : 502,
+              headers,
+            });
+          const options = {
+            headers: {
+              ...headers,
+              ...(upstream.headers["content-length"]
+                ? { "content-length": upstream.headers["content-length"] }
+                : {}),
+            },
+            contentType: upstream.headers["content-type"] ?? "application/octet-stream",
+          };
+          return request.method === "HEAD"
+            ? HttpServerResponse.empty(options)
+            : HttpServerResponse.stream(upstream.stream, options);
+        }),
+        Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 502, headers })),
+      );
     }
     if (asset.kind === "source-control-media") {
       return yield* sourceControlMediaResponse(asset, request.headers).pipe(

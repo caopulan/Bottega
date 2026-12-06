@@ -2,6 +2,9 @@ import {
   OpenClawError,
   type OpenClawPanelRequest,
   type OpenClawPanelUpdate,
+  type OpenClawPanelTarget,
+  isOpenClawSessionFileMethod,
+  openClawAllows,
   type OpenClawAgentRef,
   type OpenClawAssign,
   type OpenClawChatInput,
@@ -43,6 +46,9 @@ import {
   isPanelEvent,
 } from "./gateway.ts";
 import { makeOpenClawOperations, openClawChatEvent } from "./operations.ts";
+
+import { openClawDownload } from "./fileDownload.ts";
+import { scopedKey } from "./wire.ts";
 
 export const toError = mapGatewayError;
 const usagePublication = Schema.Struct({
@@ -453,25 +459,36 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  const panelGateway = Effect.fn("OpenClawBots.panelGateway")(function* (id: string) {
+  const validateFileSession = (agentId: string, key: string) =>
+    Effect.try({ try: () => scopedKey(agentId, key), catch: toError });
+  const panelGateway = Effect.fn("OpenClawBots.panelGateway")(function* (
+    id: string,
+    files: boolean,
+  ) {
     const activeGateway = yield* selected(id);
     if (activeGateway.gateway.status().state !== "ready")
       return yield* new OpenClawError({ reason: "disconnected" });
-    if (!activeGateway.gateway.scopes.includes("operator.admin"))
+    if (!openClawAllows(activeGateway.gateway.scopes, files ? "read" : "admin"))
       return yield* new OpenClawError({ reason: "forbidden" });
     return activeGateway;
   });
-  const panel = (input: typeof OpenClawAgentRef.Type) =>
+  const panel = (input: typeof OpenClawPanelTarget.Type, canWrite: boolean) =>
     events(
       (event) =>
         serverUpdate(event) ||
-        (isPanelEvent(event.event) &&
-          (event.event !== "chat.metadata.changed" || isUsagePublication(event.payload))),
+        (input.fileSession !== undefined
+          ? ((event.event === "chat" && openClawChatEvent(event.payload)?.state !== "delta") ||
+              event.event === "session.message" ||
+              event.event === "artifacts.changed") &&
+            matchesSession(event, input.agentId, input.fileSession)
+          : isPanelEvent(event.event) &&
+            (event.event !== "chat.metadata.changed" || isUsagePublication(event.payload))),
       false,
     ).pipe(
       Stream.mapEffect(
         Effect.fnUntraced(function* (event) {
-          const a = yield* panelGateway(input.bindingId);
+          const files = input.fileSession !== undefined;
+          const a = yield* panelGateway(input.bindingId, files);
           if (serverUpdate(event)) {
             if (
               !(yield* remote(() => a.operations.agents())).some(
@@ -479,11 +496,22 @@ const make = Effect.gen(function* () {
               )
             )
               return yield* new OpenClawError({ reason: "missing" });
+            if (input.fileSession !== undefined)
+              yield* validateFileSession(input.agentId, input.fileSession);
+            const hello = a.gateway.panelHello();
             return {
               kind: "connected",
-              hello: a.gateway.panelHello(),
+              hello: files
+                ? {
+                    ...hello,
+                    scopes: canWrite ? hello.scopes : ["operator.read"],
+                    methods: hello.methods.filter(isOpenClawSessionFileMethod),
+                    events: [],
+                  }
+                : hello,
             } satisfies typeof OpenClawPanelUpdate.Type;
           }
+          if (files) return { kind: "event", event: "files.changed", payload: null } as const;
           return {
             kind: "event",
             event: event.event,
@@ -498,10 +526,31 @@ const make = Effect.gen(function* () {
   const panelRequest = Effect.fn("OpenClawBots.panelRequest")(function* (
     input: typeof OpenClawPanelRequest.Type,
   ) {
-    const a = yield* panelGateway(input.bindingId);
-    return yield* remote(() => a.gateway.request(input.method, input.params)).pipe(
+    const files = input.fileSession !== undefined;
+    if (files !== isOpenClawSessionFileMethod(input.method))
+      return yield* new OpenClawError({ reason: "forbidden" });
+    const a = yield* panelGateway(input.bindingId, files);
+    let params = input.params;
+    if (input.fileSession !== undefined) {
+      const key = input.fileSession;
+      yield* validateFileSession(input.agentId, key);
+      if (
+        (params.sessionKey !== undefined && params.sessionKey !== key) ||
+        (params.agentId !== undefined && params.agentId !== input.agentId)
+      )
+        return yield* new OpenClawError({ reason: "forbidden" });
+      if (input.method === "sessions.files.set" && !openClawAllows(a.gateway.scopes, "admin"))
+        return yield* new OpenClawError({ reason: "forbidden" });
+      params = { ...params, sessionKey: key, agentId: input.agentId };
+    }
+    if (input.method === "artifacts.download") params = { ...params, transport: "http" };
+    const value = yield* remote(() => a.gateway.request(input.method, params)).pipe(
       Effect.flatMap(panelJson),
     );
+    return input.fileSession !== undefined &&
+      (input.method === "sessions.files.download" || input.method === "artifacts.download")
+      ? yield* openClawDownload(a.gateway.binding.url, input.fileSession, value)
+      : value;
   });
   const manage = Effect.fn("OpenClawBots.manage")(function* (input: typeof OpenClawManage.Type) {
     const a = yield* selected(input.bindingId);

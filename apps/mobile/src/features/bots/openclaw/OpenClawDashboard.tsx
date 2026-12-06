@@ -6,6 +6,9 @@ import {
 } from "@t3tools/client-runtime/openClawPanel";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, OpenClawPanelPage } from "@t3tools/contracts";
+import { fetch as expoFetch } from "expo/fetch";
+import { usePreparedConnection } from "../../../state/session";
+import { downloadAndShareAttachment } from "../../../lib/attachmentDownload";
 import { Asset } from "expo-asset";
 import { useGT, useLocale } from "gt-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -30,6 +33,7 @@ type Props = {
   openSession: (key: string, agentId: string) => void;
 };
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const filesAsset = require("@t3tools/client-runtime/openClawPanel/files.html");
 const panelAsset = require("@t3tools/client-runtime/openClawPanel/document.html");
 
 export function OpenClawDashboard(props: Props) {
@@ -37,9 +41,15 @@ export function OpenClawDashboard(props: Props) {
   const gt = useGT();
   const language = useLocale();
   const { themeAppearance } = useAppearancePreferences();
-  const allowed = useAtomValue(serverEnvironment.openClawPanelRequest.permissionAtom(env));
+  const input = page === "files" ? { ...target, fileSession: props.sessionKey } : target;
+  const allowed = useAtomValue(
+    serverEnvironment.openClawPanelRequest.permissionAtom(
+      env,
+      page === "files" ? { ...input, method: "sessions.files.list" } : input,
+    ),
+  );
   const query = useEnvironmentQuery(
-    allowed ? serverEnvironment.openClawPanel({ environmentId: env, input: target }) : null,
+    allowed ? serverEnvironment.openClawPanel({ environmentId: env, input }) : null,
   );
   const [attempt, setAttempt] = useState(0);
   const error = allowed ? query.error : gt("Limited permissions");
@@ -63,6 +73,7 @@ export function OpenClawDashboard(props: Props) {
         target.bindingId,
         target.agentId,
         language,
+        page === "files" ? props.sessionKey : null,
         query.data.generation,
         attempt,
       ])}
@@ -93,6 +104,9 @@ function PanelWebView({
 }) {
   const gt = useGT();
   const view = useRef<WebView<object>>(null);
+  const transferScope = useRef<AbortController | null>(null);
+  const connection = usePreparedConnection(env);
+  const assetModule = page === "files" ? filesAsset : panelAsset;
   const [documentUrl, setDocumentUrl] = useState("");
   const [error, setError] = useState("");
   const execute = useAtomCommand(serverEnvironment.openClawPanelRequest, { reportFailure: false });
@@ -102,7 +116,8 @@ function PanelWebView({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the packaged OpenClaw document when this WebView mounts
   useEffect(() => {
     const scope = new AbortController();
-    void Asset.fromModule(panelAsset)
+    transferScope.current = scope;
+    void Asset.fromModule(assetModule)
       .downloadAsync()
       .then(
         (asset) => {
@@ -113,7 +128,7 @@ function PanelWebView({
         },
       );
     return () => scope.abort();
-  }, []);
+  }, [assetModule]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forward live Gateway events into the local WebView
   useEffect(() => {
     if (state.event) send(state.event);
@@ -155,16 +170,48 @@ function PanelWebView({
             page,
             sessionKey,
             agentId: target.agentId,
+            ...(page === "files"
+              ? {
+                  fileDraftScope: JSON.stringify([
+                    env,
+                    target.bindingId,
+                    target.agentId,
+                    sessionKey,
+                  ]),
+                }
+              : {}),
             language,
             dark,
             platform: Platform.OS === "android" ? "android" : "ios",
             hello: state.hello,
           },
           request: async (args) => {
-            const result = await execute({ environmentId: env, input: { ...target, ...args } });
+            const result = await execute({
+              environmentId: env,
+              input: {
+                ...target,
+                ...(page === "files" ? { fileSession: sessionKey } : {}),
+                ...args,
+              },
+            });
             if (result._tag === "Failure") throw squashAtomCommandFailure(result);
             return result.value;
           },
+          ...(Option.isSome(connection) && transferScope.current
+            ? {
+                fileTransfer: {
+                  base: connection.value.httpBaseUrl,
+                  fetch: expoFetch,
+                  signal: transferScope.current.signal,
+                  save: (url: string, filename: string) =>
+                    downloadAndShareAttachment({
+                      url,
+                      attachment: { name: filename, mimeType: "application/octet-stream" },
+                      signal: transferScope.current!.signal,
+                    }),
+                },
+              }
+            : {}),
           onError: setError,
           openSession,
           openExternal: (url) => void tryOpenExternalUrl(url),

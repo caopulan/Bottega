@@ -405,6 +405,7 @@
     },
     "./openClawTranscript": "./src/openClawTranscript.ts",
     "./openClawPanel": "./src/openclaw-panel/bridge.ts",
+    "./openClawPanel/files.html": "./src/openclaw-panel/vendor/files.html",
     "./openClawPanel/document.html": "./src/openclaw-panel/vendor/panel.html",
     "./openClawChat": {
       "types": "./src/openClawChat.ts",

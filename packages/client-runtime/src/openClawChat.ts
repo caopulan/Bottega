@@ -10,6 +10,7 @@ import type {
 } from "@t3tools/contracts";
 
 export const OPENCLAW_TOOL_SECTIONS = [
+  "files",
   "usage",
   "plugins",
   "automations",

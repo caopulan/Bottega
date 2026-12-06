@@ -1,5 +1,5 @@
 // Regenerate from openclaw/openclaw v2026.12.2 (8c9b2cb02e839b61a73c9ed0c605fb02f49f51c7).
-// Run node scripts/openclaw-panel/build.mjs /path/to/openclaw after installing the upstream UI dependencies.
+// Install the upstream UI dependencies, then run this script with its checkout path. Add "files" to rebuild the conversation file panel.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -29,6 +29,39 @@ const sourcePackages = [
   "media-core",
   "net-policy",
 ];
+const filesPanel = process.argv[3] === "files";
+const transfer = NodeURL.fileURLToPath(new URL("files-transfer.js", import.meta.url));
+const fileAdapters = {
+  "api/artifact-download.ts": ["downloadArtifact", "resolveArtifactDownloadSource"],
+  "api/session-file-download.ts": ["downloadSessionFile"],
+  "api/artifact-download-url.ts": ["isHttpArtifactDownloadUrl"],
+};
+async function embeddedAssets() {
+  const dir = NodePath.join(ui, "public/file-icons");
+  const entries = await NodeFSP.readdir(dir, { recursive: true });
+  const images = await Promise.all(
+    entries
+      .filter((file) => file.endsWith(".svg"))
+      .map(async (file) => [
+        "file-icons/" + file.split(NodePath.sep).join("/"),
+        "data:image/svg+xml;base64," +
+          (await NodeFSP.readFile(NodePath.join(dir, file))).toString("base64"),
+      ]),
+  );
+  const worker = await NodeFSP.readFile(NodePath.join(ui, "public/pdf-preview-worker.js"), "utf8");
+  return `const images = ${JSON.stringify(Object.fromEntries(images))};
+let worker;
+export function controlUiPublicAssetPath(name) {
+  if (name === "pdf-preview-worker.js") return worker ??= URL.createObjectURL(new Blob([${JSON.stringify(worker)}], {type: "text/javascript"}));
+  return images[name] ?? "";
+}
+export const inferControlUiPublicAssetPath = controlUiPublicAssetPath;`;
+}
+function replaceUpstream(source, before, after) {
+  if (!source.includes(before))
+    throw new Error("OpenClaw Files adapter no longer matches upstream source");
+  return source.replace(before, after);
+}
 const config = {
   root: ui,
   configFile: false,
@@ -55,7 +88,48 @@ const config = {
     ...solid({ performanceTracks: false }),
     {
       name: "embedded-control-ui-locale",
-      load(id) {
+      async load(id) {
+        if (filesPanel) {
+          const relative = NodePath.relative(NodePath.join(ui, "src"), id)
+            .split(NodePath.sep)
+            .join("/");
+          if (Object.hasOwn(fileAdapters, relative))
+            return `export { ${fileAdapters[relative].join(", ")} } from ${JSON.stringify(transfer)};`;
+          if (relative === "app/public-assets.ts") return embeddedAssets();
+          if (relative.endsWith("/chat-file-download-button.tsx"))
+            return (
+              `import { saveOriginal } from ${JSON.stringify(transfer)};\n` +
+              replaceUpstream(
+                await NodeFSP.readFile(id, "utf8"),
+                'const link = document.createElement("a");\n          link.href = file.url;\n          link.download = file.filename;\n          link.click();',
+                "await saveOriginal(file.url, file.filename);",
+              )
+            );
+          if (relative.endsWith("/chat-pdf-worker.ts"))
+            return replaceUpstream(
+              await NodeFSP.readFile(id, "utf8"),
+              '"blob:" + location.origin + "/"',
+              '"blob:" + globalThis.origin + "/"',
+            );
+          if (relative.endsWith("/chat-pdf-preview.tsx"))
+            return (
+              `import { readFileResponse } from ${JSON.stringify(transfer)};\n` +
+              replaceUpstream(
+                await NodeFSP.readFile(id, "utf8"),
+                "await fetch(original?.url ?? src,",
+                "await readFileResponse(original?.url ?? src,",
+              )
+            );
+          if (relative.endsWith("/chat-session-workspace-content.runtime.ts"))
+            return (
+              `import { renewArtifactFile } from ${JSON.stringify(transfer)};\n` +
+              replaceUpstream(
+                await NodeFSP.readFile(id, "utf8"),
+                "const downloaded = await download(signal);",
+                'if (isHttpArtifactDownloadUrl(url ?? "")) return renewArtifactFile(result, signal);\n      const downloaded = await download(signal);',
+              )
+            );
+        }
         if (id === NodePath.join(ui, "src/i18n/lib/registry.ts"))
           return "export async function loadLazyLocaleTranslation() { return window.openClawPanelLocale; }";
       },
@@ -68,7 +142,9 @@ const config = {
     cssCodeSplit: false,
     assetsInlineLimit: 0,
     lib: {
-      entry: NodeURL.fileURLToPath(new URL("entry.jsx", import.meta.url)),
+      entry: NodeURL.fileURLToPath(
+        new URL(filesPanel ? "files.jsx" : "entry.jsx", import.meta.url),
+      ),
       name: "OpenClawPanel",
       formats: ["iife"],
     },
@@ -84,17 +160,22 @@ const css = files
   .filter((file) => file.fileName.endsWith(".css"))
   .map((file) => file.source)
   .join("\n");
-const frameCss = await NodeFSP.readFile(new URL("panel.css", import.meta.url), "utf8");
+const frameCss = filesPanel
+  ? ""
+  : await NodeFSP.readFile(new URL("panel.css", import.meta.url), "utf8");
 const scriptHash = NodeCrypto.createHash("sha256").update(script).digest("base64");
 const notices = files.find((file) => file.fileName === "THIRD_PARTY_NOTICES.md");
 const license = await NodeFSP.readFile(NodePath.join(source, "LICENSE"), "utf8");
 const attribution = (license + "\n" + notices.source)
   .replaceAll("&", "&amp;")
   .replaceAll("<", "&lt;");
-const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'"><style>${css}\n${frameCss}</style></head><body><template id="openclaw-licenses">OpenClaw v2026.12.2, openclaw/openclaw@8c9b2cb02e839b61a73c9ed0c605fb02f49f51c7\n${attribution}</template><main id="root"></main><script>${script}</script></body></html>`;
+const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; ${filesPanel ? "worker-src blob:; frame-src blob:; " : ""}form-action 'none'; base-uri 'none'"><style>${css}\n${frameCss}</style></head><body><template id="openclaw-licenses">OpenClaw v2026.12.2, openclaw/openclaw@8c9b2cb02e839b61a73c9ed0c605fb02f49f51c7\n${attribution}</template><main id="root"></main><script>${script}</script></body></html>`;
 await NodeFSP.mkdir(dest, { recursive: true });
-await NodeFSP.writeFile(NodePath.join(dest, "panel.html"), html);
-await NodeFSP.writeFile(NodePath.join(dest, "THIRD_PARTY_NOTICES.md"), notices.source);
+await NodeFSP.writeFile(NodePath.join(dest, filesPanel ? "files.html" : "panel.html"), html);
+await NodeFSP.writeFile(
+  NodePath.join(dest, filesPanel ? "FILES_THIRD_PARTY_NOTICES.md" : "THIRD_PARTY_NOTICES.md"),
+  notices.source,
+);
 await NodeFSP.copyFile(NodePath.join(source, "LICENSE"), NodePath.join(dest, "LICENSE"));
 const upstream = async (file) =>
   (
@@ -150,7 +231,11 @@ const namespaces = new Set([
 ]);
 const translations = new Map(
   [...flattenTranslations(loadControlUiSourceCatalog())].filter(([key]) =>
-    namespaces.has(key.split(".")[0]),
+    filesPanel
+      ? /^(chat\.(workspaceFiles|detailPanel|sidePanel|attachments|fileReader)|common\.|actions\.|filePreview\.|codeBlock\.|timeAgo\.|diff\.)/.test(
+          key,
+        )
+      : namespaces.has(key.split(".")[0]),
   ),
 );
 for (const locale of ["zh-CN", "ja-JP", "de", "es", "fr", "ko", "sv", "ru", "pt-BR"]) {
@@ -158,5 +243,8 @@ for (const locale of ["zh-CN", "ja-JP", "de", "es", "fr", "ko", "sv", "ru", "pt-
     NodePath.join(ui, "src/i18n/.i18n", locale + ".tm.jsonl"),
   );
   const catalog = materializeControlUiLocaleCatalog(translations, memory);
-  await NodeFSP.writeFile(NodePath.join(dest, locale + ".json"), JSON.stringify(catalog) + "\n");
+  await NodeFSP.writeFile(
+    NodePath.join(dest, (filesPanel ? "files-" : "") + locale + ".json"),
+    JSON.stringify(catalog) + "\n",
+  );
 }

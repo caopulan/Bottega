@@ -10,6 +10,7 @@ import { useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ensureLocalApi } from "~/localApi";
 import { useTheme } from "~/hooks/useTheme";
+import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -20,7 +21,10 @@ import { Button } from "../../ui/button";
 import { OpenClawJobsView } from "./OpenClawManagement";
 import { ClawNotice, type AgentTarget } from "./shared";
 
-const loadDocument = () => import("@t3tools/client-runtime/openClawPanel/document.html?raw");
+const loadDocument = (files: boolean) =>
+  files
+    ? import("@t3tools/client-runtime/openClawPanel/files.html?raw")
+    : import("@t3tools/client-runtime/openClawPanel/document.html?raw");
 
 type Props = AgentTarget & {
   page: OpenClawPanelPage;
@@ -34,9 +38,15 @@ export function OpenClawDashboard(props: Props) {
   const gt = useGT();
   const language = useLocale();
   const { resolvedTheme } = useTheme();
-  const allowed = useAtomValue(serverEnvironment.openClawPanelRequest.permissionAtom(env));
+  const input = page === "files" ? { ...agent, fileSession: props.sessionKey } : agent;
+  const allowed = useAtomValue(
+    serverEnvironment.openClawPanelRequest.permissionAtom(
+      env,
+      page === "files" ? { ...input, method: "sessions.files.list" } : input,
+    ),
+  );
   const query = useEnvironmentQuery(
-    allowed ? serverEnvironment.openClawPanel({ environmentId: env, input: agent }) : null,
+    allowed ? serverEnvironment.openClawPanel({ environmentId: env, input }) : null,
   );
   const [attempt, setAttempt] = useState(0);
   if (!allowed || !query.data || query.error) {
@@ -62,6 +72,7 @@ export function OpenClawDashboard(props: Props) {
         agent.bindingId,
         agent.agentId,
         language,
+        page === "files" ? props.sessionKey : null,
         query.data.generation,
         attempt,
       ])}
@@ -92,6 +103,8 @@ function PanelFrame({
 }) {
   const gt = useGT();
   const frame = useRef<HTMLIFrameElement>(null);
+  const base = useEnvironmentHttpBaseUrl(env);
+  const transferScope = useRef<AbortController | null>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const forwardPanelKey = useStableCallback((event: KeyboardEvent) => {
     const host = frame.current;
@@ -133,6 +146,7 @@ function PanelFrame({
     });
     if (!host.dispatchEvent(forwarded)) event.preventDefault();
   });
+  const files = page === "files";
   const [html, setHtml] = useState("");
   const [error, setError] = useState("");
   const execute = useAtomCommand(serverEnvironment.openClawPanelRequest, { reportFailure: false });
@@ -154,17 +168,39 @@ function PanelFrame({
         page,
         sessionKey,
         agentId: agent.agentId,
+        ...(page === "files"
+          ? { fileDraftScope: JSON.stringify([env, agent.bindingId, agent.agentId, sessionKey]) }
+          : {}),
         language,
         dark,
         platform: "macos",
         hello: state.hello,
       },
       request: async (args) => {
-        const result = await execute({ environmentId: env, input: { ...agent, ...args } });
+        const result = await execute({
+          environmentId: env,
+          input: { ...agent, ...(page === "files" ? { fileSession: sessionKey } : {}), ...args },
+        });
         if (result._tag === "Failure") throw squashAtomCommandFailure(result);
         return result.value;
       },
       openSession,
+      ...(base && transferScope.current
+        ? {
+            fileTransfer: {
+              base,
+              fetch: window.fetch.bind(window),
+              signal: transferScope.current.signal,
+              save: async (url: string, filename: string) => {
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = filename;
+                link.rel = "noreferrer";
+                link.click();
+              },
+            },
+          }
+        : {}),
       openExternal: (url) =>
         void ensureLocalApi()
           .shell.openExternal(url)
@@ -175,8 +211,9 @@ function PanelFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the guest listener before loading its document
   useEffect(() => {
     const scope = new AbortController();
+    transferScope.current = scope;
     window.addEventListener("message", receive, { signal: scope.signal });
-    void loadDocument().then(
+    void loadDocument(files).then(
       ({ default: document }) => {
         if (!scope.signal.aborted) setHtml(document);
       },
@@ -185,7 +222,7 @@ function PanelFrame({
       },
     );
     return () => scope.abort();
-  }, []);
+  }, [files]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver Gateway events to the mounted OpenClaw document
   useEffect(() => {
     if (state.event) frame.current?.contentWindow?.postMessage(state.event, location.origin);

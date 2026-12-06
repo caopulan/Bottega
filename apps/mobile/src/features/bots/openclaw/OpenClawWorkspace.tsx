@@ -267,6 +267,7 @@ function OpenClawToolsPane({
     else openSession(key, title, agentId);
   };
   const labels = {
+    files: gt("Files"),
     usage: gt("Usage"),
     plugins: gt("Plugins"),
     automations: gt("Automations"),
@@ -292,7 +293,10 @@ function OpenClawToolsPane({
         ]}
       />
       <View className="min-h-0 flex-1" style={{ paddingTop: top }}>
-        {section === "usage" || section === "plugins" || section === "automations" ? (
+        {section === "files" ||
+        section === "usage" ||
+        section === "plugins" ||
+        section === "automations" ? (
           <OpenClawDashboard
             env={env}
             target={target}

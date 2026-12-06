@@ -5,7 +5,15 @@ import {
   type OpenClawToolSection,
 } from "@t3tools/client-runtime/openClawChat";
 import { useGT } from "gt-react";
-import { BookOpen, CalendarClock, ChartPie, MessagesSquare, Puzzle, Wrench } from "lucide-react";
+import {
+  BookOpen,
+  CalendarClock,
+  ChartPie,
+  Folder,
+  MessagesSquare,
+  Puzzle,
+  Wrench,
+} from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import {
   workspaceTabCloseMenu,
@@ -22,6 +30,7 @@ import { isElectron } from "~/env";
 import { isEditableFocused } from "~/lib/editableFocus";
 
 const tools = {
+  files: { Icon: Folder, shortcut: "F" },
   usage: { Icon: ChartPie, shortcut: "U" },
   plugins: { Icon: Puzzle, shortcut: "P" },
   automations: { Icon: CalendarClock, shortcut: "A" },
@@ -54,6 +63,7 @@ export function OpenClawPanelTabs(props: {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const labels = {
+    files: gt("Files"),
     usage: gt("Usage"),
     plugins: gt("Plugins"),
     automations: gt("Automations"),

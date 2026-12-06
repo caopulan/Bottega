@@ -2619,7 +2619,7 @@ const WsOpenClawPanelRequestRpc = Rpc.make(WS_METHODS.openClawPanelRequest, {
   error: openClawRpcError,
 });
 const WsOpenClawPanelRpc = Rpc.make(WS_METHODS.openClawPanel, {
-  payload: OpenClaw.OpenClawAgentRef,
+  payload: OpenClaw.OpenClawPanelTarget,
   success: OpenClaw.OpenClawPanelUpdate,
   stream: true,
   error: openClawRpcError,

@@ -81,6 +81,30 @@ describe("RPC authorization scopes", () => {
     ]);
   });
 
+  it("separates conversation file reads and saves from Gateway management", () => {
+    const target = { fileSession: "agent:main:main" };
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.openClawPanelRequest, { ...target, method: "config.set" }),
+    ).toContain(AuthAccessWriteScope);
+    const read = [AuthOrchestrationReadScope, AuthFilesystemReadScope];
+    expect(clientRpcRequiredScopes(WS_METHODS.openClawPanel, target)).toEqual(read);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.openClawPanelRequest, {
+        ...target,
+        method: "sessions.files.list",
+      }),
+    ).toEqual(read);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.openClawPanelRequest, {
+        ...target,
+        method: "sessions.files.set",
+      }),
+    ).toEqual([...read, AuthFilesystemWriteScope]);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.openClawPanelRequest, { method: "config.set" }),
+    ).toContain(AuthAccessWriteScope);
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,

@@ -1,4 +1,5 @@
 import { BotRemoveInput } from "./bots.ts";
+import { isOpenClawSessionFileMethod } from "./openClaw.ts";
 import { isShowAiTabId } from "./showAi.ts";
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
@@ -181,8 +182,22 @@ export function clientRpcRequiredScopes(
   ) {
     return [AuthPreviewOperateScope, AuthAccessWriteScope];
   }
-  if (method === WS_METHODS.openClawPanel || method === WS_METHODS.openClawPanelRequest)
+  if (method === WS_METHODS.openClawPanel || method === WS_METHODS.openClawPanelRequest) {
+    if (
+      typeof input === "object" &&
+      input !== null &&
+      "fileSession" in input &&
+      typeof input.fileSession === "string" &&
+      (method === WS_METHODS.openClawPanel ||
+        ("method" in input && isOpenClawSessionFileMethod(input.method)))
+    ) {
+      const read = [AuthOrchestrationReadScope, AuthFilesystemReadScope] as const;
+      return "method" in input && input.method === "sessions.files.set"
+        ? [...read, AuthFilesystemWriteScope]
+        : read;
+    }
     return OPENCLAW_PANEL_SCOPES;
+  }
   if (method === WS_METHODS.openClawConfigure)
     return [AuthSettingsWriteScope, AuthProvidersManageScope, AuthAccessWriteScope];
   if (method === WS_METHODS.openClawManage) {

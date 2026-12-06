@@ -141,6 +141,37 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await childExit;
     if (root) await NodeFSP.rm(root, { recursive: true, force: true });
   });
+  it("reads the current workspace and preserves an external edit when Files saves an old revision", async () => {
+    const scope = { agentId: "main", sessionKey: "agent:main:files-check" };
+    await gateway.request("sessions.create", { agentId: scope.agentId, key: scope.sessionKey });
+    const name = "review.txt";
+    const path = NodePath.join(root, "workspace", name);
+    await NodeFSP.writeFile(path, "original");
+    await expect(
+      gateway.request("sessions.files.list", { ...scope, path: "", search: name }),
+    ).resolves.toMatchObject({ browser: { entries: [expect.objectContaining({ name })] } });
+    const result = await gateway.request("sessions.files.get", { ...scope, path: name });
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !("file" in result) ||
+      !result.file ||
+      typeof result.file !== "object" ||
+      !("hash" in result.file)
+    )
+      throw new Error("Missing revision for writable file.");
+    await NodeFSP.writeFile(path, "edited elsewhere");
+    await expect(
+      gateway.request("sessions.files.set", {
+        ...scope,
+        path: name,
+        expectedHash: result.file.hash,
+        content: "stale draft",
+        ...("source" in result ? { expectedSource: result.source } : {}),
+      }),
+    ).rejects.toMatchObject({ fileDetails: { type: "session_file_conflict" } });
+    expect(await NodeFSP.readFile(path, "utf8")).toBe("edited elsewhere");
+  });
   it("serves the embedded control pages from the paired Gateway, including its unadvertised usage read", async () => {
     const hello = gateway.panelHello();
     expect(hello.methods).toContain("plugins.list");

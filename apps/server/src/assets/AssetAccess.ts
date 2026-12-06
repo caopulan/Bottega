@@ -129,7 +129,15 @@ const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
   !filePath.split(/[\\/]/).some((segment) => segment.startsWith(".")) &&
   PREVIEW_ASSET_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
+const OpenClawDownloadClaims = Schema.Struct({
+  version: Schema.Literal(1),
+  kind: Schema.Literal("openclaw-download"),
+  url: Schema.String,
+  fileName: Schema.String,
+  expiresAt: Schema.Number,
+});
 const AssetClaimsSchema = Schema.Union([
+  OpenClawDownloadClaims,
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("workspace-file"),
@@ -215,6 +223,7 @@ const decodeAssetClaims = Schema.decodeUnknownOption(AssetClaimsJson);
 const encodeAssetClaims = Schema.encodeSync(AssetClaimsJson);
 
 export type ResolvedAsset =
+  | typeof OpenClawDownloadClaims.Type
   | {
       readonly kind: "file";
       readonly path: string;
@@ -966,21 +975,37 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       Math.ceil(expiresAt / HTML_ATTACHMENT_TOKEN_BUCKET_MS) * HTML_ATTACHMENT_TOKEN_BUCKET_MS;
     claims = { ...claims, expiresAt };
   }
-  const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
-  const signer = yield* AssetSigner.AssetSigner;
-  const signature = yield* signer
-    .sign(encodedPayload)
-    .pipe(
-      Effect.mapError((cause) => new AssetSigningKeyLoadError({ resource: input.resource, cause })),
-    );
-  const token = `${encodedPayload}.${signature}`;
+  const relativeUrl = yield* signAssetPath(claims, fileName).pipe(
+    Effect.mapError((cause) => new AssetSigningKeyLoadError({ resource: input.resource, cause })),
+  );
   return {
-    relativeUrl: `${ASSET_ROUTE_PREFIX}/${token}/${encodeURIComponent(fileName)}`,
+    relativeUrl,
     expiresAt,
     ...(sourcePath !== undefined ? { sourcePath } : {}),
     ...(imageDimensions !== null ? { imageDimensions } : {}),
     ...(fileRevision !== undefined ? { fileRevision } : {}),
   };
+});
+
+const signAssetPath = Effect.fn("AssetAccess.signAssetPath")(function* (
+  claims: AssetClaims,
+  fileName: string,
+) {
+  const payload = base64UrlEncode(encodeAssetClaims(claims));
+  const signer = yield* AssetSigner.AssetSigner;
+  const signature = yield* signer.sign(payload);
+  return `${ASSET_ROUTE_PREFIX}/${payload}.${signature}/${encodeURIComponent(fileName)}`;
+});
+
+export const signOpenClawDownload = Effect.fn("AssetAccess.signOpenClawDownload")(function* (
+  url: URL,
+  fileName: string,
+  expiresAt: number,
+) {
+  return yield* signAssetPath(
+    { version: 1, kind: "openclaw-download", url: url.href, fileName, expiresAt },
+    fileName,
+  );
 });
 
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
@@ -999,6 +1024,8 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
 
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
+  if (claims.kind === "openclaw-download")
+    return decodeRelativePath(relativePath) === claims.fileName ? claims : null;
 
   if (claims.kind === "attachment") {
     const config = yield* ServerConfig.ServerConfig;

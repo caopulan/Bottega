@@ -4,10 +4,13 @@ import * as NodeCrypto from "node:crypto";
 import {
   OpenClawError,
   OpenClawPanelMethod,
+  OpenClawFileErrorDetails,
+  isOpenClawSessionFileMethod,
   openClawAllows,
   type OpenClawConfigure,
   type OpenClawDirectory,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const Identity = Schema.Struct({
@@ -92,6 +95,7 @@ export interface GatewayEvent {
   readonly payload?: unknown;
 }
 export const isOpenClawError = Schema.is(OpenClawError);
+const decodeFileError = Schema.decodeUnknownOption(OpenClawFileErrorDetails);
 export function mapGatewayError(error: unknown): OpenClawError {
   if (isOpenClawError(error)) return error;
   if (!(error instanceof Error)) return new OpenClawError({ reason: "unavailable" });
@@ -340,7 +344,18 @@ export async function connectGateway(
       if (!methods.has(method) && !unadvertisedUsageReads.has(method))
         throw new OpenClawError({ reason: "unsupported" });
       return client.request<unknown>(method, params).catch((cause) => {
-        throw mapGatewayError(cause);
+        const error = mapGatewayError(cause);
+        if (
+          isOpenClawSessionFileMethod(method) &&
+          typeof cause === "object" &&
+          cause !== null &&
+          "details" in cause
+        ) {
+          const fileDetails = decodeFileError(cause.details);
+          if (Option.isSome(fileDetails))
+            throw new OpenClawError({ reason: error.reason, fileDetails: fileDetails.value });
+        }
+        throw error;
       });
     },
     async close() {

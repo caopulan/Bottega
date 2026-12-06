@@ -52,7 +52,7 @@
       // knip-schemas.test.ts writes a throwaway project to .knip-test-*, which a
       // knip run beside it in check:changed must not report.
       // Vite resolves the embedded Solid entry against the pinned OpenClaw source tree.
-      "ignore": ["npm-launcher/**", ".knip-test-*/**", "openclaw-panel/entry.jsx"],
+      "ignore": ["npm-launcher/**", ".knip-test-*/**", "openclaw-panel/{entry,files}.jsx"],
     },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.
