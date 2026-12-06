@@ -183,6 +183,7 @@ export const OpenClawChatMessage = Schema.Struct({
   text: Schema.String,
   at: Schema.Number,
   senderLabel: Optional(Schema.String),
+  source: Optional(Schema.Literal("webhook")),
   runId: Optional(Schema.String),
   presentation: Optional(
     Schema.Union([

@@ -25,7 +25,7 @@ export function AssistantMessageBody(props: ComponentProps<typeof ChatMarkdown>)
   return (
     <ChatMarkdown
       {...props}
-      lineBreaks={shouldPreserveAssistantLineBreaks(props.text)}
+      lineBreaks={props.lineBreaks ?? shouldPreserveAssistantLineBreaks(props.text)}
       headingLevelOffset={MESSAGE_HEADING_LEVEL}
     />
   );

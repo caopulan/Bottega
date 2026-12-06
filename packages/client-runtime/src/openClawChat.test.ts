@@ -13,6 +13,25 @@ import {
   reduceOpenClawChat,
 } from "./openClawChat.ts";
 
+it("keeps webhook inputs and both assistant turns visible in Zen mode", () => {
+  const reply = { role: "assistant", at: 0, text: "reply" } as const;
+  const rows = openClawHistoryRows(
+    [
+      { ...reply, id: "before" },
+      { role: "system", id: "notice", at: 0, text: "Archive ready\n12 records", source: "webhook" },
+      { ...reply, id: "after" },
+    ],
+    "zen",
+    mFallback,
+  );
+  expect(rows.map((row) => row.message.id)).toEqual(["before", "notice", "after"]);
+  expect(rows[1]?.view).toMatchObject({
+    kind: "work",
+    activity: "webhook",
+    title: "Webhook · Archive ready",
+  });
+});
+
 it("uses the same tool visibility for current and legacy history and keeps each run's final reply", () => {
   const text = { role: "assistant", at: 0, text: "reply" } as const;
   const rows: OpenClawChatMessage[] = [

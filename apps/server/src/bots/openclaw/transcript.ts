@@ -34,6 +34,7 @@ const Message = Schema.Struct({
   text,
   runId: text,
   senderLabel: text,
+  provenance: Schema.optional(Schema.Unknown),
   display: flag,
   isReasoning: flag,
   phase: text,
@@ -43,6 +44,12 @@ const Message = Schema.Struct({
   openclawRunError: Schema.optional(Schema.NullOr(Schema.Struct({ summary: text }))),
   __openclaw: Schema.optional(Metadata),
 });
+const isWebhookInput = Schema.is(
+  Schema.Struct({
+    kind: Schema.Literal("internal_system"),
+    sourceTool: Schema.Literal("hook"),
+  }),
+);
 const Activity = Schema.Struct({
   itemId: Schema.String,
   toolCallId: text,
@@ -319,6 +326,7 @@ export function projectOpenClawTranscript(
         ? "system"
         : m.role;
     if (role !== "user" && role !== "assistant" && role !== "system" && role !== "tool") continue;
+    const webhook = (role === "user" || role === "system") && isWebhookInput(m.provenance);
     if ((role === "user" && !meta?.steerTargetRunId) || meta?.kind === "reset") turn++;
     const runId = meta?.runId || m.runId;
     const sourceId = meta?.id || m.id;
@@ -340,10 +348,13 @@ export function projectOpenClawTranscript(
       presentation?: Presentation,
     ) => {
       const index = ordinal++;
+      const hookInput =
+        webhook && rowRole === role && (!presentation || presentation.kind === "content");
       rows.push({
         id: index ? id + ":" + index : id,
         at,
-        role: rowRole,
+        role: hookInput ? "system" : rowRole,
+        ...(hookInput && { source: "webhook" as const }),
         text: clip(body, limit),
         ...(presentation && { presentation }),
         ...(m.senderLabel && { senderLabel: m.senderLabel }),

@@ -19,12 +19,37 @@ const toolStatuses = {
   skipped: msg("Skipped"),
 };
 
+function messageParts(message: OpenClawChatMessage, resolve: MFunctionType) {
+  return message.presentation?.kind === "content"
+    ? message.presentation.parts.map((part, ordinal) =>
+        part.type === "text"
+          ? { ...part, key: ordinal }
+          : { ...part, key: ordinal, name: part.name || resolve(mediaLabels[part.type]) },
+      )
+    : [{ type: "text" as const, key: 0, text: message.text }];
+}
+
 function messageView(
   message: OpenClawChatMessage,
   visibility: ToolCallVisibility,
   resolve: MFunctionType,
 ) {
   const { presentation, text, role } = message;
+  if (message.source === "webhook") {
+    const preview = (
+      message.senderLabel?.trim() ||
+      text.trimStart().split(/\r?\n/, 1)[0] ||
+      ""
+    ).slice(0, 160);
+    return {
+      kind: "work",
+      activity: "webhook",
+      title: [resolve(msg("Webhook")), preview].filter(Boolean).join(" · "),
+      status: "",
+      failed: false,
+      parts: messageParts(message, resolve),
+    } as const;
+  }
   if (presentation?.kind === "tool" || role === "tool") {
     const tool = presentation?.kind === "tool" ? presentation : undefined;
     const status = tool?.status;
@@ -36,7 +61,7 @@ function messageView(
       return null;
     return {
       kind: "work",
-      thinking: false,
+      activity: "tool",
       title: tool?.title || resolve(msg("Tool output")),
       status: status ? resolve(toolStatuses[status]) : "",
       failed: status === "failed" || status === "blocked",
@@ -46,7 +71,7 @@ function messageView(
     if (visibility === "zen") return null;
     return {
       kind: "work",
-      thinking: true,
+      activity: "reasoning",
       title: resolve(presentation.kind === "reasoning" ? msg("Reasoning") : msg("Progress")),
       status: "",
       failed: false,
@@ -84,15 +109,7 @@ function messageView(
         } as const;
     }
   }
-  const parts =
-    presentation?.kind === "content"
-      ? presentation.parts.map((part, ordinal) =>
-          part.type === "text"
-            ? { ...part, key: ordinal }
-            : { ...part, key: ordinal, name: part.name || resolve(mediaLabels[part.type]) },
-        )
-      : [{ type: "text" as const, key: 0, text }];
-  return { kind: "message", user: role === "user", parts } as const;
+  return { kind: "message", user: role === "user", parts: messageParts(message, resolve) } as const;
 }
 
 export type OpenClawMessageView = NonNullable<ReturnType<typeof messageView>>;
@@ -109,7 +126,12 @@ export function openClawHistoryRows(
   const replies = new Set<string>();
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]!;
-    if (row.message.role === "user" || row.message.presentation?.kind === "reset") replies.clear();
+    if (
+      row.message.role === "user" ||
+      row.message.source === "webhook" ||
+      row.message.presentation?.kind === "reset"
+    )
+      replies.clear();
     if (row.view.kind === "message" && !row.view.user) {
       const run = row.message.runId ?? "";
       row.showMeta = !replies.has(run);

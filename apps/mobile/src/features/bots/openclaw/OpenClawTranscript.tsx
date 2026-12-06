@@ -34,13 +34,76 @@ const mediaIcons = {
   attachment_error: "exclamationmark.triangle",
 } as const;
 
+function MessageContent({
+  parts,
+  role = "assistant",
+  styles,
+}: {
+  parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
+  role?: "user" | "assistant" | "webhook";
+  styles: MarkdownStyleSets;
+}) {
+  const user = role === "user";
+  return parts.map((p) =>
+    p.type === "text" ? (
+      <SelectableMarkdownText
+        key={p.key}
+        markdown={p.text}
+        preserveSoftBreaks={role !== "assistant"}
+        textStyle={(user ? styles.user : styles.assistant).nativeTextStyle}
+      />
+    ) : (
+      <View key={p.key} className="flex-row items-center gap-2 py-1">
+        <SymbolView
+          name={mediaIcons[p.type]}
+          size={16}
+          tintColor={user ? styles.user.nativeTextStyle.color : styles.subtleIcon}
+        />
+        <AppText
+          selectable
+          className={user ? "shrink text-sm text-user-bubble-foreground" : "shrink text-sm"}
+        >
+          {p.name}
+        </AppText>
+      </View>
+    ),
+  );
+}
+
+function MessageMeta({
+  text,
+  time,
+  styles,
+}: {
+  text: string;
+  time: string;
+  styles: MarkdownStyleSets;
+}) {
+  const gt = useGT();
+  return (
+    <View className="mt-1 flex-row items-center gap-1">
+      {time ? <AppText className="text-xs text-foreground-muted">{time}</AppText> : null}
+      {text ? (
+        <CopyTextButton
+          accessibilityLabel={gt("Copy message")}
+          text={text}
+          tintColor={styles.subtleIcon}
+          buttonSize={44}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function ActivityRow({
   view,
   text,
+  time,
   styles,
 }: {
   view: Extract<OpenClawMessageView, { kind: "work" }>;
   text: string;
+  time: string;
   styles: MarkdownStyleSets;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -57,7 +120,13 @@ function ActivityRow({
       >
         <WorkLogIconSlot>
           <SymbolView
-            name={view.thinking ? "brain" : "wrench.and.screwdriver"}
+            name={
+              view.activity === "webhook"
+                ? "envelope.badge"
+                : view.activity === "reasoning"
+                  ? "brain"
+                  : "wrench.and.screwdriver"
+            }
             tintColor={color}
             size={16}
           />
@@ -77,7 +146,12 @@ function ActivityRow({
       </WorkLogPressable>
       {expanded && !!text && (
         <View className="pb-2 pl-7 pt-1">
-          {view.thinking ? (
+          {view.activity === "webhook" ? (
+            <>
+              <MessageContent parts={view.parts} role="webhook" styles={styles} />
+              <MessageMeta text={text} time={time} styles={styles} />
+            </>
+          ) : view.activity === "reasoning" ? (
             <SelectableMarkdownText markdown={text} textStyle={styles.assistant.nativeTextStyle} />
           ) : (
             <AppText selectable className="font-mono text-xs">
@@ -103,32 +177,10 @@ function MessageRow({
   styles: MarkdownStyleSets;
   showMeta?: boolean;
 }) {
-  const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const color = styles.userBubble;
-  const content = view.parts.map((p) =>
-    p.type === "text" ? (
-      <SelectableMarkdownText
-        key={p.key}
-        markdown={p.text}
-        preserveSoftBreaks={view.user}
-        textStyle={(view.user ? styles.user : styles.assistant).nativeTextStyle}
-      />
-    ) : (
-      <View key={p.key} className="flex-row items-center gap-2 py-1">
-        <SymbolView
-          name={mediaIcons[p.type]}
-          size={16}
-          tintColor={view.user ? styles.user.nativeTextStyle.color : styles.subtleIcon}
-        />
-        <AppText
-          selectable
-          className={view.user ? "shrink text-sm text-user-bubble-foreground" : "shrink text-sm"}
-        >
-          {p.name}
-        </AppText>
-      </View>
-    ),
+  const content = (
+    <MessageContent parts={view.parts} role={view.user ? "user" : "assistant"} styles={styles} />
   );
   return (
     <View className={view.user ? "items-end" : "min-w-0"}>
@@ -151,19 +203,7 @@ function MessageRow({
       ) : (
         content
       )}
-      {showMeta && (
-        <View className="mt-1 flex-row items-center gap-1">
-          {time ? <AppText className="text-xs text-foreground-muted">{time}</AppText> : null}
-          {message.text ? (
-            <CopyTextButton
-              accessibilityLabel={gt("Copy message")}
-              text={message.text}
-              tintColor={styles.subtleIcon}
-              buttonSize={44}
-            />
-          ) : null}
-        </View>
-      )}
+      {showMeta && <MessageMeta text={message.text} time={time} styles={styles} />}
     </View>
   );
 }
@@ -201,15 +241,24 @@ export function OpenClawTranscript({
               ) : null}
             </ThreadContextDivider>
           );
+        const time = message.at > 0 ? formatTime(new Date(message.at).toJSON() ?? "") : "";
         if (view.kind === "work")
-          return <ActivityRow key={message.id} view={view} text={message.text} styles={styles} />;
+          return (
+            <ActivityRow
+              key={message.id}
+              view={view}
+              text={message.text}
+              time={time}
+              styles={styles}
+            />
+          );
         return (
           <MessageRow
             key={message.id}
             view={view}
             message={message}
             showMeta={showMeta}
-            time={message.at > 0 ? formatTime(new Date(message.at).toJSON() ?? "") : ""}
+            time={time}
             styles={styles}
           />
         );

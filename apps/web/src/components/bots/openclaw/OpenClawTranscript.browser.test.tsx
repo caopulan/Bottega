@@ -3,6 +3,33 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 
+it("opens a webhook in the timeline and keeps the assistant response separate", async () => {
+  await using screen = await render(
+    <OpenClawTranscript
+      messages={[
+        {
+          id: "hook",
+          role: "system",
+          source: "webhook",
+          text: "Import finished\n\n**Report available**\n[View report](https://example.org/report)",
+          at: 0,
+        },
+        { id: "reply", role: "assistant", text: "I checked the report.", at: 0 },
+      ]}
+    />,
+  );
+  const notice = screen.getByRole("button", { name: "Webhook · Import finished" });
+  await expect.element(notice).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("I checked the report.")).toBeVisible();
+  expect(screen.container.querySelector("[data-user-message-bubble]")).toBeNull();
+  await userEvent.click(notice);
+  await expect.element(screen.getByText("Report available")).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "View report" })).toBeVisible();
+  expect(screen.container.querySelector("strong + br")).not.toBeNull();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(notice).toHaveAttribute("aria-expanded", "false");
+});
+
 it("renders legacy messages, tools and streaming Markdown through the conversation components", async () => {
   await using screen = await render(
     <OpenClawTranscript

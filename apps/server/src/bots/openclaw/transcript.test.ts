@@ -1,6 +1,31 @@
 import { expect, it } from "@effect/vitest";
 import { readRecordedHistory } from "./conversations.ts";
 
+it("attributes visible hook inputs by Gateway provenance and leaves user quotations and replies alone", () => {
+  const text = "Hook: Release\nThe build is ready.";
+  const provenance = { kind: "internal_system", sourceTool: "hook" };
+  const { messages } = readRecordedHistory({
+    messages: [
+      { role: "user", content: text, provenance, timestamp: 123 },
+      { role: "user", content: text },
+      { role: "user", content: text, provenance: { kind: "external_user", sourceTool: "hook" } },
+      {
+        role: "assistant",
+        content: text,
+        provenance: { kind: "inter_session", sourceTool: "sessions_send" },
+      },
+      { role: "user", content: "hidden", provenance, display: false },
+    ],
+  });
+  expect(messages.map(({ role, source }) => [role, source])).toEqual([
+    ["system", "webhook"],
+    ["user", undefined],
+    ["user", undefined],
+    ["assistant", undefined],
+  ]);
+  expect(messages[0]).toMatchObject({ text, at: 123 });
+});
+
 it("keeps mixed messages in order and joins a tool's history activity to its result", () => {
   const { messages } = readRecordedHistory({
     messages: [

@@ -15,6 +15,7 @@ import {
   ImageIcon,
   VideoIcon,
   WrenchIcon,
+  WebhookIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -34,16 +35,83 @@ const mediaIcons = {
   attachment_error: FileWarningIcon,
 };
 
+function MessageContent({
+  parts,
+  role = "assistant",
+  streaming = false,
+}: {
+  parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
+  role?: "user" | "assistant" | "webhook";
+  streaming?: boolean;
+}) {
+  return parts.map((p) => {
+    if (p.type === "text")
+      return role === "user" ? (
+        <CollapsibleUserMessageBody key={p.key} text={p.text} />
+      ) : (
+        <AssistantMessageBody
+          key={p.key}
+          text={p.text}
+          cwd={undefined}
+          parseRawHtml={false}
+          isStreaming={streaming}
+          {...(role === "webhook" && { lineBreaks: true })}
+          renderInsights
+        />
+      );
+    const Icon = mediaIcons[p.type];
+    return (
+      <div key={p.key} className="flex min-w-0 items-center gap-2 py-1 text-sm">
+        <Icon className="size-4 shrink-0" />
+        <span className="break-all">{p.name}</span>
+      </div>
+    );
+  });
+}
+
+function MessageMeta({
+  message,
+  timestampFormat,
+  hover = false,
+}: {
+  message: OpenClawChatMessage;
+  timestampFormat: TimestampFormat;
+  hover?: boolean;
+}) {
+  const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-1 text-xs",
+        hover &&
+          "opacity-0 transition-opacity group-focus-within/timeline-row:opacity-100 group-hover/timeline-row:opacity-100 pointer-coarse:opacity-100",
+      )}
+    >
+      {createdAt && (
+        <TimelineRowTimestamp
+          alwaysVisible
+          createdAt={createdAt}
+          timestampFormat={timestampFormat}
+        />
+      )}
+      {message.text && <MessageCopyButton text={message.text} variant="ghost" />}
+    </div>
+  );
+}
+
 function ActivityRow({
   view,
-  text,
+  message,
+  timestampFormat,
 }: {
   view: Extract<OpenClawMessageView, { kind: "work" }>;
-  text: string;
+  message: OpenClawChatMessage;
+  timestampFormat: TimestampFormat;
 }) {
+  const { text } = message;
   const [expanded, setExpanded] = useState(false);
   const id = useId();
-  const Icon = view.thinking ? BrainIcon : WrenchIcon;
+  const Icon = { webhook: WebhookIcon, reasoning: BrainIcon, tool: WrenchIcon }[view.activity];
   const icon = <Icon className="size-3.5 text-muted-foreground" />;
   const label = <span className={cn(view.failed && "text-destructive")}>{view.title}</span>;
   const status = view.status && (
@@ -73,7 +141,12 @@ function ActivityRow({
       <div id={id}>
         {expanded && (
           <WorkLogDetails>
-            {view.thinking ? (
+            {view.activity === "webhook" ? (
+              <>
+                <MessageContent parts={view.parts} role="webhook" />
+                <MessageMeta message={message} timestampFormat={timestampFormat} />
+              </>
+            ) : view.activity === "reasoning" ? (
               <AssistantMessageBody text={text} cwd={undefined} parseRawHtml={false} />
             ) : (
               <pre className="whitespace-pre-wrap break-words font-mono text-xs">{text}</pre>
@@ -102,40 +175,15 @@ function MessageRow({
   const author =
     message.senderLabel ||
     (view.user ? gt("You", { $context: "author of the user's own message" }) : "OpenClaw");
-  const content = view.parts.map((p) => {
-    if (p.type === "text")
-      return view.user ? (
-        <CollapsibleUserMessageBody key={p.key} text={p.text} />
-      ) : (
-        <AssistantMessageBody
-          key={p.key}
-          text={p.text}
-          cwd={undefined}
-          parseRawHtml={false}
-          isStreaming={streaming}
-          renderInsights
-        />
-      );
-    const Icon = mediaIcons[p.type];
-    return (
-      <div key={p.key} className="flex min-w-0 items-center gap-2 py-1 text-sm">
-        <Icon className="size-4 shrink-0" />
-        <span className="break-all">{p.name}</span>
-      </div>
-    );
-  });
-  const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
+  const content = (
+    <MessageContent
+      parts={view.parts}
+      role={view.user ? "user" : "assistant"}
+      streaming={streaming}
+    />
+  );
   const footer = showMeta && (
-    <div className="flex items-center gap-1 text-xs opacity-0 transition-opacity group-focus-within/timeline-row:opacity-100 group-hover/timeline-row:opacity-100 pointer-coarse:opacity-100">
-      {createdAt && (
-        <TimelineRowTimestamp
-          alwaysVisible
-          createdAt={createdAt}
-          timestampFormat={timestampFormat}
-        />
-      )}
-      {message.text && <MessageCopyButton text={message.text} variant="ghost" />}
-    </div>
+    <MessageMeta message={message} timestampFormat={timestampFormat} hover />
   );
   const sender = message.senderLabel && (
     <span className="text-xs text-muted-foreground">{message.senderLabel}</span>
@@ -182,7 +230,14 @@ export function OpenClawTranscript({
             />
           );
         if (view.kind === "work")
-          return <ActivityRow key={message.id} text={message.text} view={view} />;
+          return (
+            <ActivityRow
+              key={message.id}
+              message={message}
+              timestampFormat={timestampFormat}
+              view={view}
+            />
+          );
         return (
           <MessageRow
             key={message.id}
