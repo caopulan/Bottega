@@ -33,7 +33,7 @@ export const OpenClawConfigure = Schema.Union([
 ]);
 export const OpenClawAgent = Schema.Struct({ id: Id, name: Schema.String });
 const OpenClawActivity = Schema.Struct({
-  kind: Schema.Literals(["running", "unread"]),
+  kind: Schema.Literals(["needs_you", "running", "failed", "unread"]),
   sessionKey: Key,
 });
 export const OpenClawDirectory = Schema.Struct({

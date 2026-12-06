@@ -45,19 +45,34 @@ function OpenClawProjectRow({
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const search = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   const active = search?.env === env && search.claw === bindingId && search.agent === agent.agentId;
-  const unread = agent.status === "unread";
+  const frame =
+    agent.status === "needs_you"
+      ? "approval"
+      : agent.status === "failed"
+        ? "failed"
+        : agent.status === "unread"
+          ? "done"
+          : undefined;
+  const statusLabel =
+    agent.status === "needs_you"
+      ? gt("Needs you")
+      : agent.status === "failed"
+        ? gt("Failed")
+        : agent.status === "unread"
+          ? gt("New message")
+          : null;
   return (
     <Link
-      ref={unread ? observeVisibleAnimation : undefined}
+      ref={frame ? observeVisibleAnimation : undefined}
       to="/bots"
       search={agentSearch({ env, agent: { bindingId, agentId: agent.agentId } }, agent.sessionKey)}
       onClick={compact && isMobile ? () => setOpenMobile(false) : undefined}
       aria-current={active ? "page" : undefined}
       aria-label={
-        unread ? [agent.label, hostLabel, gt("New message")].filter(Boolean).join(", ") : undefined
+        statusLabel ? [agent.label, hostLabel, statusLabel].filter(Boolean).join(", ") : undefined
       }
-      data-sidebar-row={unread ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
-      data-session-status={unread ? "done" : undefined}
+      data-sidebar-row={frame ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
+      data-session-status={frame}
       className={`relative flex min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
     >
       <ClawAvatar small={compact} />

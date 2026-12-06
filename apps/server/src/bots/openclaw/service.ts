@@ -93,7 +93,8 @@ const inputUpdate = (e: GatewayEvent) =>
   e.event.startsWith("question.") ||
   e.event.startsWith("approval.") ||
   e.event.startsWith("exec.approval.") ||
-  e.event.startsWith("plugin.approval.");
+  e.event.startsWith("plugin.approval.") ||
+  e.event.startsWith("openclaw.approval.");
 const serverUpdate = (e: GatewayEvent) => e.event === "t3.connection" || e.event === "t3.resync";
 
 const make = Effect.gen(function* () {
@@ -251,12 +252,14 @@ const make = Effect.gen(function* () {
     serverUpdate(e) || e.event === "agents.changed" || e.event === "config.changed";
   const directory = yield* Stream.suspend(() => {
     const activity = makeOpenClawActivity();
+    const pendingInput = new Set<string>();
     let roster: Awaited<ReturnType<ActiveGateway["operations"]["agents"]>> | undefined;
     let needsSnapshot = true;
     let owner: ActiveGateway | null = null;
     return events(
       (e) =>
         rosterChanged(e) ||
+        inputUpdate(e) ||
         e.event === "sessions.changed" ||
         e.event === "session.message" ||
         e.event === "t3.session.changed",
@@ -284,11 +287,26 @@ const make = Effect.gen(function* () {
               await activity.load(a.gateway.request);
               needsSnapshot = false;
             }
+            if (reload || inputUpdate(event) || event.event === "t3.session.changed") {
+              const checks = await Promise.all(
+                (roster ?? []).map(async (agent) => {
+                  const sessionKey = agent.mainSessionKey ?? `agent:${agent.id}:main`;
+                  return [
+                    sessionKey,
+                    await a.operations.needsInput({ agentId: agent.id, sessionKey }),
+                  ] as const;
+                }),
+              );
+              pendingInput.clear();
+              for (const [sessionKey, needed] of checks) if (needed) pendingInput.add(sessionKey);
+            }
             return {
               ...status,
               agents: (roster ?? []).map((agent) => {
                 const sessionKey = agent.mainSessionKey ?? `agent:${agent.id}:main`;
-                const status = activity.sessionStatus(agent.id, sessionKey);
+                const status = pendingInput.has(sessionKey)
+                  ? "needs_you"
+                  : activity.sessionStatus(agent.id, sessionKey);
                 if (!status) return agent;
                 return {
                   ...agent,

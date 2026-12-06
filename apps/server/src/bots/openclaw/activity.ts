@@ -10,12 +10,29 @@ const Session = Schema.Struct({
   unread: flag,
   hasActiveRun: flag,
   activeRunIds: Schema.optional(Schema.Array(Schema.String)),
-  lastActivityAt: integer,
+  status: text,
+  lastReadAt: integer,
   updatedAt: integer,
+  endedAt: integer,
+  suppressErrorNotice: flag,
 });
 const Page = Schema.Struct({ sessions: Schema.Array(Session), hasMore: flag, nextOffset: integer });
 const readEvent = Schema.decodeUnknownOption(Schema.Struct({ session: Session }));
 type Status = NonNullable<OpenClawDirectoryAgent["mainStatus"]>;
+
+export function hasOpenClawFailureNotice(row: {
+  readonly status?: string | null | undefined;
+  readonly suppressErrorNotice?: boolean | null | undefined;
+  readonly lastReadAt?: number | null | undefined;
+  readonly updatedAt?: number | null | undefined;
+  readonly endedAt?: number | null | undefined;
+}) {
+  return (
+    (row.status === "failed" || row.status === "timeout") &&
+    !row.suppressErrorNotice &&
+    (row.lastReadAt == null || (row.endedAt ?? row.updatedAt ?? 0) > row.lastReadAt)
+  );
+}
 
 export function makeOpenClawActivity() {
   const sessions = new Map<string, Map<string, Status>>();
@@ -24,13 +41,15 @@ export function makeOpenClawActivity() {
     if (!agent) return;
     const entries = sessions.get(agent);
     const active = row.hasActiveRun || row.activeRunIds?.length;
-    if (row.archived || !(active || row.unread)) {
+    const failed = hasOpenClawFailureNotice(row);
+    const unread = row.unread === true && row.status !== "failed" && row.status !== "timeout";
+    if (row.archived || !(active || failed || unread)) {
       entries?.delete(row.key);
       if (!entries?.size) sessions.delete(agent);
       return;
     }
     const byKey = entries ?? new Map<string, Status>();
-    byKey.set(row.key, active ? "running" : "unread");
+    byKey.set(row.key, active ? "running" : failed ? "failed" : "unread");
     if (!entries) sessions.set(agent, byKey);
   }
   return {

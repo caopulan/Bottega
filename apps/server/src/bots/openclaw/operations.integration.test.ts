@@ -345,6 +345,8 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     const alternative = await operations.chat(wrong);
     expect(alternative.questions).toHaveLength(0);
     expect(alternative.approvals).toHaveLength(0);
+    await expect(operations.needsInput(source)).resolves.toBe(true);
+    await expect(operations.needsInput(wrong)).resolves.toBe(false);
     const answer = {
       kind: "question",
       id: question.id,
@@ -368,6 +370,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     const closed = await operations.chat(source);
     expect(closed.questions).toHaveLength(0);
     expect(closed.approvals).toHaveLength(0);
+    await expect(operations.needsInput(source)).resolves.toBe(false);
     await expect(gateway.request("question.get", { id: question.id })).resolves.toMatchObject({
       question: { status: "answered", answers: { answers: { choice: ["chosen"] } } },
     });

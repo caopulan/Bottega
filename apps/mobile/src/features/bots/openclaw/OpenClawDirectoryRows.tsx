@@ -62,7 +62,12 @@ export function OpenClawDirectoryRows({
   const term = query.trim().toLowerCase();
   const agents = openClawDirectoryRows(data.agents, term);
   const bindingId = data.bindingId;
-  const labels = { running: gt("Running"), unread: gt("New message") };
+  const labels = {
+    needs_you: gt("Needs you"),
+    running: gt("Running"),
+    failed: gt("Failed"),
+    unread: gt("New message"),
+  };
   return (
     <View className="gap-0.5">
       {!term && (compact ? bindingId && !agents.length : canConfigure || bindingId) && (
@@ -76,6 +81,14 @@ export function OpenClawDirectoryRows({
       {bindingId &&
         agents.map((agent) => {
           const status = agent.status && labels[agent.status];
+          const frame =
+            agent.status === "needs_you"
+              ? "approval"
+              : agent.status === "failed"
+                ? "failed"
+                : agent.status === "unread"
+                  ? "done"
+                  : undefined;
           const open = () =>
             go({ view: "chat", bindingId, agentId: agent.agentId, sessionKey: agent.sessionKey });
           if (!compact)
@@ -94,10 +107,10 @@ export function OpenClawDirectoryRows({
               accessibilityRole="button"
               accessibilityLabel={[agent.label, status].filter(Boolean).join(", ")}
               accessibilityState={{ selected: selectedAgent === agent.agentId }}
-              className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${selectedAgent === agent.agentId ? "bg-thread-selected" : ""} ${agent.status === "unread" ? "overflow-hidden" : ""}`}
+              className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${selectedAgent === agent.agentId ? "bg-thread-selected" : ""} ${frame ? "overflow-hidden" : ""}`}
               onPress={open}
             >
-              {agent.status === "unread" && <SidebarSessionFrame kind="done" active={false} />}
+              {frame && <SidebarSessionFrame kind={frame} active={false} />}
               <SymbolView
                 name="robot"
                 size={16}

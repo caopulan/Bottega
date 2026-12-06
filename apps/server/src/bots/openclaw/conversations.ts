@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, invalid, read, scopedKey, text, type GatewayRequest } from "./wire.ts";
 import { GatewayTranscript, projectOpenClawTranscript } from "./transcript.ts";
+import { hasOpenClawFailureNotice } from "./activity.ts";
 
 const isOpenClawError = Schema.is(OpenClawError);
 const strings = Schema.Array(Schema.String);
@@ -44,9 +45,13 @@ const History = Schema.Struct({
       activeRunIds: Schema.optional(strings),
       agentId: text,
       unread: flag,
+      status: text,
+      suppressErrorNotice: flag,
       markedUnreadAt: integer,
+      lastReadAt: integer,
       lastActivityAt: integer,
       updatedAt: integer,
+      endedAt: integer,
     }),
   ),
   inFlightRun: Schema.optional(Schema.Struct({ runId: Schema.String, text })),
@@ -312,17 +317,22 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
     ]);
     const activeRunIds = new Set(h.sessionInfo?.activeRunIds ?? []);
     if (h.inFlightRun) activeRunIds.add(h.inFlightRun.runId);
+    const failureNotice = hasOpenClawFailureNotice(h.sessionInfo ?? {});
     return {
       sessionKey: h.sessionKey,
       sessionId: h.sessionId ?? null,
       messages: projectOpenClawTranscript(h),
       activeRunIds: [...activeRunIds],
       active: activeRunIds.size > 0 || h.sessionInfo?.hasActiveRun === true,
-      ...(h.sessionInfo?.unread && h.sessionId && !input.before
+      ...(h.sessionInfo && (h.sessionInfo.unread || failureNotice) && h.sessionId && !input.before
         ? {
             readMarker: {
               markedUnreadAt: h.sessionInfo.markedUnreadAt ?? null,
-              activityAt: h.sessionInfo.lastActivityAt ?? h.sessionInfo.updatedAt ?? 0,
+              activityAt:
+                h.sessionInfo.endedAt ??
+                h.sessionInfo.lastActivityAt ??
+                h.sessionInfo.updatedAt ??
+                0,
             },
           }
         : {}),
@@ -359,6 +369,10 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
             .join("\n"),
         })),
     };
+  }
+  async function needsInput(target: Target) {
+    const result = await pending(target);
+    return result.prompts.length > 0 || result.approvals.length > 0;
   }
   async function ensureSession(input: {
     agentId: string;
@@ -561,5 +575,5 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
       ? { status: "unavailable", preview: "" }
       : { status: "done", preview: (recovered.outputText ?? "").slice(0, 2000) };
   }
-  return { sessions, chat, ensureSession, operate, runResult };
+  return { sessions, chat, needsInput, ensureSession, operate, runResult };
 }
