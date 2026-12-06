@@ -3,6 +3,38 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 
+it("distinguishes two notices from one sender and expands them independently", async () => {
+  const origin = {
+    role: "system",
+    source: "webhook",
+    senderLabel: "Build service",
+    at: 0,
+  } as const;
+  await using screen = await render(
+    <OpenClawTranscript
+      messages={[
+        {
+          ...origin,
+          id: "archive",
+          text: "Release archived\n\nThe archive contains twelve files.",
+        },
+        { ...origin, id: "review", text: "Review requested\n\nTwo files need a review." },
+      ]}
+    />,
+  );
+  const archive = screen.getByRole("button", { name: /Release archived/ });
+  const review = screen.getByRole("button", { name: /Review requested/ });
+  await expect.element(archive).toHaveAttribute("aria-expanded", "false");
+  await expect.element(review).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(archive);
+  await expect.element(screen.getByText("The archive contains twelve files.")).toBeVisible();
+  await expect.element(review).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(review);
+  await userEvent.click(archive);
+  await expect.element(review).toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByText("Two files need a review.")).toBeVisible();
+});
+
 it("opens a webhook in the timeline and keeps the assistant response separate", async () => {
   await using screen = await render(
     <OpenClawTranscript
@@ -23,11 +55,50 @@ it("opens a webhook in the timeline and keeps the assistant response separate", 
   await expect.element(screen.getByText("I checked the report.")).toBeVisible();
   expect(screen.container.querySelector("[data-user-message-bubble]")).toBeNull();
   await userEvent.click(notice);
+  expect(screen.getByText("Import finished", { exact: true }).elements()).toHaveLength(1);
   await expect.element(screen.getByText("Report available")).toBeVisible();
   await expect.element(screen.getByRole("link", { name: "View report" })).toBeVisible();
   expect(screen.container.querySelector("strong + br")).not.toBeNull();
   await userEvent.keyboard("{Enter}");
   await expect.element(notice).toHaveAttribute("aria-expanded", "false");
+});
+
+it("opens an attachment-only notice and leaves an empty notice static", async () => {
+  await using screen = await render(
+    <OpenClawTranscript
+      messages={[
+        {
+          id: "files",
+          role: "system",
+          source: "webhook",
+          text: "",
+          at: 0,
+          presentation: {
+            kind: "content",
+            parts: [
+              { type: "file", name: "weekly.csv" },
+              { type: "image", name: "chart.png" },
+            ],
+          },
+        },
+        {
+          id: "empty",
+          role: "system",
+          source: "webhook",
+          senderLabel: "Empty feed",
+          text: "",
+          at: 0,
+        },
+      ]}
+    />,
+  );
+  const files = screen.getByRole("button", { name: /weekly\.csv.*2 attachments/ });
+  await expect.element(files).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: /Empty feed/ }).elements()).toHaveLength(0);
+  await userEvent.click(files);
+  await expect.element(screen.getByText("chart.png")).toBeVisible();
+  expect(screen.getByText("weekly.csv", { exact: true }).elements()).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Copy message" }).elements()).toHaveLength(0);
 });
 
 it("renders legacy messages, tools and streaming Markdown through the conversation components", async () => {

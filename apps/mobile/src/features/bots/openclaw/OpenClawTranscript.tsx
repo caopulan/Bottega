@@ -1,15 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   openClawHistoryRows,
   type OpenClawMessageView,
 } from "@t3tools/client-runtime/openClawTranscript";
-import type { OpenClawChat, OpenClawChatMessage } from "@t3tools/contracts";
+import type { EnvironmentId, OpenClawChat, OpenClawChatMessage } from "@t3tools/contracts";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { AsyncResult } from "effect/reactivity";
+import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { cn } from "../../../lib/cn";
+import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
+import { tryOpenWebLink } from "../../../lib/openExternalUrl";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { resolveThreadLink } from "../../../state/entities";
+import { useOpenThreadLink } from "../../threads/useOpenThreadLink";
+import { webhookLinkFooter } from "./webhookLinks";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { CollapsibleUserMessageBody } from "../../threads/CollapsibleUserMessageBody";
@@ -34,24 +44,66 @@ const mediaIcons = {
   attachment_error: "exclamationmark.triangle",
 } as const;
 
+function WebhookMarkdown({
+  markdown,
+  styles,
+  openLink,
+}: {
+  markdown: string;
+  styles: MarkdownStyleSets;
+  openLink: (href: string) => void;
+}) {
+  const { body, links } = webhookLinkFooter(markdown);
+  return (
+    <>
+      {body ? (
+        <SelectableMarkdownText
+          markdown={body}
+          preserveSoftBreaks
+          textStyle={styles.assistant.nativeTextStyle}
+          onLinkPress={openLink}
+        />
+      ) : null}
+      {links.map((link) => (
+        <Pressable
+          key={link.offset}
+          accessibilityRole="link"
+          accessibilityLabel={link.label}
+          onPress={() => openLink(link.href)}
+          onLongPress={() => copyTextWithHaptic(link.href)}
+          className="min-h-[44px] min-w-[44px] justify-center rounded-md active:bg-subtle-strong android:min-h-[48px]"
+        >
+          <AppText className="text-md-link underline">{link.label}</AppText>
+        </Pressable>
+      ))}
+    </>
+  );
+}
+
 function MessageContent({
   parts,
   role = "assistant",
   styles,
+  onLinkPress,
 }: {
   parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
   role?: "user" | "assistant" | "webhook";
+  onLinkPress?: (href: string) => void;
   styles: MarkdownStyleSets;
 }) {
   const user = role === "user";
   return parts.map((p) =>
     p.type === "text" ? (
-      <SelectableMarkdownText
-        key={p.key}
-        markdown={p.text}
-        preserveSoftBreaks={role !== "assistant"}
-        textStyle={(user ? styles.user : styles.assistant).nativeTextStyle}
-      />
+      role === "webhook" && onLinkPress ? (
+        <WebhookMarkdown key={p.key} markdown={p.text} styles={styles} openLink={onLinkPress} />
+      ) : (
+        <SelectableMarkdownText
+          key={p.key}
+          markdown={p.text}
+          preserveSoftBreaks={role !== "assistant"}
+          textStyle={(user ? styles.user : styles.assistant).nativeTextStyle}
+        />
+      )
     ) : (
       <View key={p.key} className="flex-row items-center gap-2 py-1">
         <SymbolView
@@ -98,12 +150,10 @@ function MessageMeta({
 function ActivityRow({
   view,
   text,
-  time,
   styles,
 }: {
   view: Extract<OpenClawMessageView, { kind: "work" }>;
   text: string;
-  time: string;
   styles: MarkdownStyleSets;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -120,13 +170,7 @@ function ActivityRow({
       >
         <WorkLogIconSlot>
           <SymbolView
-            name={
-              view.activity === "webhook"
-                ? "envelope.badge"
-                : view.activity === "reasoning"
-                  ? "brain"
-                  : "wrench.and.screwdriver"
-            }
+            name={view.activity === "reasoning" ? "brain" : "wrench.and.screwdriver"}
             tintColor={color}
             size={16}
           />
@@ -146,12 +190,7 @@ function ActivityRow({
       </WorkLogPressable>
       {expanded && !!text && (
         <View className="pb-2 pl-7 pt-1">
-          {view.activity === "webhook" ? (
-            <>
-              <MessageContent parts={view.parts} role="webhook" styles={styles} />
-              <MessageMeta text={text} time={time} styles={styles} />
-            </>
-          ) : view.activity === "reasoning" ? (
+          {view.activity === "reasoning" ? (
             <SelectableMarkdownText markdown={text} textStyle={styles.assistant.nativeTextStyle} />
           ) : (
             <AppText selectable className="font-mono text-xs">
@@ -161,6 +200,128 @@ function ActivityRow({
         </View>
       )}
     </WorkLogBlock>
+  );
+}
+
+function WebhookNotice({
+  openLink,
+  view,
+  text,
+  time,
+  styles,
+}: {
+  view: Extract<OpenClawMessageView, { kind: "webhook" }>;
+  openLink: (href: string) => void;
+  text: string;
+  time: string;
+  styles: MarkdownStyleSets;
+}) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const accessibleName = [view.label, view.sender, view.summary, view.mediaLabel, time]
+    .filter(Boolean)
+    .join(" · ");
+  const showSummary = Boolean(view.summary) && (!expanded || view.keepSummaryOpen);
+  const expandable = view.parts.length > 0;
+  const header = (
+    <View className="min-h-[44px] min-w-0 flex-row items-center gap-2 px-3 py-2 android:min-h-[48px]">
+      <View className="shrink-0 flex-row items-center gap-1 rounded-md bg-update px-1.5 py-0.5">
+        <SymbolView name="envelope.badge" size={12} tintColorClassName="accent-update-foreground" />
+        <AppText className="font-t3-medium text-2xs text-update-foreground">{view.label}</AppText>
+      </View>
+      <View
+        className={cn("min-w-0 flex-1 flex-row items-baseline gap-x-1.5", expanded && "flex-wrap")}
+      >
+        {view.sender ? (
+          <AppText
+            numberOfLines={expanded ? undefined : 1}
+            className={cn(
+              "font-t3-medium text-sm text-foreground-muted",
+              expanded ? "max-w-full" : "max-w-[40%] shrink-0",
+            )}
+          >
+            {view.sender}
+          </AppText>
+        ) : null}
+        {view.sender && showSummary ? (
+          <AppText className="text-sm text-foreground-muted">·</AppText>
+        ) : null}
+        {showSummary ? (
+          <AppText
+            numberOfLines={expanded ? undefined : 1}
+            className="min-w-0 max-w-full shrink font-t3-medium text-sm"
+          >
+            {view.summary}
+          </AppText>
+        ) : null}
+      </View>
+      <View className="shrink-0 flex-row items-center gap-1.5">
+        {!expanded && view.mediaCount > 0 ? (
+          <View className="flex-row items-center">
+            <SymbolView name="paperclip" size={12} tintColor={styles.subtleIcon} />
+            {view.mediaCount > 1 ? (
+              <AppText className="text-xs text-foreground-muted">{view.mediaCount}</AppText>
+            ) : null}
+          </View>
+        ) : null}
+        {time ? (
+          <AppText className="text-xs tabular-nums text-foreground-muted">{time}</AppText>
+        ) : null}
+        {expandable ? (
+          <ThreadDisclosureChevron
+            expanded={expanded}
+            collapsedDirection="down"
+            size={12}
+            tintColor={styles.subtleIcon}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+  return (
+    <View className="w-full min-w-0 overflow-hidden rounded-xl border border-border bg-subtle">
+      {expandable ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibleName}
+          accessibilityState={{ expanded }}
+          accessibilityHint={
+            expanded ? gt("Double tap to hide the message.") : gt("Double tap to show the message.")
+          }
+          className="active:bg-subtle-strong"
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setExpanded((value) => !value);
+          }}
+        >
+          {header}
+        </Pressable>
+      ) : (
+        <View accessible accessibilityLabel={accessibleName}>
+          {header}
+        </View>
+      )}
+      {expanded && (
+        <View className="min-w-0 gap-2 border-t border-separator px-3 pt-3 pb-2">
+          <MessageContent
+            parts={view.parts}
+            role="webhook"
+            styles={styles}
+            onLinkPress={openLink}
+          />
+          {text ? (
+            <View className="-mr-1 -mb-1 flex-row justify-end">
+              <CopyTextButton
+                accessibilityLabel={gt("Copy message")}
+                text={text}
+                tintColor={styles.subtleIcon}
+                buttonSize={44}
+              />
+            </View>
+          ) : null}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -209,12 +370,24 @@ function MessageRow({
 }
 
 export function OpenClawTranscript({
+  environmentId,
   messages,
   liveReplies,
 }: {
+  environmentId: EnvironmentId;
   messages: readonly OpenClawChatMessage[];
   liveReplies?: typeof OpenClawChat.Type.liveReplies | undefined;
 }) {
+  const openThread = useOpenThreadLink(environmentId);
+  const openLink = (href: string) => {
+    const link = parseThreadLinkHref(href);
+    if (link) {
+      const target = resolveThreadLink((atom) => appAtomRegistry.get(atom), link, environmentId);
+      openThread(target ?? scopeThreadRef(link.environmentId ?? environmentId, link.threadId));
+    } else {
+      void tryOpenWebLink(href, "markdown-link");
+    }
+  };
   const resolve = useMessages();
   const prefs = useAtomValue(mobilePreferencesAtom);
   const visibility = AsyncResult.isSuccess(prefs)
@@ -242,9 +415,10 @@ export function OpenClawTranscript({
             </ThreadContextDivider>
           );
         const time = message.at > 0 ? formatTime(new Date(message.at).toJSON() ?? "") : "";
-        if (view.kind === "work")
+        if (view.kind === "webhook")
           return (
-            <ActivityRow
+            <WebhookNotice
+              openLink={openLink}
               key={message.id}
               view={view}
               text={message.text}
@@ -252,6 +426,8 @@ export function OpenClawTranscript({
               styles={styles}
             />
           );
+        if (view.kind === "work")
+          return <ActivityRow key={message.id} view={view} text={message.text} styles={styles} />;
         return (
           <MessageRow
             key={message.id}

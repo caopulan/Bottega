@@ -13,13 +13,17 @@ import {
   FileIcon,
   FileWarningIcon,
   ImageIcon,
+  PaperclipIcon,
+  WebhookIcon,
   VideoIcon,
   WrenchIcon,
-  WebhookIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
+import { Badge } from "../../ui/badge";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
 import { AssistantMessageBody, AssistantMessageFrame } from "../../chat/AssistantMessageBody";
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
 import { MessageAuthorHeading, TimelineRowTimestamp } from "../../chat/TimelineRowParts";
@@ -101,17 +105,14 @@ function MessageMeta({
 
 function ActivityRow({
   view,
-  message,
-  timestampFormat,
+  text,
 }: {
   view: Extract<OpenClawMessageView, { kind: "work" }>;
-  message: OpenClawChatMessage;
-  timestampFormat: TimestampFormat;
+  text: string;
 }) {
-  const { text } = message;
   const [expanded, setExpanded] = useState(false);
   const id = useId();
-  const Icon = { webhook: WebhookIcon, reasoning: BrainIcon, tool: WrenchIcon }[view.activity];
+  const Icon = view.activity === "reasoning" ? BrainIcon : WrenchIcon;
   const icon = <Icon className="size-3.5 text-muted-foreground" />;
   const label = <span className={cn(view.failed && "text-destructive")}>{view.title}</span>;
   const status = view.status && (
@@ -141,12 +142,7 @@ function ActivityRow({
       <div id={id}>
         {expanded && (
           <WorkLogDetails>
-            {view.activity === "webhook" ? (
-              <>
-                <MessageContent parts={view.parts} role="webhook" />
-                <MessageMeta message={message} timestampFormat={timestampFormat} />
-              </>
-            ) : view.activity === "reasoning" ? (
+            {view.activity === "reasoning" ? (
               <AssistantMessageBody text={text} cwd={undefined} parseRawHtml={false} />
             ) : (
               <pre className="whitespace-pre-wrap break-words font-mono text-xs">{text}</pre>
@@ -155,6 +151,132 @@ function ActivityRow({
         )}
       </div>
     </div>
+  );
+}
+
+function WebhookNotice({
+  view,
+  message,
+  timestampFormat,
+}: {
+  view: Extract<OpenClawMessageView, { kind: "webhook" }>;
+  message: OpenClawChatMessage;
+  timestampFormat: TimestampFormat;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const resolve = useMessages();
+  const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
+  const time = createdAt
+    ? formatDayAwareTimestamp(createdAt, timestampFormat, undefined, undefined, resolve)
+    : "";
+  const fullTime = createdAt
+    ? formatChatTimestampTooltip(createdAt, timestampFormat, resolve)
+    : undefined;
+  const accessibleName = [view.label, view.sender, view.summary, view.mediaLabel, time]
+    .filter(Boolean)
+    .join(" · ");
+  const showSummary = view.summary && (!expanded || view.keepSummaryOpen);
+  const expandable = view.parts.length > 0;
+  const header = (
+    <span className="flex min-h-11 w-full min-w-0 items-center gap-2 px-3 py-2 text-start text-sm sm:min-h-10">
+      <Badge variant="info">
+        <WebhookIcon aria-hidden="true" />
+        {view.label}
+      </Badge>
+      <span
+        className={cn(
+          "flex min-w-0 flex-1 items-baseline gap-x-1.5",
+          expanded &&
+            "flex-wrap [overflow-wrap:anywhere] @max-[25rem]:flex-col @max-[25rem]:items-start",
+        )}
+      >
+        {view.sender && (
+          <span
+            dir="auto"
+            className={cn(
+              "font-medium text-muted-foreground",
+              !expanded && "truncate",
+              !expanded && showSummary && "max-w-[40%] shrink-0",
+            )}
+          >
+            {view.sender}
+          </span>
+        )}
+        {view.sender && showSummary && (
+          <span
+            aria-hidden="true"
+            className={cn("text-muted-foreground/70", expanded && "@max-[25rem]:hidden")}
+          >
+            ·
+          </span>
+        )}
+        {showSummary && (
+          <span
+            dir="auto"
+            className={cn("font-medium text-foreground", !expanded && "min-w-0 truncate")}
+          >
+            {view.summary}
+          </span>
+        )}
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+        {!expanded && view.mediaCount > 0 && (
+          <span aria-hidden="true" className="inline-flex items-center gap-0.5">
+            <PaperclipIcon className="size-3" />
+            {view.mediaCount > 1 && view.mediaCount}
+          </span>
+        )}
+        {createdAt && (
+          <time dateTime={createdAt} aria-label={fullTime}>
+            {time}
+          </time>
+        )}
+        {expandable && (
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 transition-transform motion-reduce:transition-none",
+              expanded && "rotate-180",
+            )}
+          />
+        )}
+      </span>
+    </span>
+  );
+  return (
+    <article className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-muted/50 dark:bg-card">
+      <MessageAuthorHeading>
+        {[view.label, view.sender].filter(Boolean).join(" · ")}
+      </MessageAuthorHeading>
+      {expandable ? (
+        <Collapsible open={expanded} onOpenChange={setExpanded}>
+          <CollapsibleTrigger
+            aria-label={accessibleName}
+            aria-description={fullTime}
+            className={cn(
+              "block w-full rounded-xl text-start transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+              expanded && "rounded-b-none",
+            )}
+          >
+            {header}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div dir="auto" className="min-w-0 border-t border-border/70 px-3 pt-3 pb-2">
+              <div className="flex max-h-96 min-w-0 flex-col gap-2 overflow-y-auto [overflow-wrap:anywhere]">
+                <MessageContent parts={view.parts} role="webhook" />
+              </div>
+              {message.text && (
+                <div className="mt-1 flex justify-end">
+                  <MessageCopyButton text={message.text} variant="ghost" />
+                </div>
+              )}
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : (
+        header
+      )}
+    </article>
   );
 }
 
@@ -229,15 +351,17 @@ export function OpenClawTranscript({
               tone={view.failed ? "danger" : "neutral"}
             />
           );
-        if (view.kind === "work")
+        if (view.kind === "webhook")
           return (
-            <ActivityRow
+            <WebhookNotice
               key={message.id}
+              view={view}
               message={message}
               timestampFormat={timestampFormat}
-              view={view}
             />
           );
+        if (view.kind === "work")
+          return <ActivityRow key={message.id} view={view} text={message.text} />;
         return (
           <MessageRow
             key={message.id}

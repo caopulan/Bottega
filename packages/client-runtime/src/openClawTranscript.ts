@@ -29,27 +29,68 @@ function messageParts(message: OpenClawChatMessage, resolve: MFunctionType) {
     : [{ type: "text" as const, key: 0, text: message.text }];
 }
 
+function skipBlankLines(text: string) {
+  return text.replace(/^(?:[ \t]*(?:\r\n?|\n))+/u, "");
+}
+
+function webhookView(message: OpenClawChatMessage, resolve: MFunctionType) {
+  const parts = messageParts(message, resolve).filter(
+    (part) => part.type !== "text" || part.text.trim(),
+  );
+  const media = parts.filter((part) => part.type !== "text");
+  const firstText = parts.find((part) => part.type === "text");
+  const start = skipBlankLines(firstText?.text ?? "");
+  const [firstLine = ""] = start.split(/\r\n?|\n/, 1);
+  const rest = skipBlankLines(start.slice(firstLine.length));
+  const heading = firstLine
+    .trim()
+    .replace(/^#{1,6}[ \t]+/u, "")
+    .replace(/^(\*\*|__)(.+)\1$/u, "$2");
+  const plainPreview = (heading || media[0]?.name || "")
+    .slice(0, 512)
+    .replace(/!?\[([^[\]]+)\]\((?:[^()\s]|\([^()]*\))+\)/gu, "$1")
+    .replace(/(\x60+)(.+?)\1/gu, "$2")
+    .replace(/(\*\*|__)(.+?)\1/gu, "$2")
+    .normalize("NFC");
+  const characters = Array.from(plainPreview);
+  const summary = characters.length > 160 ? characters.slice(0, 159).join("") + "…" : plainPreview;
+  // A promoted line leaves the Markdown document. Keep links, code and other structured syntax in the body.
+  const promote =
+    firstText !== undefined &&
+    firstText === parts[0] &&
+    !!summary &&
+    summary === heading.normalize("NFC") &&
+    (rest.trim().length > 0 || parts.length > 1) &&
+    !/^(?: {4}|\t)/u.test(firstLine) &&
+    !/^(?:[-+]\s|\d+[.)]\s|[-=]+$)|[[\]\x60*_~|<>\\$@#]|:\/\/|\bwww\./iu.test(heading) &&
+    !/^(?:=+|-+)[ \t]*(?:\r?\n|$)/u.test(rest);
+  const details = promote ? parts.slice(1) : parts;
+  if (promote && rest.trim()) details.unshift({ ...firstText, text: rest });
+  return {
+    kind: "webhook",
+    label: resolve(msg("Webhook")),
+    sender: message.senderLabel?.trim() ?? "",
+    summary,
+    keepSummaryOpen: promote,
+    mediaCount: media.length,
+    mediaLabel: media.length
+      ? resolve(
+          msg("{count, plural, one {{count} attachment} other {{count} attachments}}", {
+            count: media.length,
+          }),
+        )
+      : "",
+    parts: details,
+  } as const;
+}
+
 function messageView(
   message: OpenClawChatMessage,
   visibility: ToolCallVisibility,
   resolve: MFunctionType,
 ) {
   const { presentation, text, role } = message;
-  if (message.source === "webhook") {
-    const preview = (
-      message.senderLabel?.trim() ||
-      text.trimStart().split(/\r?\n/, 1)[0] ||
-      ""
-    ).slice(0, 160);
-    return {
-      kind: "work",
-      activity: "webhook",
-      title: [resolve(msg("Webhook")), preview].filter(Boolean).join(" · "),
-      status: "",
-      failed: false,
-      parts: messageParts(message, resolve),
-    } as const;
-  }
+  if (message.source === "webhook") return webhookView(message, resolve);
   if (presentation?.kind === "tool" || role === "tool") {
     const tool = presentation?.kind === "tool" ? presentation : undefined;
     const status = tool?.status;

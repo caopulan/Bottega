@@ -18,7 +18,14 @@ it("keeps webhook inputs and both assistant turns visible in Zen mode", () => {
   const rows = openClawHistoryRows(
     [
       { ...reply, id: "before" },
-      { role: "system", id: "notice", at: 0, text: "Archive ready\n12 records", source: "webhook" },
+      {
+        role: "system",
+        id: "notice",
+        at: 0,
+        text: "Archive ready\n12 records",
+        source: "webhook",
+        senderLabel: "Build service",
+      },
       { ...reply, id: "after" },
     ],
     "zen",
@@ -26,9 +33,61 @@ it("keeps webhook inputs and both assistant turns visible in Zen mode", () => {
   );
   expect(rows.map((row) => row.message.id)).toEqual(["before", "notice", "after"]);
   expect(rows[1]?.view).toMatchObject({
-    kind: "work",
-    activity: "webhook",
-    title: "Webhook · Archive ready",
+    kind: "webhook",
+    label: "Webhook",
+    sender: "Build service",
+    summary: "Archive ready",
+    keepSummaryOpen: true,
+    parts: [{ type: "text", text: "12 records" }],
+  });
+});
+
+it("keeps interactive and shortened first lines in the full webhook body", () => {
+  for (const [text, summary] of [
+    ["[View the report](https://example.org/report)\nMore detail", "View the report"],
+    ["Use `build`\nNext step", "Use build"],
+    ["Only one line", "Only one line"],
+    ["Title\n---\nDetails", "Title"],
+    ["界".repeat(161) + "\nDetails", "界".repeat(159) + "…"],
+  ] as const) {
+    const rows = openClawHistoryRows(
+      [{ id: "notice", at: 0, role: "system", source: "webhook", text }],
+      "showAll",
+      mFallback,
+    );
+    expect(rows[0]?.view).toMatchObject({
+      kind: "webhook",
+      summary,
+      keepSummaryOpen: false,
+      parts: [{ text }],
+    });
+  }
+});
+
+it("promotes a simple heading, keeping the original indentation, attachments and copy text", () => {
+  const text = "\n# **Archive ready**\r\n\r\n    ls archive";
+  const file = { type: "file", name: "report.csv" } as const;
+  const [row] = openClawHistoryRows(
+    [
+      {
+        id: "notice",
+        at: 0,
+        role: "system",
+        source: "webhook",
+        text,
+        presentation: { kind: "content", parts: [{ type: "text", text }, file] },
+      },
+    ],
+    "showAll",
+    mFallback,
+  );
+  expect(row?.message.text).toBe(text);
+  expect(row?.view).toMatchObject({
+    kind: "webhook",
+    summary: "Archive ready",
+    keepSummaryOpen: true,
+    mediaCount: 1,
+    parts: [{ type: "text", text: "    ls archive" }, file],
   });
 });
 

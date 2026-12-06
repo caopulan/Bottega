@@ -205,7 +205,7 @@ function RunTranscript({
       ) : (
         <>
           {!q.data.messages.length && <Notice text={gt("No messages yet.")} />}
-          <OpenClawTranscript messages={q.data.messages} />
+          <OpenClawTranscript environmentId={env} messages={q.data.messages} />
           <View className="flex-row flex-wrap gap-2">
             {pages.length > 0 && (
               <Button label={gt("Previous")} onPress={() => setPages(pages.slice(0, -1))} />

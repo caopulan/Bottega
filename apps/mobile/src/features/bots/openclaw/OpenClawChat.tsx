@@ -238,6 +238,7 @@ export function OpenClawChatView({
             )}
             {!c.messages.length && !c.active && <Notice text={gt("No messages yet.")} />}
             <OpenClawTranscript
+              environmentId={env}
               messages={c.messages}
               liveReplies={before ? undefined : c.liveReplies}
             />
