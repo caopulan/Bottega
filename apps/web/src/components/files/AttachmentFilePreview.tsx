@@ -108,6 +108,7 @@ export function AttachmentFilePreview(props: {
   mimeType: string;
   sizeBytes: number;
   file?: Blob | null;
+  signedSource?: { readonly url: string; readonly refresh: () => Promise<string | null> };
   asset?:
     | { environmentId: EnvironmentId; attachmentId: string }
     | {
@@ -128,7 +129,7 @@ export function AttachmentFilePreview(props: {
       ? "mermaid"
       : kind === "markdown"
         ? "markdown"
-        : kind === "html"
+        : kind === "html" && (!props.signedSource || props.htmlRender === true)
           ? "html"
           : delimiter
             ? "table"
@@ -177,15 +178,20 @@ export function AttachmentFilePreview(props: {
       ? resource
       : { ...resource, disposition: "attachment" as const }
     : null;
-  const refresh = useAssetUrlRefresh(
+  const assetRefresh = useAssetUrlRefresh(
     props.file ? null : (props.asset?.environmentId ?? null),
     props.file ? null : resource,
   );
-  const prepareDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
+  const assetDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
+  const refresh = props.signedSource?.refresh ?? assetRefresh;
+  const prepareDownload = props.signedSource?.refresh ?? assetDownload;
+  const signedUrl = props.signedSource?.url;
   const [saving, setSaving] = useState(false);
   const [localUrl, setLocalUrl] = useState<{ file: Blob; url: string } | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
-  const [rendered, setRendered] = useState(true);
+  const [rendered, setRendered] = useState(
+    kind !== "html" || !props.signedSource || props.htmlRender === true,
+  );
   const [revision, setRevision] = useState(0);
   const [content, setContent] = useState<{ text: string; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -224,7 +230,7 @@ export function AttachmentFilePreview(props: {
     // oxlint-disable-next-line react/set-state-in-effect -- A new preview request clears its previous URL and error.
     setRemoteUrl(null);
     setError(null);
-    void refresh()
+    void (signedUrl && revision === 0 ? Promise.resolve(signedUrl) : refresh())
       .then((url) => {
         if (cancelled) return;
         if (!url) throw new Error(m(msg("Reconnect to the environment and try again.")));
@@ -238,8 +244,7 @@ export function AttachmentFilePreview(props: {
     return () => {
       cancelled = true;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reauthorize the remote file.
-  }, [props.file, refresh, revision]);
+  }, [props.file, refresh, revision, signedUrl]);
   const url = props.file ? (localUrl?.file === props.file ? localUrl.url : null) : remoteUrl;
   const streamsText =
     kind === "text" &&
@@ -301,6 +306,14 @@ export function AttachmentFilePreview(props: {
       if (!file) {
         const target = await prepareDownload();
         if (!target) throw new Error(gt("Reconnect to the environment and try again."));
+        if (props.signedSource) {
+          const anchor = document.createElement("a");
+          anchor.href = target;
+          anchor.download = props.name;
+          anchor.rel = "noreferrer";
+          anchor.click();
+          return;
+        }
         const response = await fetch(target);
         if (!response.ok) throw new Error(gt("The file could not be loaded. Try again."));
         file = await response.blob();

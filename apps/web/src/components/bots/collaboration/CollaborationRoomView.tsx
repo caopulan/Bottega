@@ -284,7 +284,7 @@ function CollaborationRoomConversation(props: {
   const live = useEnvironmentQuery(
     serverEnvironment.collaborationRoom({
       environmentId: env,
-      input: { roomId, limit: 80 },
+      input: { roomId, limit: 80, live: true },
     }),
   );
   const history = useEnvironmentQuery(
@@ -472,7 +472,11 @@ function CollaborationRoomConversation(props: {
                   onInspect={() => {
                     following.current = false;
                   }}
-                  messages={collaborationTranscriptMessages(shown.messages, env)}
+                  messages={collaborationTranscriptMessages(
+                    shown.messages,
+                    env,
+                    before === undefined ? shown.liveReplies : undefined,
+                  )}
                   hideSourceLinks={hideWorkerLink}
                   onMention={(participantId) => {
                     const member = room?.members.find((entry) => entry.id === participantId);

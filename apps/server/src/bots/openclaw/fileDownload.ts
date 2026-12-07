@@ -48,6 +48,13 @@ export const openClawDownload = Effect.fn("OpenClawBots.download")(function* (
     !Number.isFinite(expiresAt) ||
     !(
       (/^\/api\/artifacts\/download\/[\w%-]+\/[\w-]+$/.test(url.pathname) && !url.search) ||
+      (url.pathname === "/__openclaw__/assistant-media" &&
+        url.searchParams.size === 5 &&
+        url.searchParams.get("sessionKey") === sessionKey &&
+        !!url.searchParams.get("agentId") &&
+        !!url.searchParams.get("messageId") &&
+        !!url.searchParams.get("mediaTicket") &&
+        /^media:\/\/inbound\/[a-z0-9%._~-]+$/iu.test(url.searchParams.get("source") ?? "")) ||
       (url.pathname.startsWith(outgoing) &&
         /^[a-f0-9-]+\/(?:full|thumbnail)$/.test(url.pathname.slice(outgoing.length)) &&
         url.searchParams.size === 1 &&

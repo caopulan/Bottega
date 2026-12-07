@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { OpenClawAgentRef } from "./openClaw.ts";
+import { OpenClawAgentRef, OpenClawMediaPart } from "./openClaw.ts";
 
 const Id = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 const Text = TrimmedNonEmptyString.check(Schema.isMaxLength(32_000));
@@ -42,14 +42,15 @@ export const CollaborationRoom = Schema.Struct({
 });
 export type CollaborationRoom = typeof CollaborationRoom.Type;
 
+const CollaborationBotAuthor = Schema.Struct({
+  kind: Schema.Literal("bot"),
+  memberId: Id,
+  agent: CollaborationAgentRef,
+  name: Schema.String,
+});
 export const CollaborationAuthor = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("user"), name: Schema.String }),
-  Schema.Struct({
-    kind: Schema.Literal("bot"),
-    memberId: Id,
-    agent: CollaborationAgentRef,
-    name: Schema.String,
-  }),
+  CollaborationBotAuthor,
   Schema.Struct({ kind: Schema.Literal("worker"), threadId: ThreadId, name: Schema.String }),
   Schema.Struct({
     kind: Schema.Literal("system"),
@@ -66,6 +67,7 @@ export const CollaborationMessage = Schema.Struct({
   kind: Schema.Literals(["chat", "worker-result", "notice"]),
   text: Schema.String,
   mentions: Schema.Array(Id),
+  attachments: Optional(Schema.Array(OpenClawMediaPart)),
 });
 export type CollaborationMessage = typeof CollaborationMessage.Type;
 
@@ -98,14 +100,30 @@ export const CollaborationRoomInput = Schema.Struct({
   roomId: Id,
   before: Optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   limit: Optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  live: Optional(Schema.Boolean),
 });
+export const CollaborationLiveReply = Schema.Struct({
+  id: Id,
+  author: CollaborationBotAuthor,
+  text: Schema.String,
+});
+export type CollaborationLiveReply = typeof CollaborationLiveReply.Type;
 export const CollaborationRoomSnapshot = Schema.Struct({
   room: CollaborationRoom,
   messages: Schema.Array(CollaborationMessage),
   proposals: Schema.Array(CollaborationProposal),
   earlier: Schema.NullOr(Schema.Int),
+  liveReplies: Optional(Schema.Array(CollaborationLiveReply)),
 });
 export type CollaborationRoomSnapshot = typeof CollaborationRoomSnapshot.Type;
+export const CollaborationRoomUpdate = Schema.Union([
+  CollaborationRoomSnapshot,
+  Schema.Struct({
+    kind: Schema.Literal("progress"),
+    liveReplies: Schema.Array(CollaborationLiveReply),
+  }),
+]);
+export type CollaborationRoomUpdate = typeof CollaborationRoomUpdate.Type;
 
 const Members = Schema.Array(CollaborationAgentRef).check(
   Schema.isMinLength(1),

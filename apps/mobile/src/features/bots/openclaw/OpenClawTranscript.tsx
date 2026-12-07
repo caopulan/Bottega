@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   openClawTimelineBlocks,
+  timelineWithLiveReplies,
+  type BotAttachmentTarget,
   type OpenClawTimelineBlock,
   type OpenClawMessageView,
   type BotTimelineMessage,
@@ -38,13 +40,7 @@ import {
   WorkLogLabel,
 } from "../../threads/work-log-layout";
 
-const mediaIcons = {
-  image: "photo",
-  audio: "headphones",
-  video: "play",
-  file: "doc",
-  attachment_error: "exclamationmark.triangle",
-} as const;
+import { OpenClawAttachment } from "./OpenClawAttachment";
 
 function EventMarkdown({
   markdown,
@@ -87,10 +83,12 @@ function MessageContent({
   role = "assistant",
   styles,
   onLinkPress,
+  attachmentTarget,
 }: {
   parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
   role?: "user" | "assistant" | "event";
   onLinkPress?: (href: string) => void;
+  attachmentTarget?: BotAttachmentTarget | undefined;
   styles: MarkdownStyleSets;
 }) {
   const user = role === "user";
@@ -107,19 +105,7 @@ function MessageContent({
         />
       )
     ) : (
-      <View key={p.key} className="flex-row items-center gap-2 py-1">
-        <SymbolView
-          name={mediaIcons[p.type]}
-          size={16}
-          tintColor={user ? styles.user.nativeTextStyle.color : styles.subtleIcon}
-        />
-        <AppText
-          selectable
-          className={user ? "shrink text-sm text-user-bubble-foreground" : "shrink text-sm"}
-        >
-          {p.name}
-        </AppText>
-      </View>
+      <OpenClawAttachment key={p.key} part={p} target={attachmentTarget} />
     ),
   );
 }
@@ -308,7 +294,9 @@ function EventNotice({
   styles,
   hideSourceLinks,
   onInspect,
+  attachmentTarget,
 }: {
+  attachmentTarget?: BotAttachmentTarget | undefined;
   view: Extract<OpenClawMessageView, { kind: "event" }>;
   openLink: (href: string) => void;
   openSource: (thread: SourceThread) => void;
@@ -421,7 +409,13 @@ function EventNotice({
       )}
       {expanded && (
         <View className="min-w-0 gap-2 border-t border-separator px-3 pt-3 pb-2">
-          <MessageContent parts={view.parts} role="event" styles={styles} onLinkPress={openLink} />
+          <MessageContent
+            parts={view.parts}
+            role="event"
+            styles={styles}
+            onLinkPress={openLink}
+            attachmentTarget={attachmentTarget}
+          />
           {source || text ? (
             <View className="flex-row items-center justify-between">
               {source ? <SourceSessionAction thread={source} onOpen={openSource} /> : <View />}
@@ -449,12 +443,14 @@ function MessageRow({
   showMeta = false,
   showAuthor = true,
   botLabel,
+  attachmentTarget,
   onMention,
   openSource,
   hideSourceLinks = false,
 }: {
   view: Extract<OpenClawMessageView, { kind: "message" }>;
   message: BotTimelineMessage;
+  attachmentTarget?: BotAttachmentTarget | undefined;
   time: string;
   styles: MarkdownStyleSets;
   showMeta?: boolean;
@@ -468,7 +464,12 @@ function MessageRow({
   const [expanded, setExpanded] = useState(false);
   const color = styles.userBubble;
   const content = (
-    <MessageContent parts={view.parts} role={view.user ? "user" : "assistant"} styles={styles} />
+    <MessageContent
+      parts={view.parts}
+      role={view.user ? "user" : "assistant"}
+      styles={styles}
+      attachmentTarget={attachmentTarget}
+    />
   );
   const source =
     message.origin?.kind === "t3-session" && !hideSourceLinks ? message.origin.thread : null;
@@ -520,7 +521,9 @@ function MessageRow({
         content
       )}
       {source && <SourceSessionAction thread={source} onOpen={openSource} />}
-      {showMeta && <MessageMeta text={message.text} time={time} styles={styles} />}
+      {showMeta && !message.streaming && (
+        <MessageMeta text={message.text} time={time} styles={styles} />
+      )}
     </View>
   );
 }
@@ -529,6 +532,7 @@ export function OpenClawTranscript({
   environmentId,
   messages,
   liveReplies,
+  attachmentTarget,
   botLabel,
   onMention,
   hideSourceLinks = false,
@@ -536,6 +540,7 @@ export function OpenClawTranscript({
 }: {
   environmentId: EnvironmentId;
   messages: readonly BotTimelineMessage[];
+  attachmentTarget?: BotAttachmentTarget | undefined;
   liveReplies?: typeof OpenClawChat.Type.liveReplies | undefined;
   botLabel?: string | undefined;
   onMention?: ((participantId: string) => void) | undefined;
@@ -564,7 +569,11 @@ export function OpenClawTranscript({
   const color = styles.subtleIcon;
   return (
     <>
-      {openClawTimelineBlocks(messages, visibility, resolve).map((block) => {
+      {openClawTimelineBlocks(
+        timelineWithLiveReplies(messages, liveReplies),
+        visibility,
+        resolve,
+      ).map((block) => {
         if (block.kind === "work-group")
           return (
             <ActivityGroup
@@ -597,6 +606,7 @@ export function OpenClawTranscript({
             <EventNotice
               key={message.id}
               view={view}
+              attachmentTarget={message.attachmentTarget ?? attachmentTarget}
               text={message.text}
               time={time}
               styles={styles}
@@ -621,6 +631,7 @@ export function OpenClawTranscript({
             key={message.id}
             view={view}
             message={message}
+            attachmentTarget={message.attachmentTarget ?? attachmentTarget}
             showMeta={showMeta}
             showAuthor={showAuthor}
             time={time}
@@ -632,19 +643,6 @@ export function OpenClawTranscript({
           />
         );
       })}
-      {liveReplies?.map(({ runId, text }) =>
-        text ? (
-          <MessageRow
-            key={runId}
-            view={{ kind: "message", user: false, parts: [{ type: "text", key: 0, text }] }}
-            message={{ id: runId, role: "assistant", text, at: 0 }}
-            styles={styles}
-            time=""
-            botLabel={botLabel}
-            openSource={openSource}
-          />
-        ) : null,
-      )}
     </>
   );
 }

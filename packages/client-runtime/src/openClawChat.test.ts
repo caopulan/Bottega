@@ -12,6 +12,8 @@ import {
   collaborationTranscriptMessages,
   openClawHistoryRows,
   openClawTimelineBlocks,
+  openClawAttachmentDownload,
+  openClawAttachmentRequest,
 } from "./openClawTranscript.ts";
 import {
   editOpenClawDraft,
@@ -447,4 +449,82 @@ it("restores a draft only in its Gateway conversation and ignores superseded sen
   registry.set(editor, { draft: null, expectedRequest: "two" });
   expect(registry.get(editor)).toBeNull();
   registry.dispose();
+});
+
+it("replaces an active Room Bot reply at the same message identity and preserves its artifact source", () => {
+  const environmentId = EnvironmentId.make("room-host");
+  const agent = {
+    environmentId: EnvironmentId.make("member-host"),
+    bindingId: "gateway",
+    agentId: "reviewer",
+  };
+  const author = { kind: "bot" as const, name: "Reviewer", memberId: "member", agent };
+  const live = [{ id: "reply", author, text: "First words" }];
+  expect(collaborationTranscriptMessages([], environmentId, live)).toMatchObject([
+    {
+      id: "reply",
+      streaming: true,
+      senderLabel: "Reviewer",
+      participantId: "member",
+      text: "First words",
+    },
+  ]);
+  const attachments = [
+    {
+      type: "file" as const,
+      name: "report.pdf",
+      reference: { kind: "artifact" as const, artifactId: "artifact-report" },
+    },
+  ];
+  const final: CollaborationMessage = {
+    id: "reply",
+    roomId: "room",
+    ordinal: 2,
+    at: 123,
+    kind: "chat",
+    author,
+    text: "Final reply",
+    attachments,
+    mentions: [],
+  };
+  const [message, duplicate] = collaborationTranscriptMessages([final], environmentId, live);
+  expect(duplicate).toBeUndefined();
+  expect(message).toMatchObject({
+    id: "reply",
+    text: "Final reply",
+    attachmentTarget: { ...agent, sessionKey: "agent:reviewer:t3:group:room" },
+    presentation: {
+      kind: "content",
+      parts: [{ type: "text", text: "Final reply" }, ...attachments],
+    },
+  });
+  expect(message?.streaming).toBeUndefined();
+});
+
+it("requests an artifact from its exact native session and accepts only signed host paths or safe explicit links", () => {
+  const part = { type: "file" as const, name: "Report.pdf" };
+  const target = {
+    environmentId: EnvironmentId.make("local"),
+    bindingId: "gateway",
+    agentId: "main",
+    sessionKey: "agent:main:main",
+  };
+  expect(
+    openClawAttachmentRequest(target, part, { kind: "artifact", artifactId: "artifact-report" }),
+  ).toEqual({
+    bindingId: "gateway",
+    agentId: "main",
+    fileSession: "agent:main:main",
+    method: "artifacts.download",
+    params: { artifactId: "artifact-report" },
+  });
+  const base = "https://host.example/";
+  expect(openClawAttachmentDownload(base, { url: "/api/assets/ticket/Report.pdf" }, part)).toEqual({
+    kind: "file",
+    url: "https://host.example/api/assets/ticket/Report.pdf",
+    name: "Report.pdf",
+  });
+  expect(openClawAttachmentDownload(base, { url: "/api/assets/../../other" }, part)).toBeNull();
+  expect(openClawAttachmentDownload(base, { url: "//other.example/secret" }, part)).toBeNull();
+  expect(openClawAttachmentDownload(base, { url: "javascript:alert(1)" }, part)).toBeNull();
 });

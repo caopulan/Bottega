@@ -15,6 +15,7 @@ import {
   type OpenClawJobsInput,
   OpenClawManage,
   type OpenClawOperate,
+  type OpenClawMediaPart,
   type OpenClawRunHistoryInput,
   type OpenClawRunsInput,
   type OpenClawSessionsInput,
@@ -49,6 +50,8 @@ import { makeOpenClawOperations, openClawChatEvent } from "./operations.ts";
 import {
   DiscussionCapability,
   DiscussionResult,
+  DiscussionProgress,
+  type DiscussionProgressTarget,
   type DiscussionInput,
 } from "../collaboration/gatewayProtocol.ts";
 
@@ -58,6 +61,23 @@ import { scopedKey } from "./wire.ts";
 export const toError = mapGatewayError;
 const isDiscussionCapability = Schema.is(DiscussionCapability);
 const decodeDiscussionResult = Schema.decodeUnknownEffect(DiscussionResult);
+const decodeDiscussionProgress = Schema.decodeUnknownEffect(DiscussionProgress);
+const roomArtifacts = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    artifacts: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        type: Schema.String,
+        title: Schema.String,
+        sessionKey: Schema.optional(Schema.String),
+        runId: Schema.optional(Schema.String),
+        mimeType: Schema.optional(Schema.String),
+        sizeBytes: Schema.optional(Schema.Number),
+        download: Schema.Struct({ mode: Schema.String }),
+      }),
+    ),
+  }),
+);
 const usagePublication = Schema.Struct({
   agentId: Schema.String,
   usageUpdatedAt: Schema.Number,
@@ -491,9 +511,50 @@ const make = Effect.gen(function* () {
       ),
     );
   });
+  const peerDiscussions = new Map<
+    string,
+    {
+      owner: string;
+      bindingId: string;
+      roomId: string;
+      agentId: string;
+      count: number;
+    }
+  >();
+  const discussionProgress = Effect.fn("OpenClawBots.discussionProgress")(function* (
+    bindingId: string,
+    target: DiscussionProgressTarget,
+    owner?: string,
+  ) {
+    if (owner !== undefined) {
+      const pending = peerDiscussions.get(target.deliveryId);
+      if (
+        !pending ||
+        pending.owner !== owner ||
+        pending.bindingId !== bindingId ||
+        pending.roomId !== target.roomId ||
+        pending.agentId !== target.agentId
+      )
+        return null;
+    }
+    const a = yield* selected(bindingId);
+    const raw = yield* remote(() => a.gateway.request("t3.collaboration.progress", target));
+    const value = yield* decodeDiscussionProgress(raw).pipe(
+      Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
+    );
+    if (
+      value &&
+      (value.deliveryId !== target.deliveryId ||
+        value.roomId !== target.roomId ||
+        value.agentId !== target.agentId)
+    )
+      return yield* new OpenClawError({ reason: "conflict" });
+    return value;
+  });
   const discuss = Effect.fn("OpenClawBots.discuss")(function* (
     bindingId: string,
     input: DiscussionInput,
+    owner?: string,
   ) {
     const a = yield* selected(bindingId);
     const proof = yield* remote(() => a.gateway.request("t3.collaboration.status", {}));
@@ -501,9 +562,37 @@ const make = Effect.gen(function* () {
     const agents = yield* remote(() => a.operations.agents());
     if (!agents.some((agent) => agent.id === input.agentId))
       return yield* new OpenClawError({ reason: "missing" });
-    // The plugin responds when the native model finishes, not when it accepts the message.
+    const pending = peerDiscussions.get(input.deliveryId);
+    if (
+      pending &&
+      (pending.owner !== owner ||
+        pending.bindingId !== bindingId ||
+        pending.roomId !== input.roomId ||
+        pending.agentId !== input.agentId)
+    )
+      return yield* new OpenClawError({ reason: "conflict" });
+    if (owner !== undefined) {
+      if (pending) pending.count++;
+      else
+        peerDiscussions.set(input.deliveryId, {
+          owner,
+          bindingId,
+          roomId: input.roomId,
+          agentId: input.agentId,
+          count: 1,
+        });
+    }
+    // The native write is still admitted once and returns its terminal receipt.
     const result = yield* remote(() =>
       a.gateway.request("t3.collaboration.discuss", input, { timeoutMs: null }),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          const entry = peerDiscussions.get(input.deliveryId);
+          if (owner !== undefined && entry?.owner === owner && --entry.count === 0)
+            peerDiscussions.delete(input.deliveryId);
+        }),
+      ),
     );
     const decoded = yield* decodeDiscussionResult(result).pipe(
       Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
@@ -514,7 +603,86 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new OpenClawError({ reason: "conflict" });
     }
-    return decoded;
+    if (decoded.error) return decoded;
+    const files = yield* remote(() =>
+      a.gateway.request("artifacts.list", {
+        sessionKey: decoded.sessionKey,
+        agentId: decoded.agentId,
+        runId: input.deliveryId,
+        messageRole: "assistant",
+      }),
+    ).pipe(
+      Effect.flatMap(roomArtifacts),
+      Effect.map((value): OpenClawMediaPart[] =>
+        value.artifacts
+          .flatMap((artifact): OpenClawMediaPart[] => {
+            if (
+              artifact.sessionKey !== decoded.sessionKey ||
+              artifact.runId !== input.deliveryId ||
+              !["image", "audio", "video", "file", "document"].includes(artifact.type) ||
+              !["url", "bytes"].includes(artifact.download.mode) ||
+              !artifact.id ||
+              artifact.id.length > 1024
+            )
+              return [];
+            const type =
+              artifact.type === "image" || artifact.type === "audio" || artifact.type === "video"
+                ? artifact.type
+                : "file";
+            return [
+              {
+                type,
+                name: artifact.title.split(/[\\/]/).at(-1)?.slice(0, 180) || "",
+                ...(artifact.mimeType && { mimeType: artifact.mimeType }),
+                ...(artifact.sizeBytes !== undefined && { sizeBytes: artifact.sizeBytes }),
+                reference: { kind: "artifact", artifactId: artifact.id },
+              },
+            ];
+          })
+          .slice(0, 32),
+      ),
+      Effect.orElseSucceed((): OpenClawMediaPart[] => []),
+    );
+    const nativeParts = yield* remote(() =>
+      a.operations.chat(
+        {
+          bindingId,
+          agentId: decoded.agentId,
+          sessionKey: decoded.sessionKey,
+          limit: 16,
+        },
+        false,
+      ),
+    ).pipe(
+      Effect.map((chat) =>
+        (chat.sessionId === decoded.sessionId ? chat.messages : []).flatMap(
+          (message): OpenClawMediaPart[] =>
+            message.runId === input.deliveryId &&
+            message.role === "assistant" &&
+            message.presentation?.kind === "content"
+              ? message.presentation.parts.filter(
+                  (part): part is OpenClawMediaPart => part.type !== "text",
+                )
+              : [],
+        ),
+      ),
+      Effect.orElseSucceed((): OpenClawMediaPart[] => []),
+    );
+    const byReference = new Map<string, OpenClawMediaPart>();
+    for (const part of [...nativeParts, ...files, ...(decoded.attachments ?? [])]) {
+      const ref = part.reference;
+      const key =
+        ref?.kind === "artifact"
+          ? "artifact:" + ref.artifactId
+          : ref?.kind === "external"
+            ? "external:" + ref.url
+            : ref?.kind === "message-media"
+              ? "message:" + ref.messageId + "\0" + ref.source
+              : part.type + ":name:" + part.name;
+      if (!byReference.has(key)) byReference.set(key, part);
+    }
+    const attachments = [...byReference.values()].slice(0, 32);
+    return attachments.length ? { ...decoded, attachments } : decoded;
   });
   const createJob = Effect.fn("OpenClawBots.createJob")(function* (
     a: ActiveGateway,
@@ -646,6 +814,32 @@ const make = Effect.gen(function* () {
       if (input.method === "sessions.files.set" && !openClawAllows(a.gateway.scopes, "admin"))
         return yield* new OpenClawError({ reason: "forbidden" });
       params = { ...params, sessionKey: key, agentId: input.agentId };
+    }
+    if (input.method === "assistant.media.get" && input.fileSession !== undefined) {
+      const { source, messageId, filename } = params;
+      if (
+        typeof source !== "string" ||
+        source.length > 1024 ||
+        !/^media:\/\/inbound\/[a-z0-9%._~-]+$/iu.test(source) ||
+        typeof messageId !== "string" ||
+        !messageId ||
+        messageId.length > 256 ||
+        typeof filename !== "string" ||
+        !filename ||
+        filename.length > 180 ||
+        /[\\/\r\n]/u.test(filename)
+      )
+        return yield* new OpenClawError({ reason: "invalid" });
+      const ticket = yield* remote(() =>
+        a.gateway.messageMedia({
+          source,
+          messageId,
+          filename,
+          agentId: input.agentId,
+          sessionKey: input.fileSession!,
+        }),
+      ).pipe(Effect.flatMap(panelJson));
+      return yield* openClawDownload(a.gateway.binding.url, input.fileSession, ticket);
     }
     if (input.method === "artifacts.download") params = { ...params, transport: "http" };
     const value = yield* remote(() => a.gateway.request(input.method, params)).pipe(
@@ -803,6 +997,7 @@ const make = Effect.gen(function* () {
           event.event === "plugins.changed",
       ).pipe(Stream.map(() => undefined)),
     discuss,
+    discussionProgress,
     manage,
     assign,
   };

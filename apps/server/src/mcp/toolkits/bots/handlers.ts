@@ -151,10 +151,30 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
             message: "Collaboration is unavailable.",
           });
         return yield* service
-          .discuss(input.bindingId, input.discussion)
+          .discuss(input.bindingId, input.discussion, scope.client.sessionId)
           .pipe(Effect.mapError(openClawFailure));
       }),
     { linkedCallers: "allowed" },
+  ),
+  t3_collaboration_peer_progress: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      if (scope.client?.linked !== true || scope.client.access === "read-only")
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only the authorized discussion sender can read its progress.",
+        });
+      const service = yield* CollaborationPeerRuntime;
+      if (!service)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Collaboration is unavailable.",
+        });
+      const progress = yield* service
+        .discussionProgress(input.bindingId, input.target, scope.client.sessionId)
+        .pipe(Effect.mapError(openClawFailure));
+      return { progress };
+    }),
   ),
   t3_collaboration_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {

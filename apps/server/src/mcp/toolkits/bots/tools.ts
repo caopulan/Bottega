@@ -33,6 +33,8 @@ import type { OpenClawBots } from "../../../bots/openclaw/service.ts";
 import type { CollaborationService } from "../../../bots/collaboration/service.ts";
 import {
   DiscussionPeerInput,
+  DiscussionPeerProgress,
+  DiscussionPeerProgressResult,
   DiscussionPeerRoster,
   DiscussionResult,
 } from "../../../bots/collaboration/gatewayProtocol.ts";
@@ -54,7 +56,7 @@ export class CollaborationRuntime extends Context.Reference<Pick<
 > | null>("t3/mcp/CollaborationRuntime", { defaultValue: () => null }) {}
 export class CollaborationPeerRuntime extends Context.Reference<Pick<
   OpenClawBots["Service"],
-  "directory" | "discuss"
+  "directory" | "discuss" | "discussionProgress"
 > | null>("t3/mcp/CollaborationPeerRuntime", { defaultValue: () => null }) {}
 const peerCollaborationDependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -82,6 +84,17 @@ const CollaborationPeerDiscussTool = Tool.make("t3_collaboration_peer_discuss", 
   dependencies: peerCollaborationDependencies,
 })
   .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
+const CollaborationPeerProgressTool = Tool.make("t3_collaboration_peer_progress", {
+  description:
+    "Read the provisional reply of a discussion delivery admitted by this linked environment.",
+  parameters: DiscussionPeerProgress,
+  success: DiscussionPeerProgressResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: peerCollaborationDependencies,
+})
+  .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 const collaborationDependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -345,6 +358,7 @@ export const BotToolkit = Toolkit.make(
   CollaborationPostTool,
   CollaborationPeerRosterTool,
   CollaborationPeerDiscussTool,
+  CollaborationPeerProgressTool,
   BotSubmitTool,
   Handoff,
   HandoffStatus,

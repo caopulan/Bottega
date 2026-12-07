@@ -1,3 +1,4 @@
+import { OpenClawMediaPart } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 // The only new runtime invocation accepted by the collaboration transport is
@@ -24,6 +25,7 @@ export const DiscussionResult = Schema.Struct({
   text: Schema.String.check(Schema.isMaxLength(32_000)),
   proposal: Schema.NullOr(Schema.String.check(Schema.isMaxLength(16_000))),
   error: Schema.NullOr(Schema.String.check(Schema.isMaxLength(1000))),
+  attachments: Schema.optionalKey(Schema.Array(OpenClawMediaPart).check(Schema.isMaxLength(32))),
 });
 export type DiscussionResult = typeof DiscussionResult.Type;
 export const DiscussionPeerRoster = Schema.Struct({
@@ -34,3 +36,22 @@ export const DiscussionPeerInput = Schema.Struct({
   bindingId: Schema.String,
   discussion: DiscussionInput,
 });
+
+export const DiscussionProgressTarget = Schema.Struct({
+  deliveryId: DiscussionInput.fields.deliveryId,
+  roomId: DiscussionInput.fields.roomId,
+  agentId: DiscussionInput.fields.agentId,
+});
+export type DiscussionProgressTarget = typeof DiscussionProgressTarget.Type;
+export const DiscussionProgress = Schema.NullOr(
+  Schema.Struct({
+    ...DiscussionProgressTarget.fields,
+    text: Schema.String.check(Schema.isMaxLength(32_000)),
+  }),
+);
+export type DiscussionProgress = typeof DiscussionProgress.Type;
+export const DiscussionPeerProgress = Schema.Struct({
+  bindingId: Schema.String,
+  target: DiscussionProgressTarget,
+});
+export const DiscussionPeerProgressResult = Schema.Struct({ progress: DiscussionProgress });

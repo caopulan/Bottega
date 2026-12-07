@@ -1,3 +1,4 @@
+import { discussionPreview, discussionAttachments } from "./replyProjection.js";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -164,7 +165,7 @@ async function assertDiscussionRuntime(cfg, agentId, sessionKey) {
   }
 }
 
-async function runDiscussion(input, assertCurrent) {
+async function runDiscussion(input, assertCurrent, onProgress) {
   const cfg = ensureAvailable();
   if (!accountIds(cfg).includes(input.agentId))
     throw new Error("The selected native agent is unavailable.");
@@ -246,6 +247,8 @@ async function runDiscussion(input, assertCurrent) {
     extra: { GroupSubject: input.title },
   });
   const parts = [];
+  const attachments = new Map();
+  let preview = "";
   let terminalOutcome;
   await assertDiscussionRuntime(cfg, input.agentId, sessionKey);
   assertCurrent?.();
@@ -258,6 +261,8 @@ async function runDiscussion(input, assertCurrent) {
     delivery: {
       deliver: async (payload) => {
         if (typeof payload.text === "string" && payload.text.trim()) parts.push(payload.text);
+        for (const part of discussionAttachments(payload))
+          if (attachments.size < 32) attachments.set(part.reference.url, part);
       },
       onError: (error) => {
         throw error;
@@ -267,6 +272,15 @@ async function runDiscussion(input, assertCurrent) {
     replyOptions: {
       disableTools: true,
       toolsAllow: [],
+      runId: input.deliveryId,
+      onPartialReply: (payload) => {
+        if (typeof payload.text === "string") preview = payload.text.slice(0, maxText);
+        else if (typeof payload.delta === "string")
+          preview = (payload.replace ? payload.delta : preview + payload.delta).slice(0, maxText);
+        onProgress(discussionPreview(preview, input.workerLinked));
+        // The preview is provisional; still let the native delivery publish its final reply.
+        return false;
+      },
       onAgentRunTerminalOutcome: (outcome) => {
         terminalOutcome = outcome;
       },
@@ -289,6 +303,7 @@ async function runDiscussion(input, assertCurrent) {
     sessionKey,
     sessionId: entry?.sessionId ?? null,
     ...(completed ? parseText(parts.join("\n"), input.workerLinked) : { text: "", proposal: null }),
+    ...(completed && attachments.size && { attachments: [...attachments.values()] }),
     error: completed
       ? null
       : "The Agent could not complete the tool-disabled discussion. Check model authentication and session state in OpenClaw.",
@@ -304,6 +319,12 @@ async function discuss(raw, assertCurrent) {
     if (pending.signature !== signature) throw new Error("Conflicting T3 delivery id.");
     return pending.result;
   }
+  const progress = {
+    deliveryId: input.deliveryId,
+    roomId: input.roomId,
+    agentId: input.agentId,
+    text: "",
+  };
   const result = (async () => {
     const directory = NodePath.join(runtime.state.resolveStateDir(), "t3-collaboration-deliveries");
     await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
@@ -328,7 +349,9 @@ async function discuss(raw, assertCurrent) {
     } finally {
       await handle.close();
     }
-    const value = await runDiscussion(input, assertCurrent);
+    const value = await runDiscussion(input, assertCurrent, (text) => {
+      progress.text = text;
+    });
     const temporary = `${file}.tmp`;
     await NodeFSP.writeFile(temporary, JSON.stringify({ signature, result: value }), {
       mode: 0o600,
@@ -336,7 +359,7 @@ async function discuss(raw, assertCurrent) {
     await NodeFSP.rename(temporary, file);
     return value;
   })();
-  inFlight.set(input.deliveryId, { signature, result });
+  inFlight.set(input.deliveryId, { signature, result, progress });
   try {
     return await result;
   } finally {
@@ -360,6 +383,22 @@ export default defineChannelPluginEntry({
         return protocol;
       },
       { scope: "operator.read" },
+    );
+    api.registerGatewayMethod(
+      "t3.collaboration.progress",
+      ({ params }) => {
+        ensureAvailable();
+        if (
+          !params ||
+          !hex.test(params.deliveryId ?? "") ||
+          !hex.test(params.roomId ?? "") ||
+          !agentPattern.test(params.agentId ?? "")
+        )
+          throw new Error("Invalid T3 progress target.");
+        const value = inFlight.get(params.deliveryId)?.progress;
+        return value?.roomId === params.roomId && value?.agentId === params.agentId ? value : null;
+      },
+      { scope: "operator.write" },
     );
     api.registerGatewayMethod(
       "t3.collaboration.discuss",

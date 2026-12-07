@@ -352,3 +352,106 @@ it("anchors activity once across display fragments and leaves ambiguous results 
   ]);
   expect(ambiguous.messages[1]?.presentation).toEqual({ kind: "tool", title: "Read" });
 });
+
+it("preserves exact native artifact references without projecting raw local paths or media bytes", () => {
+  const { messages } = readRecordedHistory({
+    messages: [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "image",
+            artifactId: "artifact_managed_image_123",
+            alt: "Chart",
+            mimeType: "image/png",
+            sizeBytes: 25,
+            url: "/api/chat/media/outgoing/session/123/full",
+          },
+          {
+            type: "attachment",
+            attachment: {
+              kind: "document",
+              label: "report.pdf",
+              artifactId: "artifact_report",
+              mimeType: "application/pdf",
+              sizeBytes: 45,
+            },
+          },
+          {
+            type: "attachment",
+            attachment: { kind: "document", label: "private.txt", url: "/private/example.txt" },
+          },
+          {
+            type: "attachment_error",
+            attachment: { label: "Unavailable", artifactId: "not-a-download" },
+          },
+        ],
+      },
+    ],
+  });
+  expect(messages[0]?.presentation).toEqual({
+    kind: "content",
+    parts: [
+      {
+        type: "image",
+        name: "Chart",
+        mimeType: "image/png",
+        sizeBytes: 25,
+        reference: { kind: "artifact", artifactId: "artifact_managed_image_123" },
+      },
+      {
+        type: "file",
+        name: "report.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 45,
+        reference: { kind: "artifact", artifactId: "artifact_report" },
+      },
+      { type: "file", name: "private.txt" },
+      { type: "attachment_error", name: "Unavailable" },
+    ],
+  });
+});
+
+it("associates offloaded native inbound attachments with their exact message without exposing suppressed media", () => {
+  const { messages } = readRecordedHistory({
+    messages: [
+      {
+        role: "user",
+        content: "Review the chart.",
+        __openclaw: {
+          id: "native-message",
+          media: [
+            {
+              url: "media://inbound/chart---id.png",
+              kind: "image",
+              contentType: "image/png",
+              fileName: "chart.png",
+              sizeBytes: 1000,
+            },
+            { url: "media://inbound/hidden.png", kind: "image", fileName: "hidden" },
+            { url: "/private/file.txt", kind: "file", fileName: "private" },
+          ],
+          mediaImageLayout: { suppressedFactIndexes: [1] },
+        },
+      },
+    ],
+  });
+  expect(messages[0]?.presentation).toEqual({
+    kind: "content",
+    parts: [
+      { type: "text", text: "Review the chart." },
+      {
+        type: "image",
+        name: "chart.png",
+        mimeType: "image/png",
+        sizeBytes: 1000,
+        reference: {
+          kind: "message-media",
+          source: "media://inbound/chart---id.png",
+          messageId: "native-message",
+        },
+      },
+    ],
+  });
+  expect(messages[0]?.text).not.toContain("media://");
+});

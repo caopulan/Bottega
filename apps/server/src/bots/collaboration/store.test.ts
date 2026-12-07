@@ -5,10 +5,13 @@ import {
   ThreadId,
   CollaborationCommand,
   type CollaborationProposal,
+  type CollaborationRoomUpdate,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { CollaborationStore, layer as storeLayer } from "./store.ts";
@@ -234,4 +237,68 @@ it.effect("tracks automatic instructions through delivery, restart recovery and 
     assert.equal((yield* store.getProposal("room", "failed")).detail, "Worker unavailable");
     assert.isEmpty(yield* store.automaticProposals());
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "streams only the provisional reply, then atomically replaces it with the durable message and attachment",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* CollaborationStore;
+      yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
+      const memberId = yield* store.upsertMember("room", agent("planner"), "Planner", "mention");
+      const author = { kind: "bot" as const, memberId, agent: agent("planner"), name: "Planner" };
+      yield* store.addMessage({
+        id: "input",
+        roomId: "room",
+        kind: "chat",
+        text: "Review",
+        author: { kind: "user", name: "You" },
+        mentions: [memberId],
+      });
+      yield* store.enqueue("input", [memberId]);
+      const delivery = yield* store.nextDelivery();
+      if (!delivery) throw new Error("Missing delivery");
+      yield* store.setDelivery(delivery.id, "sending");
+      const updates = yield* Queue.unbounded<CollaborationRoomUpdate>();
+      yield* store.watchRoom({ roomId: "room", live: true }).pipe(
+        Stream.runForEach((update) => Queue.offer(updates, update)),
+        Effect.forkScoped,
+      );
+      const first = yield* Queue.take(updates);
+      assert.isFalse("kind" in first);
+      const replyId = yield* store.identity("bot-reply", delivery.id);
+      const live = { id: replyId, author, text: "Partial" };
+      yield* store.setProgress(delivery.id, "room", live);
+      assert.deepEqual(yield* Queue.take(updates), { kind: "progress", liveReplies: [live] });
+      assert.deepEqual((yield* store.snapshot({ roomId: "room", live: true })).liveReplies, [live]);
+      assert.isUndefined((yield* store.snapshot({ roomId: "room" })).liveReplies);
+      const final = {
+        id: replyId,
+        roomId: "room",
+        author,
+        kind: "chat" as const,
+        text: "Partial and final",
+        mentions: [],
+        attachments: [
+          {
+            type: "file" as const,
+            name: "report.pdf",
+            reference: { kind: "artifact" as const, artifactId: "artifact-report" },
+          },
+        ],
+      };
+      yield* store.clearProgress(delivery.id);
+      yield* store.addMessage(final);
+      yield* store.setDelivery(delivery.id, "done");
+      yield* store.recordSession(memberId, "agent:planner:t3:group:room", "session");
+      yield* store.changed;
+      const completed = yield* Queue.take(updates);
+      if ("kind" in completed) throw new Error("Final update must be a snapshot");
+      assert.deepEqual(completed.liveReplies, []);
+      assert.equal(completed.messages.length, 2);
+      assert.deepEqual(completed.messages[1]?.attachments, final.attachments);
+      assert.equal(completed.messages[1]?.id, live.id);
+      yield* store.setProgress(delivery.id, "room", { ...live, text: "stale" });
+      assert.deepEqual((yield* store.snapshot({ roomId: "room", live: true })).liveReplies, []);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

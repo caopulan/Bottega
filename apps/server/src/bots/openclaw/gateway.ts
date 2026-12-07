@@ -126,6 +126,15 @@ export function mapGatewayError(error: unknown): OpenClawError {
   return new OpenClawError({ reason });
 }
 
+const MediaTicket = Schema.decodeUnknownSync(
+  Schema.Struct({
+    available: Schema.Literal(true),
+    mediaTicket: Schema.String,
+    mediaTicketExpiresAt: Schema.String,
+    mimeType: Schema.optionalKey(Schema.String),
+    sizeBytes: Schema.optionalKey(Schema.Number),
+  }),
+);
 const probeableGatewayMethods = new Set([
   "sessions.usage",
   "sessions.usage.timeseries",
@@ -133,6 +142,7 @@ const probeableGatewayMethods = new Set([
   // The collaboration plugin can be registered after the Gateway's initial hello.
   "t3.collaboration.status",
   "t3.collaboration.discuss",
+  "t3.collaboration.progress",
 ]);
 export const canRequestGatewayMethod = (advertised: ReadonlySet<string>, method: string) =>
   advertised.has(method) || probeableGatewayMethods.has(method);
@@ -342,6 +352,48 @@ export async function connectGateway(
         selected.delete(id);
         activeLeases.get(id)?.();
         activeLeases.delete(id);
+      };
+    },
+    async messageMedia(input: {
+      agentId: string;
+      sessionKey: string;
+      source: string;
+      messageId: string;
+      filename: string;
+    }) {
+      if (!current || state !== "ready") throw new OpenClawError({ reason: "disconnected" });
+      const credential = token?.token ?? (binding.auth === "token" ? binding.credential : null);
+      if (!credential) throw new OpenClawError({ reason: "forbidden" });
+      const gateway = new URL(binding.url);
+      gateway.protocol = gateway.protocol === "wss:" ? "https:" : "http:";
+      const url = new URL("/__openclaw__/assistant-media", gateway);
+      url.search = new URLSearchParams({
+        source: input.source,
+        sessionKey: input.sessionKey,
+        agentId: input.agentId,
+        messageId: input.messageId,
+        meta: "1",
+      }).toString();
+      // @effect-diagnostics-next-line globalFetch:off -- The rotating device credential stays inside the Promise-based Gateway adapter.
+      const response = await fetch(url, {
+        headers: { authorization: `Bearer ${credential}`, accept: "application/json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok)
+        throw new OpenClawError({
+          reason: response.status === 401 || response.status === 403 ? "forbidden" : "unavailable",
+        });
+      const ticket = MediaTicket(await response.json());
+      if (!current || state !== "ready") throw new OpenClawError({ reason: "disconnected" });
+      url.searchParams.delete("meta");
+      url.searchParams.set("mediaTicket", ticket.mediaTicket);
+      return {
+        url: url.href,
+        expiresAt: ticket.mediaTicketExpiresAt,
+        filename: input.filename,
+        mimeType: ticket.mimeType ?? "application/octet-stream",
+        ...(ticket.sizeBytes === undefined ? {} : { sizeBytes: ticket.sizeBytes }),
       };
     },
     async request(

@@ -96,6 +96,7 @@ export const OpenClawSessionFileMethod = Schema.Literals([
   "artifacts.list",
   "artifacts.get",
   "artifacts.download",
+  "assistant.media.get",
   "sessions.diff",
 ]);
 export const isOpenClawSessionFileMethod = Schema.is(OpenClawSessionFileMethod);
@@ -213,12 +214,27 @@ export const OpenClawApproval = Schema.Struct({
   title: Schema.String,
   detail: Schema.String,
 });
+export const OpenClawMediaPart = Schema.Struct({
+  type: Schema.Literals(["image", "audio", "video", "file", "attachment_error"]),
+  name: Schema.String,
+  mimeType: Optional(Schema.String),
+  sizeBytes: Optional(Schema.Number),
+  reference: Optional(
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("artifact"), artifactId: bounded(1024) }),
+      Schema.Struct({
+        kind: Schema.Literal("message-media"),
+        source: bounded(1024),
+        messageId: bounded(256),
+      }),
+      Schema.Struct({ kind: Schema.Literal("external"), url: bounded(4096) }),
+    ]),
+  ),
+});
+export type OpenClawMediaPart = typeof OpenClawMediaPart.Type;
 const ContentPart = Schema.Union([
   Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
-  Schema.Struct({
-    type: Schema.Literals(["image", "audio", "video", "file", "attachment_error"]),
-    name: Schema.String,
-  }),
+  OpenClawMediaPart,
 ]);
 const SourceThread = Schema.Struct({
   environmentId: EnvironmentId,

@@ -344,6 +344,11 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
                 following.current = false;
               }}
               messages={shown.messages}
+              attachmentTarget={{
+                ...target.agent,
+                sessionKey: target.sessionKey,
+                environmentId: target.env,
+              }}
               liveReplies={streaming}
               botLabel={target.botLabel}
             />

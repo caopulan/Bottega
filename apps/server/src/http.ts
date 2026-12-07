@@ -561,19 +561,42 @@ export const layerAssetRoute = HttpRouter.add(
         "content-security-policy": "default-src 'none'; sandbox",
         "x-content-type-options": "nosniff",
       };
+      const range = request.headers.range;
       const upstreamRequest =
-        request.method === "HEAD" ? client.head(asset.url) : client.get(asset.url);
+        request.method === "HEAD"
+          ? client.head(asset.url)
+          : client.get(asset.url, {
+              ...(range &&
+                /^bytes=(?:\d{1,20}-\d{0,20}|-\d{1,20})$/i.test(range) && { headers: { range } }),
+            });
       return yield* upstreamRequest.pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
         Effect.map((upstream) => {
-          if (upstream.status !== 200)
+          if (upstream.status === 416)
+            return HttpServerResponse.empty({
+              status: 416,
+              headers: {
+                ...headers,
+                ...(upstream.headers["content-range"] && {
+                  "content-range": upstream.headers["content-range"],
+                }),
+              },
+            });
+          if (upstream.status !== 200 && upstream.status !== 206)
             return HttpServerResponse.empty({
               status: upstream.status === 404 ? 404 : 502,
               headers,
             });
           const options = {
+            status: upstream.status,
             headers: {
               ...headers,
+              ...(upstream.headers["content-range"] && {
+                "content-range": upstream.headers["content-range"],
+              }),
+              ...(upstream.headers["accept-ranges"] && {
+                "accept-ranges": upstream.headers["accept-ranges"],
+              }),
               ...(upstream.headers["content-length"]
                 ? { "content-length": upstream.headers["content-length"] }
                 : {}),

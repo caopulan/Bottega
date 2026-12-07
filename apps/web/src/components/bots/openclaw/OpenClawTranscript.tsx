@@ -1,5 +1,7 @@
 import {
   openClawTimelineBlocks,
+  timelineWithLiveReplies,
+  type BotAttachmentTarget,
   type OpenClawTimelineBlock,
   type OpenClawMessageView,
   type BotTimelineMessage,
@@ -9,7 +11,6 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react";
 import { Link } from "@tanstack/react-router";
 import {
-  AudioLinesIcon,
   ArrowUpRightIcon,
   CalendarClockIcon,
   GitBranchIcon,
@@ -21,12 +22,8 @@ import {
   BrainIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  FileIcon,
-  FileWarningIcon,
-  ImageIcon,
   PaperclipIcon,
   WebhookIcon,
-  VideoIcon,
   WrenchIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
@@ -42,22 +39,18 @@ import { CollapsibleUserMessageBody, UserMessageBubble } from "../../chat/UserMe
 import { WorkLogButton, WorkLogDetails, WorkLogRow } from "../../chat/WorkLog";
 import { ClawAvatar } from "./OpenClawDirectory";
 
-const mediaIcons = {
-  image: ImageIcon,
-  audio: AudioLinesIcon,
-  video: VideoIcon,
-  file: FileIcon,
-  attachment_error: FileWarningIcon,
-};
+import { OpenClawAttachment } from "./OpenClawAttachment";
 
 function MessageContent({
   parts,
   role = "assistant",
   streaming = false,
+  attachmentTarget,
 }: {
   parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
   role?: "user" | "assistant" | "event";
   streaming?: boolean;
+  attachmentTarget?: BotAttachmentTarget | undefined;
 }) {
   return parts.map((p) => {
     if (p.type === "text")
@@ -74,13 +67,7 @@ function MessageContent({
           renderInsights
         />
       );
-    const Icon = mediaIcons[p.type];
-    return (
-      <div key={p.key} className="flex min-w-0 items-center gap-2 py-1 text-sm">
-        <Icon className="size-4 shrink-0" />
-        <span className="break-all">{p.name}</span>
-      </div>
-    );
+    return <OpenClawAttachment key={p.key} part={p} target={attachmentTarget} />;
   });
 }
 
@@ -249,7 +236,9 @@ function EventNotice({
   timestampFormat,
   hideSourceLinks,
   onInspect,
+  attachmentTarget,
 }: {
+  attachmentTarget?: BotAttachmentTarget | undefined;
   view: Extract<OpenClawMessageView, { kind: "event" }>;
   message: OpenClawChatMessage;
   timestampFormat: TimestampFormat;
@@ -371,7 +360,11 @@ function EventNotice({
             <div dir="auto" className="min-w-0 border-t border-border/70 px-3 pt-3 pb-2">
               {view.parts.length > 0 && (
                 <div className="flex max-h-96 min-w-0 flex-col gap-2 overflow-y-auto [overflow-wrap:anywhere]">
-                  <MessageContent parts={view.parts} role="event" />
+                  <MessageContent
+                    parts={view.parts}
+                    role="event"
+                    attachmentTarget={attachmentTarget}
+                  />
                 </div>
               )}
               {(source || message.text) && (
@@ -394,6 +387,7 @@ function MessageRow({
   view,
   message,
   streaming = false,
+  attachmentTarget,
   showMeta = false,
   showAuthor = true,
   timestampFormat,
@@ -403,6 +397,7 @@ function MessageRow({
 }: {
   view: Extract<OpenClawMessageView, { kind: "message" }>;
   message: BotTimelineMessage;
+  attachmentTarget?: BotAttachmentTarget | undefined;
   streaming?: boolean;
   showMeta?: boolean;
   showAuthor?: boolean;
@@ -422,9 +417,10 @@ function MessageRow({
       parts={view.parts}
       role={view.user ? "user" : "assistant"}
       streaming={streaming}
+      attachmentTarget={attachmentTarget}
     />
   );
-  const footer = showMeta && (
+  const footer = showMeta && !streaming && (
     <MessageMeta message={message} timestampFormat={timestampFormat} hover />
   );
   const source =
@@ -473,12 +469,14 @@ function MessageRow({
 export function OpenClawTranscript({
   messages,
   liveReplies,
+  attachmentTarget,
   botLabel,
   onMention,
   hideSourceLinks = false,
   onInspect,
 }: {
   messages: readonly BotTimelineMessage[];
+  attachmentTarget?: BotAttachmentTarget | undefined;
   liveReplies?: typeof OpenClawChat.Type.liveReplies | undefined;
   botLabel?: string | undefined;
   onMention?: ((participantId: string) => void) | undefined;
@@ -490,7 +488,11 @@ export function OpenClawTranscript({
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   return (
     <>
-      {openClawTimelineBlocks(messages, visibility, resolve).map((block) => {
+      {openClawTimelineBlocks(
+        timelineWithLiveReplies(messages, liveReplies),
+        visibility,
+        resolve,
+      ).map((block) => {
         if (block.kind === "work-group")
           return <ActivityGroup key={block.id} entries={block.entries} onInspect={onInspect} />;
         const { message, view, showMeta, showAuthor } = block.row;
@@ -526,6 +528,7 @@ export function OpenClawTranscript({
               key={message.id}
               view={view}
               message={message}
+              attachmentTarget={message.attachmentTarget ?? attachmentTarget}
               timestampFormat={timestampFormat}
               hideSourceLinks={hideSourceLinks}
               onInspect={onInspect}
@@ -540,6 +543,8 @@ export function OpenClawTranscript({
             key={message.id}
             view={view}
             message={message}
+            attachmentTarget={message.attachmentTarget ?? attachmentTarget}
+            streaming={message.streaming ?? false}
             showMeta={showMeta}
             showAuthor={showAuthor}
             timestampFormat={timestampFormat}
@@ -549,19 +554,6 @@ export function OpenClawTranscript({
           />
         );
       })}
-      {liveReplies?.map(
-        ({ runId, text }) =>
-          text && (
-            <MessageRow
-              key={runId}
-              view={{ kind: "message", user: false, parts: [{ type: "text", key: 0, text }] }}
-              message={{ id: runId, role: "assistant", text, at: 0 }}
-              streaming
-              timestampFormat={timestampFormat}
-              botLabel={botLabel}
-            />
-          ),
-      )}
     </>
   );
 }

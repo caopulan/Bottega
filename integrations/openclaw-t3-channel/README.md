@@ -21,3 +21,5 @@ In T3, open Bots and create a Bot chat, use a project's **+ → New bot session*
 For another environment, link it in T3 and authorize its Gateway separately. The receiving environment must also have this channel plugin and the matching T3 implementation. The peer transport is scoped to roster reads and tool-disabled discussion; it cannot approve or start Worker turns.
 
 The plugin retains read-only discussion delivery receipts in the selected Gateway state directory. An interrupted delivery whose outcome cannot be recovered is reported rather than silently repeated. The existing Main Session and other Agents' tool policy are not changed.
+
+Active discussion replies can be read incrementally by T3 through the exact delivery progress method. The original write still returns one terminal receipt; partial replies never wake another participant. No tool policy is changed.

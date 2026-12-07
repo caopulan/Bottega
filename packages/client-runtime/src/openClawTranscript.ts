@@ -1,5 +1,10 @@
 import type {
   CollaborationMessage,
+  CollaborationLiveReply,
+  OpenClawAgentRef,
+  OpenClawChat,
+  OpenClawMediaPart,
+  OpenClawPanelRequest,
   EnvironmentId,
   OpenClawChatMessage,
   OpenClawMessageOrigin,
@@ -40,7 +45,35 @@ function skipBlankLines(text: string) {
   return text.replace(/^(?:[ \t]*(?:\r\n?|\n))+/u, "");
 }
 
-export type BotTimelineMessage = OpenClawChatMessage & { readonly participantId?: string };
+export type BotAttachmentTarget = typeof OpenClawAgentRef.Type & {
+  readonly environmentId: EnvironmentId;
+  readonly sessionKey: string;
+};
+export type BotTimelineMessage = OpenClawChatMessage & {
+  readonly participantId?: string;
+  readonly streaming?: boolean;
+  readonly attachmentTarget?: BotAttachmentTarget;
+};
+
+export function timelineWithLiveReplies(
+  messages: readonly BotTimelineMessage[],
+  replies: typeof OpenClawChat.Type.liveReplies | undefined,
+): readonly BotTimelineMessage[] {
+  if (!replies?.length) return messages;
+  return [
+    ...messages,
+    ...replies
+      .filter((r) => r.text)
+      .map((r): BotTimelineMessage => ({
+        id: r.runId,
+        runId: r.runId,
+        role: "assistant",
+        at: 0,
+        text: r.text,
+        streaming: true,
+      })),
+  ];
+}
 
 const gatewayEventLabels = {
   webhook: msg("Webhook"),
@@ -294,8 +327,9 @@ export function openClawHistoryRows(
 export function collaborationTranscriptMessages(
   messages: readonly CollaborationMessage[],
   environmentId: EnvironmentId,
+  liveReplies: readonly CollaborationLiveReply[] = [],
 ): BotTimelineMessage[] {
-  return messages.map((message): BotTimelineMessage => {
+  const recorded = messages.map((message): BotTimelineMessage => {
     const { author, id, at, text } = message;
     const base = { id, at, text };
     if (author.kind === "system" || message.kind === "notice") {
@@ -326,6 +360,16 @@ export function collaborationTranscriptMessages(
         senderLabel: openClawProjectName({ id: author.agent.agentId, name: author.name }),
         participantId: author.memberId,
         runId: message.id,
+        attachmentTarget: {
+          ...author.agent,
+          sessionKey: `agent:${author.agent.agentId}:t3:group:${message.roomId}`,
+        },
+        ...(message.attachments?.length && {
+          presentation: {
+            kind: "content",
+            parts: [...(text ? [{ type: "text" as const, text }] : []), ...message.attachments],
+          },
+        }),
       };
     }
     return {
@@ -334,6 +378,29 @@ export function collaborationTranscriptMessages(
       ...(author.name !== "You" ? { senderLabel: author.name } : {}),
     };
   });
+  const seen = new Set(recorded.map((message) => message.id));
+  return [
+    ...recorded,
+    ...liveReplies.flatMap((reply): BotTimelineMessage[] =>
+      reply.text && !seen.has(reply.id)
+        ? [
+            {
+              id: reply.id,
+              runId: reply.id,
+              at: 0,
+              role: "assistant",
+              text: reply.text,
+              senderLabel: openClawProjectName({
+                id: reply.author.agent.agentId,
+                name: reply.author.name,
+              }),
+              participantId: reply.author.memberId,
+              streaming: true,
+            },
+          ]
+        : [],
+    ),
+  ];
 }
 
 type HistoryRow = ReturnType<typeof openClawHistoryRows>[number];
@@ -378,4 +445,76 @@ export function openClawTimelineBlocks(
   }
   flush();
   return blocks;
+}
+
+export function openClawAttachmentRequest(
+  target: BotAttachmentTarget,
+  part: OpenClawMediaPart,
+  reference: Exclude<NonNullable<OpenClawMediaPart["reference"]>, { kind: "external" }>,
+) {
+  const scope = {
+    bindingId: target.bindingId,
+    agentId: target.agentId,
+    fileSession: target.sessionKey,
+  };
+  return (
+    reference.kind === "artifact"
+      ? {
+          ...scope,
+          method: "artifacts.download",
+          params: { artifactId: reference.artifactId },
+        }
+      : {
+          ...scope,
+          method: "assistant.media.get",
+          params: {
+            source: reference.source,
+            messageId: reference.messageId,
+            filename: part.name || "attachment",
+          },
+        }
+  ) satisfies typeof OpenClawPanelRequest.Type;
+}
+
+export function openClawExternalAttachmentUrl(value: string): string | null {
+  const url = URL.parse(value);
+  return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
+    ? url.href
+    : null;
+}
+
+export function openClawAttachmentDownload(base: string, value: unknown, part: OpenClawMediaPart) {
+  if (!value || typeof value !== "object" || !("url" in value) || typeof value.url !== "string")
+    return null;
+  const { url } = value;
+  if (!url.startsWith("/api/assets/")) {
+    const href = openClawExternalAttachmentUrl(url);
+    return href ? { kind: "external" as const, url: href } : null;
+  }
+  const origin = URL.parse(base);
+  const resolved = URL.parse(url, base);
+  if (
+    !origin ||
+    !resolved ||
+    resolved.origin !== origin.origin ||
+    !resolved.pathname.startsWith("/api/assets/")
+  )
+    return null;
+  const artifact =
+    "artifact" in value && value.artifact && typeof value.artifact === "object"
+      ? value.artifact
+      : null;
+  const name =
+    "filename" in value && typeof value.filename === "string"
+      ? value.filename
+      : artifact && "title" in artifact && typeof artifact.title === "string"
+        ? artifact.title
+        : part.name;
+  const mimeType =
+    artifact && "mimeType" in artifact && typeof artifact.mimeType === "string"
+      ? artifact.mimeType
+      : "mimeType" in value && typeof value.mimeType === "string"
+        ? value.mimeType
+        : part.mimeType;
+  return { kind: "file" as const, url: resolved.href, name, ...(mimeType && { mimeType }) };
 }

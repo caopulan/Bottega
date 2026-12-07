@@ -6,6 +6,8 @@ import type {
   CollaborationMember,
   CollaborationProposal,
   CollaborationRoom,
+  CollaborationRoomSnapshot,
+  CollaborationRoomUpdate,
   ComposerContextRecord,
   EnvironmentId,
   ProjectId,
@@ -239,4 +241,17 @@ export function editCollaborationRoomDraft(
     return previous;
   }
   return next;
+}
+
+export function reduceCollaborationRoom(
+  current: CollaborationRoomSnapshot | null,
+  update: CollaborationRoomUpdate,
+): CollaborationRoomSnapshot | null {
+  if (!("kind" in update)) return update;
+  if (!current) return null;
+  const recorded = new Set(current.messages.map((message) => message.id));
+  return {
+    ...current,
+    liveReplies: update.liveReplies.filter((reply) => !recorded.has(reply.id)),
+  };
 }

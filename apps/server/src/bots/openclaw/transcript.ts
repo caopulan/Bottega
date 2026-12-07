@@ -15,6 +15,10 @@ const Metadata = Schema.Struct({
   tokensBefore: integer,
   tokensAfter: integer,
   steerTargetRunId: text,
+  media: Schema.optional(Schema.Array(Schema.Unknown)),
+  mediaImageLayout: Schema.optional(
+    Schema.Struct({ suppressedFactIndexes: Schema.optional(Schema.Array(Schema.Number)) }),
+  ),
 });
 const ToolFields = {
   name: text,
@@ -191,6 +195,9 @@ const Block = Schema.Struct({
   fileName: text,
   filename: text,
   mimeType: text,
+  artifactId: text,
+  url: text,
+  sizeBytes: Schema.optional(Schema.Number),
   attachment: Schema.optional(Schema.Unknown),
   arguments: Schema.optional(Schema.Unknown),
   args: Schema.optional(Schema.Unknown),
@@ -208,6 +215,18 @@ const decodeAttachment = Schema.decodeUnknownOption(
     fileName: text,
     kind: text,
     mimeType: text,
+    artifactId: text,
+    url: text,
+    sizeBytes: Schema.optional(Schema.Number),
+  }),
+);
+const mediaFact = Schema.decodeUnknownOption(
+  Schema.Struct({
+    url: text,
+    fileName: text,
+    kind: text,
+    contentType: text,
+    sizeBytes: Schema.optional(Schema.Number),
   }),
 );
 const decodeArgs = Schema.decodeUnknownOption(
@@ -262,9 +281,63 @@ function mediaPart(block: typeof Block.Type): Media | null {
   const filename =
     a?.label || a?.filename || a?.fileName || block.filename || block.fileName || block.name;
   const name = filename?.split(/[\\/]/).pop() || block.alt || "";
-  return { type, name: clip(name.replace(/[\r\n]/g, " ").trim(), 180) };
+  const artifactId = a?.artifactId || block.artifactId;
+  const source = a?.url || block.url;
+  const url = source && source.length <= 4096 ? URL.parse(source) : null;
+  const mimeType = a?.mimeType || block.mimeType;
+  const sizeBytes = a?.sizeBytes ?? block.sizeBytes;
+  const reference =
+    type === "attachment_error"
+      ? undefined
+      : artifactId && artifactId.length <= 1024
+        ? { kind: "artifact" as const, artifactId }
+        : url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+          ? { kind: "external" as const, url: url.href }
+          : undefined;
+  return {
+    type,
+    name: clip(name.replace(/[\r\n]/g, " ").trim(), 180),
+    ...(mimeType && { mimeType: clip(mimeType, 200) }),
+    ...(sizeBytes !== undefined &&
+      Number.isSafeInteger(sizeBytes) &&
+      sizeBytes >= 0 && { sizeBytes }),
+    ...(reference && { reference }),
+  };
 }
 
+function persistedMediaParts(metadata: typeof Metadata.Type | undefined): Media[] {
+  if (!metadata?.id || !metadata.media?.length) return [];
+  const messageId = metadata.id;
+  const hidden = new Set(metadata.mediaImageLayout?.suppressedFactIndexes ?? []);
+  return metadata.media
+    .flatMap((raw, index): Media[] => {
+      if (hidden.has(index)) return [];
+      const entry = Option.getOrUndefined(mediaFact(raw));
+      if (
+        !entry?.url ||
+        !/^media:\/\/inbound\/[a-z0-9%._~-]+$/iu.test(entry.url) ||
+        entry.url.length > 1024
+      )
+        return [];
+      const type =
+        entry.kind === "image" || entry.kind === "audio" || entry.kind === "video"
+          ? entry.kind
+          : "file";
+      const name = (entry.fileName ?? "").split(/[\\/]/).at(-1)?.slice(0, 180) ?? "";
+      return [
+        {
+          type,
+          name,
+          ...(entry.contentType && { mimeType: clip(entry.contentType, 200) }),
+          ...(entry.sizeBytes !== undefined &&
+            Number.isSafeInteger(entry.sizeBytes) &&
+            entry.sizeBytes >= 0 && { sizeBytes: entry.sizeBytes }),
+          reference: { kind: "message-media", source: entry.url, messageId },
+        },
+      ];
+    })
+    .slice(0, 32);
+}
 function partText(part: Part) {
   if (part.type === "text") return part.text;
   const labels = {
@@ -608,6 +681,19 @@ export function projectOpenClawTranscript(
         } else {
           const media = mediaPart(b);
           if (media) parts.push(media);
+        }
+      }
+      if (role === "assistant" || role === "user") {
+        for (const media of persistedMediaParts(meta)) {
+          const matching = parts.findIndex(
+            (part) => part.type !== "text" && part.type === media.type && part.name === media.name,
+          );
+          if (matching < 0) parts.push(media);
+          else {
+            const previous = parts[matching];
+            if (previous && previous.type !== "text" && !previous.reference)
+              parts[matching] = media;
+          }
         }
       }
       flush();

@@ -244,6 +244,7 @@ export function OpenClawChatView({
               }}
               environmentId={env}
               messages={c.messages}
+              attachmentTarget={{ ...target, environmentId: env }}
               botLabel={botLabel}
               liveReplies={before ? undefined : c.liveReplies}
             />

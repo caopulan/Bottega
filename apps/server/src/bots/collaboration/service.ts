@@ -8,6 +8,7 @@ import {
   type CollaborationDecision,
   type CollaborationError,
   type CollaborationDirectory,
+  type CollaborationLiveReply,
   type CollaborationMemberMode,
   type CollaborationProposal,
   type CollaborationRoom,
@@ -26,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
@@ -44,7 +46,13 @@ import {
   toCollaborationError,
   type DeliveryRow,
 } from "./store.ts";
-import { DiscussionInput, DiscussionPeerRoster, DiscussionResult } from "./gatewayProtocol.ts";
+import {
+  DiscussionInput,
+  DiscussionPeerRoster,
+  DiscussionResult,
+  DiscussionPeerProgressResult,
+  type DiscussionProgress,
+} from "./gatewayProtocol.ts";
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(CollaborationCommandSchema));
 const encodeWorkerPost = Schema.encodeSync(Schema.fromJsonString(CollaborationWorkerPostSchema));
@@ -122,7 +130,7 @@ const make = Effect.gen(function* () {
     ),
   );
   const room = (input: typeof CollaborationRoomInput.Type) =>
-    store.watch(gate.pipe(Effect.andThen(store.snapshot(input))));
+    store.watchRoom(input).pipe(Stream.mapEffect((update) => gate.pipe(Effect.as(update))));
   const activeRoom = Effect.fn("Collaboration.activeRoom")(function* (id: string) {
     const found = yield* store.readRoom(id);
     if (found.archived) return yield* collaborationFailure("conflict", "This chat is archived.");
@@ -635,12 +643,55 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
-    const result = yield* invocation.pipe(
+    const messageId = yield* collaborationId("bot-reply", row.id);
+    const author: CollaborationLiveReply["author"] = {
+      kind: "bot",
+      memberId: recipient.id,
+      agent: recipient.agent,
+      name: recipient.name,
+    };
+    const target = { deliveryId: row.id, roomId: current.id, agentId: recipient.agent.agentId };
+    const progress: Effect.Effect<DiscussionProgress, CollaborationError> = local
+      ? openClaw
+          .discussionProgress(recipient.agent.bindingId, target)
+          .pipe(Effect.mapError(toCollaborationError))
+      : peer
+          .call({
+            environmentId: recipient.agent.environmentId,
+            tool: "t3_collaboration_peer_progress",
+            arguments: { bindingId: recipient.agent.bindingId, target },
+            limits: { runtimeMode: "approval-required", interactionMode: "default" },
+            success: DiscussionPeerProgressResult,
+          })
+          .pipe(
+            Effect.map((receipt) => receipt.progress),
+            Effect.mapError(toCollaborationError),
+          );
+    const observe = progress.pipe(
+      Effect.flatMap((value) =>
+        value &&
+        value.deliveryId === target.deliveryId &&
+        value.roomId === target.roomId &&
+        value.agentId === target.agentId
+          ? store.setProgress(row.id, current.id, { id: messageId, author, text: value.text })
+          : Effect.void,
+      ),
+      Effect.repeat(Schedule.spaced(local ? "250 millis" : "750 millis")),
+      // Hosts running an older channel still deliver final replies.
+      Effect.catchCause(() => Effect.void),
+    );
+    const result = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* observe.pipe(Effect.forkScoped);
+        return yield* invocation;
+      }),
+    ).pipe(
       Effect.match({
         onFailure: (error) => ({ kind: "error" as const, error }),
         onSuccess: (value) => ({ kind: "ok" as const, value }),
       }),
     );
+    yield* store.clearProgress(row.id);
     if (result.kind === "error") {
       const gatewayError = OpenClaw.toError(result.error);
       if (local && (gatewayError.reason === "disconnected" || gatewayError.reason === "pairing")) {
@@ -717,22 +768,17 @@ const make = Effect.gen(function* () {
             });
             return null;
           }
-          if (value.text.trim()) {
+          if (value.text.trim() || value.attachments?.length) {
             const text = value.text.trim();
-            const messageId = yield* collaborationId("bot-reply", row.id);
             const mentions = resolveCollaborationMentions(text, updated.members);
             const added = yield* store.addMessage({
               id: messageId,
               roomId: current.id,
-              author: {
-                kind: "bot",
-                memberId: recipient.id,
-                agent: recipient.agent,
-                name: recipient.name,
-              },
+              author,
               kind: "chat",
               text,
               mentions,
+              ...(value.attachments?.length && { attachments: value.attachments }),
             });
             const recipients = discussionRecipients(updated, mentions, recipient.id);
             if (added && recipients.length > 0) {
@@ -788,6 +834,7 @@ const make = Effect.gen(function* () {
       if (!row) return;
       busyRooms.add(row.roomId);
       yield* processDelivery(row).pipe(
+        Effect.ensuring(store.clearProgress(row.id).pipe(Effect.andThen(store.changed))),
         Effect.ensuring(
           Effect.sync(() => {
             busyRooms.delete(row.roomId);

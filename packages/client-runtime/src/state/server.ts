@@ -27,6 +27,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import { reduceOpenClawPanel } from "../openclaw-panel/bridge.ts";
+import { reduceCollaborationRoom } from "../collaboration.ts";
 import { reduceOpenClawChat } from "../openClawChat.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1834,6 +1835,14 @@ export function createServerEnvironmentAtoms<R, E>(
     collaborationRoom: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:collaboration.room",
       tag: WS_METHODS.collaborationRoom,
+      transform: (updates) =>
+        updates.pipe(
+          Stream.scan(
+            (): import("@t3tools/contracts").CollaborationRoomSnapshot | null => null,
+            reduceCollaborationRoom,
+          ),
+          Stream.filter((snapshot) => snapshot !== null),
+        ),
       idleTtlMs: 0,
     }),
     collaborationCommand: createEnvironmentRpcCommand(runtime, {

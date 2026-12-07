@@ -101,6 +101,7 @@ it("advertises object inputs only for collaboration messaging and exposes no pro
   );
   expect(collaborationTools.map((tool) => tool.name).sort()).toEqual([
     "t3_collaboration_peer_discuss",
+    "t3_collaboration_peer_progress",
     "t3_collaboration_peer_roster",
     "t3_collaboration_post",
     "t3_collaboration_read",

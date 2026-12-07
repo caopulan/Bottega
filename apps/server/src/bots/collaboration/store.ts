@@ -1,5 +1,8 @@
 import {
   CollaborationAuthor,
+  OpenClawMediaPart,
+  type CollaborationLiveReply,
+  type CollaborationRoomUpdate,
   CollaborationError,
   type CollaborationAgentRef,
   type CollaborationMember,
@@ -35,9 +38,10 @@ export const toCollaborationError = (error: unknown): CollaborationError => {
 
 type RoomRow = Omit<CollaborationRoom, "members" | "archived"> & { archived: number };
 type MemberRow = Omit<CollaborationMember, "agent"> & CollaborationAgentRef & { roomId: string };
-type MessageRow = Omit<CollaborationMessage, "author" | "mentions"> & {
+type MessageRow = Omit<CollaborationMessage, "author" | "mentions" | "attachments"> & {
   author: string;
   mentions: string;
+  attachments: string | null;
 };
 export type DeliveryRow = {
   id: string;
@@ -51,6 +55,9 @@ const decodeAuthor = Schema.decodeUnknownSync(Schema.fromJsonString(Collaboratio
 const decodeMentions = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeAuthor = Schema.encodeSync(Schema.fromJsonString(CollaborationAuthor));
 const encodeMentions = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const attachmentsJson = Schema.fromJsonString(Schema.Array(OpenClawMediaPart));
+const decodeAttachments = Schema.decodeUnknownSync(attachmentsJson);
+const encodeAttachments = Schema.encodeSync(attachmentsJson);
 const encodeDiscussion = Schema.encodeSync(Schema.fromJsonString(DiscussionInput));
 const member = ({
   roomId: _,
@@ -62,19 +69,52 @@ const member = ({
   ...value,
   agent: { environmentId, bindingId, agentId },
 });
-const message = (value: MessageRow): CollaborationMessage => ({
+const message = ({ attachments, ...value }: MessageRow): CollaborationMessage => ({
   ...value,
   author: decodeAuthor(value.author),
   mentions: decodeMentions(value.mentions),
+  ...(attachments && { attachments: decodeAttachments(attachments) }),
 });
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const collaborationId = yield* makeCollaborationId;
-  const revision = yield* SubscriptionRef.make(0);
-  const changed = SubscriptionRef.update(revision, (n) => n + 1);
+  const revision = yield* SubscriptionRef.make({ persisted: 0, progress: 0 });
+  const changed = SubscriptionRef.update(revision, (v) => ({ ...v, persisted: v.persisted + 1 }));
+  const live = new Map<string, { roomId: string; reply: CollaborationLiveReply }>();
+  const liveForRoom = (room: CollaborationRoom) =>
+    room.archived
+      ? []
+      : [...live.values()]
+          .filter(
+            (item) =>
+              item.roomId === room.id &&
+              room.members.some(
+                (member) =>
+                  member.id === item.reply.author.memberId &&
+                  member.mode !== "paused" &&
+                  member.state === "running",
+              ),
+          )
+          .map((item) => item.reply);
+  const setProgress = Effect.fn("CollaborationStore.setProgress")(function* (
+    deliveryId: string,
+    roomId: string,
+    reply: CollaborationLiveReply,
+  ) {
+    if (live.get(deliveryId)?.reply.text === reply.text) return;
+    if (!(yield* deliveryIsSending(deliveryId))) return;
+    live.set(deliveryId, { roomId, reply });
+    yield* SubscriptionRef.update(revision, (v) => ({ ...v, progress: v.progress + 1 }));
+  });
+  const clearProgress = (deliveryId: string) =>
+    Effect.sync(() => {
+      live.delete(deliveryId);
+    });
   const watch = <A, E, R>(read: Effect.Effect<A, E, R>) =>
     SubscriptionRef.changes(revision).pipe(
+      Stream.map((v) => v.persisted),
+      Stream.changes,
       Stream.mapEffect(() => read),
       Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
     );
@@ -129,7 +169,7 @@ const make = Effect.gen(function* () {
     const room = yield* readRoom(input.roomId);
     const limit = input.limit ?? 100;
     const rows =
-      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions
+      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments
       FROM collaboration_messages WHERE room_id=${room.id} AND ${input.before === undefined ? sql`1` : sql`ordinal<${input.before}`}
       ORDER BY ordinal DESC LIMIT ${limit + 1}`;
     const page = rows.slice(0, limit).reverse().map(message);
@@ -138,8 +178,33 @@ const make = Effect.gen(function* () {
       messages: page,
       proposals: yield* proposals(room.id),
       earlier: rows.length > limit ? (page[0]?.ordinal ?? null) : null,
+      ...(input.live && input.before === undefined && { liveReplies: liveForRoom(room) }),
     } satisfies CollaborationRoomSnapshot;
   });
+  // Only durable changes read SQLite or resend history; active replies use the room's narrow feed.
+  const watchRoom = (input: typeof CollaborationRoomInput.Type) => {
+    if (!input.live || input.before !== undefined) return watch(snapshot(input));
+    return Stream.suspend(() => {
+      let previous: CollaborationRoomSnapshot | null = null;
+      let persisted = -1;
+      return SubscriptionRef.changes(revision).pipe(
+        Stream.mapEffect(
+          Effect.fnUntraced(function* (version) {
+            if (!previous || version.persisted !== persisted) {
+              persisted = version.persisted;
+              previous = yield* snapshot(input);
+              return previous satisfies CollaborationRoomUpdate;
+            }
+            return {
+              kind: "progress",
+              liveReplies: liveForRoom(previous.room),
+            } satisfies CollaborationRoomUpdate;
+          }),
+        ),
+        Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+      );
+    });
+  };
   const ensureRequest = Effect.fn("CollaborationStore.ensureRequest")(function* (
     requestId: string,
     signature: string,
@@ -231,8 +296,8 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const added = yield* sql<{
       id: string;
-    }>`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json)
-        VALUES(${input.id},${input.roomId},${now},${encodeAuthor(input.author)},${input.kind},${input.text},${encodeMentions(input.mentions)})
+    }>`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json,attachments_json)
+        VALUES(${input.id},${input.roomId},${now},${encodeAuthor(input.author)},${input.kind},${input.text},${encodeMentions(input.mentions)},${input.attachments?.length ? encodeAttachments(input.attachments) : null})
         ON CONFLICT(id) DO NOTHING RETURNING id`;
     if (added.length) yield* touchRoom(input.roomId);
     return added.length > 0;
@@ -262,7 +327,7 @@ const make = Effect.gen(function* () {
   });
   const getMessage = Effect.fn("CollaborationStore.getMessage")(function* (id: string) {
     const [row] =
-      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions
+      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments
       FROM collaboration_messages WHERE id=${id}`;
     if (!row) return yield* collaborationFailure("missing", "Message no longer exists.");
     return message(row);
@@ -357,6 +422,9 @@ const make = Effect.gen(function* () {
     identity: collaborationId,
     changed,
     watch,
+    watchRoom,
+    setProgress,
+    clearProgress,
     rooms,
     readRoom,
     snapshot,

@@ -201,3 +201,41 @@ it("renders legacy messages, tools and streaming Markdown through the conversati
   await userEvent.keyboard("{Enter}");
   await expect.element(tool).toHaveAttribute("aria-expanded", "false");
 });
+
+it("keeps the Room Bot's author and visible text while replacing a partial with its final reply", async () => {
+  const environmentId = EnvironmentId.make("timeline-test");
+  const author = {
+    kind: "bot" as const,
+    memberId: "reviewer",
+    name: "Reviewer",
+    agent: { environmentId, bindingId: "gateway", agentId: "reviewer" },
+  };
+  const live = { id: "message", author, text: "First words" };
+  await using screen = await render(
+    <OpenClawTranscript messages={collaborationTranscriptMessages([], environmentId, [live])} />,
+  );
+  await expect.element(screen.getByText("First words")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Reviewer" })).toBeInTheDocument();
+  await screen.rerender(
+    <OpenClawTranscript
+      messages={collaborationTranscriptMessages(
+        [
+          {
+            roomId: "room",
+            at: 123,
+            ordinal: 1,
+            id: "message",
+            author,
+            kind: "chat",
+            mentions: [],
+            text: "Finished answer",
+          },
+        ],
+        environmentId,
+        [live],
+      )}
+    />,
+  );
+  await expect.element(screen.getByText("Finished answer")).toBeVisible();
+  expect(screen.getByText("First words").query()).toBeNull();
+});

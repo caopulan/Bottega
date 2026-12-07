@@ -2714,7 +2714,7 @@ const WsCollaborationDirectoryRpc = Rpc.make(WS_METHODS.collaborationDirectory, 
 });
 const WsCollaborationRoomRpc = Rpc.make(WS_METHODS.collaborationRoom, {
   payload: Collaboration.CollaborationRoomInput,
-  success: Collaboration.CollaborationRoomSnapshot,
+  success: Collaboration.CollaborationRoomUpdate,
   stream: true,
   error: collaborationRpcError,
 });
