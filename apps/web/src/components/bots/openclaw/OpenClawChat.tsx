@@ -201,7 +201,7 @@ function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   );
 }
 
-export function OpenClawChatView(target: Target & { viewing: boolean }) {
+export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: string }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
@@ -338,7 +338,16 @@ export function OpenClawChatView(target: Target & { viewing: boolean }) {
           <ClawNotice
             message={current.error || (!shown && current.isPending ? gt("Loading…") : null)}
           />
-          {shown && <OpenClawTranscript messages={shown.messages} liveReplies={streaming} />}
+          {shown && (
+            <OpenClawTranscript
+              onInspect={() => {
+                following.current = false;
+              }}
+              messages={shown.messages}
+              liveReplies={streaming}
+              botLabel={target.botLabel}
+            />
+          )}
           {!before && chat && <ClawAttention target={target} chat={chat} />}
           {shown && !shown.messages.length && !streaming?.length && !before && !chat?.active && (
             <ClawNotice message={gt("No messages yet.")} />

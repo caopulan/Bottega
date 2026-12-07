@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  openClawHistoryRows,
+  openClawTimelineBlocks,
+  type OpenClawTimelineBlock,
   type OpenClawMessageView,
+  type BotTimelineMessage,
 } from "@t3tools/client-runtime/openClawTranscript";
-import type { EnvironmentId, OpenClawChat, OpenClawChatMessage } from "@t3tools/contracts";
+import type { EnvironmentId, OpenClawChat, OpenClawMessageOrigin } from "@t3tools/contracts";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
@@ -44,7 +46,7 @@ const mediaIcons = {
   attachment_error: "exclamationmark.triangle",
 } as const;
 
-function WebhookMarkdown({
+function EventMarkdown({
   markdown,
   styles,
   openLink,
@@ -87,15 +89,15 @@ function MessageContent({
   onLinkPress,
 }: {
   parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
-  role?: "user" | "assistant" | "webhook";
+  role?: "user" | "assistant" | "event";
   onLinkPress?: (href: string) => void;
   styles: MarkdownStyleSets;
 }) {
   const user = role === "user";
   return parts.map((p) =>
     p.type === "text" ? (
-      role === "webhook" && onLinkPress ? (
-        <WebhookMarkdown key={p.key} markdown={p.text} styles={styles} openLink={onLinkPress} />
+      role === "event" && onLinkPress ? (
+        <EventMarkdown key={p.key} markdown={p.text} styles={styles} openLink={onLinkPress} />
       ) : (
         <SelectableMarkdownText
           key={p.key}
@@ -151,10 +153,12 @@ function ActivityRow({
   view,
   text,
   styles,
+  onInspect,
 }: {
   view: Extract<OpenClawMessageView, { kind: "work" }>;
   text: string;
   styles: MarkdownStyleSets;
+  onInspect?: (() => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   const color = styles.subtleIcon;
@@ -166,7 +170,10 @@ function ActivityRow({
         disabled={!text}
         accessibilityRole={text ? "button" : "text"}
         accessibilityState={text ? { expanded } : {}}
-        onPress={() => setExpanded(!expanded)}
+        onPress={() => {
+          onInspect?.();
+          setExpanded(!expanded);
+        }}
       >
         <WorkLogIconSlot>
           <SymbolView
@@ -203,59 +210,169 @@ function ActivityRow({
   );
 }
 
-function WebhookNotice({
+function ActivityGroup({
+  entries,
+  styles,
+  onInspect,
+}: {
+  entries: Extract<OpenClawTimelineBlock, { kind: "work-group" }>["entries"];
+  styles: MarkdownStyleSets;
+  onInspect?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const title = gt("Run activity ({count})", { count: entries.length });
+  const failed = entries.some((entry) => entry.view.failed);
+  return (
+    <WorkLogBlock>
+      <WorkLogPressable
+        rowSizing={{ estimatedRowHeight: 44 }}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ expanded }}
+        onPress={() => {
+          onInspect?.();
+          setExpanded(!expanded);
+        }}
+      >
+        <WorkLogIconSlot>
+          <SymbolView name="bolt.circle" size={16} tintColor={styles.subtleIcon} />
+        </WorkLogIconSlot>
+        <WorkLogLabel tone={failed ? "danger" : "default"}>{title}</WorkLogLabel>
+        <ThreadDisclosureChevron
+          expanded={expanded}
+          collapsedDirection="right"
+          size={12}
+          tintColor={styles.subtleIcon}
+        />
+      </WorkLogPressable>
+      {expanded && (
+        <View className="ml-3 border-l border-separator pl-2">
+          {entries.map(({ message, view }) => (
+            <ActivityRow
+              key={message.id}
+              view={view}
+              text={message.text}
+              styles={styles}
+              onInspect={onInspect}
+            />
+          ))}
+        </View>
+      )}
+    </WorkLogBlock>
+  );
+}
+
+const eventIcons = {
+  webhook: "envelope.badge",
+  session: "bubble.left.and.bubble.right",
+  mcp: "terminal",
+  "worker-result": "terminal",
+  subagent: "person.2",
+  schedule: "calendar.badge.clock",
+  heartbeat: "bolt.circle",
+  goal: "target",
+  execution: "wrench.and.screwdriver",
+  system: "info.circle",
+} as const;
+
+type SourceThread = Extract<OpenClawMessageOrigin, { kind: "t3-session" }>["thread"];
+
+function SourceSessionAction({
+  thread,
+  onOpen,
+}: {
+  thread: SourceThread;
+  onOpen: (thread: SourceThread) => void;
+}) {
+  const gt = useGT();
+  return thread.title ? (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={gt("Open source session")}
+      className="min-h-[44px] flex-row items-center gap-1 justify-start"
+      onPress={() => onOpen(thread)}
+    >
+      <AppText className="text-xs font-t3-medium text-md-link">{gt("Open source session")}</AppText>
+      <SymbolView name="arrow.up.right" size={10} tintColorClassName="accent-primary" />
+    </Pressable>
+  ) : null;
+}
+
+function EventNotice({
   openLink,
+  openSource,
   view,
   text,
   time,
   styles,
+  hideSourceLinks,
+  onInspect,
 }: {
-  view: Extract<OpenClawMessageView, { kind: "webhook" }>;
+  view: Extract<OpenClawMessageView, { kind: "event" }>;
   openLink: (href: string) => void;
+  openSource: (thread: SourceThread) => void;
   text: string;
   time: string;
   styles: MarkdownStyleSets;
+  hideSourceLinks: boolean;
+  onInspect?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const accessibleName = [view.label, view.sender, view.summary, view.mediaLabel, time]
+  const accessibleName = [
+    view.label,
+    view.sender,
+    view.summary,
+    view.status?.label,
+    view.mediaLabel,
+    time,
+  ]
     .filter(Boolean)
     .join(" · ");
   const showSummary = Boolean(view.summary) && (!expanded || view.keepSummaryOpen);
-  const expandable = view.parts.length > 0;
+  const source = !hideSourceLinks && view.sourceThread?.title ? view.sourceThread : null;
+  const expandable = view.parts.length > 0 || source !== null;
   const header = (
-    <View className="min-h-[44px] min-w-0 flex-row items-center gap-2 px-3 py-2 android:min-h-[48px]">
-      <View className="shrink-0 flex-row items-center gap-1 rounded-md bg-update px-1.5 py-0.5">
-        <SymbolView name="envelope.badge" size={12} tintColorClassName="accent-update-foreground" />
-        <AppText className="font-t3-medium text-2xs text-update-foreground">{view.label}</AppText>
+    <View className="min-h-[44px] min-w-0 flex-row items-center gap-2.5 px-3 py-2 android:min-h-[48px]">
+      <View className="size-8 shrink-0 items-center justify-center rounded-md bg-update">
+        <SymbolView
+          name={eventIcons[view.event]}
+          size={15}
+          tintColorClassName="accent-update-foreground"
+        />
       </View>
-      <View
-        className={cn("min-w-0 flex-1 flex-row items-baseline gap-x-1.5", expanded && "flex-wrap")}
-      >
-        {view.sender ? (
-          <AppText
-            numberOfLines={expanded ? undefined : 1}
-            className={cn(
-              "font-t3-medium text-sm text-foreground-muted",
-              expanded ? "max-w-full" : "max-w-[40%] shrink-0",
-            )}
-          >
-            {view.sender}
-          </AppText>
-        ) : null}
-        {view.sender && showSummary ? (
-          <AppText className="text-sm text-foreground-muted">·</AppText>
-        ) : null}
+      <View className="min-w-0 flex-1 gap-0.5">
+        <AppText
+          numberOfLines={expanded ? undefined : 1}
+          className="min-w-0 text-xs text-foreground-muted"
+        >
+          {view.label}
+          {view.sender && " · "}
+          {view.sender}
+        </AppText>
         {showSummary ? (
           <AppText
             numberOfLines={expanded ? undefined : 1}
-            className="min-w-0 max-w-full shrink font-t3-medium text-sm"
+            className="min-w-0 font-t3-medium text-sm"
           >
             {view.summary}
           </AppText>
         ) : null}
       </View>
       <View className="shrink-0 flex-row items-center gap-1.5">
+        {view.status && (
+          <AppText
+            className={cn(
+              "text-xs font-t3-medium text-foreground-muted",
+              view.status.tone === "success" && "text-success-foreground",
+              view.status.tone === "warning" && "text-warning-foreground",
+              view.status.tone === "danger" && "text-destructive",
+            )}
+          >
+            {view.status.label}
+          </AppText>
+        )}
         {!expanded && view.mediaCount > 0 ? (
           <View className="flex-row items-center">
             <SymbolView name="paperclip" size={12} tintColor={styles.subtleIcon} />
@@ -290,6 +407,7 @@ function WebhookNotice({
           }
           className="active:bg-subtle-strong"
           onPress={() => {
+            onInspect?.();
             void Haptics.selectionAsync();
             setExpanded((value) => !value);
           }}
@@ -303,20 +421,18 @@ function WebhookNotice({
       )}
       {expanded && (
         <View className="min-w-0 gap-2 border-t border-separator px-3 pt-3 pb-2">
-          <MessageContent
-            parts={view.parts}
-            role="webhook"
-            styles={styles}
-            onLinkPress={openLink}
-          />
-          {text ? (
-            <View className="-mr-1 -mb-1 flex-row justify-end">
-              <CopyTextButton
-                accessibilityLabel={gt("Copy message")}
-                text={text}
-                tintColor={styles.subtleIcon}
-                buttonSize={44}
-              />
+          <MessageContent parts={view.parts} role="event" styles={styles} onLinkPress={openLink} />
+          {source || text ? (
+            <View className="flex-row items-center justify-between">
+              {source ? <SourceSessionAction thread={source} onOpen={openSource} /> : <View />}
+              {text ? (
+                <CopyTextButton
+                  accessibilityLabel={gt("Copy message")}
+                  text={text}
+                  tintColor={styles.subtleIcon}
+                  buttonSize={44}
+                />
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -331,22 +447,61 @@ function MessageRow({
   time,
   styles,
   showMeta = false,
+  showAuthor = true,
+  botLabel,
+  onMention,
+  openSource,
+  hideSourceLinks = false,
 }: {
   view: Extract<OpenClawMessageView, { kind: "message" }>;
-  message: OpenClawChatMessage;
+  message: BotTimelineMessage;
   time: string;
   styles: MarkdownStyleSets;
   showMeta?: boolean;
+  showAuthor?: boolean;
+  botLabel?: string | undefined;
+  onMention?: ((participantId: string) => void) | undefined;
+  openSource: (thread: SourceThread) => void;
+  hideSourceLinks?: boolean;
 }) {
+  const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const color = styles.userBubble;
   const content = (
     <MessageContent parts={view.parts} role={view.user ? "user" : "assistant"} styles={styles} />
   );
+  const source =
+    message.origin?.kind === "t3-session" && !hideSourceLinks ? message.origin.thread : null;
+  const author = message.senderLabel || botLabel || "OpenClaw";
+  const participantId = message.participantId;
+  const mention = !view.user && participantId && onMention ? () => onMention(participantId) : null;
   return (
-    <View className={view.user ? "items-end" : "min-w-0"}>
-      {message.senderLabel && (
-        <AppText className="mb-1 text-xs text-foreground-muted">{message.senderLabel}</AppText>
+    <View className={view.user ? "items-end" : "min-w-0 gap-1"}>
+      {view.user && message.senderLabel && (
+        <AppText className="text-xs text-foreground-muted">{message.senderLabel}</AppText>
+      )}
+      {!view.user && showAuthor && (
+        <View className="flex-row items-center gap-1.5">
+          {mention ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Mention {name}", { name: author })}
+              hitSlop={12}
+              onPress={mention}
+              onLongPress={mention}
+              className="size-6 items-center justify-center rounded-md bg-subtle"
+            >
+              <SymbolView name="robot" size={13} tintColor={styles.subtleIcon} />
+            </Pressable>
+          ) : (
+            <View className="size-6 items-center justify-center rounded-md bg-subtle">
+              <SymbolView name="robot" size={13} tintColor={styles.subtleIcon} />
+            </View>
+          )}
+          <AppText className="min-w-0 shrink font-t3-medium text-xs text-foreground-muted">
+            {author}
+          </AppText>
+        </View>
       )}
       {view.user ? (
         <UserMessageBubble color={color}>
@@ -364,6 +519,7 @@ function MessageRow({
       ) : (
         content
       )}
+      {source && <SourceSessionAction thread={source} onOpen={openSource} />}
       {showMeta && <MessageMeta text={message.text} time={time} styles={styles} />}
     </View>
   );
@@ -373,12 +529,22 @@ export function OpenClawTranscript({
   environmentId,
   messages,
   liveReplies,
+  botLabel,
+  onMention,
+  hideSourceLinks = false,
+  onInspect,
 }: {
   environmentId: EnvironmentId;
-  messages: readonly OpenClawChatMessage[];
+  messages: readonly BotTimelineMessage[];
   liveReplies?: typeof OpenClawChat.Type.liveReplies | undefined;
+  botLabel?: string | undefined;
+  onMention?: ((participantId: string) => void) | undefined;
+  hideSourceLinks?: boolean | undefined;
+  onInspect?: (() => void) | undefined;
 }) {
   const openThread = useOpenThreadLink(environmentId);
+  const openSource = (thread: SourceThread) =>
+    openThread(scopeThreadRef(thread.environmentId, thread.threadId));
   const openLink = (href: string) => {
     const link = parseThreadLinkHref(href);
     if (link) {
@@ -398,7 +564,18 @@ export function OpenClawTranscript({
   const color = styles.subtleIcon;
   return (
     <>
-      {openClawHistoryRows(messages, visibility, resolve).map(({ message, view, showMeta }) => {
+      {openClawTimelineBlocks(messages, visibility, resolve).map((block) => {
+        if (block.kind === "work-group")
+          return (
+            <ActivityGroup
+              key={block.id}
+              entries={block.entries}
+              styles={styles}
+              onInspect={onInspect}
+            />
+          );
+        const { message, view, showMeta, showAuthor } = block.row;
+        const time = message.at > 0 ? formatTime(new Date(message.at).toJSON() ?? "") : "";
         if (view.kind === "divider")
           return (
             <ThreadContextDivider
@@ -412,30 +589,46 @@ export function OpenClawTranscript({
                   {view.detail}
                 </AppText>
               ) : null}
+              {time ? <AppText className="text-xs text-foreground-muted">{time}</AppText> : null}
             </ThreadContextDivider>
           );
-        const time = message.at > 0 ? formatTime(new Date(message.at).toJSON() ?? "") : "";
-        if (view.kind === "webhook")
+        if (view.kind === "event")
           return (
-            <WebhookNotice
-              openLink={openLink}
+            <EventNotice
               key={message.id}
               view={view}
               text={message.text}
               time={time}
               styles={styles}
+              openLink={openLink}
+              openSource={openSource}
+              hideSourceLinks={hideSourceLinks}
+              onInspect={onInspect}
             />
           );
         if (view.kind === "work")
-          return <ActivityRow key={message.id} view={view} text={message.text} styles={styles} />;
+          return (
+            <ActivityRow
+              key={message.id}
+              view={view}
+              text={message.text}
+              styles={styles}
+              onInspect={onInspect}
+            />
+          );
         return (
           <MessageRow
             key={message.id}
             view={view}
             message={message}
             showMeta={showMeta}
+            showAuthor={showAuthor}
             time={time}
             styles={styles}
+            botLabel={botLabel}
+            onMention={onMention}
+            openSource={openSource}
+            hideSourceLinks={hideSourceLinks}
           />
         );
       })}
@@ -447,6 +640,8 @@ export function OpenClawTranscript({
             message={{ id: runId, role: "assistant", text, at: 0 }}
             styles={styles}
             time=""
+            botLabel={botLabel}
+            openSource={openSource}
           />
         ) : null,
       )}

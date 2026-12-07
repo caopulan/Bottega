@@ -668,7 +668,7 @@ const make = Effect.gen(function* () {
               yield* store.addMessage({
                 id: yield* collaborationId("delivery-error", row.id),
                 roomId: current.id,
-                author: { kind: "system", name: "T3" },
+                author: { kind: "system", name: "T3", severity: "error" },
                 kind: "notice",
                 text: `${recipient.name}: ${local ? gatewayError.message : toCollaborationError(result.error).message}`,
                 mentions: [],
@@ -710,7 +710,7 @@ const make = Effect.gen(function* () {
             yield* store.addMessage({
               id: yield* collaborationId("delivery-error", row.id),
               roomId: current.id,
-              author: { kind: "system", name: "T3" },
+              author: { kind: "system", name: "T3", severity: "error" },
               kind: "notice",
               text: `${recipient.name}: ${value.error}`,
               mentions: [],

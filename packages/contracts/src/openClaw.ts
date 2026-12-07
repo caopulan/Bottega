@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { type EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 const bounded = (length: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(length));
 const Id = bounded(256);
@@ -220,6 +220,51 @@ const ContentPart = Schema.Union([
     name: Schema.String,
   }),
 ]);
+const SourceThread = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  title: NullableString,
+});
+export const OpenClawNotificationStatus = Schema.Literals([
+  "completed",
+  "blocked",
+  "failed",
+  "needs_user",
+  "update",
+  "test",
+]);
+export type OpenClawNotificationStatus = typeof OpenClawNotificationStatus.Type;
+export const OpenClawMessageOrigin = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("gateway"),
+    event: Schema.Literals([
+      "webhook",
+      "session",
+      "subagent",
+      "schedule",
+      "heartbeat",
+      "goal",
+      "execution",
+      "system",
+    ]),
+    sessionKey: NullableString,
+    tool: NullableString,
+    jobId: NullableString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("t3-session"),
+    via: Schema.Literals(["user", "mcp", "unknown"]),
+    thread: SourceThread,
+  }),
+  Schema.Struct({ kind: Schema.Literal("worker-result"), thread: SourceThread }),
+  Schema.Struct({
+    kind: Schema.Literal("t3-notification"),
+    status: OpenClawNotificationStatus,
+    sender: Schema.String,
+    thread: Schema.NullOr(SourceThread),
+  }),
+]);
+export type OpenClawMessageOrigin = typeof OpenClawMessageOrigin.Type;
 export const OpenClawChatMessage = Schema.Struct({
   id: Schema.String,
   role: Schema.Literals(["user", "assistant", "tool", "system"]),
@@ -227,6 +272,7 @@ export const OpenClawChatMessage = Schema.Struct({
   at: Schema.Number,
   senderLabel: Optional(Schema.String),
   source: Optional(Schema.Literal("webhook")),
+  origin: Optional(OpenClawMessageOrigin),
   runId: Optional(Schema.String),
   presentation: Optional(
     Schema.Union([

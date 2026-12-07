@@ -51,7 +51,11 @@ export const CollaborationAuthor = Schema.Union([
     name: Schema.String,
   }),
   Schema.Struct({ kind: Schema.Literal("worker"), threadId: ThreadId, name: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("system"), name: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("system"),
+    name: Schema.String,
+    severity: Optional(Schema.Literal("error")),
+  }),
 ]);
 export const CollaborationMessage = Schema.Struct({
   id: Id,

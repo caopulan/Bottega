@@ -121,6 +121,7 @@ export function OpenClawChatView({
   available,
   viewing,
   connectionNotice,
+  botLabel,
 }: {
   env: EnvironmentId;
   target: Session;
@@ -128,6 +129,7 @@ export function OpenClawChatView({
   available: boolean;
   viewing: boolean;
   connectionNotice: string | null;
+  botLabel: string;
 }) {
   const gt = useGT();
   const [draft, changeDraft] = useAtom(openClawChatDraft(env, target));
@@ -237,8 +239,12 @@ export function OpenClawChatView({
             )}
             {!c.messages.length && !c.active && <Notice text={gt("No messages yet.")} />}
             <OpenClawTranscript
+              onInspect={() => {
+                atEnd.current = false;
+              }}
               environmentId={env}
               messages={c.messages}
+              botLabel={botLabel}
               liveReplies={before ? undefined : c.liveReplies}
             />
             {!before && (

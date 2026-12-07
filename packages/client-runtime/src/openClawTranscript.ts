@@ -1,8 +1,15 @@
-import type { OpenClawChatMessage } from "@t3tools/contracts";
+import type {
+  CollaborationMessage,
+  EnvironmentId,
+  OpenClawChatMessage,
+  OpenClawMessageOrigin,
+  OpenClawNotificationStatus,
+} from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import { contextCompactionLabel } from "./work-log/presentation.ts";
+import { openClawProjectName } from "./openClawChat.ts";
 
 const mediaLabels = {
   image: msg("Image"),
@@ -33,7 +40,92 @@ function skipBlankLines(text: string) {
   return text.replace(/^(?:[ \t]*(?:\r\n?|\n))+/u, "");
 }
 
-function webhookView(message: OpenClawChatMessage, resolve: MFunctionType) {
+export type BotTimelineMessage = OpenClawChatMessage & { readonly participantId?: string };
+
+const gatewayEventLabels = {
+  webhook: msg("Webhook"),
+  session: msg("Session message"),
+  subagent: msg("Subagent"),
+  schedule: msg("Scheduled task"),
+  heartbeat: msg("Heartbeat"),
+  goal: msg("Goal update"),
+  execution: msg("Execution event"),
+  system: msg("System event"),
+};
+const notificationStatuses = {
+  completed: { label: msg("Completed"), tone: "success" },
+  blocked: { label: msg("Blocked"), tone: "warning" },
+  failed: { label: msg("Failed"), tone: "danger" },
+  needs_user: { label: msg("Needs you"), tone: "warning" },
+  update: { label: msg("Progress"), tone: "neutral" },
+  test: { label: msg("Connection test"), tone: "neutral" },
+} as const satisfies Record<
+  OpenClawNotificationStatus,
+  { label: ReturnType<typeof msg>; tone: string }
+>;
+
+type EventKind =
+  | Extract<OpenClawMessageOrigin, { kind: "gateway" }>["event"]
+  | "mcp"
+  | "worker-result";
+
+function messageEvent(
+  message: OpenClawChatMessage,
+  resolve: MFunctionType,
+): {
+  event: EventKind;
+  label: string;
+  sender: string;
+  sourceThread: Extract<OpenClawMessageOrigin, { kind: "t3-session" }>["thread"] | null;
+  status?: { label: string; tone: "neutral" | "success" | "warning" | "danger" } | undefined;
+} | null {
+  const origin = message.origin;
+  if (origin?.kind === "t3-notification") {
+    const status = notificationStatuses[origin.status];
+    return {
+      event: "mcp",
+      label: resolve(msg("MCP notification")),
+      sender: origin.sender,
+      sourceThread: origin.thread,
+      status: { label: resolve(status.label), tone: status.tone },
+    };
+  }
+  if (origin?.kind === "gateway")
+    return {
+      event: origin.event,
+      label: resolve(gatewayEventLabels[origin.event]),
+      sender: message.senderLabel?.trim() || origin.sessionKey || "",
+      sourceThread: null,
+    };
+  if (origin?.kind === "t3-session" && origin.via !== "user")
+    return {
+      event: origin.via === "mcp" ? ("mcp" as const) : ("session" as const),
+      label: resolve(origin.via === "mcp" ? msg("MCP") : msg("Session message")),
+      sender: origin.thread.title || message.senderLabel || "",
+      sourceThread: origin.thread,
+    };
+  if (origin?.kind === "worker-result")
+    return {
+      event: "worker-result" as const,
+      label: resolve(msg("Worker result · Read-only")),
+      sender: origin.thread.title || message.senderLabel || "",
+      sourceThread: origin.thread,
+    };
+  if (message.source === "webhook")
+    return {
+      event: "webhook" as const,
+      label: resolve(msg("Webhook")),
+      sender: message.senderLabel?.trim() ?? "",
+      sourceThread: null,
+    };
+  return null;
+}
+
+function eventView(
+  message: OpenClawChatMessage,
+  source: NonNullable<ReturnType<typeof messageEvent>>,
+  resolve: MFunctionType,
+) {
   const parts = messageParts(message, resolve).filter(
     (part) => part.type !== "text" || part.text.trim(),
   );
@@ -67,9 +159,8 @@ function webhookView(message: OpenClawChatMessage, resolve: MFunctionType) {
   const details = promote ? parts.slice(1) : parts;
   if (promote && rest.trim()) details.unshift({ ...firstText, text: rest });
   return {
-    kind: "webhook",
-    label: resolve(msg("Webhook")),
-    sender: message.senderLabel?.trim() ?? "",
+    kind: "event",
+    ...source,
     summary,
     keepSummaryOpen: promote,
     mediaCount: media.length,
@@ -90,7 +181,8 @@ function messageView(
   resolve: MFunctionType,
 ) {
   const { presentation, text, role } = message;
-  if (message.source === "webhook") return webhookView(message, resolve);
+  const event = messageEvent(message, resolve);
+  if (event) return eventView(message, event, resolve);
   if (presentation?.kind === "tool" || role === "tool") {
     const tool = presentation?.kind === "tool" ? presentation : undefined;
     const status = tool?.status;
@@ -156,28 +248,134 @@ function messageView(
 export type OpenClawMessageView = NonNullable<ReturnType<typeof messageView>>;
 
 export function openClawHistoryRows(
-  messages: readonly OpenClawChatMessage[],
+  messages: readonly BotTimelineMessage[],
   visibility: ToolCallVisibility,
   resolve: MFunctionType,
 ) {
   const rows = messages.flatMap((message) => {
     const view = messageView(message, visibility, resolve);
-    return view ? [{ message, view, showMeta: true }] : [];
+    return view ? [{ message, view, showMeta: true, showAuthor: true }] : [];
   });
   const replies = new Set<string>();
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]!;
     if (
       row.message.role === "user" ||
-      row.message.source === "webhook" ||
+      row.view.kind === "event" ||
       row.message.presentation?.kind === "reset"
     )
       replies.clear();
     if (row.view.kind === "message" && !row.view.user) {
-      const run = row.message.runId ?? "";
+      const run = JSON.stringify([
+        row.message.participantId ?? row.message.senderLabel ?? "",
+        row.message.runId ?? "",
+      ]);
       row.showMeta = !replies.has(run);
       replies.add(run);
     }
   }
-  return visibility === "zen" ? rows.filter((row) => row.showMeta) : rows;
+  const visible = visibility === "zen" ? rows.filter((row) => row.showMeta) : rows;
+  let previousActor: string | null = null;
+  for (const row of visible) {
+    if (row.view.kind === "message" && !row.view.user) {
+      const actor = JSON.stringify([
+        row.message.participantId ?? row.message.senderLabel ?? "",
+        row.message.runId ?? "",
+      ]);
+      row.showAuthor = previousActor !== actor;
+      previousActor = actor;
+    } else if (row.view.kind !== "work") {
+      previousActor = null;
+    }
+  }
+  return visible;
+}
+
+export function collaborationTranscriptMessages(
+  messages: readonly CollaborationMessage[],
+  environmentId: EnvironmentId,
+): BotTimelineMessage[] {
+  return messages.map((message): BotTimelineMessage => {
+    const { author, id, at, text } = message;
+    const base = { id, at, text };
+    if (author.kind === "system" || message.kind === "notice") {
+      return {
+        ...base,
+        role: "system",
+        ...(author.kind === "system" && author.severity === "error"
+          ? { presentation: { kind: "error" as const } }
+          : {}),
+      };
+    }
+    if (author.kind === "worker") {
+      const thread = { environmentId, threadId: author.threadId, title: author.name };
+      return {
+        ...base,
+        role: "system",
+        senderLabel: author.name,
+        origin:
+          message.kind === "worker-result"
+            ? { kind: "worker-result", thread }
+            : { kind: "t3-session", via: "mcp", thread },
+      };
+    }
+    if (author.kind === "bot") {
+      return {
+        ...base,
+        role: "assistant",
+        senderLabel: openClawProjectName({ id: author.agent.agentId, name: author.name }),
+        participantId: author.memberId,
+        runId: message.id,
+      };
+    }
+    return {
+      ...base,
+      role: "user",
+      ...(author.name !== "You" ? { senderLabel: author.name } : {}),
+    };
+  });
+}
+
+type HistoryRow = ReturnType<typeof openClawHistoryRows>[number];
+type WorkRow = {
+  readonly message: BotTimelineMessage;
+  readonly view: Extract<OpenClawMessageView, { kind: "work" }>;
+};
+export type OpenClawTimelineBlock =
+  | { readonly kind: "row"; readonly row: HistoryRow }
+  | { readonly kind: "work-group"; readonly id: string; readonly entries: readonly WorkRow[] };
+
+export function openClawTimelineBlocks(
+  messages: readonly BotTimelineMessage[],
+  visibility: ToolCallVisibility,
+  resolve: MFunctionType,
+): OpenClawTimelineBlock[] {
+  const blocks: OpenClawTimelineBlock[] = [];
+  let work: HistoryRow[] = [];
+  const flush = () => {
+    if (work.length === 1) blocks.push({ kind: "row", row: work[0]! });
+    else if (work.length > 1) {
+      const entries = work.flatMap((row) =>
+        row.view.kind === "work" ? [{ message: row.message, view: row.view }] : [],
+      );
+      blocks.push({ kind: "work-group", id: work[0]!.message.id, entries });
+    }
+    work = [];
+  };
+  for (const row of openClawHistoryRows(messages, visibility, resolve)) {
+    if (row.view.kind === "work") {
+      if (
+        work.length &&
+        (work[0]!.message.runId !== row.message.runId ||
+          work[0]!.message.participantId !== row.message.participantId)
+      )
+        flush();
+      work.push(row);
+    } else {
+      flush();
+      blocks.push({ kind: "row", row });
+    }
+  }
+  flush();
+  return blocks;
 }

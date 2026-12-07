@@ -244,6 +244,7 @@ export function OpenClawWorkspace(
             env={env}
             agent={agent}
             sessionKey={conversation}
+            botLabel={currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
             viewing={!configure && !(presence.present && (sheet || maximized))}
             scopes={scopes}
           />

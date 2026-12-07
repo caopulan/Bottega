@@ -248,12 +248,15 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
         });
       const { caller } = yield* openClawCaller();
       const receipt = yield* service
-        .assign({
-          ...input,
-          bindingId: directory.bindingId,
-          sourceThreadId: caller.id,
-          projectId: caller.projectId,
-        })
+        .assign(
+          {
+            ...input,
+            bindingId: directory.bindingId,
+            sourceThreadId: caller.id,
+            projectId: caller.projectId,
+          },
+          "mcp",
+        )
         .pipe(Effect.mapError(openClawFailure));
       return { runId: receipt.runId };
     }),

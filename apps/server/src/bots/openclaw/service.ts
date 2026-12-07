@@ -446,7 +446,8 @@ const make = Effect.gen(function* () {
               )
             )
               return Option.none();
-            const snapshot = yield* remote(() => a.operations.chat(input, includePending));
+            const native = yield* remote(() => a.operations.chat(input, includePending));
+            const snapshot = yield* work.presentChat(input, native).pipe(Effect.mapError(toError));
             return Option.some({ kind: "snapshot", chat: snapshot });
           }),
         ),
@@ -661,17 +662,26 @@ const make = Effect.gen(function* () {
     else yield* remote(() => a.operations.manage(input));
     publish({ event: "t3.managed", payload: { agentId: input.agentId } });
   });
-  const assign = Effect.fn("OpenClawBots.assign")(function* (input: typeof OpenClawAssign.Type) {
+  const assign = Effect.fn("OpenClawBots.assign")(function* (
+    input: typeof OpenClawAssign.Type,
+    origin: "user" | "mcp" = "user",
+  ) {
     const a = yield* selected(input.bindingId);
-    return yield* work
-      .assign(a, input)
-      .pipe(
-        Effect.ensuring(
-          Effect.sync(() =>
-            publish({ event: "t3.source", payload: { threadId: input.sourceThreadId } }),
-          ),
+    return yield* work.assign(a, input, origin).pipe(
+      Effect.tap((receipt) =>
+        Effect.sync(() =>
+          publish({
+            event: "t3.session.changed",
+            payload: { agentId: input.agentId, sessionKey: receipt.sessionKey },
+          }),
         ),
-      );
+      ),
+      Effect.ensuring(
+        Effect.sync(() =>
+          publish({ event: "t3.source", payload: { threadId: input.sourceThreadId } }),
+        ),
+      ),
+    );
   });
   const source = (input: typeof OpenClawSource.Type) =>
     Stream.suspend(() => {

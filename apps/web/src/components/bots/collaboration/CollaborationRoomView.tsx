@@ -8,8 +8,6 @@ import {
 } from "@t3tools/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
-  CollaborationMember,
-  CollaborationMessage,
   CollaborationRoom,
   EnvironmentId,
   ScopedThreadRef,
@@ -44,10 +42,6 @@ import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { ChatHeaderBar } from "../../chat/ChatHeaderBar";
-import { AssistantMessageBody, AssistantMessageFrame } from "../../chat/AssistantMessageBody";
-import { CollapsibleUserMessageBody, UserMessageBubble } from "../../chat/UserMessageBubble";
-import { MessageAuthorHeading } from "../../chat/TimelineRowParts";
-import { TimelineSystemDivider } from "../../chat/TimelineSystemDivider";
 import { RightPanelResizeHandle } from "../../preview/RightPanelResizeHandle";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
@@ -59,7 +53,9 @@ import {
   WorkspaceBreadcrumbText,
 } from "../../WorkspaceBreadcrumb";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
-import { agentSearch, ClawNotice, ClawTime, useClawMutation } from "../openclaw/shared";
+import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
+import { collaborationTranscriptMessages } from "@t3tools/client-runtime/openClawTranscript";
+import { agentSearch, ClawNotice, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
 import {
   CollaborationMentionComposer,
@@ -72,103 +68,6 @@ import {
   useMemberStateLabels,
   type AvailableCollaborationAgent,
 } from "./shared";
-
-function CollaborationMessageCard(props: {
-  readonly env: EnvironmentId;
-  readonly message: CollaborationMessage;
-  readonly members: readonly CollaborationMember[];
-  readonly hideWorkerLink?: boolean | undefined;
-  readonly onMention?: (member: CollaborationMember) => void;
-}) {
-  const { env, message, members, hideWorkerLink, onMention } = props;
-  const gt = useGT();
-
-  if (message.kind === "notice" || message.author.kind === "system") {
-    return (
-      <TimelineSystemDivider
-        label={message.text}
-        detail={<ClawTime at={message.at} />}
-        wrapDetail
-      />
-    );
-  }
-
-  if (message.kind === "worker-result") {
-    const workerThreadId = message.author.kind === "worker" ? message.author.threadId : null;
-    return (
-      <article
-        aria-label={gt("Worker result from {worker}", { worker: message.author.name })}
-        className="grid gap-2 rounded-xl border border-info/30 bg-info/5 p-3 text-sm"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <TerminalIcon className="size-3.5 shrink-0 text-info-foreground" />
-            <span className="truncate font-semibold text-foreground">{message.author.name}</span>
-            <Badge variant="info" size="sm">
-              {gt("Worker result · Read-only")}
-            </Badge>
-          </div>
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <ClawTime at={message.at} />
-            {workerThreadId && !hideWorkerLink && (
-              <Link
-                to="/$environmentId/$threadId"
-                params={{ environmentId: env, threadId: workerThreadId }}
-                className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline"
-              >
-                {gt("Worker")}
-                <ArrowUpRightIcon className="size-3" />
-              </Link>
-            )}
-          </div>
-        </div>
-        <div className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-background/80 p-2.5 text-xs leading-relaxed text-foreground">
-          {message.text}
-        </div>
-      </article>
-    );
-  }
-
-  const author = message.author;
-  if (author.kind === "user") {
-    return (
-      <div className="flex min-w-0 flex-col items-end gap-1">
-        <UserMessageBubble>
-          <MessageAuthorHeading>{author.name}</MessageAuthorHeading>
-          <CollapsibleUserMessageBody text={message.text} />
-        </UserMessageBubble>
-        <span className="text-xs text-muted-foreground">
-          <ClawTime at={message.at} />
-        </span>
-      </div>
-    );
-  }
-  return (
-    <AssistantMessageFrame author={author.name} className="group/timeline-row flex flex-col gap-1">
-      <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        {author.kind === "bot" ? (
-          <button
-            type="button"
-            aria-label={gt("Mention {name}", { name: author.name })}
-            className="shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onContextMenu={(event) => {
-              event.preventDefault();
-              const member = members.find((entry) => entry.id === author.memberId);
-              if (member) onMention?.(member);
-            }}
-          >
-            <ClawAvatar small />
-          </button>
-        ) : null}
-        <span className="min-w-0 truncate font-medium text-foreground">{author.name}</span>
-        <span className="ml-auto shrink-0 text-muted-foreground">
-          <ClawTime at={message.at} />
-        </span>
-      </div>
-      <AssistantMessageBody text={message.text} cwd={undefined} parseRawHtml={false} />
-    </AssistantMessageFrame>
-  );
-}
 
 function CollaborationMembersManager(props: {
   readonly env: EnvironmentId;
@@ -568,16 +467,19 @@ function CollaborationRoomConversation(props: {
                 message={current.error || (!shown && current.isPending ? gt("Loading…") : null)}
               />
 
-              {shown?.messages.map((message) => (
-                <CollaborationMessageCard
-                  key={message.id}
-                  env={env}
-                  message={message}
-                  members={room?.members ?? []}
-                  hideWorkerLink={hideWorkerLink}
-                  onMention={(member) => mentionComposer.current?.mention(member)}
+              {shown && (
+                <OpenClawTranscript
+                  onInspect={() => {
+                    following.current = false;
+                  }}
+                  messages={collaborationTranscriptMessages(shown.messages, env)}
+                  hideSourceLinks={hideWorkerLink}
+                  onMention={(participantId) => {
+                    const member = room?.members.find((entry) => entry.id === participantId);
+                    if (member) mentionComposer.current?.mention(member);
+                  }}
                 />
-              ))}
+              )}
 
               {shown && shown.messages.length === 0 && before === undefined && (
                 <p className="py-6 text-center text-xs text-muted-foreground">

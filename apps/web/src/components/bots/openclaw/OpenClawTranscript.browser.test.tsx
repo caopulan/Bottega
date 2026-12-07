@@ -2,6 +2,77 @@ import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawTranscript } from "./OpenClawTranscript";
+import { EnvironmentId, ThreadId, type CollaborationMessage } from "@t3tools/contracts";
+import { collaborationTranscriptMessages } from "@t3tools/client-runtime/openClawTranscript";
+
+it("renders a Room's messages, source events and mention actions using the direct conversation timeline", async () => {
+  const environmentId = EnvironmentId.make("timeline-test");
+  const threadId = ThreadId.make("source-thread");
+  const base = { roomId: "room", ordinal: 1, at: 0, mentions: [] };
+  const messages: CollaborationMessage[] = [
+    {
+      ...base,
+      id: "user",
+      kind: "chat",
+      text: "Review the release",
+      author: { kind: "user", name: "You" },
+    },
+    {
+      ...base,
+      id: "worker",
+      kind: "chat",
+      text: "Build complete\n\nThree tests passed",
+      author: { kind: "worker", name: "Release QA", threadId },
+    },
+    {
+      ...base,
+      id: "reply",
+      kind: "chat",
+      text: "I checked the build.",
+      author: {
+        kind: "bot",
+        memberId: "member",
+        name: "Reviewer",
+        agent: { environmentId, bindingId: "gateway", agentId: "reviewer" },
+      },
+    },
+    {
+      ...base,
+      id: "result",
+      kind: "worker-result",
+      text: "Worker finished",
+      author: { kind: "worker", name: "Release QA", threadId },
+    },
+  ];
+  const mentioned: string[] = [];
+  let inspections = 0;
+  await using screen = await render(
+    <OpenClawTranscript
+      messages={collaborationTranscriptMessages(messages, environmentId)}
+      onMention={(id) => mentioned.push(id)}
+      onInspect={() => {
+        inspections += 1;
+      }}
+    />,
+  );
+  expect(screen.container.querySelector("[data-user-message-bubble]")?.textContent).toContain(
+    "Review the release",
+  );
+  const event = screen.getByRole("button", { name: /MCP.*Release QA.*Build complete/ });
+  await expect.element(event).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(event);
+  expect(inspections).toBe(1);
+  await expect.element(screen.getByText("Three tests passed")).toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Open source session" }))
+    .toHaveAttribute("href", "/timeline-test/source-thread");
+  await expect.element(screen.getByText("I checked the build.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Mention Reviewer" }));
+  expect(mentioned).toEqual(["member"]);
+  await expect
+    .element(screen.getByRole("button", { name: /Worker result.*Worker finished/ }))
+    .toBeVisible();
+});
 
 it("distinguishes two notices from one sender and expands them independently", async () => {
   const origin = {

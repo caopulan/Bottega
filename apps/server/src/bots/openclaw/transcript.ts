@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Older Gateways can omit transcript IDs.
 import * as NodeCrypto from "node:crypto";
-import type { OpenClawChatMessage } from "@t3tools/contracts";
+import type { OpenClawChatMessage, OpenClawMessageOrigin } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, text } from "./wire.ts";
+import { readT3SessionNotification } from "./t3Notification.ts";
 
 const Metadata = Schema.Struct({
   id: text,
@@ -44,12 +45,63 @@ const Message = Schema.Struct({
   openclawRunError: Schema.optional(Schema.NullOr(Schema.Struct({ summary: text }))),
   __openclaw: Schema.optional(Metadata),
 });
-const isWebhookInput = Schema.is(
+const inputProvenance = Schema.decodeUnknownOption(
   Schema.Struct({
-    kind: Schema.Literal("internal_system"),
-    sourceTool: Schema.Literal("hook"),
+    kind: Schema.String,
+    sourceTool: text,
+    sourceSessionKey: text,
+    sourceRole: text,
+    jobId: text,
   }),
 );
+
+type GatewayOrigin = Extract<OpenClawMessageOrigin, { kind: "gateway" }>;
+function gatewayMessageOrigin(value: unknown): GatewayOrigin | undefined {
+  const provenance = Option.getOrUndefined(inputProvenance(value));
+  if (!provenance) return undefined;
+  const tool = provenance.sourceTool ?? null;
+  let event: GatewayOrigin["event"] | undefined;
+  if (provenance.kind === "inter_session") {
+    event =
+      provenance.sourceRole === "subagent" || tool?.startsWith("subagent_")
+        ? "subagent"
+        : "session";
+  } else if (provenance.kind === "internal_system") {
+    switch (tool) {
+      case "hook":
+        event = "webhook";
+        break;
+      case "cron":
+      case "plugin-command-schedule":
+        event = "schedule";
+        break;
+      case "heartbeat":
+        event = "heartbeat";
+        break;
+      case "session_goal_continue":
+      case "session_goal_resume":
+        event = "goal";
+        break;
+      case "exec":
+      case "exec_approval_followup":
+        event = "execution";
+        break;
+      case "session-companion":
+      case "stalled-turn-recovery":
+        event = "system";
+        break;
+    }
+  }
+  return event
+    ? {
+        kind: "gateway",
+        event,
+        sessionKey: provenance.sourceSessionKey ?? null,
+        tool,
+        jobId: provenance.jobId ?? null,
+      }
+    : undefined;
+}
 const Activity = Schema.Struct({
   itemId: Schema.String,
   toolCallId: text,
@@ -66,10 +118,65 @@ const ActivityGroup = Schema.Struct({
   messageId: Schema.String,
   items: Schema.Array(Schema.Unknown),
 });
+export const GatewaySessionFacts = Schema.Struct({
+  key: text,
+  createdVia: text,
+  classification: text,
+  systemSent: flag,
+  createdActor: Schema.optional(Schema.NullOr(Schema.Struct({ type: text }))),
+});
 export const GatewayTranscript = Schema.Struct({
   messages: Schema.Array(Schema.Unknown),
   activity: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+  sessionInfo: Schema.optional(GatewaySessionFacts),
 });
+
+function mirroredAutomationInput(
+  body: string,
+  facts: typeof GatewaySessionFacts.Type | undefined,
+  sequence: number | null | undefined,
+) {
+  if (
+    !facts ||
+    facts.createdVia !== "cron" ||
+    facts.classification !== "cron" ||
+    facts.systemSent !== true ||
+    facts.createdActor?.type !== "system" ||
+    sequence !== 1
+  )
+    return null;
+  const job = /^agent:[^:]+:cron:([^:]+)(?::run:[^:]+)?$/u.exec(facts.key ?? "")?.[1];
+  const received = /^Job ID: ([^\s|]+) \| Received: [^\r\n]+/u.exec(body)?.[1];
+  if (!job || received !== job) return null;
+  const lines = body.replace(/\r\n/g, "\n").split("\n");
+  const begin = lines.findIndex((line) =>
+    /^<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]+">>>$/u.test(line),
+  );
+  const marker = /^<<<EXTERNAL_UNTRUSTED_CONTENT id="([a-f0-9]+)">>>$/u.exec(
+    lines[begin] ?? "",
+  )?.[1];
+  const end = marker
+    ? lines.indexOf(`<<<END_EXTERNAL_UNTRUSTED_CONTENT id="${marker}">>>`, begin + 1)
+    : -1;
+  const webhook =
+    begin >= 0 &&
+    end > begin + 4 &&
+    lines[begin + 1] === "Source: Webhook" &&
+    lines[begin + 2]?.startsWith("Task: ") &&
+    lines[begin + 3] === "---";
+  const origin: GatewayOrigin = {
+    kind: "gateway",
+    event: webhook ? "webhook" : "schedule",
+    sessionKey: null,
+    tool: webhook ? "hook" : "cron",
+    jobId: job,
+  };
+  return {
+    origin,
+    body: webhook ? lines.slice(begin + 4, end).join("\n") : body,
+    sender: webhook ? lines[begin + 2]?.slice("Task: ".length) : undefined,
+  };
+}
 
 const Block = Schema.Struct({
   ...ToolFields,
@@ -326,7 +433,8 @@ export function projectOpenClawTranscript(
         ? "system"
         : m.role;
     if (role !== "user" && role !== "assistant" && role !== "system" && role !== "tool") continue;
-    const webhook = (role === "user" || role === "system") && isWebhookInput(m.provenance);
+    const origin =
+      role === "user" || role === "system" ? gatewayMessageOrigin(m.provenance) : undefined;
     if ((role === "user" && !meta?.steerTargetRunId) || meta?.kind === "reset") turn++;
     const runId = meta?.runId || m.runId;
     const sourceId = meta?.id || m.id;
@@ -348,16 +456,40 @@ export function projectOpenClawTranscript(
       presentation?: Presentation,
     ) => {
       const index = ordinal++;
-      const hookInput =
-        webhook && rowRole === role && (!presentation || presentation.kind === "content");
+      const plainContent =
+        !presentation ||
+        (presentation.kind === "content" &&
+          presentation.parts.length === 1 &&
+          presentation.parts[0]?.type === "text");
+      const mirrored =
+        !origin && role === "user" && rowRole === role && plainContent
+          ? mirroredAutomationInput(body, page.sessionInfo, meta?.seq)
+          : null;
+      const externalInput =
+        (origin && rowRole === role && (!presentation || presentation.kind === "content")
+          ? origin
+          : undefined) ?? mirrored?.origin;
+      const externalBody = mirrored?.body ?? body;
+      const notification =
+        externalInput?.event === "webhook" && plainContent
+          ? readT3SessionNotification(externalBody)
+          : null;
+      const displayed = clip(notification?.body ?? externalBody, limit);
+      const displayedPresentation: Presentation | undefined =
+        notification || (mirrored?.body !== undefined && mirrored.body !== body)
+          ? { kind: "content", parts: [{ type: "text", text: displayed }] }
+          : presentation;
       rows.push({
         id: index ? id + ":" + index : id,
         at,
-        role: hookInput ? "system" : rowRole,
-        ...(hookInput && { source: "webhook" as const }),
-        text: clip(body, limit),
-        ...(presentation && { presentation }),
-        ...(m.senderLabel && { senderLabel: m.senderLabel }),
+        role: externalInput ? "system" : rowRole,
+        ...(externalInput?.event === "webhook" && { source: "webhook" as const }),
+        ...(externalInput && { origin: notification?.origin ?? externalInput }),
+        text: displayed,
+        ...(displayedPresentation && { presentation: displayedPresentation }),
+        ...((notification?.origin.sender || mirrored?.sender || m.senderLabel) && {
+          senderLabel: notification?.origin.sender || mirrored?.sender || m.senderLabel || "",
+        }),
         ...(runId && { runId }),
       });
     };

@@ -13,7 +13,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, invalid, read, scopedKey, text, type GatewayRequest } from "./wire.ts";
-import { GatewayTranscript, projectOpenClawTranscript } from "./transcript.ts";
+import { GatewaySessionFacts, GatewayTranscript, projectOpenClawTranscript } from "./transcript.ts";
 import { hasOpenClawFailureNotice } from "./activity.ts";
 
 const isOpenClawError = Schema.is(OpenClawError);
@@ -41,6 +41,7 @@ const History = Schema.Struct({
   hasMore: flag,
   sessionInfo: Schema.optional(
     Schema.Struct({
+      ...GatewaySessionFacts.fields,
       hasActiveRun: flag,
       activeRunIds: Schema.optional(strings),
       agentId: text,

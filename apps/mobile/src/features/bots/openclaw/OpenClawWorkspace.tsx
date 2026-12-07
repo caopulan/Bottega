@@ -479,6 +479,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
             env={env}
             target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey }}
             scopes={directory?.scopes ?? []}
+            botLabel={agent ? openClawProjectName(agent) : p.agentId}
             available={notice === null}
             viewing={tabActive && routeActive && !inspectorSheetOpen}
             connectionNotice={notice}

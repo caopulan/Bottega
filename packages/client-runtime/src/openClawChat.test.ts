@@ -4,10 +4,15 @@ import {
   ThreadId,
   type OpenClawChat,
   type OpenClawChatMessage,
+  type CollaborationMessage,
 } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import { mFallback } from "gt-i18n";
-import { openClawHistoryRows } from "./openClawTranscript.ts";
+import {
+  collaborationTranscriptMessages,
+  openClawHistoryRows,
+  openClawTimelineBlocks,
+} from "./openClawTranscript.ts";
 import {
   editOpenClawDraft,
   makeOpenClawComposerRequests,
@@ -53,12 +58,117 @@ it("keeps webhook inputs and both assistant turns visible in Zen mode", () => {
   );
   expect(rows.map((row) => row.message.id)).toEqual(["before", "notice", "after"]);
   expect(rows[1]?.view).toMatchObject({
-    kind: "webhook",
+    kind: "event",
     label: "Webhook",
     sender: "Build service",
     summary: "Archive ready",
     keepSummaryOpen: true,
     parts: [{ type: "text", text: "12 records" }],
+  });
+});
+
+it("projects Room and direct inputs through the same message and event views", () => {
+  const environmentId = EnvironmentId.make("local");
+  const threadId = ThreadId.make("worker");
+  const base = { roomId: "room", ordinal: 1, at: 0, mentions: [] };
+  const worker = { kind: "worker", name: "Release QA", threadId } as const;
+  const agent = { environmentId, bindingId: "gateway", agentId: "reviewer" };
+  const room: CollaborationMessage[] = [
+    { ...base, id: "human", author: { kind: "user", name: "You" }, kind: "chat", text: "Review" },
+    { ...base, id: "mcp", author: worker, kind: "chat", text: "Deploy checked\n\nThree files" },
+    { ...base, id: "result", author: worker, kind: "worker-result", text: "Tests finished" },
+    {
+      ...base,
+      id: "bot-1",
+      author: { kind: "bot", memberId: "reviewer", agent, name: "Reviewer" },
+      kind: "chat",
+      text: "Checked",
+    },
+    {
+      ...base,
+      id: "bot-2",
+      author: {
+        kind: "bot",
+        memberId: "planner",
+        agent: { ...agent, agentId: "planner" },
+        name: "Planner",
+      },
+      kind: "chat",
+      text: "Done",
+    },
+    {
+      ...base,
+      id: "error",
+      author: { kind: "system", name: "T3", severity: "error" },
+      kind: "notice",
+      text: "A delivery failed",
+    },
+  ];
+  const messages = collaborationTranscriptMessages(room, environmentId);
+  const rows = openClawHistoryRows(messages, "zen", mFallback);
+  expect(rows.map((entry) => entry.view.kind)).toEqual([
+    "message",
+    "event",
+    "event",
+    "message",
+    "message",
+    "divider",
+  ]);
+  expect(rows[1]?.view).toMatchObject({
+    kind: "event",
+    event: "mcp",
+    label: "MCP",
+    sender: "Release QA",
+    sourceThread: { environmentId, threadId, title: "Release QA" },
+  });
+  expect(rows[2]?.view).toMatchObject({ kind: "event", event: "worker-result" });
+  expect(rows.slice(3, 5).map((entry) => entry.message.senderLabel)).toEqual([
+    "Reviewer",
+    "Planner",
+  ]);
+  expect(rows[5]?.view).toMatchObject({ kind: "divider", failed: true });
+  const [direct] = openClawHistoryRows(
+    [
+      {
+        id: "assignment",
+        at: 0,
+        role: "user",
+        text: "Deploy checked\n\nThree files",
+        origin: {
+          kind: "t3-session",
+          via: "mcp",
+          thread: { environmentId, threadId, title: "Release QA" },
+        },
+      },
+    ],
+    "zen",
+    mFallback,
+  );
+  expect(direct?.view).toEqual(rows[1]?.view);
+  const [notification] = openClawHistoryRows(
+    [
+      {
+        id: "notify",
+        role: "system",
+        at: 0,
+        source: "webhook",
+        text: "Please confirm the deployment",
+        origin: {
+          kind: "t3-notification",
+          status: "needs_user",
+          sender: "Release QA",
+          thread: { environmentId, threadId, title: "Release QA" },
+        },
+      },
+    ],
+    "zen",
+    mFallback,
+  );
+  expect(notification?.view).toMatchObject({
+    kind: "event",
+    event: "mcp",
+    label: "MCP notification",
+    status: { label: "Needs you", tone: "warning" },
   });
 });
 
@@ -76,7 +186,7 @@ it("keeps interactive and shortened first lines in the full webhook body", () =>
       mFallback,
     );
     expect(rows[0]?.view).toMatchObject({
-      kind: "webhook",
+      kind: "event",
       summary,
       keepSummaryOpen: false,
       parts: [{ text }],
@@ -103,12 +213,36 @@ it("promotes a simple heading, keeping the original indentation, attachments and
   );
   expect(row?.message.text).toBe(text);
   expect(row?.view).toMatchObject({
-    kind: "webhook",
+    kind: "event",
     summary: "Archive ready",
     keepSummaryOpen: true,
     mediaCount: 1,
     parts: [{ type: "text", text: "    ls archive" }, file],
   });
+});
+
+it("groups adjacent visible work from one run without hiding event cards or merging unrelated runs", () => {
+  const tool = {
+    at: 0,
+    text: "Result",
+    role: "tool" as const,
+    presentation: { kind: "tool" as const, title: "Read", status: "completed" as const },
+  };
+  const messages: OpenClawChatMessage[] = [
+    { ...tool, id: "a", runId: "one" },
+    { ...tool, id: "b", runId: "one" },
+    { ...tool, id: "c", runId: "two" },
+    { id: "event", at: 0, role: "system", source: "webhook", text: "Event" },
+    { ...tool, id: "d", runId: "one" },
+  ];
+  const blocks = openClawTimelineBlocks(messages, "showAll", mFallback);
+  expect(blocks.map((block) => block.kind)).toEqual(["work-group", "row", "row", "row"]);
+  expect(blocks[0]).toMatchObject({
+    entries: [{ message: { id: "a" } }, { message: { id: "b" } }],
+  });
+  expect(openClawTimelineBlocks(messages, "zen", mFallback)).toMatchObject([
+    { kind: "row", row: { message: { id: "event" } } },
+  ]);
 });
 
 it("uses the same tool visibility for current and legacy history and keeps each run's final reply", () => {

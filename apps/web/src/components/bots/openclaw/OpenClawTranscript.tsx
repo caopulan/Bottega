@@ -1,12 +1,23 @@
 import {
-  openClawHistoryRows,
+  openClawTimelineBlocks,
+  type OpenClawTimelineBlock,
   type OpenClawMessageView,
+  type BotTimelineMessage,
 } from "@t3tools/client-runtime/openClawTranscript";
-import type { OpenClawChat, OpenClawChatMessage } from "@t3tools/contracts";
+import type { OpenClawChat, OpenClawChatMessage, OpenClawMessageOrigin } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react";
+import { Link } from "@tanstack/react-router";
 import {
   AudioLinesIcon,
+  ArrowUpRightIcon,
+  CalendarClockIcon,
+  GitBranchIcon,
+  MessagesSquareIcon,
+  TerminalIcon,
+  ActivityIcon,
+  TargetIcon,
+  InfoIcon,
   BrainIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -22,7 +33,6 @@ import { useId, useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
-import { Badge } from "../../ui/badge";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
 import { AssistantMessageBody, AssistantMessageFrame } from "../../chat/AssistantMessageBody";
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
@@ -30,6 +40,7 @@ import { MessageAuthorHeading, TimelineRowTimestamp } from "../../chat/TimelineR
 import { TimelineSystemDivider } from "../../chat/TimelineSystemDivider";
 import { CollapsibleUserMessageBody, UserMessageBubble } from "../../chat/UserMessageBubble";
 import { WorkLogButton, WorkLogDetails, WorkLogRow } from "../../chat/WorkLog";
+import { ClawAvatar } from "./OpenClawDirectory";
 
 const mediaIcons = {
   image: ImageIcon,
@@ -45,7 +56,7 @@ function MessageContent({
   streaming = false,
 }: {
   parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
-  role?: "user" | "assistant" | "webhook";
+  role?: "user" | "assistant" | "event";
   streaming?: boolean;
 }) {
   return parts.map((p) => {
@@ -59,7 +70,7 @@ function MessageContent({
           cwd={undefined}
           parseRawHtml={false}
           isStreaming={streaming}
-          {...(role === "webhook" && { lineBreaks: true })}
+          {...(role === "event" && { lineBreaks: true })}
           renderInsights
         />
       );
@@ -106,9 +117,11 @@ function MessageMeta({
 function ActivityRow({
   view,
   text,
+  onInspect,
 }: {
   view: Extract<OpenClawMessageView, { kind: "work" }>;
   text: string;
+  onInspect?: (() => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
@@ -137,7 +150,10 @@ function ActivityRow({
         }
         aria-expanded={expanded}
         aria-controls={id}
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => {
+          onInspect?.();
+          setExpanded(!expanded);
+        }}
       />
       <div id={id}>
         {expanded && (
@@ -154,14 +170,91 @@ function ActivityRow({
   );
 }
 
-function WebhookNotice({
+function ActivityGroup({
+  entries,
+  onInspect,
+}: {
+  entries: Extract<OpenClawTimelineBlock, { kind: "work-group" }>["entries"];
+  onInspect?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const failed = entries.some((entry) => entry.view.failed);
+  return (
+    <div className="min-w-0">
+      <WorkLogButton
+        icon={<ActivityIcon className="size-3.5 text-muted-foreground" />}
+        label={
+          <span className={cn(failed && "text-destructive")}>
+            {gt("Run activity ({count})", { count: entries.length })}
+          </span>
+        }
+        aria-expanded={expanded}
+        trailing={
+          expanded ? (
+            <ChevronDownIcon className="size-3 text-muted-foreground" />
+          ) : (
+            <ChevronRightIcon className="size-3 text-muted-foreground" />
+          )
+        }
+        onClick={() => {
+          onInspect?.();
+          setExpanded(!expanded);
+        }}
+      />
+      {expanded && (
+        <div className="ml-3 border-l border-border pl-2">
+          {entries.map(({ message, view }) => (
+            <ActivityRow key={message.id} view={view} text={message.text} onInspect={onInspect} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const eventIcons = {
+  webhook: WebhookIcon,
+  session: MessagesSquareIcon,
+  mcp: TerminalIcon,
+  "worker-result": TerminalIcon,
+  subagent: GitBranchIcon,
+  schedule: CalendarClockIcon,
+  heartbeat: ActivityIcon,
+  goal: TargetIcon,
+  execution: WrenchIcon,
+  system: InfoIcon,
+};
+
+type SourceThread = Extract<OpenClawMessageOrigin, { kind: "t3-session" }>["thread"];
+
+function SourceSessionLink({ thread }: { thread: SourceThread }) {
+  const gt = useGT();
+  return thread.title ? (
+    <Link
+      to="/$environmentId/$threadId"
+      params={{ environmentId: thread.environmentId, threadId: thread.threadId }}
+      className="inline-flex items-center gap-1 text-xs font-medium text-info-foreground hover:underline underline-offset-2"
+      title={thread.title}
+    >
+      {gt("Open source session")}
+      <ArrowUpRightIcon className="size-3" />
+    </Link>
+  ) : null;
+}
+
+function EventNotice({
   view,
   message,
   timestampFormat,
+  hideSourceLinks,
+  onInspect,
 }: {
-  view: Extract<OpenClawMessageView, { kind: "webhook" }>;
+  view: Extract<OpenClawMessageView, { kind: "event" }>;
   message: OpenClawChatMessage;
   timestampFormat: TimestampFormat;
+  hideSourceLinks: boolean;
+  onInspect?: (() => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   const resolve = useMessages();
@@ -172,54 +265,62 @@ function WebhookNotice({
   const fullTime = createdAt
     ? formatChatTimestampTooltip(createdAt, timestampFormat, resolve)
     : undefined;
-  const accessibleName = [view.label, view.sender, view.summary, view.mediaLabel, time]
+  const accessibleName = [
+    view.label,
+    view.sender,
+    view.summary,
+    view.status?.label,
+    view.mediaLabel,
+    time,
+  ]
     .filter(Boolean)
     .join(" · ");
   const showSummary = view.summary && (!expanded || view.keepSummaryOpen);
-  const expandable = view.parts.length > 0;
+  const source = !hideSourceLinks && view.sourceThread?.title ? view.sourceThread : null;
+  const expandable = view.parts.length > 0 || source !== null;
+  const Icon = eventIcons[view.event];
   const header = (
-    <span className="flex min-h-11 w-full min-w-0 items-center gap-2 px-3 py-2 text-start text-sm sm:min-h-10">
-      <Badge variant="info">
-        <WebhookIcon aria-hidden="true" />
-        {view.label}
-      </Badge>
-      <span
-        className={cn(
-          "flex min-w-0 flex-1 items-baseline gap-x-1.5",
-          expanded &&
-            "flex-wrap [overflow-wrap:anywhere] @max-[25rem]:flex-col @max-[25rem]:items-start",
-        )}
-      >
-        {view.sender && (
-          <span
-            dir="auto"
-            className={cn(
-              "font-medium text-muted-foreground",
-              !expanded && "truncate",
-              !expanded && showSummary && "max-w-[40%] shrink-0",
-            )}
-          >
-            {view.sender}
-          </span>
-        )}
-        {view.sender && showSummary && (
-          <span
-            aria-hidden="true"
-            className={cn("text-muted-foreground/70", expanded && "@max-[25rem]:hidden")}
-          >
-            ·
-          </span>
-        )}
+    <span className="flex min-h-11 w-full min-w-0 items-center gap-2.5 px-3 py-2 text-start text-sm">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-info/10 text-info-foreground">
+        <Icon className="size-4" aria-hidden="true" />
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span
+          className={cn(
+            "min-w-0 text-xs text-muted-foreground",
+            expanded ? "break-words" : "truncate",
+          )}
+          dir="auto"
+        >
+          {view.label}
+          {view.sender && " · "}
+          {view.sender}
+        </span>
         {showSummary && (
           <span
             dir="auto"
-            className={cn("font-medium text-foreground", !expanded && "min-w-0 truncate")}
+            className={cn(
+              "min-w-0 font-medium leading-snug text-foreground",
+              !expanded && "truncate",
+            )}
           >
             {view.summary}
           </span>
         )}
       </span>
       <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+        {view.status && (
+          <span
+            className={cn(
+              "font-medium",
+              view.status.tone === "success" && "text-success-foreground",
+              view.status.tone === "warning" && "text-warning-foreground",
+              view.status.tone === "danger" && "text-destructive",
+            )}
+          >
+            {view.status.label}
+          </span>
+        )}
         {!expanded && view.mediaCount > 0 && (
           <span aria-hidden="true" className="inline-flex items-center gap-0.5">
             <PaperclipIcon className="size-3" />
@@ -244,12 +345,18 @@ function WebhookNotice({
     </span>
   );
   return (
-    <article className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-muted/50 dark:bg-card">
+    <article className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-card">
       <MessageAuthorHeading>
         {[view.label, view.sender].filter(Boolean).join(" · ")}
       </MessageAuthorHeading>
       {expandable ? (
-        <Collapsible open={expanded} onOpenChange={setExpanded}>
+        <Collapsible
+          open={expanded}
+          onOpenChange={(open) => {
+            onInspect?.();
+            setExpanded(open);
+          }}
+        >
           <CollapsibleTrigger
             aria-label={accessibleName}
             aria-description={fullTime}
@@ -262,12 +369,15 @@ function WebhookNotice({
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <div dir="auto" className="min-w-0 border-t border-border/70 px-3 pt-3 pb-2">
-              <div className="flex max-h-96 min-w-0 flex-col gap-2 overflow-y-auto [overflow-wrap:anywhere]">
-                <MessageContent parts={view.parts} role="webhook" />
-              </div>
-              {message.text && (
-                <div className="mt-1 flex justify-end">
-                  <MessageCopyButton text={message.text} variant="ghost" />
+              {view.parts.length > 0 && (
+                <div className="flex max-h-96 min-w-0 flex-col gap-2 overflow-y-auto [overflow-wrap:anywhere]">
+                  <MessageContent parts={view.parts} role="event" />
+                </div>
+              )}
+              {(source || message.text) && (
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  {source ? <SourceSessionLink thread={source} /> : <span />}
+                  {message.text && <MessageCopyButton text={message.text} variant="ghost" />}
                 </div>
               )}
             </div>
@@ -285,18 +395,28 @@ function MessageRow({
   message,
   streaming = false,
   showMeta = false,
+  showAuthor = true,
   timestampFormat,
+  botLabel,
+  onMention,
+  hideSourceLinks = false,
 }: {
   view: Extract<OpenClawMessageView, { kind: "message" }>;
-  message: OpenClawChatMessage;
+  message: BotTimelineMessage;
   streaming?: boolean;
   showMeta?: boolean;
+  showAuthor?: boolean;
   timestampFormat: TimestampFormat;
+  botLabel?: string | undefined;
+  onMention?: ((participantId: string) => void) | undefined;
+  hideSourceLinks?: boolean;
 }) {
   const gt = useGT();
   const author =
     message.senderLabel ||
-    (view.user ? gt("You", { $context: "author of the user's own message" }) : "OpenClaw");
+    (view.user
+      ? gt("You", { $context: "author of the user's own message" })
+      : botLabel || "OpenClaw");
   const content = (
     <MessageContent
       parts={view.parts}
@@ -307,21 +427,43 @@ function MessageRow({
   const footer = showMeta && (
     <MessageMeta message={message} timestampFormat={timestampFormat} hover />
   );
-  const sender = message.senderLabel && (
-    <span className="text-xs text-muted-foreground">{message.senderLabel}</span>
-  );
+  const source =
+    message.origin?.kind === "t3-session" && !hideSourceLinks ? message.origin.thread : null;
+  const participantId = message.participantId;
+  const mention = participantId && onMention ? () => onMention(participantId) : null;
   return view.user ? (
     <div className="group/timeline-row flex min-w-0 flex-col items-end gap-1">
-      {sender}
+      {message.senderLabel && <span className="text-xs text-muted-foreground">{author}</span>}
       <UserMessageBubble>
         <MessageAuthorHeading>{author}</MessageAuthorHeading>
         {content}
       </UserMessageBubble>
+      {source && <SourceSessionLink thread={source} />}
       {footer}
     </div>
   ) : (
     <AssistantMessageFrame author={author} className="group/timeline-row flex flex-col gap-1">
-      {sender}
+      {showAuthor && (
+        <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          {mention ? (
+            <button
+              type="button"
+              aria-label={gt("Mention {name}", { name: author })}
+              className="shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              onClick={mention}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                mention();
+              }}
+            >
+              <ClawAvatar small />
+            </button>
+          ) : (
+            <ClawAvatar small />
+          )}
+          <span className="min-w-0 truncate">{author}</span>
+        </div>
+      )}
       {content}
       {footer}
     </AssistantMessageFrame>
@@ -331,44 +473,79 @@ function MessageRow({
 export function OpenClawTranscript({
   messages,
   liveReplies,
+  botLabel,
+  onMention,
+  hideSourceLinks = false,
+  onInspect,
 }: {
-  messages: readonly OpenClawChatMessage[];
+  messages: readonly BotTimelineMessage[];
   liveReplies?: typeof OpenClawChat.Type.liveReplies | undefined;
+  botLabel?: string | undefined;
+  onMention?: ((participantId: string) => void) | undefined;
+  hideSourceLinks?: boolean | undefined;
+  onInspect?: (() => void) | undefined;
 }) {
   const resolve = useMessages();
   const visibility = useClientSettings((s) => s.toolCallVisibility);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   return (
     <>
-      {openClawHistoryRows(messages, visibility, resolve).map(({ message, view, showMeta }) => {
-        if (view.kind === "divider")
+      {openClawTimelineBlocks(messages, visibility, resolve).map((block) => {
+        if (block.kind === "work-group")
+          return <ActivityGroup key={block.id} entries={block.entries} onInspect={onInspect} />;
+        const { message, view, showMeta, showAuthor } = block.row;
+        if (view.kind === "divider") {
+          const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
           return (
             <TimelineSystemDivider
               key={message.id}
               label={view.title}
-              detail={view.detail}
+              detail={
+                <>
+                  {view.detail}
+                  {createdAt && (
+                    <span className="ml-1 text-muted-foreground">
+                      {" · "}
+                      <TimelineRowTimestamp
+                        alwaysVisible
+                        createdAt={createdAt}
+                        timestampFormat={timestampFormat}
+                      />
+                    </span>
+                  )}
+                </>
+              }
               wrapDetail
               tone={view.failed ? "danger" : "neutral"}
             />
           );
-        if (view.kind === "webhook")
+        }
+        if (view.kind === "event")
           return (
-            <WebhookNotice
+            <EventNotice
               key={message.id}
               view={view}
               message={message}
               timestampFormat={timestampFormat}
+              hideSourceLinks={hideSourceLinks}
+              onInspect={onInspect}
             />
           );
         if (view.kind === "work")
-          return <ActivityRow key={message.id} view={view} text={message.text} />;
+          return (
+            <ActivityRow key={message.id} view={view} text={message.text} onInspect={onInspect} />
+          );
         return (
           <MessageRow
             key={message.id}
             view={view}
             message={message}
             showMeta={showMeta}
+            showAuthor={showAuthor}
             timestampFormat={timestampFormat}
+            botLabel={botLabel}
+            onMention={onMention}
+            hideSourceLinks={hideSourceLinks}
           />
         );
       })}
@@ -381,6 +558,7 @@ export function OpenClawTranscript({
               message={{ id: runId, role: "assistant", text, at: 0 }}
               streaming
               timestampFormat={timestampFormat}
+              botLabel={botLabel}
             />
           ),
       )}

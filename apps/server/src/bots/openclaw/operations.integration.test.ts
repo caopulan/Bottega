@@ -329,10 +329,12 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
           instruction: "Continue the project review",
           reuseSession: true,
         };
-        const resumed = yield* assignments.assign({ gateway, operations }, followUp);
+        const resumed = yield* assignments.assign({ gateway, operations }, followUp, "mcp");
         expect(resumed.sessionKey).toBe(receipt.sessionKey);
         expect(resumed.sessionId).toBe(receipt.sessionId);
-        expect(yield* assignments.assign({ gateway, operations }, followUp)).toEqual(resumed);
+        expect(yield* assignments.assign({ gateway, operations }, followUp, "mcp")).toEqual(
+          resumed,
+        );
         const activity = makeOpenClawActivity();
         yield* Effect.promise(() => activity.load(gateway.request));
         const sessions = yield* assignments.linkedSessions(
@@ -353,6 +355,30 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
             (message) => message.role === "user" && message.text.startsWith(followUp.instruction),
           ),
         ).toHaveLength(1);
+        const shown = yield* assignments.presentChat(
+          { bindingId: gateway.binding.id, agentId: "main", sessionKey: receipt.sessionKey },
+          resumedChat,
+        );
+        expect(shown.messages.filter((message) => message.role === "user")).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              text: instruction,
+              origin: {
+                kind: "t3-session",
+                via: "user",
+                thread: { environmentId, threadId: sourceThreadId, title: "Source conversation" },
+              },
+            }),
+            expect.objectContaining({
+              text: followUp.instruction,
+              origin: {
+                kind: "t3-session",
+                via: "mcp",
+                thread: { environmentId, threadId: sourceThreadId, title: "Source conversation" },
+              },
+            }),
+          ]),
+        );
       }).pipe(
         Effect.provide(
           Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer).pipe(

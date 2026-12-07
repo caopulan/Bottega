@@ -1,3 +1,5 @@
+import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
+import { collaborationTranscriptMessages } from "@t3tools/client-runtime/openClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   collaborationAgentKey,
@@ -13,7 +15,6 @@ import {
 import type {
   CollaborationAgentRef,
   CollaborationMember,
-  CollaborationMessage,
   CollaborationProposal,
   CollaborationRoom,
   EnvironmentId,
@@ -33,7 +34,7 @@ import {
 import { openClawComposerRecord, openClawComposerText } from "@t3tools/shared/openClawComposer";
 import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import {
@@ -50,8 +51,6 @@ import { Button } from "../../../components/ui/Button";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
-import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
-import { useChatMarkdownStyles } from "../../threads/useChatMarkdownStyles";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { uuidv4 } from "../../../lib/uuid";
@@ -197,92 +196,6 @@ function CollaborationAgentPickerMobile(props: {
           })
         )}
       </View>
-    </View>
-  );
-}
-
-function MobileCollaborationMessageRow(props: {
-  readonly env: EnvironmentId;
-  readonly message: CollaborationMessage;
-  readonly members: readonly CollaborationMember[];
-  readonly hideWorkerLink?: boolean | undefined;
-  readonly onMention?: (member: CollaborationMember) => void;
-}) {
-  const { env, message, members, hideWorkerLink, onMention } = props;
-  const gt = useGT();
-  const navigation = useNavigation();
-  const markdownStyles = useChatMarkdownStyles();
-
-  if (message.kind === "notice" || message.author.kind === "system") {
-    return (
-      <View className="items-center py-1">
-        <AppText className="text-center text-xs text-foreground-muted">{message.text}</AppText>
-      </View>
-    );
-  }
-
-  if (message.kind === "worker-result") {
-    const workerThreadId = message.author.kind === "worker" ? message.author.threadId : null;
-    return (
-      <View className="gap-2 rounded-xl border border-border bg-subtle p-3">
-        <View className="flex-row flex-wrap items-center justify-between gap-2">
-          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <SymbolView name="terminal" size={14} tintColorClassName="accent-foreground-muted" />
-            <AppText numberOfLines={1} className="shrink font-t3-semibold text-xs">
-              {message.author.name}
-            </AppText>
-            <AppText className="text-xs text-foreground-muted">
-              · {gt("Worker result · Read-only")}
-            </AppText>
-          </View>
-          {workerThreadId && !hideWorkerLink && (
-            <Button
-              tone="text"
-              label={gt("Worker")}
-              onPress={() =>
-                navigation.dispatch(
-                  StackActions.push("Thread", {
-                    environmentId: env,
-                    threadId: workerThreadId,
-                  }),
-                )
-              }
-            />
-          )}
-        </View>
-        <AppText selectable className="text-xs text-foreground">
-          {message.text}
-        </AppText>
-      </View>
-    );
-  }
-
-  return (
-    <View className="gap-1.5 rounded-xl border border-border bg-background p-3">
-      <View className="flex-row flex-wrap items-center gap-1.5">
-        {message.author.kind === "bot" && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt("Mention {name}", { name: message.author.name })}
-            onLongPress={() => {
-              const author = message.author;
-              if (author.kind !== "bot") return;
-              const member = members.find((entry) => entry.id === author.memberId);
-              if (member) onMention?.(member);
-            }}
-          >
-            <SymbolView name="robot" size={14} tintColorClassName="accent-foreground-muted" />
-          </Pressable>
-        )}
-        <AppText className="text-xs font-t3-semibold text-foreground">
-          {message.author.name}
-        </AppText>
-      </View>
-      <SelectableMarkdownText
-        markdown={message.text}
-        preserveSoftBreaks
-        textStyle={markdownStyles.assistant.nativeTextStyle}
-      />
     </View>
   );
 }
@@ -903,16 +816,18 @@ export function CollaborationRoomChatView(props: {
                 />
               )}
 
-              {shown.messages.map((message) => (
-                <MobileCollaborationMessageRow
-                  key={message.id}
-                  env={env}
-                  message={message}
-                  members={room?.members ?? []}
-                  hideWorkerLink={hideWorkerLink}
-                  onMention={insertMember}
-                />
-              ))}
+              <OpenClawTranscript
+                onInspect={() => {
+                  atEnd.current = false;
+                }}
+                environmentId={env}
+                messages={collaborationTranscriptMessages(shown.messages, env)}
+                hideSourceLinks={hideWorkerLink}
+                onMention={(participantId) => {
+                  const member = room?.members.find((entry) => entry.id === participantId);
+                  if (member) insertMember(member);
+                }}
+              />
             </>
           )
         )}

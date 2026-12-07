@@ -7,6 +7,10 @@ import {
   OpenClawError,
   type OpenClawAssign,
   type OpenClawAssignments,
+  type OpenClawChat,
+  type OpenClawChatInput,
+  type OpenClawChatMessage,
+  type OpenClawMessageOrigin,
   type OpenClawDirectoryAgent,
   type OpenClawProjectSession,
   type OpenClawReceipt,
@@ -29,6 +33,7 @@ import { openClawSessionKey, type makeOpenClawOperations } from "./operations.ts
 
 type Operations = ReturnType<typeof makeOpenClawOperations>;
 type Assignment = typeof OpenClawAssign.Type;
+type AssignmentOrigin = Extract<OpenClawMessageOrigin, { kind: "t3-session" }>["via"];
 type Card = (typeof OpenClawAssignments.Type.items)[number];
 type Row = {
   id: string;
@@ -45,6 +50,7 @@ type Row = {
   phase: Card["status"] | "sending";
   result: string;
   created_at: number;
+  origin: AssignmentOrigin;
 };
 export type ActiveGateway = { gateway: OpenClawGateway; operations: Operations };
 const assignmentIdentity = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -134,6 +140,7 @@ export const makeAssignments = Effect.gen(function* () {
   const assign = Effect.fn("OpenClawAssignments.assign")(function* (
     a: ActiveGateway,
     input: Assignment,
+    origin: Exclude<AssignmentOrigin, "unknown"> = "user",
   ) {
     const material = assignmentIdentity([input.bindingId, input.sourceThreadId, input.requestId]);
     const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
@@ -164,20 +171,76 @@ export const makeAssignments = Effect.gen(function* () {
           threadId: input.sourceThreadId,
           environmentId,
         });
-        yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,session_id,phase,created_at)
-        VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},${existing?.session_id ?? null},'pending',${yield* Clock.currentTimeMillis})
+        yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,session_id,phase,created_at,origin)
+        VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},${existing?.session_id ?? null},'pending',${yield* Clock.currentTimeMillis},${origin})
         ON CONFLICT(binding_id,source_thread_id,request_id) DO NOTHING`;
         const [row] = yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE id=${id}`;
         if (
           !row ||
           row.agent_id !== input.agentId ||
           row.instruction !== input.instruction ||
-          row.project_id !== input.projectId
+          row.project_id !== input.projectId ||
+          (row.origin !== "unknown" && row.origin !== origin)
         )
           return yield* new OpenClawError({ reason: "conflict" });
         return yield* deliver(a, row);
       }),
     );
+  });
+  const presentChat = Effect.fn("OpenClawAssignments.presentChat")(function* (
+    input: typeof OpenClawChatInput.Type,
+    chat: typeof OpenClawChat.Type,
+  ) {
+    if (!chat.sessionId || !chat.sessionKey.includes(":t3-project-")) return chat;
+    const texts = chat.messages.flatMap((message) =>
+      message.role === "user" && !message.origin && !message.source ? [message.text] : [],
+    );
+    if (!texts.length) return chat;
+    const rows = yield* sql<
+      Pick<Row, "source_thread_id" | "origin" | "instruction" | "message" | "run_id">
+    >`
+      SELECT source_thread_id,origin,instruction,message,run_id
+      FROM openclaw_project_assignments WHERE binding_id=${input.bindingId}
+      AND agent_id=${input.agentId} AND session_key=${chat.sessionKey} AND session_id=${chat.sessionId}
+      AND run_id IS NOT NULL AND message IN ${sql.in([...new Set(texts)])}`;
+    if (!rows.length) return chat;
+    const titles = new Map<Assignment["sourceThreadId"], string | null>();
+    for (const row of rows) {
+      if (titles.has(row.source_thread_id)) continue;
+      const thread = yield* threads.getThreadShell(row.source_thread_id);
+      titles.set(row.source_thread_id, thread && !thread.deletedAt ? thread.title : null);
+    }
+    const messages = chat.messages.map((message): OpenClawChatMessage => {
+      if (message.role !== "user" || message.origin || message.source) return message;
+      const matches = rows.filter((row) => row.message === message.text);
+      const exactRun = message.runId
+        ? matches.find((row) => row.run_id === message.runId)
+        : undefined;
+      const row =
+        exactRun ??
+        (!message.runId &&
+        matches.length === 1 &&
+        texts.filter((value) => value === message.text).length === 1
+          ? matches[0]
+          : undefined);
+      if (!row) return message;
+      const origin = {
+        kind: "t3-session" as const,
+        via: row.origin,
+        thread: {
+          environmentId,
+          threadId: row.source_thread_id,
+          title: titles.get(row.source_thread_id) ?? null,
+        },
+      };
+      return {
+        ...message,
+        origin,
+        text: row.instruction,
+        presentation: { kind: "content", parts: [{ type: "text", text: row.instruction }] },
+      };
+    });
+    return { ...chat, messages };
   });
   const refresh = Effect.fn("OpenClawAssignments.refresh")(function* (a: ActiveGateway, row: Row) {
     if (!row.run_id || terminal(row.phase) || a.gateway.binding.id !== row.binding_id) return row;
@@ -291,5 +354,5 @@ export const makeAssignments = Effect.gen(function* () {
       { concurrency: 2, discard: true },
     );
   });
-  return { assign, source, linkedSessions, recover };
+  return { assign, source, linkedSessions, presentChat, recover };
 });
