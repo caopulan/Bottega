@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { createBinding, mapGatewayError } from "./gateway.ts";
+import { canRequestGatewayMethod, createBinding, mapGatewayError } from "./gateway.ts";
 
 describe("OpenClaw Gateway bindings", () => {
   it("keeps the device during a local credential update and isolates another endpoint", () => {
@@ -32,5 +32,16 @@ describe("OpenClaw Gateway bindings", () => {
   });
   it("preserves interrupted Gateway requests as disconnected for reconnect recovery", () => {
     expect(mapGatewayError(new Error("gateway closed (1006): ")).reason).toBe("disconnected");
+  });
+  it("lets a later-loaded collaboration plugin be probed without reconnecting", () => {
+    const initialHello = new Set(["agents.list", "chat.send"]);
+    expect(canRequestGatewayMethod(initialHello, "t3.collaboration.status")).toBe(true);
+    expect(canRequestGatewayMethod(initialHello, "t3.collaboration.discuss")).toBe(true);
+    expect(canRequestGatewayMethod(initialHello, "sessions.usage")).toBe(true);
+    expect(canRequestGatewayMethod(initialHello, "agents.list")).toBe(true);
+    expect(canRequestGatewayMethod(initialHello, "unknown.plugin.method")).toBe(false);
+    expect(mapGatewayError(new Error("unknown method: t3.collaboration.status")).reason).toBe(
+      "unsupported",
+    );
   });
 });

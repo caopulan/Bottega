@@ -126,11 +126,16 @@ export function mapGatewayError(error: unknown): OpenClawError {
   return new OpenClawError({ reason });
 }
 
-const unadvertisedUsageReads = new Set([
+const probeableGatewayMethods = new Set([
   "sessions.usage",
   "sessions.usage.timeseries",
   "sessions.usage.logs",
+  // The collaboration plugin can be registered after the Gateway's initial hello.
+  "t3.collaboration.status",
+  "t3.collaboration.discuss",
 ]);
+export const canRequestGatewayMethod = (advertised: ReadonlySet<string>, method: string) =>
+  advertised.has(method) || probeableGatewayMethods.has(method);
 const panelEvents = new Set([
   "cron",
   "cron.inventory.changed",
@@ -346,8 +351,7 @@ export async function connectGateway(
     ) {
       if (!current || state !== "ready")
         throw new OpenClawError({ reason: state === "pairing" ? "pairing" : "disconnected" });
-      // OpenClaw serves its three historical usage reads without advertising them in hello.
-      if (!methods.has(method) && !unadvertisedUsageReads.has(method))
+      if (!canRequestGatewayMethod(methods, method))
         throw new OpenClawError({ reason: "unsupported" });
       return client.request<unknown>(method, params, options).catch((cause) => {
         const error = mapGatewayError(cause);
