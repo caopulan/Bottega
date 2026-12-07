@@ -121,41 +121,74 @@ it.effect("claims work from another chat while a chat has an in-flight discussio
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "retains identical suggestion text until a distinct human decision and revokes it on member removal",
-  () =>
-    Effect.gen(function* () {
-      const store = yield* CollaborationStore;
-      yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
-      const member = yield* store.upsertMember("room", agent("reviewer"), "Reviewer", "follow");
-      yield* store.addProposal({
-        id: "proposal",
-        roomId: "room",
-        workerThreadId,
-        memberId: member,
-        memberName: "Reviewer",
-        instruction: "Run the existing unit tests.",
-      });
-      const proposal = yield* store.getProposal("room", "proposal");
-      assert.equal(proposal.state, "pending");
-      assert.isNull(proposal.runId);
-      const approval = {
-        roomId: "room",
-        proposalId: "proposal",
-        workerThreadId,
-        instruction: proposal.instruction,
-        requestId: "human-click",
-        decision: "approve" as const,
-      };
-      assert.isTrue(proposalMatches(proposal, approval));
-      assert.isFalse(proposalMatches(proposal, { ...approval, instruction: "Changed" }));
-      assert.isFalse(
-        proposalMatches(proposal, { ...approval, workerThreadId: ThreadId.make("other") }),
-      );
-      assert.isFalse(isCollaborationCommand({ ...approval, kind: "decide" }));
-      yield* store.removeMember("room", member);
-      const resolved: CollaborationProposal = yield* store.getProposal("room", "proposal");
-      assert.equal(resolved.state, "cancelled");
-      assert.isNull(resolved.runId);
-    }).pipe(Effect.provide(layer)),
+it.effect("validates the exact suggestion target and text and revokes it on member removal", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
+    const member = yield* store.upsertMember("room", agent("reviewer"), "Reviewer", "follow");
+    yield* store.addProposal({
+      id: "proposal",
+      roomId: "room",
+      workerThreadId,
+      memberId: member,
+      memberName: "Reviewer",
+      instruction: "Run the existing unit tests.",
+    });
+    const proposal = yield* store.getProposal("room", "proposal");
+    assert.equal(proposal.state, "pending");
+    assert.isNull(proposal.runId);
+    const approval = {
+      roomId: "room",
+      proposalId: "proposal",
+      workerThreadId,
+      instruction: proposal.instruction,
+      requestId: "decision",
+      decision: "approve" as const,
+    };
+    assert.isTrue(proposalMatches(proposal, approval));
+    assert.isFalse(proposalMatches(proposal, { ...approval, instruction: "Changed" }));
+    assert.isFalse(
+      proposalMatches(proposal, { ...approval, workerThreadId: ThreadId.make("other") }),
+    );
+    assert.isFalse(isCollaborationCommand({ ...approval, kind: "decide" }));
+    yield* store.removeMember("room", member);
+    const resolved: CollaborationProposal = yield* store.getProposal("room", "proposal");
+    assert.equal(resolved.state, "cancelled");
+    assert.isNull(resolved.runId);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("tracks automatic instructions through delivery, restart recovery and failure", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
+    const member = yield* store.upsertMember("room", agent("planner"), "Planner", "follow");
+    const proposal = {
+      id: "proposal",
+      roomId: "room",
+      workerThreadId,
+      memberId: member,
+      memberName: "Planner",
+      instruction: "Run the tests and fix the failure.",
+    };
+    yield* store.addProposal(proposal);
+    assert.deepEqual(
+      (yield* store.automaticProposals()).map((entry) => entry.id),
+      ["proposal"],
+    );
+
+    yield* store.decide("proposal", "collaboration-auto:proposal", "approved", 1);
+    assert.deepEqual(
+      (yield* store.automaticProposals()).map((entry) => entry.id),
+      ["proposal"],
+    );
+    yield* store.recordDecisionResult("proposal", "run-1", null);
+    assert.isEmpty(yield* store.automaticProposals());
+
+    yield* store.addProposal({ ...proposal, id: "failed" });
+    yield* store.failProposal("failed", "Worker unavailable");
+    assert.equal((yield* store.getProposal("room", "failed")).state, "failed");
+    assert.equal((yield* store.getProposal("room", "failed")).detail, "Worker unavailable");
+    assert.isEmpty(yield* store.automaticProposals());
+  }).pipe(Effect.provide(layer)),
 );

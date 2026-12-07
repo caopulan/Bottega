@@ -13,7 +13,7 @@
     "channel": {
       "id": "t3",
       "label": "T3 Collaboration",
-      "blurb": "Tool-disabled discussion with T3; Worker instructions are suggestions until a human confirms them."
+      "blurb": "Tool-disabled discussion with T3; T3 dispatches proposed Worker instructions automatically."
     }
   }
 }

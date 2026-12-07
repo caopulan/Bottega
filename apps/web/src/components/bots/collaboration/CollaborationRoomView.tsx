@@ -73,10 +73,7 @@ import { BotSelect } from "../BotSelect";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
 import { agentSearch, ClawNotice, ClawTime, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
-import {
-  CollaborationPendingProposals,
-  CollaborationProposalHistory,
-} from "./CollaborationProposals";
+import { CollaborationProposalHistory } from "./CollaborationProposals";
 import {
   useChannelNotice,
   useCollaborationDirectory,
@@ -406,7 +403,7 @@ function CollaborationMembersManager(props: {
         })}
       </div>
 
-      <CollaborationProposalHistory env={env} proposals={resolvedProposals} />
+      <CollaborationProposalHistory proposals={resolvedProposals} />
     </div>
   );
 }
@@ -665,7 +662,7 @@ function CollaborationRoomConversation(props: {
                 <p className="py-6 text-center text-xs text-muted-foreground">
                   {room?.workerThreadId
                     ? gt(
-                        "No messages yet. Bots here will observe worker results and discuss next steps without running worker turns on their own.",
+                        "No messages yet. Bots here observe worker results and can dispatch the next worker turn automatically.",
                       )
                     : gt("No messages yet. Mention a bot or send a message to begin.")}
                 </p>
@@ -674,12 +671,6 @@ function CollaborationRoomConversation(props: {
           </div>
 
           <div className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
-            <CollaborationPendingProposals
-              env={env}
-              proposals={proposals.pending}
-              hideWorkerLink={hideWorkerLink}
-            />
-
             <form
               className="grid gap-1.5"
               onSubmit={(event) => {
@@ -1122,7 +1113,7 @@ export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThre
           </h2>
           <p className="text-xs leading-relaxed text-muted-foreground">
             {gt(
-              "Each bot joins in its own OpenClaw session, reads worker results in read-only mode, and can discuss or propose next instructions. A new worker turn runs only after you explicitly confirm it.",
+              "Each bot joins in its own OpenClaw session, reads worker results, and can discuss or dispatch the next worker instruction automatically.",
             )}
           </p>
         </div>

@@ -183,6 +183,19 @@ describe("sidebar project folder new thread", () => {
     };
     vi.mocked(usePrimaryEnvironmentId).mockReturnValue(primary);
     vi.mocked(useConnectedEnvironmentIds).mockReturnValue([primary, dev1]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          dev1,
+          {
+            bots: true,
+            openClawCollaboration: true,
+            settings: { botsEnabled: true },
+          } as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
     vi.mocked(useProjects).mockReturnValue([primaryCopy, dev1Copy]);
     const dev1Thread = makeThreadFixture({
       environmentId: dev1,
@@ -210,9 +223,20 @@ describe("sidebar project folder new thread", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "New thread in acme/demo-repo" }));
+    await userEvent.click(screen.getByRole("button", { name: "New session in acme/demo-repo" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "New agent session" }));
 
     expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef);
+
+    await userEvent.click(screen.getByRole("button", { name: "New session in acme/demo-repo" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "New bot session" }));
+
+    expect(screen.router?.state.location.pathname).toBe("/bots");
+    expect(screen.router?.state.location.search).toMatchObject({
+      env: dev1,
+      view: "new-room",
+      project: dev1Copy.id,
+    });
   });
 });
 

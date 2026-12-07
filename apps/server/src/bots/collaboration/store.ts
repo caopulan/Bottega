@@ -298,6 +298,12 @@ const make = Effect.gen(function* () {
       VALUES(${input.id},${input.roomId},${input.workerThreadId},${input.memberId},${input.memberName},${input.instruction},'pending',${yield* Clock.currentTimeMillis})
       ON CONFLICT(id) DO NOTHING`;
   });
+  const automaticProposals = Effect.fn("CollaborationStore.automaticProposals")(function* () {
+    return yield* sql<CollaborationProposal>`SELECT id,room_id AS roomId,worker_thread_id AS workerThreadId,member_id AS memberId,
+      member_name AS memberName,instruction,state,created_at AS createdAt,resolved_at AS resolvedAt,run_id AS runId,detail
+      FROM collaboration_proposals WHERE state='pending' OR (state='approved' AND run_id IS NULL AND request_id LIKE 'collaboration-auto:%')
+      ORDER BY created_at,id`;
+  });
   const getProposal = Effect.fn("CollaborationStore.getProposal")(function* (
     roomId: string,
     proposalId: string,
@@ -314,6 +320,12 @@ const make = Effect.gen(function* () {
     sql`UPDATE collaboration_proposals SET state=${state},resolved_at=${now},request_id=${requestId} WHERE id=${id} AND state='pending'`;
   const recordDecisionResult = (id: string, runId: string | null, detail: string | null) =>
     sql`UPDATE collaboration_proposals SET state=${runId ? "approved" : "failed"},run_id=${runId},detail=${detail} WHERE id=${id} AND state='approved'`;
+  const failProposal = Effect.fn("CollaborationStore.failProposal")(function* (
+    id: string,
+    detail: string,
+  ) {
+    yield* sql`UPDATE collaboration_proposals SET state='failed',resolved_at=${yield* Clock.currentTimeMillis},detail=${detail} WHERE id=${id} AND state='pending'`;
+  });
   const linkedRooms = Effect.fn("CollaborationStore.linkedRooms")(function* (threadId?: ThreadId) {
     return yield* sql<{
       roomId: string;
@@ -347,9 +359,11 @@ const make = Effect.gen(function* () {
     recordSession,
     setMemberState,
     addProposal,
+    automaticProposals,
     getProposal,
     decide,
     recordDecisionResult,
+    failProposal,
     linkedRooms,
   };
 });

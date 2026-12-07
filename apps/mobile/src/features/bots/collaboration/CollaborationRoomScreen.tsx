@@ -23,7 +23,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { T, useGT, Var } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -45,7 +45,7 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { uuidv4 } from "../../../lib/uuid";
-import { useProjects, useThreadShell } from "../../../state/entities";
+import { useProjects } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
@@ -187,103 +187,6 @@ function CollaborationAgentPickerMobile(props: {
             );
           })
         )}
-      </View>
-    </View>
-  );
-}
-
-function MobileProposalCard(props: {
-  readonly env: EnvironmentId;
-  readonly proposal: CollaborationProposal;
-  readonly hideWorkerLink?: boolean | undefined;
-}) {
-  const { env, proposal, hideWorkerLink } = props;
-  const gt = useGT();
-  const navigation = useNavigation();
-  const canDecide = useAtomValue(serverEnvironment.collaborationDecide.permissionAtom(env));
-  const decide = useOpenClawCommand(env, serverEnvironment.collaborationDecide);
-  const [requestId, setRequestId] = useState(uuidv4);
-  const workerShell = useThreadShell({
-    environmentId: env,
-    threadId: proposal.workerThreadId,
-  });
-  const workerTitle = workerShell?.title?.trim() || proposal.workerThreadId;
-  const shortId = proposal.workerThreadId.slice(0, 8);
-
-  const submitDecision = (decision: "approve" | "reject") => {
-    if (!canDecide) return;
-    void decide.run(
-      {
-        roomId: proposal.roomId,
-        requestId,
-        proposalId: proposal.id,
-        workerThreadId: proposal.workerThreadId,
-        instruction: proposal.instruction,
-        decision,
-      },
-      () => setRequestId(uuidv4()),
-    );
-  };
-
-  return (
-    <View className="gap-2 rounded-xl border border-border bg-background p-3">
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
-          <AppText className="text-xs font-t3-semibold text-warning-foreground">
-            {gt("Awaiting your confirmation")}
-          </AppText>
-          <AppText className="text-xs font-t3-medium text-foreground">
-            {proposal.memberName} → {workerTitle} (#{shortId})
-          </AppText>
-        </View>
-        {!hideWorkerLink && (
-          <Button
-            tone="secondary"
-            label={gt("Open worker")}
-            onPress={() =>
-              navigation.dispatch(
-                StackActions.push("Thread", {
-                  environmentId: env,
-                  threadId: proposal.workerThreadId,
-                }),
-              )
-            }
-          />
-        )}
-      </View>
-
-      <View className="gap-1 rounded-lg bg-subtle p-2.5">
-        <AppText className="text-xs font-t3-medium text-foreground-muted">
-          {gt("Instruction to run on worker")}
-        </AppText>
-        <AppText selectable className="text-xs text-foreground">
-          {proposal.instruction}
-        </AppText>
-      </View>
-
-      <AppText className="text-xs text-foreground-muted">
-        <T>
-          Starts a new turn on <Var>{workerTitle}</Var> only when you confirm.
-        </T>
-      </AppText>
-
-      <Notice text={decide.error} />
-
-      <View className="flex-row flex-wrap justify-end gap-2">
-        <Button
-          tone="secondary"
-          label={gt("Reject")}
-          disabled={!canDecide || !decide.online || decide.busy}
-          onPress={() => submitDecision("reject")}
-        />
-        <Button
-          tone="primary"
-          icon="play"
-          label={gt("Confirm & run turn")}
-          loading={decide.busy}
-          disabled={!canDecide || !decide.online || decide.busy}
-          onPress={() => submitDecision("approve")}
-        />
       </View>
     </View>
   );
@@ -606,8 +509,8 @@ function MobileMembersSection(props: {
             tone="secondary"
             label={
               showHistory
-                ? gt("Hide proposal history")
-                : gt("Proposal history ({count})", { count: resolvedProposals.length })
+                ? gt("Hide worker instruction history")
+                : gt("Worker instruction history ({count})", { count: resolvedProposals.length })
             }
             onPress={() => setShowHistory(!showHistory)}
           />
@@ -925,7 +828,7 @@ export function CollaborationRoomChatView(props: {
                   text={
                     room?.workerThreadId
                       ? gt(
-                          "No messages yet. Bots here will observe worker results and discuss next steps without running worker turns on their own.",
+                          "No messages yet. Bots here observe worker results and can dispatch the next worker turn automatically.",
                         )
                       : gt("No messages yet. Mention a bot or send a message to begin.")
                   }
@@ -941,16 +844,6 @@ export function CollaborationRoomChatView(props: {
                   hideWorkerLink={hideWorkerLink}
                 />
               ))}
-
-              {before === undefined &&
-                proposals.pending.map((proposal) => (
-                  <MobileProposalCard
-                    key={proposal.id}
-                    env={env}
-                    proposal={proposal}
-                    hideWorkerLink={hideWorkerLink}
-                  />
-                ))}
             </>
           )
         )}
@@ -1128,7 +1021,7 @@ export function ThreadCollaborationSheet({
           >
             <AppText className="text-sm text-foreground-muted">
               {gt(
-                "Each bot joins in its own OpenClaw session, reads worker results in read-only mode, and can discuss or propose next instructions. A new worker turn runs only after you explicitly confirm it.",
+                "Each bot joins in its own OpenClaw session, reads worker results, and can discuss or dispatch the next worker instruction automatically.",
               )}
             </AppText>
             <Notice text={channelNotice || directory.error || command.error} />

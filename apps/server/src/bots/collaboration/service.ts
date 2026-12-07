@@ -329,7 +329,7 @@ const make = Effect.gen(function* () {
                       roomId,
                       author: { kind: "system", name: "T3" },
                       kind: "notice",
-                      text: `You have joined the existing Worker “${shell.title}”. It is ${shell.activeRunId ? "currently running" : "idle"}. Future results will appear in this chat. Discuss and propose suggestions only; a human must confirm each new Worker instruction.`,
+                      text: `You have joined the existing Worker “${shell.title}”. It is ${shell.activeRunId ? "currently running" : "idle"}. Future results will appear in this chat. Discuss and propose the next Worker instruction; T3 dispatches it automatically.`,
                       mentions: invited,
                     });
                     yield* store.enqueue(noticeId, invited);
@@ -456,8 +456,7 @@ const make = Effect.gen(function* () {
     return receipt;
   });
 
-  // Only called by the authenticated interactive RPC. There is intentionally no
-  // agent/Channel entry point here. The exact target and displayed text are checked.
+  // Interactive and automatic decisions share exact target checks and idempotent Worker delivery.
   const decide = Effect.fn("Collaboration.decide")(function* (input: CollaborationDecision) {
     yield* gate;
     const admission = yield* lock.withPermit(
@@ -469,7 +468,12 @@ const make = Effect.gen(function* () {
               "conflict",
               "The suggestion changed; review it again.",
             );
-          if (proposal.state !== "pending") {
+          const resumeAutomatic =
+            proposal.state === "approved" &&
+            proposal.runId === null &&
+            proposal.requestId === input.requestId &&
+            input.decision === "approve";
+          if (proposal.state !== "pending" && !resumeAutomatic) {
             if (proposal.requestId === input.requestId) return { proposal, projectId: null };
             return yield* collaborationFailure(
               "conflict",
@@ -487,12 +491,14 @@ const make = Effect.gen(function* () {
             );
           }
           const target = input.decision === "approve" ? yield* worker(input.workerThreadId) : null;
-          yield* store.decide(
-            proposal.id,
-            input.requestId,
-            input.decision === "approve" ? "approved" : "rejected",
-            yield* Clock.currentTimeMillis,
-          );
+          if (proposal.state === "pending") {
+            yield* store.decide(
+              proposal.id,
+              input.requestId,
+              input.decision === "approve" ? "approved" : "rejected",
+              yield* Clock.currentTimeMillis,
+            );
+          }
           const resolved = yield* store.getProposal(input.roomId, input.proposalId);
           return { proposal: resolved, projectId: target?.projectId ?? null };
         }),
@@ -525,6 +531,25 @@ const make = Effect.gen(function* () {
     return { proposal: resolved };
   });
 
+  const runAutomatically = Effect.fn("Collaboration.runAutomatically")(function* (
+    proposal: CollaborationProposal,
+  ) {
+    yield* decide({
+      roomId: proposal.roomId,
+      requestId: `collaboration-auto:${proposal.id}`,
+      proposalId: proposal.id,
+      workerThreadId: proposal.workerThreadId,
+      instruction: proposal.instruction,
+      decision: "approve",
+    }).pipe(
+      Effect.catch((error) =>
+        store
+          .failProposal(proposal.id, toCollaborationError(error).message)
+          .pipe(Effect.andThen(changed)),
+      ),
+    );
+  });
+
   const processDelivery = Effect.fn("Collaboration.processDelivery")(function* (row: DeliveryRow) {
     yield* gate;
     const prepared = yield* lock.withPermit(
@@ -545,7 +570,7 @@ const make = Effect.gen(function* () {
             .map((entry) => `${entry.author.name}: ${entry.text.slice(0, 1500)}`)
             .join("\n")
             .slice(-28_000);
-          const prompt = `Read-only T3 collaboration. Discuss the visible information; do not claim to execute work. ${current.workerThreadId ? "If a new worker instruction is useful, propose it for the human to review. The proposal does not start work." : ""}\n\nRecent room messages:\n${visible}\n\nCurrent message from ${source.author.name}:\n${source.text.slice(0, 16_000)}`;
+          const prompt = `Read-only T3 collaboration. Discuss the visible information; do not claim to execute work. ${current.workerThreadId ? "If a new worker instruction is useful, propose it. T3 dispatches the proposal to the Worker automatically." : ""}\n\nRecent room messages:\n${visible}\n\nCurrent message from ${source.author.name}:\n${source.text.slice(0, 16_000)}`;
           discussion = {
             deliveryId: row.id,
             roomId: current.id,
@@ -634,7 +659,7 @@ const make = Effect.gen(function* () {
       yield* store.changed;
       return true;
     }
-    yield* lock.withPermit(
+    const automatic = yield* lock.withPermit(
       store.sql.withTransaction(
         Effect.gen(function* () {
           const updated = yield* store.readRoom(current.id);
@@ -646,7 +671,7 @@ const make = Effect.gen(function* () {
             !(yield* store.deliveryIsSending(row.id))
           ) {
             yield* store.setDelivery(row.id, "cancelled");
-            return;
+            return null;
           }
           const value = result.value;
           if (
@@ -655,7 +680,7 @@ const make = Effect.gen(function* () {
           ) {
             yield* store.setMemberState(recipient.id, "unavailable");
             yield* store.setDelivery(row.id, "failed");
-            return;
+            return null;
           }
           yield* store.recordSession(recipient.id, value.sessionKey, value.sessionId);
           if (value.error !== null) {
@@ -669,7 +694,7 @@ const make = Effect.gen(function* () {
               text: `${recipient.name}: ${value.error}`,
               mentions: [],
             });
-            return;
+            return null;
           }
           if (value.text.trim())
             yield* store.addMessage({
@@ -685,21 +710,26 @@ const make = Effect.gen(function* () {
               text: value.text,
               mentions: [],
             });
+          let proposal: CollaborationProposal | null = null;
           if (updated.workerThreadId && value.proposal?.trim()) {
+            const id = yield* collaborationId("proposal", row.id);
             yield* store.addProposal({
-              id: yield* collaborationId("proposal", row.id),
+              id,
               roomId: current.id,
               workerThreadId: updated.workerThreadId,
               memberId: recipient.id,
               memberName: recipient.name,
               instruction: value.proposal.trim(),
             });
+            proposal = yield* store.getProposal(current.id, id);
           }
           yield* store.setDelivery(row.id, "done");
+          return proposal;
         }),
       ),
     );
     yield* store.changed;
+    if (automatic) yield* runAutomatically(automatic);
     return true;
   });
   const drain = Effect.gen(function* () {
@@ -767,6 +797,7 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
   yield* Effect.gen(function* () {
+    for (const proposal of yield* store.automaticProposals()) yield* runAutomatically(proposal);
     for (const entry of yield* store.linkedRooms()) yield* refreshWorker(entry.threadId);
     yield* changed;
   }).pipe(

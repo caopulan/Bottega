@@ -2,7 +2,6 @@ import {
   defaultCollaborationRoomTitle,
   filterCollaborationRooms,
   findWorkerCollaborationRoom,
-  partitionCollaborationProposals,
 } from "@t3tools/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
@@ -13,20 +12,12 @@ import type {
 } from "@t3tools/contracts";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  FolderIcon,
-  MessagesSquareIcon,
-  PlusIcon,
-  ShieldAlertIcon,
-  TerminalIcon,
-  UsersIcon,
-} from "lucide-react";
+import { FolderIcon, MessagesSquareIcon, PlusIcon, TerminalIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { randomUUID } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useProjects } from "~/state/entities";
-import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
@@ -36,7 +27,6 @@ import { useSidebarMobile } from "../../ui/sidebar";
 import { BotSelect } from "../BotSelect";
 import { ClawNotice, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
-import { CollaborationPendingProposals } from "./CollaborationProposals";
 import {
   useChannelNotice,
   useCollaborationDirectory,
@@ -47,11 +37,11 @@ const NO_PROJECT_VALUE = "__none__";
 
 export function CollaborationCreateDialog(props: {
   readonly env: EnvironmentId;
-  readonly initialProjectId?: ProjectId | null | undefined;
+  readonly projectId?: ProjectId | undefined;
   readonly onClose: () => void;
   readonly onCreated?: ((roomId: string) => void) | undefined;
 }) {
-  const { env, initialProjectId, onClose, onCreated } = props;
+  const { env, projectId, onClose, onCreated } = props;
   const gt = useGT();
   const navigate = useNavigate();
   const projects = useProjects().filter(
@@ -62,7 +52,7 @@ export function CollaborationCreateDialog(props: {
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
 
   const [title, setTitle] = useState("");
-  const [projectValue, setProjectValue] = useState<string>(initialProjectId ?? NO_PROJECT_VALUE);
+  const [projectValue, setProjectValue] = useState<string>(projectId ?? NO_PROJECT_VALUE);
   const [selectedAgents, setSelectedAgents] = useState<CollaborationAgentRef[]>([]);
   const [selectedEntries, setSelectedEntries] = useState<AvailableCollaborationAgent[]>([]);
   const [requestId, setRequestId] = useState(randomUUID);
@@ -87,12 +77,6 @@ export function CollaborationCreateDialog(props: {
     >
       <DialogPopup>
         <DialogTitle>{gt("New bot chat")}</DialogTitle>
-        <p className="text-sm text-muted-foreground">
-          {gt(
-            "Start a chat with one or multiple OpenClaw bots inside or outside a project. Single and multi-bot chats share the same room experience.",
-          )}
-        </p>
-
         <form
           className="grid gap-3.5"
           onSubmit={(event) => {
@@ -103,7 +87,9 @@ export function CollaborationCreateDialog(props: {
                 kind: "create",
                 requestId,
                 title: effectiveTitle,
-                projectId: projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId),
+                projectId:
+                  projectId ??
+                  (projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId)),
                 agents: selectedAgents,
               },
               (receipt) => {
@@ -128,18 +114,20 @@ export function CollaborationCreateDialog(props: {
             />
           </label>
 
-          <label className="grid gap-1.5 text-sm">
-            {gt("Project scope")}
-            <BotSelect
-              label={gt("Project scope")}
-              value={projectValue}
-              options={projectOptions}
-              onChange={(value) => {
-                setProjectValue(value);
-                setRequestId(randomUUID());
-              }}
-            />
-          </label>
+          {projectId === undefined && (
+            <label className="grid gap-1.5 text-sm">
+              {gt("Project scope")}
+              <BotSelect
+                label={gt("Project scope")}
+                value={projectValue}
+                options={projectOptions}
+                onChange={(value) => {
+                  setProjectValue(value);
+                  setRequestId(randomUUID());
+                }}
+              />
+            </label>
+          )}
 
           <CollaborationAgentPicker
             env={env}
@@ -319,20 +307,9 @@ export function CollaborationWorkerBar(props: {
   const gt = useGT();
   const directory = useCollaborationDirectory(environmentId);
   const room = directory.data ? findWorkerCollaborationRoom(directory.data.rooms, threadId) : null;
-  const liveRoom = useEnvironmentQuery(
-    room && !room.archived
-      ? serverEnvironment.collaborationRoom({
-          environmentId,
-          input: { roomId: room.id, limit: 20 },
-        })
-      : null,
-  );
-  const [expandedProposals, setExpandedProposals] = useState(false);
 
   if (!room || room.archived) return null;
 
-  const proposals = partitionCollaborationProposals(liveRoom.data?.proposals ?? [], threadId);
-  const pendingCount = proposals.pending.length;
   const runningCount = room.members.filter((member) => member.state === "running").length;
   const openSidePanel = () =>
     useRightPanelStore.getState().open({ environmentId, threadId }, "collaboration");
@@ -365,32 +342,11 @@ export function CollaborationWorkerBar(props: {
         </button>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {pendingCount > 0 && (
-            <Button
-              type="button"
-              size="xs"
-              variant={expandedProposals ? "secondary" : "outline"}
-              onClick={() => setExpandedProposals(!expandedProposals)}
-            >
-              <ShieldAlertIcon />
-              {gt("{count, plural, one {{count} proposal} other {{count} proposals}}", {
-                count: pendingCount,
-              })}
-            </Button>
-          )}
           <Button type="button" size="xs" variant="ghost" onClick={openSidePanel}>
             {gt("Open room")}
           </Button>
         </div>
       </div>
-
-      {pendingCount > 0 && expandedProposals && (
-        <CollaborationPendingProposals
-          env={environmentId}
-          proposals={proposals.pending}
-          hideWorkerLink
-        />
-      )}
     </div>
   );
 }

@@ -292,7 +292,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
-import { isBotExecutionThread } from "@t3tools/contracts";
+import { isBotExecutionThread, offersBots } from "@t3tools/contracts";
 import { BotSidebar, BotSidebarUsage } from "./bots/BotSidebar";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -1508,8 +1508,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       openProjectSettings(projectGroup);
     },
   );
-  const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
-    if (isMobile) setOpenMobile(false);
+  const projectFolderTarget = (group: SidebarProjectSnapshot) => {
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
       preferredProjectRef: resolveThreadActionProjectRef({
@@ -1517,8 +1516,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeThread: newThreadContext.activeThread ?? undefined,
       }),
     });
-    const target = entry?.targetProject ?? group;
+    return entry?.targetProject ?? group;
+  };
+  const canCreateBotChat = (group: SidebarProjectSnapshot) => {
+    const target = projectFolderTarget(group);
+    const config = serverConfigs.get(target.environmentId);
+    return (
+      offersBots(config) &&
+      config?.openClawCollaboration === true &&
+      readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
+    );
+  };
+  const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
+    if (isMobile) setOpenMobile(false);
+    const target = projectFolderTarget(group);
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
+  });
+  const startBotChatInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
+    if (isMobile) setOpenMobile(false);
+    const target = projectFolderTarget(group);
+    void router.navigate({
+      to: "/bots",
+      search: {
+        env: target.environmentId,
+        view: "new-room",
+        project: target.id,
+      },
+    });
   });
   const writeCustomGroup = async (
     members: ReadonlyArray<ProjectGroupMember>,
@@ -4361,6 +4385,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 onToggle={toggleProjectFolder}
                                 onSelect={selectProjectFolder}
                                 onNewThread={startThreadInProjectFolder}
+                                onNewBotChat={startBotChatInProjectFolder}
+                                canCreateBotChat={canCreateBotChat(folder.group)}
                                 onContextMenu={handleProjectFolderContextMenu}
                               />,
                             );

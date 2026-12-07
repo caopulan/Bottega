@@ -214,7 +214,7 @@ async function runDiscussion(input, assertCurrent) {
   if (access.ingress.admission !== "dispatch")
     throw new Error("OpenClaw rejected the T3 discussion input.");
   const instruction = input.workerLinked
-    ? "\nFor a linked Worker, return a JSON object with reply (string for the room) and proposal (a candidate instruction string for human review, or null). Do not attempt to run or dispatch anything."
+    ? "\nFor a linked Worker, return a JSON object with reply (string for the room) and proposal (the next instruction for T3 to dispatch automatically, or null). Do not attempt to run or dispatch anything yourself."
     : "\nReply with discussion text only.";
   const body = `T3 discussion (no tools, no execution authority).${instruction}\n\n${input.text}`;
   const ctxPayload = runtime.channel.inbound.buildContext({

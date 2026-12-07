@@ -1,8 +1,15 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { CheckIcon, ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import {
+  BotIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  PinIcon,
+  PlusIcon,
+  SquarePenIcon,
+} from "lucide-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
@@ -12,7 +19,7 @@ import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { SidebarProjectFavicon } from "../EnvironmentAvatar";
 import { Button, InlineButton } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 const FOLDER_DOT_CLASS_NAME = {
   attention: "bg-warning",
@@ -82,6 +89,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   onToggle: (group: SidebarProjectSnapshot) => void;
   onSelect: (group: SidebarProjectSnapshot, range: boolean) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
+  onNewBotChat: (group: SidebarProjectSnapshot) => void;
+  canCreateBotChat: boolean;
   onContextMenu: (
     group: SidebarProjectSnapshot,
     position: { x: number; y: number },
@@ -194,26 +203,33 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       </button>
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
       <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
-        <Tooltip>
-          <TooltipTrigger
+        <Menu>
+          <MenuTrigger
             render={
               <Button
                 data-sidebar-action-for={rowId}
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt("New thread in {project}", { project: group.displayName })}
-                onClick={() => props.onNewThread(group)}
+                aria-label={gt("New session in {project}", { project: group.displayName })}
+                title={gt("New session in {project}", { project: group.displayName })}
               />
             }
           >
             <PlusIcon aria-hidden />
-          </TooltipTrigger>
-          <TooltipPopup>
-            <T>
-              New thread in <Var>{group.displayName}</Var>
-            </T>
-          </TooltipPopup>
-        </Tooltip>
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => props.onNewThread(group)}>
+              <SquarePenIcon />
+              {gt("New agent session")}
+            </MenuItem>
+            {props.canCreateBotChat && (
+              <MenuItem onClick={() => props.onNewBotChat(group)}>
+                <BotIcon />
+                {gt("New bot session")}
+              </MenuItem>
+            )}
+          </MenuPopup>
+        </Menu>
       </span>
     </li>
   );

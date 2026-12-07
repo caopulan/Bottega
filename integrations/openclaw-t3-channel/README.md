@@ -16,7 +16,7 @@ openclaw config validate
 
 Restart that Gateway only when it is safe to interrupt it. If OpenClaw requires explicit confirmation for installing a local package, review the source and complete its normal confirmation. No new per-room OAuth token or separate Bot identity is needed. T3 uses its existing authenticated Gateway connection. Check the Agent's Models settings for a supported explicit runtime if T3 reports that a discussion is unavailable.
 
-In T3, open Bots and create a Bot chat, or invite Bots from an existing Worker. The Chat uses a stable room ID independent of the number of members. In a Worker-linked chat, automatic result notifications can produce discussion and a proposed instruction. Only a person reviewing that exact proposal in T3 can approve a subsequent Worker turn. Normal Worker controls and permission mode still apply. Removing or pausing a member stops its future collaboration deliveries.
+In T3, open Bots and create a Bot chat, use a project's **+ → New bot session**, or invite Bots from an existing Worker. The Chat uses a stable room ID independent of the number of members. In a Worker-linked chat, automatic result notifications can produce discussion and a proposed instruction. T3 validates that proposal and dispatches it to the Worker automatically, without a separate human confirmation. Normal Worker controls and permission mode still apply. Removing or pausing a member stops its future collaboration deliveries.
 
 For another environment, link it in T3 and authorize its Gateway separately. The receiving environment must also have this channel plugin and the matching T3 implementation. The peer transport is scoped to roster reads and tool-disabled discussion; it cannot approve or start Worker turns.
 

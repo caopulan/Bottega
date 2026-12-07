@@ -173,7 +173,7 @@ export function BotsPage() {
         <BotDirectory key={env} env={env} />
         <CollaborationCreateDialog
           env={env}
-          initialProjectId={search.project}
+          projectId={search.project}
           onClose={() => void navigate({ to: "/bots", search: { env }, replace: true })}
         />
       </>
