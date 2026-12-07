@@ -30,6 +30,7 @@ import {
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { environmentComposerContext, pullRequestComposerContext } from "../../lib/composerContext";
+import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
 import { uuidv4 } from "../../lib/uuid";
 import {
   getComposerDraftSnapshot,
@@ -308,7 +309,7 @@ export function useComposerCommandMenu({
   onUsageLimits,
   onOpenModelPicker,
   onBot,
-  onOpenClaw,
+  openClawEnabled = false,
   modelOptions,
   modelProviders,
   onFreshSession,
@@ -335,9 +336,7 @@ export function useComposerCommandMenu({
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
-  readonly onOpenClaw?:
-    | ((bindingId: string, agentId: string, name: string, mainSessionKey?: string) => void)
-    | undefined;
+  readonly openClawEnabled?: boolean;
   readonly onBot?: ((id: string, name: string, text: string) => void) | undefined;
   readonly onOpenModelPicker: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
@@ -398,7 +397,7 @@ export function useComposerCommandMenu({
     return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
   const openClawDirectory = useEnvironmentQuery(
-    onOpenClaw && environmentId && currentThreadId && trigger?.kind === "path"
+    openClawEnabled && environmentId && currentThreadId && trigger?.kind === "path"
       ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
       : null,
   );
@@ -618,7 +617,7 @@ export function useComposerCommandMenu({
                 agentId: agent.id,
                 mainSessionKey: agent.mainSessionKey,
                 label: agent.name,
-                description: gt("Send to OpenClaw"),
+                description: gt("Mention OpenClaw bot"),
               }))
           : []),
         ...(botDirectory.data?.bots ?? []).flatMap((b) =>
@@ -670,7 +669,28 @@ export function useComposerCommandMenu({
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
     if (item.type === "openclaw") {
-      onOpenClaw?.(item.bindingId, item.agentId, item.label, item.mainSessionKey);
+      if (!ownerKey) return;
+      const record = openClawComposerRecord({
+        bindingId: item.bindingId,
+        agentId: item.agentId,
+        label: item.label,
+        ...(environmentId ? { environmentId } : {}),
+      });
+      const result = replaceTextRange(
+        draftMessage,
+        trigger.rangeStart,
+        trigger.rangeEnd,
+        `${formatComposerContextReference(record)} `,
+      );
+      onChangeDraftMessage(result.text);
+      const draft = getComposerDraftSnapshot(ownerKey);
+      setComposerDraftContext(ownerKey, {
+        version: 1,
+        records: [
+          ...(draft.context?.records ?? []).filter((entry) => entry.contextId !== record.contextId),
+          record,
+        ],
+      });
       return;
     }
     if (item.type === "bot") {

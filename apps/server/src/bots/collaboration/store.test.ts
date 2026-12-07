@@ -44,14 +44,56 @@ it.effect(
         "native-session-1",
       );
       assert.equal(room.members.find((member) => member.id === first)?.mode, "follow");
-      assert.deepEqual(discussionRecipients(room, []), [first, second]);
+      assert.deepEqual(discussionRecipients(room, []), []);
       assert.deepEqual(discussionRecipients(room, [first]), [first]);
+      assert.deepEqual(discussionRecipients(room, [first, second], first), [second]);
       yield* store.updateMemberMode("room", first, "silent");
       yield* store.updateMemberMode("room", second, "paused");
       const quiet = yield* store.readRoom("room");
       assert.deepEqual(discussionRecipients(quiet, []), []);
       assert.deepEqual(discussionRecipients(quiet, [first, second]), [first]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("bounds automatic Bot handoffs even when Worker results interrupt the timeline", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    yield* store.createRoom({ id: "room", title: "Discussion", projectId, workerThreadId });
+    const memberId = yield* store.upsertMember("room", agent("planner"), "Planner", "mention");
+    const userMessage = {
+      id: "user",
+      roomId: "room",
+      author: { kind: "user" as const, name: "You" },
+      kind: "chat" as const,
+      text: "@Planner begin",
+      mentions: [memberId],
+    };
+    yield* store.addMessage(userMessage);
+    for (let index = 0; index < 32; index++) {
+      yield* store.addMessage({
+        id: `reply-${index}`,
+        roomId: "room",
+        author: { kind: "bot", memberId, agent: agent("planner"), name: "Planner" },
+        kind: "chat",
+        text: "Bot reply",
+        mentions: [],
+      });
+      yield* store.addMessage({
+        id: `worker-${index}`,
+        roomId: "room",
+        author: { kind: "worker", threadId: workerThreadId, name: "Worker" },
+        kind: "worker-result",
+        text: "Worker completed",
+        mentions: [],
+      });
+    }
+    assert.isFalse((yield* store.botHandoffBudget("room")).canContinue);
+    yield* store.addMessage({ ...userMessage, id: "note", text: "Note", mentions: [] });
+    assert.isFalse((yield* store.botHandoffBudget("room")).canContinue);
+    yield* store.addMessage({ ...userMessage, id: "resume" });
+    assert.isTrue((yield* store.botHandoffBudget("room")).canContinue);
+    assert.equal((yield* store.snapshot({ roomId: "room" })).messages.length, 67);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("deduplicates deliveries and cancels queued discussion when a participant pauses", () =>
@@ -70,6 +112,7 @@ it.effect("deduplicates deliveries and cancels queued discussion when a particip
     assert.isTrue(yield* store.addMessage(message));
     assert.isFalse(yield* store.addMessage(message));
     yield* store.enqueue(message.id, [member, member]);
+    assert.equal((yield* store.readRoom("room")).members[0]?.state, "running");
     const delivery = yield* store.nextDelivery();
     assert.isNotNull(delivery);
     if (!delivery) return;

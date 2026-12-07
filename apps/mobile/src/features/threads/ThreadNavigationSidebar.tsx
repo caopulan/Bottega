@@ -26,7 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useProjects } from "../../state/entities";
+import { useProjects, useServerConfigs } from "../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";
 import { useThreadSearch } from "../../state/queries";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
@@ -79,6 +79,10 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { CustomProjectGroupFilter } from "../home/CustomProjectGroupFilter";
 import { ScrolledProjectLogos } from "../home/ScrolledProjectLogos";
 import { BotSidebar } from "../bots/BotSidebar";
+import { ProjectBotConversationRow } from "../bots/ProjectBotConversationRow";
+import { useProjectBotConversations } from "../bots/useProjectBotConversations";
+import { offersBots } from "@t3tools/contracts";
+import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "../home/HomeProjectFolderRow";
 import {
   buildHomeProjectFolderItems,
@@ -136,6 +140,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const projects = useProjects();
+  const serverConfigs = useServerConfigs();
+  const botConversations = useProjectBotConversations([
+    ...new Set(
+      projects
+        .filter((project) => offersBots(serverConfigs.get(project.environmentId)))
+        .map((project) => project.environmentId),
+    ),
+  ]);
+  const linkedBotRunning = linkedBotRunningThreadKeys(botConversations);
+  const [collapsedRoomParents, setCollapsedRoomParents] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const threads = useAtomValueWhileVisible(
     steadyNavigationThreadShellsAtom,
     use(NativeWorkspaceTabActivityContext)?.active ?? true,
@@ -316,7 +332,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     parkedHistoryRows,
     unloadedHistoryCounts,
   } = useThreadListV2({
-    threads: launchingThreads,
+    threads: launchingThreads.map((thread) =>
+      linkedBotRunning.has(scopedThreadKey(thread.environmentId, thread.id))
+        ? { ...thread, remoteWorking: true, linkedBotRunning: true }
+        : thread,
+    ),
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
     projectRefs: selectedProjectRefs,
@@ -352,7 +372,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         collapsedProjectKeys,
         selectedProjectKey: null,
         selectedThreadKey: selectedThreadKey ?? null,
-        searching: searching || workingShelfEnabled,
+        searching,
+        flat: workingShelfEnabled,
+        botConversations,
+        collapsedRoomParents,
       }),
     [
       threadListV2Items,
@@ -365,6 +388,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       selectedThreadKey,
       searching,
       workingShelfEnabled,
+      botConversations,
+      collapsedRoomParents,
     ],
   );
   const listItems: readonly SidebarListItem[] =
@@ -477,6 +502,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onNewThread={props.onNewThreadInProject}
           />
         );
+      case "v2-bot-direct":
+      case "v2-bot-room":
+        return <ProjectBotConversationRow item={item} />;
       case "v2-pending": {
         const pendingScopeKey = scopedProjectKey(
           item.pendingTask.environmentId,
@@ -513,6 +541,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }
       case "v2-thread": {
         const thread = item.item.thread;
+        const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+        const botRoom = botConversations.rooms.find(
+          (room) =>
+            room.environmentId === thread.environmentId &&
+            room.workerThreadId === thread.id &&
+            !room.archived,
+        );
+        const botRunning = linkedBotRunning.has(threadKey);
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
         const rowPermissions =
           rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
@@ -520,6 +556,32 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           <ThreadListV2Row
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
+            botActivityRunning={botRunning}
+            botRoomDisclosure={
+              botRoom
+                ? {
+                    room: botRoom,
+                    collapsed: collapsedRoomParents.has(threadKey),
+                    onToggle: () =>
+                      setCollapsedRoomParents((previous) => {
+                        const next = new Set(previous);
+                        if (next.has(threadKey)) next.delete(threadKey);
+                        else next.add(threadKey);
+                        return next;
+                      }),
+                    onOpen: () =>
+                      selectDetail({
+                        name: "OpenClawWorkspace",
+                        params: {
+                          environmentId: botRoom.environmentId,
+                          view: "room",
+                          roomId: botRoom.id,
+                          title: botRoom.title,
+                        },
+                      }),
+                  }
+                : undefined
+            }
             variant={item.item.variant}
             projectFolder={item.projectFolderKey !== undefined}
             animationVisible={props.visible}

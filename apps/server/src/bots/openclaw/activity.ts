@@ -83,5 +83,8 @@ export function makeOpenClawActivity() {
     sessionStatus(agentId: string, sessionKey: string) {
       return sessions.get(agentId)?.get(sessionKey);
     },
+    agentRunning(agentId: string) {
+      return [...(sessions.get(agentId)?.values() ?? [])].some((status) => status === "running");
+    },
   };
 }

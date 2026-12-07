@@ -1,7 +1,14 @@
 import { AuthAccessWriteScope } from "@t3tools/contracts";
 import * as Crypto from "expo-crypto";
 import { ShowAiLibrarySheet } from "./ShowAiLibrarySheet";
-import { useMobileCollaborationSupported } from "../bots/collaboration/shared";
+import {
+  useMobileCollaborationDirectory,
+  useMobileCollaborationSupported,
+} from "../bots/collaboration/shared";
+import {
+  collaborationRoomRunning,
+  findWorkerCollaborationRoom,
+} from "@t3tools/client-runtime/collaboration";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -1222,6 +1229,14 @@ function ThreadRouteContent(
   const [showAiOpen, setShowAiOpen] = useState(false);
   const canReadShowAi = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canCollaborate = useMobileCollaborationSupported(environmentId);
+  const collaborationDirectory = useMobileCollaborationDirectory(
+    environmentId ?? ("" as EnvironmentId),
+    environmentId !== null && canCollaborate,
+  );
+  const collaborationRoom = findWorkerCollaborationRoom(
+    collaborationDirectory.data?.rooms ?? [],
+    selectedThread?.id ?? ("" as ThreadId),
+  );
   const sendShowAiCard = async (text: string) => {
     if (!selectedThread) return false;
     const result = await startLocalThread({
@@ -1434,6 +1449,9 @@ function ThreadRouteContent(
                   showInspector();
                 }}
                 inspectorMode={inspectorMode}
+                collaborationRunning={
+                  collaborationRoom ? collaborationRoomRunning(collaborationRoom) : false
+                }
                 onOpenFilesInspector={handleOpenFilesInspector}
                 {...(canCollaborate
                   ? {

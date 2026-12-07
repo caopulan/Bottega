@@ -131,7 +131,7 @@ export function useComposerMenuItems({
   const botConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const botsEnabled = offersBots(botConfig);
   const canMessageClaw = useAtomValue(
-    serverEnvironment.openClawOperate.permissionAtom(environmentId, { kind: "send" }),
+    serverEnvironment.openClawAssign.permissionAtom(environmentId, {}),
   );
   const claw = useEnvironmentQuery(
     isPathTrigger &&
@@ -258,7 +258,7 @@ export function useComposerMenuItems({
                 agentId: a.id,
                 mainSessionKey: a.mainSessionKey,
                 label: a.name,
-                description: gt("Send to OpenClaw"),
+                description: gt("Mention OpenClaw bot"),
               }))
           : []),
         ...(botDirectory.data?.bots ?? []).flatMap((b) =>

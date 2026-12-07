@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
+import { ProviderInstanceId } from "@t3tools/contracts";
 import {
+  resolveSidebarRowStatus,
   resolveSidebarSessionFrame,
   resolveSidebarThreadSection,
   sidebarStatusHasFlow,
@@ -7,6 +9,26 @@ import {
 } from "./sidebarPresentation.ts";
 
 describe("shared sidebar presentation", () => {
+  it("shows a waiting coding session as working until its linked Bot work finishes", () => {
+    const thread = {
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      pendingSubagentRequest: null,
+      pendingGuestMessageCount: 0,
+      latestRun: null,
+      runtime: {
+        status: "idle" as const,
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+    };
+    expect(resolveSidebarRowStatus(thread)).toBe("waiting");
+    expect(resolveSidebarRowStatus({ ...thread, linkedBotRunning: true })).toBe("working");
+    expect(resolveSidebarRowStatus({ ...thread, linkedBotRunning: false })).toBe("waiting");
+  });
   it("gives snoozed and settled membership precedence over pins across clients", () => {
     expect(resolveSidebarThreadSection({ snoozed: true, settled: true, pinned: true })).toBe(
       "snoozed",

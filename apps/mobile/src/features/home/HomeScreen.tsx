@@ -15,8 +15,13 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import {
+  offersBots,
+  type EnvironmentId,
+  type SidebarProjectGroupingMode,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { useServerConfigs } from "../../state/entities";
 import {
   use,
   useEffect,
@@ -113,6 +118,10 @@ import {
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "./HomeProjectFolderRow";
 import { useHomeProjectFolderPreferences } from "./useHomeProjectFolderPreferences";
 import { BotSidebar } from "../bots/BotSidebar";
+import { ProjectBotConversationRow } from "../bots/ProjectBotConversationRow";
+import { useProjectBotConversations } from "../bots/useProjectBotConversations";
+import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -202,6 +211,19 @@ function renderHomeScrollView(props: ScrollViewProps) {
 export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
   const m = useMessages();
+  const serverConfigs = useServerConfigs();
+  const botConversations = useProjectBotConversations([
+    ...new Set(
+      props.projects
+        .filter((project) => offersBots(serverConfigs.get(project.environmentId)))
+        .map((project) => project.environmentId),
+    ),
+  ]);
+  const linkedBotRunning = linkedBotRunningThreadKeys(botConversations);
+  const [collapsedRoomParents, setCollapsedRoomParents] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const selectDetail = useSelectWorkspaceDetail();
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
@@ -436,7 +458,11 @@ export function HomeScreen(props: HomeScreenProps) {
     parkedHistoryRows,
     unloadedHistoryCounts,
   } = useThreadListV2({
-    threads: props.threads,
+    threads: props.threads.map((thread) =>
+      linkedBotRunning.has(scopedThreadKey(thread.environmentId, thread.id))
+        ? { ...thread, remoteWorking: true, linkedBotRunning: true }
+        : thread,
+    ),
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: null,
@@ -472,7 +498,10 @@ export function HomeScreen(props: HomeScreenProps) {
         collapsedProjectKeys,
         selectedProjectKey: null,
         selectedThreadKey,
-        searching: hasSearchQuery || workingShelfEnabled,
+        searching: hasSearchQuery,
+        flat: workingShelfEnabled,
+        botConversations,
+        collapsedRoomParents,
       }),
     [
       threadListV2Items,
@@ -485,6 +514,8 @@ export function HomeScreen(props: HomeScreenProps) {
       selectedThreadKey,
       hasSearchQuery,
       workingShelfEnabled,
+      botConversations,
+      collapsedRoomParents,
     ],
   );
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
@@ -526,6 +557,9 @@ export function HomeScreen(props: HomeScreenProps) {
           onNewThread={props.onNewThreadInProject}
         />
       );
+    }
+    if (item.type === "v2-bot-direct" || item.type === "v2-bot-room") {
+      return <ProjectBotConversationRow item={item} />;
     }
     if (item.type === "v2-pending") {
       const pendingScopeKey = scopedProjectKey(
@@ -593,6 +627,14 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     const thread = item.item.thread;
+    const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+    const botRoom = botConversations.rooms.find(
+      (room) =>
+        room.environmentId === thread.environmentId &&
+        room.workerThreadId === thread.id &&
+        !room.archived,
+    );
+    const botRunning = linkedBotRunning.has(threadKey);
     const rowPermissions =
       rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
     return (
@@ -604,6 +646,32 @@ export function HomeScreen(props: HomeScreenProps) {
         fullSwipeWidth={fullSwipeWidth}
         onNewThreadOnBranch={props.onNewThreadOnBranch}
         thread={thread}
+        botActivityRunning={botRunning}
+        botRoomDisclosure={
+          botRoom
+            ? {
+                room: botRoom,
+                collapsed: collapsedRoomParents.has(threadKey),
+                onToggle: () =>
+                  setCollapsedRoomParents((previous) => {
+                    const next = new Set(previous);
+                    if (next.has(threadKey)) next.delete(threadKey);
+                    else next.add(threadKey);
+                    return next;
+                  }),
+                onOpen: () =>
+                  selectDetail({
+                    name: "OpenClawWorkspace",
+                    params: {
+                      environmentId: botRoom.environmentId,
+                      view: "room",
+                      roomId: botRoom.id,
+                      title: botRoom.title,
+                    },
+                  }),
+              }
+            : undefined
+        }
         variant={item.item.variant}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}

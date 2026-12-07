@@ -6,6 +6,17 @@ import {
 } from "@t3tools/client-runtime/state/sidebar-presentation";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type {
+  CollaborationRoom,
+  EnvironmentId,
+  OpenClawProjectSession,
+  ProjectId,
+} from "@t3tools/contracts";
+import {
+  collaborationRoomRunning,
+  openClawProjectSessionRunning,
+  type ProjectBotConversationData,
+} from "@t3tools/client-runtime/collaboration";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "./homeThreadList";
@@ -36,10 +47,28 @@ export interface HomeProjectHistoryListItem {
   readonly expanded: boolean;
 }
 
+export type HomeBotConversationListItem =
+  | {
+      readonly type: "v2-bot-direct";
+      readonly key: string;
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+      readonly session: OpenClawProjectSession;
+    }
+  | {
+      readonly type: "v2-bot-room";
+      readonly key: string;
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+      readonly parentThreadKey?: string;
+      readonly room: CollaborationRoom;
+    };
+
 export type HomeSidebarListItem =
   | ThreadListV2ListItem
   | HomeProjectFolderListItem
-  | HomeProjectHistoryListItem;
+  | HomeProjectHistoryListItem
+  | HomeBotConversationListItem;
 
 export const resolveHomeProjectFolderStatus = resolveSidebarFolderDot;
 
@@ -54,8 +83,86 @@ export function buildHomeProjectFolderItems(input: {
   readonly historyLimits?: ReadonlyMap<string, number>;
   readonly parkedHistoryRows?: ReadonlyArray<ThreadListV2ThreadListItem>;
   readonly unloadedHistoryCounts?: ReadonlyMap<string, number>;
+  readonly botConversations?: ProjectBotConversationData;
+  readonly flat?: boolean;
+  readonly collapsedRoomParents?: ReadonlySet<string>;
 }): HomeSidebarListItem[] {
-  if (input.searching || input.projects.length === 0) return [...input.items];
+  const sessions = input.botConversations?.sessions ?? [];
+  const rooms = (input.botConversations?.rooms ?? []).filter((room) => !room.archived);
+  const directRow = (session: (typeof sessions)[number]): HomeBotConversationListItem => ({
+    type: "v2-bot-direct",
+    key: `v2-bot-direct:${session.environmentId}:${session.id}`,
+    environmentId: session.environmentId,
+    projectId: session.projectId,
+    session,
+  });
+  const roomRow = (
+    room: (typeof rooms)[number],
+    projectId: ProjectId,
+    parentThreadKey?: string,
+  ): HomeBotConversationListItem => ({
+    type: "v2-bot-room",
+    key: `v2-bot-room:${room.environmentId}:${room.id}`,
+    environmentId: room.environmentId,
+    projectId,
+    ...(parentThreadKey ? { parentThreadKey } : {}),
+    room,
+  });
+  const rowsAfterThread = (
+    row: ThreadListV2ListItem,
+    includeDirect: boolean,
+  ): HomeSidebarListItem[] => {
+    if (row.type !== "v2-thread") return [row];
+    const thread = row.item.thread;
+    const key = scopedThreadKey(thread.environmentId, thread.id);
+    const room = rooms.find(
+      (entry) => entry.environmentId === thread.environmentId && entry.workerThreadId === thread.id,
+    );
+    return [
+      row,
+      ...(room && !input.collapsedRoomParents?.has(key)
+        ? [roomRow(room, room.projectId ?? thread.projectId, key)]
+        : []),
+      ...(includeDirect
+        ? sessions
+            .filter(
+              (session) =>
+                session.environmentId === thread.environmentId &&
+                session.sourceThreadId === thread.id,
+            )
+            .map(directRow)
+        : []),
+    ];
+  };
+  if (input.searching || input.flat || input.projects.length === 0) {
+    const rows = input.items.flatMap((row) => rowsAfterThread(row, true));
+    if (!input.searching) {
+      const visibleProjects = new Set(
+        input.projects.flatMap((project) =>
+          project.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+        ),
+      );
+      for (const room of rooms) {
+        if (
+          room.workerThreadId === null &&
+          room.projectId &&
+          visibleProjects.has(`${room.environmentId}:${room.projectId}`)
+        ) {
+          rows.push(roomRow(room, room.projectId));
+        }
+      }
+      const listed = new Set(rows.map((row) => row.key));
+      for (const session of sessions) {
+        const row = directRow(session);
+        if (
+          !listed.has(row.key) &&
+          visibleProjects.has(`${session.environmentId}:${session.projectId}`)
+        )
+          rows.push(row);
+      }
+    }
+    return rows;
+  }
 
   const firstShelfIndex = input.items.findIndex(
     (item) =>
@@ -88,12 +195,27 @@ export function buildHomeProjectFolderItems(input: {
     activeThreads: rows.filter((row) => !row.item.pinned).map((row) => row.item.thread),
     isActive,
     keepEmpty: ({ project }) =>
-      input.selectedProjectKey === project.key || (project.pinned && !project.archived),
+      input.selectedProjectKey === project.key ||
+      (project.pinned && !project.archived) ||
+      project.projectRefs.some(
+        (ref) =>
+          sessions.some(
+            (session) =>
+              session.environmentId === ref.environmentId && session.projectId === ref.projectId,
+          ) ||
+          rooms.some(
+            (room) => room.environmentId === ref.environmentId && room.projectId === ref.projectId,
+          ),
+      ),
   });
   const result: HomeSidebarListItem[] = [
     ...activeItems.filter((item) => item.type !== "v2-thread"),
-    ...grouped.rootPinnedThreads.map((thread) => rowByThread.get(thread)!),
-    ...grouped.rootActiveThreads.map((thread) => rowByThread.get(thread)!),
+    ...grouped.rootPinnedThreads.flatMap((thread) =>
+      rowsAfterThread(rowByThread.get(thread)!, false),
+    ),
+    ...grouped.rootActiveThreads.flatMap((thread) =>
+      rowsAfterThread(rowByThread.get(thread)!, false),
+    ),
   ];
   for (const {
     group: { project },
@@ -125,16 +247,52 @@ export function buildHomeProjectFolderItems(input: {
       : (page?.threads ?? folderRows);
     const visibleKeys = new Set(visible.map((row) => row.key));
     const hidden = collapsed ? folderRows.filter((row) => !visibleKeys.has(row.key)) : [];
+    const projectSessions = sessions.filter((session) =>
+      members.has(`${session.environmentId}:${session.projectId}`),
+    );
+    const standaloneRooms = rooms.filter(
+      (room) =>
+        room.projectId !== null &&
+        room.workerThreadId === null &&
+        members.has(`${room.environmentId}:${room.projectId}`),
+    );
+    const linkedRoomRunning = rooms.some(
+      (room) =>
+        room.projectId !== null &&
+        members.has(`${room.environmentId}:${room.projectId}`) &&
+        collaborationRoomRunning(room),
+    );
     result.push({
       type: "v2-project-folder",
       key: `v2-project-folder:${project.key}`,
       project,
       collapsed,
-      hiddenCount: hidden.length,
-      status: resolveSidebarFolderDot(hidden.map((row) => row.item.thread)),
+      hiddenCount:
+        hidden.length + (collapsed ? projectSessions.length + standaloneRooms.length : 0),
+      status:
+        resolveSidebarFolderDot(hidden.map((row) => row.item.thread)) ??
+        (collapsed && (projectSessions.some(openClawProjectSessionRunning) || linkedRoomRunning)
+          ? "working"
+          : null),
     });
-    for (const row of visible)
-      result.push({ ...row, projectFolderKey: project.key, showTrailingDivider: false });
+    for (const row of visible) {
+      result.push(
+        ...rowsAfterThread(
+          {
+            ...row,
+            projectFolderKey: project.key,
+            showTrailingDivider: false,
+          },
+          false,
+        ),
+      );
+    }
+    if (!collapsed) {
+      result.push(...projectSessions.map(directRow));
+      for (const room of standaloneRooms) {
+        if (room.projectId) result.push(roomRow(room, room.projectId));
+      }
+    }
     const hiddenCount =
       (page?.hiddenHistoryCount ?? 0) + (input.unloadedHistoryCounts?.get(project.key) ?? 0);
     if (page !== null && (hiddenCount > 0 || historyLimit > 0)) {
@@ -147,7 +305,7 @@ export function buildHomeProjectFolderItems(input: {
       });
     }
   }
-  result.push(...shelves);
+  result.push(...shelves.flatMap((row) => rowsAfterThread(row, false)));
   const rowsBySection = new Map<string, ThreadListV2ThreadListItem[]>();
   for (const item of result) {
     if (item.type !== "v2-thread" || item.item.variant !== "card") continue;
@@ -195,9 +353,23 @@ export function homeSidebarItemsAreEqual(
       previous.expanded === item.expanded
     );
   }
+  if (item.type === "v2-bot-direct") {
+    return (
+      previous.type === "v2-bot-direct" &&
+      previous.key === item.key &&
+      previous.session === item.session
+    );
+  }
+  if (item.type === "v2-bot-room") {
+    return (
+      previous.type === "v2-bot-room" && previous.key === item.key && previous.room === item.room
+    );
+  }
   return (
     previous.type !== "v2-project-folder" &&
     previous.type !== "v2-project-history" &&
+    previous.type !== "v2-bot-direct" &&
+    previous.type !== "v2-bot-room" &&
     threadListV2ListItemsAreEqual(previous, item)
   );
 }

@@ -10,6 +10,7 @@ import { mFallback } from "gt-i18n";
 import { openClawHistoryRows } from "./openClawTranscript.ts";
 import {
   editOpenClawDraft,
+  makeOpenClawComposerRequests,
   openClawChatDraft,
   openClawDirectMessage,
   openClawDirectoryRows,
@@ -18,6 +19,19 @@ import {
   prepareOpenClawDraft,
   reduceOpenClawChat,
 } from "./openClawChat.ts";
+
+it("retries the same Bot draft with its original admission id and prevents duplicate in-flight sends", () => {
+  const requests = makeOpenClawComposerRequests();
+  let counter = 0;
+  const id = () => String(++counter);
+  const first = requests.begin("source", "review", id);
+  expect(first).toBe("1");
+  expect(requests.begin("source", "review", id)).toBeNull();
+  requests.finish("source", "1", false);
+  expect(requests.begin("source", "review", id)).toBe("1");
+  requests.finish("source", "1", true);
+  expect(requests.begin("source", "review", id)).toBe("2");
+});
 
 it("keeps webhook inputs and both assistant turns visible in Zen mode", () => {
   const reply = { role: "assistant", at: 0, text: "reply" } as const;
@@ -155,6 +169,7 @@ it("lists each agent with its own destination and distinguishes agents with the 
       id: "research",
       name: "Review",
       activity: { kind: "running", sessionKey: "agent:research:work" },
+      running: true,
     },
     {
       id: "editor",
@@ -169,7 +184,7 @@ it("lists each agent with its own destination and distinguishes agents with the 
       agentId: "research",
       label: "Review (research)",
       sessionKey: "agent:research:main",
-      status: undefined,
+      status: "running",
     },
     { agentId: "editor", label: "Review (editor)", sessionKey: "global", status: "unread" },
   ]);
@@ -181,7 +196,7 @@ it("pins the same main conversation even when a page omits it or another chat is
   expect(key).toBe("agent:research:main");
   expect(openClawMainSessionKey({ ...agent, mainSessionKey: "global" })).toBe("global");
   const child = {
-    key: "agent:research:review",
+    key: `agent:research:t3-chat-${"a".repeat(64)}`,
     title: "main",
     sessionId: "review",
     updatedAt: 9,
@@ -194,6 +209,12 @@ it("pins the same main conversation even when a page omits it or another chat is
   ]);
   expect(openClawSessionRows(key, [child]).map((s) => s.key)).toEqual([key, child.key]);
   expect(openClawSessionRows(key, []).map((s) => s.key)).toEqual([key]);
+  expect(
+    openClawSessionRows(key, [
+      { ...child, key: "agent:research:t3-project-" + "b".repeat(64) },
+      { ...child, key: "agent:research:t3:group:room" },
+    ]).map((s) => s.key),
+  ).toEqual([key]);
   expect(openClawSessionRows(key, [child], "unread")[0]).toMatchObject({ key, unread: true });
 });
 

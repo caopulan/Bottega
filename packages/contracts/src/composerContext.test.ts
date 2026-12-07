@@ -118,6 +118,13 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
     label: "vps",
     environmentId: "environment-vps",
   },
+  openclaw: {
+    ...base,
+    kind: "openclaw",
+    label: "Planner",
+    bindingId: "gateway",
+    agentId: "planner",
+  },
   response: {
     ...base,
     kind: "response",

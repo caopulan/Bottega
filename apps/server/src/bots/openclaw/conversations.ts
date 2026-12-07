@@ -377,11 +377,14 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
   async function ensureSession(input: {
     agentId: string;
     requestId: string;
+    sessionKey?: string;
     displayName?: string;
     cwd?: string;
     prefix?: "project" | "chat" | "skills";
   }): Promise<typeof OpenClawReceipt.Type> {
-    const key = openClawSessionKey(input.agentId, input.requestId, input.prefix);
+    const key =
+      input.sessionKey ?? openClawSessionKey(input.agentId, input.requestId, input.prefix);
+    scopedKey(input.agentId, key);
     const { session } = read(
       Describe,
       await request("sessions.describe", { key, agentId: input.agentId }),

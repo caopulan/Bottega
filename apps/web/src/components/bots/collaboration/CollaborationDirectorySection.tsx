@@ -1,22 +1,19 @@
 import {
   defaultCollaborationRoomTitle,
   filterCollaborationRooms,
-  findWorkerCollaborationRoom,
 } from "@t3tools/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationRoom,
   EnvironmentId,
   ProjectId,
-  ThreadId,
 } from "@t3tools/contracts";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { FolderIcon, MessagesSquareIcon, PlusIcon, TerminalIcon, UsersIcon } from "lucide-react";
+import { MessagesSquareIcon, PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { randomUUID } from "~/lib/utils";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { useProjects } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { Badge } from "../../ui/badge";
@@ -187,9 +184,12 @@ export function CollaborationDirectorySection(props: {
   const { env, query, archived } = props;
   const gt = useGT();
   const directory = useCollaborationDirectory(env);
-  const projects = useProjects();
   if (!directory.supported) return null;
-  const rooms = filterCollaborationRooms(directory.data?.rooms ?? [], { query, archived });
+  const rooms = filterCollaborationRooms(directory.data?.rooms ?? [], {
+    query,
+    archived,
+    projectId: "none",
+  }).filter((room) => room.workerThreadId === null);
   if (rooms.length === 0 && !directory.error) return null;
 
   return (
@@ -203,11 +203,6 @@ export function CollaborationDirectorySection(props: {
       <ClawNotice message={directory.error} />
       <div className="divide-y divide-border rounded-lg border border-border bg-card">
         {rooms.map((room) => {
-          const project = room.projectId
-            ? projects.find(
-                (candidate) => candidate.environmentId === env && candidate.id === room.projectId,
-              )
-            : null;
           const runningCount = room.members.filter((member) => member.state === "running").length;
           return (
             <Link
@@ -220,18 +215,6 @@ export function CollaborationDirectorySection(props: {
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate text-sm font-medium text-foreground">{room.title}</span>
-                  {room.workerThreadId && (
-                    <Badge variant="info" size="sm">
-                      <TerminalIcon />
-                      {gt("Worker room")}
-                    </Badge>
-                  )}
-                  {project && (
-                    <Badge variant="outline" size="sm">
-                      <FolderIcon />
-                      {project.title}
-                    </Badge>
-                  )}
                   {runningCount > 0 && (
                     <Badge variant="info" size="sm">
                       {gt("Running")}
@@ -267,7 +250,12 @@ export function CollaborationSidebarRows(props: {
   const directory = useCollaborationDirectory(env);
   const selected = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   if (!directory.supported || !directory.data) return null;
-  const rooms = filterCollaborationRooms(directory.data.rooms, { archived: false }).slice(0, 6);
+  const rooms = filterCollaborationRooms(directory.data.rooms, {
+    archived: false,
+    projectId: "none",
+  })
+    .filter((room) => room.workerThreadId === null)
+    .slice(0, 6);
   if (rooms.length === 0) return null;
 
   return (
@@ -295,58 +283,6 @@ export function CollaborationSidebarRows(props: {
           </Link>
         );
       })}
-    </div>
-  );
-}
-
-export function CollaborationWorkerBar(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-}) {
-  const { environmentId, threadId } = props;
-  const gt = useGT();
-  const directory = useCollaborationDirectory(environmentId);
-  const room = directory.data ? findWorkerCollaborationRoom(directory.data.rooms, threadId) : null;
-
-  if (!room || room.archived) return null;
-
-  const runningCount = room.members.filter((member) => member.state === "running").length;
-  const openSidePanel = () =>
-    useRightPanelStore.getState().open({ environmentId, threadId }, "collaboration");
-
-  return (
-    <div className="mx-auto grid w-full max-w-3xl gap-1.5 px-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-card/80 px-2.5 py-1.5 text-xs">
-        <button
-          type="button"
-          onClick={openSidePanel}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left hover:text-foreground"
-        >
-          <UsersIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="shrink-0 font-medium text-foreground">{room.title}</span>
-          <span className="shrink-0 text-muted-foreground">
-            {gt("{count, plural, one {{count} bot} other {{count} bots}}", {
-              count: room.members.length,
-            })}
-          </span>
-          {runningCount > 0 && (
-            <Badge variant="info" size="sm">
-              {gt("Running")}
-            </Badge>
-          )}
-          {room.lastMessage && (
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {room.lastMessage}
-            </span>
-          )}
-        </button>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button type="button" size="xs" variant="ghost" onClick={openSidePanel}>
-            {gt("Open room")}
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }

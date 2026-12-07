@@ -10,7 +10,14 @@ import {
 
 type ThreadShortcutListItem =
   | ThreadListV2ListItem
-  | { readonly type: "v2-show-more" | "v2-project-folder" | "v2-project-history" };
+  | {
+      readonly type:
+        | "v2-show-more"
+        | "v2-project-folder"
+        | "v2-project-history"
+        | "v2-bot-direct"
+        | "v2-bot-room";
+    };
 
 export function threadJumpIndex(command: HardwareKeyboardCommand) {
   return THREAD_JUMP_KEYBINDING_COMMANDS.findIndex((candidate) => candidate === command);

@@ -37,6 +37,7 @@ import {
   AuthOrchestrationOperateScope,
   ProviderDriverKind,
   type ContextMenuSource,
+  type CollaborationRoom,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ScopedThreadRef,
@@ -151,6 +152,7 @@ import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 import { SidebarSubagentToggle, type SidebarSubagentDisclosure } from "./SidebarSubagentToggle";
+import { CollaborationRoomAvatarStack } from "../bots/ProjectBotConversations";
 import type { SidebarStatusGroupKind } from "./sidebarStatusSummary";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -568,7 +570,16 @@ export function SortableThreadRow(
         ? asLaunchingThread(liveThread)
         : liveThread;
   // Keyed by variant so a card/slim switch remounts the row.
-  return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
+  return (
+    <SidebarThreadRow
+      key={rowProps.variant}
+      {...rowProps}
+      thread={thread}
+      botActivityRunning={rowProps.botActivityRunning}
+      botRoom={rowProps.botRoom}
+      sortable={bag}
+    />
+  );
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
@@ -630,6 +641,8 @@ type SidebarThreadRowProps = {
   variant: "card" | "slim" | "compact" | "folder" | "folder-multiline";
   navigationParent?: string | undefined;
   subagents?: SidebarThreadSubagents | undefined;
+  botActivityRunning?: boolean | undefined;
+  botRoom?: CollaborationRoom | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -859,7 +872,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     : null;
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
+  const status = resolveSidebarRowStatus({
+    ...thread,
+    lastVisitedAt,
+    linkedBotRunning: props.botActivityRunning,
+  });
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -1186,6 +1203,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     </span>
   );
 
+  const botRoomAvatars =
+    props.botRoom && props.subagents?.expanded === false ? (
+      <CollaborationRoomAvatarStack environmentId={thread.environmentId} room={props.botRoom} />
+    ) : null;
   const prBadgeShape = supportsMultiplePullRequests
     ? resolveThreadPullRequestBadge(thread.pullRequests)
     : null;
@@ -1488,6 +1509,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {draftIndicator}
               {providerIcons}
               {title}
+              {botRoomAvatars}
               {pinIndicator}
               {multiline ? null : terminalStatusIcon}
               {multiline ? null : issueBadge}
@@ -1889,6 +1911,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
               {providerIcons}
               {title}
+              {botRoomAvatars}
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
                   <T>Regenerating title</T>

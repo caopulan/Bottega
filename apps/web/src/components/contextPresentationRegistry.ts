@@ -53,6 +53,10 @@ const DEFINITIONS = [
     capabilities: { details: "tooltip", expanded: "none", defaultDraftView: "compact" },
   },
   {
+    kind: "openclaw",
+    capabilities: { details: "none", expanded: "none", defaultDraftView: "compact" },
+  },
+  {
     kind: "response",
     capabilities: { details: "none", expanded: "inline-block", defaultDraftView: "compact" },
   },

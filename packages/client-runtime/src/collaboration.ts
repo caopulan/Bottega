@@ -1,13 +1,19 @@
 import { Atom } from "effect/reactivity";
+import { openClawComposerTargets } from "@t3tools/shared/openClawComposer";
+import { scopedThreadKey } from "./environment/scoped.ts";
 import type {
   CollaborationAgentRef,
   CollaborationMember,
   CollaborationProposal,
   CollaborationRoom,
+  ComposerContextRecord,
   EnvironmentId,
   ProjectId,
   ThreadId,
+  OpenClawProjectSession,
 } from "@t3tools/contracts";
+
+export { resolveCollaborationMentions } from "@t3tools/shared/collaborationMentions";
 
 export const MAX_COLLABORATION_MEMBERS = 16;
 
@@ -34,6 +40,54 @@ export function findWorkerCollaborationRoom(
     .filter((room) => room.workerThreadId === threadId)
     .sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
   return matching.find((room) => !room.archived) ?? matching[0] ?? null;
+}
+
+export function collaborationRoomRunning(room: CollaborationRoom): boolean {
+  return !room.archived && room.members.some((member) => member.state === "running");
+}
+
+export interface ProjectBotConversationData {
+  readonly sessions: ReadonlyArray<
+    OpenClawProjectSession & { readonly environmentId: EnvironmentId }
+  >;
+  readonly rooms: ReadonlyArray<CollaborationRoom & { readonly environmentId: EnvironmentId }>;
+}
+
+export function openClawProjectSessionRunning(session: OpenClawProjectSession): boolean {
+  return session.status === "running" || session.status === "pending";
+}
+
+export function linkedBotRunningThreadKeys(data: ProjectBotConversationData): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const session of data.sessions) {
+    if (openClawProjectSessionRunning(session)) {
+      keys.add(
+        scopedThreadKey({ environmentId: session.environmentId, threadId: session.sourceThreadId }),
+      );
+    }
+  }
+  for (const room of data.rooms) {
+    if (room.workerThreadId && collaborationRoomRunning(room)) {
+      keys.add(
+        scopedThreadKey({ environmentId: room.environmentId, threadId: room.workerThreadId }),
+      );
+    }
+  }
+  return keys;
+}
+
+export function linkedBotConversationRunning(
+  sourceThreadId: ThreadId,
+  sessions: readonly OpenClawProjectSession[],
+  rooms: readonly CollaborationRoom[],
+): boolean {
+  return (
+    sessions.some(
+      (session) =>
+        session.sourceThreadId === sourceThreadId && openClawProjectSessionRunning(session),
+    ) ||
+    rooms.some((room) => room.workerThreadId === sourceThreadId && collaborationRoomRunning(room))
+  );
 }
 
 export function filterCollaborationRooms(
@@ -67,17 +121,6 @@ export function filterCollaborationRooms(
     .sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function mentionsToken(text: string, token: string): boolean {
-  const trimmed = token.trim();
-  if (!trimmed) return false;
-  const pattern = new RegExp(`(?:^|\\s)@${escapeRegExp(trimmed)}(?=$|\\s|[.,!?;:)])`, "i");
-  return pattern.test(text);
-}
-
 export function toggleCollaborationMentionIds(
   selected: readonly string[],
   targets: readonly string[],
@@ -98,27 +141,23 @@ export function collaborationMemberLabel(
   return `${member.name} (${hostLabel ?? member.agent.environmentId}, ${member.agent.agentId})`;
 }
 
-export function resolveCollaborationMentions(
+export function collaborationMentionIdsForDraft(
   text: string,
+  records: readonly ComposerContextRecord[],
   members: readonly CollaborationMember[],
-  selectedIds: Iterable<string> = [],
+  selectedIds: readonly string[] = [],
 ): string[] {
-  const explicit = new Set(selectedIds);
-  const mentionAll = mentionsToken(text, "all");
-  const resolved: string[] = [];
-  for (const member of members) {
-    const includedByAll = mentionAll && member.mode !== "paused" && member.mode !== "silent";
-    if (
-      includedByAll ||
-      explicit.has(member.id) ||
-      mentionsToken(text, member.name) ||
-      mentionsToken(text, member.agent.agentId)
-    ) {
-      resolved.push(member.id);
-      if (resolved.length >= MAX_COLLABORATION_MEMBERS) break;
-    }
-  }
-  return resolved;
+  const targets = openClawComposerTargets(text, records);
+  const everyone = targets.some((target) => target.memberId === "all");
+  const explicit = new Set([
+    ...selectedIds,
+    ...targets.flatMap((target) =>
+      target.memberId && target.memberId !== "all" ? [target.memberId] : [],
+    ),
+  ]);
+  return members
+    .filter((member) => member.mode !== "paused" && (everyone || explicit.has(member.id)))
+    .map((member) => member.id);
 }
 
 export function partitionCollaborationProposals(
@@ -148,6 +187,7 @@ export function partitionCollaborationProposals(
 export interface CollaborationRoomDraft {
   readonly text: string;
   readonly mentionIds: readonly string[];
+  readonly records?: readonly ComposerContextRecord[];
   readonly requestId: string;
 }
 
@@ -184,6 +224,7 @@ export function editCollaborationRoomDraft(
   next: {
     readonly text: string;
     readonly mentionIds: readonly string[];
+    readonly records?: readonly ComposerContextRecord[];
     readonly requestId: string;
   },
 ): CollaborationRoomDraft | null {
@@ -192,7 +233,8 @@ export function editCollaborationRoomDraft(
     previous &&
     previous.text === next.text &&
     previous.mentionIds.length === next.mentionIds.length &&
-    previous.mentionIds.every((id, index) => id === next.mentionIds[index])
+    previous.mentionIds.every((id, index) => id === next.mentionIds[index]) &&
+    previous.records === next.records
   ) {
     return previous;
   }

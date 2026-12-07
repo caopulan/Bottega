@@ -123,6 +123,7 @@ export const CollaborationCommand = Schema.Union([
     ...Request,
     threadId: ThreadId,
     agents: Members,
+    text: Optional(Text),
   }),
   Schema.Struct({
     kind: Schema.Literal("add"),

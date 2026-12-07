@@ -110,7 +110,9 @@ type SidebarThreadStatusInput = Pick<
   | "pendingGuestMessageCount"
   | "remoteWorking"
 > &
-  Parameters<typeof threadRuntimeIsWorking>[0];
+  Parameters<typeof threadRuntimeIsWorking>[0] & {
+    readonly linkedBotRunning?: boolean | undefined;
+  };
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
@@ -142,6 +144,7 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
 export function resolveSidebarRowStatus(
   thread: ThreadStatusInput & SidebarThreadStatusInput,
 ): SidebarThreadStatus {
+  if (thread.linkedBotRunning) return "working";
   const status = resolveSidebarThreadStatus(thread);
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;

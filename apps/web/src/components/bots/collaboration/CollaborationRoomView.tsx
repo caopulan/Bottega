@@ -1,20 +1,14 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   collaborationAgentKey,
-  collaborationRoomDraft,
   defaultCollaborationRoomTitle,
-  editCollaborationRoomDraft,
   findWorkerCollaborationRoom,
   collaborationMemberLabel,
-  toggleCollaborationMentionIds,
   MAX_COLLABORATION_MEMBERS,
   partitionCollaborationProposals,
-  resolveCollaborationMentions,
 } from "@t3tools/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationMember,
-  CollaborationMemberMode,
   CollaborationMessage,
   CollaborationRoom,
   EnvironmentId,
@@ -27,10 +21,8 @@ import {
   ArchiveRestoreIcon,
   ArrowDownIcon,
   ArrowUpRightIcon,
-  AtSignIcon,
   ChevronLeftIcon,
   FolderIcon,
-  LoaderCircleIcon,
   MessagesSquareIcon,
   PanelRightOpenIcon,
   PauseIcon,
@@ -44,41 +36,39 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
-import { composerSubmissionIntentForKey } from "~/composer-logic";
 import { useResizableWidth } from "~/hooks/useResizableWidth";
-import { useClientSettings } from "~/hooks/useSettings";
-import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { observeResize } from "~/lib/observeResize";
 import { randomUUID } from "~/lib/utils";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { serverEnvironment } from "~/state/server";
 import { ChatHeaderBar } from "../../chat/ChatHeaderBar";
-import { ComposerSendButton } from "../../chat/ComposerSendButton";
-import { ComposerSurface } from "../../chat/ComposerSurface";
+import { AssistantMessageBody, AssistantMessageFrame } from "../../chat/AssistantMessageBody";
+import { CollapsibleUserMessageBody, UserMessageBubble } from "../../chat/UserMessageBubble";
+import { MessageAuthorHeading } from "../../chat/TimelineRowParts";
+import { TimelineSystemDivider } from "../../chat/TimelineSystemDivider";
 import { RightPanelResizeHandle } from "../../preview/RightPanelResizeHandle";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { Spinner } from "../../ui/spinner";
-import { Textarea } from "../../ui/textarea";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
   WorkspaceBreadcrumbText,
 } from "../../WorkspaceBreadcrumb";
-import { BotSelect } from "../BotSelect";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
 import { agentSearch, ClawNotice, ClawTime, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
+import {
+  CollaborationMentionComposer,
+  type CollaborationMentionComposerHandle,
+} from "./CollaborationMentionComposer";
 import { CollaborationProposalHistory } from "./CollaborationProposals";
 import {
   useChannelNotice,
   useCollaborationDirectory,
-  useMemberModeDescriptions,
-  useMemberModeLabels,
   useMemberStateLabels,
   type AvailableCollaborationAgent,
 } from "./shared";
@@ -88,16 +78,18 @@ function CollaborationMessageCard(props: {
   readonly message: CollaborationMessage;
   readonly members: readonly CollaborationMember[];
   readonly hideWorkerLink?: boolean | undefined;
+  readonly onMention?: (member: CollaborationMember) => void;
 }) {
-  const { env, message, members, hideWorkerLink } = props;
+  const { env, message, members, hideWorkerLink, onMention } = props;
   const gt = useGT();
 
   if (message.kind === "notice" || message.author.kind === "system") {
     return (
-      <div className="flex items-center justify-center gap-2 py-1 text-center text-xs text-muted-foreground">
-        <span>{message.text}</span>
-        <ClawTime at={message.at} />
-      </div>
+      <TimelineSystemDivider
+        label={message.text}
+        detail={<ClawTime at={message.at} />}
+        wrapDetail
+      />
     );
   }
 
@@ -137,40 +129,44 @@ function CollaborationMessageCard(props: {
     );
   }
 
-  const isUser = message.author.kind === "user";
-  const mentionedNames = message.mentions
-    .map((id) => members.find((member) => member.id === id)?.name)
-    .filter((name): name is string => Boolean(name));
-
-  return (
-    <article
-      className={`grid gap-1.5 rounded-xl border p-3 text-sm ${
-        isUser ? "border-border/70 bg-muted/35" : "border-border bg-card"
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex min-w-0 items-center gap-1.5">
-          {message.author.kind === "bot" ? <ClawAvatar small /> : null}
-          <span className="truncate font-medium text-foreground">{message.author.name}</span>
-          {message.author.kind === "bot" && (
-            <Badge variant="secondary" size="sm">
-              OpenClaw
-            </Badge>
-          )}
-          {mentionedNames.map((name) => (
-            <Badge key={name} variant="outline" size="sm">
-              @{name}
-            </Badge>
-          ))}
-        </div>
-        <span className="text-muted-foreground">
+  const author = message.author;
+  if (author.kind === "user") {
+    return (
+      <div className="flex min-w-0 flex-col items-end gap-1">
+        <UserMessageBubble>
+          <MessageAuthorHeading>{author.name}</MessageAuthorHeading>
+          <CollapsibleUserMessageBody text={message.text} />
+        </UserMessageBubble>
+        <span className="text-xs text-muted-foreground">
           <ClawTime at={message.at} />
         </span>
       </div>
-      <div className="whitespace-pre-wrap break-words leading-relaxed text-foreground">
-        {message.text}
+    );
+  }
+  return (
+    <AssistantMessageFrame author={author.name} className="group/timeline-row flex flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-1.5 text-xs">
+        {author.kind === "bot" ? (
+          <button
+            type="button"
+            aria-label={gt("Mention {name}", { name: author.name })}
+            className="shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            onContextMenu={(event) => {
+              event.preventDefault();
+              const member = members.find((entry) => entry.id === author.memberId);
+              if (member) onMention?.(member);
+            }}
+          >
+            <ClawAvatar small />
+          </button>
+        ) : null}
+        <span className="min-w-0 truncate font-medium text-foreground">{author.name}</span>
+        <span className="ml-auto shrink-0 text-muted-foreground">
+          <ClawTime at={message.at} />
+        </span>
       </div>
-    </article>
+      <AssistantMessageBody text={message.text} cwd={undefined} parseRawHtml={false} />
+    </AssistantMessageFrame>
   );
 }
 
@@ -182,8 +178,6 @@ function CollaborationMembersManager(props: {
   const { env, room, resolvedProposals } = props;
   const gt = useGT();
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
-  const modeLabels = useMemberModeLabels();
-  const modeDescriptions = useMemberModeDescriptions();
   const { environments } = useEnvironments();
   const stateLabels = useMemberStateLabels();
   const [adding, setAdding] = useState(false);
@@ -192,13 +186,6 @@ function CollaborationMembersManager(props: {
 
   const existingKeys = new Set(room.members.map((member) => collaborationAgentKey(member.agent)));
   const remainingSlots = Math.max(0, MAX_COLLABORATION_MEMBERS - room.members.length);
-
-  const modeOptions: ReadonlyArray<{ value: CollaborationMemberMode; label: string }> = [
-    { value: "mention", label: modeLabels.mention },
-    { value: "follow", label: modeLabels.follow },
-    { value: "silent", label: modeLabels.silent },
-    { value: "paused", label: modeLabels.paused },
-  ];
 
   return (
     <div className="grid gap-3.5">
@@ -323,32 +310,7 @@ function CollaborationMembersManager(props: {
                 </Badge>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="min-w-36 flex-1">
-                  <BotSelect
-                    label={gt("Wake mode for {bot}", { bot: member.name })}
-                    value={member.mode}
-                    options={modeOptions}
-                    onChange={(next) => {
-                      if (
-                        !command.allowed ||
-                        room.archived ||
-                        (next !== "mention" &&
-                          next !== "follow" &&
-                          next !== "silent" &&
-                          next !== "paused")
-                      ) {
-                        return;
-                      }
-                      void command.submit({
-                        kind: "mode",
-                        roomId: room.id,
-                        memberId: member.id,
-                        mode: next,
-                      });
-                    }}
-                  />
-                </div>
+              <div className="flex justify-end gap-1.5">
                 {command.allowed && !room.archived && (
                   <div className="flex items-center gap-1">
                     <Button
@@ -397,7 +359,6 @@ function CollaborationMembersManager(props: {
                   </div>
                 )}
               </div>
-              <p className="text-2xs text-muted-foreground">{modeDescriptions[member.mode]}</p>
             </div>
           );
         })}
@@ -417,9 +378,6 @@ function CollaborationRoomConversation(props: {
 }) {
   const { env, roomId, channelNotice, hideWorkerLink, embedded } = props;
   const gt = useGT();
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
-  const softwareKeyboard = useSoftwareKeyboardOpen();
   const [pages, setPages] = useState<number[]>([]);
   const before = pages.at(-1);
   const [embeddedTab, setEmbeddedTab] = useState<"chat" | "members">("chat");
@@ -443,11 +401,8 @@ function CollaborationRoomConversation(props: {
   const shown = current.data;
   const room = snapshot?.room;
 
-  const [draft, setDraft] = useAtom(collaborationRoomDraft(env, roomId));
-  const text = draft?.text ?? "";
-  const selectedMentionIds = draft?.mentionIds ?? [];
-  const { environments } = useEnvironments();
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
+  const mentionComposer = useRef<CollaborationMentionComposerHandle>(null);
 
   const scrolling = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
@@ -466,41 +421,6 @@ function CollaborationRoomConversation(props: {
   }, [before, embeddedTab]);
 
   const proposals = partitionCollaborationProposals(snapshot?.proposals ?? []);
-  const runningBots = room?.members.filter((member) => member.state === "running") ?? [];
-  const canCompose = Boolean(
-    command.allowed && command.online && room && !room.archived && !live.error,
-  );
-
-  const sendMessage = () => {
-    const trimmed = text.trim();
-    if (!canCompose || !room || !trimmed) return;
-    const requestId = draft?.requestId ?? randomUUID();
-    const mentions = resolveCollaborationMentions(trimmed, room.members, selectedMentionIds);
-    void command.submit(
-      {
-        kind: "send",
-        roomId: room.id,
-        requestId,
-        text: trimmed,
-        mentions,
-      },
-      () => {
-        setDraft({ draft: null, expectedRequest: requestId });
-        setPages([]);
-        following.current = true;
-      },
-    );
-  };
-
-  const toggleMentionChip = (member: CollaborationMember) => {
-    setDraft({
-      draft: editCollaborationRoomDraft(draft, {
-        text,
-        mentionIds: toggleCollaborationMentionIds(selectedMentionIds, [member.id]),
-        requestId: randomUUID(),
-      }),
-    });
-  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -655,6 +575,7 @@ function CollaborationRoomConversation(props: {
                   message={message}
                   members={room?.members ?? []}
                   hideWorkerLink={hideWorkerLink}
+                  onMention={(member) => mentionComposer.current?.mention(member)}
                 />
               ))}
 
@@ -670,151 +591,18 @@ function CollaborationRoomConversation(props: {
             </div>
           </div>
 
-          <div className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
-            <form
-              className="grid gap-1.5"
-              onSubmit={(event) => {
-                event.preventDefault();
-                sendMessage();
+          {room && (
+            <CollaborationMentionComposer
+              ref={mentionComposer}
+              env={env}
+              room={room}
+              available={!live.error}
+              onSent={() => {
+                setPages([]);
+                following.current = true;
               }}
-            >
-              <ClawNotice message={command.error} />
-              {room && room.members.length > 0 && !room.archived && (
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="inline-flex items-center gap-0.5 text-2xs text-muted-foreground">
-                    <AtSignIcon className="size-3" />
-                    {gt("Mention:")}
-                  </span>
-                  {room.members.length > 1 && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant={
-                        room.members
-                          .filter((m) => m.mode !== "paused" && m.mode !== "silent")
-                          .every((m) => selectedMentionIds.includes(m.id)) &&
-                        room.members.some((m) => m.mode !== "paused" && m.mode !== "silent")
-                          ? "secondary"
-                          : "outline"
-                      }
-                      disabled={!canCompose || command.busy}
-                      onClick={() => {
-                        const wakeable = room.members
-                          .filter((m) => m.mode !== "paused" && m.mode !== "silent")
-                          .map((m) => m.id);
-                        setDraft({
-                          draft: editCollaborationRoomDraft(draft, {
-                            text,
-                            mentionIds: toggleCollaborationMentionIds(selectedMentionIds, wakeable),
-                            requestId: randomUUID(),
-                          }),
-                        });
-                      }}
-                    >
-                      @all
-                    </Button>
-                  )}
-                  {room.members.map((member) => {
-                    const mentioned = selectedMentionIds.includes(member.id);
-                    return (
-                      <Button
-                        key={member.id}
-                        type="button"
-                        size="xs"
-                        variant={mentioned ? "secondary" : "outline"}
-                        aria-pressed={mentioned}
-                        disabled={!canCompose || command.busy || member.mode === "paused"}
-                        onClick={() => toggleMentionChip(member)}
-                      >
-                        @
-                        {collaborationMemberLabel(
-                          member,
-                          room.members,
-                          environments.find(
-                            (item) => item.environmentId === member.agent.environmentId,
-                          )?.label,
-                        )}
-                      </Button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <ComposerSurface.Shell>
-                <ComposerSurface.Host>
-                  <ComposerSurface.Main>
-                    <div data-chat-composer-surface className="px-2 py-2 text-sm">
-                      <Textarea
-                        unstyled
-                        className="block w-full [&_textarea]:resize-none"
-                        aria-label={gt("Message bots")}
-                        maxLength={32000}
-                        rows={2}
-                        placeholder={
-                          room?.archived
-                            ? gt("Restore room to send messages…")
-                            : gt("Message room or @mention a bot…")
-                        }
-                        value={text}
-                        disabled={!canCompose || command.busy}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setDraft({
-                            draft: editCollaborationRoomDraft(draft, {
-                              text: value,
-                              mentionIds: selectedMentionIds,
-                              requestId: randomUUID(),
-                            }),
-                          });
-                        }}
-                        onKeyDown={(event) => {
-                          if (
-                            composerSubmissionIntentForKey({
-                              event: event.nativeEvent,
-                              keybindings,
-                              context: { editableFocus: true },
-                              isSoftwareKeyboardOpen: softwareKeyboard,
-                              isDraftThread: false,
-                              sendShortcut,
-                              prompt: text,
-                            }) === "foreground"
-                          ) {
-                            event.preventDefault();
-                            sendMessage();
-                          }
-                        }}
-                      />
-                      <div className="flex flex-wrap items-center justify-end gap-2 px-1">
-                        {runningBots.length > 0 && (
-                          <span
-                            role="status"
-                            className="mr-auto inline-flex items-center gap-1 text-xs text-muted-foreground"
-                          >
-                            <LoaderCircleIcon className="size-3" />
-                            {gt(
-                              "{count, plural, one {{count} bot responding} other {{count} bots responding}}",
-                              {
-                                count: runningBots.length,
-                              },
-                            )}
-                          </span>
-                        )}
-                        <ComposerSendButton
-                          type="submit"
-                          aria-label={gt("Send")}
-                          title={gt("Send")}
-                          disabled={!canCompose || command.busy || !text.trim()}
-                          aria-busy={command.busy || undefined}
-                        >
-                          {command.busy ? <Spinner size="sm" aria-hidden="true" /> : null}
-                        </ComposerSendButton>
-                      </div>
-                    </div>
-                  </ComposerSurface.Main>
-                </ComposerSurface.Host>
-              </ComposerSurface.Shell>
-            </form>
-          </div>
+            />
+          )}
         </>
       )}
     </div>
@@ -1083,7 +871,7 @@ export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThre
 
   return (
     <section
-      aria-label={gt("Invite bots to follow worker")}
+      aria-label={gt("Create bot room")}
       className="flex h-full min-h-0 flex-col overflow-y-auto p-4 scrollbar-gutter-both"
     >
       <form
@@ -1108,13 +896,9 @@ export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThre
         }}
       >
         <div className="grid gap-1">
-          <h2 className="text-sm font-semibold text-foreground">
-            {gt("Invite OpenClaw bots to follow this worker")}
-          </h2>
+          <h2 className="text-sm font-semibold text-foreground">{gt("Create bot room")}</h2>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {gt(
-              "Each bot joins in its own OpenClaw session, reads worker results, and can discuss or dispatch the next worker instruction automatically.",
-            )}
+            {gt("Bots only respond when mentioned.")}
           </p>
         </div>
 

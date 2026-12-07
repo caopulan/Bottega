@@ -3,13 +3,18 @@ import type {
   CollaborationMember,
   CollaborationProposal,
   CollaborationRoom,
+  OpenClawProjectSession,
 } from "@t3tools/contracts";
+import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 import {
   defaultCollaborationRoomTitle,
   editCollaborationRoomDraft,
   filterCollaborationRooms,
+  collaborationMentionIdsForDraft,
   findWorkerCollaborationRoom,
+  linkedBotConversationRunning,
   toggleCollaborationMentionIds,
   collaborationMemberLabel,
   partitionCollaborationProposals,
@@ -117,7 +122,82 @@ describe("collaboration client helpers", () => {
     ).toEqual(["r3"]);
   });
 
-  it("resolves explicit, inline, and @all mentions without duplicates or paused/silent bots", () => {
+  it("keeps linked work running until direct and room sources have all finished", () => {
+    const direct: OpenClawProjectSession = {
+      id: "direct",
+      bindingId: "gw-1",
+      agentId: "planner",
+      sessionKey: "agent:planner:t3-project:one",
+      sessionId: null,
+      projectId: projectA,
+      sourceThreadId: workerA,
+      title: "Plan",
+      status: "running",
+      preview: "",
+      runId: null,
+      createdAt: 1,
+    };
+    const linkedRoom = room({
+      id: "linked",
+      workerThreadId: workerA,
+      members: [{ ...member("m1", "Planner"), state: "running" }],
+    });
+    expect(linkedBotConversationRunning(workerA, [], [linkedRoom])).toBe(true);
+    expect(linkedBotConversationRunning(workerA, [direct], [linkedRoom])).toBe(true);
+    expect(
+      linkedBotConversationRunning(
+        workerA,
+        [direct],
+        [{ ...linkedRoom, members: [{ ...linkedRoom.members[0]!, state: "ready" }] }],
+      ),
+    ).toBe(true);
+    expect(
+      linkedBotConversationRunning(
+        workerA,
+        [{ ...direct, status: "done" }],
+        [{ ...linkedRoom, members: [{ ...linkedRoom.members[0]!, state: "ready" }] }],
+      ),
+    ).toBe(false);
+  });
+
+  it("uses structured chips for room delivery and never routes plain or ambiguous text", () => {
+    const members = [
+      member("m-one", "Reviewer", "one"),
+      member("m-two", "Reviewer", "two"),
+      member("m-paused", "Paused", "paused", "paused"),
+    ];
+    const first = openClawComposerRecord({
+      label: "Reviewer",
+      bindingId: "gw-1",
+      agentId: "one",
+      memberId: "m-one",
+    });
+    const second = openClawComposerRecord({
+      label: "Reviewer",
+      bindingId: "gw-1",
+      agentId: "two",
+      memberId: "m-two",
+    });
+    const all = openClawComposerRecord({
+      label: "all",
+      bindingId: "gw-1",
+      agentId: "all",
+      memberId: "all",
+    });
+    expect(
+      collaborationMentionIdsForDraft(
+        `${formatComposerContextReference(first)} ${formatComposerContextReference(second)}`,
+        [first, second],
+        members,
+      ),
+    ).toEqual(["m-one", "m-two"]);
+    expect(
+      collaborationMentionIdsForDraft(formatComposerContextReference(all), [all], members),
+    ).toEqual(["m-one", "m-two"]);
+    expect(collaborationMentionIdsForDraft("@Reviewer", [], members)).toEqual([]);
+  });
+
+  it("resolves explicit, unambiguous inline, and @all mentions without duplicates or paused bots", () => {
     const members = [
       member("m-sec", "Security Reviewer", "security"),
       member("m-qa", "QA", "qa-agent", "follow"),
@@ -128,7 +208,41 @@ describe("collaboration client helpers", () => {
     expect(
       resolveCollaborationMentions(`${text}and @qa-agent!`, members, ["stale-id", "m-sec"]),
     ).toEqual(["m-sec", "m-qa"]);
-    expect(resolveCollaborationMentions("Hey @all thoughts?", members)).toEqual(["m-sec", "m-qa"]);
+    expect(resolveCollaborationMentions("Hey @all thoughts?", members)).toEqual([
+      "m-sec",
+      "m-qa",
+      "m-silent",
+    ]);
+    expect(
+      resolveCollaborationMentions("@Reviewer", [
+        member("m-one", "Reviewer", "one"),
+        member("m-two", "Reviewer", "two"),
+      ]),
+    ).toEqual([]);
+    expect(
+      resolveCollaborationMentions("@shared", [
+        member("m-one", "First", "shared"),
+        member("m-two", "Second", "shared"),
+      ]),
+    ).toEqual([]);
+    expect(
+      resolveCollaborationMentions("@reviewer", [
+        member("m-one", "Reviewer", "one"),
+        member("m-two", "reviewer", "two"),
+      ]),
+    ).toEqual([]);
+    expect(
+      resolveCollaborationMentions("@reviewer", [
+        member("m-one", "Reviewer", "one"),
+        member("m-two", "Other", "reviewer"),
+      ]),
+    ).toEqual([]);
+    expect(
+      resolveCollaborationMentions("@QA Lead, please check", [
+        member("m-one", "QA", "one"),
+        member("m-two", "QA Lead", "two"),
+      ]),
+    ).toEqual(["m-two"]);
   });
 
   it("toggles exact recipient ids even when two Agents share a display name", () => {

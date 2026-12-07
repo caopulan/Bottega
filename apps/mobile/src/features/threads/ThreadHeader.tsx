@@ -35,6 +35,7 @@ export function ThreadHeader(props: {
   readonly onOpenFilesInspector: () => void;
   readonly onOpenShowAi?: () => void;
   readonly onOpenCollaboration?: () => void;
+  readonly collaborationRunning?: boolean;
   readonly onPromote?: () => void;
   readonly onOpenContext?: () => void;
   readonly onOpenBotWorkspace?: () => void;
@@ -73,6 +74,7 @@ export function ThreadHeader(props: {
     actions.push({
       accessibilityLabel: gt("Bot room"),
       icon: "bubble.left.and.bubble.right",
+      selected: props.collaborationRunning === true,
       separateBackground: false,
       onPress: props.onOpenCollaboration,
     });

@@ -71,7 +71,12 @@ export function openClawDirectoryRows(agents: readonly OpenClawDirectoryAgent[],
       return {
         agentId: agent.id,
         label: duplicates.has(name) ? `${name} (${agent.id})` : name,
-        status: agent.activity?.sessionKey === sessionKey ? agent.activity.kind : undefined,
+        status:
+          agent.running === true
+            ? "running"
+            : agent.activity?.sessionKey === sessionKey
+              ? agent.activity.kind
+              : undefined,
         sessionKey,
       };
     });
@@ -92,7 +97,10 @@ export function openClawSessionRows(
       unread: main?.unread ?? mainStatus === "unread",
       updatedAt: main?.updatedAt ?? 0,
     },
-    ...sessions.filter((session) => session.key !== mainKey),
+    ...sessions.filter(
+      (session) =>
+        session.key !== mainKey && /^agent:[^:]+:t3-chat-[a-f0-9]{64}$/.test(session.key),
+    ),
   ];
 }
 
@@ -101,6 +109,27 @@ export interface OpenClawMessageDraft {
   readonly requestId: string;
   readonly sessionId: string | null;
 }
+
+export function makeOpenClawComposerRequests() {
+  const requests = new Map<string, { text: string; requestId: string; sending: boolean }>();
+  return {
+    begin(key: string, text: string, newId: () => string) {
+      const previous = requests.get(key);
+      if (previous?.sending) return null;
+      const requestId = previous?.text === text ? previous.requestId : newId();
+      requests.set(key, { text, requestId, sending: true });
+      return requestId;
+    },
+    finish(key: string, requestId: string, delivered: boolean) {
+      const previous = requests.get(key);
+      if (previous?.requestId !== requestId) return;
+      if (delivered) requests.delete(key);
+      else requests.set(key, { ...previous, sending: false });
+    },
+  };
+}
+
+export const openClawComposerRequests = makeOpenClawComposerRequests();
 
 type DraftChange = { draft: OpenClawMessageDraft | null; expectedRequest?: string };
 const drafts = Atom.make<ReadonlyMap<string, OpenClawMessageDraft>>(new Map()).pipe(Atom.keepAlive);

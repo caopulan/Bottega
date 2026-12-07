@@ -10,6 +10,8 @@ import {
   serializeAssistantCitation,
 } from "@t3tools/shared/assistantCitations";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
 
 import { isComposerSubmissionBlocked, submitComposerDraft } from "./composerSubmission";
 
@@ -26,6 +28,27 @@ const assistantCitation = {
 };
 
 describe("submitComposerDraft", () => {
+  it("never submits a Bot-directed draft through the coding Agent fallback", () => {
+    const chip = formatComposerContextReference(
+      openClawComposerRecord({
+        environmentId: EnvironmentId.make("source-environment"),
+        bindingId: "gateway",
+        agentId: "reviewer",
+        label: "Reviewer",
+      }),
+    );
+    const delivered: string[] = [];
+    const result = submitComposerDraft({
+      prompt: `${chip} review this`,
+      submissionTarget: "provider-turn",
+      event: undefined,
+      onSend: () => {
+        delivered.push("coding");
+      },
+    });
+    expect(result.didDispatch).toBe(false);
+    expect(delivered).toEqual([]);
+  });
   it("keeps an oversized draft editable and sends a corrected follow-up", () => {
     let draft = "x".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1);
     let validationMessage: string | null = null;

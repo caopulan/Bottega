@@ -269,6 +269,7 @@ const make = Effect.gen(function* () {
         inputUpdate(e) ||
         e.event === "sessions.changed" ||
         e.event === "session.message" ||
+        e.event === "t3.source" ||
         e.event === "t3.session.changed",
       false,
     ).pipe(
@@ -281,12 +282,27 @@ const make = Effect.gen(function* () {
           const a = yield* get.pipe(Effect.mapError(toError));
           if (owner !== a) {
             roster = undefined;
+            needsSnapshot = true;
+            pendingInput.clear();
             owner = a;
           }
-          if (!a) return emptyDirectory;
+          const readLinked = (onlineBindingId: string | null) =>
+            work
+              .linkedSessions(onlineBindingId, (agentId, sessionKey) =>
+                pendingInput.has(sessionKey)
+                  ? "needs_you"
+                  : activity.sessionStatus(agentId, sessionKey),
+              )
+              .pipe(Effect.mapError(toError));
+          if (!a) {
+            return { ...emptyDirectory, projectSessions: yield* readLinked(null) };
+          }
           const status = a.gateway.status();
-          if (status.state !== "ready") return { ...status, agents: [] };
-          return yield* remote(async () => {
+          if (status.state !== "ready") {
+            needsSnapshot = true;
+            return { ...status, agents: [], projectSessions: yield* readLinked(null) };
+          }
+          const directory = yield* remote(async () => {
             const reload = rosterChanged(event) || !roster;
             if (reload) roster = await a.operations.agents();
             if (reload || needsSnapshot || !activity.apply(event.payload)) {
@@ -314,11 +330,10 @@ const make = Effect.gen(function* () {
                 const status = pendingInput.has(sessionKey)
                   ? "needs_you"
                   : activity.sessionStatus(agent.id, sessionKey);
-                if (!status) return agent;
                 return {
                   ...agent,
-                  activity: { kind: status, sessionKey },
-                  mainStatus: status,
+                  ...(activity.agentRunning(agent.id) ? { running: true } : {}),
+                  ...(status ? { activity: { kind: status, sessionKey }, mainStatus: status } : {}),
                 };
               }),
             };
@@ -327,6 +342,10 @@ const make = Effect.gen(function* () {
               Effect.succeed({ ...status, agents: roster ?? [], detail: error.message }),
             ),
           );
+          return {
+            ...directory,
+            projectSessions: yield* readLinked(status.bindingId),
+          };
         }),
       ),
     );

@@ -32,10 +32,35 @@ export const OpenClawConfigure = Schema.Union([
   }),
 ]);
 export const OpenClawAgent = Schema.Struct({ id: Id, name: Schema.String });
+export const OpenClawAssignmentStatus = Schema.Literals([
+  "pending",
+  "running",
+  "needs_you",
+  "done",
+  "stopped",
+  "failed",
+  "unavailable",
+]);
 const OpenClawActivity = Schema.Struct({
   kind: Schema.Literals(["needs_you", "running", "failed", "unread"]),
   sessionKey: Key,
 });
+export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
+export const OpenClawProjectSession = Schema.Struct({
+  id: Id,
+  ...OpenClawAgentRef.fields,
+  sessionKey: Key,
+  sessionId: NullableString,
+  projectId: ProjectId,
+  sourceThreadId: ThreadId,
+  title: Schema.String,
+  status: OpenClawAssignmentStatus,
+  activity: Optional(OpenClawActivity.fields.kind),
+  preview: Schema.String,
+  runId: NullableString,
+  createdAt: Schema.Number,
+});
+export type OpenClawProjectSession = typeof OpenClawProjectSession.Type;
 export const OpenClawDirectory = Schema.Struct({
   state: Schema.Literals(["unconfigured", "connecting", "ready", "offline", "pairing"]),
   auth: Schema.NullOr(Schema.Literals(["token", "password", "bootstrap"])),
@@ -46,17 +71,18 @@ export const OpenClawDirectory = Schema.Struct({
   detail: NullableString,
   scopes: Schema.Array(Schema.String),
   canCreateAgent: Optional(Schema.Boolean),
+  projectSessions: Optional(Schema.Array(OpenClawProjectSession)),
   agents: Schema.Array(
     Schema.Struct({
       ...OpenClawAgent.fields,
       mainSessionKey: Optional(Key),
       activity: Optional(OpenClawActivity),
       mainStatus: Optional(OpenClawActivity.fields.kind),
+      running: Optional(Schema.Boolean),
     }),
   ),
 });
 export type OpenClawDirectoryAgent = (typeof OpenClawDirectory.Type.agents)[number];
-export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
 export const OpenClawPanelPage = Schema.Literals(["usage", "plugins", "automations", "files"]);
 export type OpenClawPanelPage = typeof OpenClawPanelPage.Type;
 
@@ -408,6 +434,7 @@ export const OpenClawAssign = Schema.Struct({
   sourceThreadId: ThreadId,
   requestId: Id,
   instruction: Text,
+  reuseSession: Optional(Schema.Boolean),
 });
 export function openClawSourceMessage(input: {
   readonly text: string;
@@ -424,15 +451,7 @@ export const OpenClawAssignments = Schema.Struct({
       ...OpenClawSessionRef.fields,
       id: Id,
       title: Schema.String,
-      status: Schema.Literals([
-        "pending",
-        "running",
-        "needs_you",
-        "done",
-        "stopped",
-        "failed",
-        "unavailable",
-      ]),
+      status: OpenClawAssignmentStatus,
       preview: Schema.String,
       runId: NullableString,
     }),

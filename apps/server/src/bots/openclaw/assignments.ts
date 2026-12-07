@@ -7,6 +7,8 @@ import {
   OpenClawError,
   type OpenClawAssign,
   type OpenClawAssignments,
+  type OpenClawDirectoryAgent,
+  type OpenClawProjectSession,
   type OpenClawReceipt,
   type OpenClawSource,
 } from "@t3tools/contracts";
@@ -42,9 +44,12 @@ type Row = {
   run_id: string | null;
   phase: Card["status"] | "sending";
   result: string;
+  created_at: number;
 };
 export type ActiveGateway = { gateway: OpenClawGateway; operations: Operations };
 const assignmentIdentity = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const conversationLock = (bindingId: string, threadId: string, agentId: string) =>
+  assignmentIdentity([bindingId, threadId, agentId]);
 const terminal = (state: Row["phase"]) =>
   state === "done" || state === "failed" || state === "stopped";
 const remote = <A>(call: () => Promise<A>) =>
@@ -86,6 +91,7 @@ export const makeAssignments = Effect.gen(function* () {
         active.operations.ensureSession({
           agentId: row.agent_id,
           requestId: row.id,
+          sessionKey: row.session_key,
           prefix: "project",
           displayName: row.instruction.replace(/\s+/g, " ").slice(0, 96),
           ...(isLoopbackGateway(active.gateway.binding.url)
@@ -132,7 +138,7 @@ export const makeAssignments = Effect.gen(function* () {
     const material = assignmentIdentity([input.bindingId, input.sourceThreadId, input.requestId]);
     const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
     return yield* locks.withLock(
-      id,
+      conversationLock(input.bindingId, input.sourceThreadId, input.agentId),
       Effect.gen(function* () {
         const thread = yield* threads.getThreadShell(input.sourceThreadId);
         const project = yield* projects.get(input.projectId);
@@ -143,15 +149,23 @@ export const makeAssignments = Effect.gen(function* () {
           Option.isNone(project)
         )
           return yield* new OpenClawError({ reason: "missing" });
-        const sessionKey = openClawSessionKey(input.agentId, id, "project");
+        const [existing] = input.reuseSession
+          ? yield* sql<Row>`SELECT * FROM openclaw_project_assignments
+            WHERE binding_id=${input.bindingId} AND agent_id=${input.agentId}
+            AND source_thread_id=${input.sourceThreadId} AND project_id=${input.projectId}
+            AND (session_id IS NOT NULL OR phase IN ('pending','sending'))
+            ORDER BY created_at DESC,rowid DESC LIMIT 1`
+          : [];
+        const sessionKey =
+          existing?.session_key ?? openClawSessionKey(input.agentId, id, "project");
         const message = openClawSourceMessage({
           text: input.instruction,
           projectName: project.value.title,
           threadId: input.sourceThreadId,
           environmentId,
         });
-        yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,phase,created_at)
-        VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},'pending',${yield* Clock.currentTimeMillis})
+        yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,session_id,phase,created_at)
+        VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},${existing?.session_id ?? null},'pending',${yield* Clock.currentTimeMillis})
         ON CONFLICT(binding_id,source_thread_id,request_id) DO NOTHING`;
         const [row] = yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE id=${id}`;
         if (
@@ -183,6 +197,25 @@ export const makeAssignments = Effect.gen(function* () {
         WHERE id=${row.id} AND run_id=${runId} AND phase NOT IN ('done','failed','stopped')`;
     return { ...row, phase: result.status, result: preview };
   });
+  const present = Effect.fn("OpenClawAssignments.present")(function* (
+    a: ActiveGateway | null,
+    row: Row,
+  ) {
+    const online =
+      a !== null && a.gateway.binding.id === row.binding_id && a.gateway.status().state === "ready";
+    const live = online ? yield* refresh(a, row).pipe(Effect.orElseSucceed(() => row)) : row;
+    const status: Card["status"] = live.phase === "sending" ? "pending" : live.phase;
+    return {
+      id: row.id,
+      bindingId: row.binding_id,
+      agentId: row.agent_id,
+      sessionKey: row.session_key,
+      title: row.instruction.slice(0, 160),
+      status: online || terminal(status) ? status : ("unavailable" as const),
+      preview: live.result,
+      runId: live.run_id,
+    };
+  });
   const source = Effect.fn("OpenClawAssignments.source")(function* (
     a: ActiveGateway | null,
     input: typeof OpenClawSource.Type,
@@ -192,30 +225,52 @@ export const makeAssignments = Effect.gen(function* () {
     const rows =
       yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE source_thread_id=${input.threadId} AND project_id=${sourceThread.projectId}
       ORDER BY created_at DESC LIMIT 20`;
-    const cards = yield* Effect.forEach(
-      rows,
-      (row) =>
-        Effect.gen(function* () {
-          const online =
-            a !== null &&
-            a.gateway.binding.id === row.binding_id &&
-            a.gateway.status().state === "ready";
-          const live = online ? yield* refresh(a, row).pipe(Effect.orElseSucceed(() => row)) : row;
-          const status: Card["status"] = live.phase === "sending" ? "pending" : live.phase;
-          return {
-            id: row.id,
-            bindingId: row.binding_id,
-            agentId: row.agent_id,
-            sessionKey: row.session_key,
-            title: row.instruction.slice(0, 160),
-            status: online || terminal(status) ? status : ("unavailable" as const),
-            preview: live.result,
-            runId: live.run_id,
-          };
-        }),
-      { concurrency: 3 },
-    );
-    return { items: cards };
+    return { items: yield* Effect.forEach(rows, (row) => present(a, row), { concurrency: 3 }) };
+  });
+  const linkedSessions = Effect.fn("OpenClawAssignments.linkedSessions")(function* (
+    onlineBindingId: string | null,
+    sessionActivity: (agentId: string, sessionKey: string) => OpenClawDirectoryAgent["mainStatus"],
+  ) {
+    const rows = yield* sql<
+      Row & { first_id: string; first_instruction: string; first_created_at: number }
+    >`
+      SELECT * FROM (
+        SELECT *, ROW_NUMBER() OVER latest AS position,
+          FIRST_VALUE(id) OVER oldest AS first_id,
+          FIRST_VALUE(instruction) OVER oldest AS first_instruction,
+          FIRST_VALUE(created_at) OVER oldest AS first_created_at
+        FROM openclaw_project_assignments
+        WINDOW latest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at DESC,rowid DESC),
+          oldest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at,rowid)
+      ) WHERE position=1 ORDER BY created_at DESC`;
+    return rows.map((row): OpenClawProjectSession => {
+      const online = row.binding_id === onlineBindingId;
+      const activity = online ? sessionActivity(row.agent_id, row.session_key) : undefined;
+      const status = !online
+        ? "unavailable"
+        : activity === "running" || activity === "needs_you" || activity === "failed"
+          ? activity
+          : !row.run_id && (row.phase === "pending" || row.phase === "sending")
+            ? "pending"
+            : row.phase === "failed" && !row.session_id
+              ? "failed"
+              : "done";
+      return {
+        id: row.first_id,
+        bindingId: row.binding_id,
+        agentId: row.agent_id,
+        sessionKey: row.session_key,
+        sessionId: row.session_id,
+        projectId: row.project_id,
+        sourceThreadId: row.source_thread_id,
+        title: row.first_instruction.slice(0, 160),
+        status,
+        ...(activity ? { activity } : {}),
+        preview: "",
+        runId: row.run_id,
+        createdAt: row.first_created_at,
+      };
+    });
   });
   const recover = Effect.fn("OpenClawAssignments.recover")(function* (a: ActiveGateway) {
     const rows =
@@ -225,7 +280,7 @@ export const makeAssignments = Effect.gen(function* () {
       (row) =>
         locks
           .withLock(
-            row.id,
+            conversationLock(row.binding_id, row.source_thread_id, row.agent_id),
             Effect.gen(function* () {
               const [current] =
                 yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE id=${row.id}`;
@@ -236,5 +291,5 @@ export const makeAssignments = Effect.gen(function* () {
       { concurrency: 2, discard: true },
     );
   });
-  return { assign, source, recover };
+  return { assign, source, linkedSessions, recover };
 });

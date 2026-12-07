@@ -294,6 +294,13 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
 import { isBotExecutionThread, offersBots } from "@t3tools/contracts";
 import { BotSidebar, BotSidebarUsage } from "./bots/BotSidebar";
+import {
+  ProjectBotConversationRows,
+  ProjectBotDirectConversationRow,
+  CollaborationRoomSubsession,
+  useProjectBotConversations,
+} from "./bots/ProjectBotConversations";
+import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1003,6 +1010,33 @@ function useSidebarLookups() {
     ? storedCustomGroupId
     : null;
   const projectGroups = useSidebarProjectGroups(selectedCustomGroupId);
+  const botConversations = useProjectBotConversations([
+    ...new Set(
+      projects
+        .filter((project) => offersBots(serverConfigs.get(project.environmentId)))
+        .map((project) => project.environmentId),
+    ),
+  ]);
+  const collaborationRoomByThread = new Map(
+    botConversations.rooms.flatMap((room) =>
+      room.workerThreadId === null || room.archived
+        ? []
+        : [
+            [
+              scopedThreadKey(scopeThreadRef(room.environmentId, room.workerThreadId)),
+              room,
+            ] as const,
+          ],
+    ),
+  );
+  const linkedBotRunningByThread = linkedBotRunningThreadKeys(botConversations);
+  const directBotSessionsByThread = new Map<string, typeof botConversations.sessions>();
+  for (const session of botConversations.sessions) {
+    const key = scopedThreadKey(scopeThreadRef(session.environmentId, session.sourceThreadId));
+    const existing = directBotSessionsByThread.get(key);
+    if (existing) directBotSessionsByThread.set(key, [...existing, session]);
+    else directBotSessionsByThread.set(key, [session]);
+  }
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
@@ -1039,6 +1073,10 @@ function useSidebarLookups() {
     projectDisplayNameByKey,
     projectGroupByScopeKey,
     projectScopeItems,
+    botConversations,
+    collaborationRoomByThread,
+    directBotSessionsByThread,
+    linkedBotRunningByThread,
   };
 }
 
@@ -1114,6 +1152,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectDisplayNameByKey,
     projectGroupByScopeKey,
     projectScopeItems: lookupProjectScopeItems,
+    botConversations,
+    collaborationRoomByThread,
+    directBotSessionsByThread,
+    linkedBotRunningByThread,
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
@@ -1337,12 +1379,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           );
   const allThreads = useQuietThreadShells();
   const [botProjectFilters, setBotProjectFilters] = useState<ReadonlySet<string>>(() => new Set());
-  const threads = allThreads.filter(
-    (t) =>
-      !isBotExecutionThread(t.id) ||
-      t.pinnedAt !== null ||
-      botProjectFilters.has(t.environmentId + ":" + t.projectId),
-  );
+  const threads = allThreads
+    .filter(
+      (t) =>
+        !isBotExecutionThread(t.id) ||
+        t.pinnedAt !== null ||
+        botProjectFilters.has(t.environmentId + ":" + t.projectId),
+    )
+    .map((thread) =>
+      linkedBotRunningByThread.has(threadShellKey(thread))
+        ? { ...thread, remoteWorking: true, linkedBotRunning: true }
+        : thread,
+    );
+
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1802,7 +1851,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      scopedProjectGroups.length > 0 ||
+      (group.pinned && !group.archived) ||
+      group.memberProjects.some(
+        (project) =>
+          botConversations.sessions.some(
+            (session) =>
+              session.environmentId === project.environmentId && session.projectId === project.id,
+          ) ||
+          botConversations.rooms.some(
+            (room) =>
+              !room.archived &&
+              room.environmentId === project.environmentId &&
+              room.projectId === project.id,
+          ),
+      ),
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -1902,7 +1965,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const toggleSubtasks = useStableCallback((threadKey: string, expanded: boolean) => {
     setSubtaskDisclosure((previous) => {
       const byParent = new Map(previous.byParent);
-      if (expanded === selectedSubtaskParents.has(threadKey)) byParent.delete(threadKey);
+      if (collaborationRoomByThread.has(threadKey) || directBotSessionsByThread.has(threadKey))
+        byParent.set(threadKey, expanded);
+      else if (expanded === selectedSubtaskParents.has(threadKey)) byParent.delete(threadKey);
       else byParent.set(threadKey, expanded);
       return { ...previous, byParent };
     });
@@ -4145,6 +4210,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             thread={thread}
                             variant={rowVariant}
                             subagents={subagents}
+                            botRoom={collaborationRoomByThread.get(threadKey)}
+                            botActivityRunning={linkedBotRunningByThread.has(threadKey)}
                             navigationParent={
                               folderRow ??
                               (section === "working" ||
@@ -4245,14 +4312,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const children = (subtaskTree.children.get(threadKey) ?? []).filter(
                           (child) => !child.archivedAt,
                         );
-                        if (children.length === 0) return null;
+                        const room = collaborationRoomByThread.get(threadKey);
+                        const directSessions =
+                          projectFolders === null
+                            ? (directBotSessionsByThread.get(threadKey) ?? [])
+                            : [];
+                        if (children.length === 0 && !room && directSessions.length === 0) {
+                          return null;
+                        }
+                        const count = children.length + (room ? 1 : 0) + directSessions.length;
                         return {
                           children,
+                          room,
+                          directSessions,
                           disclosure: {
-                            count: children.length,
+                            count,
                             expanded:
                               subtaskDisclosure.byParent.get(threadKey) ??
-                              selectedSubtaskParents.has(threadKey),
+                              (room !== undefined ||
+                                directSessions.length > 0 ||
+                                selectedSubtaskParents.has(threadKey)),
+                            label:
+                              room || directSessions.length > 0
+                                ? gt(
+                                    "{count, plural, one {{count} linked session} other {{count} linked sessions}}",
+                                    { count },
+                                  )
+                                : undefined,
                             listId: `sidebar-subagents-${encodeURIComponent(threadKey)}`,
                             onToggle: toggleSubtasks,
                           },
@@ -4260,6 +4346,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       };
                       const renderSubtasks = ({
                         children,
+                        room,
+                        directSessions,
                         disclosure,
                       }: NonNullable<ReturnType<typeof subtaskBranch>>): ReactNode => (
                         <ul
@@ -4267,6 +4355,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           hidden={!disclosure.expanded}
                           className="ms-3 border-s border-sidebar-border ps-2"
                         >
+                          {disclosure.expanded && room && (
+                            <li key={`collaboration:${room.environmentId}:${room.id}`}>
+                              <CollaborationRoomSubsession
+                                environmentId={room.environmentId}
+                                room={room}
+                              />
+                            </li>
+                          )}
+                          {disclosure.expanded &&
+                            directSessions.map((session) => (
+                              <li key={`bot-direct:${session.environmentId}:${session.id}`}>
+                                <ProjectBotDirectConversationRow session={session} />
+                              </li>
+                            ))}
                           {disclosure.expanded &&
                             children.map((child) => {
                               const childKey = subtaskThreadKey(child);
@@ -4397,6 +4499,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 sectionByThreadKey.get(threadShellKey(thread))!,
                                 folderRow,
                               );
+                            }
+                            if (!folder.collapsed) {
+                              for (const project of folder.group.memberProjects) {
+                                items.push(
+                                  <ProjectBotConversationRows
+                                    key={`bot-conversations:${project.environmentId}:${project.id}`}
+                                    environmentId={project.environmentId}
+                                    projectId={project.id}
+                                    data={botConversations}
+                                  />,
+                                );
+                              }
                             }
                             if (folder.canShowMore || folder.canCollapseHistory) {
                               items.push(

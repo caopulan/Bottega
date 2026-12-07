@@ -5,6 +5,7 @@ import { cn } from "~/lib/utils";
 export interface SidebarSubagentDisclosure {
   readonly count: number;
   readonly expanded: boolean;
+  readonly label?: string | undefined;
   readonly listId: string;
   readonly onToggle: (threadKey: string, expanded: boolean) => void;
 }
@@ -22,13 +23,13 @@ export function SidebarSubagentToggle(props: {
   readonly placement: keyof typeof placements;
 }) {
   const gt = useGT();
-  const { count, expanded, listId, onToggle } = props.disclosure;
+  const { count, expanded, label, listId, onToggle } = props.disclosure;
   return (
     <button
       type="button"
-      aria-label={gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
-        count,
-      })}
+      aria-label={
+        label ?? gt("{count, plural, one {{count} subagent} other {{count} subagents}}", { count })
+      }
       aria-controls={listId}
       aria-expanded={expanded}
       className={cn(

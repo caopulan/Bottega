@@ -29,7 +29,7 @@ import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";
-import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+import { BotIcon, MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
@@ -335,6 +335,19 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       render: (record, context) =>
         record.kind === "thread" ? (
           <ThreadContextChip record={record} copyMarkdown={context.copyMarkdown} />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
+    },
+    {
+      kind: "openclaw",
+      canRender: (record) => record.kind === "openclaw",
+      render: (record, context) =>
+        record.kind === "openclaw" ? (
+          <ContextChip kind="openclaw" data-markdown-copy={context.copyMarkdown}>
+            <BotIcon aria-hidden />
+            <ContextChipLabel>@{record.label}</ContextChipLabel>
+          </ContextChip>
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

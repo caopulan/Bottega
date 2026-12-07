@@ -11,7 +11,8 @@ import type {
 } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { videoMimeType } from "@t3tools/shared/video";
-import { MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
+import { BotIcon, MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
+import type { OpenClawComposerRecord } from "@t3tools/shared/openClawComposer";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -90,7 +91,8 @@ export type ComposerDraftContextRecord =
       contextId?: ComposerContextId | undefined;
     }
   | { kind: "thread"; record: ThreadContextRecord }
-  | { kind: "environment"; record: EnvironmentContextRecord };
+  | { kind: "environment"; record: EnvironmentContextRecord }
+  | { kind: "openclaw"; record: OpenClawComposerRecord };
 
 export {
   ComposerContextActionsContext,
@@ -533,6 +535,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
     "preview-annotation",
     "thread",
     "environment",
+    "openclaw",
   ],
   handlers: [
     {
@@ -625,6 +628,16 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       render: (entry, context) =>
         entry.kind === "environment" ? (
           <EnvironmentContextChip record={entry.record} />
+        ) : (
+          <UnresolvedContextChip label={context.label} />
+        ),
+    },
+    {
+      kind: "openclaw",
+      canRender: (entry) => entry.kind === "openclaw",
+      render: (entry, context) =>
+        entry.kind === "openclaw" ? (
+          <ContextChipShell kind="openclaw" icon={<BotIcon />} label={`@${entry.record.label}`} />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),

@@ -18,6 +18,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
+import { resolveCollaborationMentions } from "@t3tools/shared/collaborationMentions";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -51,12 +52,16 @@ const decodeDiscussion = Schema.decodeUnknownSync(Schema.fromJsonString(Discussi
 const agentKey = (agent: CollaborationAgentRef) =>
   JSON.stringify([agent.environmentId, agent.bindingId, agent.agentId]);
 
-export function discussionRecipients(room: CollaborationRoom, mentions: readonly string[]) {
-  const active = room.members.filter((m) => m.mode !== "paused");
-  if (mentions.length > 0) return active.filter((m) => mentions.includes(m.id)).map((m) => m.id);
-  return active
-    .filter((m) => m.mode === "follow" || (room.members.length === 1 && m.mode === "mention"))
-    .map((m) => m.id);
+export function discussionRecipients(
+  room: CollaborationRoom,
+  mentions: readonly string[],
+  authorMemberId?: string,
+) {
+  const selected = new Set(mentions);
+  return room.members
+    .filter((member) => member.mode !== "paused" && member.id !== authorMemberId)
+    .filter((member) => selected.has(member.id))
+    .map((member) => member.id);
 }
 
 export function proposalMatches(proposal: CollaborationProposal, decision: CollaborationDecision) {
@@ -236,17 +241,6 @@ const make = Effect.gen(function* () {
             ) {
               yield* store.cancelWorkerDeliveries(current.id);
             }
-            // A user-stopped/cancelled run is only a visible notice. It cannot start
-            // any further discussion or action by itself.
-            if (
-              (run.status === "completed" || run.status === "failed") &&
-              !shell.latestRunStopRequested
-            ) {
-              yield* store.enqueue(
-                id,
-                current.members.filter((m) => m.mode === "follow").map((m) => m.id),
-              );
-            }
           }
         }),
       ),
@@ -309,8 +303,7 @@ const make = Effect.gen(function* () {
                     "invalid",
                     "A chat can contain at most 16 Bots.",
                   );
-                const mode: CollaborationMemberMode =
-                  current.workerThreadId === null ? "mention" : "follow";
+                const mode: CollaborationMemberMode = "mention";
                 const invited: string[] = [];
                 for (const entry of agents) {
                   const memberId = yield* store.upsertMember(roomId, entry.agent, entry.name, mode);
@@ -332,7 +325,30 @@ const make = Effect.gen(function* () {
                       text: `You have joined the existing Worker “${shell.title}”. It is ${shell.activeRunId ? "currently running" : "idle"}. Future results will appear in this chat. Discuss and propose the next Worker instruction; T3 dispatches it automatically.`,
                       mentions: invited,
                     });
-                    yield* store.enqueue(noticeId, invited);
+                  }
+                }
+                if (input.kind === "attach" && input.text) {
+                  const withMembers = yield* store.readRoom(roomId);
+                  const targets = new Set(agents.map((entry) => agentKey(entry.agent)));
+                  const mentions = withMembers.members
+                    .filter((member) => targets.has(agentKey(member.agent)))
+                    .map((member) => member.id);
+                  const messageId = yield* collaborationId(
+                    "human-message",
+                    roomId,
+                    input.requestId,
+                  );
+                  if (
+                    yield* store.addMessage({
+                      id: messageId,
+                      roomId,
+                      author: { kind: "user", name: "You" },
+                      kind: "chat",
+                      text: input.text,
+                      mentions,
+                    })
+                  ) {
+                    yield* store.enqueue(messageId, discussionRecipients(withMembers, mentions));
                   }
                 }
                 yield* store.touchRoom(roomId);
@@ -570,7 +586,12 @@ const make = Effect.gen(function* () {
             .map((entry) => `${entry.author.name}: ${entry.text.slice(0, 1500)}`)
             .join("\n")
             .slice(-28_000);
-          const prompt = `Read-only T3 collaboration. Discuss the visible information; do not claim to execute work. ${current.workerThreadId ? "If a new worker instruction is useful, propose it. T3 dispatches the proposal to the Worker automatically." : ""}\n\nRecent room messages:\n${visible}\n\nCurrent message from ${source.author.name}:\n${source.text.slice(0, 16_000)}`;
+          const roster = current.members
+            .map(
+              (member) => `${member.name}: @${member.id} (OpenClaw agent: ${member.agent.agentId})`,
+            )
+            .join("\n");
+          const prompt = `Read-only T3 collaboration. Discuss the visible information; do not claim to execute work. Only explicitly mentioned participants are invoked. To hand off, include the participant's exact @handle in your visible reply. You cannot invoke yourself. ${current.workerThreadId ? "If a new worker instruction is useful, propose it. T3 dispatches the proposal to the Worker automatically." : ""}\n\nParticipants:\n${roster}\n\nRecent shared room messages:\n${visible}\n\nCurrent message from ${source.author.name}:\n${source.text.slice(0, 16_000)}`;
           discussion = {
             deliveryId: row.id,
             roomId: current.id,
@@ -696,9 +717,12 @@ const make = Effect.gen(function* () {
             });
             return null;
           }
-          if (value.text.trim())
-            yield* store.addMessage({
-              id: yield* collaborationId("bot-reply", row.id),
+          if (value.text.trim()) {
+            const text = value.text.trim();
+            const messageId = yield* collaborationId("bot-reply", row.id);
+            const mentions = resolveCollaborationMentions(text, updated.members);
+            const added = yield* store.addMessage({
+              id: messageId,
               roomId: current.id,
               author: {
                 kind: "bot",
@@ -707,9 +731,30 @@ const make = Effect.gen(function* () {
                 name: recipient.name,
               },
               kind: "chat",
-              text: value.text,
-              mentions: [],
+              text,
+              mentions,
             });
+            const recipients = discussionRecipients(updated, mentions, recipient.id);
+            if (added && recipients.length > 0) {
+              const budget = yield* store.botHandoffBudget(current.id);
+              if (budget.canContinue) {
+                yield* store.enqueue(messageId, recipients);
+              } else {
+                yield* store.addMessage({
+                  id: yield* collaborationId(
+                    "handoff-limit",
+                    current.id,
+                    String(budget.rootOrdinal),
+                  ),
+                  roomId: current.id,
+                  author: { kind: "system", name: "T3" },
+                  kind: "notice",
+                  text: "Automatic Bot handoffs paused. Mention a Bot to continue.",
+                  mentions: [],
+                });
+              }
+            }
+          }
           let proposal: CollaborationProposal | null = null;
           if (updated.workerThreadId && value.proposal?.trim()) {
             const id = yield* collaborationId("proposal", row.id);

@@ -1,20 +1,14 @@
-import {
-  filterCollaborationRooms,
-  findWorkerCollaborationRoom,
-  partitionCollaborationProposals,
-} from "@t3tools/client-runtime/collaboration";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { StackActions, useNavigation, useNavigationState } from "@react-navigation/native";
+import { filterCollaborationRooms } from "@t3tools/client-runtime/collaboration";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { useNavigationState } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { useProjects } from "../../../state/entities";
-import { useEnvironmentQuery } from "../../../state/query";
-import { serverEnvironment } from "../../../state/server";
 import { Notice, useOpenClawNavigation } from "../openclaw/controls";
 import { useMobileCollaborationDirectory } from "./shared";
 
@@ -58,7 +52,11 @@ export function CollaborationDirectoryRows(props: {
   if (!directory.supported) return null;
   if (!directory.data) return compact ? null : <Notice text={directory.error} />;
 
-  const rooms = filterCollaborationRooms(directory.data.rooms, { query, archived });
+  const rooms = filterCollaborationRooms(directory.data.rooms, {
+    query,
+    archived,
+    projectId: "none",
+  }).filter((room) => room.workerThreadId === null);
   if (rooms.length === 0) return null;
   const shownRooms = compact ? rooms.slice(0, 5) : rooms;
 
@@ -142,72 +140,6 @@ export function CollaborationDirectoryRows(props: {
           </RowPressable>
         );
       })}
-    </View>
-  );
-}
-
-export function CollaborationWorkerCard(props: {
-  readonly env: EnvironmentId;
-  readonly threadId: ThreadId;
-}) {
-  const { env, threadId } = props;
-  const gt = useGT();
-  const navigation = useNavigation();
-  const directory = useMobileCollaborationDirectory(env);
-  const room = directory.data ? findWorkerCollaborationRoom(directory.data.rooms, threadId) : null;
-  const liveRoom = useEnvironmentQuery(
-    room && !room.archived
-      ? serverEnvironment.collaborationRoom({
-          environmentId: env,
-          input: { roomId: room.id, limit: 20 },
-        })
-      : null,
-  );
-
-  if (!room || room.archived) return null;
-
-  const pendingCount = partitionCollaborationProposals(liveRoom.data?.proposals ?? [], threadId)
-    .pending.length;
-  const running = room.members.some((member) => member.state === "running");
-
-  return (
-    <View className="pb-1">
-      <Pressable
-        accessibilityRole="button"
-        className="min-h-[44px] android:min-h-[48px] justify-center rounded-lg bg-subtle px-3 py-1.5"
-        onPress={() =>
-          navigation.dispatch(
-            StackActions.push("ThreadCollaboration", {
-              environmentId: env,
-              threadId,
-            }),
-          )
-        }
-      >
-        <View className="flex-row items-center justify-between gap-2">
-          <AppText numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-sm">
-            {room.title}
-          </AppText>
-          {pendingCount > 0 ? (
-            <AppText className="text-xs font-t3-semibold text-warning-foreground">
-              {gt("{count, plural, one {{count} proposal} other {{count} proposals}}", {
-                count: pendingCount,
-              })}
-            </AppText>
-          ) : null}
-        </View>
-        <AppText numberOfLines={1} className="text-xs text-foreground-muted">
-          {[
-            gt("{count, plural, one {{count} bot} other {{count} bots}}", {
-              count: room.members.length,
-            }),
-            running ? gt("Running") : null,
-            room.lastMessage,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </AppText>
-      </Pressable>
     </View>
   );
 }

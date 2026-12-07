@@ -316,6 +316,43 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
             }),
           ]),
         );
+        if (!receipt.runId) throw new Error("Assignment run was not admitted.");
+        yield* Effect.promise(() =>
+          gateway.request("agent.wait", { runId: receipt.runId, timeoutMs: 10_000 }),
+        );
+        const followUp = {
+          bindingId: gateway.binding.id,
+          agentId: "main",
+          projectId,
+          sourceThreadId,
+          requestId: "assignment-linked-follow-up",
+          instruction: "Continue the project review",
+          reuseSession: true,
+        };
+        const resumed = yield* assignments.assign({ gateway, operations }, followUp);
+        expect(resumed.sessionKey).toBe(receipt.sessionKey);
+        expect(resumed.sessionId).toBe(receipt.sessionId);
+        expect(yield* assignments.assign({ gateway, operations }, followUp)).toEqual(resumed);
+        const activity = makeOpenClawActivity();
+        yield* Effect.promise(() => activity.load(gateway.request));
+        const sessions = yield* assignments.linkedSessions(
+          gateway.binding.id,
+          activity.sessionStatus,
+        );
+        expect(sessions).toMatchObject([
+          { sessionKey: receipt.sessionKey, sessionId: receipt.sessionId, sourceThreadId },
+        ]);
+        expect((yield* assignments.linkedSessions(null, () => undefined))[0]?.status).toBe(
+          "unavailable",
+        );
+        const resumedChat = yield* Effect.promise(() =>
+          operations.chat({ ...target, sessionKey: receipt.sessionKey }, false),
+        );
+        expect(
+          resumedChat.messages.filter(
+            (message) => message.role === "user" && message.text.startsWith(followUp.instruction),
+          ),
+        ).toHaveLength(1);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer).pipe(

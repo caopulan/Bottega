@@ -12,8 +12,6 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { CollaborationWorkerBar } from "./collaboration/CollaborationDirectorySection";
-import { OpenClawSourceCards } from "./openclaw/OpenClawProjectWork";
 import { Textarea } from "../ui/textarea";
 
 export function BotSourceCards({
@@ -32,12 +30,6 @@ export function BotSourceCards({
   const gt = useGT();
   return (
     <>
-      <CollaborationWorkerBar environmentId={environmentId} threadId={threadId} />
-      <OpenClawSourceCards
-        env={environmentId}
-        threadId={threadId}
-        enabled={offersBots(config) && config?.openClawBots === true}
-      />
       {q.data?.items.length ? (
         <div className="mx-auto w-full max-w-3xl space-y-1 px-3">
           {q.data.items.map((i) => (

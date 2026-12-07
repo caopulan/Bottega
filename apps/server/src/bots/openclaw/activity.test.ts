@@ -25,6 +25,19 @@ it("uses the Gateway run status for unread failures and acknowledges them on rea
   expect(activity.sessionStatus("main", main.key)).toBeUndefined();
 });
 
+it("keeps the Bot running until every direct and room-owned native session has finished", () => {
+  const activity = makeOpenClawActivity();
+  activity.apply({ session: { ...main, hasActiveRun: true } });
+  activity.apply({
+    session: { ...main, key: "agent:main:t3:group:room", hasActiveRun: true },
+  });
+  expect(activity.agentRunning("main")).toBe(true);
+  activity.apply({ session: { ...main, hasActiveRun: false } });
+  expect(activity.agentRunning("main")).toBe(true);
+  activity.apply({ session: { ...main, key: "agent:main:t3:group:room" } });
+  expect(activity.agentRunning("main")).toBe(false);
+});
+
 it("keeps running ahead of failure and does not report suppressed or stopped runs as failures", () => {
   const activity = makeOpenClawActivity();
   activity.apply({ session: { ...main, status: "failed", hasActiveRun: true } });

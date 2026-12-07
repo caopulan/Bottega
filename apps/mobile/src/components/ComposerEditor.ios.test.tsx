@@ -158,6 +158,8 @@ import {
 } from "../state/use-composer-drafts";
 import { ComposerEditor } from "./ComposerEditor";
 import type { ComposerEditorHandle } from "../native/T3ComposerEditor.types";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
 
 const DRAFT_KEY = "environment:thread";
 
@@ -335,4 +337,35 @@ it("translates the unavailable suffix on a missing context chip in the active la
   };
   const tokens = JSON.parse(documentPayload.tokensJson) as Array<{ label: string }>;
   expect(tokens).toEqual([expect.objectContaining({ label: "Notes · nicht verfügbar" })]);
+});
+
+it("keeps controlled OpenClaw chips available without a thread draft", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const record = openClawComposerRecord({
+    label: "main",
+    bindingId: "gateway",
+    agentId: "main",
+    memberId: "member",
+  });
+  const value = formatComposerContextReference(record);
+  const root = createRoot(document.createElement("div"));
+  await using _root = { [Symbol.asyncDispose]: async () => act(() => root.unmount()) };
+  await act(async () =>
+    root.render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <ComposerEditor
+          value={value}
+          context={{ version: 1, records: [record] }}
+          onChangeText={() => {}}
+        />
+      </RegistryContext.Provider>,
+    ),
+  );
+
+  const documentPayload = JSON.parse(native.props!.controlledDocumentJson) as {
+    tokensJson: string;
+  };
+  expect(JSON.parse(documentPayload.tokensJson)).toEqual([
+    expect.objectContaining({ type: "context", label: "main" }),
+  ]);
 });

@@ -347,6 +347,14 @@
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"
     },
+    "./collaborationMentions": {
+      "types": "./src/collaborationMentions.ts",
+      "import": "./src/collaborationMentions.ts"
+    },
+    "./openClawComposer": {
+      "types": "./src/openClawComposer.ts",
+      "import": "./src/openClawComposer.ts"
+    },
     "./diffExcerpt": {
       "types": "./src/diffExcerpt.ts",
       "import": "./src/diffExcerpt.ts"

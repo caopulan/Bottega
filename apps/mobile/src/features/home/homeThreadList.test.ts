@@ -263,6 +263,82 @@ describe("home project scopes", () => {
 });
 
 describe("home project folders", () => {
+  it("places a project Bot chat once and expands its linked room by default", () => {
+    const environmentId = EnvironmentId.make("local");
+    const projectId = ProjectId.make("project");
+    const threadId = ThreadId.make("worker");
+    const projects = buildHomeProjectScopes({
+      projects: [makeProject({ environmentId, id: projectId, title: "Project" })],
+      environmentId: null,
+      projectGroupingMode: "separate",
+    });
+    const now = "2026-06-02T00:00:00.000Z";
+    const layout = buildThreadListV2Items({
+      threads: [makeThread({ environmentId, id: threadId, projectId, title: "Worker" })],
+      environmentId: null,
+      searchQuery: "",
+      now,
+    });
+    const room = {
+      id: "room",
+      environmentId,
+      projectId,
+      workerThreadId: threadId,
+      title: "Review room",
+      archived: false,
+      createdAt: 1,
+      updatedAt: 1,
+      members: [],
+      lastMessage: null,
+    };
+    const input = {
+      now,
+      items: buildThreadListV2ListItems({ items: layout.items, pendingTasks: [] }),
+      projects,
+      collapsedProjectKeys: new Set<string>(),
+      selectedProjectKey: null,
+      selectedThreadKey: null,
+      searching: false,
+      botConversations: {
+        rooms: [room, { ...room, id: "archived", archived: true }],
+        sessions: [
+          {
+            id: "direct",
+            environmentId,
+            projectId,
+            sourceThreadId: threadId,
+            bindingId: "gateway",
+            agentId: "reviewer",
+            sessionKey: "agent:reviewer:t3-project-one",
+            sessionId: "native-session",
+            title: "Review",
+            status: "running" as const,
+            preview: "",
+            runId: "run",
+            createdAt: 1,
+          },
+        ],
+      },
+    };
+    const rows = buildHomeProjectFolderItems(input);
+    const sourceIndex = rows.findIndex(
+      (row) => row.type === "v2-thread" && row.item.thread.id === threadId,
+    );
+    expect(rows[sourceIndex + 1]).toMatchObject({ type: "v2-bot-room", room: { id: "room" } });
+    expect(rows.filter((row) => row.type === "v2-bot-direct")).toHaveLength(1);
+    const collapsed = buildHomeProjectFolderItems({
+      ...input,
+      collapsedRoomParents: new Set([`${environmentId}:${threadId}`]),
+    });
+    expect(collapsed.some((row) => row.type === "v2-bot-room")).toBe(false);
+    expect(collapsed.filter((row) => row.type === "v2-bot-direct")).toHaveLength(1);
+    expect(buildHomeProjectFolderItems(input).some((row) => row.type === "v2-bot-room")).toBe(true);
+    expect(
+      buildHomeProjectFolderItems({ ...input, flat: true }).filter(
+        (row) => row.type === "v2-bot-room",
+      ),
+    ).toHaveLength(1);
+  });
   it("collapses a project without hiding the selected thread, and leaves search results flat", () => {
     const environmentId = EnvironmentId.make("environment-folders");
     const projects = buildHomeProjectScopes({

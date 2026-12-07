@@ -7,7 +7,6 @@ import {
   type CollaborationAgentRef,
   type CollaborationDirectory,
   type CollaborationMember,
-  type CollaborationMemberMode,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -107,16 +106,6 @@ export function useMobileAvailableCollaborationAgents(
             ?.label,
         },
   );
-}
-
-export function useMobileMemberModeLabels(): Record<CollaborationMemberMode, string> {
-  const gt = useGT();
-  return {
-    mention: gt("On @mention"),
-    follow: gt("Follow room"),
-    silent: gt("Silent observer"),
-    paused: gt("Paused"),
-  };
 }
 
 export function useMobileMemberStateLabels(): Record<CollaborationMember["state"], string> {

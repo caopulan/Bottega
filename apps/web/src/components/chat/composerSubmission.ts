@@ -1,5 +1,6 @@
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { hasOpenClawComposerReferences } from "@t3tools/shared/openClawComposer";
 import { msg } from "gt-react";
 
 import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
@@ -41,6 +42,9 @@ export function getComposerSubmissionValidationMessage(
   options: ComposerSubmissionInput,
   resolve: MessageResolver = m,
 ): string | null {
+  if (hasOpenClawComposerReferences(options.prompt)) {
+    return resolve(msg("OpenClaw recipients must be sent through the Bot conversation."));
+  }
   return options.submissionTarget === "provider-turn"
     ? getComposerPromptLengthValidationMessage(options.providerInput ?? options.prompt, resolve)
     : null;

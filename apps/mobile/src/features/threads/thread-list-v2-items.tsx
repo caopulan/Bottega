@@ -1,3 +1,7 @@
+import {
+  MobileCollaborationRoomAccessory,
+  type MobileCollaborationRoomDisclosure,
+} from "../bots/ProjectBotConversationRow";
 import { resolveSidebarSessionFrame } from "@t3tools/client-runtime/state/sidebar-presentation";
 import { SidebarSessionFrame } from "./SidebarSessionFrame";
 import { useAtomValue } from "@effect/atom-react";
@@ -725,6 +729,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly thread: EnvironmentThreadShell;
   readonly variant: "card" | "slim";
   readonly hasQueuedMessages?: boolean;
+  readonly botActivityRunning?: boolean;
+  readonly botRoomDisclosure?: MobileCollaborationRoomDisclosure | undefined;
   readonly snoozed?: boolean;
   readonly pinned?: boolean;
   readonly wokeAt: string | null;
@@ -847,7 +853,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const selected = props.selected === true;
   const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
 
-  const status = resolveThreadListV2RowStatus(thread);
+  const status = resolveThreadListV2RowStatus({
+    ...thread,
+    linkedBotRunning: props.botActivityRunning,
+  });
   const isUnread = threadHasUnseenCompletion(thread);
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
   const showsWoke = status === "ready" && props.wokeAt !== null;
@@ -910,8 +919,22 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     () => [
       ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
       ...(showsWoke ? [{ name: "dismissWoke", label: gt("Dismiss Woke notification") }] : []),
+      ...(props.botRoomDisclosure
+        ? [
+            {
+              name: "toggleBotRoom",
+              label: props.botRoomDisclosure.collapsed
+                ? gt("Expand bot room")
+                : gt("Collapse bot room"),
+            },
+            {
+              name: "openBotRoom",
+              label: gt("Open {title}", { title: props.botRoomDisclosure.room.title }),
+            },
+          ]
+        : []),
     ],
-    [gt, prBadgeLabel, showsWoke],
+    [gt, prBadgeLabel, showsWoke, props.botRoomDisclosure],
   );
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
@@ -1421,6 +1444,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
         if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
+        if (event.nativeEvent.actionName === "toggleBotRoom") props.botRoomDisclosure?.onToggle();
+        if (event.nativeEvent.actionName === "openBotRoom") props.botRoomDisclosure?.onOpen();
       }}
       onPress={() => {
         close();
@@ -1490,6 +1515,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         >
           {thread.title}
         </Text>
+        {props.botRoomDisclosure && (
+          <MobileCollaborationRoomAccessory {...props.botRoomDisclosure} />
+        )}
         {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
         {pinnedRow ? (
           <SymbolView

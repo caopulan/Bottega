@@ -72,6 +72,7 @@ export function ComposerEditor({
 }: ComposerEditorProps) {
   const gt = useGT();
   const draft = useComposerDraft(draftKey ?? null);
+  const context = props.context ?? draft.context;
   const readResetGeneration = useComposerDraftResetGeneration(draftKey ?? null);
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const preferredEnterBehavior = AsyncResult.isSuccess(preferencesResult)
@@ -171,11 +172,11 @@ export function ComposerEditor({
     }
   };
   const clipboardFragment =
-    environmentId && draft.context
+    environmentId && context
       ? encodeComposerContextFragment({
           version: 1,
           source: { environmentId },
-          records: draft.context.records.map((record) => {
+          records: context.records.map((record) => {
             if (!("attachmentId" in record)) return record;
             const attachment = draft.attachments.find((entry) => entry.id === record.attachmentId);
             return {
@@ -199,9 +200,7 @@ export function ComposerEditor({
   const selectedSkill = selectedSkillName
     ? props.skills?.find((skill) => skill.name === selectedSkillName)
     : undefined;
-  const record = draft.context?.records.find(
-    (entry) => entry.contextId === selectedReference?.contextId,
-  );
+  const record = context?.records.find((entry) => entry.contextId === selectedReference?.contextId);
   const removeSelected =
     props.readOnly || props.editable === false
       ? undefined
@@ -251,13 +250,13 @@ export function ComposerEditor({
         onSubmit={importing ? undefined : props.onSubmit}
         clipboardFragment={clipboardFragment ?? undefined}
         onPasteContext={(clipboard) => void pasteContext(clipboard)}
-        context={draft.context}
+        context={context}
         onContextPress={(selection) => {
           if (chipsInert) {
             onInertChipPress?.();
             return;
           }
-          const path = composerMentionPath(selection.source, draft.context);
+          const path = composerMentionPath(selection.source, context);
           if (path && onOpenMention) {
             onOpenMention(path);
             return;
@@ -267,7 +266,7 @@ export function ComposerEditor({
             Dialog.alert(model.label, enrichedModelDetails(model));
             return;
           }
-          const document = composerDocumentAttachment(selection.source, draft.context);
+          const document = composerDocumentAttachment(selection.source, context);
           if (document && onOpenAttachment) {
             onOpenAttachment(document);
             return;
@@ -344,7 +343,7 @@ export function ComposerEditor({
           }}
           environmentId={environmentId ?? draft.project?.environmentId}
           projectId={draft.project?.projectId}
-          records={draft.context?.records}
+          records={context?.records}
           attachments={draft.attachments}
           onClose={() => setSelected(null)}
           onRemove={removeSelected}

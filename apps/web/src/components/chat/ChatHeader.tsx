@@ -16,7 +16,11 @@ import {
 import { T, useGT, Var } from "gt-react";
 import { ConversationTitleButton } from "./ChatHeaderBar";
 import { ShowAiOpenButton } from "./ShowAiActions";
-import { useCollaborationSupported } from "../bots/collaboration/shared";
+import { useCollaborationDirectory, useCollaborationSupported } from "../bots/collaboration/shared";
+import {
+  collaborationRoomRunning,
+  findWorkerCollaborationRoom,
+} from "@t3tools/client-runtime/collaboration";
 import { Button } from "../ui/button";
 import { ListTree, MessagesSquareIcon } from "lucide-react";
 import {
@@ -107,6 +111,17 @@ export const ChatHeader = memo(function ChatHeader({
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
   const canReadShowAi = useEnvironmentScope(activeThreadEnvironmentId, AuthAccessWriteScope);
   const canCollaborate = useCollaborationSupported(activeThreadEnvironmentId);
+  const collaboration = useCollaborationDirectory(
+    activeThreadEnvironmentId,
+    isServerThread && canCollaborate,
+  );
+  const collaborationRoom = findWorkerCollaborationRoom(
+    collaboration.data?.rooms ?? [],
+    activeThreadId,
+  );
+  const collaborationRunning = collaborationRoom
+    ? collaborationRoomRunning(collaborationRoom)
+    : false;
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -439,11 +454,18 @@ export const ChatHeader = memo(function ChatHeader({
           type="button"
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Bot room")}
-          title={gt("Bot room")}
+          aria-label={
+            collaborationRunning ? `${gt("Bot room")} · ${gt("Running")}` : gt("Bot room")
+          }
+          title={collaborationRoom?.title ?? gt("Bot room")}
           onClick={() => useRightPanelStore.getState().open(activeThreadRef, "collaboration")}
         >
-          <MessagesSquareIcon />
+          <span className="relative inline-flex">
+            <MessagesSquareIcon />
+            {collaborationRunning && (
+              <span className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-info" />
+            )}
+          </span>
         </Button>
       ) : null}
       {isServerThread && canReadShowAi ? (

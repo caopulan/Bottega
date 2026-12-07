@@ -88,7 +88,11 @@ const make = Effect.gen(function* () {
   const memberRows = (
     roomId?: string,
   ) => sql<MemberRow>`SELECT id,room_id AS roomId,environment_id AS environmentId,binding_id AS bindingId,agent_id AS agentId,
-    name,mode,session_key AS sessionKey,session_id AS sessionId,state FROM collaboration_members WHERE removed_at IS NULL AND
+    name,mode,session_key AS sessionKey,session_id AS sessionId,
+    CASE WHEN mode!='paused' AND state!='offline' AND EXISTS (
+      SELECT 1 FROM collaboration_deliveries d WHERE d.member_id=collaboration_members.id AND d.state IN ('pending','sending')
+    ) THEN 'running' ELSE state END AS state
+    FROM collaboration_members WHERE removed_at IS NULL AND
     ${roomId === undefined ? sql`1` : sql`room_id=${roomId}`} ORDER BY rowid`;
   const rooms = Effect.fn("CollaborationStore.rooms")(function* () {
     const [rows, members] = yield* Effect.all([roomRows(), memberRows()]);
@@ -194,7 +198,7 @@ const make = Effect.gen(function* () {
     mode: CollaborationMemberMode,
   ) {
     yield* sql`UPDATE collaboration_members SET mode=${mode} WHERE id=${memberId} AND room_id=${roomId} AND removed_at IS NULL`;
-    if (mode === "paused" || mode === "silent") {
+    if (mode === "paused") {
       yield* sql`UPDATE collaboration_deliveries SET state='cancelled' WHERE member_id=${memberId} AND state IN ('pending','sending')`;
       yield* sql`UPDATE collaboration_members SET state='ready' WHERE id=${memberId} AND state='running'`;
     }
@@ -262,6 +266,22 @@ const make = Effect.gen(function* () {
       FROM collaboration_messages WHERE id=${id}`;
     if (!row) return yield* collaborationFailure("missing", "Message no longer exists.");
     return message(row);
+  });
+  const botHandoffBudget = Effect.fn("CollaborationStore.botHandoffBudget")(function* (
+    roomId: string,
+  ) {
+    const [root] = yield* sql<{ ordinal: number }>`
+      SELECT ordinal FROM collaboration_messages
+      WHERE room_id=${roomId} AND json_extract(author_json,'$.kind')='user' AND mentions_json!='[]'
+      ORDER BY ordinal DESC LIMIT 1`;
+    const ordinal = root?.ordinal ?? 0;
+    const [count] = yield* sql<{ replies: number }>`
+      SELECT COUNT(*) AS replies FROM (
+        SELECT ordinal FROM collaboration_messages
+        WHERE room_id=${roomId} AND ordinal>${ordinal} AND json_extract(author_json,'$.kind')='bot'
+        LIMIT 32
+      )`;
+    return { rootOrdinal: ordinal, canContinue: (count?.replies ?? 0) < 32 };
   });
   const setDelivery = (id: string, state: "sending" | "done" | "failed" | "cancelled") =>
     sql`UPDATE collaboration_deliveries SET state=${state} WHERE id=${id} AND state IN ('pending','sending')`;
@@ -352,6 +372,7 @@ const make = Effect.gen(function* () {
     enqueue,
     nextDelivery,
     getMessage,
+    botHandoffBudget,
     setDelivery,
     setDeliveryInput,
     deliveryIsSending,

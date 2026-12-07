@@ -3,7 +3,8 @@ import { useNavigationState } from "@react-navigation/native";
 import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { View } from "react-native";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
@@ -12,6 +13,7 @@ import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { Notice, useOpenClawNavigation } from "./controls";
 import { SidebarSessionFrame } from "../../threads/SidebarSessionFrame";
+import { OpenClawSessionList } from "./OpenClawSessions";
 
 export function useGatewayLabels() {
   const gt = useGT();
@@ -22,6 +24,119 @@ export function useGatewayLabels() {
     offline: gt("Disconnected"),
     pairing: gt("Approve the T3 device in OpenClaw"),
   };
+}
+
+function CompactAgentRow({
+  env,
+  bindingId,
+  agent,
+  drawer,
+  environmentLabel,
+  selected,
+  status,
+  frame,
+  scopes,
+}: {
+  readonly env: EnvironmentId;
+  readonly bindingId: string;
+  readonly agent: ReturnType<typeof openClawDirectoryRows>[number];
+  readonly drawer: boolean;
+  readonly environmentLabel?: string | undefined;
+  readonly selected: boolean;
+  readonly status?: string | undefined;
+  readonly frame?: "approval" | "failed" | "done" | "working" | undefined;
+  readonly scopes: readonly string[];
+}) {
+  const gt = useGT();
+  const go = useOpenClawNavigation(env);
+  const [manualExpanded, setManualExpanded] = useState<boolean | undefined>(undefined);
+  const expanded = manualExpanded ?? selected;
+  const selectedSession = useNavigationState((state) => {
+    const route = state.routes[state.index];
+    if (
+      route?.name !== "OpenClawWorkspace" ||
+      !route.params ||
+      !("sessionKey" in route.params) ||
+      typeof route.params.sessionKey !== "string"
+    ) {
+      return undefined;
+    }
+    return route.params.sessionKey;
+  });
+  return (
+    <View>
+      <View className="flex-row items-center">
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={[agent.label, status].filter(Boolean).join(", ")}
+          accessibilityState={{ selected }}
+          className={`min-h-[44px] android:min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 ${selected ? "bg-thread-selected" : ""} ${frame ? "overflow-hidden" : ""}`}
+          onPress={() =>
+            go({
+              view: "chat",
+              bindingId,
+              agentId: agent.agentId,
+              sessionKey: agent.sessionKey,
+              title: agent.label,
+            })
+          }
+        >
+          {frame && <SidebarSessionFrame kind={frame} active={false} />}
+          <SymbolView
+            name="robot"
+            size={16}
+            tintColorClassName={
+              drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+            }
+          />
+          <AppText
+            numberOfLines={1}
+            className={
+              drawer
+                ? "min-w-0 flex-1 text-sm font-t3-medium text-drawer-foreground"
+                : "min-w-0 flex-1 text-sm font-t3-medium"
+            }
+          >
+            {agent.label}
+          </AppText>
+          {environmentLabel && (
+            <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
+              {environmentLabel}
+            </AppText>
+          )}
+          {agent.status === "running" && status && (
+            <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
+          )}
+        </RowPressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Bot chats") + " · " + agent.label}
+          accessibilityState={{ expanded }}
+          onPress={() => setManualExpanded(!expanded)}
+          className="size-9 items-center justify-center"
+        >
+          <SymbolView
+            name={expanded ? "chevron.down" : "chevron.right"}
+            size={12}
+            tintColorClassName="accent-foreground-muted"
+          />
+        </Pressable>
+      </View>
+      {expanded && (
+        <View className="pl-6">
+          <OpenClawSessionList
+            env={env}
+            target={{ bindingId, agentId: agent.agentId }}
+            mainKey={agent.sessionKey}
+            scopes={scopes}
+            selected={selected ? selectedSession : undefined}
+            compact
+            drawer={drawer}
+          />
+        </View>
+      )}
+    </View>
+  );
 }
 
 export function OpenClawDirectoryRows({
@@ -104,41 +219,18 @@ export function OpenClawDirectoryRows({
               />
             );
           return (
-            <RowPressable
+            <CompactAgentRow
               key={agent.agentId}
-              accessibilityRole="button"
-              accessibilityLabel={[agent.label, status].filter(Boolean).join(", ")}
-              accessibilityState={{ selected: selectedAgent === agent.agentId }}
-              className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${selectedAgent === agent.agentId ? "bg-thread-selected" : ""} ${frame ? "overflow-hidden" : ""}`}
-              onPress={open}
-            >
-              {frame && <SidebarSessionFrame kind={frame} active={false} />}
-              <SymbolView
-                name="robot"
-                size={16}
-                tintColorClassName={
-                  drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-                }
-              />
-              <AppText
-                numberOfLines={1}
-                className={
-                  drawer
-                    ? "min-w-0 flex-1 text-sm font-t3-medium text-drawer-foreground"
-                    : "min-w-0 flex-1 text-sm font-t3-medium"
-                }
-              >
-                {agent.label}
-              </AppText>
-              {environmentLabel && (
-                <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
-                  {environmentLabel}
-                </AppText>
-              )}
-              {agent.status === "running" && status && (
-                <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
-              )}
-            </RowPressable>
+              env={env}
+              bindingId={bindingId}
+              agent={agent}
+              drawer={drawer}
+              environmentLabel={environmentLabel}
+              selected={selectedAgent === agent.agentId}
+              status={status}
+              frame={frame}
+              scopes={data.scopes}
+            />
           );
         })}
     </View>

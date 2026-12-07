@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Link, useMatch } from "@tanstack/react-router";
+import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
 import { sidebarStatusHasFlow } from "@t3tools/client-runtime/state/sidebar-presentation";
 import type { EnvironmentId, OpenClawDirectory } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { SettingsIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useEnvironment } from "~/state/environments";
@@ -14,6 +14,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../../ui/button";
 import openClawLogo from "../../mcp/logos/openclaw.png";
 import { OpenClawConnection } from "./OpenClawConnection";
+import { OpenClawSessionList } from "./OpenClawSessionList";
 import { agentSearch, ClawActivity, ClawNotice, useClawDirectory } from "./shared";
 
 type Directory = typeof OpenClawDirectory.Type;
@@ -35,12 +36,14 @@ function OpenClawProjectRow({
   agent,
   compact,
   hostLabel,
+  scopes,
 }: {
   env: EnvironmentId;
   bindingId: string;
   agent: ReturnType<typeof openClawDirectoryRows>[number];
   compact: boolean;
   hostLabel?: string | undefined;
+  scopes: readonly string[];
 }) {
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -65,7 +68,10 @@ function OpenClawProjectRow({
         : agent.status === "unread"
           ? gt("New message")
           : null;
-  return (
+  const navigate = useNavigate();
+  const [manualExpanded, setManualExpanded] = useState<boolean | undefined>(undefined);
+  const expanded = manualExpanded ?? active;
+  const row = (
     <Link
       ref={hasFrameFlow ? observeVisibleAnimation : undefined}
       to="/bots"
@@ -78,13 +84,49 @@ function OpenClawProjectRow({
       data-sidebar-row={frame ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
       data-session-status={frame}
       data-session-flow={hasFrameFlow ? "" : undefined}
-      className={`relative flex min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
+      className={`relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
     >
       <ClawAvatar small={compact} />
       <span className="min-w-0 truncate font-medium">{agent.label}</span>
       {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
       {agent.status === "running" && <ClawActivity status="running" />}
     </Link>
+  );
+  if (!compact) return row;
+  return (
+    <div>
+      <div className="flex min-w-0 items-center">
+        {row}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt("Bot chats") + " · " + agent.label}
+          aria-expanded={expanded}
+          onClick={() => setManualExpanded(!expanded)}
+        >
+          {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
+        </Button>
+      </div>
+      {expanded && (
+        <div className="ml-5 border-l border-sidebar-border pl-1.5">
+          <OpenClawSessionList
+            target={{ env, agent: { bindingId, agentId: agent.agentId } }}
+            mainKey={agent.sessionKey}
+            scopes={scopes}
+            selected={search?.conversation}
+            onOpen={(sessionKey) =>
+              void navigate({
+                to: "/bots",
+                search: agentSearch(
+                  { env, agent: { bindingId, agentId: agent.agentId } },
+                  sessionKey,
+                ),
+              })
+            }
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -124,6 +166,7 @@ export function OpenClawDirectoryRows({
       agent={agent}
       compact={compact}
       hostLabel={hostLabel}
+      scopes={directory.scopes}
     />
   ));
 }
