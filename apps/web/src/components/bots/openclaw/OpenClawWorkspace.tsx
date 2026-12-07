@@ -72,10 +72,13 @@ export function OpenClawWorkspace(
         })
       : null,
   );
+  const currentSession = sessions.data?.sessions.find((s) => s.key === conversation);
   const conversationTitle =
     conversation === mainKey
-      ? "main"
-      : sessions.data?.sessions.find((s) => s.key === conversation)?.title || conversation;
+      ? gt("Main", { $context: "main OpenClaw conversation" })
+      : currentSession
+        ? currentSession.title || gt("New conversation")
+        : conversation;
   const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId, conversation]);
   const [saved, save] = useLocalStorage(
     "t3.openClawPanel.tabs:" + storageKey,
@@ -289,6 +292,7 @@ export function OpenClawWorkspace(
                   <div className="@container min-h-0 flex-1 overflow-y-auto p-3">
                     {section === "sessions" ? (
                       <OpenClawSessionList
+                        key={JSON.stringify([env, agent.bindingId, agent.agentId])}
                         target={props}
                         mainKey={mainKey}
                         mainStatus={currentAgent?.mainStatus}
