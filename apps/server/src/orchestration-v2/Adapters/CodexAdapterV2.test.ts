@@ -8438,15 +8438,27 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         scenario: "codex-bg-stop-untracked",
         entries: [
           ...backgroundExecTranscript.entries.slice(0, -1),
+          ...backgroundTerminalLive(4),
           { type: "runtime_exit", status: "success" },
         ],
       });
-      const localTranscript = yield* decodeReplayTranscriptJson(
-        (yield* encodeReplayTranscriptJson(staleTranscript)).replaceAll(
-          yield* encodeStringJson("/workspace"),
-          yield* encodeStringJson(cwd),
+      const localTranscript = withConfigReads(
+        yield* decodeReplayTranscriptJson(
+          (yield* encodeReplayTranscriptJson(staleTranscript)).replaceAll(
+            yield* encodeStringJson("/workspace"),
+            yield* encodeStringJson(cwd),
+          ),
         ),
+        "Background stop untracked",
       );
+      const exitAllowed = yield* Deferred.make<void>();
+      const replayDriver = yield* CodexReplay.makeReplayDriver(localTranscript, {
+        // Hold the final response and process exit until the original run has settled.
+        beforeEmitInbound: (entry) =>
+          entry.label === "list-live-background-terminals"
+            ? Deferred.await(exitAllowed)
+            : Effect.void,
+      });
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       for (const args of [
         ["init", "--quiet"],
@@ -8489,6 +8501,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           Stream.runHead,
           Effect.forkChild({ startImmediately: true }),
         );
+        const interrupted = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "turn-item.updated" &&
+              event.payload.threadId === threadId &&
+              event.payload.type === "command_execution" &&
+              event.payload.status === "interrupted",
+          ),
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make("start-background-stop-untracked"),
@@ -8502,7 +8525,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         });
         yield* worker.drain();
         yield* Fiber.join(settled);
-        yield* worker.drain();
+        // Provider exit can enqueue a separate recovery run. Observe cleanup before running that work.
+        yield* Deferred.succeed(exitAllowed, undefined);
+        yield* Fiber.join(interrupted);
+        assert.isNull((yield* Ref.get(replayDriver.state)).failure);
         // regression: #37290 the command stayed running, and the thread waiting, until Stop.
         const projection = yield* orchestrator.getThreadProjection(threadId);
         assert.deepEqual(
@@ -8521,7 +8547,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ProviderReplayHarness.layerWithRegistry(
             { name: "codex-background-stop-untracked", runtimePolicyOverride: { cwd } },
             CodexAdapterV2Testkit.layer({
-              transcript: withConfigReads(localTranscript, "Background stop untracked"),
+              transcript: localTranscript,
+              driver: replayDriver,
             }),
             { runEffectWorker: false },
           ),
