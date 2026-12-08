@@ -348,7 +348,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       );
       for (const [version, expected] of [
         ["0.0.1", null],
-        [packageJson.version, { kind: "npm-global", prefix }],
+        [packageJson.version, { kind: "npm-global", prefix: yield* fs.realPath(prefix) }],
       ] as const) {
         yield* fs.writeFileString(
           path.join(packageRoot, "package.json"),
