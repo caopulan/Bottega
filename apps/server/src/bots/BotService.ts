@@ -12,13 +12,13 @@ import {
   type BotWorkState,
   type ModelSelection,
   type RuntimeMode,
-} from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
-import { parseGitRemoteRepository } from "@t3tools/shared/git";
+} from "@renaissancemind/contracts";
+import { randomUuidV4 } from "@renaissancemind/provider-core/server/randomUuid";
+import { subagentResultForRun } from "@renaissancemind/provider-core/server/subagentProjection";
+import { parseGitRemoteRepository } from "@renaissancemind/shared/git";
 import * as Git from "../vcs/GitVcsDriver.ts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { resolveProjectSettings } from "@renaissancemind/shared/projectSettings";
+import { resolveNewThreadModelSelection } from "@renaissancemind/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,7 +28,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
 
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as AttachmentClaims from "../orchestration-v2/AttachmentClaims.ts";
@@ -676,6 +676,6 @@ const make = Effect.gen(function* () {
   };
 });
 export class BotService extends Context.Service<BotService, Effect.Success<typeof make>>()(
-  "t3/bots/BotService",
+  "bottega/bots/BotService",
 ) {}
 export const layer = Layer.effect(BotService, make);

@@ -1,4 +1,4 @@
-import type { SidebarStatusGroup } from "@t3tools/client-runtime/state/sidebar-status-summary";
+import type { SidebarStatusGroup } from "@renaissancemind/client-runtime/state/sidebar-status-summary";
 import { msg } from "gt-react-native";
 import { m, type MessageResolver } from "../i18n/messages";
 import type { SubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";

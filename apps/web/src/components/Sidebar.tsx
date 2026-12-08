@@ -1,7 +1,7 @@
-import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
+import { nextSidebarHistoryLimit } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { buildSubtaskTree, subtaskThreadKey } from "../sidebarSubtasks";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@renaissancemind/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
@@ -9,12 +9,12 @@ import {
   type EnvironmentId,
   type ProjectCustomGroup,
   type ScopedProjectRef,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   buildCustomProjectGroups,
   type CustomProjectGroupSummary,
-} from "@t3tools/client-runtime/state/custom-project-groups";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+} from "@renaissancemind/client-runtime/state/custom-project-groups";
+import type { EnvironmentServerConfig } from "@renaissancemind/client-runtime/connection";
 import {
   dropThreadContext,
   endThreadContextDrag,
@@ -40,31 +40,34 @@ import {
   canSnooze,
   effectiveSnoozed,
   threadWokeAt,
-} from "@t3tools/client-runtime/state/thread-settled";
+} from "@renaissancemind/client-runtime/state/thread-settled";
 import {
   asLaunchingThread,
   createInboxReturnTracker,
   isThreadWorking,
-} from "@t3tools/client-runtime/state/thread-inbox";
-import { activeThreadSortKey, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+} from "@renaissancemind/client-runtime/state/thread-inbox";
+import {
+  activeThreadSortKey,
+  sortSettledThreads,
+} from "@renaissancemind/client-runtime/state/thread-sort";
 import {
   nextShownOrder,
   threadSearchMatchKey,
   threadSearchSubject,
   type ShownOrder,
-} from "@t3tools/client-runtime/state/thread-search";
-import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
+} from "@renaissancemind/client-runtime/state/thread-search";
+import { foldSearchQuery, rankMessageMatches } from "@renaissancemind/shared/paletteSearch";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
   threadRuntimeCanArchive,
   type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
+} from "@renaissancemind/client-runtime/state/models";
 import {
   parseScopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
   scopedThreadKey,
-} from "@t3tools/client-runtime/environment";
+} from "@renaissancemind/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
   isPromotableSubagentThread,
@@ -72,11 +75,11 @@ import {
   ProjectId,
   type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   resolveListedAncestorThreadRef,
   type OlderSettledScope,
-} from "@t3tools/client-runtime/state/threads";
+} from "@renaissancemind/client-runtime/state/threads";
 
 import {
   CheckIcon,
@@ -110,7 +113,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/state/runtime";
 import { isElectron } from "../env";
 import {
   resolveShortcutCommand,
@@ -127,8 +130,8 @@ import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
-} from "@t3tools/client-runtime/state/project-grouping";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+} from "@renaissancemind/client-runtime/state/project-grouping";
+import { isScratchProject } from "@renaissancemind/client-runtime/state/projects";
 import {
   buildSidebarProjectPickerEntries,
   projectGroupsSpanEnvironments,
@@ -194,7 +197,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import { threadCanStartHandoff } from "@renaissancemind/client-runtime/state/peerLinks";
 import {
   openThreadWorkspaceDialog,
   readThreadWorkspaceMoveAvailability,
@@ -282,7 +285,7 @@ import type { SidebarStatusGroupKind } from "./sidebar/sidebarStatusSummary";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
-import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { threadChipCopyTarget } from "@renaissancemind/client-runtime/thread-reference";
 import { Button } from "./ui/button";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
@@ -299,7 +302,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
-import { isBotExecutionThread, offersOpenClawBots } from "@t3tools/contracts";
+import { isBotExecutionThread, offersOpenClawBots } from "@renaissancemind/contracts";
 import { BotSidebar } from "./bots/BotSidebar";
 import {
   ProjectBotConversationRow,
@@ -320,7 +323,7 @@ import {
   sidebarConversationKey,
   type SidebarBotSession,
   type SidebarConversation,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";

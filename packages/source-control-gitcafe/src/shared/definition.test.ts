@@ -1,4 +1,4 @@
-import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
+import { recognizeRemoteWith } from "@renaissancemind/source-control-core/shared/definition";
 import { describe, expect, it } from "vite-plus/test";
 
 import { canonicalizePullRequestUrl, definition, parsePullRequestUrl } from "./definition.ts";
@@ -44,7 +44,7 @@ describe("GitCafe change request URLs", () => {
     for (const path of ["pull", "pulls"]) {
       expect(parse(`https://git.cafe/PingDotGG/T3Code/${path}/23897`), path).toEqual({
         host: "git.cafe",
-        repository: "pingdotgg/t3code",
+        repository: "caopulan/bottega",
         number: 23897,
         repositoryUrl: "https://git.cafe/PingDotGG/T3Code",
       });
@@ -60,9 +60,9 @@ describe("GitCafe change request URLs", () => {
     for (const url of [
       "https://github.com/team/repo/pull/7",
       "https://forge.example/team/repo/pulls/7",
-      "https://git.cafe/pingdotgg/t3code/issues/23897",
-      "https://git.cafe/pingdotgg/t3code/pull/abc",
-      "https://git.cafe/pingdotgg/t3code",
+      "https://git.cafe/caopulan/bottega/issues/23897",
+      "https://git.cafe/caopulan/bottega/pull/abc",
+      "https://git.cafe/caopulan/bottega",
     ]) {
       expect(parse(url), url).toBeNull();
     }

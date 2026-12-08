@@ -771,7 +771,7 @@ export class OpenClawError extends Schema.TaggedError<OpenClawError>()("OpenClaw
     return {
       unconfigured: "Connect an OpenClaw Gateway first.",
       disconnected: "The OpenClaw Gateway is disconnected.",
-      pairing: "Approve the T3 device on the OpenClaw Gateway.",
+      pairing: "Approve the Bottega device on the OpenClaw Gateway.",
       forbidden: "OpenClaw denied this operation.",
       invalid: "OpenClaw could not accept this request.",
       conflict: "OpenClaw changed since this view was opened. Reload and try again.",

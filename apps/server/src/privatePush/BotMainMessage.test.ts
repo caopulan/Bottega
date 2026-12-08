@@ -1,4 +1,4 @@
-import { EnvironmentId, PRIVATE_PUSH_APNS_PAYLOAD_BYTES } from "@t3tools/contracts";
+import { EnvironmentId, PRIVATE_PUSH_APNS_PAYLOAD_BYTES } from "@renaissancemind/contracts";
 import { expect, it } from "vite-plus/test";
 import { botMessageNotification, type BotMainMessage } from "./BotMainMessage.ts";
 

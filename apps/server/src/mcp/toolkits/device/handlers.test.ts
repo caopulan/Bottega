@@ -1,4 +1,4 @@
-import type { DeviceHostSummary } from "@t3tools/contracts";
+import type { DeviceHostSummary } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "@effect/vitest";
 
@@ -63,10 +63,10 @@ describe("device tool helpers", () => {
     const text = agentDeviceQuickStart(
       device,
       ["--session", "thread-1", "--config", "/tmp/host.json"],
-      "/tmp/t3 tools/agent-device",
+      "/tmp/RenaissanceMind/agent-device",
     );
     expect(text).toContain(
-      "'/tmp/t3 tools/agent-device' snapshot -i --session thread-1 --config /tmp/host.json",
+      "'/tmp/RenaissanceMind/agent-device' snapshot -i --session thread-1 --config /tmp/host.json",
     );
     expect(text).not.toContain("  agent-device ");
     expect(text).not.toContain("is on PATH");

@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentAvatar, type EnvironmentId, withEnvironmentAvatar } from "@t3tools/contracts";
+import {
+  EnvironmentAvatar,
+  type EnvironmentId,
+  withEnvironmentAvatar,
+} from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";

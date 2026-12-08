@@ -3,9 +3,9 @@ import {
   receivePanelMessage,
   type PanelMessage,
   type OpenClawPanelView,
-} from "@t3tools/client-runtime/openClawPanel";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { OpenClawPanelPage } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/openClawPanel";
+import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
+import type { OpenClawPanelPage } from "@renaissancemind/contracts";
 import { useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ensureLocalApi } from "~/localApi";
@@ -23,8 +23,8 @@ import { ClawNotice, type AgentTarget } from "./shared";
 
 const loadDocument = (files: boolean) =>
   files
-    ? import("@t3tools/client-runtime/openClawPanel/files.html?raw")
-    : import("@t3tools/client-runtime/openClawPanel/document.html?raw");
+    ? import("@renaissancemind/client-runtime/openClawPanel/files.html?raw")
+    : import("@renaissancemind/client-runtime/openClawPanel/document.html?raw");
 
 type Props = AgentTarget & {
   page: OpenClawPanelPage;

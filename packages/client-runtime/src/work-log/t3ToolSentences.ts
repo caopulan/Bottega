@@ -1,8 +1,8 @@
 import { msg } from "gt-i18n";
 
 /**
- * Whole sentences for each T3 MCP tool row, keyed by the tool's labels from
- * `@t3tools/shared/t3McpToolPresentation`. Resolve with `{ status }`, and for
+ * Whole sentences for each Bottega MCP tool row, keyed by the tool's labels from
+ * `@renaissancemind/shared/t3McpToolPresentation`. Resolve with `{ status }`, and for
  * `changeRequest` also `{ changeRequest, number }`.
  */
 export interface T3ToolSentence {
@@ -253,15 +253,15 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "Create\nCreating\nCreated\nT3 threads",
     {
       detail: msg(
-        "{status, select, inProgress {Creating T3 threads} completed {Created T3 threads} failed {Failed to create T3 threads} declined {Declined to create T3 threads} stopped {Stopped creating T3 threads} other {Creating T3 threads}}",
+        "{status, select, inProgress {Creating Bottega threads} completed {Created Bottega threads} failed {Failed to create Bottega threads} declined {Declined to create Bottega threads} stopped {Stopped creating Bottega threads} other {Creating Bottega threads}}",
       ),
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na Bottega thread",
     {
       detail: msg(
-        "{status, select, inProgress {Starting a T3 thread} completed {Started a T3 thread} failed {Failed to start a T3 thread} declined {Declined to start a T3 thread} stopped {Stopped starting a T3 thread} other {Starting a T3 thread}}",
+        "{status, select, inProgress {Starting a Bottega thread} completed {Started a Bottega thread} failed {Failed to start a Bottega thread} declined {Declined to start a Bottega thread} stopped {Stopped starting a Bottega thread} other {Starting a Bottega thread}}",
       ),
     },
   ],
@@ -269,31 +269,31 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "List\nListing\nListed\nT3 threads",
     {
       detail: msg(
-        "{status, select, inProgress {Listing T3 threads} completed {Listed T3 threads} failed {Failed to list T3 threads} declined {Declined to list T3 threads} stopped {Stopped listing T3 threads} other {Listing T3 threads}}",
+        "{status, select, inProgress {Listing Bottega threads} completed {Listed Bottega threads} failed {Failed to list Bottega threads} declined {Declined to list Bottega threads} stopped {Stopped listing Bottega threads} other {Listing Bottega threads}}",
       ),
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na Bottega thread",
     {
       detail: msg(
-        "{status, select, inProgress {Reading a T3 thread} completed {Read a T3 thread} failed {Failed to read a T3 thread} declined {Declined to read a T3 thread} stopped {Stopped reading a T3 thread} other {Reading a T3 thread}}",
+        "{status, select, inProgress {Reading a Bottega thread} completed {Read a Bottega thread} failed {Failed to read a Bottega thread} declined {Declined to read a Bottega thread} stopped {Stopped reading a Bottega thread} other {Reading a Bottega thread}}",
       ),
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a Bottega thread",
     {
       detail: msg(
-        "{status, select, inProgress {Sending to a T3 thread} completed {Sent to a T3 thread} failed {Failed to send to a T3 thread} declined {Declined to send to a T3 thread} stopped {Stopped sending to a T3 thread} other {Sending to a T3 thread}}",
+        "{status, select, inProgress {Sending to a Bottega thread} completed {Sent to a Bottega thread} failed {Failed to send to a Bottega thread} declined {Declined to send to a Bottega thread} stopped {Stopped sending to a Bottega thread} other {Sending to a Bottega thread}}",
       ),
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a Bottega thread",
     {
       detail: msg(
-        "{status, select, inProgress {Waiting for a T3 thread} completed {Waited for a T3 thread} failed {Failed to wait for a T3 thread} declined {Declined to wait for a T3 thread} stopped {Stopped waiting for a T3 thread} other {Waiting for a T3 thread}}",
+        "{status, select, inProgress {Waiting for a Bottega thread} completed {Waited for a Bottega thread} failed {Failed to wait for a Bottega thread} declined {Declined to wait for a Bottega thread} stopped {Stopped waiting for a Bottega thread} other {Waiting for a Bottega thread}}",
       ),
     },
   ],
@@ -314,10 +314,10 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Bottega thread",
     {
       detail: msg(
-        "{status, select, inProgress {Interrupting a T3 thread} completed {Requested an interrupt of a T3 thread} failed {Failed to interrupt a T3 thread} declined {Declined to interrupt a T3 thread} stopped {Stopped interrupting a T3 thread} other {Interrupting a T3 thread}}",
+        "{status, select, inProgress {Interrupting a Bottega thread} completed {Requested an interrupt of a Bottega thread} failed {Failed to interrupt a Bottega thread} declined {Declined to interrupt a Bottega thread} stopped {Stopped interrupting a Bottega thread} other {Interrupting a Bottega thread}}",
       ),
     },
   ],
@@ -693,7 +693,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "Update\nUpdating\nUpdated\nT3 thread metadata",
     {
       detail: msg(
-        "{status, select, inProgress {Updating T3 thread metadata} completed {Updated T3 thread metadata} failed {Failed to update T3 thread metadata} declined {Declined to update T3 thread metadata} stopped {Stopped updating T3 thread metadata} other {Updating T3 thread metadata}}",
+        "{status, select, inProgress {Updating Bottega thread metadata} completed {Updated Bottega thread metadata} failed {Failed to update Bottega thread metadata} declined {Declined to update Bottega thread metadata} stopped {Stopped updating Bottega thread metadata} other {Updating Bottega thread metadata}}",
       ),
     },
   ],

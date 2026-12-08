@@ -1,4 +1,4 @@
-import type { ProjectCustomGroup, ProjectIconOverride } from "@t3tools/contracts";
+import type { ProjectCustomGroup, ProjectIconOverride } from "@renaissancemind/contracts";
 import { T, useGT } from "gt-react";
 import { lazy, Suspense, useRef, useState } from "react";
 

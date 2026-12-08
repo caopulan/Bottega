@@ -1,5 +1,5 @@
-import { filterCollaborationRooms } from "@t3tools/client-runtime/collaboration";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { filterCollaborationRooms } from "@renaissancemind/client-runtime/collaboration";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useNavigationState } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";

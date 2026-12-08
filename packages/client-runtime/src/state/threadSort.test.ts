@@ -1,4 +1,4 @@
-import { RunId } from "@t3tools/contracts";
+import { RunId } from "@renaissancemind/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

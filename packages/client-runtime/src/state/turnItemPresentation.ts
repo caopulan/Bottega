@@ -3,7 +3,7 @@ import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_INPUT as WORKSPACE_PREPARATION_INPUT,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 import type { ThreadStructureTurnItem } from "./models.ts";
 

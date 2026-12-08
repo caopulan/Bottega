@@ -10,12 +10,12 @@ import type {
   ContextTurn,
   RunId,
   ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   contextKindLabels,
   contextSourceLabels,
   submittedContextPrompt,
-} from "@t3tools/client-runtime/state/context-details";
+} from "@renaissancemind/client-runtime/state/context-details";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { useEnvironmentQuery } from "../../../state/query";
 import ChatMarkdown from "../../ChatMarkdown";

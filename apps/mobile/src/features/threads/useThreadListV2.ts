@@ -1,8 +1,8 @@
-import { type OlderSettledScope } from "@t3tools/client-runtime/state/threads";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { type OlderSettledScope } from "@renaissancemind/client-runtime/state/threads";
+import { effectiveSnoozed } from "@renaissancemind/client-runtime/state/thread-settled";
 import type { HomeProjectScope } from "../home/homeThreadList";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { EnvironmentId } from "@renaissancemind/contracts";
+import type { SnoozePresetSetting } from "@renaissancemind/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useSyncExternalStore } from "react";
 

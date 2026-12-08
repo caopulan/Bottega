@@ -1,4 +1,4 @@
-import { GrokBotExport, GROK_BOT_EXPORT_MAX_BYTES } from "@t3tools/contracts";
+import { GrokBotExport, GROK_BOT_EXPORT_MAX_BYTES } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 

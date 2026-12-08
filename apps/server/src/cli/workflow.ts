@@ -1,5 +1,5 @@
-import { WorkflowHook, WorkflowRunStatus } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { WorkflowHook, WorkflowRunStatus } from "@renaissancemind/contracts";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -279,7 +279,7 @@ const signalCommand = Command.make("signal", {
             );
       yield* withThreadTools(
         // Named on the answer to a question it sends.
-        { ...flags, json: false, clientLabel: threadTitle || "t3 workflow signal" },
+        { ...flags, json: false, clientLabel: threadTitle || "bottega workflow signal" },
         Effect.fn("cli.workflow.signal")(function* (tools) {
           const { delivery } = yield* tools.call(
             "t3_workflow",

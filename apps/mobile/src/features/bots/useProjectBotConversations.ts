@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -13,7 +13,7 @@ import {
   projectBotRoomKey,
   projectBotConversationsFromDirectories,
   type ProjectBotConversationData,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 
 const directories = Atom.family((key: string) => {
   const ids = JSON.parse(key) as EnvironmentId[];

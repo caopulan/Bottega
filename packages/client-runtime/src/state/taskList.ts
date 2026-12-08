@@ -1,4 +1,4 @@
-import type { OrchestrationV2PlanArtifact, RunId } from "@t3tools/contracts";
+import type { OrchestrationV2PlanArtifact, RunId } from "@renaissancemind/contracts";
 import type { ThreadStructure } from "./shell.ts";
 
 export type TaskListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;

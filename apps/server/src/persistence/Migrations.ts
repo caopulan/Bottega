@@ -8,7 +8,7 @@ import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
-} from "@t3tools/shared/databaseMigrationLog";
+} from "@renaissancemind/shared/databaseMigrationLog";
 import {
   reconciledV2PreviewHistory,
   reconcileV2PreviewMigration,

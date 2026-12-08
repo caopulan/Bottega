@@ -12,15 +12,14 @@ process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 // The private bundle keeps its identity in both signing modes. Paid-team builds can
-// opt into WidgetKit/ActivityKit without enabling T3 Connect or unrelated extensions.
+// opt into WidgetKit/ActivityKit without enabling Bottega Connect or unrelated extensions.
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const iosWorkspaceWidgetsEnabled = !isIosPersonalTeamBuild;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
 
-const personalTeamBundleIdentifier =
-  repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim() || "app.chunqiu.t3.mobile";
+const personalTeamBundleIdentifier = repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 
 // Compiled into the native project. Without a relay, Observe's native side could dispatch to
@@ -31,11 +30,12 @@ const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
 
 if (
-  !personalTeamBundleIdentifier ||
+  isIosPersonalTeamBuild &&
+  personalTeamBundleIdentifier &&
   !IOS_BUNDLE_IDENTIFIER_PATTERN.test(personalTeamBundleIdentifier)
 ) {
   throw new Error(
-    "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code when T3CODE_IOS_PERSONAL_TEAM=1.",
+    "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.bottega when T3CODE_IOS_PERSONAL_TEAM=1.",
   );
 }
 
@@ -80,27 +80,24 @@ const RELEASE_ASSETS = {
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "T3 Code Dev",
-    scheme: "t3code-dev",
-    iosBundleIdentifier: "com.t3tools.t3code.dev",
-    androidPackage: "com.t3tools.t3code.dev",
-    relyingParty: "clerk.t3.codes",
+    appName: "Bottega Dev",
+    scheme: "bottega-dev",
+    iosBundleIdentifier: "ai.renaissancemind.bottega.dev",
+    androidPackage: "ai.renaissancemind.bottega.dev",
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "T3 Code Preview",
-    scheme: "t3code-preview",
-    iosBundleIdentifier: "com.t3tools.t3code.preview",
-    androidPackage: "com.t3tools.t3code.preview",
-    relyingParty: "clerk.t3.codes",
+    appName: "Bottega Preview",
+    scheme: "bottega-preview",
+    iosBundleIdentifier: "ai.renaissancemind.bottega.preview",
+    androidPackage: "ai.renaissancemind.bottega.preview",
     assets: PREVIEW_ASSETS,
   },
   production: {
-    appName: "T3 Code",
-    scheme: "t3code",
-    iosBundleIdentifier: "com.t3tools.t3code",
-    androidPackage: "com.t3tools.t3code",
-    relyingParty: "clerk.t3.codes",
+    appName: "Bottega",
+    scheme: "bottega",
+    iosBundleIdentifier: "ai.renaissancemind.bottega",
+    androidPackage: "ai.renaissancemind.bottega",
     assets: RELEASE_ASSETS,
   },
 } as const;
@@ -119,7 +116,8 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
-const iosBundleIdentifier = personalTeamBundleIdentifier;
+const iosBundleIdentifier =
+  (isIosPersonalTeamBuild && personalTeamBundleIdentifier) || variant.iosBundleIdentifier;
 
 const dmSansFonts = {
   regular: "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
@@ -229,10 +227,10 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
 const config: ExpoConfig = {
-  name: "T3 Chunqiu",
-  slug: "t3-chunqiu",
+  name: variant.appName,
+  slug: "bottega",
   platforms: ["ios", "android"],
-  scheme: "t3-chunqiu",
+  scheme: variant.scheme,
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.3.0",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
@@ -269,10 +267,10 @@ const config: ExpoConfig = {
         NSAllowsArbitraryLoads: true,
       },
       NSLocalNetworkUsageDescription:
-        "Allow T3 Code to connect to T3 Code servers on your local network or tailnet.",
+        "Allow Bottega to connect to Bottega servers on your local network or tailnet.",
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
-      NSPhotoLibraryAddUsageDescription: "Allow T3 Code to save images to your photo library.",
+      NSPhotoLibraryAddUsageDescription: "Allow Bottega to save images to your photo library.",
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio", "fetch"],
       BGTaskSchedulerPermittedIdentifiers: [`${iosBundleIdentifier}.thread-refresh`],
@@ -292,7 +290,7 @@ const config: ExpoConfig = {
   },
   android: {
     icon: variant.assets.appIcon,
-    package: "app.chunqiu.t3.mobile",
+    package: variant.androidPackage,
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
@@ -381,7 +379,7 @@ const config: ExpoConfig = {
     [
       "expo-audio",
       {
-        microphonePermission: "Allow T3 Code to use your microphone for voice input.",
+        microphonePermission: "Allow Bottega to use your microphone for voice input.",
         recordAudioAndroid: true,
         enableBackgroundPlayback: false,
         enableBackgroundRecording: false,
@@ -391,7 +389,7 @@ const config: ExpoConfig = {
       "expo-camera",
       {
         cameraPermission:
-          "Allow T3 Code to use your camera to scan pairing QR codes and attach photos to conversations.",
+          "Allow Bottega to use your camera to scan pairing QR codes and attach photos to conversations.",
         microphonePermission: false,
         barcodeScannerEnabled: true,
         recordAudioAndroid: false,
@@ -402,7 +400,7 @@ const config: ExpoConfig = {
       {
         photosPermission: false,
         // `false` makes this plugin add RECORD_AUDIO to blockedPermissions, breaking Android dictation.
-        microphonePermission: "Allow T3 Code to use your microphone for voice input.",
+        microphonePermission: "Allow Bottega to use your microphone for voice input.",
       },
     ],
     [

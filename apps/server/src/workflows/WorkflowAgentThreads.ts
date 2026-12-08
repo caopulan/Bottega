@@ -7,13 +7,13 @@ import {
   ProviderInstanceId,
   type RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
-} from "@t3tools/provider-core/server/subagentProjection";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+} from "@renaissancemind/provider-core/server/subagentProjection";
+import { resolveProjectSettings } from "@renaissancemind/shared/projectSettings";
+import { resolveNewThreadModelSelection } from "@renaissancemind/shared/usageLimits";
 import * as Digest from "effect/crypto/Digest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

@@ -11,19 +11,19 @@ import {
   type Project,
   type ServerProvider,
   type UsageLimitSourceSnapshots,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   projectThreadAwarenessV2,
   subagentAwaitsUser,
   type SubagentRequestAwareness,
-} from "@t3tools/shared/agentAwareness";
+} from "@renaissancemind/shared/agentAwareness";
 import {
   collectLimitAccounts,
   collectLimitPools,
   type LimitAccount,
   type LimitPoolWindow,
   type LimitPresentations,
-} from "@t3tools/shared/usageLimits";
+} from "@renaissancemind/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
@@ -435,7 +435,7 @@ export function buildWorkspaceLiveActivityProps(input: {
   readonly checkedAt: number;
   readonly urlScheme?: string;
 }): WorkspaceLiveActivityPropsPayload {
-  const scheme = input.urlScheme ?? "t3-chunqiu";
+  const scheme = input.urlScheme ?? "bottega";
   const usageUrl = `${scheme}://settings/usage?tab=limits`;
   const homeUrl = `${scheme}://`;
   const threadUrl = (threadId: string) =>

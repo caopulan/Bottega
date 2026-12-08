@@ -1,5 +1,5 @@
 import { Link, useMatch } from "@tanstack/react-router";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useAtom } from "@effect/atom-react";

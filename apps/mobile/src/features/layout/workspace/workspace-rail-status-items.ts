@@ -1,7 +1,7 @@
 import {
   SIDEBAR_STATUS_GROUP_PRIORITY,
   type SidebarStatusGroupKind,
-} from "@t3tools/client-runtime/state/sidebar-status-summary";
+} from "@renaissancemind/client-runtime/state/sidebar-status-summary";
 import type { StackHeaderMenuIOS } from "react-native-screens";
 import type { NativeWorkspaceRailItem } from "../../../native/workspace-rail-status-context";
 

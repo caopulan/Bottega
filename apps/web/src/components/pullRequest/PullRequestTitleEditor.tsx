@@ -1,9 +1,9 @@
 import { flushSync } from "react-dom";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDetail, PullRequestRef } from "@t3tools/contracts";
+import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
+import type { EnvironmentId, PullRequestDetail, PullRequestRef } from "@renaissancemind/contracts";
 import { msg, T, useGT } from "gt-react";
 import { useRef, useState } from "react";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { sourceControlClients } from "@renaissancemind/client-runtime/source-control-clients";
 
 import { m } from "~/i18n/messages";
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -15,7 +15,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestDetailTitleRow } from "./PullRequestDetailLayout";
 import { PullRequestEditButton } from "./PullRequestEditButton";
 import { readableFailure } from "./pullRequestDetail.logic";
-import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
+import { canEditPullRequestChangeRequest } from "@renaissancemind/client-runtime/pull-request-editing";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
 

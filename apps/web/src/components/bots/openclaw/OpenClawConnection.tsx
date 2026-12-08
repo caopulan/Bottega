@@ -1,8 +1,8 @@
-import { hasSavedOpenClawCredential } from "@t3tools/client-runtime/openClawChat";
+import { hasSavedOpenClawCredential } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
-import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
-import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import { fetchRemoteEnvironmentDescriptor } from "@renaissancemind/client-runtime/environment";
+import { layerRemoteHttpClient } from "@renaissancemind/client-runtime/rpc";
+import { isLoopbackHost } from "@renaissancemind/shared/preview";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import {
@@ -10,7 +10,7 @@ import {
   type EnvironmentId,
   type OpenClawDirectory,
   type OpenClawConfigure,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { ExternalLinkIcon, PlugIcon } from "lucide-react";
 import { useState } from "react";
@@ -325,7 +325,7 @@ export function OpenClawConnection({
             <ClawNotice message={directory.detail} />
             {directory.state === "pairing" && (
               <p className="text-sm text-muted-foreground">
-                {gt("Approve this T3 device in OpenClaw to finish connecting.")}
+                {gt("Approve this Bottega device in OpenClaw to finish connecting.")}
                 <code className="block select-all py-1">{pairingCommand}</code>
                 <Button
                   type="button"

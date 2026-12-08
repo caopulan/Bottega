@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/mobile-review-diff-native",
+  "name": "@renaissancemind/mobile-review-diff-native",
   "version": "0.0.0",
   "private": true,
   "expo-module": {
@@ -10,7 +10,7 @@
     },
     "android": {
       "modules": [
-        "expo.modules.t3reviewdiff.T3ReviewDiffModule"
+        "ai.renaissancemind.bottega.reviewdiff.T3ReviewDiffModule"
       ]
     }
   }

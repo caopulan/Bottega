@@ -1,18 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
-import { toServerClock } from "@t3tools/client-runtime/clock";
+import { toServerClock } from "@renaissancemind/client-runtime/clock";
 import {
   scopeProjectRef,
   scopedProjectKey,
   scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+} from "@renaissancemind/client-runtime/environment";
+import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/models";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
-} from "@t3tools/client-runtime/state/project-grouping";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
-import type { EnvironmentId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/state/project-grouping";
+import { effectiveSnoozed } from "@renaissancemind/client-runtime/state/thread-settled";
+import { getLatestThreadForProject } from "@renaissancemind/client-runtime/state/thread-sort";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {

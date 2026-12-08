@@ -10,10 +10,10 @@ import {
   type BotAppConfigure,
   type BotAppDecision,
   type ThreadId,
-} from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+} from "@renaissancemind/contracts";
+import { randomUuidV4 } from "@renaissancemind/provider-core/server/randomUuid";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
+import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

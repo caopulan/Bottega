@@ -1,19 +1,19 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@renaissancemind/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { fileAttachmentTooLargeMessage } from "@t3tools/client-runtime/state/attachments";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { scopedThreadKey } from "@renaissancemind/client-runtime/environment";
+import { fileAttachmentTooLargeMessage } from "@renaissancemind/client-runtime/state/attachments";
+import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import type {
   DesktopPreviewAnnotationVoiceConfig,
   DesktopPreviewRecordingArtifact,
   DesktopPreviewScreenshotArtifact,
-} from "@t3tools/contracts";
-import { previewStreamDownloadUrl } from "@t3tools/client-runtime/preview/server-browser-stream";
+} from "@renaissancemind/contracts";
+import { previewStreamDownloadUrl } from "@renaissancemind/client-runtime/preview/server-browser-stream";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_BROWSER_PROFILE_ID,
@@ -24,14 +24,14 @@ import {
   DEFAULT_PREVIEW_ZOOM_FACTOR,
   PREVIEW_ZOOM_LEVELS,
   type PreviewAdjustInput,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   normalizePreviewUrl,
   isPreviewUrlNormalizationError,
   resolveAddressBarInput,
   previewPdfAssetUrl,
   resolveSearchUrlTemplate,
-} from "@t3tools/shared/preview";
+} from "@renaissancemind/shared/preview";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -1106,7 +1106,7 @@ export function PreviewView({
           ) : (
             <div className="flex h-full items-center justify-center p-8 text-center">
               <p className="max-w-sm text-sm text-muted-foreground">
-                <T>This tab is open in the T3 Code desktop app.</T>
+                <T>This tab is open in the Bottega desktop app.</T>
               </p>
             </div>
           )

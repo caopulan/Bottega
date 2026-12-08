@@ -21,7 +21,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type MouseEventHandler,
 } from "react";
-import type { ContextMenuItem, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { ContextMenuItem, ResolvedKeybindingsConfig } from "@renaissancemind/contracts";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";

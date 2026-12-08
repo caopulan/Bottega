@@ -1,6 +1,6 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/shell";
+import { resolveThreadActivityTimestamp } from "@renaissancemind/client-runtime/state/thread-sort";
+import type { EnvironmentId, ScopedThreadRef } from "@renaissancemind/contracts";
 
 const RECENT_THREAD_LIMIT = 4;
 type Candidate = Pick<

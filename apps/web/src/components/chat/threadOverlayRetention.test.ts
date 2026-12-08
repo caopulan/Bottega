@@ -1,5 +1,5 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { scopedThreadKey } from "@renaissancemind/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@renaissancemind/contracts";
 import { expect, it } from "vite-plus/test";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";

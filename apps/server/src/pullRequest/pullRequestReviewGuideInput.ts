@@ -1,6 +1,6 @@
-import type { PullRequestActivity, PullRequestDetail } from "@t3tools/contracts";
-import type { ReviewGuideGenerationInput } from "@t3tools/provider-core/server/textGeneration";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import type { PullRequestActivity, PullRequestDetail } from "@renaissancemind/contracts";
+import type { ReviewGuideGenerationInput } from "@renaissancemind/provider-core/server/textGeneration";
+import { splitsSurrogatePair } from "@renaissancemind/shared/assistantCitations";
 
 const SETTLED_REMARK_CHARS = 200;
 

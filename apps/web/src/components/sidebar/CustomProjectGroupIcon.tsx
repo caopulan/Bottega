@@ -1,4 +1,4 @@
-import type { ProjectCustomGroup } from "@t3tools/contracts";
+import type { ProjectCustomGroup } from "@renaissancemind/contracts";
 import { FolderIcon } from "lucide-react";
 import { createElement, lazy, Suspense } from "react";
 

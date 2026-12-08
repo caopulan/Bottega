@@ -4,10 +4,10 @@ import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
   providerInstanceInitials,
-} from "@t3tools/client-runtime/state/provider-instance-display";
+} from "@renaissancemind/client-runtime/state/provider-instance-display";
 
-import { kimiIcon } from "@t3tools/client-runtime/provider-clients";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { kimiIcon } from "@renaissancemind/client-runtime/provider-clients";
+import { ProviderDriverKind } from "@renaissancemind/contracts";
 import {
   AnthropicIcon,
   AntigravityIcon,

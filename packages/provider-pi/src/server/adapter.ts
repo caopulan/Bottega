@@ -1,9 +1,9 @@
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as NodeUtil from "node:util";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
-import { readToolOutputImage } from "@t3tools/shared/toolOutput";
-import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { AgentScope } from "@renaissancemind/shared/AgentScope";
+import { getModelSelectionStringOptionValue } from "@renaissancemind/shared/model";
+import { readToolOutputImage } from "@renaissancemind/shared/toolOutput";
+import { viewedImagePreviewPath } from "@renaissancemind/shared/mediaPreview";
 import * as Predicate from "effect/Predicate";
 import {
   ProviderDriverKind,
@@ -25,7 +25,7 @@ import {
   type ProviderInstanceId,
   type MessageId,
   type OrchestrationV2ProviderTurnTokenUsage,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { PiSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -44,25 +44,25 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
-import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ProviderHost from "@renaissancemind/provider-core/server/ProviderHost";
+import { providerMessageTextWithAttachmentPaths } from "@renaissancemind/provider-core/server/attachmentPrompt";
+import { mcpToolPresentation } from "@renaissancemind/provider-core/server/mcpToolPresentation";
+import * as McpProviderSessions from "@renaissancemind/provider-core/server/McpProviderSessions";
 import { parsePiCompactCommand, type PiCompactCommand } from "./commands.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { mergeProviderInstanceEnvironment } from "@renaissancemind/provider-core/server/instanceEnvironment";
+import * as IdAllocator from "@renaissancemind/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@renaissancemind/provider-core/server/ProviderAdapter";
+import * as ProviderContinuationRequests from "@renaissancemind/provider-core/server/ProviderContinuationRequests";
 import {
   ProviderAdapterDriverCreateError,
   type ProviderAdapterDriver,
   type ProviderAdapterDriverCreateInput,
-} from "@t3tools/provider-core/server/adapterDriver";
+} from "@renaissancemind/provider-core/server/adapterDriver";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
-} from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+} from "@renaissancemind/provider-core/server/failure";
+import { turnScopedSelectionTransition } from "@renaissancemind/provider-core/server/selectionTransition";
 import {
   findReportedPiModel,
   makePiRpcConnection,
@@ -3352,7 +3352,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           // Pi before 0.99 acknowledges a handled extension command without a disposition.
           const disposition = recordString(result, "disposition");
           if (disposition !== undefined && disposition !== "handled") {
-            return yield* protocolError("T3 Code's Pi extension did not apply the service tier");
+            return yield* protocolError("Bottega's Pi extension did not apply the service tier");
           }
           serviceTierMayBeSet = serviceTier !== null;
         }

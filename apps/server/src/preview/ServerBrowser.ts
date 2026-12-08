@@ -48,15 +48,15 @@ import {
   ThreadId,
   SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   type PreviewAppearancePreference,
-} from "@t3tools/contracts";
-import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
-import { showAiWorkbenchTarget } from "@t3tools/shared/showAiPageLink";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+} from "@renaissancemind/contracts";
+import { AgentScope, agentScopeLauncherScript } from "@renaissancemind/shared/AgentScope";
+import { showAiWorkbenchTarget } from "@renaissancemind/shared/showAiPageLink";
+import { writeFileStringAtomically } from "@renaissancemind/shared/atomicWrite";
 import * as ShowAi from "../showAiLibrary.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { appLinkUrl } from "@t3tools/shared/appLinks";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
-import { resolvePreviewViewport } from "@t3tools/shared/previewViewport";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
+import { appLinkUrl } from "@renaissancemind/shared/appLinks";
+import { normalizePreviewUrl } from "@renaissancemind/shared/preview";
+import { resolvePreviewViewport } from "@renaissancemind/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -422,7 +422,7 @@ export class ServerBrowser extends Context.Service<
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
   }
->()("t3/preview/ServerBrowser") {}
+>()("bottega/preview/ServerBrowser") {}
 
 interface ViewerState {
   readonly id: string;
@@ -3073,7 +3073,7 @@ const make = Effect.gen(function* () {
           throw new ServerBrowserPage.ServerBrowserOperationError({
             tag: "PreviewAutomationExecutionError",
             message:
-              "The desktop did not draw the page at the new size. Show or restore the T3 Code window and try again.",
+              "The desktop did not draw the page at the new size. Show or restore the Bottega window and try again.",
           });
         }
         // Only a read after the draw, with no page resize or load during it, measures this resize.

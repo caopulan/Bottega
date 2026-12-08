@@ -1,4 +1,4 @@
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { normalizeProviderAccentColor } from "@renaissancemind/client-runtime/state/provider-instance-display";
 import {
   CHATGPT_USAGE_URL,
   collectUsageLimitCards,
@@ -7,14 +7,14 @@ import {
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
-} from "@t3tools/shared/usageLimits";
+} from "@renaissancemind/shared/usageLimits";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
   formatResetsIn,
   resetCreditChoices,
   usageWindowDetails,
-} from "@t3tools/shared/usageLimitsCopy";
+} from "@renaissancemind/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import { AlertTriangleIcon, ExternalLinkIcon, GaugeIcon, TicketIcon } from "lucide-react";
 import {

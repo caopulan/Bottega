@@ -2,8 +2,8 @@ import {
   collaborationRoomRunning,
   collaborationRoomAvatars,
   type SidebarBotAvatar,
-} from "@t3tools/client-runtime/collaboration";
-import type { CollaborationRoom } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/collaboration";
+import type { CollaborationRoom } from "@renaissancemind/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -16,8 +16,8 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import type { HomeBotConversationListItem } from "../home/homeProjectFolders";
 import { useOpenClawNavigation } from "./openclaw/controls";
 import { OpenClawAgentAvatar } from "./openclaw/OpenClawAgentAvatar";
-import { resolveSidebarSessionFrame } from "@t3tools/client-runtime/state/sidebar-presentation";
-import { resolveSettledThreadTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { resolveSidebarSessionFrame } from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import { resolveSettledThreadTimestamp } from "@renaissancemind/client-runtime/state/thread-sort";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "../../lib/cn";

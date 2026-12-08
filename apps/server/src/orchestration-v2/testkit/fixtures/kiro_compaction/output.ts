@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@t3tools/contracts";
-import { contextSessionRecords } from "@t3tools/shared/orchestrationV2Timeline";
+import type { ProviderReplayTranscript } from "@renaissancemind/contracts";
+import { contextSessionRecords } from "@renaissancemind/shared/orchestrationV2Timeline";
 import { summarizeContextSources } from "../../../contextSources.ts";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";

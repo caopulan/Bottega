@@ -28,7 +28,7 @@ import {
   CollaborationWorkerPost,
   CollaborationReceipt,
   OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import type { OpenClawBots } from "../../../bots/openclaw/service.ts";
 import type { CollaborationService } from "../../../bots/collaboration/service.ts";
@@ -44,22 +44,22 @@ import type { BotService } from "../../../bots/BotService.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 export class BotRuntime extends Context.Reference<BotService["Service"] | null>(
-  "t3/mcp/BotRuntime",
+  "bottega/mcp/BotRuntime",
   { defaultValue: () => null },
 ) {}
 export type ProjectOpenClaw = Pick<OpenClawBots["Service"], "directory" | "assign" | "source">;
 export class OpenClawRuntime extends Context.Reference<ProjectOpenClaw | null>(
-  "t3/mcp/OpenClawRuntime",
+  "bottega/mcp/OpenClawRuntime",
   { defaultValue: () => null },
 ) {}
 export class CollaborationRuntime extends Context.Reference<Pick<
   CollaborationService["Service"],
   "readForWorker" | "postFromWorker"
-> | null>("t3/mcp/CollaborationRuntime", { defaultValue: () => null }) {}
+> | null>("bottega/mcp/CollaborationRuntime", { defaultValue: () => null }) {}
 export class CollaborationPeerRuntime extends Context.Reference<Pick<
   OpenClawBots["Service"],
   "directory" | "discuss" | "discussionProgress" | "stopDiscussion" | "collaborationStatus"
-> | null>("t3/mcp/CollaborationPeerRuntime", { defaultValue: () => null }) {}
+> | null>("bottega/mcp/CollaborationPeerRuntime", { defaultValue: () => null }) {}
 const peerCollaborationDependencies = [
   McpInvocationContext.McpInvocationContext,
   Threads.ThreadManagementService,
@@ -78,7 +78,7 @@ const CollaborationPeerRosterTool = Tool.make("t3_collaboration_peer_roster", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 const CollaborationPeerDiscussTool = Tool.make("t3_collaboration_peer_discuss", {
   description:
-    "Deliver a tool-disabled discussion message from an authenticated linked T3 environment. Returns native discussion text and an optional unapproved suggestion; cannot execute Worker instructions.",
+    "Deliver a tool-disabled discussion message from an authenticated linked Bottega environment. Returns native discussion text and an optional unapproved suggestion; cannot execute Worker instructions.",
   parameters: DiscussionPeerInput,
   success: DiscussionResult,
   failure: OrchestratorMcpFailure,

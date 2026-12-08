@@ -9,7 +9,7 @@ import {
   type ExecutionEnvironmentDescriptor,
   type Project,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -227,13 +227,13 @@ describe("PrivatePushService", () => {
           enabled: true,
           keyId: "XYZ1234567",
           teamId: "ABC1234567",
-          bundleId: "app.showai.t3.mobile",
+          bundleId: "ai.renaissancemind.bottega",
           privateKeyPem: makeP256Pem(),
         });
         const device = {
           deviceId: "duo",
           label: "Duo",
-          bundleId: "app.showai.t3.mobile",
+          bundleId: "ai.renaissancemind.bottega",
           apsEnvironment: "sandbox" as const,
           alertToken: "ab".repeat(32),
         };
@@ -316,7 +316,7 @@ describe("PrivatePushService", () => {
             enabled: true,
             teamId: "ab12cd34ef",
             keyId: "xy98zw76vu",
-            bundleId: "app.chunqiu.t3.mobile",
+            bundleId: "ai.renaissancemind.bottega",
             apsEnvironment: "sandbox",
             alertsEnabled: true,
             privateKeyPem: pem,
@@ -338,7 +338,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "My iPhone",
-              bundleId: "app.chunqiu.t3.mobile",
+              bundleId: "ai.renaissancemind.bottega",
               apsEnvironment: "sandbox",
               iosMajorVersion: 26,
               widgetPushToken: widgetToken,
@@ -364,7 +364,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "My iPhone",
-              bundleId: "app.chunqiu.t3.mobile",
+              bundleId: "ai.renaissancemind.bottega",
               apsEnvironment: "sandbox",
               issueWidgetSnapshotCredential: true,
             },
@@ -417,7 +417,7 @@ describe("PrivatePushService", () => {
             enabled: true,
             teamId: "TEAM123456",
             keyId: "KEY1234567",
-            bundleId: "app.chunqiu.t3.mobile",
+            bundleId: "ai.renaissancemind.bottega",
             apsEnvironment: "production",
             alertsEnabled: true,
             privateKeyPem: makeP256Pem(),
@@ -427,7 +427,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "iPhone 16 Pro",
-              bundleId: "app.chunqiu.t3.mobile",
+              bundleId: "ai.renaissancemind.bottega",
               apsEnvironment: "production",
               iosMajorVersion: 26,
               widgetPushToken: "11".repeat(32),
@@ -469,7 +469,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "iPhone 16 Pro",
-              bundleId: "app.chunqiu.t3.mobile",
+              bundleId: "ai.renaissancemind.bottega",
               apsEnvironment: "production",
               liveActivityUpdateToken: "44".repeat(32),
               activeActivityId: "act-1",
@@ -520,7 +520,7 @@ describe("PrivatePushService", () => {
             {
               deviceId: "iphone-1",
               label: "iPhone 16 Pro",
-              bundleId: "app.chunqiu.t3.mobile",
+              bundleId: "ai.renaissancemind.bottega",
               apsEnvironment: "production",
               liveActivityUpdateToken: "55".repeat(32),
             },

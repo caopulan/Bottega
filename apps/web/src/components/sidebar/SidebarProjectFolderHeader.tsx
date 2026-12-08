@@ -1,10 +1,10 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/models";
 import {
   mergeSidebarFolderDot,
   type SidebarBotSession,
-} from "@t3tools/client-runtime/collaboration";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ContextMenuSource } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/collaboration";
+import { scopedThreadKey, scopeThreadRef } from "@renaissancemind/client-runtime/environment";
+import type { ContextMenuSource } from "@renaissancemind/contracts";
 import {
   BotIcon,
   CheckIcon,

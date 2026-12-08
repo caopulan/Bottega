@@ -1,5 +1,5 @@
-import { OpenClawNotificationStatus, type OpenClawMessageOrigin } from "@t3tools/contracts";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { OpenClawNotificationStatus, type OpenClawMessageOrigin } from "@renaissancemind/contracts";
+import { parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

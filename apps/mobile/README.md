@@ -1,4 +1,4 @@
-# T3 Code Mobile
+# Bottega Mobile
 
 > [!NOTE]
 > To install the released app from the App Store or Google Play, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers building it from source.
@@ -8,11 +8,11 @@
 > [!NOTE]
 > Uses native modules so using Expo Go is not supported. You need to use the Expo Dev Client.
 
-The development variant loads JavaScript from Metro. Preview and production builds include a JavaScript bundle. T3 Chunqiu uses the private app identity across all three variants by default. Use a separate simulator when you want to keep another build on your device. `mobile:install` prints the bundle identifier and URL scheme for the checkout it installed.
+The development variant loads JavaScript from Metro. Preview and production builds include a JavaScript bundle. Bottega uses the private app identity across all three variants by default. Use a separate simulator when you want to keep another build on your device. `mobile:install` prints the bundle identifier and URL scheme for the checkout it installed.
 
 Run commands from `apps/mobile`.
 
-T3 Connect is optional and disabled in a fresh clone. Public configuration belongs in the
+Bottega Connect is optional and disabled in a fresh clone. Public configuration belongs in the
 repository-root `.env` or `.env.local`, not an `apps/mobile/.env` file. See
 [`../../.env.example`](../../.env.example).
 
@@ -33,7 +33,7 @@ and reuses a matching client. Otherwise it installs the build for that fingerpri
 `~/.cache/t3code/native-clients/artifacts`, then the shared task cache, and builds only when
 neither has it. A build runs in the `Mobile Dev Client` workflow (Blacksmith runners with warm
 Gradle and ccache state, and a macOS runner for iOS) when `gh` may dispatch workflows on
-`pingdotgg/t3code` and HEAD is pushed; the helper waits for the client in the shared cache.
+`caopulan/bottega` and HEAD is pushed; the helper waits for the client in the shared cache.
 Otherwise, or when HEAD lacks your native edits or `T3_NATIVE_CLIENT_BUILD=local` is set, it builds
 on this machine. Main's client is built there on every native change, so most checkouts hit. One
 iOS simulator build serves every iPhone and iPad simulator, and one APK per ABI (x86_64 or
@@ -97,7 +97,7 @@ entitlement, and native Sign in with Apple entitlement; builds without this opt-
 
 ```bash
 T3CODE_IOS_PERSONAL_TEAM=1 \
-T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.t3code.dev \
+T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.bottega.dev \
 vp run ios:dev
 ```
 
@@ -107,16 +107,16 @@ Build and install a self-contained Release app that does not need Metro:
 vp run ios:release
 ```
 
-For the private T3 Chunqiu build with a full Apple Developer team, set `T3CODE_IOS_PERSONAL_TEAM=0`
+For the private Bottega build with a full Apple Developer team, set `T3CODE_IOS_PERSONAL_TEAM=0`
 (or leave it unset). The existing private bundle identifier is preserved and the WidgetKit extension
-uses `group.app.chunqiu.t3.mobile`. Live Activity updates use the connected app's local state;
+uses `group.ai.renaissancemind.bottega`. Live Activity updates use the connected app's local state;
 remote delivery while suspended needs a separately configured Apple push sender.
 
 The Personal Team equivalent also needs a unique bundle identifier:
 
 ```bash
 T3CODE_IOS_PERSONAL_TEAM=1 \
-T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.t3code \
+T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.bottega \
 vp run ios:release
 ```
 

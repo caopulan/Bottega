@@ -4,7 +4,7 @@ import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   fileSearchFailureText,
   isJsonToolText,
@@ -14,8 +14,8 @@ import {
   turnItemNeedsDetailFetch,
   turnItemOutputImages,
   turnItemOutputText,
-} from "@t3tools/client-runtime/work-log/item-detail";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+} from "@renaissancemind/client-runtime/work-log/item-detail";
+import { formatDiffCount } from "@renaissancemind/client-runtime/diff-count";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/models";
+import { EnvironmentId, ProjectId } from "@renaissancemind/contracts";
 
 import { issueFilterProjects, issueListTargets, issuesSearchFromUrl } from "./issuesSearch.logic";
 
@@ -72,7 +72,7 @@ describe("issueFilterProjects", () => {
         environmentId,
         title: "t3code",
         workspaceRoot: `/work/${id}`,
-        repositoryIdentity: { canonicalKey: "github.com/pingdotgg/t3code" },
+        repositoryIdentity: { canonicalKey: "github.com/caopulan/bottega" },
         isScratch,
       }) as unknown as EnvironmentProject;
     const choices = issueFilterProjects(

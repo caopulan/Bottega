@@ -1,4 +1,4 @@
-import { openClawAllows, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { openClawAllows, OrchestratorMcpFailure } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";

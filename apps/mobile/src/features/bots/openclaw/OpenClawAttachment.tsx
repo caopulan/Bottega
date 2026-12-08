@@ -7,7 +7,7 @@ import {
   type BotMediaPart,
   type BotDisplayMedia,
   type BotMediaSource,
-} from "@t3tools/client-runtime/openClawTranscript";
+} from "@renaissancemind/client-runtime/openClawTranscript";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { Image } from "expo-image";

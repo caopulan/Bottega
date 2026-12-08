@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { isShowAiSavedPageCard, showAiMcpCardRows } from "@t3tools/shared/showAiPageLink";
+import { isShowAiSavedPageCard, showAiMcpCardRows } from "@renaissancemind/shared/showAiPageLink";
 import { serverEnvironment } from "~/state/server";
 import { ShowAiCard } from "./ShowAiActions";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@renaissancemind/contracts";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,
@@ -12,8 +12,8 @@ import {
   type McpAppDisplayMode,
   type McpAppHost,
   type McpAppHostContext,
-} from "@t3tools/client-runtime/mcp-apps";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/mcp-apps";
+import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
 import {
   clampMcpAppHeight,
   MCP_APP_COLOR_SCHEME_PARAM,
@@ -22,7 +22,7 @@ import {
   mcpAppAllowAttribute,
   mcpAppFileName,
   type McpAppReference,
-} from "@t3tools/shared/mcpApp";
+} from "@renaissancemind/shared/mcpApp";
 import { msg, T, useGT, Var } from "gt-react";
 import { Minimize2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type ToggleEvent } from "react";
@@ -290,7 +290,7 @@ function McpAppDocumentFrame(
         platform: isElectron ? "desktop" : "web",
         locale: navigator.language,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        userAgent: `t3-code/${APP_VERSION}`,
+        userAgent: `bottega/${APP_VERSION}`,
         deviceCapabilities: {
           touch: window.matchMedia("(pointer: coarse)").matches,
           hover: window.matchMedia("(hover: hover)").matches,
@@ -306,7 +306,7 @@ function McpAppDocumentFrame(
       flushSync(() => setDisplayMode("inline"));
       const approved = await requestConfirmDialog(message);
       if (approved === undefined) {
-        throw new McpAppHostRefusal({ message: "T3 could not ask for approval here." });
+        throw new McpAppHostRefusal({ message: "Bottega could not ask for approval here." });
       }
       return approved;
     };

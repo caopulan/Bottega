@@ -9,7 +9,7 @@ import {
   type PrivatePushTestResult,
   type PrivateWidgetSnapshotResponse,
   type PrivateWidgetTokenUpdateInput,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -102,7 +102,7 @@ export class PrivatePushService extends Context.Service<
     readonly deliverPendingBotMessages: Effect.Effect<number | null, PrivatePushRpcError>;
     readonly waitForBotMessage: Effect.Effect<void>;
   }
->()("t3/privatePush/PrivatePushService") {}
+>()("bottega/privatePush/PrivatePushService") {}
 
 function normalizeOptionalToken(
   incoming: string | null | undefined,
@@ -235,7 +235,7 @@ const make = Effect.gen(function* () {
       return yield* new PrivatePushRpcError({
         code: "invalid_config",
         message:
-          "iOS Bundle ID must be a valid reverse-DNS identifier (e.g. app.chunqiu.t3.mobile).",
+          "iOS Bundle ID must be a valid reverse-DNS identifier (e.g. ai.renaissancemind.bottega).",
       });
     }
 
@@ -714,7 +714,7 @@ const make = Effect.gen(function* () {
     const errors: string[] = [];
 
     for (const device of targetDevices) {
-      const bundleId = device.bundleId || config.bundleId || "app.chunqiu.t3.mobile";
+      const bundleId = device.bundleId || config.bundleId || "ai.renaissancemind.bottega";
       const env = device.apsEnvironment;
       if (device.widgetPushToken) {
         attempted += 1;
@@ -757,7 +757,7 @@ const make = Effect.gen(function* () {
             priority: 10,
             payload: {
               aps: {
-                alert: { title: "T3 Chunqiu", body: "Bot message notifications are connected." },
+                alert: { title: "Bottega", body: "Bot message notifications are connected." },
                 sound: "default",
               },
             },
@@ -803,7 +803,7 @@ const make = Effect.gen(function* () {
       const state = getOrCreateDeviceState(device.deviceId);
       if (state.backoffUntilMs > nowMs) continue;
 
-      const bundleId = device.bundleId || loaded.config.bundleId || "app.chunqiu.t3.mobile";
+      const bundleId = device.bundleId || loaded.config.bundleId || "ai.renaissancemind.bottega";
       const env = device.apsEnvironment;
 
       // 1. WidgetKit push-triggered timeline reload (no business payload in push).

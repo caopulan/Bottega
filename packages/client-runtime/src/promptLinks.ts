@@ -8,10 +8,13 @@ import {
   type ThreadLinkedPullRequest,
   type ThreadId,
   type ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import { resolveSelectableModel, type SelectableModelOption } from "@t3tools/shared/model";
+} from "@renaissancemind/contracts";
+import { resolveSelectableModel, type SelectableModelOption } from "@renaissancemind/shared/model";
 import type { AsyncResult } from "effect/reactivity";
-import type { PromptLinkPullRequest, PromptLinkRepository } from "@t3tools/shared/promptLinks";
+import type {
+  PromptLinkPullRequest,
+  PromptLinkRepository,
+} from "@renaissancemind/shared/promptLinks";
 import {
   threadPullRequestKeyOf,
   threadPullRequestsOf,

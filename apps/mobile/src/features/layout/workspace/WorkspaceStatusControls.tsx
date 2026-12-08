@@ -9,7 +9,7 @@ import {
   type SidebarStatusGroupKind,
   type SidebarStatusGroup,
   type SidebarStatusSessionItem,
-} from "@t3tools/client-runtime/state/sidebar-status-summary";
+} from "@renaissancemind/client-runtime/state/sidebar-status-summary";
 import { msg, useMessages } from "gt-react-native";
 import { useMemo } from "react";
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";

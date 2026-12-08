@@ -1,5 +1,5 @@
-import type { ApnsEnvironment } from "@t3tools/contracts";
-import type { RelayDeviceRegistrationRequest } from "@t3tools/contracts/relay";
+import type { ApnsEnvironment } from "@renaissancemind/contracts";
+import type { RelayDeviceRegistrationRequest } from "@renaissancemind/contracts/relay";
 
 import type { Preferences } from "../../persistence/mobile-preferences";
 import { supportsAgentAwarenessPush } from "./capabilities";

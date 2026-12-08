@@ -1,16 +1,16 @@
-import { newCollaborationSettings } from "@t3tools/client-runtime/collaboration";
-import type { CollaborationSettings } from "@t3tools/contracts";
+import { newCollaborationSettings } from "@renaissancemind/client-runtime/collaboration";
+import type { CollaborationSettings } from "@renaissancemind/contracts";
 import { RoomSettingsFields } from "./RoomControls";
 import {
   defaultCollaborationRoomTitle,
   filterCollaborationRooms,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationRoom,
   EnvironmentId,
   ProjectId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, UsersIcon } from "lucide-react";

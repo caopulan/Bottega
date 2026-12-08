@@ -11,8 +11,8 @@ import type {
   OpenClawChatMessage,
   OpenClawMessageOrigin,
   OpenClawNotificationStatus,
-} from "@t3tools/contracts";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+} from "@renaissancemind/contracts";
+import type { ToolCallVisibility } from "@renaissancemind/contracts/settings";
 import { msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import { contextCompactionLabel } from "./work-log/presentation.ts";

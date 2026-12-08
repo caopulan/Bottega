@@ -1,5 +1,5 @@
-import { OPENCLAW_TOOL_SECTIONS } from "@t3tools/client-runtime/openClawChat";
-import { OpenClawAgentRef } from "@t3tools/contracts";
+import { OPENCLAW_TOOL_SECTIONS } from "@renaissancemind/client-runtime/openClawChat";
+import { OpenClawAgentRef } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 
 const target = {

@@ -1,4 +1,4 @@
-import { offersOpenClawBots } from "@t3tools/contracts";
+import { offersOpenClawBots } from "@renaissancemind/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";

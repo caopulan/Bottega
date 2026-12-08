@@ -1,4 +1,4 @@
-package expo.modules.t3reviewdiff
+package ai.renaissancemind.bottega.reviewdiff
 
 import android.graphics.Bitmap
 import android.graphics.Canvas

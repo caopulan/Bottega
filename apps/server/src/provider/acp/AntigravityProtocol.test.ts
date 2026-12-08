@@ -20,8 +20,8 @@ import {
 import {
   mergeToolCallState,
   parseSessionUpdateEvent,
-} from "@t3tools/provider-acp/server/runtimeModel";
-import { acpToolCallDiffPatch } from "@t3tools/provider-acp/server/adapter";
+} from "@renaissancemind/provider-acp/server/runtimeModel";
+import { acpToolCallDiffPatch } from "@renaissancemind/provider-acp/server/adapter";
 
 const isSessionNotification = Schema.is(AcpWireSchema.SessionNotification);
 
@@ -917,7 +917,7 @@ describe("Antigravity served reads", () => {
     });
   });
 
-  it("drops agy's toolSummary from T3 MCP call arguments only", () => {
+  it("drops agy's toolSummary from Bottega MCP call arguments only", () => {
     const t3Call = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
@@ -925,7 +925,7 @@ describe("Antigravity served reads", () => {
           update: {
             sessionUpdate: "tool_call",
             toolCallId: "call_t3_send",
-            title: "Run mcp_t3-code_send_to_user",
+            title: "Run mcp_bottega_send_to_user",
             kind: "other",
             status: "in_progress",
             rawInput: { message: "Hello", toolSummary: "Send greeting" },

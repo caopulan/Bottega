@@ -1,5 +1,5 @@
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-import { createBotReplyLookup } from "@t3tools/client-runtime/openClawTranscript";
+import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { composerSubmissionIntentForKey } from "~/composer-logic";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -11,14 +11,14 @@ import {
   type OpenClawComposerCommand,
   prepareOpenClawDraft,
   openClawChatDraft,
-} from "@t3tools/client-runtime/openClawChat";
+} from "@renaissancemind/client-runtime/openClawChat";
 import type {
   OpenClawChat,
   OpenClawQuestion,
   OpenClawAgentAvatar,
   OpenClawOperate,
-} from "@t3tools/contracts";
-import { openClawAllows } from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
+import { openClawAllows } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ChevronLeftIcon, LoaderCircleIcon, SquareIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";

@@ -1,5 +1,5 @@
-import type { ProviderInstanceId, ProviderOptionSelection } from "@t3tools/contracts";
-import { modelFavoriteIdentityKey } from "@t3tools/shared/model";
+import type { ProviderInstanceId, ProviderOptionSelection } from "@renaissancemind/contracts";
+import { modelFavoriteIdentityKey } from "@renaissancemind/shared/model";
 
 const MODEL_KEY_PREFIX = "model:";
 const FAVORITE_KEY_PREFIX = "favorite:";

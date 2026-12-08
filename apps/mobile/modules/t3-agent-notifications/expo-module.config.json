@@ -1,4 +1,6 @@
 {
   "platforms": ["android"],
-  "android": { "modules": ["expo.modules.t3agentnotifications.T3AgentNotificationsModule"] }
+  "android": {
+    "modules": ["ai.renaissancemind.bottega.agentnotifications.T3AgentNotificationsModule"]
+  }
 }

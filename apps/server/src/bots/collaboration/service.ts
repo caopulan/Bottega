@@ -21,9 +21,9 @@ import {
   type OpenClawError,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
-import { resolveCollaborationMentions } from "@t3tools/shared/collaborationMentions";
+} from "@renaissancemind/contracts";
+import { subagentResultForRun } from "@renaissancemind/provider-core/server/subagentProjection";
+import { resolveCollaborationMentions } from "@renaissancemind/shared/collaborationMentions";
 import * as ServerConfig from "../../config.ts";
 import type * as FileSystem from "effect/FileSystem";
 import type { DocumentText } from "../../provider/DocumentText.ts";
@@ -187,7 +187,7 @@ const make = Effect.gen(function* () {
               Effect.mapError(() =>
                 collaborationFailure(
                   "forbidden",
-                  "Link the remote T3 environment and authorize its collaboration Gateway before inviting Bots.",
+                  "Link the remote Bottega environment and authorize its collaboration Gateway before inviting Bots.",
                 ),
               ),
             );
@@ -1205,5 +1205,5 @@ const make = Effect.gen(function* () {
 export class CollaborationService extends Context.Service<
   CollaborationService,
   Effect.Success<typeof make>
->()("t3/bots/collaboration/service/CollaborationService") {}
+>()("bottega/bots/collaboration/service/CollaborationService") {}
 export const layer = Layer.effect(CollaborationService, make);

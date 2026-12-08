@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { errorDisplayMessage } from "@renaissancemind/client-runtime/errors";
+import { scopeProjectRef } from "@renaissancemind/client-runtime/environment";
+import { threadWorkspaceMoveAvailability } from "@renaissancemind/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/shell";
+import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
+import type { EnvironmentId, ThreadId } from "@renaissancemind/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ScopedThreadRef, ShowAiPageTarget } from "@t3tools/contracts";
-import { showAiPageUrl, type ShowAiCardTarget } from "@t3tools/shared/showAiPageLink";
+import type { ScopedThreadRef, ShowAiPageTarget } from "@renaissancemind/contracts";
+import { showAiPageUrl, type ShowAiCardTarget } from "@renaissancemind/shared/showAiPageLink";
 import { useGT } from "gt-react";
 import { ArrowUpRight, ChevronDown, Library, PanelRightOpen } from "lucide-react";
 import { useState } from "react";
@@ -174,7 +174,7 @@ export function ShowAiDocumentCard({
             {openPanel ? (
               <MenuItem onClick={() => void run(openPanel)}>
                 <PanelRightOpen />
-                <MenuItemLabel>{gt("Open in T3 side panel")}</MenuItemLabel>
+                <MenuItemLabel>{gt("Open in Bottega side panel")}</MenuItemLabel>
               </MenuItem>
             ) : null}
             {openDesktop || desktopHref ? (

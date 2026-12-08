@@ -1,5 +1,5 @@
-import { getProviderDisplayName } from "@t3tools/client-runtime/provider-clients";
-import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
+import { getProviderDisplayName } from "@renaissancemind/client-runtime/provider-clients";
+import type { EnvironmentId, UsageLimitsReport } from "@renaissancemind/contracts";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 

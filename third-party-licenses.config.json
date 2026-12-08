@@ -1,6 +1,13 @@
 {
   "customNotices": [
     {
+      "name": "Bottega",
+      "bundles": ["desktop", "mobile", "web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/caopulan/bottega",
+      "noticeFile": "LICENSE"
+    },
+    {
       "name": "Orca Bot UI",
       "bundles": ["desktop", "mobile", "web"],
       "license": "MIT",

@@ -18,7 +18,7 @@ import {
   type EnvironmentId,
   type ProjectId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -617,5 +617,5 @@ const make = Effect.gen(function* () {
 export class CollaborationStore extends Context.Service<
   CollaborationStore,
   Effect.Success<typeof make>
->()("t3/bots/collaboration/store/CollaborationStore") {}
+>()("bottega/bots/collaboration/store/CollaborationStore") {}
 export const layer = Layer.effect(CollaborationStore, make);

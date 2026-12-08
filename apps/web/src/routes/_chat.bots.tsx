@@ -1,8 +1,8 @@
 import {
   isOpenClawToolsPanel,
   type OpenClawToolsPanel,
-} from "@t3tools/client-runtime/openClawChat";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/openClawChat";
+import { ProjectId, ThreadId } from "@renaissancemind/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { BotsPage } from "../components/bots/BotsPage";
 

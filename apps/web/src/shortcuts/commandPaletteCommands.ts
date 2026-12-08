@@ -1,6 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { isMacPlatform } from "@renaissancemind/shared/keybindings";
 
 import {
   dispatchCommandPalette,

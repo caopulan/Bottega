@@ -4,14 +4,14 @@ import {
   EditorId,
   EnvironmentAuthorizationError,
   EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   mapAtomCommandResult,
   type AtomCommandFailure,
   type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import { parseFileUrlHref, splitFilePathPosition } from "@t3tools/shared/fileLinks";
-import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
+} from "@renaissancemind/client-runtime/state/runtime";
+import { parseFileUrlHref, splitFilePathPosition } from "@renaissancemind/shared/fileLinks";
+import { safeDecodeURIComponent } from "@renaissancemind/shared/markdownLinks";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";

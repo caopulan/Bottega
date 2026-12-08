@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -184,7 +184,7 @@ describe("BrowserSession", () => {
       const first = yield* browserSessions.getSession("scope-a");
       const second = yield* browserSessions.getSession("scope-a");
 
-      assert.strictEqual(partition, "persist:t3code-preview-f051bb2c68cb7b2fe969");
+      assert.strictEqual(partition, "persist:bottega-preview-f051bb2c68cb7b2fe969");
       assert.strictEqual(first, second);
       assert.strictEqual(fromPartition.mock.calls.length, 1);
     }).pipe(Effect.provide(layer)),
@@ -203,7 +203,7 @@ describe("BrowserSession", () => {
 
       assert.strictEqual(
         yield* browserSessions.getPartition("scope-a"),
-        "persist:t3code-preview-f051bb2c68cb7b2fe969",
+        "persist:bottega-preview-f051bb2c68cb7b2fe969",
       );
     }).pipe(Effect.provide(layer)),
   );
@@ -215,8 +215,8 @@ describe("BrowserSession", () => {
       const legacyDefault = yield* browserSessions.getPartition("a::b");
       const nondefaultProfile = yield* browserSessions.getPartition("a::b", true, "profile");
 
-      assert.strictEqual(legacyDefault, "persist:t3code-preview-78f0be89237d77f7a70e");
-      assert.strictEqual(nondefaultProfile, "persist:t3code-preview-profile-78f0be89237d77f7a70e");
+      assert.strictEqual(legacyDefault, "persist:bottega-preview-78f0be89237d77f7a70e");
+      assert.strictEqual(nondefaultProfile, "persist:bottega-preview-profile-78f0be89237d77f7a70e");
       assert.notStrictEqual(nondefaultProfile, legacyDefault);
       assert.isTrue(browserSessions.isPartition(legacyDefault));
       assert.isTrue(browserSessions.isPartition(nondefaultProfile));
@@ -553,7 +553,7 @@ describe("BrowserSession", () => {
       getMediaAccessStatus.mockReset();
       getMediaAccessStatus.mockReturnValue("not-determined");
 
-      // A device macOS has not decided yet: ask the OS, which adds T3 Code to Privacy & Security.
+      // A device macOS has not decided yet: ask the OS, which adds Bottega to Privacy & Security.
       assert.isTrue(yield* requestMedia("https://first.test/", ["video"]));
       assert.deepStrictEqual(askForMediaAccess.mock.calls, [["camera"]]);
       assert.strictEqual(showMessageBox.mock.calls.length, 1);
@@ -583,7 +583,7 @@ describe("BrowserSession", () => {
       // Only the microphone is blocked, so the message does not send the user looking for Camera.
       assert.strictEqual(
         showMessageBox.mock.calls[2]?.[0].message,
-        "macOS blocked T3 Code from using your microphone",
+        "macOS blocked Bottega from using your microphone",
       );
       assert.isFalse(yield* requestMedia("https://second.test/", ["video", "audio"]));
       assert.strictEqual(showMessageBox.mock.calls.length, 3);
@@ -627,7 +627,7 @@ describe("BrowserSession", () => {
       assert.strictEqual(askForMediaAccess.mock.calls.length, 0);
       assert.strictEqual(
         yield* Deferred.await(recoveryShown),
-        "macOS blocked T3 Code from using your camera and microphone",
+        "macOS blocked Bottega from using your camera and microphone",
       );
     }).pipe(Effect.provide(layerDarwin)),
   );

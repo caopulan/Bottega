@@ -17,7 +17,7 @@ import {
   type RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -34,8 +34,8 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
-import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { checkpointWorkspace } from "@renaissancemind/provider-testing/replayWorkspace";
+import * as ProviderAdapter from "@renaissancemind/provider-core/server/ProviderAdapter";
 
 const driver = ProviderDriverKind.make("codex");
 const providerInstanceId = ProviderInstanceId.make("codex-restart-test");
@@ -574,7 +574,7 @@ it.live.each(["pooled", "exclusive"] as const)(
                             ordinal: 1,
                             status: "running",
                             title: "t3_worktree_handoff",
-                            toolName: "t3-code.t3_worktree_handoff",
+                            toolName: "bottega.t3_worktree_handoff",
                             input: {},
                             output: null,
                             startedAt: now,

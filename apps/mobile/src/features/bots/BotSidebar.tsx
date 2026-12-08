@@ -1,7 +1,7 @@
-import { openClawEnvironmentLabel } from "@t3tools/client-runtime/openClawChat";
+import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
-import { offersOpenClawBots, type EnvironmentId } from "@t3tools/contracts";
+import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

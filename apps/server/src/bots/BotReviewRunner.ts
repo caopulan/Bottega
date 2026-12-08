@@ -3,9 +3,9 @@ import {
   BotGitHubError,
   type BotGitHubReviewMode,
   type ProjectId,
-} from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+} from "@renaissancemind/contracts";
+import { randomUuidV4 } from "@renaissancemind/provider-core/server/randomUuid";
+import { resolveProjectSettings } from "@renaissancemind/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

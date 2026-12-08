@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@renaissancemind/contracts";
 
 class TestGitError extends Schema.TaggedError<TestGitError>()("TestGitError", {
   cwd: Schema.String,

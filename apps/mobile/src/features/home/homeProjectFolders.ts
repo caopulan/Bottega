@@ -3,14 +3,14 @@ import {
   isSidebarThreadActive,
   resolveSidebarFolderDot,
   selectSidebarProjectThreadPage,
-} from "@t3tools/client-runtime/state/sidebar-presentation";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+} from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import { pickableProjectGroups } from "@renaissancemind/client-runtime/state/project-grouping";
 import type {
   CollaborationRoom,
   EnvironmentId,
   ScopedProjectRef,
   ProjectId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   collaborationRoomRunning,
   isSidebarBotSession,
@@ -25,7 +25,7 @@ import {
   type SidebarBotSession,
   type SidebarConversation,
   type ProjectBotConversationData,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "./homeThreadList";

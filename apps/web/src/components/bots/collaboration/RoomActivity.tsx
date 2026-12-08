@@ -5,7 +5,7 @@ import {
   type CollaborationLiveReply,
   type CollaborationAgentRef,
   type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";

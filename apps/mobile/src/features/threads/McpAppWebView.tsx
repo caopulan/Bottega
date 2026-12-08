@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { isShowAiSavedPageCard, showAiMcpCardRows } from "@t3tools/shared/showAiPageLink";
+import { isShowAiSavedPageCard, showAiMcpCardRows } from "@renaissancemind/shared/showAiPageLink";
 import { serverEnvironment } from "../../state/server";
 import { MobileShowAiCard } from "./ShowAiLibrarySheet";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@renaissancemind/contracts";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,
@@ -14,16 +14,16 @@ import {
   type McpAppCallToolResult,
   type McpAppHost,
   type McpAppHostContext,
-} from "@t3tools/client-runtime/mcp-apps";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { CommandId, MessageId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/mcp-apps";
+import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
+import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
+import { CommandId, MessageId } from "@renaissancemind/contracts";
 import {
   mcpAppAllowAttribute,
   mcpAppFileName,
   mcpAppReferencesEqual,
   type McpAppReference,
-} from "@t3tools/shared/mcpApp";
+} from "@renaissancemind/shared/mcpApp";
 import * as Predicate from "effect/Predicate";
 import Constants from "expo-constants";
 import { msg, T, useGT, Var } from "gt-react-native";
@@ -52,7 +52,7 @@ import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
 
 const ROW_BOTTOM_MARGIN = 8;
-const PRODUCT_NAME = "T3 Code";
+const PRODUCT_NAME = "Bottega";
 
 const commandFailure = (result: {
   readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
@@ -328,7 +328,7 @@ function McpAppDocument(
         platform: "mobile",
         locale: Intl.DateTimeFormat().resolvedOptions().locale,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        userAgent: `t3-code/${Constants.expoConfig?.version ?? "0.0.0"}`,
+        userAgent: `bottega/${Constants.expoConfig?.version ?? "0.0.0"}`,
         deviceCapabilities: { touch: true, hover: false },
         safeAreaInsets: isFullscreen
           ? { top: 0, right: current.insets.right, bottom: 0, left: current.insets.left }

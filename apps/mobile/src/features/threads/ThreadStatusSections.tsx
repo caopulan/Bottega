@@ -1,7 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { findLatestTaskList, type TaskListPlan } from "@t3tools/client-runtime/state/taskList";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { formatAttachmentSize } from "@renaissancemind/client-runtime/state/attachments";
+import {
+  findLatestTaskList,
+  type TaskListPlan,
+} from "@renaissancemind/client-runtime/state/taskList";
+import type { EnvironmentId, ThreadId } from "@renaissancemind/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

@@ -227,7 +227,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     groupScope: "per-group",
   });
   if (sessionKey !== `agent:${input.agentId}:t3:group:${input.roomId}`)
-    throw new Error("Unexpected T3 session route.");
+    throw new Error("Unexpected Bottega session route.");
   await assertRoomRuntime(cfg, input.agentId, sessionKey, policy);
   assertCurrent?.();
   const route = {

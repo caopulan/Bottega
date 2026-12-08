@@ -1,4 +1,8 @@
-import type { DesktopBridge, DesktopCliCommandState, DesktopUpdateState } from "@t3tools/contracts";
+import type {
+  DesktopBridge,
+  DesktopCliCommandState,
+  DesktopUpdateState,
+} from "@renaissancemind/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -43,18 +47,22 @@ describe("resolveTriageCommand", () => {
 
   it("falls back to npx without a usable desktop launcher", async () => {
     using _warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(resolveTriageCommand(undefined)).resolves.toBe("npx t3 triage");
-    await expect(resolveTriageCommand({} as DesktopBridge)).resolves.toBe("npx t3 triage");
+    await expect(resolveTriageCommand(undefined)).resolves.toBe(
+      "npx @renaissancemind/bottega triage",
+    );
+    await expect(resolveTriageCommand({} as DesktopBridge)).resolves.toBe(
+      "npx @renaissancemind/bottega triage",
+    );
     await expect(resolveTriageCommand(desktopWith(async () => notOnPath(null)))).resolves.toBe(
-      "npx t3 triage",
+      "npx @renaissancemind/bottega triage",
     );
     const staleWindowsPathEntry = { ...notOnPath(null), supported: true, onPath: true };
     await expect(
       resolveTriageCommand(desktopWith(async () => staleWindowsPathEntry)),
-    ).resolves.toBe("npx t3 triage");
+    ).resolves.toBe("npx @renaissancemind/bottega triage");
     await expect(
       resolveTriageCommand(desktopWith(() => Promise.reject(new Error("ipc closed")))),
-    ).resolves.toBe("npx t3 triage");
+    ).resolves.toBe("npx @renaissancemind/bottega triage");
   });
 });
 

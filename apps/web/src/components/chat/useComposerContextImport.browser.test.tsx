@@ -1,8 +1,8 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import {
   threadContextRecord,
   toKindScopedComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
+} from "@renaissancemind/shared/composerContextReferences";
 import { useEffect } from "react";
 import {
   type ComposerContextRecord,
@@ -10,7 +10,7 @@ import {
   EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";

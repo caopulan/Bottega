@@ -1,13 +1,13 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@renaissancemind/contracts";
 import type {
   CollaborationMember,
   CollaborationProposal,
   CollaborationRoom,
   OpenClawProjectSession,
   OpenClawDirectory,
-} from "@t3tools/contracts";
-import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+} from "@renaissancemind/contracts";
+import { openClawComposerRecord } from "@renaissancemind/shared/openClawComposer";
+import { formatComposerContextReference } from "@renaissancemind/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 import {
   defaultCollaborationRoomTitle,

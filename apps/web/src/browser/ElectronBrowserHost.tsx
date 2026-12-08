@@ -1,6 +1,6 @@
-import { showAiWorkbenchTarget } from "@t3tools/shared/showAiPageLink";
+import { showAiWorkbenchTarget } from "@renaissancemind/shared/showAiPageLink";
 import { serverEnvironment } from "~/state/server";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey } from "@renaissancemind/client-runtime/environment";
 import {
   AuthAccessWriteScope,
   AuthPreviewOperateScope,
@@ -9,9 +9,9 @@ import {
   type EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
   isShowAiTabId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { runAtomCommand } from "@renaissancemind/client-runtime/state/runtime";
 import { type ComponentProps, useState } from "react";
 
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";

@@ -2,7 +2,7 @@ import { scopedThreadKey, scopeThreadRef } from "../environment/index.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { effectiveSnoozed, threadWokeAt } from "./threadSettled.ts";
 import { resolveThreadActivityTimestamp } from "./threadSort.ts";
-import { isBotExecutionThread, type ScopedThreadRef } from "@t3tools/contracts";
+import { isBotExecutionThread, type ScopedThreadRef } from "@renaissancemind/contracts";
 
 import {
   filterSidebarV2VisibleThreads,

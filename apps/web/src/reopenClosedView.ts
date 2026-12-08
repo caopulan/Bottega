@@ -1,5 +1,5 @@
-import type { ShowAiPageTarget, ScopedThreadRef } from "@t3tools/contracts";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { ShowAiPageTarget, ScopedThreadRef } from "@renaissancemind/contracts";
+import type { EnvironmentId, ProjectId } from "@renaissancemind/contracts";
 
 import type { OpenPreviewMutation } from "./browser/openFileInPreview";
 import type { ClosedView, ClosedViewEntry } from "./closedViewStore";

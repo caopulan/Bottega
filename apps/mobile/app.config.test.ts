@@ -20,21 +20,28 @@ it.each(["prod", ""])("rejects invalid APP_VARIANT=%j", async (value) => {
     "APP_VARIANT must be development, preview, or production.",
   );
 });
-it.each([undefined, "development", "preview", "production"])(
-  "maintains private app identity for APP_VARIANT=%j",
-  async (value) => {
+it.each([
+  [undefined, "Bottega", "bottega", "ai.renaissancemind.bottega"],
+  ["production", "Bottega", "bottega", "ai.renaissancemind.bottega"],
+  ["development", "Bottega Dev", "bottega-dev", "ai.renaissancemind.bottega.dev"],
+  ["preview", "Bottega Preview", "bottega-preview", "ai.renaissancemind.bottega.preview"],
+] as const)(
+  "uses the Bottega identity for APP_VARIANT=%j",
+  async (value, name, scheme, identifier) => {
     const config = await loadConfig(value);
-    expect(config.ios?.bundleIdentifier).toBe("app.chunqiu.t3.mobile");
-    expect(config.android?.package).toBe("app.chunqiu.t3.mobile");
-    expect(config.scheme).toBe("t3-chunqiu");
+    expect(config.name).toBe(name);
+    expect(config.slug).toBe("bottega");
+    expect(config.ios?.bundleIdentifier).toBe(identifier);
+    expect(config.android?.package).toBe(identifier);
+    expect(config.scheme).toBe(scheme);
     expect(config.extra?.relay.url).toBeNull();
     expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(false);
     expect(config.plugins).not.toContain("./plugins/withBotNotificationService.cjs");
   },
 );
-it("enables the paid-team widget extension without enabling T3 Connect or changing the bundle id", async () => {
+it("enables the paid-team widget extension without enabling Bottega Connect or changing the bundle id", async () => {
   const config = await loadConfig("production", "0");
-  expect(config.ios?.bundleIdentifier).toBe("app.chunqiu.t3.mobile");
+  expect(config.ios?.bundleIdentifier).toBe("ai.renaissancemind.bottega");
   expect(config.ios?.entitlements?.["aps-environment"]).toBe("production");
   expect(config.ios?.entitlements?.["com.apple.developer.usernotifications.communication"]).toBe(
     true,
@@ -51,8 +58,8 @@ it("enables the paid-team widget extension without enabling T3 Connect or changi
   expect(widget).toMatchObject([
     "expo-widgets",
     {
-      bundleIdentifier: "app.chunqiu.t3.mobile.widgets",
-      groupIdentifier: "group.app.chunqiu.t3.mobile",
+      bundleIdentifier: "ai.renaissancemind.bottega.widgets",
+      groupIdentifier: "group.ai.renaissancemind.bottega",
       enablePushNotifications: true,
       widgets: [
         { name: "SubscriptionUsage" },

@@ -1,8 +1,8 @@
-import { openClawAvatarFallback } from "@t3tools/client-runtime/openClawTranscript";
+import { openClawAvatarFallback } from "@renaissancemind/client-runtime/openClawTranscript";
 import { Image } from "expo-image";
 import { useState } from "react";
 import { View } from "react-native";
-import type { OpenClawAgentAvatar as Avatar } from "@t3tools/contracts";
+import type { OpenClawAgentAvatar as Avatar } from "@renaissancemind/contracts";
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 

@@ -1,5 +1,5 @@
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { scopeThreadRef, scopedThreadKey } from "@renaissancemind/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/models";
 
 type SubtaskThread = Pick<
   EnvironmentThreadShell,

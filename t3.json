@@ -1,6 +1,6 @@
 {
-  "$schema": "https://t3.codes/schema/t3.json",
-  "iconPath": "assets/t3-chunqiu-project.png",
+  "$schema": "https://raw.githubusercontent.com/caopulan/bottega/main/docs/project.schema.json",
+  "iconPath": "assets/bottega-project.png",
   "scripts": [
     {
       "name": "Dev",

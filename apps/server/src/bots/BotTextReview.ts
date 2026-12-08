@@ -1,5 +1,5 @@
-import { BotGitHubError } from "@t3tools/contracts";
-import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { BotGitHubError } from "@renaissancemind/contracts";
+import { collectUint8StreamText } from "@renaissancemind/provider-core/server/collectStreamText";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";

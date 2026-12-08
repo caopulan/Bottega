@@ -1,24 +1,24 @@
 import { useEffect } from "react";
 import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
-import { createBotReplyLookup } from "@t3tools/client-runtime/openClawTranscript";
+import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import {
   canStopCollaborationRoom,
   roomSendIdentity,
   acknowledgeRoomSend,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 import { RoomActivity, RoomMemberModel } from "./RoomActivity";
-import { collaborationRecipients, type CollaborationSettings } from "@t3tools/contracts";
+import { collaborationRecipients, type CollaborationSettings } from "@renaissancemind/contracts";
 import {
   roomDiscussionTimeline,
   newCollaborationSettings,
-} from "@t3tools/client-runtime/collaboration";
-import type { BotTimelineMessage } from "@t3tools/client-runtime/openClawTranscript";
+} from "@renaissancemind/client-runtime/collaboration";
+import type { BotTimelineMessage } from "@renaissancemind/client-runtime/openClawTranscript";
 import { RoomControls, RoomSettingsFields, WorkerProposal } from "./RoomControls";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
 import { useBotTranscriptViewport } from "../openclaw/useBotTranscriptViewport";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
-import { collaborationTranscriptMessages } from "@t3tools/client-runtime/openClawTranscript";
+import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   collaborationAgentKey,
@@ -29,7 +29,7 @@ import {
   collaborationMemberLabel,
   collaborationMentionIdsForDraft,
   MAX_COLLABORATION_MEMBERS,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationMember,
@@ -37,18 +37,21 @@ import type {
   EnvironmentId,
   ProjectId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { ComposerEditor } from "../../../components/ComposerEditor";
 import { ComposerCommandPopover } from "../../threads/ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "../../threads/ComposerPopoverAnchor";
 import { detectComposerMenuTrigger } from "../../threads/use-composer-command-menu";
-import { replaceTextRange } from "@t3tools/shared/composerTrigger";
+import { replaceTextRange } from "@renaissancemind/shared/composerTrigger";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
-} from "@t3tools/shared/composerContextReferences";
-import { openClawComposerRecord, openClawComposerText } from "@t3tools/shared/openClawComposer";
+} from "@renaissancemind/shared/composerContextReferences";
+import {
+  openClawComposerRecord,
+  openClawComposerText,
+} from "@renaissancemind/shared/openClawComposer";
 import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Platform, ScrollView, View } from "react-native";

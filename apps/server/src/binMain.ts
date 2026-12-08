@@ -33,7 +33,7 @@ export async function runCliCommand() {
   } else if (command === "__cursor-sdk-worker") {
     const [NodeServices, { runCursorSdkWorker }] = await Promise.all([
       import("@effect/platform-node/NodeServices"),
-      import("@t3tools/provider-cursor/server/worker"),
+      import("@renaissancemind/provider-cursor/server/worker"),
     ]);
     await runCursorSdkWorker(NodeServices.layer);
   } else if (process.argv.length === 3 && (command === "--version" || command === "-v")) {
@@ -45,7 +45,7 @@ export async function runCliCommand() {
       import("effect/cli"),
       import("../package.json", { with: { type: "json" } }),
     ]);
-    Command.run(Command.make("t3"), { version: packageJson.default.version }).pipe(
+    Command.run(Command.make("bottega"), { version: packageJson.default.version }).pipe(
       Effect.provide(NodeServices.layer),
       NodeRuntime.runMain,
     );

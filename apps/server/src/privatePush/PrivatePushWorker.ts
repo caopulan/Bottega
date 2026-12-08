@@ -1,7 +1,7 @@
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
-import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
-import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
-import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import type { OrchestrationV2DomainEvent } from "@renaissancemind/contracts";
+import { makeDrainableWorker } from "@renaissancemind/shared/DrainableWorker";
+import { turnItemCanChangeUserWait } from "@renaissancemind/shared/agentAwareness";
+import { turnItemUpdateCanEndBackgroundWork } from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -32,7 +32,7 @@ it("puts both destinations in the document's dropdown and opens the card body in
   );
   const journal = page.getByRole("group", { name: "Field Journal" });
   const trigger = journal.getByRole("button", { name: "Open", exact: true });
-  const side = page.getByRole("menuitem", { name: "Open in T3 side panel" });
+  const side = page.getByRole("menuitem", { name: "Open in Bottega side panel" });
   const desktop = page.getByRole("menuitem", { name: "Open in ShowAI" });
   await expect.element(side).not.toBeInTheDocument();
   await expect.element(desktop).not.toBeInTheDocument();
@@ -59,7 +59,9 @@ it("shows only destinations available to this card", async () => {
     <ShowAiDocumentCard page={board} openPanel={async () => {}} />,
   );
   await page.getByRole("button", { name: "Open", exact: true }).click();
-  await expect.element(page.getByRole("menuitem", { name: "Open in T3 side panel" })).toBeVisible();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Open in Bottega side panel" }))
+    .toBeVisible();
   await expect
     .element(page.getByRole("menuitem", { name: "Open in ShowAI" }))
     .not.toBeInTheDocument();

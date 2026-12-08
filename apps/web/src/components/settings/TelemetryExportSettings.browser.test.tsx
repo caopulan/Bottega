@@ -1,5 +1,5 @@
 import { render } from "../../../test/render";
-import { DEFAULT_SERVER_SETTINGS, type ServerObservability } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerObservability } from "@renaissancemind/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

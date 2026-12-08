@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { BotAppTool, BotRequestError } from "@t3tools/contracts";
+import { BotAppTool, BotRequestError } from "@renaissancemind/contracts";
 
 export type Endpoint = { url: string; token?: string };
 const response = Schema.Struct({

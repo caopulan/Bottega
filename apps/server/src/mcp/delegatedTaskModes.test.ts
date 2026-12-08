@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
+import { ACP_SESSION_MODE_OPTION_ID } from "@renaissancemind/provider-acp/server/sessionConfig";
 import { refuseAgentModePick } from "./delegatedTaskModes.ts";
 
 it.effect("refuses a new native agent mode for a limited caller", () =>

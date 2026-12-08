@@ -1,4 +1,4 @@
-import { isBotExecutionThread, type EnvironmentId } from "@t3tools/contracts";
+import { isBotExecutionThread, type EnvironmentId } from "@renaissancemind/contracts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { threadRuntimeIsWorking } from "./models.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
@@ -9,7 +9,7 @@ import {
   toSortableTimestamp,
   type ThreadSortInput,
 } from "./threadSort.ts";
-import type { SidebarProjectSortOrder } from "@t3tools/contracts/settings";
+import type { SidebarProjectSortOrder } from "@renaissancemind/contracts/settings";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 type ThreadStatusInput = Pick<EnvironmentThreadShell, "latestRun"> & {

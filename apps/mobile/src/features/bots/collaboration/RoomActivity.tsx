@@ -5,7 +5,7 @@ import {
   type CollaborationLiveReply,
   type CollaborationAgentRef,
   type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 import { Button } from "../../../components/ui/Button";

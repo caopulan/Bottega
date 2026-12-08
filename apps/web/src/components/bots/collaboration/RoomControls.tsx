@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useGT } from "gt-react";
 import { SlidersHorizontalIcon, SquareIcon } from "lucide-react";
-import { roomReplyOptions, roomReplyValue } from "@t3tools/client-runtime/collaboration";
+import { roomReplyOptions, roomReplyValue } from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationReplies,
   CollaborationRoom,
   CollaborationSettings,
   EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { serverEnvironment } from "~/state/server";
 import { randomUUID } from "~/lib/utils";
 import { Button } from "../../ui/button";

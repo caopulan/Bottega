@@ -4,7 +4,7 @@ import {
   type BotAppearance,
   type EnvironmentId,
   type ProjectId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Hash from "effect/Hash";
 import { msg } from "gt-i18n";
 import { isPickableProjectMember } from "./state/projectGrouping.ts";

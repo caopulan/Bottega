@@ -1,9 +1,9 @@
-import type { CustomProjectGroupSummary } from "@t3tools/client-runtime/state/custom-project-groups";
+import type { CustomProjectGroupSummary } from "@renaissancemind/client-runtime/state/custom-project-groups";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
-import type { ContextMenuSource } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/state/models";
+import type { ContextMenuSource } from "@renaissancemind/contracts";
 import { msg, useGT, useMessages } from "gt-react";
 import { LayoutGridIcon } from "lucide-react";
 import type { ReactNode } from "react";

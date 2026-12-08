@@ -1,7 +1,10 @@
-import type { OpenClawToolsPanel } from "@t3tools/client-runtime/openClawChat";
+import type { OpenClawToolsPanel } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
-import { squashAtomCommandFailure, type AtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { offersBots, type EnvironmentId, type OpenClawAgentRef } from "@t3tools/contracts";
+import {
+  squashAtomCommandFailure,
+  type AtomCommand,
+} from "@renaissancemind/client-runtime/state/runtime";
+import { offersBots, type EnvironmentId, type OpenClawAgentRef } from "@renaissancemind/contracts";
 import type { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";

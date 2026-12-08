@@ -1,5 +1,5 @@
-import type { ScopedThreadRef, ServerProviderSkill } from "@t3tools/contracts";
-import { readShowAiPageMessage } from "@t3tools/shared/showAiPageLink";
+import type { ScopedThreadRef, ServerProviderSkill } from "@renaissancemind/contracts";
+import { readShowAiPageMessage } from "@renaissancemind/shared/showAiPageLink";
 import { T } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";

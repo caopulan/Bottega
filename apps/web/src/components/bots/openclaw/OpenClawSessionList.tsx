@@ -4,14 +4,14 @@ import {
   openClawHistoryLimit,
   openClawSessionRows,
   selectOpenClawSessionPage,
-} from "@t3tools/client-runtime/openClawChat";
-import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/openClawChat";
+import { nextSidebarHistoryLimit } from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import {
   openClawAllows,
   type OpenClawDirectoryAgent,
   type OpenClawOrganizeConversation,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import {
   ChevronDownIcon,

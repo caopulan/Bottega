@@ -4,7 +4,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";

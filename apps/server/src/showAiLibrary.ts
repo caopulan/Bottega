@@ -1,4 +1,4 @@
-import { showAiWorkbenchTarget } from "@t3tools/shared/showAiPageLink";
+import { showAiWorkbenchTarget } from "@renaissancemind/shared/showAiPageLink";
 import {
   type PreviewError,
   type PreviewSessionSnapshot,
@@ -6,7 +6,7 @@ import {
   ShowAiLibraryError,
   type ShowAiOpenInput,
   type ShowAiPageTarget,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -77,7 +77,7 @@ export class ShowAiLibrary extends Context.Service<
     ) => Effect.Effect<PreviewSessionSnapshot, ShowAiLibraryError | PreviewError>;
     readonly openDesktop: (page: ShowAiPageTarget) => Effect.Effect<void, ShowAiLibraryError>;
   }
->()("t3/showAiLibrary") {}
+>()("bottega/showAiLibrary") {}
 
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -136,7 +136,7 @@ const make = Effect.gen(function* () {
       "workbench",
       "url",
       "--surface",
-      "t3-code",
+      "bottega",
       ...(page ? pageArgs(page) : []),
     ]);
     const { data } = yield* decodeLaunch(raw).pipe(

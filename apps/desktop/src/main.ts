@@ -24,8 +24,8 @@ Electron.app.commandLine.appendSwitch("disable-background-networking");
 Electron.app.commandLine.appendSwitch("disable-component-update");
 Electron.app.on("session-created", (session) => blockT3ServiceRequests(session));
 
-import * as NetService from "@t3tools/shared/Net";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@renaissancemind/shared/Net";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 
 import * as DesktopIpc from "./ipc/DesktopIpc.ts";
 import * as ElectronApp from "./electron/ElectronApp.ts";

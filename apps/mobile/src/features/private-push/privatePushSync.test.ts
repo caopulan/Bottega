@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@renaissancemind/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -53,7 +53,7 @@ describe("privatePushSync", () => {
       device: {
         deviceId: "dev-1",
         label: "iPhone",
-        bundleId: "app.chunqiu.t3.mobile",
+        bundleId: "ai.renaissancemind.bottega",
         apsEnvironment: "production" as const,
         iosMajorVersion: 26,
         appVersion: "2.3.0",
@@ -97,8 +97,8 @@ describe("privatePushSync", () => {
     const baseInput = {
       deviceId: "dev-1",
       deviceLabel: "iPhone",
-      bundleId: "app.chunqiu.t3.mobile",
-      urlScheme: "t3-chunqiu",
+      bundleId: "ai.renaissancemind.bottega",
+      urlScheme: "bottega",
       apsEnvironment: "production" as const,
       iosMajorVersion: 26,
       appVersion: "2.3.0",

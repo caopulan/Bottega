@@ -77,7 +77,7 @@
       // CLI archive and desktop sidecar stage them from this manifest.
       "ignoreDependencies": [
         "@effect/platform-node-shared",
-        "@t3tools/web",
+        "@renaissancemind/web",
         "@napi-rs/keyring",
         "ffi-rs",
         "transcribe-cpp",
@@ -137,8 +137,8 @@
       // Fonts are configured as asset paths; Expo autolinks the native packages.
       "ignoreDependencies": [
         "@expo-google-fonts/dm-sans",
-        "@t3tools/mobile-review-diff-native",
-        "@t3tools/mobile-terminal-native",
+        "@renaissancemind/mobile-review-diff-native",
+        "@renaissancemind/mobile-terminal-native",
       ],
     },
     "apps/mobile/modules/t3-highlights": {

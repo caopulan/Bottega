@@ -7,7 +7,7 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as DateTime from "effect/DateTime";
 import { finalHomeReply } from "./BotMainMessageSource.ts";
 

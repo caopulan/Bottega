@@ -5,7 +5,7 @@ import {
   retainedTerminalHistory,
   TerminalSessionSnapshot,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 import {
   applyTerminalAttachStreamEvent,

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-import { createBotReplyLookup } from "@t3tools/client-runtime/openClawTranscript";
+import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import { RoomActivity, RoomMemberModel } from "./RoomActivity";
 import {
   collaborationAgentKey,
@@ -10,13 +10,13 @@ import {
   MAX_COLLABORATION_MEMBERS,
   roomDiscussionTimeline,
   canStopCollaborationRoom,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationRoom,
   EnvironmentId,
   ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
@@ -59,7 +59,7 @@ import {
 } from "../../WorkspaceBreadcrumb";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
-import { collaborationTranscriptMessages } from "@t3tools/client-runtime/openClawTranscript";
+import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 import { agentSearch, ClawNotice, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
 import {
@@ -68,7 +68,7 @@ import {
 } from "./CollaborationMentionComposer";
 import { WorkerProposal } from "./CollaborationProposals";
 import { RoomControls } from "./RoomControls";
-import type { BotTimelineMessage } from "@t3tools/client-runtime/openClawTranscript";
+import type { BotTimelineMessage } from "@renaissancemind/client-runtime/openClawTranscript";
 import {
   useChannelNotice,
   useAvailableCollaborationAgents,

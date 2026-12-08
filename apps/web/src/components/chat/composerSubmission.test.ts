@@ -4,14 +4,14 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   expandAssistantCitationsForProvider,
   serializeAssistantCitation,
-} from "@t3tools/shared/assistantCitations";
+} from "@renaissancemind/shared/assistantCitations";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
+import { formatComposerContextReference } from "@renaissancemind/shared/composerContextReferences";
+import { openClawComposerRecord } from "@renaissancemind/shared/openClawComposer";
 
 import { isComposerSubmissionBlocked, submitComposerDraft } from "./composerSubmission";
 

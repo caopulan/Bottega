@@ -1,6 +1,6 @@
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { DEFAULT_HOSTED_APP_URL } from "@renaissancemind/shared/connectAuth";
 
-import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@renaissancemind/shared/remote";
 
 export interface HostedPairingRequest {
   readonly host: string;
@@ -11,7 +11,12 @@ export interface HostedPairingRequest {
 export type HostedAppChannel = "latest" | "nightly";
 
 export function configuredHostedAppUrl(): string {
-  return import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
+  return (
+    import.meta.env.VITE_HOSTED_APP_URL?.trim() ||
+    (typeof window !== "undefined" && /^https?:$/.test(window.location.protocol)
+      ? window.location.origin
+      : DEFAULT_HOSTED_APP_URL)
+  );
 }
 
 function configuredBackendUrl(): string {
@@ -44,7 +49,9 @@ export function isHostedStaticApp(url?: URL): boolean {
     return false;
   }
 
-  const hostedOrigin = originFromUrl(configuredHostedAppUrl());
+  const configured = import.meta.env.VITE_HOSTED_APP_URL?.trim();
+  if (!configured) return false;
+  const hostedOrigin = originFromUrl(configured);
   return hostedOrigin !== null && (url ?? new URL(window.location.href)).origin === hostedOrigin;
 }
 
@@ -73,7 +80,11 @@ export function buildHostedPairingUrl(input: {
   readonly token: string;
   readonly label?: string | null;
 }): string {
-  const url = new URL("/pair", configuredHostedAppUrl());
+  const url = new URL(
+    "/pair",
+    import.meta.env.VITE_HOSTED_APP_URL?.trim() ||
+      (/^https?:\/\//i.test(input.host) ? input.host : configuredHostedAppUrl()),
+  );
   url.searchParams.set("host", input.host);
 
   const label = input.label?.trim();

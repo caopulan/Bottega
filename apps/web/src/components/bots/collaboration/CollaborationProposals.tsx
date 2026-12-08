@@ -1,4 +1,4 @@
-import type { CollaborationProposal, EnvironmentId } from "@t3tools/contracts";
+import type { CollaborationProposal, EnvironmentId } from "@renaissancemind/contracts";
 import { useState } from "react";
 import { useGT } from "gt-react";
 import { serverEnvironment } from "~/state/server";

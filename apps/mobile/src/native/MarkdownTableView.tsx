@@ -8,7 +8,7 @@ import Svg, { G, Rect, Text as SvgText } from "react-native-svg";
 import { AppText as Text } from "../components/ui/AppText";
 import { Menu } from "../components/ui/Menu";
 import * as Dialog from "../components/ui/Dialog";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@renaissancemind/client-runtime/errors";
 import { m } from "../i18n/messages";
 import {
   markdownTableToChatText,

@@ -4,7 +4,7 @@ import type {
   RunId,
   ThreadId,
   WorktreeSetupSnapshot,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 /** A subscription can close or replay an older value during the setup handoff. */
 export function resolveWorktreeSetupSnapshot(

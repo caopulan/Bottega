@@ -6,7 +6,7 @@ import {
   type PrivateBotNotificationData,
   type PrivateBotPushAvatar,
   type PrivateBotPushTarget,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 export interface BotMainMessage {
   readonly target: PrivateBotPushTarget;

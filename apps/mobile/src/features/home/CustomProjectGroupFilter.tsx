@@ -1,8 +1,8 @@
-import type { CustomProjectGroupSummary } from "@t3tools/client-runtime/state/custom-project-groups";
+import type { CustomProjectGroupSummary } from "@renaissancemind/client-runtime/state/custom-project-groups";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+} from "@renaissancemind/client-runtime/state/shell";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 

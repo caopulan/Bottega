@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   OPENCLAW_TOOL_SECTIONS,
   type OpenClawToolSection,
-} from "@t3tools/client-runtime/openClawChat";
+} from "@renaissancemind/client-runtime/openClawChat";
 import { useGT } from "gt-react";
 import {
   BookOpen,

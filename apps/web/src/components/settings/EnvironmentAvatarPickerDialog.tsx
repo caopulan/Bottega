@@ -2,7 +2,7 @@ import {
   type EnvironmentAvatar,
   type EnvironmentId,
   withEnvironmentAvatar,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { T, useGT } from "gt-react";
 import { CircleSlashIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";

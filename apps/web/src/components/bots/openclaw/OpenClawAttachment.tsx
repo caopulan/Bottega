@@ -7,7 +7,7 @@ import {
   type BotMediaPart,
   type BotDisplayMedia,
   type BotMediaSource,
-} from "@t3tools/client-runtime/openClawTranscript";
+} from "@renaissancemind/client-runtime/openClawTranscript";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { AudioLinesIcon, FileIcon, FileWarningIcon, ImageIcon, VideoIcon } from "lucide-react";

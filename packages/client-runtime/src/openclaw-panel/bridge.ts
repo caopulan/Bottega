@@ -4,7 +4,7 @@ import {
   type OpenClawPanelHello,
   type OpenClawPanelPage,
   type OpenClawPanelUpdate,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";

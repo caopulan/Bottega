@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import type {
   ActiveThreadListEntry,
   ProjectionRecordField,
@@ -45,14 +45,14 @@ import {
   type ScheduledTaskId,
   ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
-import { contextSessionRecords } from "@t3tools/shared/orchestrationV2Timeline";
-import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
+} from "@renaissancemind/contracts";
+import { contextSessionRecords } from "@renaissancemind/shared/orchestrationV2Timeline";
+import { delegatedTaskProgress } from "@renaissancemind/provider-core/server/subagentProjection";
 import { contextSourceItemTypes, summarizeContextSources } from "./contextSources.ts";
-import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
-import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { derivePendingBackgroundWork } from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
+import { latestUnheldRun } from "@renaissancemind/shared/orchestrationV2ThreadError";
+import { threadTranscriptHeader } from "@renaissancemind/shared/threadTranscript";
+import { AgentScope } from "@renaissancemind/shared/AgentScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -578,7 +578,7 @@ export interface ThreadManagementServiceShape {
 export class ThreadManagementService extends Context.Service<
   ThreadManagementService,
   ThreadManagementServiceShape
->()("t3/orchestration-v2/ThreadManagementService") {}
+>()("bottega/orchestration-v2/ThreadManagementService") {}
 
 export const ACTIVE_RUN_STATUSES = [
   "preparing",

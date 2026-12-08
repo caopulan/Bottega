@@ -1,5 +1,5 @@
-import type { ProviderDriverCreateInput } from "@t3tools/provider-core/server/driver";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import type { ProviderDriverCreateInput } from "@renaissancemind/provider-core/server/driver";
+import * as ProviderHost from "@renaissancemind/provider-core/server/ProviderHost";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import type { AcpRegistrySettings } from "../settings.ts";

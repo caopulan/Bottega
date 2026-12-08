@@ -15,7 +15,7 @@ import {
   ProviderDriverKind,
   type ServerProvider,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";

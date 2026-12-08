@@ -1,4 +1,4 @@
-import { BotRequestError, ChatAttachment, type ThreadId } from "@t3tools/contracts";
+import { BotRequestError, ChatAttachment, type ThreadId } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";

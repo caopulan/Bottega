@@ -1,4 +1,4 @@
-import type { OpenClawChat, OpenClawOutboxAction } from "@t3tools/contracts";
+import type { OpenClawChat, OpenClawOutboxAction } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";

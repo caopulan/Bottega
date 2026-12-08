@@ -1,9 +1,9 @@
 import type { ChatWorkspaceHeader } from "./chat/ChatHeader";
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { parseScopedThreadKey, scopedThreadKey } from "@renaissancemind/client-runtime/environment";
+import { parseThreadKey, threadKey } from "@renaissancemind/client-runtime/state/entities";
+import { visibilityParentKey } from "@renaissancemind/client-runtime/state/threads";
+import type { ScopedThreadRef } from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T } from "gt-react";

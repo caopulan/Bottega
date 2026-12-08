@@ -1,5 +1,5 @@
-import { WS_METHODS, type ApnsEnvironment, type EnvironmentId } from "@t3tools/contracts";
-import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
+import { WS_METHODS, type ApnsEnvironment, type EnvironmentId } from "@renaissancemind/contracts";
+import { createEnvironmentRpcCommand } from "@renaissancemind/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
@@ -273,9 +273,9 @@ function EnabledPrivatePushCoordinator() {
   useEffect(() => {
     if (!registration || !loadedPrefs) return;
     const { deviceId, apsEnvironment } = registration;
-    const bundleId = Constants.expoConfig?.ios?.bundleIdentifier ?? "app.chunqiu.t3.mobile";
+    const bundleId = Constants.expoConfig?.ios?.bundleIdentifier ?? "ai.renaissancemind.bottega";
     const urlScheme =
-      typeof Constants.expoConfig?.scheme === "string" ? Constants.expoConfig.scheme : "t3-chunqiu";
+      typeof Constants.expoConfig?.scheme === "string" ? Constants.expoConfig.scheme : "bottega";
     const appVersion = Constants.expoConfig?.version ?? "2.3.0";
     const deviceLabel = Constants.deviceName?.trim() || "iPhone";
 

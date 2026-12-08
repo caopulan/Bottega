@@ -1,4 +1,4 @@
-import { PrivateBotNotificationData } from "@t3tools/contracts";
+import { PrivateBotNotificationData } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 
 const isBotNotification = Schema.is(PrivateBotNotificationData);

@@ -9,12 +9,12 @@ import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, OpenClawAgentRef } from "@t3tools/contracts";
+import type { EnvironmentId, OpenClawAgentRef } from "@renaissancemind/contracts";
 import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
   type AtomCommand,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/state/runtime";
 import { AppText, AppTextInput, type AppTextInputProps } from "../../../components/ui/AppText";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { Button } from "../../../components/ui/Button";

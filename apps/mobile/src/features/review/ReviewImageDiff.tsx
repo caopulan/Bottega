@@ -2,7 +2,7 @@ import type {
   EnvironmentId,
   ReviewDiffImage,
   ReviewDiffImageContentsInput,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Image, Pressable, ScrollView, useWindowDimensions, View } from "react-native";

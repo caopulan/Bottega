@@ -1,7 +1,7 @@
 import {
   sidebarStatusHasFlow,
   type SidebarSessionFrame as FrameKind,
-} from "@t3tools/client-runtime/state/sidebar-presentation";
+} from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, {

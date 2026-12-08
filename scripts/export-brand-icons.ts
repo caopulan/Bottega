@@ -1,8 +1,9 @@
 #!/usr/bin/env node
+import sharp from "sharp";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,7 +14,11 @@ import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { BRAND_ASSET_PATHS, DEVELOPMENT_PUBLIC_ICON_OVERRIDES } from "./lib/brand-assets.ts";
+import {
+  BRAND_ASSET_PATHS,
+  DEVELOPMENT_PUBLIC_ICON_OVERRIDES,
+  resolveWebIconOverrides,
+} from "./lib/brand-assets.ts";
 import { encodePngIco, readPngDimensions, WINDOWS_ICON_SIZES } from "./lib/icon-export.ts";
 
 const DESIGN_GENERATION = 26;
@@ -735,7 +740,23 @@ export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOn
     }
   }
 
-  for (const override of DEVELOPMENT_PUBLIC_ICON_OVERRIDES) {
+  // Icon Composer only exposes the pre-Tahoe macOS preset in its GUI. All channels use the approved export.
+  const path = yield* Path.Path;
+  const macIcon = Buffer.from(
+    yield* fs.readFile(path.join(repositoryRoot, BRAND_ASSET_PATHS.productionMacIconPng)),
+  );
+  generated.set(BRAND_ASSET_PATHS.developmentDesktopIconPng, macIcon);
+  generated.set(BRAND_ASSET_PATHS.nightlyMacIconPng, macIcon);
+  const marketingIcons = resolveWebIconOverrides("production", "apps/marketing/public");
+  const copies = [
+    ...DEVELOPMENT_PUBLIC_ICON_OVERRIDES,
+    ...marketingIcons,
+    {
+      sourceRelativePath: BRAND_ASSET_PATHS.productionWebIcon512Png,
+      targetRelativePath: "assets/bottega-project.png",
+    },
+  ];
+  for (const override of copies) {
     const sourceContents = generated.get(override.sourceRelativePath);
     if (sourceContents === undefined) {
       return yield* Effect.die(
@@ -744,6 +765,29 @@ export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOn
     }
     generated.set(override.targetRelativePath, sourceContents);
   }
+
+  for (const [source, targets] of [
+    [
+      BRAND_ASSET_PATHS.productionIosIconPng,
+      ["apps/marketing/src/assets/icon.webp", "apps/marketing/public/icon-production.webp"],
+    ],
+    [
+      BRAND_ASSET_PATHS.nightlyIosIconPng,
+      ["apps/marketing/src/assets/icon-nightly.webp", "apps/marketing/public/icon-preview.webp"],
+    ],
+  ] as const) {
+    const webp = yield* Effect.promise(() =>
+      sharp(generated.get(source)).resize(512).webp().toBuffer(),
+    );
+    for (const target of targets) generated.set(target, webp);
+  }
+  const socialCard = yield* Effect.promise(() =>
+    sharp(generated.get(BRAND_ASSET_PATHS.productionIosIconPng))
+      .resize(1200, 630, { fit: "contain", background: "#000000" })
+      .webp()
+      .toBuffer(),
+  );
+  generated.set("apps/marketing/src/assets/social-card.webp", socialCard);
 
   if (checkOnly) {
     const stale = yield* Effect.filter(

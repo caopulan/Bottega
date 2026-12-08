@@ -1,12 +1,12 @@
 // @effect-diagnostics globalFetch:off -- Install the fetch guard before the application runtime starts.
 import * as NodeNet from "node:net";
-import { isT3ServiceHost, isT3ServiceUrl } from "@t3tools/shared/t3ServiceUrls";
+import { isT3ServiceHost, isT3ServiceUrl } from "@renaissancemind/shared/t3ServiceUrls";
 
 process.env.T3CODE_OTEL_SDK_DISABLED = "true";
 process.env.T3CODE_TELEMETRY_ENABLED = "false";
 
 const blockedConnection = () =>
-  Object.assign(new Error("T3 service connections are disabled"), {
+  Object.assign(new Error("Connections to upstream services are disabled"), {
     code: "ERR_T3_SERVICE_NETWORK",
   });
 

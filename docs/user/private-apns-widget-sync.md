@@ -1,6 +1,6 @@
 # Private APNs Push & Widget Sync
 
-T3 Chunqiu can send Apple Push Notification service (APNs) triggers directly from your Mac's background T3 Server to your paired iPhone—without T3 Connect or any third-party push relay.
+Bottega can send Apple Push Notification service (APNs) triggers directly from your Mac's background Bottega Server to your paired iPhone—without Bottega Connect or any third-party push relay.
 
 ## How it works
 
@@ -43,4 +43,4 @@ T3 Chunqiu can send Apple Push Notification service (APNs) triggers directly fro
 - **Force-quit & Lock Screen behavior**:
   - After the device has been unlocked once since boot (`kSecAttrAccessibleAfterFirstUnlock`), WidgetKit can read the shared Keychain credential and refresh over LAN/Tailscale while locked.
   - Force-quitting the main app does not block ActivityKit remote pushes or WidgetKit extension refreshes, though iOS may defer or drop low-priority pushes after a force-quit until the user interacts with the app or widget again.
-  - Your Mac must remain awake (or reachable via Tailscale/LAN) with T3 Server running for widget snapshot pulls and APNs sends to succeed.
+  - Your Mac must remain awake (or reachable via Tailscale/LAN) with Bottega Server running for widget snapshot pulls and APNs sends to succeed.

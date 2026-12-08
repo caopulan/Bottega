@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
-import { openClawEnvironmentLabel } from "@t3tools/client-runtime/openClawChat";
-import { offersOpenClawBots, type EnvironmentId } from "@t3tools/contracts";
+import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
+import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { filterCollaborationRooms } from "@t3tools/client-runtime/collaboration";
-import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
+import { filterCollaborationRooms } from "@renaissancemind/client-runtime/collaboration";
+import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { useEnvironments } from "../../state/environments";

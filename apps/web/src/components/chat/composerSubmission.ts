@@ -1,6 +1,6 @@
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
-import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
-import { hasOpenClawComposerReferences } from "@t3tools/shared/openClawComposer";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@renaissancemind/contracts";
+import { expandAssistantCitationsForProvider } from "@renaissancemind/shared/assistantCitations";
+import { hasOpenClawComposerReferences } from "@renaissancemind/shared/openClawComposer";
 import { msg } from "gt-react";
 
 import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";

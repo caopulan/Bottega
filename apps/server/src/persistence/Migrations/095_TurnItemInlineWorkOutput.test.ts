@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@renaissancemind/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -17,7 +17,7 @@ layer("095_TurnItemInlineWorkOutput", (it) => {
         ["html", "dynamic_tool", { toolName: "x", output: { htmlRender: {} } }, 1],
         ["mcp-app", "dynamic_tool", { toolName: "x", output: { t3McpApp: {} } }, 1],
         ["image", "dynamic_tool", { toolName: "view_image", viewedImagePath: "/a.png" }, 1],
-        ["send", "dynamic_tool", { toolName: "mcp__t3-code__send_to_user" }, 1],
+        ["send", "dynamic_tool", { toolName: "mcp__bottega__send_to_user" }, 1],
         ["sent", "dynamic_tool", { toolName: "execute", output: '{"sentMessage":"Hi"}' }, 1],
         ["plain", "dynamic_tool", { toolName: "mcp__docs__search", output: "ok" }, 0],
         ["command", "command_execution", { output: "htmlRender" }, 0],

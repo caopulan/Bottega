@@ -2,12 +2,12 @@ import { useAtom } from "@effect/atom-react";
 import {
   openClawAttachmentDraft,
   type OpenClawAttachmentChoice,
-} from "@t3tools/client-runtime/openClawChat";
+} from "@renaissancemind/client-runtime/openClawChat";
 import {
   type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import { useGT } from "gt-react-native";
 import { useState } from "react";

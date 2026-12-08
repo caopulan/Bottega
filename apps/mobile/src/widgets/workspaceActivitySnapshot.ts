@@ -2,7 +2,7 @@ import type {
   SidebarStatusGroup,
   SidebarStatusSessionItem,
   SidebarStatusSubKind,
-} from "@t3tools/client-runtime/state/sidebar-status-summary";
+} from "@renaissancemind/client-runtime/state/sidebar-status-summary";
 import { msg } from "gt-react-native";
 import { m, type MessageResolver } from "../i18n/messages";
 import type { SubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
@@ -107,7 +107,7 @@ export function buildWorkspaceActivitySnapshot(input: {
       usage: resolve(msg("Subscription remaining")),
       needsAttention: resolve(msg("Needs attention")),
       noAttention: resolve(msg("No sessions need attention")),
-      stale: resolve(msg("Open {app} to refresh", { app: "T3" })),
+      stale: resolve(msg("Open {app} to refresh", { app: "Bottega" })),
       noUsage: resolve(msg("No subscription limits available.")),
       disconnected: resolve(msg("Disconnected")),
     },

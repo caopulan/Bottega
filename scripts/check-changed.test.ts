@@ -418,7 +418,7 @@ function launcherFixture() {
     }),
   );
   write("packages/example/package.json", JSON.stringify({ name: "example" }));
-  write("packages/web/package.json", JSON.stringify({ name: "@t3tools/web" }));
+  write("packages/web/package.json", JSON.stringify({ name: "@renaissancemind/web" }));
   const source = "packages/example/space & (draft) %PATH% ! 研究.ts";
   write(source, "export const value = 1;\n");
   write(
@@ -445,7 +445,7 @@ function launcherFixture() {
       'vitePlusCommand(args, "win32")',
     ),
   );
-  for (const name of ["effect", "@effect/platform-node", "@t3tools/shared"]) {
+  for (const name of ["effect", "@effect/platform-node", "@renaissancemind/shared"]) {
     const dest = NodePath.join(root, "node_modules", name);
     NodeFS.mkdirSync(NodePath.dirname(dest), { recursive: true });
     NodeFS.symlinkSync(

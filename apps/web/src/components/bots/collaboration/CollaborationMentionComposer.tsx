@@ -1,8 +1,11 @@
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
-import type { OpenClawAgentAvatar } from "@t3tools/contracts";
-import { roomSendIdentity, acknowledgeRoomSend } from "@t3tools/client-runtime/collaboration";
-import { collaborationRecipients } from "@t3tools/contracts";
-import type { BotTimelineMessage } from "@t3tools/client-runtime/openClawTranscript";
+import type { OpenClawAgentAvatar } from "@renaissancemind/contracts";
+import {
+  roomSendIdentity,
+  acknowledgeRoomSend,
+} from "@renaissancemind/client-runtime/collaboration";
+import { collaborationRecipients } from "@renaissancemind/contracts";
+import type { BotTimelineMessage } from "@renaissancemind/client-runtime/openClawTranscript";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
 import { Button } from "../../ui/button";
 import { useAtom, useAtomValue } from "@effect/atom-react";
@@ -11,8 +14,12 @@ import {
   collaborationMemberLabel,
   collaborationRoomDraft,
   editCollaborationRoomDraft,
-} from "@t3tools/client-runtime/collaboration";
-import type { CollaborationMember, CollaborationRoom, EnvironmentId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/collaboration";
+import type {
+  CollaborationMember,
+  CollaborationRoom,
+  EnvironmentId,
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 
@@ -46,8 +53,11 @@ import { ClawNotice, useClawMutation } from "../openclaw/shared";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
-} from "@t3tools/shared/composerContextReferences";
-import { openClawComposerRecord, openClawComposerText } from "@t3tools/shared/openClawComposer";
+} from "@renaissancemind/shared/composerContextReferences";
+import {
+  openClawComposerRecord,
+  openClawComposerText,
+} from "@renaissancemind/shared/openClawComposer";
 
 export interface CollaborationMentionComposerHandle {
   mention(member: CollaborationMember): void;

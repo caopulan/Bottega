@@ -3,9 +3,9 @@ import {
   receivePanelMessage,
   type OpenClawPanelView,
   type PanelMessage,
-} from "@t3tools/client-runtime/openClawPanel";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, OpenClawPanelPage } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/openClawPanel";
+import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
+import type { EnvironmentId, OpenClawPanelPage } from "@renaissancemind/contracts";
 import { fetch as expoFetch } from "expo/fetch";
 import { usePreparedConnection } from "../../../state/session";
 import { downloadAndShareAttachment } from "../../../lib/attachmentDownload";
@@ -33,8 +33,8 @@ type Props = {
   openSession: (key: string, agentId: string) => void;
 };
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-const filesAsset = require("@t3tools/client-runtime/openClawPanel/files.html");
-const panelAsset = require("@t3tools/client-runtime/openClawPanel/document.html");
+const filesAsset = require("@renaissancemind/client-runtime/openClawPanel/files.html");
+const panelAsset = require("@renaissancemind/client-runtime/openClawPanel/document.html");
 
 export function OpenClawDashboard(props: Props) {
   const { env, target, page, scopes } = props;

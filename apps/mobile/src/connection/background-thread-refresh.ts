@@ -1,4 +1,4 @@
-import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import { enabledEnvironmentIds } from "@renaissancemind/client-runtime/state/connections";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";

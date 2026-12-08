@@ -6,17 +6,20 @@ import {
   officialAcpRegistryIconUrlForAgentId,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
-} from "@t3tools/contracts";
-import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
-import { modelShortName } from "@t3tools/provider-core/modelShortName";
-import { cursorClient } from "@t3tools/provider-cursor/client";
-import { fxClient } from "@t3tools/provider-fx/client";
-import { grokClient } from "@t3tools/provider-grok/client";
-import { kiroClient } from "@t3tools/provider-kiro/client";
-import { museClient } from "@t3tools/provider-muse/client";
-import { openCodeClient } from "@t3tools/provider-opencode/client";
-import { piClient } from "@t3tools/provider-pi/client";
+} from "@renaissancemind/contracts";
+import { acpRegistryClient } from "@renaissancemind/provider-acp-registry/client";
+import {
+  makeProviderClientRegistry,
+  type ProviderIcon,
+} from "@renaissancemind/provider-core/client";
+import { modelShortName } from "@renaissancemind/provider-core/modelShortName";
+import { cursorClient } from "@renaissancemind/provider-cursor/client";
+import { fxClient } from "@renaissancemind/provider-fx/client";
+import { grokClient } from "@renaissancemind/provider-grok/client";
+import { kiroClient } from "@renaissancemind/provider-kiro/client";
+import { museClient } from "@renaissancemind/provider-muse/client";
+import { openCodeClient } from "@renaissancemind/provider-opencode/client";
+import { piClient } from "@renaissancemind/provider-pi/client";
 
 // Moonshot AI's K Only artwork for light and dark surfaces: https://moonshotai.github.io/Branding-Guide/.
 export const kimiIcon: ProviderIcon = {

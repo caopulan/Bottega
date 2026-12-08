@@ -5,7 +5,7 @@ import {
   type ProviderDriverKind,
   type ProviderOptionSelection,
   type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import {

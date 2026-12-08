@@ -1,6 +1,6 @@
 import { worktreeSetupCardMode } from "./worktree-setup-state";
-import { MessageId, RunId, ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
-import { resolveVisibleWorktreeSetup } from "@t3tools/client-runtime/worktree-setup";
+import { MessageId, RunId, ThreadId, type WorktreeSetupSnapshot } from "@renaissancemind/contracts";
+import { resolveVisibleWorktreeSetup } from "@renaissancemind/client-runtime/worktree-setup";
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import { matchesConfirmedStop, resolveWorktreeSetupSnapshot } from "./worktree-setup-state";

@@ -2,7 +2,7 @@ import type { RootContent } from "mdast";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
-import { remarkKeepWindowsProsePaths } from "@t3tools/shared/markdownWindowsPaths";
+import { remarkKeepWindowsProsePaths } from "@renaissancemind/shared/markdownWindowsPaths";
 
 export interface MarkdownTableCell {
   readonly offset: number;

@@ -2,7 +2,7 @@ import {
   configuredEnvironmentAvatars,
   type EnvironmentAvatar,
   type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import type { ReactNode } from "react";
 
 import { useClientSettings } from "../hooks/useSettings";

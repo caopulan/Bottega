@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The scenario launches a local ACP fixture.
 import * as NodePath from "node:path";
 
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@renaissancemind/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 
@@ -39,7 +39,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 `;
 
 test(
-  "A failed history import protects the native session once its T3 thread exists",
+  "A failed history import protects the native session once its Bottega thread exists",
   WEB,
   async ({ t3, app, screen }) => {
     const instanceId = ProviderInstanceId.make("scenario-failed-import-agent");

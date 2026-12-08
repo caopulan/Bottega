@@ -4,7 +4,7 @@ import {
   type EnvironmentId,
   type OpenClawAgentRef,
   type OpenClawSetSession,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, LockKeyholeIcon } from "lucide-react";
 import { useState } from "react";

@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts";
+import { ChatAttachmentId, type ChatAttachment } from "@renaissancemind/contracts";
 import { createAttachmentId, createPendingAttachmentId } from "../../attachmentStore.ts";
 import { resolveOpenClawAttachments } from "./attachmentInputs.ts";
 

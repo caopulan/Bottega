@@ -2,8 +2,8 @@ import { RoomMemberModel } from "./RoomActivity";
 import {
   collaborationAgentKey,
   MAX_COLLABORATION_MEMBERS,
-} from "@t3tools/client-runtime/collaboration";
-import type { CollaborationAgentRef, EnvironmentId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/collaboration";
+import type { CollaborationAgentRef, EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";

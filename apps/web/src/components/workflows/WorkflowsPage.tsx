@@ -1,4 +1,4 @@
-import { EnvironmentId, type WorkflowRunReference } from "@t3tools/contracts";
+import { EnvironmentId, type WorkflowRunReference } from "@renaissancemind/contracts";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FileCode2Icon } from "lucide-react";
@@ -215,7 +215,7 @@ export function WorkflowsPage() {
                 <SelectTrigger
                   size="sm"
                   className="w-auto max-w-72"
-                  aria-label={gt("Environment", { $context: "a T3 Code server to pick" })}
+                  aria-label={gt("Environment", { $context: "a Bottega server to pick" })}
                 >
                   <SelectValue>
                     {away ??

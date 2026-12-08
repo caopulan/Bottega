@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
+import { nextSidebarHistoryLimit } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 
 export function useHomeProjectFolderPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);

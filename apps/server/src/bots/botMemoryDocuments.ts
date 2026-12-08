@@ -1,4 +1,4 @@
-import { BotRequestError, type BotDocRef } from "@t3tools/contracts";
+import { BotRequestError, type BotDocRef } from "@renaissancemind/contracts";
 import * as Disk from "./botWorkspaceDisk.ts";
 
 export function documentPath(ref: Pick<BotDocRef, "projectId" | "document">) {

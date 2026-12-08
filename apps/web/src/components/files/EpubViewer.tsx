@@ -1,4 +1,4 @@
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { formatAttachmentSize } from "@renaissancemind/client-runtime/state/attachments";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,

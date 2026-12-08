@@ -1,5 +1,5 @@
 import styles from "./context/context.module.css";
-import type { ContextTurn, ScopedThreadRef } from "@t3tools/contracts";
+import type { ContextTurn, ScopedThreadRef } from "@renaissancemind/contracts";
 import { useEffect, useRef, useState } from "react";
 import { T, useGT, useLocale } from "gt-react";
 import { Gauge, ListTree, ChevronLeft, ChevronRight } from "lucide-react";

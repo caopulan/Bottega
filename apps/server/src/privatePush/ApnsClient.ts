@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Direct Apple APNs HTTP/2 transport and ES256 P-256 JWT signing use Node built-ins.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp2 from "node:http2";
-import { PRIVATE_PUSH_APNS_PAYLOAD_BYTES, type ApnsEnvironment } from "@t3tools/contracts";
+import { PRIVATE_PUSH_APNS_PAYLOAD_BYTES, type ApnsEnvironment } from "@renaissancemind/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -120,7 +120,7 @@ export class ApnsClient extends Context.Service<
     readonly invalidateJwtCache: Effect.Effect<void>;
     readonly closeSessions: Effect.Effect<void>;
   }
->()("t3/privatePush/ApnsClient") {}
+>()("bottega/privatePush/ApnsClient") {}
 
 function toBase64Url(input: Uint8Array | string): string {
   const buf = typeof input === "string" ? Buffer.from(input, "utf8") : Buffer.from(input);

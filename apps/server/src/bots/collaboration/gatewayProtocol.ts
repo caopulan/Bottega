@@ -1,4 +1,4 @@
-import { OpenClawMediaPart, PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { OpenClawMediaPart, PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 
 // OpenClaw accepts 25 MiB frames. Leave space for the room prompt and file metadata alongside base64.

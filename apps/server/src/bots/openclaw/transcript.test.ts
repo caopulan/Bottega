@@ -74,7 +74,7 @@ it("uses native provenance to separate scheduled, subagent, execution and contin
   expect(messages[0]?.origin).toMatchObject({ jobId: "job-1" });
 });
 
-it("recognizes the actual T3 MCP notification envelope only for an attested Hook", () => {
+it("recognizes the actual Bottega MCP notification envelope only for an attested Hook", () => {
   const body = [
     "Hook: T3 / Release QA",
     "",
@@ -85,7 +85,7 @@ it("recognizes the actual T3 MCP notification envelope only for an attested Hook
     "状态：已完成（completed）",
     "来自：T3 / Release QA",
     "线程 ID：worker",
-    "线程链接：https://app.t3.codes/threads/local/worker",
+    "线程链接：https://app.bottega.invalid/threads/local/worker",
   ].join("\n");
   const provenance = { kind: "internal_system", sourceTool: "hook" };
   const { messages } = readRecordedHistory({

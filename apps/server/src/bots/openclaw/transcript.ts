@@ -5,7 +5,7 @@ import {
   type OpenClawLiveActivity,
   type OpenClawChatMessage,
   type OpenClawMessageOrigin,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, text } from "./wire.ts";

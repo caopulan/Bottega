@@ -1,5 +1,5 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { type AssetResource, EnvironmentId } from "@t3tools/contracts";
+import { sourceControlClients } from "@renaissancemind/client-runtime/source-control-clients";
+import { type AssetResource, EnvironmentId } from "@renaissancemind/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

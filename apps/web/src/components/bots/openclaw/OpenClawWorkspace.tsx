@@ -5,8 +5,8 @@ import {
   openClawMainSessionKey,
   openClawProjectName,
   type OpenClawToolSection,
-} from "@t3tools/client-runtime/openClawChat";
-import { isOpenClawIndependentChatKey } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/openClawChat";
+import { isOpenClawIndependentChatKey } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { MessagesSquare, SettingsIcon } from "lucide-react";

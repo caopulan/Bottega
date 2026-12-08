@@ -1,9 +1,10 @@
 import { matchers, routes, type Transform, type VercelConfig } from "@vercel/config/v1";
 
-const ROUTER_HOST = "app.t3.codes";
+const routerUrl = process.env.T3CODE_WEB_ROUTER_URL;
+const routerHost = routerUrl ? new URL(routerUrl).host : undefined;
 const HOSTED_WEB_CHANNEL_COOKIE = "t3code_web_channel";
-const LATEST_ORIGIN = "https://latest.app.t3.codes";
-const NIGHTLY_ORIGIN = "https://nightly.app.t3.codes";
+const latestDomain = process.env.T3CODE_WEB_LATEST_DOMAIN;
+const nightlyDomain = process.env.T3CODE_WEB_NIGHTLY_DOMAIN;
 const CLEAN_CHANNEL_QUERY_TRANSFORMS = [
   {
     type: "request.query",
@@ -25,12 +26,12 @@ function channelCookie(channel: "latest" | "nightly"): string {
 
 export const config: VercelConfig = {
   buildCommand:
-    'vp run --filter @t3tools/web build && node ../../scripts/apply-web-brand-assets.ts --channel "${VITE_HOSTED_APP_CHANNEL:-latest}"',
+    'vp run --filter @renaissancemind/web build && node ../../scripts/apply-web-brand-assets.ts --channel "${VITE_HOSTED_APP_CHANNEL:-latest}"',
   git: {
     deploymentEnabled: false,
   },
   installCommand:
-    "npm install -g vite-plus && vp install --ignore-scripts --filter '@t3tools/scripts...' --filter '@t3tools/web...'",
+    "npm install -g vite-plus && vp install --ignore-scripts --filter '@renaissancemind/scripts...' --filter '@renaissancemind/web...'",
   routes: [
     {
       src: "/__t3code/channel",
@@ -51,16 +52,18 @@ export const config: VercelConfig = {
       },
       status: 302,
     },
-    {
-      src: "/(.*)",
-      has: [matchers.host(ROUTER_HOST), matchers.cookie(HOSTED_WEB_CHANNEL_COOKIE, "nightly")],
-      dest: `${NIGHTLY_ORIGIN}/$1`,
-    },
-    {
-      src: "/(.*)",
-      has: [matchers.host(ROUTER_HOST)],
-      dest: `${LATEST_ORIGIN}/$1`,
-    },
+    ...(routerHost && nightlyDomain
+      ? [
+          {
+            src: "/(.*)",
+            has: [matchers.host(routerHost), matchers.cookie(HOSTED_WEB_CHANNEL_COOKIE, "nightly")],
+            dest: `https://${nightlyDomain}/$1`,
+          },
+        ]
+      : []),
+    ...(routerHost && latestDomain
+      ? [{ src: "/(.*)", has: [matchers.host(routerHost)], dest: `https://${latestDomain}/$1` }]
+      : []),
   ],
   rewrites: [
     // Apple fetches it without an extension; the .json file is served as application/json.

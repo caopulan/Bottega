@@ -3,13 +3,17 @@ import {
   linkableMachines,
   linkedEnvironmentNames,
   offersLinkedEnvironments,
-} from "@t3tools/client-runtime/link-request";
-import { linkBackOffer, type LinkBackOffer } from "@t3tools/client-runtime/link-batch";
+} from "@renaissancemind/client-runtime/link-request";
+import { linkBackOffer, type LinkBackOffer } from "@renaissancemind/client-runtime/link-batch";
 import {
   createPeerLinkEnvironmentAtoms,
   linkThroughRoutes,
-} from "@t3tools/client-runtime/state/peerLinks";
-import { AuthAccessReadScope, AuthAccessWriteScope, type EnvironmentId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/state/peerLinks";
+import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  type EnvironmentId,
+} from "@renaissancemind/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { useContext, useEffect, useEffectEvent } from "react";
@@ -84,7 +88,7 @@ export function usePeerLinkHosts() {
 
 /**
  * The user's other machines, for picking one to link `environmentId` to,
- * including those only on their T3 Connect account. Reads that environment's
+ * including those only on their Bottega Connect account. Reads that environment's
  * links only while `enabled`, since listing them asks every linked machine
  * whether it answers.
  */

@@ -6,7 +6,7 @@ import {
   ProjectId,
   type AuthSessionState,
   type IssueDetail,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

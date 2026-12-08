@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
-import type { OrchestrationMessageContext } from "@t3tools/contracts";
-import { diffChangeMarker, formatDiffExcerpt } from "@t3tools/shared/diffExcerpt";
+import type { OrchestrationMessageContext } from "@renaissancemind/contracts";
+import { diffChangeMarker, formatDiffExcerpt } from "@renaissancemind/shared/diffExcerpt";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
+} from "@renaissancemind/shared/composerContextReferences";
 
 import type { ReviewRenderableLineRow } from "./reviewModel";
 import { msg } from "gt-react-native";

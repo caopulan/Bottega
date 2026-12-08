@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { AVAILABLE_CONNECTION_STATE } from "@renaissancemind/client-runtime/connection";
+import { thrownErrorMessage } from "@renaissancemind/client-runtime/errors";
 import {
   ServerUpdateTerminalError,
   nudgeReconnectDuringUpdateRestart,
   serverUpdateStateAtom,
-} from "@t3tools/client-runtime/state/server";
-import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/state/server";
+import { EnvironmentId, type ServerConfig } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -444,7 +444,7 @@ export function startDesktopUpdateLaunchNotice(): () => void {
           type: "error",
           title: m(msg("Update did not apply")),
           description: m(
-            msg("T3 Code is still on {current}. Install {version} again from the update button.", {
+            msg("Bottega is still on {current}. Install {version} again from the update button.", {
               current: APP_VERSION,
               version: notAppliedVersion,
             }),

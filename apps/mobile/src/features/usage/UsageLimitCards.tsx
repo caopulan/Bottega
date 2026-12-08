@@ -1,18 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { EnvironmentId } from "@renaissancemind/contracts";
+import { normalizeProviderAccentColor } from "@renaissancemind/client-runtime/state/provider-instance-display";
 import {
   collectUsageLimitCards,
   paceRemainingPercent,
   remainingPercent,
   type UsageLimitCard,
-} from "@t3tools/shared/usageLimits";
+} from "@renaissancemind/shared/usageLimits";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
   usageWindowDetails,
-} from "@t3tools/shared/usageLimitsCopy";
+} from "@renaissancemind/shared/usageLimitsCopy";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

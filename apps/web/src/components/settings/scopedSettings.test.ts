@@ -6,13 +6,13 @@ import {
   ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
-import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
+import { resolveServerBackgroundActivitySettings } from "@renaissancemind/shared/backgroundActivitySettings";
+import { applyServerSettingsPatch } from "@renaissancemind/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
-import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
+import { resolveWorktreeCleanup } from "@renaissancemind/shared/projectSettings";
 
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { backgroundActivityOverrideSettings } from "./SettingsPanels.logic";
@@ -286,7 +286,7 @@ describe("scoped settings writes", () => {
     const unsupported = [
       {
         label: server.label,
-        message: "This environment does not support this setting. Update T3 Code on it.",
+        message: "This environment does not support this setting. Update Bottega on it.",
       },
     ];
 

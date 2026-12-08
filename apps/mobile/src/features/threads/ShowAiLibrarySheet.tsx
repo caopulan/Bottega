@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import type { ScopedThreadRef, ShowAiPageTarget } from "@t3tools/contracts";
+import type { ScopedThreadRef, ShowAiPageTarget } from "@renaissancemind/contracts";
 import {
   showAiPageMessage,
   showAiPageUrl,
   type ShowAiCardTarget,
-} from "@t3tools/shared/showAiPageLink";
+} from "@renaissancemind/shared/showAiPageLink";
 import { useEffect, useState } from "react";
 import { Alert, Linking, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";

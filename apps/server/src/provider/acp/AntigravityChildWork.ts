@@ -7,9 +7,9 @@ import * as NodeURL from "node:url";
 import type {
   OrchestrationV2NativeChildStep,
   OrchestrationV2NativeChildWork,
-} from "@t3tools/contracts";
-import type { AcpSubagentTranscriptEntry } from "@t3tools/provider-acp/server/adapter";
-import type { AcpToolCallState } from "@t3tools/provider-acp/server/runtimeModel";
+} from "@renaissancemind/contracts";
+import type { AcpSubagentTranscriptEntry } from "@renaissancemind/provider-acp/server/adapter";
+import type { AcpToolCallState } from "@renaissancemind/provider-acp/server/runtimeModel";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -167,7 +167,7 @@ export function protoFields(bytes: Uint8Array): ReadonlyArray<readonly [number, 
   return fields;
 }
 
-// Keep a leading byte order mark: T3 stores launch text with it.
+// Keep a leading byte order mark: Bottega stores launch text with it.
 const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const messages = (bytes: Uint8Array, field: number) =>
   protoFields(bytes).flatMap(([number, value]) => (number === field ? [value] : []));

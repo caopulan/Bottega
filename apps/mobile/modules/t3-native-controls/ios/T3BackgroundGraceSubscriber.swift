@@ -44,7 +44,7 @@ final class T3ThreadRefresh {
     do {
       try BGTaskScheduler.shared.submit(request)
     } catch {
-      NSLog("T3 thread refresh could not be scheduled: %@", error.localizedDescription)
+      NSLog("Bottega thread refresh could not be scheduled: %@", error.localizedDescription)
     }
   }
 
@@ -72,7 +72,7 @@ public final class T3BackgroundGraceSubscriber: ExpoAppDelegateSubscriber {
 
   public func applicationWillResignActive(_ application: UIApplication) {
     guard task == .invalid else { return }
-    task = application.beginBackgroundTask(withName: "T3 connection grace") { [weak self] in
+    task = application.beginBackgroundTask(withName: "Bottega Connection grace") { [weak self] in
       self?.endTask(application)
     }
   }

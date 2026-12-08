@@ -8,10 +8,10 @@ import {
   type RunId,
   OrchestrationV2GetThreadProjectionError,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
-import { composerContextPartsForProvider } from "@t3tools/shared/composerContextReferences";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+} from "@renaissancemind/contracts";
+import { composerContextPartsForProvider } from "@renaissancemind/shared/composerContextReferences";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
+import * as NodeSqliteClient from "@renaissancemind/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Cache from "effect/Cache";
 import * as Data from "effect/Data";
@@ -28,7 +28,7 @@ import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { readCodexContextTrace, type CodexTraceTarget } from "../provider/CodexContextTrace.ts";
 import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
 import { readAntigravityContextTrace } from "../provider/acp/AntigravityContextTrace.ts";
-import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_INPUT } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_INPUT } from "@renaissancemind/contracts";
 import * as Threads from "./ThreadManagementService.ts";
 import { contextSourceItemTypes } from "./contextSources.ts";
 import {
@@ -45,7 +45,7 @@ export class ContextExplorer extends Context.Service<
       input: ContextExplorerInput,
     ) => Effect.Effect<ContextExplorerResult, OrchestrationV2GetThreadProjectionError>;
   }
->()("t3/orchestration-v2/ContextExplorer") {}
+>()("bottega/orchestration-v2/ContextExplorer") {}
 
 const savedValue = (value: unknown) =>
   typeof value === "string" ? value : value == null ? "" : JSON.stringify(value, null, 2);

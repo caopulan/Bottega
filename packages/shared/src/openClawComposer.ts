@@ -3,7 +3,7 @@ import {
   type EnvironmentId,
   type OpenClawContextRecord,
   type OpenClawDirectory,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,

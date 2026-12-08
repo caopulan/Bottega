@@ -3,7 +3,7 @@ import {
   ProjectId,
   type RepositoryIdentity,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -40,7 +40,7 @@ describe("findProjectForChangeRequest", () => {
   it("claims nothing for a lookalike host, which is what keeps a link a link", () => {
     const projects = [
       project({
-        canonicalKey: "github.com/pingdotgg/t3code",
+        canonicalKey: "github.com/caopulan/bottega",
         provider: SourceControlProviderKind.make("github"),
         owner: "pingdotgg",
         name: "t3code",
@@ -49,7 +49,7 @@ describe("findProjectForChangeRequest", () => {
     expect(
       findProjectForChangeRequest(projects, {
         host: "github.com-evil.test",
-        repository: "pingdotgg/t3code",
+        repository: "caopulan/bottega",
         number: 1,
       }),
     ).toBeUndefined();

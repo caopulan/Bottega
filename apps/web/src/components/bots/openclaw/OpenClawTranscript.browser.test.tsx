@@ -2,8 +2,8 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawTranscript } from "./OpenClawTranscript";
-import { EnvironmentId, ThreadId, type CollaborationMessage } from "@t3tools/contracts";
-import { collaborationTranscriptMessages } from "@t3tools/client-runtime/openClawTranscript";
+import { EnvironmentId, ThreadId, type CollaborationMessage } from "@renaissancemind/contracts";
+import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 
 it("renders a Room's messages, source events and mention actions using the direct conversation timeline", async () => {
   const environmentId = EnvironmentId.make("timeline-test");

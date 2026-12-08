@@ -6,7 +6,7 @@ import {
   type OpenClawChat,
   type OpenClawChatMessage,
   type CollaborationMessage,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import { mFallback } from "gt-i18n";
 import {

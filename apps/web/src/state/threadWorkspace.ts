@@ -1,11 +1,11 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { scopedThreadKey } from "@renaissancemind/client-runtime/environment";
+import { threadWorkspaceMoveAvailability } from "@renaissancemind/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/shell";
 import type {
   EnvironmentId,
   ScopedThreadRef,
   ThreadWorkspaceDestination,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { Atom } from "effect/reactivity";
 
 import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";

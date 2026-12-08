@@ -1,5 +1,5 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
-import { buildSidebarStatusGroups } from "@t3tools/client-runtime/state/sidebar-status-summary";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@renaissancemind/contracts";
+import { buildSidebarStatusGroups } from "@renaissancemind/client-runtime/state/sidebar-status-summary";
 import { expect, it } from "vite-plus/test";
 import { makeThreadShellFixture } from "../test-fixtures";
 import { buildWorkspaceActivitySnapshot } from "./workspaceActivitySnapshot";
@@ -84,9 +84,9 @@ it("combines the tightest quotas and only sessions that need the user", () => {
     usage,
     groups,
     connected: true,
-    usageUrl: "t3-chunqiu://settings/usage?tab=limits",
-    homeUrl: "t3-chunqiu://",
-    threadUrl: (item) => `t3-chunqiu://threads/${item.thread.environmentId}/${item.thread.id}`,
+    usageUrl: "bottega://settings/usage?tab=limits",
+    homeUrl: "bottega://",
+    threadUrl: (item) => `bottega://threads/${item.thread.environmentId}/${item.thread.id}`,
   });
   expect(snapshot.quotas.map((entry) => entry.name)).toEqual(["Kimi Code", "Codex"]);
   expect(snapshot.quotas[0]).toMatchObject({
@@ -98,7 +98,7 @@ it("combines the tightest quotas and only sessions that need the user", () => {
     "Approve changes",
     "Choose option",
   ]);
-  expect(snapshot.attentionUrl).toBe("t3-chunqiu://threads/mac/approval");
+  expect(snapshot.attentionUrl).toBe("bottega://threads/mac/approval");
   const widget = buildWorkspaceStatusWidgetSnapshot(snapshot, groups, usage);
   expect(widget).toMatchObject({ attentionCount: 2, workingCount: 1, url: snapshot.attentionUrl });
   expect(widget.quotas.map(({ name, remaining }) => [name, remaining])).toEqual([

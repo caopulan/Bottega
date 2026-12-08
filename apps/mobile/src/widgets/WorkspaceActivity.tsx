@@ -45,7 +45,7 @@ function WorkspaceActivity(
   const link = attention[0]?.url ?? props.usageUrl;
   const logo = (size: number) => (
     <HStack modifiers={[frame({ width: size * 1.5, height: size }), foregroundStyle(primary)]}>
-      <Image assetName="T3Mark" modifiers={[resizable()]} />
+      <Image assetName="BottegaMark" modifiers={[resizable()]} />
     </HStack>
   );
   const quotaBar = (

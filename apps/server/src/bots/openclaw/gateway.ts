@@ -9,7 +9,7 @@ import {
   openClawAllows,
   type OpenClawConfigure,
   type OpenClawDirectory,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -230,7 +230,7 @@ export async function connectGateway(
     maxProtocol: 4,
     role: "operator",
     mode: "backend",
-    clientDisplayName: "T3 Code",
+    clientDisplayName: "Bottega",
     deviceIdentity: { ...binding.identity },
     scopes: [
       "operator.read",

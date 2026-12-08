@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import {
   groupBotContentParts,
   openClawTimelineBlocks,
@@ -11,9 +11,13 @@ import {
   type OpenClawTimelineBlock,
   type OpenClawMessageView,
   type BotTimelineMessage,
-} from "@t3tools/client-runtime/openClawTranscript";
-import type { EnvironmentId, OpenClawChat, OpenClawMessageOrigin } from "@t3tools/contracts";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+} from "@renaissancemind/client-runtime/openClawTranscript";
+import type {
+  EnvironmentId,
+  OpenClawChat,
+  OpenClawMessageOrigin,
+} from "@renaissancemind/contracts";
+import { parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
@@ -50,7 +54,7 @@ import { useOpenClawNavigation } from "./controls";
 import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
 import { useEnvironmentPresentation } from "../../../state/presentation";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
-import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { formatDuration } from "@renaissancemind/shared/orchestrationTiming";
 import type { BotTranscriptViewport } from "./useBotTranscriptViewport";
 
 const Viewport = createContext<BotTranscriptViewport | undefined>(undefined);

@@ -11,9 +11,9 @@ import {
   type OrchestrationV2TurnItem,
   type ScopedThreadRef,
   type ThreadId as ThreadIdType,
-} from "@t3tools/contracts";
-import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
-import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+} from "@renaissancemind/contracts";
+import { boundedSnapshotProjection } from "@renaissancemind/shared/orchestrationV2BoundedSnapshot";
+import { pendingBackgroundTurnItems } from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

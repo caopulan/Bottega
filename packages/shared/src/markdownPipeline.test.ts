@@ -952,7 +952,7 @@ it.each([
       ),
     ).toEqual([]);
     expect(
-      links("Config lives in /Users/me/Library/Application Support/T3 Code/settings.json now."),
+      links("Config lives in /Users/me/Library/Application Support/Bottega/settings.json now."),
     ).toEqual([]);
     expect(links(`/chat/settings and https://example.com${path}`)).toEqual([
       `https://example.com${path}`,

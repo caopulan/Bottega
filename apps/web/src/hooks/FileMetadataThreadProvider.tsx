@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
-import { isRepositoryCheckpointScope } from "@t3tools/client-runtime/state/thread-repositories";
-import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@renaissancemind/contracts";
+import { isRepositoryCheckpointScope } from "@renaissancemind/client-runtime/state/thread-repositories";
+import { resolveWorkspaceFilePath } from "@renaissancemind/shared/path";
 import { Atom } from "effect/reactivity";
 import { createContext, useEffect, useRef, type ReactNode } from "react";
 

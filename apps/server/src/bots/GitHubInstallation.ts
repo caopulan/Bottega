@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- GitHub App keys arrive as PKCS#1 or PKCS#8 PEM; Node imports both and verifies HMACs in constant time.
 import * as NodeCrypto from "node:crypto";
-import { BotGitHubError } from "@t3tools/contracts";
-import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { BotGitHubError } from "@renaissancemind/contracts";
+import { collectUint8StreamText } from "@renaissancemind/provider-core/server/collectStreamText";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -92,7 +92,7 @@ export const make = Effect.gen(function* () {
       HttpClientRequest.setHeaders({
         accept: options?.accept ?? "application/vnd.github+json",
         authorization: "Bearer " + Redacted.value(auth),
-        "user-agent": "T3-Code-Bots",
+        "user-agent": "Bottega-Bots",
       }),
     );
     if (options?.post) req = yield* HttpClientRequest.bodyJson(req, options.post);

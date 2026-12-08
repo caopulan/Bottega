@@ -1,6 +1,6 @@
-import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
+import type { ThreadStructureRuntime } from "@renaissancemind/client-runtime/state/shell";
 import { msg } from "gt-react";
-import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
+import { resolveThreadWorkingStartedAt } from "@renaissancemind/client-runtime/state/models";
 import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
@@ -16,32 +16,38 @@ import {
   type ToolActivitySource,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
-import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
-import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
-import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
-import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
-import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
-import type { McpAppReference } from "@t3tools/shared/mcpApp";
+} from "@renaissancemind/contracts";
+import { extractToolActivityPresentation } from "@renaissancemind/client-runtime/work-log/tool-presentation";
+import { classifyToolActivity, collectToolFilePaths } from "@renaissancemind/shared/toolActivity";
+import {
+  formatReadToolLabel,
+  formatSearchToolLabel,
+} from "@renaissancemind/shared/toolActivityCopy";
+import type { HtmlRenderReference } from "@renaissancemind/shared/htmlRender";
+import { turnItemDetailRevision } from "@renaissancemind/client-runtime/work-log/item-detail";
+import type { McpAppReference } from "@renaissancemind/shared/mcpApp";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
-} from "@t3tools/shared/toolOutput";
+} from "@renaissancemind/shared/toolOutput";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
-} from "@t3tools/client-runtime/work-log/presentation";
-import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
-import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
-import { repositoryCheckpointScopeIds } from "@t3tools/client-runtime/state/thread-repositories";
+} from "@renaissancemind/client-runtime/work-log/presentation";
+import type { ThreadCheckpointSummary } from "@renaissancemind/client-runtime/state/thread-checkpoints";
+import type { ThreadHistoryGapSeam } from "@renaissancemind/client-runtime/state/threads";
+import { repositoryCheckpointScopeIds } from "@renaissancemind/client-runtime/state/thread-repositories";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
-} from "@t3tools/client-runtime/state/thread-requests";
-import type { ThreadRunSummary, ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
-import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
-import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
+} from "@renaissancemind/client-runtime/state/thread-requests";
+import type {
+  ThreadRunSummary,
+  ThreadRuntimeSummary,
+} from "@renaissancemind/client-runtime/state/shell";
+import { threadRuntimeHasInterruptibleRun } from "@renaissancemind/client-runtime/state/thread-execution";
+import { turnItemIsWorkspacePreparation } from "@renaissancemind/client-runtime/state/turn-item-presentation";
 
 import {
   isImageAttachment,
@@ -59,7 +65,7 @@ import { shallow } from "zustand/vanilla/shallow";
 export {
   workEntryDisplayIndicatesToolFailure,
   workEntryIndicatesToolFailure,
-} from "@t3tools/client-runtime/work-log/presentation";
+} from "@renaissancemind/client-runtime/work-log/presentation";
 
 export type WorkLogToolLifecycleStatus =
   | "idle"
@@ -70,7 +76,7 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
-  readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
+  readonly questionAnswer?: import("@renaissancemind/contracts").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
   readonly runId?: RunId | null;
@@ -241,7 +247,10 @@ export function derivePendingUserInputs(
   return [...inputs].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
 }
 
-export { findLatestTaskList, type TaskListPlan } from "@t3tools/client-runtime/state/taskList";
+export {
+  findLatestTaskList,
+  type TaskListPlan,
+} from "@renaissancemind/client-runtime/state/taskList";
 
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([
   "fork",

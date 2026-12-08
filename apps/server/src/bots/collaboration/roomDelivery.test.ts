@@ -5,7 +5,7 @@ import {
   type CollaborationMember,
   type CollaborationMessage,
   type CollaborationRoom,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import { expect, it } from "@effect/vitest";
 import { DiscussionPeerInput, DiscussionResult, RoomDeliveryInput } from "./gatewayProtocol.ts";
@@ -66,10 +66,10 @@ it("lets a project Bot act using its actual tools and the project's authoritativ
   const delivery = prepareRoomDelivery(base);
   expect(delivery.policy).toBe("agent-tools");
   expect(delivery.text).toContain("Use your configured OpenClaw tools");
-  expect(delivery.text).toContain("T3 project: Example project");
-  expect(delivery.text).toContain("T3 project ID: project");
-  expect(delivery.text).toContain("T3 environment ID: local-environment");
-  expect(delivery.text).not.toContain("T3 thread ID:");
+  expect(delivery.text).toContain("Bottega project: Example project");
+  expect(delivery.text).toContain("Bottega project ID: project");
+  expect(delivery.text).toContain("Bottega environment ID: local-environment");
+  expect(delivery.text).not.toContain("Bottega thread ID:");
   expect(delivery.text).toContain(source.text);
   expect(prepareRoomDelivery({ ...base, room: { ...room, projectId: null } }).policy).toBe(
     "agent-tools",
@@ -80,7 +80,7 @@ it("keeps Worker and linked-environment discussions tool-disabled", () => {
   const workerThreadId = ThreadId.make("worker");
   const worker = prepareRoomDelivery({ ...base, room: { ...room, workerThreadId } });
   expect(worker).toMatchObject({ workerLinked: true, policy: "text-only" });
-  expect(worker.text).toContain("T3 thread ID: worker");
+  expect(worker.text).toContain("Bottega thread ID: worker");
   expect(worker.text).toContain("T3 dispatches the proposal to the Worker automatically");
   const mixed = { ...room, members: [member, remoteMember] };
   expect(prepareRoomDelivery({ ...base, room: mixed, recipient: remoteMember }).policy).toBe(
@@ -138,7 +138,7 @@ it("keeps both project context and the current request within the Gateway messag
     history: Array.from({ length: 24 }, () => longSource),
   });
   expect(delivery.text.length).toBeLessThanOrEqual(48_000);
-  expect(delivery.text).toContain("T3 project ID: project");
+  expect(delivery.text).toContain("Bottega project ID: project");
   expect(delivery.text.endsWith(longSource.text.slice(0, 16_000))).toBe(true);
 });
 

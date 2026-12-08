@@ -1,13 +1,13 @@
-import { botIdentityTemplates } from "@t3tools/client-runtime/botCreation";
+import { botIdentityTemplates } from "@renaissancemind/client-runtime/botCreation";
 import { BotSelect } from "../BotSelect";
 import { useAtomValue } from "@effect/atom-react";
-import { suggestedOpenClawId } from "@t3tools/client-runtime/openClawChat";
+import { suggestedOpenClawId } from "@renaissancemind/client-runtime/openClawChat";
 import {
   isOpenClawNewAgentId,
   openClawAllows,
   type EnvironmentId,
   type OpenClawDirectory,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";

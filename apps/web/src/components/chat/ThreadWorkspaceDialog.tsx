@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { errorDisplayMessage } from "@renaissancemind/client-runtime/errors";
+import { scopedThreadKey, scopeProjectRef } from "@renaissancemind/client-runtime/environment";
+import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
+import { threadWorkspaceMoveAvailability } from "@renaissancemind/client-runtime/state/models";
+import type { ScopedThreadRef } from "@renaissancemind/contracts";
 import { T, useGT } from "gt-react";
 import { FolderXIcon } from "lucide-react";
 import { useRef, useState } from "react";

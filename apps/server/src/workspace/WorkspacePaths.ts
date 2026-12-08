@@ -5,8 +5,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { expandHomePath } from "@renaissancemind/provider-core/server/pathExpansion";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 
 export const workspaceDirectoryMissing = (fs: FileSystem.FileSystem, cwd: string) =>
   fs.stat(cwd).pipe(
@@ -107,7 +107,7 @@ export class WorkspacePaths extends Context.Service<
       WorkspacePathOutsideRootError
     >;
   }
->()("t3/workspace/WorkspacePaths") {}
+>()("bottega/workspace/WorkspacePaths") {}
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;

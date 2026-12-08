@@ -1,4 +1,4 @@
-import type { OpenClawAgentAvatar as Avatar } from "@t3tools/contracts";
+import type { OpenClawAgentAvatar as Avatar } from "@renaissancemind/contracts";
 import { requireOptionalNativeModule } from "expo";
 import { Image, type ImageRef } from "expo-image";
 import { useEffect, useState } from "react";

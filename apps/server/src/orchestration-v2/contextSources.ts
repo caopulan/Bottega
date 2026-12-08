@@ -4,10 +4,10 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
-import { estimateTextTokens } from "@t3tools/provider-core/server/handoffBudget";
-import { composerContextPartsForProvider } from "@t3tools/shared/composerContextReferences";
-import type { contextSessionRecords } from "@t3tools/shared/orchestrationV2Timeline";
+} from "@renaissancemind/contracts";
+import { estimateTextTokens } from "@renaissancemind/provider-core/server/handoffBudget";
+import { composerContextPartsForProvider } from "@renaissancemind/shared/composerContextReferences";
+import type { contextSessionRecords } from "@renaissancemind/shared/orchestrationV2Timeline";
 import { visibleConversationItems } from "./ContextHandoffService.ts";
 
 type Source = OrchestrationV2ContextSources["sources"][number];

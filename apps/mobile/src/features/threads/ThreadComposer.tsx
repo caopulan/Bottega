@@ -1,23 +1,29 @@
 import { useAtomCommand } from "../../state/use-atom-command";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ChatAttachment as BotUpload } from "@t3tools/contracts";
+import { ChatAttachment as BotUpload } from "@renaissancemind/contracts";
 import { prepareTurnAttachments as prepareBotAttachments } from "../../lib/attachmentUpload";
 import { uploadComposerAttachmentShared } from "../../state/composer-attachment-uploads";
 import { removeComposerDraftAttachment } from "../../state/use-composer-drafts";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentQuery } from "../../state/query";
-import { offersOpenClawBots, openClawAllows } from "@t3tools/contracts";
+import { offersOpenClawBots, openClawAllows } from "@renaissancemind/contracts";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/shell";
+import {
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@renaissancemind/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
-import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
-import { pastedTextDisposition, replaceTextSelection } from "@t3tools/client-runtime/text-paste";
+import { clampFileAttachmentUploadBytes } from "@renaissancemind/client-runtime/state/attachments";
+import {
+  pastedTextDisposition,
+  replaceTextSelection,
+} from "@renaissancemind/client-runtime/text-paste";
 import {
   AuthOrchestrationOperateScope,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -27,12 +33,12 @@ import {
   type ModelSelection,
   type ServerConfig as T3ServerConfig,
   type UsageLimitsReport,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
   isUsageLimitsCommand,
-} from "@t3tools/shared/usageLimits";
+} from "@renaissancemind/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -73,7 +79,7 @@ import { useProject, useProjects, useVisibleThreadShells } from "../../state/ent
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@renaissancemind/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -99,7 +105,7 @@ import {
   ComposerInlineControl,
   ComposerToolbarRow,
 } from "../../components/ComposerToolbar";
-import { formatTokens } from "@t3tools/shared/usageFormat";
+import { formatTokens } from "@renaissancemind/shared/usageFormat";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
   composerStripAttachments,
@@ -119,7 +125,7 @@ import { Menu } from "../../components/ui/Menu";
 import {
   composerRunsDraftLocally,
   type ActiveTurnComposerAction,
-} from "@t3tools/client-runtime/state/composer-dispatch";
+} from "@renaissancemind/client-runtime/state/composer-dispatch";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import {
   resolveComposerSendPresentation,
@@ -134,16 +140,16 @@ import {
   openClawComposerRoute,
   projectBotDispatchBlock,
   projectBotDraftSignature,
-} from "@t3tools/shared/openClawComposer";
+} from "@renaissancemind/shared/openClawComposer";
 import {
   openClawComposerRequests,
   projectBotDispatchMessages,
-} from "@t3tools/client-runtime/openClawChat";
+} from "@renaissancemind/client-runtime/openClawChat";
 import { Notice } from "../bots/openclaw/controls";
 import { OpenClawProjectReceipts } from "../bots/openclaw/OpenClawProjectReceipts";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
-import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import type { ComposerEnvironmentCandidate } from "@renaissancemind/client-runtime/composerThreadItems";
+import { offersLinkedEnvironments } from "@renaissancemind/client-runtime/link-request";
 import {
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,
@@ -845,7 +851,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: props.environmentId,
       threadTitle: props.selectedThread.title,
-      projectTitle: props.environmentLabel ?? "T3 Code",
+      projectTitle: props.environmentLabel ?? "Bottega",
     });
   };
 

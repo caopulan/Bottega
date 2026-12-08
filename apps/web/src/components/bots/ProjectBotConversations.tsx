@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useMatch, useNavigate, useRouter } from "@tanstack/react-router";
-import type { CollaborationRoom, EnvironmentId } from "@t3tools/contracts";
+import type { CollaborationRoom, EnvironmentId } from "@renaissancemind/contracts";
 import {
   collaborationRoomRunning,
   collaborationRoomAvatars,
@@ -8,7 +8,7 @@ import {
   projectBotConversationsFromDirectories,
   type SidebarBotAvatar,
   type ProjectBotConversationData,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
@@ -26,13 +26,13 @@ import { serverEnvironment } from "~/state/server";
 import { useSidebarMobile } from "../ui/sidebar";
 import { ClawAvatar } from "./openclaw/OpenClawDirectory";
 import { agentSearch, ClawActivity } from "./openclaw/shared";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/models";
 import {
   resolveSidebarSessionFrame,
   sidebarStatusHasFlow,
-} from "@t3tools/client-runtime/state/sidebar-presentation";
-import { resolveSettledThreadTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import { resolveSettledThreadTimestamp } from "@renaissancemind/client-runtime/state/thread-sort";
+import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { textDirection } from "~/textDirection";

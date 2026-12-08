@@ -1,5 +1,5 @@
 import type { StaticScreenProps } from "@react-navigation/native";
-import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
+import { threadWorkspaceMoveAvailability } from "@renaissancemind/client-runtime/state/models";
 import { useQuietThreadShell } from "../../state/entities";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import { AddProjectLocalFolderScreen, type WorkspaceFolderTarget } from "./AddProjectScreen";

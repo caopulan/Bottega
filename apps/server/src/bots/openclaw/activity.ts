@@ -1,4 +1,4 @@
-import type { OpenClawDirectoryAgent } from "@t3tools/contracts";
+import type { OpenClawDirectoryAgent } from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, read, text, type GatewayRequest } from "./wire.ts";

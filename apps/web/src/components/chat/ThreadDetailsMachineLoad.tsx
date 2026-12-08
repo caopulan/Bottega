@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
@@ -83,7 +83,7 @@ export function ThreadDetailsMachineLoad({
             value={gt("{free} free", { free: formatBytes(diskFree) })}
             tooltip={
               <span className="text-foreground">
-                {gt("Where T3 Code keeps its data and worktrees")}
+                {gt("Where Bottega keeps its data and worktrees")}
               </span>
             }
           />

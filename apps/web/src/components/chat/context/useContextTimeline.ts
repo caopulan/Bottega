@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ContextTurn, ScopedThreadRef } from "@t3tools/contracts";
+import type { ContextTurn, ScopedThreadRef } from "@renaissancemind/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { formatEnvironmentQueryError } from "../../../state/query";

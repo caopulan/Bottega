@@ -1,10 +1,15 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@renaissancemind/contracts";
 import { Cause } from "effect";
 import { page } from "vite-plus/test/browser";
 import { type EnvironmentPullRequestEntry } from "./pullRequestList.logic";
 import { usePullRequestCloseBatch } from "./usePullRequestActions";
-import { EnvironmentId, ProjectId, ThreadId, type PullRequestRef } from "@t3tools/contracts";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type PullRequestRef,
+} from "@renaissancemind/contracts";
+import { sourceControlClients } from "@renaissancemind/client-runtime/source-control-clients";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

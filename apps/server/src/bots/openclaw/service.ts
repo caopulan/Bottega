@@ -26,8 +26,8 @@ import {
   type OpenClawSessionsInput,
   type OpenClawSource,
   type OpenClawProjectSessionSettle,
-} from "@t3tools/contracts";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+} from "@renaissancemind/contracts";
+import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Context from "effect/Context";
@@ -1486,6 +1486,6 @@ const make = Effect.gen(function* () {
   };
 });
 export class OpenClawBots extends Context.Service<OpenClawBots, Effect.Success<typeof make>>()(
-  "t3/bots/openclaw/service/OpenClawBots",
+  "bottega/bots/openclaw/service/OpenClawBots",
 ) {}
 export const layer = Layer.effect(OpenClawBots, make);

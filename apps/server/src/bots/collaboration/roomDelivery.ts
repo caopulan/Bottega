@@ -3,7 +3,7 @@ import type {
   CollaborationMessage,
   CollaborationRoom,
   EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import type { RoomDeliveryInput } from "./gatewayProtocol.ts";
 
 export function prepareRoomDelivery(input: {
@@ -27,7 +27,7 @@ export function prepareRoomDelivery(input: {
         room.members.every((member) => member.agent.environmentId === environmentId)));
 
   const policy = agentTools
-    ? "Use your configured OpenClaw tools when the current request calls for action. For T3 project work, use the t3code MCP with the project and environment identifiers below if available. Earlier read-only discussion messages do not describe this turn's tool policy."
+    ? "Use your configured OpenClaw tools when the current request calls for action. For Bottega project work, use the t3code MCP with the project and environment identifiers below if available. Earlier read-only discussion messages do not describe this turn's tool policy."
     : "Discuss the visible information without tools. Do not claim to execute work.";
   const roster = room.members
     .map(
@@ -38,14 +38,14 @@ export function prepareRoomDelivery(input: {
   const context = [
     ...(room.settings?.purpose ? [`Room goal: ${room.settings.purpose}`] : []),
     ...(room.settings?.context ? [`Shared background: ${room.settings.context}`] : []),
-    `T3 environment ID: ${environmentId}`,
+    `Bottega environment ID: ${environmentId}`,
     ...(room.projectId
       ? [
-          ...(projectTitle ? [`T3 project: ${projectTitle.slice(0, 200)}`] : []),
-          `T3 project ID: ${room.projectId}`,
+          ...(projectTitle ? [`Bottega project: ${projectTitle.slice(0, 200)}`] : []),
+          `Bottega project ID: ${room.projectId}`,
         ]
       : []),
-    ...(room.workerThreadId ? [`T3 thread ID: ${room.workerThreadId}`] : []),
+    ...(room.workerThreadId ? [`Bottega thread ID: ${room.workerThreadId}`] : []),
   ].join("\n");
   const dispatch =
     room.settings?.autoDispatch === false

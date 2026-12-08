@@ -2,10 +2,10 @@ import {
   activeThreadContext,
   CONTEXT_SOURCE_NOTE,
   presentContextDetails,
-} from "@t3tools/client-runtime/state/context-details";
-import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
-import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
-import type { ModelSelection, ScopedThreadRef, ServerProvider } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/state/context-details";
+import { resolvePendingHandoff } from "@renaissancemind/client-runtime/handoff";
+import type { ThreadStructure } from "@renaissancemind/client-runtime/state/models";
+import type { ModelSelection, ScopedThreadRef, ServerProvider } from "@renaissancemind/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

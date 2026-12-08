@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId } from "@t3tools/contracts";
-import type { OpenClawDirectory } from "@t3tools/contracts";
+import { EnvironmentId } from "@renaissancemind/contracts";
+import type { OpenClawDirectory } from "@renaissancemind/contracts";
 import { formatComposerContextReference } from "./composerContextReferences.ts";
 import {
   openClawComposerRecord,

@@ -1,9 +1,9 @@
-import { openClawEnvironmentLabel } from "@t3tools/client-runtime/openClawChat";
+import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
-import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
-import { sidebarStatusHasFlow } from "@t3tools/client-runtime/state/sidebar-presentation";
-import type { EnvironmentId, OpenClawDirectory } from "@t3tools/contracts";
+import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
+import { sidebarStatusHasFlow } from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import type { EnvironmentId, OpenClawDirectory } from "@renaissancemind/contracts";
 import { agentRowExpanded } from "./sidebarState";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, SettingsIcon } from "lucide-react";

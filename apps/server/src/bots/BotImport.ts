@@ -1,5 +1,9 @@
-import { BotRequestError, GrokBotExport, GROK_BOT_EXPORT_MAX_BYTES } from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import {
+  BotRequestError,
+  GrokBotExport,
+  GROK_BOT_EXPORT_MAX_BYTES,
+} from "@renaissancemind/contracts";
+import { randomUuidV4 } from "@renaissancemind/provider-core/server/randomUuid";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";

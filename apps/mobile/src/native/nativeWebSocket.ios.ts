@@ -1,4 +1,4 @@
-import { isT3ServiceUrl } from "@t3tools/shared/t3ServiceUrls";
+import { isT3ServiceUrl } from "@renaissancemind/shared/t3ServiceUrls";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
@@ -49,7 +49,7 @@ export class Connection implements Socket.WebSocketLike {
   readonly #listeners = new Map<EventType, Array<Listener>>();
 
   constructor(sockets: Sockets, url: string, protocols?: string | ReadonlyArray<string>) {
-    if (isT3ServiceUrl(url)) throw new Error("T3 service connections are disabled");
+    if (isT3ServiceUrl(url)) throw new Error("Connections to upstream services are disabled");
     this.url = url;
     this.#sockets = sockets;
     this.#id = sockets.native.connect(

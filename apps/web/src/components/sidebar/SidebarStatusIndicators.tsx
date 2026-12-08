@@ -1,6 +1,6 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { sidebarStatusHasFlow } from "@t3tools/client-runtime/state/sidebar-presentation";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { scopedThreadKey } from "@renaissancemind/client-runtime/environment";
+import { sidebarStatusHasFlow } from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import type { ScopedThreadRef } from "@renaissancemind/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import {

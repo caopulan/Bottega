@@ -1,5 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { showAiPageMessage } from "@t3tools/shared/showAiPageLink";
+import type { ScopedThreadRef } from "@renaissancemind/contracts";
+import { showAiPageMessage } from "@renaissancemind/shared/showAiPageLink";
 import { useEffect, useState } from "react";
 import { ChevronLeft, Folder, Send } from "lucide-react";
 import { ShowAiCard, ShowAiOpenButton } from "./ShowAiActions";

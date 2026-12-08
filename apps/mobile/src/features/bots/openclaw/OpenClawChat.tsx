@@ -1,5 +1,5 @@
 import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
-import { createBotReplyLookup } from "@t3tools/client-runtime/openClawTranscript";
+import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import {
   editOpenClawDraft,
   openClawChatViewOptions,
@@ -7,7 +7,7 @@ import {
   type OpenClawComposerCommand,
   prepareOpenClawDraft,
   openClawChatDraft,
-} from "@t3tools/client-runtime/openClawChat";
+} from "@renaissancemind/client-runtime/openClawChat";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   openClawAllows,
@@ -16,7 +16,7 @@ import {
   type OpenClawAgentAvatar,
   type OpenClawQuestion,
   type OpenClawSessionRef,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, type ScrollView, View } from "react-native";

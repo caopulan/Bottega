@@ -4,14 +4,14 @@ import type {
   ModelSelection,
   ProviderInstanceId,
   ProviderOptionSelection,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   createModelSelection,
   modelFavoriteIdentityKey,
   modelFavoritesEqual,
   normalizeProviderOptionSelections,
   providerOptionSelectionsEqual,
-} from "@t3tools/shared/model";
+} from "@renaissancemind/shared/model";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;

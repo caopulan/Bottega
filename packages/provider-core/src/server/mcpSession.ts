@@ -3,18 +3,18 @@ import type {
   ProviderInstanceId,
   ResolvedMcpServer,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import type * as Effect from "effect/Effect";
 
 /**
- * Sent by MCP clients that cannot defer tools themselves. The T3 MCP server then
+ * Sent by MCP clients that cannot defer tools themselves. The Bottega MCP server then
  * lists only a core set plus `tool_search`, which lists the rest on demand.
  */
 export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
 
 /**
  * The user's tools for one thread, resolved from settings and the thread's overrides when the
- * session is prepared. Adapters add the servers next to `t3-code` and hide
+ * session is prepared. Adapters add the servers next to `bottega` and hide
  * the skills where their provider can.
  */
 export interface McpProviderSessionTools {

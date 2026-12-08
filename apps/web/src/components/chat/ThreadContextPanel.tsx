@@ -1,10 +1,14 @@
 import styles from "./context/context.module.css";
-import type { ProviderInstanceId, ScopedThreadRef, ServerProvider } from "@t3tools/contracts";
+import type {
+  ProviderInstanceId,
+  ScopedThreadRef,
+  ServerProvider,
+} from "@renaissancemind/contracts";
 import {
   CONTEXT_SOURCE_NOTE,
   presentContextDetails,
   type activeThreadContext,
-} from "@t3tools/client-runtime/state/context-details";
+} from "@renaissancemind/client-runtime/state/context-details";
 import { useState } from "react";
 import { RotateCw } from "lucide-react";
 import { ContextHistoryBrowser } from "./ContextHistoryBrowser";

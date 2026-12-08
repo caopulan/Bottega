@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId, ProjectId, type BotSaveInput } from "@t3tools/contracts";
+import { ProviderInstanceId, ProjectId, type BotSaveInput } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -265,7 +265,7 @@ it.effect(
         instruction: "Review",
       });
       const [source] = yield* store.sql<{
-        thread_id: import("@t3tools/contracts").ThreadId;
+        thread_id: import("@renaissancemind/contracts").ThreadId;
       }>`SELECT thread_id FROM bot_attempts WHERE item_id=${root.id}`;
       const request = {
         botId: "writer",
@@ -283,7 +283,7 @@ it.effect(
       assert.equal(a.sourceBotName, profile.name);
       assert.equal((yield* store.source(source!.thread_id)).items[0]?.id, a.id);
       const [target] = yield* store.sql<{
-        thread_id: import("@t3tools/contracts").ThreadId;
+        thread_id: import("@renaissancemind/contracts").ThreadId;
       }>`SELECT thread_id FROM bot_attempts WHERE item_id=${a.id}`;
       const cycle = yield* Effect.flip(
         store.submit(

@@ -1,4 +1,4 @@
-import type { PrivateBotPushAvatar } from "@t3tools/contracts";
+import type { PrivateBotPushAvatar } from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

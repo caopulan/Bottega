@@ -1,6 +1,6 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { threadKey } from "@renaissancemind/client-runtime/state/entities";
+import type { ScopedThreadRef } from "@renaissancemind/contracts";
 import { useDeferredValue } from "react";
 
 import { useAppForeground } from "../../lib/appState";

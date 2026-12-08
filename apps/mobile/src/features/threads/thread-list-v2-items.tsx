@@ -2,7 +2,7 @@ import {
   MobileCollaborationRoomAccessory,
   type MobileCollaborationRoomDisclosure,
 } from "../bots/ProjectBotConversationRow";
-import { resolveSidebarSessionFrame } from "@t3tools/client-runtime/state/sidebar-presentation";
+import { resolveSidebarSessionFrame } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import { SidebarSessionFrame } from "./SidebarSessionFrame";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
@@ -24,12 +24,12 @@ import type { ThreadMoveDestination } from "./threadOrder";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentMachineKind } from "@t3tools/contracts";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
-import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+} from "@renaissancemind/client-runtime/state/shell";
+import type { EnvironmentThreadSearchMatch } from "@renaissancemind/client-runtime/state/thread-search";
+import type { EnvironmentMachineKind } from "@renaissancemind/contracts";
+import type { SnoozePresetSetting } from "@renaissancemind/contracts/settings";
+import { canSnooze, type SnoozePreset } from "@renaissancemind/client-runtime/state/thread-settled";
+import { threadChipCopyTarget } from "@renaissancemind/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -73,10 +73,10 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
-import { threadWorkspaceMoveAvailability } from "@t3tools/client-runtime/state/models";
+import { threadWorkspaceMoveAvailability } from "@renaissancemind/client-runtime/state/models";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import { threadCanStartHandoff } from "@renaissancemind/client-runtime/state/peerLinks";
 import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   resolveThreadListV2SnoozeGateExpiryMs,

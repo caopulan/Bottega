@@ -1,11 +1,11 @@
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
-import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
-import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
+import { assistantCitationsToPlainText } from "@renaissancemind/shared/assistantCitations";
+import { replaceComposerContextReferences } from "@renaissancemind/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@renaissancemind/shared/composerInlineTokens";
 
-import { markdownProseDirection } from "@t3tools/shared/textDirection";
+import { markdownProseDirection } from "@renaissancemind/shared/textDirection";
 import { RelativeTime } from "../RelativeTime";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";

@@ -5,8 +5,8 @@ import {
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
-import { looksLikeInterimNarration } from "@t3tools/shared/orchestrationV2Timeline";
+} from "@renaissancemind/contracts";
+import { looksLikeInterimNarration } from "@renaissancemind/shared/orchestrationV2Timeline";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -86,7 +86,7 @@ export class BotMainMessageSource extends Context.Service<
   {
     readonly messages: Stream.Stream<BotMainMessage>;
   }
->()("t3/privatePush/BotMainMessageSource") {}
+>()("bottega/privatePush/BotMainMessageSource") {}
 
 export const layer = Layer.effect(
   BotMainMessageSource,

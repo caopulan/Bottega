@@ -5,7 +5,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { estimateTextTokens } from "@t3tools/provider-core/server/handoffBudget";
+import { estimateTextTokens } from "@renaissancemind/provider-core/server/handoffBudget";
 import type { TraceBlock, TurnTrace } from "../orchestration-v2/contextTraceData.ts";
 
 const MAX_BYTES = 12 * 1024 * 1024;

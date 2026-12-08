@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { roomReplyOptions, roomReplyValue } from "@t3tools/client-runtime/collaboration";
+import { roomReplyOptions, roomReplyValue } from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationProposal,
@@ -10,7 +10,7 @@ import type {
   CollaborationSettings,
   CollaborationReplies,
   EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { Sheet } from "../../../components/ui/Sheet";
 import { Menu } from "../../../components/ui/Menu";
 import { AppText } from "../../../components/ui/AppText";

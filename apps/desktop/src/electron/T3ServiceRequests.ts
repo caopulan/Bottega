@@ -1,4 +1,4 @@
-import { isT3ServiceUrl } from "@t3tools/shared/t3ServiceUrls";
+import { isT3ServiceUrl } from "@renaissancemind/shared/t3ServiceUrls";
 import type { CallbackResponse, OnBeforeRequestListenerDetails, Session } from "electron";
 
 export function blockT3ServiceRequests(

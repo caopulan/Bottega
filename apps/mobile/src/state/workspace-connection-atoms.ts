@@ -1,7 +1,10 @@
-import type { EnvironmentPresentation, NetworkStatus } from "@t3tools/client-runtime/connection";
-import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { createEnvironmentSummaryAtoms } from "@t3tools/client-runtime/state/presentation";
+import type {
+  EnvironmentPresentation,
+  NetworkStatus,
+} from "@renaissancemind/client-runtime/connection";
+import type { EnvironmentCatalogState } from "@renaissancemind/client-runtime/state/connections";
+import type { EnvironmentId } from "@renaissancemind/contracts";
+import { createEnvironmentSummaryAtoms } from "@renaissancemind/client-runtime/state/presentation";
 import { Atom } from "effect/reactivity";
 
 import { projectWorkspaceConnectionState } from "./workspaceModel";

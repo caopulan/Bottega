@@ -8,9 +8,13 @@ import {
   type OpenClawTimelineBlock,
   type OpenClawMessageView,
   type BotTimelineMessage,
-} from "@t3tools/client-runtime/openClawTranscript";
-import type { OpenClawChat, OpenClawChatMessage, OpenClawMessageOrigin } from "@t3tools/contracts";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
+} from "@renaissancemind/client-runtime/openClawTranscript";
+import type {
+  OpenClawChat,
+  OpenClawChatMessage,
+  OpenClawMessageOrigin,
+} from "@renaissancemind/contracts";
+import type { TimestampFormat } from "@renaissancemind/contracts/settings";
 import { useGT, useMessages } from "gt-react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -32,9 +36,9 @@ import {
 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useEnvironment } from "~/state/environments";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useNowSecond } from "~/hooks/useNowSecond";
-import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { formatDuration } from "@renaissancemind/shared/orchestrationTiming";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";

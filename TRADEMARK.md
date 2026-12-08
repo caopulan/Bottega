@@ -1,3 +1,7 @@
+# Bottega and upstream trademarks
+
+Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc. The following policy is reproduced from the upstream project and describes its marks and channels.
+
 # Trademark and Branding Policy
 
 The [MIT License](./LICENSE) in this repository applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, service marks, trade names, trade dress, or branding.

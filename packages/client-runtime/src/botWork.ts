@@ -1,4 +1,4 @@
-import type { OpenClawAssignmentStatus } from "@t3tools/contracts";
+import type { OpenClawAssignmentStatus } from "@renaissancemind/contracts";
 import { msg } from "gt-i18n";
 
 export const openClawWorkStatusText = {

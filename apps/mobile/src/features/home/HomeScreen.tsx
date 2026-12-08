@@ -13,13 +13,13 @@ import { THREAD_LIST_ROW_LAYOUT } from "../threads/threadListAnimations";
 import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
+} from "@renaissancemind/client-runtime/state/shell";
+import { threadSearchMatchKey } from "@renaissancemind/client-runtime/state/thread-search";
 import {
   offersOpenClawBots,
   type EnvironmentId,
   type SidebarProjectGroupingMode,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useServerConfigs } from "../../state/entities";
 import {
@@ -124,7 +124,7 @@ import {
   useProjectBotConversations,
   useSelectedProjectBotKey,
 } from "../bots/useProjectBotConversations";
-import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
+import { linkedBotRunningThreadKeys } from "@renaissancemind/client-runtime/collaboration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
 interface HomeScreenProps {

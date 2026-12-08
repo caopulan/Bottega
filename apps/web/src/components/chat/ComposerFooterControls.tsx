@@ -3,8 +3,8 @@ import type {
   ProviderInstanceId,
   ProviderOptionSelection,
   RuntimeMode,
-} from "@t3tools/contracts";
-import { createModelSelection } from "@t3tools/shared/model";
+} from "@renaissancemind/contracts";
+import { createModelSelection } from "@renaissancemind/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, useId, useRef, useState } from "react";
 import { useComposerDraftStore } from "../../composerDraftStore";

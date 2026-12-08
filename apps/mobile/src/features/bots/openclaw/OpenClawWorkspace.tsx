@@ -1,4 +1,4 @@
-import { hasSavedOpenClawCredential } from "@t3tools/client-runtime/openClawChat";
+import { hasSavedOpenClawCredential } from "@renaissancemind/client-runtime/openClawChat";
 import { Pressable } from "react-native";
 import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
@@ -10,7 +10,7 @@ import {
   openClawProjectName,
   OPENCLAW_TOOL_SECTIONS,
   type OpenClawToolSection,
-} from "@t3tools/client-runtime/openClawChat";
+} from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import {
   CommonActions,
@@ -25,7 +25,7 @@ import {
   ProjectId,
   type OpenClawConfigure,
   type OpenClawDirectory,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { use, useCallback, useState } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";

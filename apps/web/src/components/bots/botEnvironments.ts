@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { offersOpenClawBots, type EnvironmentId } from "@t3tools/contracts";
+import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contracts";
 import { useParams } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
+import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
 import { useServerConfigs } from "../../state/entities";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";

@@ -24,8 +24,8 @@ import {
   ThreadId,
   RuntimeMode,
   isRuntimeModeAbove,
-} from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+} from "@renaissancemind/contracts";
+import { randomUuidV4 } from "@renaissancemind/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -761,6 +761,6 @@ const make = Effect.gen(function* () {
   };
 });
 export class BotStore extends Context.Service<BotStore, Effect.Success<typeof make>>()(
-  "t3/bots/BotStore",
+  "bottega/bots/BotStore",
 ) {}
 export const layer = Layer.effect(BotStore, make);

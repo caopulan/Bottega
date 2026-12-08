@@ -4,7 +4,7 @@ import {
   SVG_BASE64_MARKER,
 } from "../../lib/svgDataUrl";
 import { useAtomValue } from "@effect/atom-react";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import type { AssetResource, EnvironmentId } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

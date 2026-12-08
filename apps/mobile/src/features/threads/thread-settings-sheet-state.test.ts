@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
-import { describeFavoriteModelOptions } from "@t3tools/client-runtime/model-traits";
+import { describeFavoriteModelOptions } from "@renaissancemind/client-runtime/model-traits";
 import {
   ProviderInstanceId,
   type ModelFavorite,
   type ProviderOptionSelection,
-} from "@t3tools/contracts";
-import { getProviderOptionDescriptors } from "@t3tools/shared/model";
+} from "@renaissancemind/contracts";
+import { getProviderOptionDescriptors } from "@renaissancemind/shared/model";
 
 import type { ModelOption } from "../../lib/modelOptions";
 import { appAtomRegistry } from "../../state/atom-registry";

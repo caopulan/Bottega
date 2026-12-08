@@ -1,4 +1,4 @@
-import type { OpenClawAgentRef, OpenClawOrganizeConversation } from "@t3tools/contracts";
+import type { OpenClawAgentRef, OpenClawOrganizeConversation } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

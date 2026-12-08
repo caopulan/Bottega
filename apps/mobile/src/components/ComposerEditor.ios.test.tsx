@@ -143,7 +143,7 @@ vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "0000" })
 vi.mock("../state/assets", () => ({ assetEnvironment: {} }));
 vi.mock("../state/attachments", () => ({ attachmentEnvironment: {} }));
 vi.mock("../state/session", () => ({ environmentSession: {} }));
-vi.mock("@t3tools/client-runtime/state/runtime", () => ({
+vi.mock("@renaissancemind/client-runtime/state/runtime", () => ({
   createEnvironmentRpcCommand: () => Symbol("rpc-command"),
   settlePromise: vi.fn(),
   squashAtomCommandFailure: vi.fn(),
@@ -158,8 +158,8 @@ import {
 } from "../state/use-composer-drafts";
 import { ComposerEditor } from "./ComposerEditor";
 import type { ComposerEditorHandle } from "../native/T3ComposerEditor.types";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
+import { formatComposerContextReference } from "@renaissancemind/shared/composerContextReferences";
+import { openClawComposerRecord } from "@renaissancemind/shared/openClawComposer";
 
 const DRAFT_KEY = "environment:thread";
 

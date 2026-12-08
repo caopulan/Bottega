@@ -2,7 +2,7 @@ import {
   openClawAllows,
   type OpenClawAgentAvatar,
   type OpenClawConfigure,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import { makeConversations, type ChatInputHost } from "./conversations.ts";
 import { makeSessionControls } from "./sessionControls.ts";

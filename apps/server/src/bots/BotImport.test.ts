@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { type GrokBotExport, ProjectId, ThreadId } from "@t3tools/contracts";
+import { type GrokBotExport, ProjectId, ThreadId } from "@renaissancemind/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

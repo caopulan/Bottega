@@ -1,22 +1,22 @@
-import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
-import { filterComposerPullRequestMatches } from "@t3tools/shared/composerPullRequestMatches";
+import { threadPullRequestKeyOf } from "@renaissancemind/client-runtime/thread-pull-requests";
+import { filterComposerPullRequestMatches } from "@renaissancemind/shared/composerPullRequestMatches";
 import {
   EnvironmentId,
   MessageId,
   ProviderDriverKind,
   ThreadId,
   type AssistantCitation,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   collectAssistantCitations,
   expandAssistantCitationsForProvider,
   serializeAssistantCitation,
-} from "@t3tools/shared/assistantCitations";
+} from "@renaissancemind/shared/assistantCitations";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
   mergeWithDefaultKeybindings,
-} from "@t3tools/shared/keybindings";
+} from "@renaissancemind/shared/keybindings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

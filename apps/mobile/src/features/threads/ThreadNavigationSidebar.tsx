@@ -2,7 +2,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import { buildCustomProjectGroups } from "@t3tools/client-runtime/state/custom-project-groups";
+import { buildCustomProjectGroups } from "@renaissancemind/client-runtime/state/custom-project-groups";
 import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
@@ -10,8 +10,8 @@ import {
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
+} from "@renaissancemind/client-runtime/state/shell";
+import { threadSearchMatchKey } from "@renaissancemind/client-runtime/state/thread-search";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
@@ -84,8 +84,8 @@ import {
   useProjectBotConversations,
   useSelectedProjectBotKey,
 } from "../bots/useProjectBotConversations";
-import { offersOpenClawBots } from "@t3tools/contracts";
-import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
+import { offersOpenClawBots } from "@renaissancemind/contracts";
+import { linkedBotRunningThreadKeys } from "@renaissancemind/client-runtime/collaboration";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "../home/HomeProjectFolderRow";
 import {
   buildHomeProjectFolderItems,
@@ -770,7 +770,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   );
   const header = (
     <WorkspaceListHeader
-      accessibilityLabel={gt("{appName}, Threads", { appName: "T3 Code" })}
+      accessibilityLabel={gt("{appName}, Threads", { appName: "Bottega" })}
       onOpenEnvironments={props.onOpenEnvironmentSettings}
       onOpenSettings={props.onOpenSettings}
       search={{

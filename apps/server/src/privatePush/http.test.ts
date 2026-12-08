@@ -3,7 +3,7 @@ import {
   PrivatePushRpcError,
   type PrivateWidgetSnapshotResponse,
   type PrivateWidgetTokenUpdateInput,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,7 +12,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApi from "effect/http-api/HttpApi";
 
-import { EnvironmentHttpApi } from "@t3tools/contracts";
+import { EnvironmentHttpApi } from "@renaissancemind/contracts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as PrivatePushHttp from "./http.ts";
 import * as PrivatePushService from "./PrivatePushService.ts";
@@ -146,7 +146,7 @@ describe("PrivatePush HTTP routes", () => {
             widgetPushToken: "ab".repeat(32),
             widgetKinds: ["WorkspaceStatus", "SubscriptionUsage"],
             apsEnvironment: "production",
-            bundleId: "app.chunqiu.t3.mobile",
+            bundleId: "ai.renaissancemind.bottega",
           }),
         }),
       );
@@ -158,7 +158,7 @@ describe("PrivatePush HTTP routes", () => {
             widgetPushToken: "ab".repeat(32),
             widgetKinds: ["WorkspaceStatus", "SubscriptionUsage"],
             apsEnvironment: "production",
-            bundleId: "app.chunqiu.t3.mobile",
+            bundleId: "ai.renaissancemind.bottega",
           },
         },
       ]);

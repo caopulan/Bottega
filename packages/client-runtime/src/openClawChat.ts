@@ -1,12 +1,12 @@
 import { msg } from "gt-i18n";
-import type { projectBotDispatchBlock } from "@t3tools/shared/openClawComposer";
+import type { projectBotDispatchBlock } from "@renaissancemind/shared/openClawComposer";
 import { deriveAvailableInstanceId } from "./providerInstanceIds.ts";
 import { Atom } from "effect/reactivity";
 import {
   mergeOpenClawLiveActivity,
   isOpenClawIndependentChatKey,
   openClawSourceMessage,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import type {
   ChatAttachment,
   OpenClawAgent,
@@ -18,7 +18,7 @@ import type {
   EnvironmentId,
   ThreadId,
   OpenClawSessionRef,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   isRecentSidebarActivity,
   selectSidebarProjectThreadPage,

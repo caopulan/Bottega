@@ -8,8 +8,8 @@ import {
   type BotDoc,
   type BotDocRef,
   type BotWorkspaceWriteInput,
-} from "@t3tools/contracts";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+} from "@renaissancemind/contracts";
+import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
 import {
   appendLines,
   documentPath,

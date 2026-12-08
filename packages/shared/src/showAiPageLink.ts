@@ -1,4 +1,4 @@
-import type { ShowAiPageTarget } from "@t3tools/contracts";
+import type { ShowAiPageTarget } from "@renaissancemind/contracts";
 import * as Predicate from "effect/Predicate";
 
 const idPattern = "[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}";

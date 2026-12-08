@@ -14,10 +14,10 @@ import {
   type BotWorkRef,
   SecretReference,
   type ProjectId,
-} from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import { parseGitRemoteRepository } from "@t3tools/shared/git";
-import * as Secrets from "@t3tools/secret-provider-core/server/SecretResolver";
+} from "@renaissancemind/contracts";
+import { randomUuidV4 } from "@renaissancemind/provider-core/server/randomUuid";
+import { parseGitRemoteRepository } from "@renaissancemind/shared/git";
+import * as Secrets from "@renaissancemind/secret-provider-core/server/SecretResolver";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -764,6 +764,6 @@ const make = Effect.gen(function* () {
   };
 });
 export class BotGitHub extends Context.Service<BotGitHub, Effect.Success<typeof make>>()(
-  "t3/bots/BotGitHub",
+  "bottega/bots/BotGitHub",
 ) {}
 export const layer = Layer.effect(BotGitHub, make);

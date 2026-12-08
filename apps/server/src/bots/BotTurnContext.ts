@@ -4,8 +4,8 @@ import {
   isRuntimeModeAbove,
   type RuntimeMode,
   type ThreadId,
-} from "@t3tools/contracts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@renaissancemind/contracts";
+import * as ProviderAdapter from "@renaissancemind/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as BotStore from "./BotStore.ts";

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { collaborationAgentKey } from "@t3tools/client-runtime/collaboration";
-import { openClawProjectName } from "@t3tools/client-runtime/openClawChat";
+import { collaborationAgentKey } from "@renaissancemind/client-runtime/collaboration";
+import { openClawProjectName } from "@renaissancemind/client-runtime/openClawChat";
 import {
   AuthOrchestrationReadScope,
   offersBots,
@@ -9,7 +9,7 @@ import {
   type CollaborationMember,
   type OpenClawAgentAvatar,
   type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";

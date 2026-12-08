@@ -1,4 +1,8 @@
-import { BotRequestError, type BotSearchMemoryInput, type ThreadId } from "@t3tools/contracts";
+import {
+  BotRequestError,
+  type BotSearchMemoryInput,
+  type ThreadId,
+} from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Store from "./BotStore.ts";
 import * as Disk from "./botWorkspaceDisk.ts";

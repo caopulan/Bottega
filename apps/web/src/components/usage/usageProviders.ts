@@ -1,4 +1,8 @@
-import { KIMI_CODE_DISPLAY_NAME, ProviderDriverKind, UsageProviderKind } from "@t3tools/contracts";
+import {
+  KIMI_CODE_DISPLAY_NAME,
+  ProviderDriverKind,
+  UsageProviderKind,
+} from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 
 import type { UsageMetric } from "./usageShortcuts";

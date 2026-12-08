@@ -1,5 +1,5 @@
 import ChatMarkdown from "./ChatMarkdown";
-import { isSvgAttachment } from "@t3tools/shared/image";
+import { isSvgAttachment } from "@renaissancemind/shared/image";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
 import type {
   ChatAttachment,
@@ -8,11 +8,11 @@ import type {
   EnvironmentId,
   PreviewAnnotationPayload,
   ThreadContextRecord,
-} from "@t3tools/contracts";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { videoMimeType } from "@t3tools/shared/video";
+} from "@renaissancemind/contracts";
+import { formatAttachmentSize } from "@renaissancemind/client-runtime/state/attachments";
+import { videoMimeType } from "@renaissancemind/shared/video";
 import { BotIcon, MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
-import type { OpenClawComposerRecord } from "@t3tools/shared/openClawComposer";
+import type { OpenClawComposerRecord } from "@renaissancemind/shared/openClawComposer";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";

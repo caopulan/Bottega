@@ -1,13 +1,19 @@
-import type { ProjectId } from "@t3tools/contracts";
-import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
+import type { ProjectId } from "@renaissancemind/contracts";
+import type {
+  SidebarProjectSortOrder,
+  SidebarThreadSortOrder,
+} from "@renaissancemind/contracts/settings";
 import {
   generateSpreadPinOrderKeys,
   LEADING_ORDER_TIER,
   pinOrderKeyBetween,
-} from "@t3tools/shared/pinOrderKey";
+} from "@renaissancemind/shared/pinOrderKey";
 import type { EnvironmentThreadShell } from "./models.ts";
 
-export { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
+export {
+  generateSpreadPinOrderKeys,
+  pinOrderKeyBetween,
+} from "@renaissancemind/shared/pinOrderKey";
 
 export interface ThreadSortInput {
   readonly createdAt: string;

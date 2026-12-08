@@ -9,20 +9,20 @@ import {
   type ProviderOptionSelection,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   modelFavoritesEqual,
   normalizeProviderOptionSelections,
   providerOptionSelectionsEqual,
   resolveSelectableModel,
-} from "@t3tools/shared/model";
-import { describeFavoriteModelOptions } from "@t3tools/client-runtime/model-traits";
+} from "@renaissancemind/shared/model";
+import { describeFavoriteModelOptions } from "@renaissancemind/client-runtime/model-traits";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,
   providerUpdateChannelLags,
-} from "@t3tools/client-runtime/providerUpdateRequiredModels";
-import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
+} from "@renaissancemind/client-runtime/providerUpdateRequiredModels";
+import { groupModelsBySubProvider } from "@renaissancemind/client-runtime/providerSubProviders";
 import { useNavigate } from "@tanstack/react-router";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
@@ -49,7 +49,7 @@ import {
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
-import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
+import { rankModelPickerSearch } from "@renaissancemind/client-runtime/model-search";
 import {
   Combobox,
   ComboboxEmpty,

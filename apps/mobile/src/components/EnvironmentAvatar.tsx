@@ -4,7 +4,7 @@ import {
   type EnvironmentAvatar,
   type EnvironmentAvatars,
   type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Image } from "expo-image";
 import type { ReactNode } from "react";

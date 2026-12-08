@@ -4,7 +4,7 @@ import {
   type BotRemoveInput,
   type ThreadId,
   ScheduledTaskId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";

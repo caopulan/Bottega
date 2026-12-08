@@ -3,7 +3,7 @@ import type {
   EnvironmentId,
   PrivatePushDeviceRegisterInput,
   PrivatePushDeviceRegisterResult,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 export interface DirectEnvironmentCandidate {
   readonly environmentId: EnvironmentId;

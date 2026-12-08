@@ -22,7 +22,7 @@ the totals for Codex or Claude Code 2.0.63 and newer, because those runs save no
 
 The server keeps scanned usage history for 92 days by default. Claude Code deletes its own
 transcripts after 30 days, so for older Claude usage this history is the only record left. To keep
-it longer, set `usageHistoryRetentionDays` in `<T3 home>/userdata/settings.json` to a number of days
+it longer, set `usageHistoryRetentionDays` in `<Bottega home>/userdata/settings.json` to a number of days
 such as `365`, or to `"unlimited"`. Usage views still show at most 90 days. Lowering the value
 prunes older history on the next refresh, and raising it again does not bring pruned history back.
 While `settings.json` cannot be read, nothing is pruned.
@@ -32,7 +32,7 @@ databases, including T3-managed profiles. Set `OPENCODE_DATA_DIR` or `ANTIGRAVIT
 server to read a different data directory; comma-separated paths read multiple directories.
 
 Cursor reads account usage from Cursor's API for the account you signed in with in T3 or set as
-`CURSOR_API_KEY`. This includes headless T3 sessions and desktop usage across machines; the same
+`CURSOR_API_KEY`. This includes headless Bottega sessions and desktop usage across machines; the same
 account counts once across connected environments. T3 does not estimate missing tokens from
 conversation text.
 
@@ -49,8 +49,8 @@ Use absolute paths or `~/` paths in the account's environment settings; relative
 depend on each project's working directory and cannot be reliably discovered by Usage. Accounts
 sharing a history directory count once.
 
-The server saves its first hostname in `<T3 home>/usage-host-id`, so a recreated container keeps
-its usage identity when T3 home is persisted. Set `T3CODE_HOST_ID` to choose the identity
+The server saves its first hostname in `<Bottega home>/usage-host-id`, so a recreated container keeps
+its usage identity when Bottega home is persisted. Set `T3CODE_HOST_ID` to choose the identity
 explicitly.
 
 When your app and server support different providers, usage totals may cover only the providers
@@ -197,7 +197,7 @@ need it.
 
 In **Settings → Providers → Usage providers → Add HTTP source**, choose the environment that can
 reach your quota server and enter the full endpoint URL. If the endpoint requires authentication,
-supply a bearer token. The selected T3 environment sends a read-only GET with
+supply a bearer token. The selected Bottega environment sends a read-only GET with
 `Accept: application/json` and shows the result in **Usage → Limits**.
 
 Return JSON in this format, with stable IDs for accounts and their windows.
@@ -234,7 +234,7 @@ a binding still appear in **Usage → Limits**.
 ## Subscription usage widget
 
 Add **Subscription usage** from your iOS or Android widget gallery to see the remaining reported
-provider quotas. Tap it to open **Usage → Limits**; on Android this works while T3 is running in
+provider quotas. Tap it to open **Usage → Limits**; on Android this works while Bottega is running in
 the background, otherwise open the app from the launcher. On iOS, use **Edit Widget** to choose
 Session, Weekly, or both for each provider. Reopen T3 to refresh expired readings. The iOS widget retains its last observed numbers and marks
 expired readings for refresh.

@@ -1,17 +1,17 @@
 # Outside agents
 
-Agents that T3 Code did not start can work with an environment through its MCP
+Agents that Bottega did not start can work with an environment through its MCP
 server. They can read projects and threads, start and message threads, and
 check which providers and models are available. This covers Claude Code or
 Codex in your own terminal, ChatGPT, and bots that support MCP. Each agent signs
 in once, and you choose what it may do.
 
-## Add T3 Code to an assistant app
+## Add Bottega to an assistant app
 
-Open the command palette (`Cmd/Ctrl+K`) and choose **Use T3 Code in another
+Open the command palette (`Cmd/Ctrl+K`) and choose **Use Bottega in another
 app (MCP)**, or use the button in **Settings → Sharing & access**. Pick the
 app and follow its setup instructions. The app needs to reach the address in the
-wizard. A build with T3 Connect uses that service to give cloud apps an address.
+wizard. A build with Bottega Connect uses that service to give cloud apps an address.
 A build without it uses the environment's HTTPS address, including one from
 [Tailscale HTTPS](./remote-access.md#tailscale-https), or a loopback address for an
 app on the same machine. To reach your other machines through the same
@@ -20,8 +20,8 @@ connection, turn on **Linked environments** in Labs and
 
 For a direct connection, choose the access level in the wizard and paste its
 code into the sign-in page the app opens. A code works once, for 5 minutes, and
-approves only that level. When the app connects through T3 Connect, the sign-in
-page lets you choose the level and approve with your T3 Connect account if the
+approves only that level. When the app connects through Bottega Connect, the sign-in
+page lets you choose the level and approve with your Bottega Connect account if the
 environment supports it. Otherwise use the code from the wizard.
 
 For an app that is not listed, choose **Something else…**, add a remote MCP
@@ -38,11 +38,11 @@ example:
 https://<environment-address>/mcp
 ```
 
-When T3 Connect serves the environment, the copied URL is its T3 Connect
+When Bottega Connect serves the environment, the copied URL is its Bottega Connect
 address, which agents can reach from anywhere. Otherwise it uses the route this
 device is connected over, so an agent on the same device can reach it.
 
-- **An agent on your own computers** can use `localhost` on the host, T3
+- **An agent on your own computers** can use `localhost` on the host, Bottega
   Connect, or any `https` address, such as
   [Tailscale HTTPS](./remote-access.md#tailscale-https). Signing in sends the
   agent's credentials to the environment, and agents only do that over `https`
@@ -51,13 +51,13 @@ device is connected over, so an agent on the same device can reach it.
   signing in.
 - **An agent on your tailnet** can use the environment's Tailscale HTTPS address
   wherever it runs. A hosted agent outside your tailnet needs a public HTTPS
-  address, such as the environment's T3 Connect address.
+  address, such as the environment's Bottega Connect address.
 
 ## Approve a sign-in
 
 The first time an agent connects, it opens a sign-in page. When the agent
-reaches the environment through T3 Connect, the page opens on the T3 Code web
-app: sign in with the T3 Connect account the environment is linked to and
+reaches the environment through Bottega Connect, the page opens on the Bottega web
+app: sign in with the Bottega Connect account the environment is linked to and
 approve there, without a code. Otherwise the page opens on the environment.
 Either page names the agent and where its access goes:
 
@@ -67,12 +67,12 @@ Either page names the agent and where its access goes:
   Anyone who runs that service gets the access.
 
 Only approve a sign-in you just started. On the environment's own page, enter a
-code from **Use T3 Code in another app (MCP)**, **Settings → Sharing & access**,
-or `t3 auth pairing create` on the host. A browser already signed in to the
+code from **Use Bottega in another app (MCP)**, **Settings → Sharing & access**,
+or `bottega auth pairing create` on the host. A browser already signed in to the
 environment with permission to manage access can approve without a code. On the
 web app, **Use a sign-in code instead** opens the environment's own page.
 
-A code from **Use T3 Code in another app (MCP)** already carries the level you
+A code from **Use Bottega in another app (MCP)** already carries the level you
 picked there. With another code, choose what the agent may do here: **Auto** is
 selected by default, or the closest lower mode allowed by your organization’s
 policy. Approving without a code starts at **Read only**:
@@ -89,11 +89,11 @@ policy. Approving without a code starts at **Read only**:
 
 ## What outside agents can call
 
-Some tools only work for an agent running inside a T3 thread, because they act
+Some tools only work for an agent running inside a Bottega thread, because they act
 as that thread: subagents, secret requests, rendered HTML, the browser preview,
 devices, and worktree handoff. They still appear in an outside agent's tool
 list, but calling one returns an error saying it needs an agent running inside
-T3 Code.
+Bottega.
 
 - To hand off work, start a thread with `t3_thread_launch`, then follow it with
   `t3_thread_wait` or `t3_thread_read`, instead of `create_threads` or
@@ -112,25 +112,25 @@ claude mcp login t3
 
 `claude mcp login` opens the sign-in page in your browser. On a machine
 without a browser, add `--no-browser`, open the printed URL elsewhere, and
-paste the final URL back when asked. `claude mcp list` shows `t3` as connected
+paste the final URL back when asked. `claude mcp list` shows `bottega` as connected
 once you approve.
 
 ## Codex
 
 ```sh
-codex mcp add t3 --url https://<environment-address>/mcp
+codex mcp add bottega --url https://<environment-address>/mcp
 codex mcp login t3
 ```
 
 `codex mcp login --no-browser` prints the sign-in URL instead of opening it.
-`codex mcp list` shows `t3` with OAuth once you approve.
+`codex mcp list` shows `bottega` with OAuth once you approve.
 
 ## ChatGPT
 
 Add the environment as a custom MCP app in ChatGPT's apps settings:
 
 1. Create a new app or plugin with a custom MCP server.
-2. Set the server URL to `https://<environment-address>/mcp`, using the T3
+2. Set the server URL to `https://<environment-address>/mcp`, using the Bottega
    Connect address.
 3. Choose **OAuth** for authentication. ChatGPT discovers the rest; you do not
    need a client ID or secret.
@@ -161,14 +161,14 @@ plain `http`.
 
 ## Scripts on the host
 
-On the machine that runs the environment, `t3 thread` uses the same tools
+On the machine that runs the environment, `bottega thread` uses the same tools
 without a sign-in:
 
 ```sh
-id=$(t3 thread start . "Find why the tests are slow")
-t3 thread send "$id" "Now fix it" --wait
-t3 thread show "$id"
-t3 thread list
+id=$(bottega thread start . "Find why the tests are slow")
+bottega thread send "$id" "Now fix it" --wait
+bottega thread show "$id"
+bottega thread list
 ```
 
 `.` means the project that contains the current folder, or a git worktree of

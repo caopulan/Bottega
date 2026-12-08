@@ -1,8 +1,8 @@
-import type { ComposerContextRecord, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { ComposerContextRecord, ProjectId, ThreadId } from "@renaissancemind/contracts";
 import {
   collectComposerContextReferences,
   toKindScopedComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
+} from "@renaissancemind/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

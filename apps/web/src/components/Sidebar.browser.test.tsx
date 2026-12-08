@@ -5,8 +5,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import { scopedThreadKey } from "@renaissancemind/client-runtime/environment";
+import * as ThreadUndo from "@renaissancemind/client-runtime/state/thread-undo";
 import { AsyncResult } from "effect/reactivity";
 import { page } from "vite-plus/test/browser";
 import { stubGlobal } from "../../test/render";
@@ -15,11 +15,11 @@ import { readEnvironmentServerConfigLoaded, readThreadShell } from "../state/ent
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import appCss from "../index.css?inline";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentServerConfig } from "@renaissancemind/client-runtime/connection";
+import { scopeProjectRef, scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import * as shelfHooks from "../state/olderSettledShelf";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/workspaceFocus";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
@@ -29,8 +29,8 @@ import {
   RunId,
   ThreadId,
   type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
+} from "@renaissancemind/contracts";
+import { isMacPlatform } from "@renaissancemind/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -74,7 +74,7 @@ vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
-  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
+  const { compileResolvedKeybindingsConfig } = await import("@renaissancemind/shared/keybindings");
   // The desktop defaults: holding Mod alone already matches a thread jump.
   const keybindings = compileResolvedKeybindingsConfig([
     { key: "mod+1", command: "thread.jump.1" },

@@ -1,6 +1,6 @@
 import { page, userEvent } from "vite-plus/test/browser";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { EnvironmentId, ProjectId } from "@renaissancemind/contracts";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@renaissancemind/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";

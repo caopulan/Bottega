@@ -7,7 +7,7 @@ import {
   type BotDocRef,
   ProjectId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { digest } from "./botWorkspaceDisk.ts";
 import { appendLines, memoryEntries, isHistoryFile } from "./botMemoryDocuments.ts";
 import * as DateTime from "effect/DateTime";

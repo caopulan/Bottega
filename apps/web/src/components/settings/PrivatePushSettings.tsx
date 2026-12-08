@@ -5,8 +5,8 @@ import {
   type EnvironmentId,
   type PrivatePushDeviceSummary,
   type PrivatePushStatusResult,
-} from "@t3tools/contracts";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+} from "@renaissancemind/contracts";
+import { errorDisplayMessage } from "@renaissancemind/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -107,7 +107,7 @@ function ConnectedPrivatePushSettings({
     bundleIdDraft ??
     (config?.updatedAt ? config.bundleId : registeredDevice?.bundleId) ??
     config?.bundleId ??
-    "app.chunqiu.t3.mobile";
+    "ai.renaissancemind.bottega";
   const apsEnvironment = apsEnvironmentDraft ?? config?.apsEnvironment ?? "production";
 
   const applyConfigUpdate = async (
@@ -212,9 +212,8 @@ function ConnectedPrivatePushSettings({
         {...setting("private-push")}
         description={
           <T>
-            Send direct Apple Push Notification service (APNs) triggers from this Mac server to
-            refresh paired iOS widgets and notify you when a Bot sends a message in its main
-            conversation without T3 Connect.
+            Use Apple Push Notification service (APNs) to refresh paired iOS widgets and notify you
+            when a bot sends a message in its main conversation.
           </T>
         }
         control={
@@ -331,7 +330,7 @@ function ConnectedPrivatePushSettings({
             <Input
               value={bundleId}
               disabled={busy || !canWriteSettings}
-              placeholder="app.chunqiu.t3.mobile"
+              placeholder="ai.renaissancemind.bottega"
               onChange={(event) => setBundleIdDraft(event.target.value)}
             />
           </label>
@@ -462,7 +461,7 @@ function ConnectedPrivatePushSettings({
         {devices.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             <T>
-              No iOS devices have registered for private push yet. Open T3 Chunqiu on your paired
+              No iOS devices have registered for private push yet. Open Bottega on your paired
               iPhone while connected over LAN or Tailscale.
             </T>
           </p>

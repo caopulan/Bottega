@@ -1,7 +1,7 @@
 import { msg } from "gt-react-native";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { imageMimeType } from "@t3tools/shared/image";
-import { videoMimeType } from "@t3tools/shared/video";
+import { formatAttachmentSize } from "@renaissancemind/client-runtime/state/attachments";
+import { imageMimeType } from "@renaissancemind/shared/image";
+import { videoMimeType } from "@renaissancemind/shared/video";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import type { CONTEXT_CHIP_ICON_SOURCES } from "./contextChipIcons.generated";

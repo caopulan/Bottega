@@ -1,18 +1,18 @@
-import { AuthAccessWriteScope } from "@t3tools/contracts";
+import { AuthAccessWriteScope } from "@renaissancemind/contracts";
 import { useRightPanelStore } from "../../rightPanelStore";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
+import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
 import { ConversationTitleButton } from "./ChatHeaderBar";
 import { ShowAiOpenButton } from "./ShowAiActions";
@@ -20,7 +20,7 @@ import { useCollaborationDirectory, useCollaborationSupported } from "../bots/co
 import {
   collaborationRoomRunning,
   findWorkerCollaborationRoom,
-} from "@t3tools/client-runtime/collaboration";
+} from "@renaissancemind/client-runtime/collaboration";
 import { Button } from "../ui/button";
 import { ListTree, MessagesSquareIcon } from "lucide-react";
 import {

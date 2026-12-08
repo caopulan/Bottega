@@ -1,9 +1,9 @@
-import { threadRefsEqual } from "@t3tools/client-runtime/state/entities";
+import { threadRefsEqual } from "@renaissancemind/client-runtime/state/entities";
 import {
   AuthOrchestrationReadScope,
   isBotExecutionThread,
   type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { Atom } from "effect/reactivity";
 
 import { connectedEnvironmentIdsAtom } from "./presentation";

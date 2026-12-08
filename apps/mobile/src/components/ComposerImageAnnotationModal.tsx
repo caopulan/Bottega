@@ -1,5 +1,5 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { errorDisplayMessage } from "@renaissancemind/client-runtime/errors";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@renaissancemind/contracts";
 import { msg, useGT } from "gt-react-native";
 import { useEffectEvent, useRef, useState } from "react";
 import {

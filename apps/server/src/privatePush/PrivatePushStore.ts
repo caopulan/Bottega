@@ -3,7 +3,7 @@ import type {
   AuthSessionId,
   PrivatePushApnsStatus,
   PrivatePushDeviceSummary,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -136,7 +136,7 @@ export class PrivatePushStore extends Context.Service<
       nowMs: number,
     ) => Effect.Effect<VerifiedWidgetSnapshotToken | null, PrivatePushStoreError>;
   }
->()("t3/privatePush/PrivatePushStore") {}
+>()("bottega/privatePush/PrivatePushStore") {}
 
 interface ConfigRow {
   readonly enabled: number;
@@ -180,7 +180,7 @@ const DEFAULT_CONFIG: StoredPrivatePushConfig = {
   enabled: false,
   teamId: null,
   keyId: null,
-  bundleId: "app.chunqiu.t3.mobile",
+  bundleId: "ai.renaissancemind.bottega",
   apsEnvironment: "production",
   alertsEnabled: true,
   keyFingerprint: null,

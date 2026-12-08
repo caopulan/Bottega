@@ -1,8 +1,8 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@renaissancemind/contracts";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { markOpenToEffort } from "./composerEventScope";
 import { ProviderModelPicker } from "./ProviderModelPicker";
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { RuntimeMode } from "@renaissancemind/contracts";
 import { type ReactNode, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

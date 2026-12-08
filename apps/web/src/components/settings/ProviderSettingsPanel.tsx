@@ -4,20 +4,23 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomValue } from "@effect/atom-react";
-import { connectionErrorText, connectionStatusTitle } from "@t3tools/client-runtime/connection";
+import {
+  connectionErrorText,
+  connectionStatusTitle,
+} from "@renaissancemind/client-runtime/connection";
 import {
   errorDisplayMessage,
   safeErrorLogAttributes,
   thrownErrorMessage,
-} from "@t3tools/client-runtime/errors";
+} from "@renaissancemind/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@renaissancemind/client-runtime/state/runtime";
 import {
   defaultInstanceIdForDriver,
   type EnvironmentId,
@@ -31,12 +34,15 @@ import {
   resolveEnvironmentMachineKind,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
-} from "@t3tools/contracts";
-import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
+} from "@renaissancemind/contracts";
+import {
+  DEFAULT_UNIFIED_SETTINGS,
+  type UnifiedSettings,
+} from "@renaissancemind/contracts/settings";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
-} from "@t3tools/shared/backgroundActivitySettings";
+} from "@renaissancemind/shared/backgroundActivitySettings";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import { PlusIcon } from "lucide-react";
@@ -222,7 +228,7 @@ function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }
   );
 }
 
-const T3_CONNECT_NAME = "T3 Connect";
+const T3_CONNECT_NAME = "Bottega Connect";
 
 function providerEnvironmentDetail(
   environment: EnvironmentPresentation,
@@ -853,7 +859,7 @@ export function EnvironmentProviderSettings({
       toastManager.add({
         type: "error",
         title: gt("Could not update provider instance"),
-        description: gt("This environment does not support this setting. Update T3 Code on it."),
+        description: gt("This environment does not support this setting. Update Bottega on it."),
       });
       return false;
     }

@@ -2,14 +2,14 @@ import { useAtom } from "@effect/atom-react";
 import {
   openClawAttachmentDraft,
   type OpenClawAttachmentChoice,
-} from "@t3tools/client-runtime/openClawChat";
+} from "@renaissancemind/client-runtime/openClawChat";
 import {
   type EnvironmentId,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { PaperclipIcon, XIcon } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, useRef, useState } from "react";

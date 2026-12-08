@@ -10,7 +10,7 @@ import {
   type OpenClawReceipt,
   type OpenClawSessions,
   type OpenClawSessionsInput,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, invalid, read, scopedKey, text, type GatewayRequest } from "./wire.ts";

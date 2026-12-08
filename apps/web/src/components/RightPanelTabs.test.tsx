@@ -3,7 +3,7 @@ import {
   surfaceShortcutTargetsTypingContext,
 } from "~/lib/surfaceShortcutKey";
 
-import { EnvironmentId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { EnvironmentId, type ThreadPullRequestLink } from "@renaissancemind/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolvePullRequestTabLink } from "./RightPanelTabs";

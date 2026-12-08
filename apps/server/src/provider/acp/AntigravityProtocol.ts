@@ -1,12 +1,12 @@
-import type { AcpAdapterV2Flavor } from "@t3tools/provider-acp/server/adapter";
-import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
+import type { AcpAdapterV2Flavor } from "@renaissancemind/provider-acp/server/adapter";
+import { parseElicitationForm } from "@renaissancemind/provider-acp/server/elicitationForm";
 import type {
   ProviderApprovalOption,
   ProviderUserInputAnswers,
   UserInputQuestion,
-} from "@t3tools/contracts";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+} from "@renaissancemind/contracts";
+import { isWorkspaceImagePreviewPath } from "@renaissancemind/shared/filePreview";
+import { resolveT3McpToolId } from "@renaissancemind/shared/t3McpToolPresentation";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -16,7 +16,7 @@ import * as AcpWireSchema from "effect-acp/schema-v1";
 import {
   extractMcpToolCallIdentity,
   type AcpToolCallState,
-} from "@t3tools/provider-acp/server/runtimeModel";
+} from "@renaissancemind/provider-acp/server/runtimeModel";
 
 import {
   ANTIGRAVITY_EDIT_DIFF_OMITTED,
@@ -468,7 +468,7 @@ function stripAntigravityToolSummary(value: unknown): unknown {
 }
 
 /**
- * agy adds its own `toolSummary` to MCP call arguments. T3 records its MCP results under the
+ * agy adds its own `toolSummary` to MCP call arguments. Bottega records its MCP results under the
  * arguments it received, so the summary is dropped before the shared adapter matches them.
  * Untitled updates cannot be identified and are stripped too; titled non-T3 calls keep it.
  */

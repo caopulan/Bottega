@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/mobile-terminal-native",
+  "name": "@renaissancemind/mobile-terminal-native",
   "version": "0.0.0",
   "private": true,
   "expo-module": {
@@ -10,7 +10,7 @@
     },
     "android": {
       "modules": [
-        "expo.modules.t3terminal.T3TerminalModule"
+        "ai.renaissancemind.bottega.terminal.T3TerminalModule"
       ]
     }
   }

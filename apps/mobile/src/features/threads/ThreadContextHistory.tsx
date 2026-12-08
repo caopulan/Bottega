@@ -7,14 +7,14 @@ import type {
   ContextTurn,
   RunId,
   ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import {
   submittedContextPrompt,
   contextKindLabels,
   contextModeLabels,
   contextSourceLabels,
   type ContextBrowserMode,
-} from "@t3tools/client-runtime/state/context-details";
+} from "@renaissancemind/client-runtime/state/context-details";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";

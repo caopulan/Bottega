@@ -5,6 +5,6 @@
     "podspecPath": "T3ReviewDiffNative.podspec"
   },
   "android": {
-    "modules": ["expo.modules.t3reviewdiff.T3ReviewDiffModule"]
+    "modules": ["ai.renaissancemind.bottega.reviewdiff.T3ReviewDiffModule"]
   }
 }

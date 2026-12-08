@@ -3,8 +3,8 @@ import type {
   OrchestrationV2ContextSources,
   ServerProvider,
   ProviderInstanceId,
-} from "@t3tools/contracts";
-import { contextSessionRecords } from "@t3tools/shared/orchestrationV2Timeline";
+} from "@renaissancemind/contracts";
+import { contextSessionRecords } from "@renaissancemind/shared/orchestrationV2Timeline";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
@@ -162,7 +162,7 @@ export function presentContextDetails(
 }
 
 export const CONTEXT_SOURCE_NOTE = msg(
-  "Estimates use the text T3 saved since the last compaction. System instructions, tool definitions and attachment tokens are unmeasured.",
+  "Estimates use the text Bottega saved since the last compaction. System instructions, tool definitions and attachment tokens are unmeasured.",
 );
 
 export const contextKindLabels = {
@@ -181,7 +181,7 @@ export const contextKindLabels = {
 } satisfies Record<ContextKind, string>;
 export const contextSourceLabels = {
   native: msg("Native history"),
-  saved: msg("T3 record"),
+  saved: msg("Bottega record"),
   delivered: msg("Delivered in handoff"),
 };
 export type ContextBrowserMode = "activity" | "input" | "response";

@@ -32,7 +32,7 @@ function WorkspaceStatusWidget(
   const working = props.workingCount ?? 0;
   const attention = props.attentionCount ?? 0;
   const stateLabel = !loaded
-    ? "Open T3"
+    ? "Open Bottega"
     : !props.connected
       ? (props.text?.disconnected ?? "Disconnected")
       : (props.text?.stale ?? "Out of date");
@@ -46,7 +46,9 @@ function WorkspaceStatusWidget(
       ]}
     >
       <HStack spacing={4}>
-        <Text modifiers={[font({ size: 12, weight: "bold" }), foregroundStyle(primary)]}>T3</Text>
+        <Text modifiers={[font({ size: 12, weight: "bold" }), foregroundStyle(primary)]}>
+          Bottega
+        </Text>
         {hidden > 0 ? (
           <Text
             modifiers={[font({ size: 10, weight: "medium" }), foregroundStyle(secondary)]}

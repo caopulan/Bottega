@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
-import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { OpenClawDirectoryAvatar } from "./OpenClawDirectoryAvatar";
@@ -25,7 +25,7 @@ export function useGatewayLabels() {
     connecting: gt("Connecting…"),
     ready: gt("Connected"),
     offline: gt("Disconnected"),
-    pairing: gt("Approve the T3 device in OpenClaw"),
+    pairing: gt("Approve the Bottega device in OpenClaw"),
   };
 }
 

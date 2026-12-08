@@ -1,8 +1,8 @@
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
-import { openClawComposerTargets } from "@t3tools/shared/openClawComposer";
+import { openClawComposerTargets } from "@renaissancemind/shared/openClawComposer";
 import { scopedThreadKey } from "./environment/scoped.ts";
-import { defaultCollaborationSettings } from "@t3tools/contracts";
+import { defaultCollaborationSettings } from "@renaissancemind/contracts";
 import type {
   CollaborationAgentRef,
   CollaborationLiveReply,
@@ -22,13 +22,13 @@ import type {
   OpenClawProjectSession,
   OpenClawAgentAvatar,
   OpenClawDirectory,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import type { EnvironmentThreadShell } from "./state/models.ts";
 import { isRecentSidebarActivity, type SidebarThreadStatus } from "./state/sidebarPresentation.ts";
 import { sortActiveThreadsByOrderKey, sortSettledThreads } from "./state/threadSort.ts";
 import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./state/threadInbox.ts";
 
-export { resolveCollaborationMentions } from "@t3tools/shared/collaborationMentions";
+export { resolveCollaborationMentions } from "@renaissancemind/shared/collaborationMentions";
 
 export const MAX_COLLABORATION_MEMBERS = 16;
 

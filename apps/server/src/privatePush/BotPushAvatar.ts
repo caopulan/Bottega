@@ -12,9 +12,9 @@ import {
   PRIVATE_BOT_AVATAR_JPEG_MAX_BYTES,
   type OpenClawAgentAvatar,
   type PrivateBotPushAvatar,
-} from "@t3tools/contracts";
-import { isPublicFaviconHost } from "@t3tools/shared/hostClassification";
-import { readImageDimensions } from "@t3tools/shared/imageDimensions";
+} from "@renaissancemind/contracts";
+import { isPublicFaviconHost } from "@renaissancemind/shared/hostClassification";
+import { readImageDimensions } from "@renaissancemind/shared/imageDimensions";
 import { SaxesParser } from "saxes";
 
 const MAX_INPUT_BYTES = 2 * 1024 * 1024;

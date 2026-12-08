@@ -1,4 +1,4 @@
-import type { CollaborationMember } from "@t3tools/contracts";
+import type { CollaborationMember } from "@renaissancemind/contracts";
 
 function escapeRegex(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

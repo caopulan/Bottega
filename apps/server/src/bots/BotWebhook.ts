@@ -1,6 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The opaque endpoint token is compared in constant time.
 import * as NodeCrypto from "node:crypto";
-import { BotGitHubError } from "@t3tools/contracts";
+import { BotGitHubError } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

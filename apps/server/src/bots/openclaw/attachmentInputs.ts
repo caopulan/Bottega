@@ -5,7 +5,7 @@ import {
   getProviderAttachmentLimitError,
   OpenClawError,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import {
   parseThreadSegmentFromAttachmentId,

@@ -1,8 +1,14 @@
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/state/shell";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@renaissancemind/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -22,8 +28,8 @@ const projBetaId = ProjectId.make("proj-beta");
 const projectAlpha: EnvironmentProject = {
   environmentId: envId,
   id: projAlphaId,
-  title: "T3 Code",
-  workspaceRoot: "/workspace/t3-code",
+  title: "Bottega",
+  workspaceRoot: "/workspace/bottega",
   defaultModelSelection: null,
   scripts: [],
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -168,7 +174,7 @@ describe("SidebarStatusIndicators", () => {
 
     const card = page.getByTestId("sidebar-status-card-working");
     await expect.element(card).toBeVisible();
-    await expect.element(card.getByText("T3 Code", { exact: true })).toBeVisible();
+    await expect.element(card.getByText("Bottega", { exact: true })).toBeVisible();
     await expect.element(card.getByText("Refactor WebSocket sync", { exact: true })).toBeVisible();
     await expect.element(card.getByText("Design System", { exact: true })).toBeVisible();
     await expect

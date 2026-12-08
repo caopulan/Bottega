@@ -7,7 +7,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { mediaMimeTypeFromExtension } from "@t3tools/shared/filePreview";
+import { mediaMimeTypeFromExtension } from "@renaissancemind/shared/filePreview";
 
 import {
   VcsRepositoryDetectionError,
@@ -21,7 +21,7 @@ import {
   type ReviewDiffPreviewError,
   type ReviewDiffPreviewInput,
   type ReviewDiffPreviewResult,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -54,7 +54,7 @@ export class ReviewService extends Context.Service<
       input: ReviewDiffImageContentsInput,
     ) => Effect.Effect<ReviewDiffImageContentsResult, ReviewDiffPreviewError>;
   }
->()("t3/review/ReviewService") {}
+>()("bottega/review/ReviewService") {}
 
 /** @public */
 export const make = Effect.gen(function* () {

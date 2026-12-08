@@ -4,6 +4,6 @@
     "modules": ["T3ComposerEditorModule"]
   },
   "android": {
-    "modules": ["expo.modules.t3composereditor.T3ComposerEditorModule"]
+    "modules": ["ai.renaissancemind.bottega.composereditor.T3ComposerEditorModule"]
   }
 }

@@ -3,14 +3,14 @@ import {
   openClawHistoryLimit,
   openClawSessionRows,
   selectOpenClawSessionPage,
-} from "@t3tools/client-runtime/openClawChat";
-import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
+} from "@renaissancemind/client-runtime/openClawChat";
+import { nextSidebarHistoryLimit } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import {
   openClawAllows,
   type EnvironmentId,
   type OpenClawDirectoryAgent,
   type OpenClawOrganizeConversation,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";

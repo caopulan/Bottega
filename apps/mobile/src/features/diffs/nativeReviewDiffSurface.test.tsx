@@ -116,7 +116,7 @@ vi.mock("../../components/ui/EmptyState", () => ({
 vi.mock("./nativeReviewDiffHighlighter", () => ({
   highlightNativeReviewDiffVisibleRows: mocks.highlight,
 }));
-vi.mock("@t3tools/client-runtime/state/runtime", () => ({
+vi.mock("@renaissancemind/client-runtime/state/runtime", () => ({
   settlePromise: async (execute: () => Promise<unknown>) => {
     try {
       return AsyncResult.success(await execute());
@@ -443,7 +443,7 @@ it("recognizes registration races for the installed native view name", async () 
   expect(
     isPendingNativeViewRegistration(
       new Error(
-        "Unable to find the class expo.modules.t3reviewdiff.T3ReviewDiffView view with tag 1150",
+        "Unable to find the class ai.renaissancemind.bottega.reviewdiff.T3ReviewDiffView view with tag 1150",
       ),
     ),
   ).toBe(true);

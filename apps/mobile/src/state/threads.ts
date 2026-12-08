@@ -1,4 +1,4 @@
-import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
+import { createChildThreadApprovalsAtom } from "@renaissancemind/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -9,9 +9,13 @@ import {
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
-} from "@t3tools/client-runtime/state/threads";
-import { createSteadyShellAtoms } from "@t3tools/client-runtime/state/shell";
-import { isBotExecutionThread, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+} from "@renaissancemind/client-runtime/state/threads";
+import { createSteadyShellAtoms } from "@renaissancemind/client-runtime/state/shell";
+import {
+  isBotExecutionThread,
+  type EnvironmentId,
+  type ThreadId,
+} from "@renaissancemind/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";

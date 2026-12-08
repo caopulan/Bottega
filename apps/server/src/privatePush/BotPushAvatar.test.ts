@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Start a local HTTP server to verify it receives no image requests.
 import * as NodeHttp from "node:http";
-import { PRIVATE_BOT_AVATAR_JPEG_MAX_BYTES } from "@t3tools/contracts";
-import { readImageDimensions } from "@t3tools/shared/imageDimensions";
+import { PRIVATE_BOT_AVATAR_JPEG_MAX_BYTES } from "@renaissancemind/contracts";
+import { readImageDimensions } from "@renaissancemind/shared/imageDimensions";
 import { Transformer } from "@napi-rs/image";
 import { describe, expect, it } from "vite-plus/test";
 import { makeBotPushAvatarResolver } from "./BotPushAvatar.ts";

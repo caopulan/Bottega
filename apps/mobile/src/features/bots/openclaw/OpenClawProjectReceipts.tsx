@@ -1,4 +1,4 @@
-import { openClawWorkStatusText } from "@t3tools/client-runtime/botWork";
+import { openClawWorkStatusText } from "@renaissancemind/client-runtime/botWork";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -6,7 +6,7 @@ import {
   offersOpenClawBots,
   type EnvironmentId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View, ScrollView } from "react-native";

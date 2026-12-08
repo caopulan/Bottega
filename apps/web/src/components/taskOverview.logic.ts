@@ -1,18 +1,18 @@
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedProjectKey, scopeProjectRef } from "@renaissancemind/client-runtime/environment";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
+} from "@renaissancemind/client-runtime/state/models";
 import {
   filterSidebarV2VisibleThreads,
   resolveSidebarThreadStatus,
-} from "@t3tools/client-runtime/state/sidebar-presentation";
-import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+} from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import { resolveThreadActivityTimestamp } from "@renaissancemind/client-runtime/state/thread-sort";
 import {
   isBotExecutionThread,
   type EnvironmentId,
   type ProjectCustomGroup,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 export const TASK_ACTIVITY_WINDOW_MS = 30 * 60_000;
 

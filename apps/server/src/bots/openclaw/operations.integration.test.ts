@@ -8,7 +8,7 @@ import * as NodeNet from "node:net";
 import * as NodeReadline from "node:readline";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@renaissancemind/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -502,7 +502,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     expect(await operations.agentAvatar("second")).toEqual(initialAvatar);
   });
   it.live(
-    "delivers the original assignment with the source T3 project, thread and environment",
+    "delivers the original assignment with the source Bottega project, thread and environment",
     () =>
       Effect.gen(function* () {
         const instruction = "Review this project\nKeep the second line";
@@ -959,7 +959,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     observe = (event) => {
       if (event.event === "t3.session.ready") subscription.resolve();
       if (event.event === "t3.session.failure")
-        subscription.reject(new Error("Gateway rejected the T3 session subscription."));
+        subscription.reject(new Error("Gateway rejected the Bottega session subscription."));
     };
     using _observation = {
       [Symbol.dispose]: gateway.watchSession(source.agentId, source.sessionKey),

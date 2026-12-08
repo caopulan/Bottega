@@ -1,7 +1,7 @@
 import {
   PROJECT_IMAGE_ICON_DATA_URL_PATTERN,
   PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 const MAX_ICON_EDGE_PX = 128;
 

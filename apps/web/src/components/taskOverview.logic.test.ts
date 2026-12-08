@@ -1,5 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import { EnvironmentId, ProjectId, ThreadId } from "@renaissancemind/contracts";
+import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/models";
 import { expect, it } from "vite-plus/test";
 import { makeThreadFixture } from "../test-fixtures";
 import {

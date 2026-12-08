@@ -1,4 +1,4 @@
-import type { OpenClawChat, OpenClawOutboxAction } from "@t3tools/contracts";
+import type { OpenClawChat, OpenClawOutboxAction } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../../ui/button";

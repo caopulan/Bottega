@@ -1,5 +1,5 @@
-import type { ContextEntry, ContextReport, ContextTurn } from "@t3tools/contracts";
-import { estimateTextTokens } from "@t3tools/provider-core/server/handoffBudget";
+import type { ContextEntry, ContextReport, ContextTurn } from "@renaissancemind/contracts";
+import { estimateTextTokens } from "@renaissancemind/provider-core/server/handoffBudget";
 
 export interface TraceBlock {
   readonly key: string;

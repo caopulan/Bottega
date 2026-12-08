@@ -1,5 +1,5 @@
-import { openClawAvatarFallback } from "@t3tools/client-runtime/openClawTranscript";
-import type { OpenClawAgentAvatar } from "@t3tools/contracts";
+import { openClawAvatarFallback } from "@renaissancemind/client-runtime/openClawTranscript";
+import type { OpenClawAgentAvatar } from "@renaissancemind/contracts";
 import { useState } from "react";
 import { cn } from "~/lib/utils";
 import openClawLogo from "../../mcp/logos/openclaw.png";

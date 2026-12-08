@@ -1,6 +1,6 @@
-import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
-import type { OpenClawDirectory } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import type { ConnectionTarget } from "@renaissancemind/client-runtime/connection";
+import type { OpenClawDirectory } from "@renaissancemind/contracts";
+import { isLoopbackHost } from "@renaissancemind/shared/preview";
 
 type ConsoleLocation = Pick<
   typeof OpenClawDirectory.Type,

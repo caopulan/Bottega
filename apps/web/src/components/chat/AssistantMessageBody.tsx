@@ -1,11 +1,11 @@
-import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
+import { shouldPreserveAssistantLineBreaks } from "@renaissancemind/shared/assistantInsights";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import ChatMarkdown from "../ChatMarkdown";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 
 export function AssistantMessageFrame({
-  author = "T3 Code",
+  author = "Bottega",
   className,
   children,
 }: {

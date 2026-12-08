@@ -2,18 +2,18 @@ import {
   buildProjectGroups,
   pickableProjectGroups,
   resolveScratchProjectScopeKey,
-} from "@t3tools/client-runtime/state/project-grouping";
+} from "@renaissancemind/client-runtime/state/project-grouping";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import { sortLogicalProjectsForSidebar } from "@t3tools/client-runtime/state/sidebar-presentation";
+} from "@renaissancemind/client-runtime/state/shell";
+import { sortLogicalProjectsForSidebar } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import type {
   EnvironmentId,
   ScopedProjectRef,
   SidebarProjectGroupingMode,
   SidebarProjectSortOrder,
-} from "@t3tools/contracts";
+} from "@renaissancemind/contracts";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { scopedProjectKey } from "../../lib/scopedEntities";

@@ -1,4 +1,4 @@
-import type { ContextKind, ContextTimelinePoint, ContextTurn } from "@t3tools/contracts";
+import type { ContextKind, ContextTimelinePoint, ContextTurn } from "@renaissancemind/contracts";
 import * as charts from "./upstream/charts.js";
 import messages from "./upstream/messages.json";
 import additionalLocales from "./additionalLocales.json";

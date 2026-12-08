@@ -1,4 +1,4 @@
-import type { OpenClawApproval } from "@t3tools/contracts";
+import type { OpenClawApproval } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
