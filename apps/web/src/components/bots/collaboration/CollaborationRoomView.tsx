@@ -4,6 +4,7 @@ import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTr
 import { RoomActivity, RoomMemberModel } from "./RoomActivity";
 import {
   collaborationAgentKey,
+  collaborationRoomAvatars,
   defaultCollaborationRoomTitle,
   findWorkerCollaborationRoom,
   collaborationMemberLabel,
@@ -58,6 +59,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../../WorkspaceBreadcrumb";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
+import { BotSessionAvatars } from "../BotSessionAvatars";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
 import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 import { agentSearch, ClawNotice, useClawMutation } from "../openclaw/shared";
@@ -652,6 +654,7 @@ export function CollaborationRoomWorkspace(props: {
   );
   const room =
     live.data?.room ?? directory.data?.rooms.find((candidate) => candidate.id === roomId) ?? null;
+  const agentAvatars = new Map(useAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   const projects = useProjects();
   const project = room?.projectId
     ? projects.find(
@@ -724,6 +727,12 @@ export function CollaborationRoomWorkspace(props: {
                 </form>
               ) : (
                 <div className="flex min-w-0 items-center gap-1.5">
+                  {room && (
+                    <BotSessionAvatars
+                      avatars={collaborationRoomAvatars(room, agentAvatars)}
+                      size="regular"
+                    />
+                  )}
                   <WorkspaceBreadcrumbText>{room?.title ?? gt("Bot room")}</WorkspaceBreadcrumbText>
                   {room && command.allowed && !room.archived && (
                     <Button

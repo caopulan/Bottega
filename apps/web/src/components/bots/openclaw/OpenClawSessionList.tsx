@@ -9,19 +9,12 @@ import { nextSidebarHistoryLimit } from "@renaissancemind/client-runtime/state/s
 import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import {
   openClawAllows,
+  type OpenClawAgentAvatar,
   type OpenClawDirectoryAgent,
   type OpenClawOrganizeConversation,
 } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  EllipsisIcon,
-  HouseIcon,
-  MessageSquareIcon,
-  PinIcon,
-  PlusIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PlusIcon } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
@@ -39,6 +32,7 @@ import {
 import { SidebarSessionHistoryActions } from "../../sidebar/SidebarSessionHistoryActions";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
+import { BotSessionAvatars } from "../BotSessionAvatars";
 import {
   agentSearch,
   ClawNotice,
@@ -88,6 +82,8 @@ export function NewOpenClawConversationButton({
 
 export function OpenClawSessionList({
   target,
+  botName,
+  botAvatar,
   mainKey,
   mainStatus,
   selected,
@@ -95,6 +91,8 @@ export function OpenClawSessionList({
   onOpen,
 }: {
   target: AgentTarget;
+  botName: string;
+  botAvatar: OpenClawAgentAvatar | undefined;
   mainKey: string;
   mainStatus?: OpenClawDirectoryAgent["mainStatus"];
   selected?: string | undefined;
@@ -129,6 +127,9 @@ export function OpenClawSessionList({
     nowMs: Date.parse(`${minute}:00Z`),
   });
   const { settled } = page;
+  const avatars = [
+    { id: target.agent.agentId, agentId: target.agent.agentId, name: botName, avatar: botAvatar },
+  ];
   const renderRow = (row: (typeof rows)[number]) => {
     const isMain = row.key === mainKey;
     const title = isMain
@@ -198,11 +199,7 @@ export function OpenClawSessionList({
             }
           }}
         >
-          {isMain ? (
-            <HouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : (
-            <MessageSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          )}
+          <BotSessionAvatars avatars={avatars} />
           <span className={sidebarSessionTitleClassName}>{title}</span>
           {row.pinned && (
             <PinIcon aria-label={gt("Pinned")} className="size-3 shrink-0 text-muted-foreground" />

@@ -94,6 +94,7 @@ function CompactAgentRow({
           {frame && <SidebarSessionFrame kind={frame} active={false} />}
           <OpenClawDirectoryAvatar
             avatar={agent.avatar}
+            name={agent.name}
             size={18}
             environmentId={env}
             {...target}
@@ -148,6 +149,8 @@ function CompactAgentRow({
           <OpenClawSessionList
             env={env}
             target={target}
+            botName={agent.name}
+            botAvatar={agent.avatar}
             mainKey={agent.sessionKey}
             selected={selected ? (selectedSession ?? agent.sessionKey) : undefined}
             drawer={drawer}
@@ -239,6 +242,7 @@ export function OpenClawDirectoryRows({
                 leading={
                   <OpenClawDirectoryAvatar
                     avatar={agent.avatar}
+                    name={agent.name}
                     size={22}
                     environmentId={env}
                     bindingId={bindingId}

@@ -11,6 +11,8 @@ import { formatComposerContextReference } from "@renaissancemind/shared/composer
 import { describe, expect, it } from "vite-plus/test";
 import {
   defaultCollaborationRoomTitle,
+  collaborationAgentAvatars,
+  collaborationRoomAvatars,
   editCollaborationRoomDraft,
   filterCollaborationRooms,
   collaborationMentionIdsForDraft,
@@ -93,7 +95,9 @@ describe("collaboration client helpers", () => {
       {
         kind: "room",
         id: "project-chat",
-        avatars: [{ id: "m1", avatar: { kind: "text", text: "🦊" } }],
+        avatars: [
+          { id: "m1", agentId: "planner", name: "Planner", avatar: { kind: "text", text: "🦊" } },
+        ],
       },
     ]);
     expect(
@@ -105,8 +109,48 @@ describe("collaboration client helpers", () => {
       {
         kind: "room",
         id: "project-chat",
-        avatars: [{ id: "m1", avatar: { kind: "text", text: "🐼" } }],
+        avatars: [
+          { id: "m1", agentId: "planner", name: "Planner", avatar: { kind: "text", text: "🐼" } },
+        ],
       },
+    ]);
+
+    const remoteEnv = EnvironmentId.make("env-remote");
+    const remoteMember = member("m2", "Old remote name", "planner");
+    const retiredMember = member("m3", "Disconnected Bot", "planner");
+    const standalone = room({
+      id: "standalone-room",
+      members: [
+        member("m1", "Old local name", "planner"),
+        { ...remoteMember, agent: { ...remoteMember.agent, environmentId: remoteEnv } },
+        { ...retiredMember, agent: { ...retiredMember.agent, bindingId: "old-gateway" } },
+      ],
+    });
+    expect(
+      collaborationRoomAvatars(
+        standalone,
+        collaborationAgentAvatars([
+          { environmentId: env, claw },
+          {
+            environmentId: remoteEnv,
+            claw: {
+              ...claw,
+              agents: [
+                { id: "planner", name: "Remote Planner", avatar: { kind: "text", text: "🦉" } },
+              ],
+            },
+          },
+        ]),
+      ),
+    ).toEqual([
+      { id: "m1", agentId: "planner", name: "Planner", avatar: { kind: "text", text: "🦊" } },
+      {
+        id: "m2",
+        agentId: "planner",
+        name: "Remote Planner",
+        avatar: { kind: "text", text: "🦉" },
+      },
+      { id: "m3", agentId: "planner", name: "Disconnected Bot", avatar: undefined },
     ]);
   });
   it("builds bounded default room titles for single and multi-bot rooms", () => {

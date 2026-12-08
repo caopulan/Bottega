@@ -1,16 +1,19 @@
-import { filterCollaborationRooms } from "@renaissancemind/client-runtime/collaboration";
+import {
+  collaborationRoomAvatars,
+  filterCollaborationRooms,
+} from "@renaissancemind/client-runtime/collaboration";
 import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useNavigationState } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
-import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { useProjects } from "../../../state/entities";
 import { Notice, useOpenClawNavigation } from "../openclaw/controls";
-import { useMobileCollaborationDirectory } from "./shared";
+import { BotSessionAvatars } from "../BotSessionAvatars";
+import { useMobileAvailableCollaborationAgents, useMobileCollaborationDirectory } from "./shared";
 
 export function CollaborationDirectoryRows(props: {
   readonly env: EnvironmentId;
@@ -32,6 +35,7 @@ export function CollaborationDirectoryRows(props: {
   const go = useOpenClawNavigation(env);
   const projects = useProjects();
   const directory = useMobileCollaborationDirectory(env);
+  const agentAvatars = new Map(useMobileAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   const selectedRoomId = useNavigationState((state) => {
     const route = state.routes[state.index];
     if (
@@ -69,6 +73,7 @@ export function CollaborationDirectoryRows(props: {
         </AppText>
       )}
       {shownRooms.map((room) => {
+        const avatars = collaborationRoomAvatars(room, agentAvatars);
         const project = room.projectId
           ? projects.find(
               (candidate) => candidate.environmentId === env && candidate.id === room.projectId,
@@ -94,7 +99,7 @@ export function CollaborationDirectoryRows(props: {
           return (
             <ListActionRow
               key={room.id}
-              icon="bubble.left.and.bubble.right"
+              leading={<BotSessionAvatars avatars={avatars} size={avatars.length > 1 ? 13 : 22} />}
               label={room.title}
               description={subtitle}
               onPress={open}
@@ -113,13 +118,7 @@ export function CollaborationDirectoryRows(props: {
             }`}
             onPress={open}
           >
-            <SymbolView
-              name="bubble.left.and.bubble.right"
-              size={15}
-              tintColorClassName={
-                drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-              }
-            />
+            <BotSessionAvatars avatars={avatars} />
             <AppText
               numberOfLines={1}
               className={

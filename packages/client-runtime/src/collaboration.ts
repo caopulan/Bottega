@@ -27,6 +27,7 @@ import type { EnvironmentThreadShell } from "./state/models.ts";
 import { isRecentSidebarActivity, type SidebarThreadStatus } from "./state/sidebarPresentation.ts";
 import { sortActiveThreadsByOrderKey, sortSettledThreads } from "./state/threadSort.ts";
 import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./state/threadInbox.ts";
+import { openClawProjectName } from "./openClawChat.ts";
 
 export { resolveCollaborationMentions } from "@renaissancemind/shared/collaborationMentions";
 
@@ -179,8 +180,12 @@ export type ScopedOpenClawProjectSession = OpenClawProjectSession & {
 
 export interface SidebarBotAvatar {
   readonly id: string;
-  readonly avatar?: OpenClawAgentAvatar;
+  readonly agentId: string;
+  readonly name: string;
+  readonly avatar?: OpenClawAgentAvatar | undefined;
 }
+
+type BotAvatarIdentity = Pick<SidebarBotAvatar, "name" | "avatar">;
 
 export type ScopedCollaborationRoom = CollaborationRoom & {
   readonly environmentId: EnvironmentId;
@@ -189,13 +194,44 @@ export type ScopedCollaborationRoom = CollaborationRoom & {
 
 export function collaborationRoomAvatars(
   room: CollaborationRoom & { readonly avatars?: readonly SidebarBotAvatar[] },
+  agentAvatars?: ReadonlyMap<string, BotAvatarIdentity>,
 ): readonly SidebarBotAvatar[] {
-  return room.avatars ?? room.members.map((member) => ({ id: member.id }));
+  return (
+    room.avatars ??
+    room.members.map((member) => {
+      const identity = agentAvatars?.get(collaborationAgentKey(member.agent));
+      return {
+        id: member.id,
+        agentId: member.agent.agentId,
+        name: identity?.name ?? member.name,
+        avatar: identity?.avatar,
+      };
+    })
+  );
 }
 
 export interface ProjectBotConversationData {
   readonly sessions: ReadonlyArray<ScopedOpenClawProjectSession>;
   readonly rooms: ReadonlyArray<ScopedCollaborationRoom>;
+}
+
+export function collaborationAgentAvatars(
+  sources: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly claw: typeof OpenClawDirectory.Type | undefined;
+  }>,
+) {
+  const avatars = new Map<string, BotAvatarIdentity>();
+  for (const { environmentId, claw } of sources) {
+    if (!claw?.bindingId) continue;
+    for (const agent of claw.agents) {
+      avatars.set(
+        collaborationAgentKey({ environmentId, bindingId: claw.bindingId, agentId: agent.id }),
+        { name: openClawProjectName(agent), avatar: agent.avatar },
+      );
+    }
+  }
+  return avatars;
 }
 
 export function projectBotConversationsFromDirectories(
@@ -205,17 +241,7 @@ export function projectBotConversationsFromDirectories(
     readonly collaboration: CollaborationDirectory | undefined;
   }>,
 ): ProjectBotConversationData {
-  const avatars = new Map<string, OpenClawAgentAvatar>();
-  for (const { environmentId, claw } of sources) {
-    if (!claw?.bindingId) continue;
-    for (const agent of claw.agents) {
-      if (agent.avatar)
-        avatars.set(
-          collaborationAgentKey({ environmentId, bindingId: claw.bindingId, agentId: agent.id }),
-          agent.avatar,
-        );
-    }
-  }
+  const avatars = collaborationAgentAvatars(sources);
   const sessions: ScopedOpenClawProjectSession[] = [];
   const rooms: ScopedCollaborationRoom[] = [];
   for (const { environmentId, claw, collaboration } of sources) {
@@ -225,7 +251,7 @@ export function projectBotConversationsFromDirectories(
       sessions.push({
         ...session,
         environmentId,
-        ...(agent ? { agentName: agent.name } : {}),
+        ...(agent ? { agentName: openClawProjectName(agent) } : {}),
         ...(agent?.avatar ? { avatar: agent.avatar } : {}),
       });
     }
@@ -233,10 +259,7 @@ export function projectBotConversationsFromDirectories(
       rooms.push({
         ...room,
         environmentId,
-        avatars: room.members.map((member) => {
-          const avatar = avatars.get(collaborationAgentKey(member.agent));
-          return { id: member.id, ...(avatar ? { avatar } : {}) };
-        }),
+        avatars: collaborationRoomAvatars(room, avatars),
       });
     }
   }
@@ -315,7 +338,14 @@ export function projectSidebarBotSessions(data: ProjectBotConversationData): Sid
     projectId: session.projectId,
     title: session.title,
     agentLabel: session.agentName ?? session.agentId,
-    avatars: [{ id: session.agentId, ...(session.avatar ? { avatar: session.avatar } : {}) }],
+    avatars: [
+      {
+        id: session.agentId,
+        agentId: session.agentId,
+        name: session.agentName ?? session.agentId,
+        avatar: session.avatar,
+      },
+    ],
     status:
       session.status === "needs_you"
         ? "input"

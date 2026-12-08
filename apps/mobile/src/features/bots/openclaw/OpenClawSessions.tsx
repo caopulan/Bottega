@@ -5,9 +5,11 @@ import {
   selectOpenClawSessionPage,
 } from "@renaissancemind/client-runtime/openClawChat";
 import { nextSidebarHistoryLimit } from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import type { SidebarBotAvatar } from "@renaissancemind/client-runtime/collaboration";
 import {
   openClawAllows,
   type EnvironmentId,
+  type OpenClawAgentAvatar,
   type OpenClawDirectoryAgent,
   type OpenClawOrganizeConversation,
 } from "@renaissancemind/contracts";
@@ -29,6 +31,7 @@ import { ThreadSwipeable } from "../../home/thread-swipe-actions";
 import { SessionHistoryActions } from "../../home/SessionHistoryActions";
 import { selectedThreadRowColors } from "../../threads/thread-list-v2-row-appearance";
 import { useThreadListV2RowAppearance } from "../../threads/useThreadListV2RowAppearance";
+import { BotSessionAvatars } from "../BotSessionAvatars";
 import {
   Loading,
   Notice,
@@ -67,7 +70,7 @@ export function useNewOpenClawConversation(
 function ConversationRow({
   row,
   title,
-  main,
+  avatars,
   selected,
   drawer,
   onOpen,
@@ -75,7 +78,7 @@ function ConversationRow({
 }: {
   row: SessionRow;
   title: string;
-  main: boolean;
+  avatars: readonly SidebarBotAvatar[];
   selected: boolean;
   drawer: boolean;
   onOpen: () => void;
@@ -126,7 +129,7 @@ function ConversationRow({
       interactionClassName={rowAppearance.interactionClassName}
       interactionOpacity={rowAppearance.interactionOpacity}
     >
-      <SymbolView name={main ? "house" : "text.bubble"} size={14} tintColorClassName={tint} />
+      <BotSessionAvatars avatars={avatars} />
       <AppText
         numberOfLines={1}
         className={cn(
@@ -199,6 +202,8 @@ function ConversationRow({
 export function OpenClawSessionList({
   env,
   target,
+  botName,
+  botAvatar,
   mainKey,
   mainStatus,
   selected,
@@ -207,6 +212,8 @@ export function OpenClawSessionList({
 }: {
   env: EnvironmentId;
   target: AgentRef;
+  botName: string;
+  botAvatar: OpenClawAgentAvatar | undefined;
   mainKey: string;
   mainStatus?: OpenClawDirectoryAgent["mainStatus"];
   selected?: string | undefined;
@@ -231,6 +238,9 @@ export function OpenClawSessionList({
   const page = selectOpenClawSessionPage({ rows, selected, historyLimit, nowMs });
   const { settled } = page;
   const canOrganize = allowed && organize.online && q.data.sidebar !== undefined;
+  const avatars = [
+    { id: target.agentId, agentId: target.agentId, name: botName, avatar: botAvatar },
+  ];
   const renderRow = (row: SessionRow) => {
     const main = row.key === mainKey;
     const title = main
@@ -241,7 +251,7 @@ export function OpenClawSessionList({
         key={row.key}
         row={row}
         title={title}
-        main={main}
+        avatars={avatars}
         selected={row.key === selected}
         drawer={drawer}
         onOpen={() =>

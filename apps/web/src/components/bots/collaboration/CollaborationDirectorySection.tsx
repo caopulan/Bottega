@@ -2,6 +2,7 @@ import { newCollaborationSettings } from "@renaissancemind/client-runtime/collab
 import type { CollaborationSettings } from "@renaissancemind/contracts";
 import { RoomSettingsFields } from "./RoomControls";
 import {
+  collaborationRoomAvatars,
   defaultCollaborationRoomTitle,
   filterCollaborationRooms,
 } from "@renaissancemind/client-runtime/collaboration";
@@ -32,9 +33,11 @@ import {
 import { Input } from "../../ui/input";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { BotSelect } from "../BotSelect";
+import { BotSessionAvatars } from "../BotSessionAvatars";
 import { ClawNotice, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
 import {
+  useAvailableCollaborationAgents,
   useChannelNotice,
   useCollaborationDirectory,
   type AvailableCollaborationAgent,
@@ -193,6 +196,7 @@ export function CollaborationDirectorySection(props: {
   const { env, query, archived } = props;
   const gt = useGT();
   const directory = useCollaborationDirectory(env);
+  const agentAvatars = new Map(useAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   if (!directory.supported) return null;
   const rooms = filterCollaborationRooms(directory.data?.rooms ?? [], {
     query,
@@ -220,7 +224,10 @@ export function CollaborationDirectorySection(props: {
               search={{ env, room: room.id }}
               className="flex min-w-0 items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-accent/50"
             >
-              <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
+              <BotSessionAvatars
+                avatars={collaborationRoomAvatars(room, agentAvatars)}
+                size="regular"
+              />
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate text-sm font-medium text-foreground">{room.title}</span>
@@ -257,6 +264,7 @@ export function CollaborationSidebarRows(props: {
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const directory = useCollaborationDirectory(env);
+  const agentAvatars = new Map(useAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   const selected = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   if (!directory.supported || !directory.data) return null;
   const rooms = filterCollaborationRooms(directory.data.rooms, {
@@ -281,7 +289,7 @@ export function CollaborationSidebarRows(props: {
             aria-current={active ? "page" : undefined}
             className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent aria-[current=page]:bg-accent"
           >
-            <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
+            <BotSessionAvatars avatars={collaborationRoomAvatars(room, agentAvatars)} />
             <span className="min-w-0 flex-1 truncate font-medium">{room.title}</span>
             {showHost && hostLabel && (
               <span className="shrink-0 truncate text-xs text-muted-foreground">{hostLabel}</span>

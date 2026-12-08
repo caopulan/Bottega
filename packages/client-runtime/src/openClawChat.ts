@@ -83,6 +83,7 @@ export function openClawDirectoryRows(agents: readonly OpenClawDirectoryAgent[],
       const sessionKey = openClawMainSessionKey(agent);
       return {
         agentId: agent.id,
+        name,
         label: duplicates.has(name) ? `${name} (${agent.id})` : name,
         ...(agent.avatar ? { avatar: agent.avatar } : {}),
         status:

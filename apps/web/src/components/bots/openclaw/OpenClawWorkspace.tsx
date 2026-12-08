@@ -319,6 +319,8 @@ export function OpenClawWorkspace(
                       <OpenClawSessionList
                         key={JSON.stringify([env, agent.bindingId, agent.agentId])}
                         target={props}
+                        botName={openClawProjectName(currentAgent)}
+                        botAvatar={currentAgent.avatar}
                         mainKey={mainKey}
                         mainStatus={currentAgent?.mainStatus}
                         selected={conversation}

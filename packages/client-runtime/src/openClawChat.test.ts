@@ -360,6 +360,7 @@ it("lists each agent with its own destination and distinguishes agents with the 
     {
       id: "research",
       name: "Review",
+      avatar: { kind: "text", text: "🦊" },
       activity: { kind: "running", sessionKey: "agent:research:work" },
       running: true,
     },
@@ -371,14 +372,28 @@ it("lists each agent with its own destination and distinguishes agents with the 
     },
   ]);
   expect(rows).toEqual([
-    { agentId: "main", label: "OpenClaw", sessionKey: "agent:main:main", status: "running" },
+    {
+      agentId: "main",
+      name: "OpenClaw",
+      label: "OpenClaw",
+      sessionKey: "agent:main:main",
+      status: "running",
+    },
     {
       agentId: "research",
+      name: "Review",
       label: "Review (research)",
+      avatar: { kind: "text", text: "🦊" },
       sessionKey: "agent:research:main",
       status: "running",
     },
-    { agentId: "editor", label: "Review (editor)", sessionKey: "global", status: "unread" },
+    {
+      agentId: "editor",
+      name: "Review",
+      label: "Review (editor)",
+      sessionKey: "global",
+      status: "unread",
+    },
   ]);
 });
 

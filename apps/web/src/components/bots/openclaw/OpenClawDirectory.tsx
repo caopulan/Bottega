@@ -88,7 +88,7 @@ function OpenClawProjectRow({
       <ClawAvatar
         small={compact}
         avatar={agent.avatar}
-        name={agent.label}
+        name={agent.name}
         identity={agent.agentId}
       />
       <span className="min-w-0 truncate font-medium">{agent.label}</span>
@@ -123,6 +123,8 @@ function OpenClawProjectRow({
         <div className="ml-5 border-l border-sidebar-border pl-1.5">
           <OpenClawSessionList
             target={target}
+            botName={agent.name}
+            botAvatar={agent.avatar}
             mainKey={agent.sessionKey}
             selected={active ? (search?.conversation ?? agent.sessionKey) : undefined}
             onOpen={openSession}

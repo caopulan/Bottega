@@ -150,6 +150,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useBotEnvironmentIds, useBotPaletteCatalog } from "./bots/botEnvironments";
+import { BotSessionAvatars } from "./bots/BotSessionAvatars";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
@@ -1936,7 +1937,7 @@ function OpenCommandPaletteDialog(props: {
       ],
       title:
         botEnvironmentIds.length > 1 && host ? target.label + " · " + host.label : target.label,
-      icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+      icon: <BotSessionAvatars avatars={target.avatars} />,
       run: async () => {
         await navigate({ to: "/bots", search: target.search });
       },

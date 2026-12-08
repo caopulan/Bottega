@@ -6,7 +6,6 @@ import {
   collaborationRoomAvatars,
   type SidebarBotSession,
   projectBotConversationsFromDirectories,
-  type SidebarBotAvatar,
   type ProjectBotConversationData,
 } from "@renaissancemind/client-runtime/collaboration";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -24,7 +23,7 @@ import { useRef, useState, type MouseEvent } from "react";
 
 import { serverEnvironment } from "~/state/server";
 import { useSidebarMobile } from "../ui/sidebar";
-import { ClawAvatar } from "./openclaw/OpenClawDirectory";
+import { BotSessionAvatars } from "./BotSessionAvatars";
 import { agentSearch, ClawActivity } from "./openclaw/shared";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/models";
 import {
@@ -90,11 +89,7 @@ export function CollaborationRoomAvatarStack({
       onPointerDown={stop}
       className="relative ml-1 inline-flex h-5 shrink-0 items-center -space-x-1 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      {collaborationRoomAvatars(room)
-        .slice(0, 3)
-        .map((member) => (
-          <ClawAvatar key={member.id} avatar={member.avatar} small />
-        ))}
+      <BotSessionAvatars avatars={collaborationRoomAvatars(room)} size="regular" />
       {room.members.length > 3 && (
         <span className="pl-2 text-3xs text-muted-foreground">+{room.members.length - 3}</span>
       )}
@@ -128,7 +123,7 @@ export function CollaborationRoomSubsession({
         sidebarSessionCompactClassName("compact"),
       )}
     >
-      <BotSessionAvatar avatars={collaborationRoomAvatars(room)} />
+      <BotSessionAvatars avatars={collaborationRoomAvatars(room)} />
       <span className={sidebarSessionTitleClassName}>{room.title}</span>
       {running ? (
         <ClawActivity status="running" />
@@ -140,22 +135,6 @@ export function CollaborationRoomSubsession({
         </span>
       ) : null}
     </Link>
-  );
-}
-
-function BotSessionAvatar({ avatars }: { readonly avatars: readonly SidebarBotAvatar[] }) {
-  return (
-    <span aria-hidden className="inline-flex shrink-0 items-center -space-x-1">
-      {avatars.length ? (
-        avatars
-          .slice(0, 3)
-          .map((entry) => (
-            <ClawAvatar key={entry.id} avatar={entry.avatar} className="size-4 rounded text-sm" />
-          ))
-      ) : (
-        <ClawAvatar className="size-4 rounded" />
-      )}
-    </span>
   );
 }
 
@@ -351,7 +330,7 @@ export function ProjectBotConversationRow({
   );
   const title = (
     <>
-      <BotSessionAvatar avatars={row.avatars} />
+      <BotSessionAvatars avatars={row.avatars} />
       <Tooltip>
         <TooltipTrigger
           render={<span dir={textDirection(row.title)} className={sidebarSessionTitleClassName} />}
