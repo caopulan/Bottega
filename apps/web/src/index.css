@@ -1885,9 +1885,13 @@ body {
   font-variant-ligatures: none;
 }
 
-/* Lighter default icon stroke. In the base layer so stroke-* utilities still win; any
-   CSS beats lucide's stroke-width="2" attribute. */
 @layer base {
+  :where(button, label, summary) {
+    user-select: none;
+  }
+
+  /* Lighter default icon stroke. In the base layer so stroke-* utilities still win; any
+     CSS beats lucide's stroke-width="2" attribute. */
   :where(svg.lucide[stroke-width="2"]) {
     stroke-width: 1.75;
   }

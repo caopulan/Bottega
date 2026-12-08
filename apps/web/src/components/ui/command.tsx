@@ -131,7 +131,7 @@ function CommandDialogPopup({
           ref={popupRef}
           className={cn(
             DIALOG_POPUP_CLASS,
-            "pointer-events-auto max-h-105 max-w-xl text-foreground data-ending-style:pointer-events-none",
+            "pointer-events-auto max-h-105 max-w-xl select-none text-foreground data-ending-style:pointer-events-none",
             overview &&
               "h-full max-h-full max-w-[84rem] overflow-hidden max-sm:rounded-none max-sm:border-0 sm:h-auto sm:max-h-[min(84dvh,54rem)]",
             className,

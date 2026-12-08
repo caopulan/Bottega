@@ -488,6 +488,7 @@ export function AppSidebarLayout({
             <Sidebar
               side="left"
               collapsible="offcanvas"
+              className="select-none"
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
