@@ -21,7 +21,7 @@ it("names a fork's head repository from its owner when gh leaves nameWithOwner o
   );
 
   expect(Result.getOrThrow(decoded)[0]).toMatchObject({
-    headRepositoryNameWithOwner: "binbandit/t3code",
+    headRepositoryNameWithOwner: "binbandit/bottega",
     headRepositoryOwnerLogin: "binbandit",
   });
 });
