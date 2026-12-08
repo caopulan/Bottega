@@ -293,6 +293,9 @@ describe("hosted thread links", () => {
     const link = hostedThreadLink(thread);
     expect(link).toBe("http://localhost:3773/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
     expect(parseThreadLinkHref(link)).toEqual(thread);
+    expect(
+      parseThreadLinkHref(link.replace("http://localhost:3773", "https://app.t3.codes")),
+    ).toEqual(thread);
     expect(hostedThreadLink(thread, "https://preview.bottega.invalid/")).toMatch(
       /^https:\/\/preview\.bottega\.invalid\/threads\//,
     );
