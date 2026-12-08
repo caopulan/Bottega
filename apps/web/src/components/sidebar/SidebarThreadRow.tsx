@@ -101,6 +101,7 @@ import {
   sidebarSessionTitleClassName,
   type SidebarSessionRowVariant,
 } from "./SidebarSessionRowVisuals";
+import { SidebarSubsessionRow } from "./SidebarSubsessionRow";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -137,7 +138,7 @@ import {
   ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
-import { useThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -284,6 +285,43 @@ export function SidebarProviderStack(props: {
         current
       )}
     </span>
+  );
+}
+
+export function SidebarAgentSubsession(props: {
+  readonly thread: SidebarThreadSummary;
+  readonly rowKey: string;
+  readonly parentKey: string;
+  readonly active: boolean;
+  readonly showEnvironmentAvatar: boolean;
+  readonly providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+  readonly onOpen: (ref: ScopedThreadRef) => void;
+}) {
+  const ref = scopeThreadRef(props.thread.environmentId, props.thread.id);
+  // Sidebar ordering adds linked Bot activity to its parent. Read the Agent's own shell here.
+  const thread = useQuietThreadShell(ref) ?? props.thread;
+  const localLastVisitedAt = useUiStateStore(
+    (state) => state.threadLastVisitedAtById[props.rowKey],
+  );
+  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
+  const summary = { ...thread, lastVisitedAt };
+  return (
+    <SidebarSubsessionRow
+      rowKey={props.rowKey}
+      parentKey={props.parentKey}
+      title={thread.title}
+      active={props.active}
+      status={resolveSidebarRowStatus(summary)}
+      unread={hasUnseenCompletion(summary)}
+      avatars={
+        <SidebarProviderStack
+          thread={thread}
+          showEnvironmentAvatar={props.showEnvironmentAvatar}
+          providerEntryByInstanceId={props.providerEntryByInstanceId}
+        />
+      }
+      render={<button type="button" onClick={() => props.onOpen(ref)} />}
+    />
   );
 }
 

@@ -319,6 +319,7 @@ import {
   mergeSidebarActiveConversations,
   mergeSidebarSettledConversations,
   mergeSidebarWorkingConversations,
+  projectBotRoomKey,
   projectSidebarBotSessions,
   sidebarBotSessionActive,
   sidebarConversationKey,
@@ -328,13 +329,7 @@ import {
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import {
-  Tooltip,
-  TooltipPopup,
-  TooltipProvider,
-  TooltipScrollDismissArea,
-  TooltipTrigger,
-} from "./ui/tooltip";
+import { TooltipProvider, TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -343,8 +338,8 @@ import {
 } from "../composerDraftStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
+  SidebarAgentSubsession,
   SidebarSearchResultRow,
-  SidebarProviderStack,
   SortableThreadRow,
   type SidebarSweepAction,
   type SidebarThreadSubagents,
@@ -4467,6 +4462,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         }
                         const count = children.length + (room ? 1 : 0);
                         return {
+                          threadKey,
                           children,
                           room,
                           disclosure: {
@@ -4486,6 +4482,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         };
                       };
                       const renderSubtasks = ({
+                        threadKey,
                         children,
                         room,
                         disclosure,
@@ -4493,13 +4490,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <ul
                           id={disclosure.listId}
                           hidden={!disclosure.expanded}
-                          className="ms-3 border-s border-sidebar-border ps-2"
+                          className="ms-3 space-y-px border-s border-sidebar-border ps-2"
                         >
                           {disclosure.expanded && room && (
-                            <li key={`collaboration:${room.environmentId}:${room.id}`}>
+                            <li key={projectBotRoomKey(room)}>
                               <CollaborationRoomSubsession
                                 environmentId={room.environmentId}
                                 room={room}
+                                rowKey={projectBotRoomKey(room)}
+                                parentKey={threadKey}
                               />
                             </li>
                           )}
@@ -4526,35 +4525,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                         placement="nested"
                                       />
                                     )}
-                                    <Tooltip>
-                                      <TooltipTrigger
-                                        render={
-                                          <button
-                                            type="button"
-                                            aria-current={
-                                              routeThreadKey === childKey ? "page" : undefined
-                                            }
-                                            className="flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-start text-xs font-medium text-sidebar-foreground hover:bg-sidebar-row-hover"
-                                            onClick={() =>
-                                              navigateToThread(
-                                                scopeThreadRef(child.environmentId, child.id),
-                                              )
-                                            }
-                                          />
-                                        }
-                                      >
-                                        <SidebarProviderStack
-                                          thread={child}
-                                          showEnvironmentAvatar={isProjectless}
-                                          providerEntryByInstanceId={
-                                            providerEntriesByEnvironment.get(child.environmentId) ??
-                                            EMPTY_PROVIDER_ENTRIES
-                                          }
-                                        />
-                                        <span className="truncate">{child.title}</span>
-                                      </TooltipTrigger>
-                                      <TooltipPopup>{child.title}</TooltipPopup>
-                                    </Tooltip>
+                                    <SidebarAgentSubsession
+                                      rowKey={childKey}
+                                      parentKey={threadKey}
+                                      thread={child}
+                                      active={routeThreadKey === childKey}
+                                      showEnvironmentAvatar={isProjectless}
+                                      providerEntryByInstanceId={
+                                        providerEntriesByEnvironment.get(child.environmentId) ??
+                                        EMPTY_PROVIDER_ENTRIES
+                                      }
+                                      onOpen={navigateToThread}
+                                    />
                                   </div>
                                   {branch && renderSubtasks(branch)}
                                 </li>

@@ -24,7 +24,7 @@ import { useRef, useState, type MouseEvent } from "react";
 import { serverEnvironment } from "~/state/server";
 import { useSidebarMobile } from "../ui/sidebar";
 import { BotSessionAvatars } from "./BotSessionAvatars";
-import { agentSearch, ClawActivity } from "./openclaw/shared";
+import { agentSearch } from "./openclaw/shared";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/models";
 import {
   resolveSidebarSessionFrame,
@@ -40,6 +40,7 @@ import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { SidebarProjectFavicon } from "../EnvironmentAvatar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SidebarSubsessionRow } from "../sidebar/SidebarSubsessionRow";
 import {
   SidebarRelativeTimeLabel,
   sidebarSessionCompactClassName,
@@ -103,9 +104,13 @@ export function CollaborationRoomAvatarStack({
 export function CollaborationRoomSubsession({
   environmentId,
   room,
+  rowKey,
+  parentKey,
 }: {
   readonly environmentId: EnvironmentId;
   readonly room: CollaborationRoom;
+  readonly rowKey: string;
+  readonly parentKey: string;
 }) {
   const gt = useGT();
   const selected = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
@@ -114,67 +119,58 @@ export function CollaborationRoomSubsession({
   const allowed = useAtomValue(roomCommand.permissionAtom(environmentId));
   const runRoomCommand = useAtomCommand(roomCommand);
   const [busy, setBusy] = useState(false);
-  const active = selected?.room === room.id && selected.env === environmentId;
-  const running = collaborationRoomRunning(room);
   return (
-    <Link
-      to="/bots"
-      search={{ env: environmentId, room: room.id }}
-      aria-current={active ? "page" : undefined}
-      onClick={isMobile ? () => setOpenMobile(false) : undefined}
-      onContextMenu={(event) => {
-        const api = readLocalApi();
-        if (!api || !allowed) return;
-        event.preventDefault();
-        event.stopPropagation();
-        void settlePromise(() =>
-          api.contextMenu.show<"promote" | "regenerateTitle">(
-            [
-              {
-                id: "promote",
-                label: gt("Move to top level"),
-                icon: "folder-tree",
-                disabled: busy,
-              },
-              {
-                id: "regenerateTitle",
-                label: gt("Regenerate title"),
-                icon: "refresh-cw",
-                disabled: busy,
-              },
-            ],
-            { x: event.clientX, y: event.clientY },
-            contextMenuSourceOf(event),
-          ),
-        ).then(async (result) => {
-          if (result._tag !== "Success" || !result.value) return;
-          setBusy(true);
-          await runRoomCommand({
-            environmentId,
-            input:
-              result.value === "promote"
-                ? { kind: "promote", roomId: room.id }
-                : { kind: "regenerateTitle", roomId: room.id },
-          }).finally(() => setBusy(false));
-        });
-      }}
-      className={cn(
-        sidebarSessionSurfaceClassName({ active }),
-        sidebarSessionCompactClassName("compact"),
-      )}
-    >
-      <BotSessionAvatars avatars={collaborationRoomAvatars(room)} />
-      <span className={sidebarSessionTitleClassName}>{room.title}</span>
-      {running ? (
-        <ClawActivity status="running" />
-      ) : room.members.length > 1 ? (
-        <span className="text-xs text-secondary-label">
-          {gt("{count, plural, one {{count} bot} other {{count} bots}}", {
-            count: room.members.length,
-          })}
-        </span>
-      ) : null}
-    </Link>
+    <SidebarSubsessionRow
+      rowKey={rowKey}
+      parentKey={parentKey}
+      title={room.title}
+      active={selected?.room === room.id && selected.env === environmentId}
+      status={collaborationRoomRunning(room) ? "working" : "ready"}
+      avatars={<BotSessionAvatars avatars={collaborationRoomAvatars(room)} />}
+      render={
+        <Link
+          to="/bots"
+          search={{ env: environmentId, room: room.id }}
+          onClick={isMobile ? () => setOpenMobile(false) : undefined}
+          onContextMenu={(event) => {
+            const api = readLocalApi();
+            if (!api || !allowed) return;
+            event.preventDefault();
+            event.stopPropagation();
+            void settlePromise(() =>
+              api.contextMenu.show<"promote" | "regenerateTitle">(
+                [
+                  {
+                    id: "promote",
+                    label: gt("Move to top level"),
+                    icon: "folder-tree",
+                    disabled: busy,
+                  },
+                  {
+                    id: "regenerateTitle",
+                    label: gt("Regenerate title"),
+                    icon: "refresh-cw",
+                    disabled: busy,
+                  },
+                ],
+                { x: event.clientX, y: event.clientY },
+                contextMenuSourceOf(event),
+              ),
+            ).then(async (result) => {
+              if (result._tag !== "Success" || !result.value) return;
+              setBusy(true);
+              await runRoomCommand({
+                environmentId,
+                input:
+                  result.value === "promote"
+                    ? { kind: "promote", roomId: room.id }
+                    : { kind: "regenerateTitle", roomId: room.id },
+              }).finally(() => setBusy(false));
+            });
+          }}
+        />
+      }
+    />
   );
 }
 
