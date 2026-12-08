@@ -1,6 +1,7 @@
 import {
   collaborationRoomRunning,
-  sidebarBotSessionStatus,
+  collaborationRoomAvatars,
+  type SidebarBotAvatar,
 } from "@t3tools/client-runtime/collaboration";
 import type { CollaborationRoom } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -28,6 +29,28 @@ import { Menu } from "../../components/ui/Menu";
 import { SidebarSessionFrame } from "../threads/SidebarSessionFrame";
 import { selectedThreadRowColors } from "../threads/thread-list-v2-row-appearance";
 
+function MobileBotSessionAvatars({
+  avatars,
+  size = 16,
+}: {
+  readonly avatars: readonly SidebarBotAvatar[];
+  readonly size?: number;
+}) {
+  return (
+    <View className="shrink-0 flex-row items-center">
+      {avatars.length ? (
+        avatars.slice(0, 3).map((entry, index) => (
+          <View key={entry.id} style={{ marginLeft: index === 0 ? 0 : -5 }}>
+            <OpenClawAgentAvatar avatar={entry.avatar} size={size} />
+          </View>
+        ))
+      ) : (
+        <OpenClawAgentAvatar size={size} />
+      )}
+    </View>
+  );
+}
+
 export interface MobileCollaborationRoomDisclosure {
   readonly room: CollaborationRoom;
   readonly collapsed: boolean;
@@ -51,11 +74,7 @@ export function MobileCollaborationRoomAccessory({
           onPress={onOpen}
           className="relative min-h-[44px] min-w-[44px] flex-row items-center justify-center"
         >
-          {room.members.slice(0, 3).map((member, index) => (
-            <View key={member.id} style={{ marginLeft: index === 0 ? 0 : -5 }}>
-              <SymbolView name="robot" size={13} tintColorClassName="accent-foreground-muted" />
-            </View>
-          ))}
+          <MobileBotSessionAvatars avatars={collaborationRoomAvatars(room)} size={13} />
           {collaborationRoomRunning(room) && (
             <View className="absolute right-0 top-2 size-1.5 rounded-full bg-info" />
           )}
@@ -89,8 +108,8 @@ type BotRowProps = {
 
 export function ProjectBotConversationRow(props: BotRowProps) {
   const { item } = props;
-  return item.type === "v2-bot-direct" ? (
-    <ProjectBotDirectRow {...props} item={item} />
+  return item.type === "v2-bot-session" ? (
+    <ProjectBotSessionRow {...props} item={item} />
   ) : (
     <ProjectBotRoomRow item={item} />
   );
@@ -115,11 +134,7 @@ function ProjectBotRoomRow({
         className="min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 android:min-h-[48px]"
         onPress={() => go({ view: "room", roomId: room.id, title: room.title })}
       >
-        <SymbolView
-          name="bubble.left.and.bubble.right"
-          size={14}
-          tintColorClassName="accent-foreground-muted"
-        />
+        <MobileBotSessionAvatars avatars={collaborationRoomAvatars(room)} />
         <AppText numberOfLines={1} className="min-w-0 flex-1 text-sm">
           {room.title}
         </AppText>
@@ -129,7 +144,7 @@ function ProjectBotRoomRow({
   );
 }
 
-function ProjectBotDirectRow({
+function ProjectBotSessionRow({
   item,
   pane,
   fullSwipeWidth,
@@ -137,10 +152,9 @@ function ProjectBotDirectRow({
   onSwipeableClose,
   simultaneousSwipeGesture,
 }: Omit<BotRowProps, "item"> & {
-  readonly item: Extract<HomeBotConversationListItem, { type: "v2-bot-direct" }>;
+  readonly item: Extract<HomeBotConversationListItem, { type: "v2-bot-session" }>;
 }) {
   const { row, selected } = item;
-  const { session } = row;
   const gt = useGT();
   const m = useMessages();
   const { width } = useWindowDimensions();
@@ -151,53 +165,73 @@ function ProjectBotDirectRow({
     pane === "sidebar",
     selected,
   );
-  const command = serverEnvironment.openClawProjectSessionSettle;
-  const allowed = useAtomValue(command.permissionAtom(item.environmentId));
-  const execute = useAtomCommand(command);
+  const directCommand = serverEnvironment.openClawProjectSessionSettle;
+  const roomCommand = serverEnvironment.collaborationCommand;
+  const allowed = useAtomValue(
+    row.kind === "room"
+      ? roomCommand.permissionAtom(item.environmentId)
+      : directCommand.permissionAtom(item.environmentId),
+  );
+  const settleDirect = useAtomCommand(directCommand);
+  const settleRoom = useAtomCommand(roomCommand);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const settled = item.section === "settled";
-  const canTriage = allowed && session.sidebar !== undefined;
+  const canTriage = allowed && row.settlementSupported;
   const triage = async () => {
     if (inFlight.current || !canTriage) return;
     inFlight.current = true;
     setBusy(true);
-    const result = await execute({
-      environmentId: item.environmentId,
-      input: {
-        bindingId: session.bindingId,
-        agentId: session.agentId,
-        sessionKey: session.sessionKey,
-        settled: !settled,
-      },
-    });
+    const result =
+      row.kind === "room"
+        ? await settleRoom({
+            environmentId: row.environmentId,
+            input: { kind: "settle", roomId: row.room.id, settled: !settled },
+          })
+        : await settleDirect({
+            environmentId: row.environmentId,
+            input: {
+              bindingId: row.session.bindingId,
+              agentId: row.session.agentId,
+              sessionKey: row.session.sessionKey,
+              settled: !settled,
+            },
+          });
     inFlight.current = false;
     setBusy(false);
     const state = navigation.getState();
     const current = state?.routes[state.index];
     if (
-      result._tag === "Success" &&
-      !settled &&
-      current?.name === "OpenClawWorkspace" &&
-      current.params &&
-      "sessionKey" in current.params &&
-      current.params.sessionKey === session.sessionKey &&
-      "environmentId" in current.params &&
-      current.params.environmentId === session.environmentId &&
-      navigation.canGoBack()
+      result._tag !== "Success" ||
+      settled ||
+      current?.name !== "OpenClawWorkspace" ||
+      !current.params ||
+      !("environmentId" in current.params) ||
+      current.params.environmentId !== row.environmentId
     )
-      navigation.goBack();
+      return;
+    const matches =
+      row.kind === "room"
+        ? "roomId" in current.params && current.params.roomId === row.room.id
+        : "sessionKey" in current.params &&
+          current.params.sessionKey === row.session.sessionKey &&
+          "bindingId" in current.params &&
+          current.params.bindingId === row.session.bindingId;
+    if (matches && navigation.canGoBack()) navigation.goBack();
   };
   const open = () =>
-    go({
-      view: "chat",
-      bindingId: session.bindingId,
-      agentId: session.agentId,
-      sessionKey: session.sessionKey,
-      title: session.title,
-    });
-  const status = sidebarBotSessionStatus(session);
-  const unread = session.activity === "unread";
+    go(
+      row.kind === "room"
+        ? { view: "room", roomId: row.room.id, title: row.title }
+        : {
+            view: "chat",
+            bindingId: row.session.bindingId,
+            agentId: row.session.agentId,
+            sessionKey: row.session.sessionKey,
+            title: row.title,
+          },
+    );
+  const { status, unread } = row;
   const frame = settled ? undefined : resolveSidebarSessionFrame({ status, unread, woke: false });
   const indicator =
     status === "working"
@@ -240,8 +274,8 @@ function ProjectBotDirectRow({
     : gt("Settle", { $context: "verb, thread action" });
   const action = {
     accessibilityLabel: settled
-      ? gt("Un-settle {title}", { title: session.title })
-      : gt("Settle {title}", { title: session.title }),
+      ? gt("Un-settle {title}", { title: row.title })
+      : gt("Settle {title}", { title: row.title }),
     icon: settled ? ("arrow.uturn.backward" as const) : ("checkmark" as const),
     label,
     onPress: () => void triage(),
@@ -252,11 +286,7 @@ function ProjectBotDirectRow({
       interactionOpacity={appearance.interactionOpacity}
       className={cn("rounded-lg", appearance.className)}
       accessibilityRole="button"
-      accessibilityLabel={[
-        session.title,
-        session.agentName ?? session.agentId,
-        !settled ? indicator?.label : undefined,
-      ]
+      accessibilityLabel={[row.title, row.agentLabel, !settled ? indicator?.label : undefined]
         .filter(Boolean)
         .join(", ")}
       accessibilityState={{ selected }}
@@ -291,12 +321,12 @@ function ProjectBotDirectRow({
           item.projectFolderKey && "pl-8",
         )}
       >
-        <OpenClawAgentAvatar avatar={session.avatar} />
+        <MobileBotSessionAvatars avatars={row.avatars} />
         <AppText
           className={cn("min-w-0 flex-1 text-sm", foreground, selected && "font-t3-medium")}
           numberOfLines={1}
         >
-          {session.title}
+          {row.title}
         </AppText>
         {!settled && indicator ? (
           <View className="shrink-0 flex-row items-center gap-1">
@@ -312,7 +342,7 @@ function ProjectBotDirectRow({
           </View>
         ) : (
           <AppText className={cn("text-xs tabular-nums", muted)}>
-            {!settled && session.status === "unavailable"
+            {!settled && row.unavailable
               ? gt("Unavailable")
               : relativeTime(
                   settled ? (resolveSettledThreadTimestamp(row) ?? row.createdAt) : row.updatedAt,
@@ -346,11 +376,11 @@ function ProjectBotDirectRow({
         secondaryAction={null}
         resetKey={`${item.key}:${item.section}:${row.settledAt}:${row.unsettledAt}`}
         simultaneousWith={simultaneousSwipeGesture}
-        threadTitle={session.title}
+        threadTitle={row.title}
       >
         {(close) => (
           <Menu
-            accessibilityLabel={session.title}
+            accessibilityLabel={row.title}
             actions={[
               {
                 id: "triage",

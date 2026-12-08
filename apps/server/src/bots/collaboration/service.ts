@@ -390,6 +390,9 @@ const make = Effect.gen(function* () {
               case "archive":
                 yield* store.setArchived(roomId, input.archived);
                 break;
+              case "settle":
+                yield* store.setSettled(roomId, input.settled);
+                break;
               case "send": {
                 if (input.mentions.some((id) => !current.members.some((m) => m.id === id)))
                   return yield* collaborationFailure(

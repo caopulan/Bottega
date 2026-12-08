@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { CollaborationStore, layer as storeLayer } from "./store.ts";
 import { discussionRecipients, proposalMatches } from "./service.ts";
@@ -25,6 +26,65 @@ const environmentId = EnvironmentId.make("environment");
 const projectId = ProjectId.make("project");
 const workerThreadId = ThreadId.make("worker");
 const agent = (id: string) => ({ environmentId, bindingId: "gateway", agentId: id });
+
+it.effect("settles only independent project rooms and reopens on a new human message", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    yield* TestClock.setTime(10);
+    yield* store.createRoom({ id: "room", title: "Project chat", projectId, workerThreadId: null });
+    const memberId = yield* store.upsertMember("room", agent("planner"), "Planner", "mention");
+    const first = {
+      id: "first",
+      roomId: "room",
+      author: { kind: "user" as const, name: "You" },
+      kind: "chat" as const,
+      text: "Review",
+      mentions: [],
+    };
+    yield* TestClock.setTime(20);
+    yield* store.addMessage(first);
+    yield* TestClock.setTime(30);
+    yield* store.setSettled("room", true);
+    yield* TestClock.setTime(40);
+    yield* store.setSettled("room", true);
+    yield* store.addMessage(first);
+    yield* store.addMessage({
+      id: "reply",
+      roomId: "room",
+      author: { kind: "bot", memberId, agent: agent("planner"), name: "Planner" },
+      kind: "chat",
+      text: "Done",
+      mentions: [],
+    });
+    assert.deepInclude((yield* store.readRoom("room")).sidebar, {
+      settledAt: 30,
+      latestUserMessageAt: 20,
+    });
+    assert.isFalse((yield* store.readRoom("room")).archived);
+    yield* store.setSettled("room", false);
+    assert.deepInclude((yield* store.readRoom("room")).sidebar, {
+      settledAt: null,
+      unsettledAt: 40,
+    });
+    yield* TestClock.setTime(50);
+    yield* store.setSettled("room", true);
+    yield* TestClock.setTime(60);
+    yield* store.addMessage({ ...first, id: "follow-up", text: "Continue" });
+    assert.deepInclude((yield* store.readRoom("room")).sidebar, {
+      settledAt: null,
+      latestUserMessageAt: 60,
+    });
+    assert.lengthOf((yield* store.snapshot({ roomId: "room" })).messages, 3);
+    yield* store.createRoom({
+      id: "linked",
+      title: "Linked discussion",
+      projectId,
+      workerThreadId,
+    });
+    assert.isUndefined((yield* store.readRoom("linked")).sidebar);
+    assert.propertyVal(yield* Effect.flip(store.setSettled("linked", true)), "reason", "conflict");
+  }).pipe(Effect.provide(layer)),
+);
 const isCollaborationCommand = Schema.is(CollaborationCommand);
 
 it.effect(

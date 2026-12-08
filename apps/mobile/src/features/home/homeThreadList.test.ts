@@ -304,7 +304,18 @@ describe("home project folders", () => {
       selectedThreadKey: null,
       searching: false,
       botConversations: {
-        rooms: [room, { ...room, id: "archived", archived: true }],
+        rooms: [
+          room,
+          { ...room, id: "archived", archived: true },
+          {
+            ...room,
+            id: "independent",
+            title: "Independent Bot chat",
+            workerThreadId: null,
+            createdAt: Date.parse("2026-06-01T00:30:00.000Z"),
+            updatedAt: Date.parse("2026-06-01T00:30:00.000Z"),
+          },
+        ],
         sessions: [
           {
             id: "direct",
@@ -329,14 +340,21 @@ describe("home project folders", () => {
       (row) => row.type === "v2-thread" && row.item.thread.id === threadId,
     );
     expect(rows[sourceIndex + 1]).toMatchObject({ type: "v2-bot-room", room: { id: "room" } });
-    expect(rows.filter((row) => row.type === "v2-bot-direct")).toHaveLength(1);
-    expect(rows.findIndex((row) => row.type === "v2-bot-direct")).toBeLessThan(sourceIndex);
+    expect(rows.filter((row) => row.type === "v2-bot-session").map((row) => row.row.id)).toEqual([
+      "direct",
+      "independent",
+    ]);
+    expect(rows[sourceIndex - 1]).toMatchObject({
+      type: "v2-bot-session",
+      row: { kind: "room", id: "independent" },
+    });
+    expect(rows.findIndex((row) => row.type === "v2-bot-session")).toBeLessThan(sourceIndex);
     const collapsed = buildHomeProjectFolderItems({
       ...input,
       collapsedRoomParents: new Set([`${environmentId}:${threadId}`]),
     });
     expect(collapsed.some((row) => row.type === "v2-bot-room")).toBe(false);
-    expect(collapsed.filter((row) => row.type === "v2-bot-direct")).toHaveLength(1);
+    expect(collapsed.filter((row) => row.type === "v2-bot-session")).toHaveLength(2);
     expect(buildHomeProjectFolderItems(input).some((row) => row.type === "v2-bot-room")).toBe(true);
     expect(
       buildHomeProjectFolderItems({ ...input, flat: true }).filter(
@@ -398,6 +416,24 @@ describe("home project folders", () => {
       sessionKey: "agent:main:t3-project-older",
       sidebar: { ...session.sidebar, settledAt: at(1) },
     };
+    const independent = {
+      id: "independent",
+      title: "Independent Bot chat",
+      environmentId,
+      projectId,
+      workerThreadId: null,
+      archived: false,
+      createdAt: at(1),
+      updatedAt: at(1),
+      members: [],
+      lastMessage: null,
+      sidebar: {
+        updatedAt: at(1),
+        latestUserMessageAt: at(1),
+        settledAt: at(4),
+        unsettledAt: null,
+      },
+    };
     const input = {
       now,
       items: buildThreadListV2ListItems({
@@ -414,12 +450,17 @@ describe("home project folders", () => {
       searching: false,
       settledLimit: 2,
       settledShelfExpanded: true,
-      botConversations: { rooms: [], sessions: [older, session] },
+      botConversations: { rooms: [independent], sessions: [older, session] },
     };
     const rows = buildHomeProjectFolderItems(input);
-    expect(rows.map((row) => row.type)).toEqual(["v2-settled-shelf", "v2-bot-direct", "v2-thread"]);
-    expect(rows[1]).toMatchObject({ row: { id: "direct" }, section: "settled" });
-    expect(homeSidebarHiddenSettledCount(rows)).toBe(1);
+    expect(rows.map((row) => row.type)).toEqual([
+      "v2-settled-shelf",
+      "v2-bot-session",
+      "v2-bot-session",
+    ]);
+    expect(rows[1]).toMatchObject({ row: { id: "independent", kind: "room" }, section: "settled" });
+    expect(rows[2]).toMatchObject({ row: { id: "direct" }, section: "settled" });
+    expect(homeSidebarHiddenSettledCount(rows)).toBe(2);
     const reopened = {
       ...session,
       sidebar: { ...session.sidebar, settledAt: null, unsettledAt: at(4) },
@@ -427,10 +468,21 @@ describe("home project folders", () => {
     const restored = buildHomeProjectFolderItems({
       ...input,
       projects: projects.map((project) => ({ ...project, pinned: true })),
-      botConversations: { rooms: [], sessions: [older, reopened] },
+      botConversations: {
+        rooms: [
+          {
+            ...independent,
+            sidebar: { ...independent.sidebar, settledAt: null, unsettledAt: at(4) },
+          },
+        ],
+        sessions: [older, reopened],
+      },
     });
-    const bot = restored.find((row) => row.type === "v2-bot-direct" && row.row.id === "direct");
+    const bot = restored.find((row) => row.type === "v2-bot-session" && row.row.id === "direct");
     expect(bot).toMatchObject({ section: "active" });
+    expect(
+      restored.find((row) => row.type === "v2-bot-session" && row.row.id === "independent"),
+    ).toMatchObject({ section: "active", row: { kind: "room" } });
     expect(restored.findIndex((row) => row === bot)).toBeLessThan(
       restored.findIndex((row) => row.type === "v2-settled-shelf"),
     );

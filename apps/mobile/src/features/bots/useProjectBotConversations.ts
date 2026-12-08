@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
-import type { CollaborationRoom, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -10,9 +10,9 @@ import { OpenClawConversationLocation } from "../../lib/openClawLocation";
 
 import {
   projectBotSessionKey,
-  projectBotSessionsFromDirectory,
+  projectBotRoomKey,
+  projectBotConversationsFromDirectories,
   type ProjectBotConversationData,
-  type ScopedOpenClawProjectSession,
 } from "@t3tools/client-runtime/collaboration";
 
 const directories = Atom.family((key: string) => {
@@ -22,22 +22,15 @@ const directories = Atom.family((key: string) => {
     claw: serverEnvironment.openClawDirectory({ environmentId, input: {} }),
     collaboration: serverEnvironment.collaborationDirectory({ environmentId, input: {} }),
   }));
-  return Atom.make((get): ProjectBotConversationData => {
-    const sessions: ScopedOpenClawProjectSession[] = [];
-    const rooms: Array<CollaborationRoom & { environmentId: EnvironmentId }> = [];
-    for (const source of sources) {
-      const claw = Option.getOrUndefined(AsyncResult.value(get(source.claw)));
-      const collaboration = Option.getOrUndefined(AsyncResult.value(get(source.collaboration)));
-      sessions.push(...projectBotSessionsFromDirectory(source.environmentId, claw));
-      rooms.push(
-        ...(collaboration?.rooms ?? []).map((room) => ({
-          ...room,
-          environmentId: source.environmentId,
-        })),
-      );
-    }
-    return { sessions, rooms };
-  });
+  return Atom.make((get): ProjectBotConversationData =>
+    projectBotConversationsFromDirectories(
+      sources.map((source) => ({
+        environmentId: source.environmentId,
+        claw: Option.getOrUndefined(AsyncResult.value(get(source.claw))),
+        collaboration: Option.getOrUndefined(AsyncResult.value(get(source.collaboration))),
+      })),
+    ),
+  );
 });
 
 export function useProjectBotConversations(ids: readonly EnvironmentId[]) {
@@ -46,19 +39,19 @@ export function useProjectBotConversations(ids: readonly EnvironmentId[]) {
 
 const isOpenClawConversation = Schema.is(OpenClawConversationLocation);
 
-export function useSelectedProjectBotKey(
-  sessions: readonly ScopedOpenClawProjectSession[],
-): string | null {
+export function useSelectedProjectBotKey(data: ProjectBotConversationData): string | null {
   return useNavigationState((state) => {
     const route = state.routes[state.index];
-    if (
-      route?.name !== "OpenClawWorkspace" ||
-      !isOpenClawConversation(route.params) ||
-      route.params.view !== "chat"
-    )
-      return null;
+    if (route?.name !== "OpenClawWorkspace" || !isOpenClawConversation(route.params)) return null;
     const params = route.params;
-    const selected = sessions.find(
+    if (params.view === "room") {
+      const room = data.rooms.find(
+        (room) => room.environmentId === params.environmentId && room.id === params.roomId,
+      );
+      return room ? projectBotRoomKey(room) : null;
+    }
+    if (params.view !== "chat") return null;
+    const selected = data.sessions.find(
       (session) =>
         session.environmentId === params.environmentId &&
         session.bindingId === params.bindingId &&

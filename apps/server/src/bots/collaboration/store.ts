@@ -36,7 +36,12 @@ export const toCollaborationError = (error: unknown): CollaborationError => {
   return collaborationFailure("unavailable", "Collaboration is unavailable.");
 };
 
-type RoomRow = Omit<CollaborationRoom, "members" | "archived"> & { archived: number };
+type RoomRow = Omit<CollaborationRoom, "members" | "archived" | "sidebar"> & {
+  archived: number;
+  settledAt: number | null;
+  unsettledAt: number | null;
+  latestUserMessageAt: number | null;
+};
 type MemberRow = Omit<CollaborationMember, "agent"> & CollaborationAgentRef & { roomId: string };
 type MessageRow = Omit<CollaborationMessage, "author" | "mentions" | "attachments"> & {
   author: string;
@@ -74,6 +79,24 @@ const message = ({ attachments, ...value }: MessageRow): CollaborationMessage =>
   author: decodeAuthor(value.author),
   mentions: decodeMentions(value.mentions),
   ...(attachments && { attachments: decodeAttachments(attachments) }),
+});
+const roomWithMembers = (
+  { settledAt, unsettledAt, latestUserMessageAt, ...row }: RoomRow,
+  members: readonly CollaborationMember[],
+): CollaborationRoom => ({
+  ...row,
+  archived: row.archived !== 0,
+  members,
+  ...(row.projectId !== null && row.workerThreadId === null
+    ? {
+        sidebar: {
+          updatedAt: row.updatedAt,
+          latestUserMessageAt: latestUserMessageAt ?? row.createdAt,
+          settledAt,
+          unsettledAt,
+        },
+      }
+    : {}),
 });
 
 const make = Effect.gen(function* () {
@@ -123,6 +146,7 @@ const make = Effect.gen(function* () {
     roomId?: string,
   ) => sql<RoomRow>`SELECT id,title,project_id AS projectId,worker_thread_id AS workerThreadId, archived,
       created_at AS createdAt,updated_at AS updatedAt,
+      settled_at AS settledAt,unsettled_at AS unsettledAt,latest_user_message_at AS latestUserMessageAt,
       (SELECT substr(text,1,160) FROM collaboration_messages WHERE room_id=collaboration_rooms.id ORDER BY ordinal DESC LIMIT 1) AS lastMessage
     FROM collaboration_rooms WHERE ${roomId === undefined ? sql`1` : sql`id=${roomId}`} ORDER BY archived,updated_at DESC,id`;
   const memberRows = (
@@ -142,21 +166,13 @@ const make = Effect.gen(function* () {
       list.push(member(row));
       byRoom.set(row.roomId, list);
     }
-    return rows.map((row): CollaborationRoom => ({
-      ...row,
-      archived: row.archived !== 0,
-      members: byRoom.get(row.id) ?? [],
-    }));
+    return rows.map((row) => roomWithMembers(row, byRoom.get(row.id) ?? []));
   });
   const readRoom = Effect.fn("CollaborationStore.readRoom")(function* (roomId: string) {
     const [rows, members] = yield* Effect.all([roomRows(roomId), memberRows(roomId)]);
     const row = rows[0];
     if (!row) return yield* collaborationFailure("missing", "Chat no longer exists.");
-    return {
-      ...row,
-      archived: row.archived !== 0,
-      members: members.map(member),
-    } satisfies CollaborationRoom;
+    return roomWithMembers(row, members.map(member));
   });
   const proposals = (
     roomId: string,
@@ -299,8 +315,31 @@ const make = Effect.gen(function* () {
     }>`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json,attachments_json)
         VALUES(${input.id},${input.roomId},${now},${encodeAuthor(input.author)},${input.kind},${input.text},${encodeMentions(input.mentions)},${input.attachments?.length ? encodeAttachments(input.attachments) : null})
         ON CONFLICT(id) DO NOTHING RETURNING id`;
-    if (added.length) yield* touchRoom(input.roomId);
+    if (added.length) {
+      if (input.author.kind === "user") {
+        yield* sql`UPDATE collaboration_rooms SET updated_at=${now},
+          latest_user_message_at=${now},
+          unsettled_at=CASE WHEN settled_at IS NULL THEN unsettled_at ELSE NULL END,
+          settled_at=NULL WHERE id=${input.roomId}`;
+      } else yield* touchRoom(input.roomId);
+    }
     return added.length > 0;
+  });
+  const setSettled = Effect.fn("CollaborationStore.setSettled")(function* (
+    roomId: string,
+    settled: boolean,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const changed = yield* sql`UPDATE collaboration_rooms SET
+      settled_at=CASE WHEN ${settled} THEN COALESCE(settled_at,${now}) ELSE NULL END,
+      unsettled_at=CASE WHEN ${settled} THEN NULL ELSE COALESCE(unsettled_at,${now}) END
+      WHERE id=${roomId} AND project_id IS NOT NULL AND worker_thread_id IS NULL AND archived=0
+      RETURNING id`;
+    if (changed.length === 0)
+      return yield* collaborationFailure(
+        "conflict",
+        "Only independent project Bot chats can be settled.",
+      );
   });
   const enqueue = Effect.fn("CollaborationStore.enqueue")(function* (
     messageId: string,
@@ -436,6 +475,7 @@ const make = Effect.gen(function* () {
     updateMemberMode,
     removeMember,
     setArchived,
+    setSettled,
     addMessage,
     enqueue,
     nextDelivery,

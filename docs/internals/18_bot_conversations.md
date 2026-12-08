@@ -43,7 +43,7 @@ Independent local Bot chats inherit the Agent's configured tool permissions. Wor
 
 ## Sidebar and status
 
-Direct project sessions use project conversation rows. A thread-linked room occupies the subsession position and defaults to expanded; a user's manual collapse is retained for the current sidebar session.
+Direct project sessions and independent project rooms share the normal session row, ordering, and settled shelf. Their owning environment persists settlement without archiving the OpenClaw session or collaboration room. A new user message reopens the conversation. A thread-linked room occupies the subsession position and defaults to expanded; a user's manual collapse is retained for the current sidebar session.
 
 When collapsed, the parent row shows a stack of room-member Bot avatars. The stack opens the room. When expanded, the room row shows its title, member count, and state.
 

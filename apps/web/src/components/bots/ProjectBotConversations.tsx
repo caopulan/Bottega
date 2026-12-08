@@ -1,13 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useMatch, useNavigate, useRouter } from "@tanstack/react-router";
-import type { CollaborationRoom, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { CollaborationRoom, EnvironmentId } from "@t3tools/contracts";
 import {
   collaborationRoomRunning,
-  sidebarBotSessionStatus,
-  projectBotSessionKey,
+  collaborationRoomAvatars,
   type SidebarBotSession,
-  projectBotSessionsFromDirectory,
-  type ScopedOpenClawProjectSession,
+  projectBotConversationsFromDirectories,
+  type SidebarBotAvatar,
   type ProjectBotConversationData,
 } from "@t3tools/client-runtime/collaboration";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -19,7 +18,6 @@ import {
   CircleCheckIcon,
   CircleDashedIcon,
   MessageCircleQuestionIcon,
-  MessagesSquareIcon,
   Undo2Icon,
 } from "lucide-react";
 import { useRef, useState, type MouseEvent } from "react";
@@ -58,22 +56,15 @@ const directories = Atom.family((key: string) => {
     claw: serverEnvironment.openClawDirectory({ environmentId, input: {} }),
     collaboration: serverEnvironment.collaborationDirectory({ environmentId, input: {} }),
   }));
-  return Atom.make((get): ProjectBotConversationData => {
-    const sessions: ScopedOpenClawProjectSession[] = [];
-    const rooms: Array<CollaborationRoom & { environmentId: EnvironmentId }> = [];
-    for (const source of sources) {
-      const claw = Option.getOrUndefined(AsyncResult.value(get(source.claw)));
-      const collaboration = Option.getOrUndefined(AsyncResult.value(get(source.collaboration)));
-      sessions.push(...projectBotSessionsFromDirectory(source.environmentId, claw));
-      rooms.push(
-        ...(collaboration?.rooms ?? []).map((room) => ({
-          ...room,
-          environmentId: source.environmentId,
-        })),
-      );
-    }
-    return { sessions, rooms };
-  });
+  return Atom.make((get): ProjectBotConversationData =>
+    projectBotConversationsFromDirectories(
+      sources.map((source) => ({
+        environmentId: source.environmentId,
+        claw: Option.getOrUndefined(AsyncResult.value(get(source.claw))),
+        collaboration: Option.getOrUndefined(AsyncResult.value(get(source.collaboration))),
+      })),
+    ),
+  );
 });
 
 export function useProjectBotConversations(ids: readonly EnvironmentId[]) {
@@ -99,9 +90,11 @@ export function CollaborationRoomAvatarStack({
       onPointerDown={stop}
       className="relative ml-1 inline-flex h-5 shrink-0 items-center -space-x-1 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      {room.members.slice(0, 3).map((member) => (
-        <ClawAvatar key={member.id} small />
-      ))}
+      {collaborationRoomAvatars(room)
+        .slice(0, 3)
+        .map((member) => (
+          <ClawAvatar key={member.id} avatar={member.avatar} small />
+        ))}
       {room.members.length > 3 && (
         <span className="pl-2 text-3xs text-muted-foreground">+{room.members.length - 3}</span>
       )}
@@ -130,24 +123,77 @@ export function CollaborationRoomSubsession({
       search={{ env: environmentId, room: room.id }}
       aria-current={active ? "page" : undefined}
       onClick={isMobile ? () => setOpenMobile(false) : undefined}
-      className="flex min-w-0 items-center gap-2 rounded px-1.5 py-1 text-xs font-medium text-sidebar-foreground hover:bg-sidebar-row-hover aria-[current=page]:bg-sidebar-row-active"
+      className={cn(
+        sidebarSessionSurfaceClassName({ active }),
+        sidebarSessionCompactClassName("compact"),
+      )}
     >
-      <MessagesSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate">{room.title}</span>
+      <BotSessionAvatar avatars={collaborationRoomAvatars(room)} />
+      <span className={sidebarSessionTitleClassName}>{room.title}</span>
       {running ? (
         <ClawActivity status="running" />
-      ) : (
-        <span className="text-3xs text-muted-foreground">
+      ) : room.members.length > 1 ? (
+        <span className="text-xs text-secondary-label">
           {gt("{count, plural, one {{count} bot} other {{count} bots}}", {
             count: room.members.length,
           })}
         </span>
-      )}
+      ) : null}
     </Link>
   );
 }
 
-export function ProjectBotDirectConversationRow({
+function BotSessionAvatar({ avatars }: { readonly avatars: readonly SidebarBotAvatar[] }) {
+  return (
+    <span aria-hidden className="inline-flex shrink-0 items-center -space-x-1">
+      {avatars.length ? (
+        avatars
+          .slice(0, 3)
+          .map((entry) => (
+            <ClawAvatar key={entry.id} avatar={entry.avatar} className="size-4 rounded text-sm" />
+          ))
+      ) : (
+        <ClawAvatar className="size-4 rounded" />
+      )}
+    </span>
+  );
+}
+
+export function projectBotRowSearch(row: SidebarBotSession) {
+  return row.kind === "room"
+    ? { env: row.environmentId, room: row.room.id }
+    : agentSearch(
+        {
+          env: row.environmentId,
+          agent: { bindingId: row.session.bindingId, agentId: row.session.agentId },
+        },
+        row.session.sessionKey,
+      );
+}
+
+export function projectBotRowMatches(
+  row: SidebarBotSession,
+  search:
+    | {
+        readonly env?: unknown;
+        readonly room?: unknown;
+        readonly claw?: unknown;
+        readonly agent?: unknown;
+        readonly conversation?: unknown;
+      }
+    | undefined,
+): boolean {
+  return (
+    search?.env === row.environmentId &&
+    (row.kind === "room"
+      ? search.room === row.room.id
+      : search.claw === row.session.bindingId &&
+        search.agent === row.session.agentId &&
+        search.conversation === row.session.sessionKey)
+  );
+}
+
+export function ProjectBotConversationRow({
   row,
   variant,
   navigationParent,
@@ -173,31 +219,26 @@ export function ProjectBotDirectConversationRow({
       }
     | undefined;
 }) {
-  const { session } = row;
   const gt = useGT();
   const selected = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   const navigate = useNavigate();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const command = serverEnvironment.openClawProjectSessionSettle;
-  const allowed = useAtomValue(command.permissionAtom(session.environmentId));
-  const execute = useAtomCommand(command);
+  const directCommand = serverEnvironment.openClawProjectSessionSettle;
+  const roomCommand = serverEnvironment.collaborationCommand;
+  const allowed = useAtomValue(
+    row.kind === "room"
+      ? roomCommand.permissionAtom(row.environmentId)
+      : directCommand.permissionAtom(row.environmentId),
+  );
+  const settleDirect = useAtomCommand(directCommand);
+  const settleRoom = useAtomCommand(roomCommand);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const settled = row.settledAt !== null;
-  const canTriage = allowed && session.sidebar !== undefined;
-  const active =
-    selected?.env === session.environmentId &&
-    selected.claw === session.bindingId &&
-    selected.agent === session.agentId &&
-    selected.conversation === session.sessionKey;
-  const search = agentSearch(
-    {
-      env: session.environmentId,
-      agent: { bindingId: session.bindingId, agentId: session.agentId },
-    },
-    session.sessionKey,
-  );
+  const canTriage = allowed && row.settlementSupported;
+  const active = projectBotRowMatches(row, selected);
+  const search = projectBotRowSearch(row);
   const open = () => {
     if (searchResult) searchResult.onSelect();
     else void navigate({ to: "/bots", search });
@@ -207,31 +248,32 @@ export function ProjectBotDirectConversationRow({
     if (inFlight.current || !canTriage) return;
     inFlight.current = true;
     setBusy(true);
-    const result = await execute({
-      environmentId: session.environmentId,
-      input: {
-        bindingId: session.bindingId,
-        agentId: session.agentId,
-        sessionKey: session.sessionKey,
-        settled: !settled,
-      },
-    });
+    const result =
+      row.kind === "room"
+        ? await settleRoom({
+            environmentId: row.environmentId,
+            input: { kind: "settle", roomId: row.room.id, settled: !settled },
+          })
+        : await settleDirect({
+            environmentId: row.environmentId,
+            input: {
+              bindingId: row.session.bindingId,
+              agentId: row.session.agentId,
+              sessionKey: row.session.sessionKey,
+              settled: !settled,
+            },
+          });
     inFlight.current = false;
     setBusy(false);
-    const current = router.state.location.search;
     if (
       result._tag === "Success" &&
       !settled &&
       router.state.location.pathname === "/bots" &&
-      current.env === search.env &&
-      current.claw === search.claw &&
-      current.agent === search.agent &&
-      current.conversation === search.conversation
+      projectBotRowMatches(row, router.state.location.search)
     )
       onSettled?.();
   };
-  const status = sidebarBotSessionStatus(session);
-  const unread = session.activity === "unread";
+  const { status, unread } = row;
   const frame = settled ? undefined : resolveSidebarSessionFrame({ status, unread, woke: false });
   const flow = sidebarStatusHasFlow(frame);
   const indication =
@@ -275,7 +317,7 @@ export function ProjectBotDirectConversationRow({
             <indication.Icon aria-hidden className="size-3 shrink-0" />
             {indication.label}
           </span>
-        ) : showStatus && session.status === "unavailable" ? (
+        ) : showStatus && row.unavailable ? (
           gt("Unavailable")
         ) : (
           <SidebarRelativeTimeLabel
@@ -309,16 +351,14 @@ export function ProjectBotDirectConversationRow({
   );
   const title = (
     <>
-      <ClawAvatar avatar={session.avatar} className="size-4 rounded text-sm" />
+      <BotSessionAvatar avatars={row.avatars} />
       <Tooltip>
         <TooltipTrigger
-          render={
-            <span dir={textDirection(session.title)} className={sidebarSessionTitleClassName} />
-          }
+          render={<span dir={textDirection(row.title)} className={sidebarSessionTitleClassName} />}
         >
-          {session.title}
+          {row.title}
         </TooltipTrigger>
-        <TooltipPopup side="right">{session.title}</TooltipPopup>
+        <TooltipPopup side="right">{row.title}</TooltipPopup>
       </Tooltip>
     </>
   );
@@ -344,7 +384,7 @@ export function ProjectBotDirectConversationRow({
         aria-selected={searchResult?.highlighted}
         tabIndex={0}
         onPointerMove={searchResult?.onHighlight}
-        data-sidebar-row={projectBotSessionKey(session)}
+        data-sidebar-row={row.key}
         data-sidebar-parent={navigationParent}
         data-session-status={frame}
         data-session-flow={flow ? "" : undefined}
@@ -358,11 +398,7 @@ export function ProjectBotDirectConversationRow({
                 : "sidebar-row-slim"
         }
         aria-current={active ? "page" : undefined}
-        aria-label={[
-          session.title,
-          session.agentName ?? session.agentId,
-          showStatus ? indication?.label : undefined,
-        ]
+        aria-label={[row.title, row.agentLabel, showStatus ? indication?.label : undefined]
           .filter(Boolean)
           .join(", ")}
         className={cn(
@@ -440,30 +476,5 @@ export function ProjectBotDirectConversationRow({
         )}
       </div>
     </li>
-  );
-}
-
-export function ProjectBotRoomRows({
-  environmentId,
-  projectId,
-  data,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-  readonly data: ProjectBotConversationData;
-}) {
-  const rooms = data.rooms.filter(
-    (room) =>
-      room.environmentId === environmentId &&
-      room.projectId === projectId &&
-      room.workerThreadId === null &&
-      !room.archived,
-  );
-  return (
-    <>
-      {rooms.map((room) => (
-        <CollaborationRoomSubsession key={room.id} environmentId={environmentId} room={room} />
-      ))}
-    </>
   );
 }

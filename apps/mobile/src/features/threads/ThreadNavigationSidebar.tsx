@@ -145,14 +145,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
-  const botConversations = useProjectBotConversations([
-    ...new Set(
-      projects
-        .filter((project) => offersBots(serverConfigs.get(project.environmentId)))
-        .map((project) => project.environmentId),
-    ),
-  ]);
-  const selectedBotKey = useSelectedProjectBotKey(botConversations.sessions);
+  const botConversations = useProjectBotConversations(
+    [...serverConfigs]
+      .filter(([, config]) => offersBots(config))
+      .map(([environmentId]) => environmentId),
+  );
+  const selectedBotKey = useSelectedProjectBotKey(botConversations);
   const linkedBotRunning = linkedBotRunningThreadKeys(botConversations);
   const [collapsedRoomParents, setCollapsedRoomParents] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -520,7 +518,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onNewThread={props.onNewThreadInProject}
           />
         );
-      case "v2-bot-direct":
+      case "v2-bot-session":
       case "v2-bot-room":
         return (
           <ProjectBotConversationRow

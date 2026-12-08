@@ -4,6 +4,7 @@ import { openClawComposerTargets } from "@t3tools/shared/openClawComposer";
 import { scopedThreadKey } from "./environment/scoped.ts";
 import type {
   CollaborationAgentRef,
+  CollaborationDirectory,
   CollaborationMember,
   CollaborationProposal,
   CollaborationRoom,
@@ -61,101 +62,198 @@ export type ScopedOpenClawProjectSession = OpenClawProjectSession & {
   readonly agentName?: string;
 };
 
-export interface ProjectBotConversationData {
-  readonly sessions: ReadonlyArray<ScopedOpenClawProjectSession>;
-  readonly rooms: ReadonlyArray<CollaborationRoom & { readonly environmentId: EnvironmentId }>;
+export interface SidebarBotAvatar {
+  readonly id: string;
+  readonly avatar?: OpenClawAgentAvatar;
 }
 
-export function projectBotSessionsFromDirectory(
-  environmentId: EnvironmentId,
-  directory: typeof OpenClawDirectory.Type | undefined,
-): ScopedOpenClawProjectSession[] {
-  const agents = new Map(directory?.agents.map((agent) => [agent.id, agent]));
-  return (directory?.projectSessions ?? []).map((session) => {
-    const agent =
-      session.bindingId === directory?.bindingId ? agents.get(session.agentId) : undefined;
-    return {
-      ...session,
-      environmentId,
-      ...(agent ? { agentName: agent.name } : {}),
-      ...(agent?.avatar ? { avatar: agent.avatar } : {}),
-    };
-  });
+export type ScopedCollaborationRoom = CollaborationRoom & {
+  readonly environmentId: EnvironmentId;
+  readonly avatars?: readonly SidebarBotAvatar[];
+};
+
+export function collaborationRoomAvatars(
+  room: CollaborationRoom & { readonly avatars?: readonly SidebarBotAvatar[] },
+): readonly SidebarBotAvatar[] {
+  return room.avatars ?? room.members.map((member) => ({ id: member.id }));
+}
+
+export interface ProjectBotConversationData {
+  readonly sessions: ReadonlyArray<ScopedOpenClawProjectSession>;
+  readonly rooms: ReadonlyArray<ScopedCollaborationRoom>;
+}
+
+export function projectBotConversationsFromDirectories(
+  sources: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly claw: typeof OpenClawDirectory.Type | undefined;
+    readonly collaboration: CollaborationDirectory | undefined;
+  }>,
+): ProjectBotConversationData {
+  const avatars = new Map<string, OpenClawAgentAvatar>();
+  for (const { environmentId, claw } of sources) {
+    if (!claw?.bindingId) continue;
+    for (const agent of claw.agents) {
+      if (agent.avatar)
+        avatars.set(
+          collaborationAgentKey({ environmentId, bindingId: claw.bindingId, agentId: agent.id }),
+          agent.avatar,
+        );
+    }
+  }
+  const sessions: ScopedOpenClawProjectSession[] = [];
+  const rooms: ScopedCollaborationRoom[] = [];
+  for (const { environmentId, claw, collaboration } of sources) {
+    const agents = new Map(claw?.agents.map((agent) => [agent.id, agent]));
+    for (const session of claw?.projectSessions ?? []) {
+      const agent = session.bindingId === claw?.bindingId ? agents.get(session.agentId) : undefined;
+      sessions.push({
+        ...session,
+        environmentId,
+        ...(agent ? { agentName: agent.name } : {}),
+        ...(agent?.avatar ? { avatar: agent.avatar } : {}),
+      });
+    }
+    for (const room of collaboration?.rooms ?? []) {
+      rooms.push({
+        ...room,
+        environmentId,
+        avatars: room.members.map((member) => {
+          const avatar = avatars.get(collaborationAgentKey(member.agent));
+          return { id: member.id, ...(avatar ? { avatar } : {}) };
+        }),
+      });
+    }
+  }
+  return { sessions, rooms };
 }
 
 export function projectBotSessionKey(session: ScopedOpenClawProjectSession): string {
   return `openclaw:${session.environmentId}:${session.id}`;
 }
 
+export function projectBotRoomKey(room: ScopedCollaborationRoom): string {
+  return `collaboration:${room.environmentId}:${room.id}`;
+}
+
 const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
 
-export interface SidebarBotSession {
-  readonly kind: "openclaw";
+interface SidebarBotSessionBase {
   readonly id: string;
+  readonly key: string;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly title: string;
+  readonly agentLabel: string;
+  readonly avatars: readonly SidebarBotAvatar[];
+  readonly status: SidebarThreadStatus;
+  readonly unread: boolean;
+  readonly unavailable: boolean;
+  readonly settlementSupported: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly latestUserMessageAt: string;
   readonly latestUserAuthoredMessageAt: string;
   readonly settledAt: string | null;
   readonly unsettledAt: string | null;
-  readonly session: ScopedOpenClawProjectSession;
 }
+
+export type SidebarBotSession = SidebarBotSessionBase &
+  (
+    | { readonly kind: "openclaw"; readonly session: ScopedOpenClawProjectSession }
+    | { readonly kind: "room"; readonly room: ScopedCollaborationRoom }
+  );
 
 export type SidebarConversation = EnvironmentThreadShell | SidebarBotSession;
 
 export function isSidebarBotSession(row: SidebarConversation): row is SidebarBotSession {
-  return "kind" in row && row.kind === "openclaw";
+  return "kind" in row && (row.kind === "openclaw" || row.kind === "room");
 }
 
 export function isSidebarThreadSession(row: SidebarConversation): row is EnvironmentThreadShell {
   return !isSidebarBotSession(row);
 }
 
-export function sidebarBotSession(session: ScopedOpenClawProjectSession): SidebarBotSession {
-  const latestUserMessageAt = iso(session.sidebar?.latestUserMessageAt ?? session.createdAt);
+function sidebarTimes(
+  createdAt: number,
+  updatedAt: number,
+  sidebar: OpenClawProjectSession["sidebar"],
+) {
+  const latestUserMessageAt = iso(sidebar?.latestUserMessageAt ?? updatedAt);
   return {
+    createdAt: iso(createdAt),
+    updatedAt: iso(sidebar?.updatedAt ?? updatedAt),
+    latestUserMessageAt,
+    latestUserAuthoredMessageAt: latestUserMessageAt,
+    settledAt: sidebar?.settledAt == null ? null : iso(sidebar.settledAt),
+    unsettledAt: sidebar?.unsettledAt == null ? null : iso(sidebar.unsettledAt),
+    settlementSupported: sidebar !== undefined,
+  };
+}
+
+export function projectSidebarBotSessions(data: ProjectBotConversationData): SidebarBotSession[] {
+  const sessions: SidebarBotSession[] = data.sessions.map((session) => ({
     kind: "openclaw",
     id: session.id,
+    key: projectBotSessionKey(session),
     environmentId: session.environmentId,
     projectId: session.projectId,
     title: session.title,
-    createdAt: iso(session.createdAt),
-    updatedAt: iso(session.sidebar?.updatedAt ?? session.createdAt),
-    latestUserMessageAt,
-    latestUserAuthoredMessageAt: latestUserMessageAt,
-    settledAt: session.sidebar?.settledAt == null ? null : iso(session.sidebar.settledAt),
-    unsettledAt: session.sidebar?.unsettledAt == null ? null : iso(session.sidebar.unsettledAt),
+    agentLabel: session.agentName ?? session.agentId,
+    avatars: [{ id: session.agentId, ...(session.avatar ? { avatar: session.avatar } : {}) }],
+    status:
+      session.status === "needs_you"
+        ? "input"
+        : session.status === "failed"
+          ? "failed"
+          : openClawProjectSessionRunning(session)
+            ? "working"
+            : "ready",
+    unread: session.activity === "unread",
+    unavailable: session.status === "unavailable",
+    ...sidebarTimes(session.createdAt, session.createdAt, session.sidebar),
     session,
-  };
+  }));
+  for (const room of data.rooms) {
+    if (room.archived || room.workerThreadId !== null || room.projectId === null) continue;
+    sessions.push({
+      kind: "room",
+      id: room.id,
+      key: projectBotRoomKey(room),
+      environmentId: room.environmentId,
+      projectId: room.projectId,
+      title: room.title,
+      agentLabel: room.members.map((member) => member.name).join(", "),
+      avatars: collaborationRoomAvatars(room),
+      status: collaborationRoomRunning(room) ? "working" : "ready",
+      unread: false,
+      unavailable:
+        room.members.length > 0 &&
+        room.members.every(
+          (member) => member.state === "offline" || member.state === "unavailable",
+        ),
+      ...sidebarTimes(room.createdAt, room.updatedAt, room.sidebar),
+      room,
+    });
+  }
+  return sessions;
 }
 
 export function sidebarConversationKey(row: SidebarConversation): string {
   return isSidebarBotSession(row)
-    ? projectBotSessionKey(row.session)
+    ? row.key
     : scopedThreadKey({ environmentId: row.environmentId, threadId: row.id });
 }
 
 export function sidebarBotSessionActive(row: SidebarBotSession, nowMs: number): boolean {
   return (
-    openClawProjectSessionRunning(row.session) ||
-    row.session.status === "needs_you" ||
-    row.session.activity === "unread" ||
-    row.session.activity === "failed" ||
+    row.status === "working" ||
+    row.status === "input" ||
+    row.status === "failed" ||
+    row.unread ||
     Math.max(Date.parse(row.updatedAt), Date.parse(row.unsettledAt ?? row.updatedAt)) >=
       nowMs - 60 * 60_000
   );
-}
-
-export function sidebarBotSessionStatus(
-  session: ScopedOpenClawProjectSession,
-): SidebarThreadStatus {
-  if (session.status === "needs_you") return "input";
-  if (session.status === "failed") return "failed";
-  if (openClawProjectSessionRunning(session)) return "working";
-  return "ready";
 }
 
 type FolderDot = "attention" | "failed" | "unread" | "working";
@@ -165,12 +263,11 @@ export function mergeSidebarFolderDot(
   bots: readonly SidebarBotSession[],
 ): FolderDot | null {
   const dots = new Set<FolderDot | null>([normal]);
-  for (const { session } of bots) {
-    const status = sidebarBotSessionStatus(session);
-    if (status === "input") dots.add("attention");
-    else if (status === "failed") dots.add("failed");
-    else if (session.activity === "unread") dots.add("unread");
-    else if (status === "working") dots.add("working");
+  for (const row of bots) {
+    if (row.status === "input") dots.add("attention");
+    else if (row.status === "failed") dots.add("failed");
+    else if (row.unread) dots.add("unread");
+    else if (row.status === "working") dots.add("working");
   }
   const priority: FolderDot[] = ["attention", "failed", "unread", "working"];
   return priority.find((dot) => dots.has(dot)) ?? null;
@@ -212,7 +309,7 @@ export function mergeSidebarSettledConversations(
     : sortSettledThreads<SidebarConversation>([...threads, ...bots]);
 }
 
-export function openClawProjectSessionRunning(session: OpenClawProjectSession): boolean {
+function openClawProjectSessionRunning(session: OpenClawProjectSession): boolean {
   return session.status === "running" || session.status === "pending";
 }
 

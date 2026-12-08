@@ -301,8 +301,9 @@ import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
 import { isBotExecutionThread, offersBots } from "@t3tools/contracts";
 import { BotSidebar, BotSidebarUsage } from "./bots/BotSidebar";
 import {
-  ProjectBotRoomRows,
-  ProjectBotDirectConversationRow,
+  ProjectBotConversationRow,
+  projectBotRowMatches,
+  projectBotRowSearch,
   CollaborationRoomSubsession,
   useProjectBotConversations,
 } from "./bots/ProjectBotConversations";
@@ -313,9 +314,7 @@ import {
   mergeSidebarActiveConversations,
   mergeSidebarSettledConversations,
   mergeSidebarWorkingConversations,
-  openClawProjectSessionRunning,
-  projectBotSessionKey,
-  sidebarBotSession,
+  projectSidebarBotSessions,
   sidebarBotSessionActive,
   sidebarConversationKey,
   type SidebarBotSession,
@@ -555,8 +554,7 @@ function useSidebarThreads(input: {
   );
   const settledBots = scopedBots.filter((row) => row.settledAt !== null);
   const workingBots = scopedBots.filter(
-    (row) =>
-      row.settledAt === null && workingShelfEnabled && openClawProjectSessionRunning(row.session),
+    (row) => row.settledAt === null && workingShelfEnabled && row.status === "working",
   );
   const activeBots = scopedBots.filter(
     (row) => row.settledAt === null && !workingBots.includes(row),
@@ -1077,13 +1075,11 @@ function useSidebarLookups() {
     ? storedCustomGroupId
     : null;
   const projectGroups = useSidebarProjectGroups(selectedCustomGroupId);
-  const botConversations = useProjectBotConversations([
-    ...new Set(
-      projects
-        .filter((project) => offersBots(serverConfigs.get(project.environmentId)))
-        .map((project) => project.environmentId),
-    ),
-  ]);
+  const botConversations = useProjectBotConversations(
+    [...serverConfigs]
+      .filter(([, config]) => offersBots(config))
+      .map(([environmentId]) => environmentId),
+  );
   const collaborationRoomByThread = new Map(
     botConversations.rooms.flatMap((room) =>
       room.workerThreadId === null || room.archived
@@ -1851,17 +1847,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
 
   const botRoute = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
-  const selectedBot = botConversations.sessions.find(
-    (session) =>
-      botRoute?.env === session.environmentId &&
-      botRoute.claw === session.bindingId &&
-      botRoute.agent === session.agentId &&
-      botRoute.conversation === session.sessionKey,
+  const botSidebarSessions = projectSidebarBotSessions(botConversations).filter((row) =>
+    projectByKey.has(`${row.environmentId}:${row.projectId}`),
   );
-  const selectedBotKey = selectedBot ? projectBotSessionKey(selectedBot) : null;
-  const botSidebarSessions = botConversations.sessions
-    .filter((session) => projectByKey.has(`${session.environmentId}:${session.projectId}`))
-    .map(sidebarBotSession);
+  const selectedBotKey =
+    botSidebarSessions.find((row) => projectBotRowMatches(row, botRoute))?.key ?? null;
   const {
     workingShelfEnabled,
     pinnedThreads,
@@ -1981,7 +1971,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (row) =>
       (scopedProjectKeys === null ||
         scopedProjectKeys.has(`${row.environmentId}:${row.projectId}`)) &&
-      `${row.title} ${row.session.agentName ?? row.session.agentId}`
+      `${row.title} ${row.agentLabel}`
         .toLocaleLowerCase()
         .includes(threadSearchQuery.trim().toLocaleLowerCase()),
   );
@@ -2174,16 +2164,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const navigateToBotConversation = (row: SidebarBotSession) => {
-    const { session } = row;
-    void router.navigate({
-      to: "/bots",
-      search: {
-        env: session.environmentId,
-        claw: session.bindingId,
-        agent: session.agentId,
-        conversation: session.sessionKey,
-      },
-    });
+    void router.navigate({ to: "/bots", search: projectBotRowSearch(row) });
   };
   const selectThreadSearchResult = (thread: SidebarConversation) => {
     if (isSidebarBotSession(thread)) {
@@ -4136,7 +4117,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {threadSearchResults.map((thread, index) => {
                       if (isSidebarBotSession(thread))
                         return (
-                          <ProjectBotDirectConversationRow
+                          <ProjectBotConversationRow
                             key={sidebarConversationKey(thread)}
                             row={thread}
                             variant="slim"
@@ -4468,7 +4449,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             serverConfigs.get(row.environmentId)?.scratchWorkspaceRoot,
                           );
                         return (
-                          <ProjectBotDirectConversationRow
+                          <ProjectBotConversationRow
                             key={sidebarConversationKey(row)}
                             row={row}
                             variant={
@@ -4683,18 +4664,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   sectionByThreadKey.get(threadShellKey(row))!,
                                   folderRow,
                                 );
-                            }
-                            if (!folder.collapsed) {
-                              for (const project of folder.group.memberProjects) {
-                                items.push(
-                                  <ProjectBotRoomRows
-                                    key={`bot-conversations:${project.environmentId}:${project.id}`}
-                                    environmentId={project.environmentId}
-                                    projectId={project.id}
-                                    data={botConversations}
-                                  />,
-                                );
-                              }
                             }
                             if (folder.canShowMore || folder.canCollapseHistory) {
                               items.push(

@@ -51,6 +51,12 @@ export const OpenClawAgentAvatar = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String }),
 ]);
 export type OpenClawAgentAvatar = typeof OpenClawAgentAvatar.Type;
+export const ProjectBotSessionSidebar = Schema.Struct({
+  updatedAt: Schema.Number,
+  latestUserMessageAt: Schema.Number,
+  settledAt: Schema.NullOr(Schema.Number),
+  unsettledAt: Schema.NullOr(Schema.Number),
+});
 export const OpenClawProjectSession = Schema.Struct({
   id: Id,
   ...OpenClawAgentRef.fields,
@@ -64,14 +70,7 @@ export const OpenClawProjectSession = Schema.Struct({
   preview: Schema.String,
   runId: NullableString,
   createdAt: Schema.Number,
-  sidebar: Optional(
-    Schema.Struct({
-      updatedAt: Schema.Number,
-      latestUserMessageAt: Schema.Number,
-      settledAt: Schema.NullOr(Schema.Number),
-      unsettledAt: Schema.NullOr(Schema.Number),
-    }),
-  ),
+  sidebar: Optional(ProjectBotSessionSidebar),
 });
 export type OpenClawProjectSession = typeof OpenClawProjectSession.Type;
 export const OpenClawDirectory = Schema.Struct({

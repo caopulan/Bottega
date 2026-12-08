@@ -39,6 +39,25 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect("backfills the last human message for existing independent project Bot rooms", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 148 });
+      yield* sql`INSERT INTO collaboration_rooms(id,title,project_id,worker_thread_id,created_at,updated_at) VALUES ('room','Project chat','project',NULL,10,40)`;
+      yield* sql`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json) VALUES
+        ('first','room',20,'{"kind":"user","name":"You"}','chat','Review','[]'),
+        ('reply','room',40,'{"kind":"system","name":"System"}','notice','Done','[]')`;
+      yield* runMigrations();
+      assert.deepStrictEqual(
+        yield* sql`SELECT settled_at,unsettled_at,latest_user_message_at FROM collaboration_rooms WHERE id='room'`,
+        [{ settled_at: null, unsettled_at: null, latest_user_message_at: 20 }],
+      );
+      assert.strictEqual(
+        (yield* sql`SELECT * FROM collaboration_messages WHERE room_id='room'`).length,
+        2,
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
   it.effect("refuses to start when another migration took a V2 id", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

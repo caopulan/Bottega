@@ -4,6 +4,7 @@ import type {
   CollaborationProposal,
   CollaborationRoom,
   OpenClawProjectSession,
+  OpenClawDirectory,
 } from "@t3tools/contracts";
 import { openClawComposerRecord } from "@t3tools/shared/openClawComposer";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -19,6 +20,8 @@ import {
   collaborationMemberLabel,
   partitionCollaborationProposals,
   resolveCollaborationMentions,
+  projectBotConversationsFromDirectories,
+  projectSidebarBotSessions,
 } from "./collaboration.ts";
 
 const env = EnvironmentId.make("env-local");
@@ -54,6 +57,58 @@ const room = (overrides: Partial<CollaborationRoom> & { id: string }): Collabora
 });
 
 describe("collaboration client helpers", () => {
+  it("lists independent project rooms once and resolves their live participant avatars", () => {
+    const independent = room({
+      id: "project-chat",
+      projectId: projectA,
+      members: [member("m1", "Planner", "planner")],
+    });
+    const claw: typeof OpenClawDirectory.Type = {
+      state: "ready",
+      auth: "token",
+      bindingId: "gw-1",
+      url: null,
+      consoleUrl: null,
+      publicConsoleUrl: null,
+      detail: null,
+      scopes: [],
+      agents: [{ id: "planner", name: "Planner", avatar: { kind: "text", text: "🦊" } }],
+    };
+    const collaboration = {
+      rooms: [
+        independent,
+        room({ id: "linked", projectId: projectA, workerThreadId: workerA }),
+        room({ id: "standalone" }),
+        { ...independent, id: "archived", archived: true },
+      ],
+      channel: { state: "ready" as const, detail: null },
+    };
+    const projectRows = (directory: typeof OpenClawDirectory.Type) =>
+      projectSidebarBotSessions(
+        projectBotConversationsFromDirectories([
+          { environmentId: env, claw: directory, collaboration },
+        ]),
+      );
+    expect(projectRows(claw)).toMatchObject([
+      {
+        kind: "room",
+        id: "project-chat",
+        avatars: [{ id: "m1", avatar: { kind: "text", text: "🦊" } }],
+      },
+    ]);
+    expect(
+      projectRows({
+        ...claw,
+        agents: [{ id: "planner", name: "Planner", avatar: { kind: "text", text: "🐼" } }],
+      }),
+    ).toMatchObject([
+      {
+        kind: "room",
+        id: "project-chat",
+        avatars: [{ id: "m1", avatar: { kind: "text", text: "🐼" } }],
+      },
+    ]);
+  });
   it("builds bounded default room titles for single and multi-bot rooms", () => {
     expect(defaultCollaborationRoomTitle([])).toBe("Bot chat");
     expect(defaultCollaborationRoomTitle(["  Researcher  "])).toBe("Researcher");

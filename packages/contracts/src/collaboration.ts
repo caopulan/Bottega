@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { OpenClawAgentRef, OpenClawMediaPart } from "./openClaw.ts";
+import { OpenClawAgentRef, OpenClawMediaPart, ProjectBotSessionSidebar } from "./openClaw.ts";
 
 const Id = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 const Text = TrimmedNonEmptyString.check(Schema.isMaxLength(32_000));
@@ -39,6 +39,7 @@ export const CollaborationRoom = Schema.Struct({
   updatedAt: At,
   members: Schema.Array(CollaborationMember),
   lastMessage: NullableString,
+  sidebar: Optional(ProjectBotSessionSidebar),
 });
 export type CollaborationRoom = typeof CollaborationRoom.Type;
 
@@ -166,6 +167,7 @@ export const CollaborationCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("rename"), ...RoomTarget, title: Title }),
   Schema.Struct({ kind: Schema.Literal("archive"), ...RoomTarget, archived: Schema.Boolean }),
+  Schema.Struct({ kind: Schema.Literal("settle"), ...RoomTarget, settled: Schema.Boolean }),
   Schema.Struct({
     kind: Schema.Literal("send"),
     ...RoomTarget,
