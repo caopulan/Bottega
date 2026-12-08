@@ -225,8 +225,33 @@ it("projects Room and direct inputs through the same message and event views", (
   expect(notification?.view).toMatchObject({
     kind: "event",
     event: "mcp",
-    label: "MCP notification",
+    label: "Session message",
+    sourceThread: { environmentId, threadId, title: "Release QA" },
     status: { label: "Needs you", tone: "warning" },
+  });
+  const [legacyNotification] = openClawHistoryRows(
+    [
+      {
+        id: "legacy-notify",
+        at: 0,
+        role: "system",
+        source: "webhook",
+        text: "Build ready",
+        origin: {
+          kind: "t3-notification",
+          status: "completed",
+          sender: "Release QA",
+          thread: null,
+          unscopedThreadId: threadId,
+        },
+      },
+    ],
+    "zen",
+    mFallback,
+  );
+  expect(legacyNotification?.view).toMatchObject({
+    kind: "event",
+    sourceThread: { environmentId: null, threadId, title: "Release QA" },
   });
 });
 

@@ -477,7 +477,9 @@ function RunTranscript({
               : null)
         }
       />
-      {query.data && <OpenClawTranscript messages={query.data.messages} />}
+      {query.data && (
+        <OpenClawTranscript environmentId={target.env} messages={query.data.messages} />
+      )}
       <div className="flex gap-2">
         {pages.length > 0 && (
           <Button size="xs" variant="ghost" onClick={() => setPages(pages.slice(0, -1))}>

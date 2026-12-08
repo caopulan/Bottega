@@ -1,9 +1,14 @@
-import { OpenClawNotificationStatus, type OpenClawMessageOrigin } from "@t3tools/contracts";
+import {
+  OpenClawNotificationStatus,
+  ThreadId,
+  type OpenClawMessageOrigin,
+} from "@t3tools/contracts";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const status = Schema.decodeUnknownOption(OpenClawNotificationStatus);
+const threadId = Schema.decodeUnknownOption(ThreadId);
 const heading = "收到来自 T3 会话的通知，请用简洁中文转达或跟进处理：";
 const labels = {
   completed: "已完成",
@@ -52,6 +57,7 @@ export function readT3SessionNotification(text: string): {
   }
   const link = href ? parseThreadLinkHref(href) : null;
   if (href && (!link || (declaredThreadId && link.threadId !== declaredThreadId))) return null;
+  const unscopedThreadId = link?.threadId ?? Option.getOrUndefined(threadId(declaredThreadId));
   const thread = link?.environmentId
     ? { environmentId: link.environmentId, threadId: link.threadId, title: sender }
     : null;
@@ -62,7 +68,13 @@ export function readT3SessionNotification(text: string): {
   if (!content) return null;
   const legacyLink = link && !thread && href ? `\n\n[来源会话](${href})` : "";
   return {
-    origin: { kind: "t3-notification", status: decoded.value, sender, thread },
+    origin: {
+      kind: "t3-notification",
+      status: decoded.value,
+      sender,
+      thread,
+      ...(!thread && unscopedThreadId && { unscopedThreadId }),
+    },
     body: content + legacyLink,
   };
 }

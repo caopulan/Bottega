@@ -10285,13 +10285,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         readonly thread_id: ThreadId;
         readonly title: string;
         readonly project_id: ProjectId;
+        readonly provider_instance_id: ProviderInstanceId;
       }>`
-        SELECT thread_id, title, project_id
+        SELECT thread_id, title, project_id, provider_instance_id
         FROM orchestration_v2_projection_threads
         WHERE deleted_at IS NULL AND thread_id IN ${sql.in(threadIds)}
       `;
       return Object.fromEntries(
-        rows.map((row) => [row.thread_id, { title: row.title, projectId: row.project_id }]),
+        rows.map((row) => [
+          row.thread_id,
+          {
+            title: row.title,
+            projectId: row.project_id,
+            providerInstanceId: row.provider_instance_id,
+          },
+        ]),
       );
     }, Effect.mapError(shellSnapshotReadError));
 

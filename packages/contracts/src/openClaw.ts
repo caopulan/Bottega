@@ -374,6 +374,7 @@ export const OpenClawMessageOrigin = Schema.Union([
     status: OpenClawNotificationStatus,
     sender: Schema.String,
     thread: Schema.NullOr(SourceThread),
+    unscopedThreadId: Optional(ThreadId),
   }),
 ]);
 export type OpenClawMessageOrigin = typeof OpenClawMessageOrigin.Type;
