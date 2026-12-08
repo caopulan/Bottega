@@ -18,7 +18,8 @@ internal object T3ComposerClipboard {
   // Clipboard bridges can echo our text back without its HTML context metadata.
   private var copiedContext: Pair<String, String>? = null
 
-  private val htmlOpenTagRegex = Regex("""^(?:\s*<!DOCTYPE[^>]*>)?\s*<html(?=[\s>])""", RegexOption.IGNORE_CASE)
+  private val htmlOpenTagRegex =
+    Regex("""^(?:\s*<!DOCTYPE[^>]*>)?\s*<html(?=[\s>])""", RegexOption.IGNORE_CASE)
   private val htmlFragmentAttrRegex =
     Regex(
       """^((?:\s*<!DOCTYPE[^>]*>)?\s*<(?:html|div|pre)\b[^>]*?\s)""" +
@@ -62,15 +63,18 @@ internal object T3ComposerClipboard {
       return "<pre data-t3-context-fragment=\"$encoded\">$escaped</pre>"
     }
     val attribute = htmlFragmentAttrRegex.find(existingHtml)
-    if (attribute != null) {
-      return existingHtml.replaceRange(
+    val tag = htmlOpenTagRegex.find(existingHtml)
+    return when {
+      attribute != null -> existingHtml.replaceRange(
         attribute.range,
         "${attribute.groupValues[1]}data-t3-context-fragment=\"$encoded\""
       )
+      tag != null -> existingHtml.replaceRange(
+        tag.range,
+        "${tag.value} data-t3-context-fragment=\"$encoded\""
+      )
+      else -> "<div data-t3-context-fragment=\"$encoded\">$existingHtml</div>"
     }
-    val match = htmlOpenTagRegex.find(existingHtml)
-      ?: return "<div data-t3-context-fragment=\"$encoded\">$existingHtml</div>"
-    return existingHtml.replaceRange(match.range, "${match.value} data-t3-context-fragment=\"$encoded\"")
   }
 
   @Synchronized
@@ -97,10 +101,12 @@ internal object T3ComposerClipboard {
   fun attach(context: Context, text: String, fragment: String, expectedText: String? = null) {
     val filtered = filterFragment(text, fragment) ?: return
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = clipboard.primaryClip ?: return
-    if (clip.itemCount != 1) return
+    val clip = clipboard.primaryClip?.takeIf { candidate ->
+      candidate.itemCount == 1 && candidate.getItemAt(0).let { item ->
+        item.uri == null && item.intent == null && item.text?.toString() == (expectedText ?: text)
+      }
+    } ?: return
     val item = clip.getItemAt(0)
-    if (item.uri != null || item.intent != null || item.text?.toString() != (expectedText ?: text)) return
     val (serialized, encoded) = filtered
     copiedContext = text to serialized
     clipboard.setPrimaryClip(

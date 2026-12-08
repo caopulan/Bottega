@@ -24,12 +24,12 @@ enum T3WorkspaceStatusGeometry {
     if content < tabs * 40 + allRings {
       ring = 26
     }
-    let reducedRings = CGFloat(groups) * ring + CGFloat(groups-1) * ringSpacing
+    let reducedRings = CGFloat(groups) * ring + CGFloat(groups - 1) * ringSpacing
     let compact = content < tabs * 38 + reducedRings
     let visibleGroups = compact ? 1 : groups
     let statusExtent = CGFloat(visibleGroups) * ring + CGFloat(visibleGroups - 1) * ringSpacing
-    let tab = min(48, max(0, (content-statusExtent)/tabs))
-    let extent = min(available, tabs*tab+statusExtent+sectionGap+2*padding)
+    let tab = min(48, max(0, (content - statusExtent) / tabs))
+    let extent = min(available, tabs * tab + statusExtent + sectionGap + 2 * padding)
     return T3WorkspaceDockMetrics(extent: extent, tabSize: tab, ringSize: ring, compactStatus: compact, statusCount: visibleGroups)
   }
 

@@ -79,9 +79,8 @@ export function SettingsEnvironmentAvatarSection(props: { readonly environmentId
       await action();
     } catch {
       setError(gt("Could not save the environment avatar."));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   return (

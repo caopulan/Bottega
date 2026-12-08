@@ -71,9 +71,8 @@ function EnvironmentAvatarPickerBody(props: { environmentId: EnvironmentId; onCl
       await select(avatar);
     } catch {
       setError(gt("Could not save the environment avatar."));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   async function upload(file: File) {
@@ -83,9 +82,8 @@ function EnvironmentAvatarPickerBody(props: { environmentId: EnvironmentId; onCl
       await select({ kind: "image", dataUrl: await encodeProjectIconImageFile(file) });
     } catch {
       setError(gt("Could not save the environment avatar."));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   return (

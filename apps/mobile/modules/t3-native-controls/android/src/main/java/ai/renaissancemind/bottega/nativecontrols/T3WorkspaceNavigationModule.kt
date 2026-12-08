@@ -320,25 +320,7 @@ class T3WorkspaceNavigationView(
           .padding(top = safeAreaTop.dp, bottom = safeAreaBottom.dp + 12.dp)
           .selectableGroup(),
       ) {
-        // As tall as the list toolbar so the menu lines up with the toolbar's actions.
-        Box(
-          Modifier.height(headerHeight.dp).padding(start = RAIL_INSET),
-          contentAlignment = Alignment.CenterStart,
-        ) {
-          IconButton(
-            onClick = { expanded = !expanded },
-            modifier = Modifier.semantics {
-              contentDescription =
-                if (expanded) "Collapse navigation rail" else "Expand navigation rail"
-            },
-          ) {
-            Icon(
-              painterResource(R.drawable.t3_menu),
-              contentDescription = null,
-              tint = Color(unselectedColor),
-            )
-          }
-        }
+        railToggle(expanded) { expanded = !expanded }
         // Other tabs keep the button's slot so the destinations below never move between tabs.
         if (selectedTab == "threads") {
           newThreadButton(fraction) {
@@ -350,9 +332,19 @@ class T3WorkspaceNavigationView(
         }
         Spacer(Modifier.weight(1f))
         if (statusAccessoryHeight > 0f) {
-          Box(Modifier.width(RAIL_WIDTH).height(statusAccessoryHeight.dp).onGloballyPositioned { coordinates ->
-            onStatusAccessoryLayout(mapOf("top" to with(density) { coordinates.positionInRoot().y.toDp().value }))
-          })
+          Box(
+            Modifier.width(
+              RAIL_WIDTH
+            ).height(statusAccessoryHeight.dp).onGloballyPositioned { coordinates ->
+              onStatusAccessoryLayout(
+                mapOf(
+                  "top" to with(density) {
+                    coordinates.positionInRoot().y.toDp().value
+                  }
+                )
+              )
+            }
+          )
         }
         tabs.forEach { tab ->
           railItem(tab, fraction) {
@@ -361,6 +353,29 @@ class T3WorkspaceNavigationView(
           }
         }
         Spacer(Modifier.weight(1f))
+      }
+    }
+  }
+
+  @Composable
+  private fun railToggle(expanded: Boolean, onClick: () -> Unit) {
+    // As tall as the list toolbar so the menu lines up with the toolbar's actions.
+    Box(
+      Modifier.height(headerHeight.dp).padding(start = RAIL_INSET),
+      contentAlignment = Alignment.CenterStart,
+    ) {
+      IconButton(
+        onClick = onClick,
+        modifier = Modifier.semantics {
+          contentDescription =
+            if (expanded) "Collapse navigation rail" else "Expand navigation rail"
+        },
+      ) {
+        Icon(
+          painterResource(R.drawable.t3_menu),
+          contentDescription = null,
+          tint = Color(unselectedColor),
+        )
       }
     }
   }

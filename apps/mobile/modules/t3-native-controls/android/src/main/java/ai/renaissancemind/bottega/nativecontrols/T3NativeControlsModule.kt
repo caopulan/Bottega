@@ -26,6 +26,63 @@ class T3NativeControlsModule : Module() {
   private var folderMaxFiles = 1
 
   @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
+  private fun pickFolder(maxFiles: Int, promise: Promise) {
+    val activity = appContext.currentActivity ?: error("The app is not active.")
+    check(folderPromise == null) { "A folder picker is already open." }
+    folderPromise = promise
+    folderMaxFiles = maxFiles
+    try {
+      activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 7344)
+    } catch (error: Exception) {
+      folderPromise = null
+      throw error
+    }
+  }
+
+  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
+  private fun openFile(uri: String, mimeType: String, promise: Promise) {
+    check(filePreviewPromise == null) { "A document viewer is already open." }
+    val activity = appContext.currentActivity ?: error("The app is not active.")
+    val file = File(URI(uri)).canonicalFile
+    require(file.isFile) { "The file is no longer available." }
+    val contentUri = FileProvider.getUriForFile(
+      activity,
+      "${activity.packageName}.FileSystemFileProvider",
+      file
+    )
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(contentUri, mimeType)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    filePreviewPromise = promise
+    try {
+      activity.startActivityForResult(intent, 7343)
+    } catch (error: Exception) {
+      filePreviewPromise = null
+      throw error
+    }
+  }
+
+  // Settle the promise even when a document provider fails.
+  @Suppress("TooGenericExceptionCaught")
+  private fun finishFolderSelection(resultCode: Int, tree: Uri?) {
+    val pending = folderPromise ?: return
+    folderPromise = null
+    if (resultCode != Activity.RESULT_OK || tree == null) {
+      pending.resolve(null)
+      return
+    }
+    val context = appContext.reactContext
+    val maxFiles = folderMaxFiles
+    thread {
+      try {
+        pending.resolve(copyFolderToCache(requireNotNull(context), tree, maxFiles))
+      } catch (error: Exception) {
+        pending.reject(error)
+      }
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
 
@@ -44,19 +101,14 @@ class T3NativeControlsModule : Module() {
     }
 
     AsyncFunction("pickFolder") { maxFiles: Int, promise: Promise ->
-      val activity = appContext.currentActivity ?: error("The app is not active.")
-      check(folderPromise == null) { "A folder picker is already open." }
-      folderPromise = promise
-      folderMaxFiles = maxFiles
-      try {
-        activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 7344)
-      } catch (error: Exception) {
-        folderPromise = null
-        throw error
-      }
+      pickFolder(maxFiles, promise)
     }
 
-    AsyncFunction("annotateImage") { uri: String, strokes: List<Map<String, Any>>, outputName: String ->
+    AsyncFunction("annotateImage") {
+        uri: String,
+        strokes: List<Map<String, Any>>,
+        outputName: String
+      ->
       val context = appContext.reactContext ?: error("The app is not active.")
       annotateImageToCache(context, uri, strokes, outputName)
     }
@@ -70,26 +122,7 @@ class T3NativeControlsModule : Module() {
     AsyncFunction("signDpop") { key: ByteArray, input: ByteArray -> T3DpopKeys.sign(key, input) }
 
     AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
-      check(filePreviewPromise == null) { "A document viewer is already open." }
-      val activity = appContext.currentActivity ?: error("The app is not active.")
-      val file = File(URI(uri)).canonicalFile
-      require(file.isFile) { "The file is no longer available." }
-      val contentUri = FileProvider.getUriForFile(
-        activity,
-        "${activity.packageName}.FileSystemFileProvider",
-        file
-      )
-      val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(contentUri, mimeType)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
-      filePreviewPromise = promise
-      try {
-        activity.startActivityForResult(intent, 7343)
-      } catch (error: Exception) {
-        filePreviewPromise = null
-        throw error
-      }
+      openFile(uri, mimeType, promise)
     }
 
     AsyncFunction("saveImageToLibrary") { uri: String, mimeType: String, name: String ->
@@ -106,23 +139,7 @@ class T3NativeControlsModule : Module() {
         filePreviewPromise?.resolve(null)
         filePreviewPromise = null
       }
-      if (requestCode == 7344) {
-        val pending = folderPromise
-        folderPromise = null
-        val tree = data?.data
-        if (resultCode != Activity.RESULT_OK || tree == null) {
-          pending?.resolve(null)
-        } else {
-          val context = appContext.reactContext
-          thread {
-            try {
-              pending?.resolve(copyFolderToCache(context!!, tree, folderMaxFiles))
-            } catch (error: Exception) {
-              pending?.reject(error)
-            }
-          }
-        }
-      }
+      if (requestCode == 7344) finishFolderSelection(resultCode, data?.data)
     }
 
     Function("getShowcasePairingUrl") {

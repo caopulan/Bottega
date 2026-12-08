@@ -328,7 +328,11 @@ class ComposerPasteTest {
     assertTrue(html.startsWith("<html data-t3-context-fragment=\""))
     assertTrue(html.contains("<b>Bold</b>"))
     clipboard.setPrimaryClip(
-      ClipData.newHtmlText("EnrichedMarkdown", copied, "<div DATA-T3-CONTEXT-FRAGMENT = 'old'><b>Bold</b></div>")
+      ClipData.newHtmlText(
+        "EnrichedMarkdown",
+        copied,
+        "<div DATA-T3-CONTEXT-FRAGMENT = 'old'><b>Bold</b></div>"
+      )
     )
     T3ComposerClipboard.attach(context, canonical, fragment, copied)
     val updated = clipboard.primaryClip?.getItemAt(0)?.htmlText.orEmpty()

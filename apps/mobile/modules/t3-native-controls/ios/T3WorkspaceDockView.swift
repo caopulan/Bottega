@@ -120,8 +120,7 @@ final class T3WorkspaceDockView: ExpoView {
     capsule.clipsToBounds = true
     capsule.contentView.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.18)
     var configuration: UIButton.Configuration
-    if #available(iOS 26.0, *) { configuration = .glass() }
-    else { configuration = .gray() }
+    if #available(iOS 26.0, *) { configuration = .glass() } else { configuration = .gray() }
     configuration.cornerStyle = .capsule
     configuration.baseForegroundColor = .label
     configuration.image = UIImage(systemName: "square.and.pencil", withConfiguration: UIImage.SymbolConfiguration(pointSize: 23, weight: .medium))
@@ -201,8 +200,8 @@ final class T3WorkspaceDockView: ExpoView {
     let composeSpace: CGFloat = reservesCompose ? 62 : 0
     let left = bounds.minX + max(6, safeAreaInsets.left)
     let right = bounds.maxX - max(6, safeAreaInsets.right) - composeSpace
-    let metrics = T3WorkspaceStatusGeometry.dockMetrics(available: max(0,right-left), tabCount: tabs.count, statusCount: groups.count)
-    let frame = CGRect(x: left + max(0,(right-left-metrics.extent)/2), y: y, width: metrics.extent, height: thickness)
+    let metrics = T3WorkspaceStatusGeometry.dockMetrics(available: max(0, right - left), tabCount: tabs.count, statusCount: groups.count)
+    let frame = CGRect(x: left + max(0, (right - left - metrics.extent) / 2), y: y, width: metrics.extent, height: thickness)
     capsule.frame = frame
     capsule.layer.cornerRadius = thickness / 2
     bringSubviewToFront(capsule)
@@ -214,7 +213,7 @@ final class T3WorkspaceDockView: ExpoView {
     }
     if showsCompose {
       if composeButton.superview !== self { addSubview(composeButton) }
-      composeButton.frame = CGRect(x: frame.maxX+8, y: frame.midY-25, width: 50, height: 50)
+      composeButton.frame = CGRect(x: frame.maxX + 8, y: frame.midY - 25, width: 50, height: 50)
       composeButton.isHidden = false
     } else { composeButton.removeFromSuperview() }
   }
@@ -240,11 +239,11 @@ final class T3WorkspaceDockView: ExpoView {
     if tab == "pullRequests" || tab == "issues" {
       guard let image = UIImage(named: tab == "pullRequests" ? "pull-request" : "issue", in: iconBundle, compatibleWith: nil) else { return nil }
       let canvas = CGSize(width: 26, height: 26)
-      let scale = min(24/image.size.width, 24/image.size.height)
-      let size = CGSize(width: image.size.width*scale, height: image.size.height*scale)
-      return UIGraphicsImageRenderer(size: canvas).image { _ in image.draw(in: CGRect(x: (canvas.width-size.width)/2, y: (canvas.height-size.height)/2, width: size.width, height: size.height)) }.withRenderingMode(.alwaysTemplate)
+      let scale = min(24 / image.size.width, 24 / image.size.height)
+      let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+      return UIGraphicsImageRenderer(size: canvas).image { _ in image.draw(in: CGRect(x: (canvas.width - size.width) / 2, y: (canvas.height - size.height) / 2, width: size.width, height: size.height)) }.withRenderingMode(.alwaysTemplate)
     }
-    let symbols = ["threads": selected ? "text.bubble.fill" : "text.bubble", "bots":"text.bubble", "workflows":"point.3.connected.trianglepath.dotted", "usage":"chart.bar.xaxis", "settings":"gearshape"]
+    let symbols = ["threads": selected ? "text.bubble.fill" : "text.bubble", "bots": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted", "usage": "chart.bar.xaxis", "settings": "gearshape"]
     return UIImage(systemName: symbols[tab] ?? "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .medium))
   }
 
@@ -267,7 +266,7 @@ final class T3WorkspaceDockView: ExpoView {
     }
     var cursor = T3WorkspaceStatusGeometry.padding
     for ring in rings {
-      ring.frame = CGRect(x: cursor, y: (thickness-ringSize)/2, width: ringSize, height: ringSize)
+      ring.frame = CGRect(x: cursor, y: (thickness - ringSize) / 2, width: ringSize, height: ringSize)
       capsule.contentView.addSubview(ring)
       cursor += ringSize + T3WorkspaceStatusGeometry.ringSpacing
     }
@@ -284,8 +283,8 @@ final class T3WorkspaceDockView: ExpoView {
       button.imageView?.clipsToBounds = true
       button.imageEdgeInsets = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
       button.backgroundColor = selected ? UIColor.systemFill : .clear
-      button.frame = CGRect(x: cursor, y: 3, width: metrics.tabSize, height: thickness-6)
-      button.layer.cornerRadius = min(button.frame.width, button.frame.height)/2
+      button.frame = CGRect(x: cursor, y: 3, width: metrics.tabSize, height: thickness - 6)
+      button.layer.cornerRadius = min(button.frame.width, button.frame.height) / 2
       button.addAction(UIAction { [weak self] _ in self?.onSelectionChange(["tab": tab]) }, for: .touchUpInside)
       capsule.contentView.addSubview(button)
       cursor += metrics.tabSize
