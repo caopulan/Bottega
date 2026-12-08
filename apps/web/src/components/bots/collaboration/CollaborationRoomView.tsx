@@ -622,6 +622,7 @@ function CollaborationRoomConversation(props: {
                       before === undefined && index === groups.length - 1
                         ? shown?.liveReplies
                         : undefined,
+                      shown?.room.members ?? [],
                     )}
                     hideSourceLinks={hideWorkerLink}
                     onMention={(id) => {

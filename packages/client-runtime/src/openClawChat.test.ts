@@ -5,6 +5,7 @@ import {
   ThreadId,
   type OpenClawChat,
   type OpenClawChatMessage,
+  type CollaborationMember,
   type CollaborationMessage,
 } from "@renaissancemind/contracts";
 import { AtomRegistry } from "effect/reactivity";
@@ -704,14 +705,34 @@ it("replaces an active Room Bot reply at the same message identity and preserves
     agentId: "reviewer",
   };
   const author = { kind: "bot" as const, name: "Reviewer", memberId: "member", agent };
-  const live = [{ id: "reply", author, text: "First words" }];
-  expect(collaborationTranscriptMessages([], environmentId, live)).toMatchObject([
+  const members: CollaborationMember[] = [
+    {
+      id: author.memberId,
+      name: author.name,
+      agent,
+      mode: "mention",
+      state: "ready",
+      sessionKey: null,
+      sessionId: null,
+    },
+    {
+      id: "3".repeat(64),
+      name: "Planner",
+      agent: { ...agent, agentId: "planner" },
+      mode: "mention",
+      state: "ready",
+      sessionKey: null,
+      sessionId: null,
+    },
+  ];
+  const live = [{ id: "reply", author, text: `First words for @${members[1]!.id}` }];
+  expect(collaborationTranscriptMessages([], environmentId, live, members)).toMatchObject([
     {
       id: "reply",
       streaming: true,
       senderLabel: "Reviewer",
       participantId: "member",
-      text: "First words",
+      text: "First words for @Planner",
     },
   ]);
   const attachments = [
@@ -728,19 +749,24 @@ it("replaces an active Room Bot reply at the same message identity and preserves
     at: 123,
     kind: "chat",
     author,
-    text: "Final reply",
+    text: `Final reply for @${members[1]!.id}`,
     attachments,
     mentions: [],
   };
-  const [message, duplicate] = collaborationTranscriptMessages([final], environmentId, live);
+  const [message, duplicate] = collaborationTranscriptMessages(
+    [final],
+    environmentId,
+    live,
+    members,
+  );
   expect(duplicate).toBeUndefined();
   expect(message).toMatchObject({
     id: "reply",
-    text: "Final reply",
+    text: "Final reply for @Planner",
     attachmentTarget: { ...agent, sessionKey: "agent:reviewer:t3:group:room" },
     presentation: {
       kind: "content",
-      parts: [{ type: "text", text: "Final reply" }, ...attachments],
+      parts: [{ type: "text", text: "Final reply for @Planner" }, ...attachments],
     },
   });
   expect(message?.streaming).toBeUndefined();
