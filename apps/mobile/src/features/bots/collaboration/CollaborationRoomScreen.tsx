@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/collaboration";
 import type { BotTimelineMessage } from "@t3tools/client-runtime/openClawTranscript";
 import { RoomControls, RoomSettingsFields, WorkerProposal } from "./RoomControls";
+import { BotSessionAvatars } from "../BotSessionAvatars";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
 import { useBotTranscriptViewport } from "../openclaw/useBotTranscriptViewport";
@@ -22,6 +23,7 @@ import { collaborationTranscriptMessages } from "@t3tools/client-runtime/openCla
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   collaborationAgentKey,
+  collaborationRoomAvatars,
   collaborationRoomDraft,
   defaultCollaborationRoomTitle,
   editCollaborationRoomDraft,
@@ -76,6 +78,7 @@ import { useEnvironments } from "../../../state/environments";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
+import { ConversationAppBar } from "../../threads/ConversationAppBar";
 import {
   Field,
   Loading,
@@ -574,6 +577,44 @@ export function CollaborationCreateView(props: {
         }
       />
     </View>
+  );
+}
+
+export function CollaborationRoomAppBar({
+  env,
+  roomId,
+  title,
+}: {
+  readonly env: EnvironmentId;
+  readonly roomId: string;
+  readonly title: string | undefined;
+}) {
+  const gt = useGT();
+  const directory = useMobileCollaborationDirectory(env);
+  const room = directory.data?.rooms.find((candidate) => candidate.id === roomId);
+  const agentAvatars = new Map(useMobileAvailableCollaborationAgents(env).map((a) => [a.key, a]));
+  const displayTitle = room?.title || title || gt("Bot room");
+  const subtitle = room || title ? gt("Bot room") : undefined;
+  return (
+    <ConversationAppBar
+      title={displayTitle}
+      subtitle={subtitle}
+      interactiveTitle={
+        room ? (
+          <View className="max-w-64 flex-row items-center justify-center gap-2">
+            <BotSessionAvatars avatars={collaborationRoomAvatars(room, agentAvatars)} size={22} />
+            <View className="min-w-0 shrink">
+              <AppText numberOfLines={1} className="font-t3-semibold">
+                {displayTitle}
+              </AppText>
+              <AppText numberOfLines={1} className="text-xs text-foreground-muted">
+                {subtitle}
+              </AppText>
+            </View>
+          </View>
+        ) : undefined
+      }
+    />
   );
 }
 

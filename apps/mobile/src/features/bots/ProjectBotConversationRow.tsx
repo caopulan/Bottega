@@ -1,7 +1,6 @@
 import {
   collaborationRoomRunning,
   collaborationRoomAvatars,
-  type SidebarBotAvatar,
 } from "@t3tools/client-runtime/collaboration";
 import type { CollaborationRoom } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -15,7 +14,7 @@ import { AppText } from "../../components/ui/AppText";
 import { RowPressable } from "../../components/ui/RowPressable";
 import type { HomeBotConversationListItem } from "../home/homeProjectFolders";
 import { useOpenClawNavigation } from "./openclaw/controls";
-import { OpenClawAgentAvatar } from "./openclaw/OpenClawAgentAvatar";
+import { BotSessionAvatars } from "./BotSessionAvatars";
 import { resolveSidebarSessionFrame } from "@t3tools/client-runtime/state/sidebar-presentation";
 import { resolveSettledThreadTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { serverEnvironment } from "../../state/server";
@@ -28,28 +27,6 @@ import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { Menu } from "../../components/ui/Menu";
 import { SidebarSessionFrame } from "../threads/SidebarSessionFrame";
 import { selectedThreadRowColors } from "../threads/thread-list-v2-row-appearance";
-
-function MobileBotSessionAvatars({
-  avatars,
-  size = 16,
-}: {
-  readonly avatars: readonly SidebarBotAvatar[];
-  readonly size?: number;
-}) {
-  return (
-    <View className="shrink-0 flex-row items-center">
-      {avatars.length ? (
-        avatars.slice(0, 3).map((entry, index) => (
-          <View key={entry.id} style={{ marginLeft: index === 0 ? 0 : -5 }}>
-            <OpenClawAgentAvatar avatar={entry.avatar} size={size} />
-          </View>
-        ))
-      ) : (
-        <OpenClawAgentAvatar size={size} />
-      )}
-    </View>
-  );
-}
 
 export interface MobileCollaborationRoomDisclosure {
   readonly room: CollaborationRoom;
@@ -74,7 +51,7 @@ export function MobileCollaborationRoomAccessory({
           onPress={onOpen}
           className="relative min-h-[44px] min-w-[44px] flex-row items-center justify-center"
         >
-          <MobileBotSessionAvatars avatars={collaborationRoomAvatars(room)} size={13} />
+          <BotSessionAvatars avatars={collaborationRoomAvatars(room)} size={13} />
           {collaborationRoomRunning(room) && (
             <View className="absolute right-0 top-2 size-1.5 rounded-full bg-info" />
           )}
@@ -134,7 +111,7 @@ function ProjectBotRoomRow({
         className="min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 android:min-h-[48px]"
         onPress={() => go({ view: "room", roomId: room.id, title: room.title })}
       >
-        <MobileBotSessionAvatars avatars={collaborationRoomAvatars(room)} />
+        <BotSessionAvatars avatars={collaborationRoomAvatars(room)} />
         <AppText numberOfLines={1} className="min-w-0 flex-1 text-sm">
           {room.title}
         </AppText>
@@ -321,7 +298,7 @@ function ProjectBotSessionRow({
           item.projectFolderKey && "pl-8",
         )}
       >
-        <MobileBotSessionAvatars avatars={row.avatars} />
+        <BotSessionAvatars avatars={row.avatars} />
         <AppText
           className={cn("min-w-0 flex-1 text-sm", foreground, selected && "font-t3-medium")}
           numberOfLines={1}

@@ -52,6 +52,7 @@ import { OpenClawAddAgent } from "./OpenClawAddAgent";
 import { OpenClawChatView } from "./OpenClawChat";
 import {
   CollaborationCreateView,
+  CollaborationRoomAppBar,
   CollaborationRoomChatView,
 } from "../collaboration/CollaborationRoomScreen";
 import { OpenClawSkillsView, OpenClawFileView } from "./OpenClawFiles";
@@ -300,7 +301,14 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
           <ListActionRow
             key={agent.id}
             label={openClawProjectName(agent)}
-            icon="robot"
+            leading={
+              <OpenClawAgentAvatar
+                avatar={agent.avatar}
+                name={openClawProjectName(agent)}
+                identity={agent.id}
+                size={22}
+              />
+            }
             onPress={() => go({ view: "agent", bindingId: bind, agentId: agent.id })}
           />
         ))}
@@ -331,6 +339,7 @@ function OpenClawToolsPane({
   const top = useContentTopInset();
   const bottomInset = useContentBottomInset();
   const dismissSheet = use(InspectorSheetContext);
+  const agent = directory.agents.find((agent) => agent.id === target.agentId);
   const onOpenSession = (key: string, title: string, agentId?: string) => {
     if (dismissSheet) dismissSheet(() => openSession(key, title, agentId, true));
     else openSession(key, title, agentId);
@@ -393,10 +402,10 @@ function OpenClawToolsPane({
                 key={target.agentId}
                 env={env}
                 target={target}
+                botName={agent ? openClawProjectName(agent) : target.agentId}
+                botAvatar={agent?.avatar}
                 mainKey={mainKey}
-                mainStatus={
-                  directory.agents.find((agent) => agent.id === target.agentId)?.mainStatus
-                }
+                mainStatus={agent?.mainStatus}
                 selected={sessionKey}
                 onOpen={onOpenSession}
               />
@@ -484,10 +493,14 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   if (p.view === "room") {
     return (
       <View className="flex-1 bg-screen">
-        <ConversationAppBar
-          title={p.title || gt("Bot room")}
-          subtitle={p.title ? gt("Bot room") : undefined}
-        />
+        {supported ? (
+          <CollaborationRoomAppBar env={env} roomId={p.roomId} title={p.title} />
+        ) : (
+          <ConversationAppBar
+            title={p.title || gt("Bot room")}
+            subtitle={p.title ? gt("Bot room") : undefined}
+          />
+        )}
         {!supported ? (
           <View className="p-4">
             <Notice text={notice} />

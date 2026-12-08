@@ -56,10 +56,12 @@ export function OpenClawDirectoryAvatar({
   bindingId,
   agentId,
   avatar,
+  name,
   size,
   enabled,
 }: AvatarTarget & {
   readonly avatar: Avatar | undefined;
+  readonly name: string;
   readonly size: number;
   readonly enabled: boolean;
 }) {
@@ -77,5 +79,13 @@ export function OpenClawDirectoryAvatar({
     return () => controller.abort();
   }, [environmentId, bindingId, agentId, imageUrl, loadedUrl, enabled]);
 
-  return <OpenClawAgentAvatar avatar={avatar} size={size} onImageLoad={setLoadedUrl} />;
+  return (
+    <OpenClawAgentAvatar
+      avatar={avatar}
+      name={name}
+      identity={agentId}
+      size={size}
+      onImageLoad={setLoadedUrl}
+    />
+  );
 }

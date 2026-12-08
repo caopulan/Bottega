@@ -4,6 +4,11 @@ import { useParams } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
+import {
+  collaborationAgentAvatars,
+  collaborationRoomAvatars,
+  type SidebarBotAvatar,
+} from "@t3tools/client-runtime/collaboration";
 import { useServerConfigs } from "../../state/entities";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
@@ -28,6 +33,7 @@ type BotSearchTarget = {
   key: string;
   label: string;
   env: EnvironmentId;
+  avatars: readonly SidebarBotAvatar[];
   search:
     | { env: EnvironmentId; claw: string; agent: string }
     | { env: EnvironmentId; room: string };
@@ -37,18 +43,28 @@ const paletteCatalog = Atom.family((key: string) => {
   const ids: EnvironmentId[] = JSON.parse(key);
   return Atom.make((get) => {
     const targets: BotSearchTarget[] = [];
-    const hosts = ids.map((env) => {
-      const data = Option.getOrUndefined(
-        AsyncResult.value(
-          get(serverEnvironment.openClawDirectory({ environmentId: env, input: {} })),
-        ),
-      );
+    const directories = ids.map((environmentId) => ({
+      environmentId,
+      claw: Option.getOrUndefined(
+        AsyncResult.value(get(serverEnvironment.openClawDirectory({ environmentId, input: {} }))),
+      ),
+    }));
+    const agentAvatars = collaborationAgentAvatars(directories);
+    const hosts = directories.map(({ environmentId: env, claw: data }) => {
       if (data?.bindingId)
         for (const agent of openClawDirectoryRows(data.agents)) {
           targets.push({
             key: JSON.stringify([env, data.bindingId, agent.agentId]),
             label: agent.label,
             env,
+            avatars: [
+              {
+                id: agent.agentId,
+                agentId: agent.agentId,
+                name: agent.name,
+                avatar: agent.avatar,
+              },
+            ],
             search: { env, claw: data.bindingId, agent: agent.agentId },
           });
         }
@@ -66,6 +82,7 @@ const paletteCatalog = Atom.family((key: string) => {
               key: JSON.stringify([env, room.id]),
               label: room.title,
               env,
+              avatars: collaborationRoomAvatars(room, agentAvatars),
               search: { env, room: room.id },
             });
           }
