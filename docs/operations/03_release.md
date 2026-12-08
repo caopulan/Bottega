@@ -6,7 +6,7 @@ Unified release workflow: `.github/workflows/release.yml`. Beta is a product lab
 
 The CLI executable is `bottega`. Publish its launcher under `@renaissancemind/bottega` after configuring the scope and trusted publisher for this repository. The unscoped npm name belongs to another project. Release artifacts come from `caopulan/bottega`.
 
-Register `ai.renaissancemind.bottega` with the Apple Developer team and create its App Store Connect record. Configure the App Group, WidgetKit and notification-service extension identifiers under that team. Link EAS to a RenaissanceMind-owned project, set the team and submission credentials there, and register the matching Android package and signing key in Play Console. Populate the web association files with your own team ID and signing fingerprints if you enable universal links. Set release website and relay origins for your deployment. Point store links to the new records only after publication.
+Register `ai.renaissancemind.bottega` with the Apple Developer team and create its App Store Connect record. Configure the App Group, WidgetKit and notification-service extension identifiers under that team. Link EAS to a RenaissanceMind-owned project, set the team and submission credentials there, and register the matching Android package and signing key in Play Console. Populate the web association files with your own team ID and signing fingerprints if you enable universal links. Set release website and relay origins for your deployment. Set the GitHub Actions secrets `VERCEL_PROJECT_ID` for the web client and `VERCEL_MARKETING_PROJECT_ID` for the marketing site. Point store links to the new records only after publication.
 
 The approved terminal artwork is installed. Use the [asset inventory](../../assets/README.md) when regenerating store screenshots. Review the privacy disclosures against the services enabled in the release. Set the repository variable `BOTTEGA_RELEASE_ENABLED=true` when configuring automated publishing.
 
@@ -55,7 +55,7 @@ Windows packages the bundled server and its unpacked native modules in `resource
 
 ### npm OIDC trusted publishing
 
-Configure `bottega` on npm with GitHub Actions Trusted Publishing for `.github/workflows/release.yml` (the workflow publishes only the `bottega` launcher tarball via `npm publish --provenance`). Set the publisher's environment to `production`, which `publish_cli` declares.
+Configure `@renaissancemind/bottega` on npm with GitHub Actions Trusted Publishing for `.github/workflows/release.yml` (the workflow publishes only the `bottega` launcher tarball via `npm publish --provenance`). Set the publisher's environment to `production`, which `publish_cli` declares.
 
 ### Apple signing and notarization (macOS)
 

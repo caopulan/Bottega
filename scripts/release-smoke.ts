@@ -213,6 +213,47 @@ function assertPackageVersion(path: string, version: string): void {
   }
 }
 
+function verifyNpmLauncher(targetRoot: string, version: string): void {
+  const outputDir = NodePath.join(targetRoot, "npm-packages");
+  NodeChildProcess.execFileSync(process.execPath, [
+    NodePath.join(repoRoot, "scripts/build-npm-launcher.ts"),
+    "--version",
+    version,
+    "--output-dir",
+    outputDir,
+  ]);
+  const archive = NodePath.join(outputDir, "bottega.tgz");
+  const readMember = (member: string) =>
+    NodeChildProcess.execFileSync("tar", ["-xzOf", archive, `package/${member}`]);
+  const manifest = JSON.parse(readMember("package.json").toString("utf8")) as {
+    name: string;
+    version: string;
+    bin: Record<string, string>;
+    repository: { url: string };
+    license: string;
+  };
+  if (
+    manifest.name !== "@renaissancemind/bottega" ||
+    manifest.version !== version ||
+    manifest.bin.bottega !== "./bin/bottega.mjs" ||
+    manifest.repository.url !== "https://github.com/caopulan/bottega" ||
+    manifest.license !== "MIT"
+  )
+    throw new Error(`Unexpected Bottega npm launcher manifest: ${JSON.stringify(manifest)}`);
+  if (!readMember("LICENSE").equals(NodeFS.readFileSync(NodePath.join(repoRoot, "LICENSE")))) {
+    throw new Error(
+      "The npm launcher must include the repository MIT license and copyright notices.",
+    );
+  }
+  if (
+    !readMember("bin/bottega.mjs").equals(
+      NodeFS.readFileSync(NodePath.join(repoRoot, "scripts/npm-launcher/bottega.mjs")),
+    )
+  ) {
+    throw new Error("The npm command must launch the bundled Bottega CLI entry point.");
+  }
+}
+
 function assertMissing(path: string, message: string): void {
   if (NodeFS.existsSync(path)) {
     throw new Error(message);
@@ -260,6 +301,8 @@ try {
   ]) {
     assertPackageVersion(NodePath.resolve(tempRoot, relativePath), "9.9.9-smoke.0");
   }
+
+  verifyNpmLauncher(tempRoot, "9.9.9-smoke.0");
 
   const nightlyReleaseMetadata = NodeChildProcess.execFileSync(
     process.execPath,
