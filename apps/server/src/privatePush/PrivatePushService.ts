@@ -16,8 +16,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -26,6 +29,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as ApnsClient from "./ApnsClient.ts";
+import { botMessageNotification, type BotMainMessage } from "./BotMainMessage.ts";
 import * as PrivatePushStore from "./PrivatePushStore.ts";
 import {
   buildPrivateWidgetSnapshot,
@@ -44,8 +48,10 @@ const HEX_TOKEN_PATTERN = /^[0-9a-fA-F]{32,512}$/;
 const WIDGET_PUSH_MIN_INTERVAL_MS = 60_000;
 // Avoid hammering ActivityKit on rapid streaming edits when attention list hasn't changed.
 const LIVE_ACTIVITY_UPDATE_MIN_INTERVAL_MS = 15_000;
-// Cooldown for standard alert notifications per device to prevent alert storms.
-const ALERT_PUSH_COOLDOWN_MS = 20_000;
+const BOT_PUSH_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const botPayloadJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
+const decodeBotPayload = Schema.decodeUnknownOption(botPayloadJson);
+const encodeBotPayload = Schema.encodeEffect(botPayloadJson);
 const encodeLivePropsJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 interface DeviceDispatchState {
@@ -53,10 +59,7 @@ interface DeviceDispatchState {
   lastWidgetPushMs: number;
   liveActivityFingerprint: string | null;
   lastLiveActivityPushMs: number;
-  lastStartAttentionKeys: string | null;
-  liveActivityActiveByPush: boolean;
-  lastAlertMs: number;
-  alertedKeys: Set<string>;
+  lastAttentionKeys: string | null;
   backoffUntilMs: number;
   consecutiveFailures: number;
 }
@@ -92,6 +95,12 @@ export class PrivatePushService extends Context.Service<
       deviceId?: string,
     ) => Effect.Effect<PrivateWidgetSnapshotResponse, PrivatePushRpcError>;
     readonly syncNow: Effect.Effect<void>;
+    readonly botMessageSubscriptions: Stream.Stream<boolean, PrivatePushRpcError>;
+    readonly enqueueBotMessage: (
+      message: BotMainMessage,
+    ) => Effect.Effect<void, PrivatePushRpcError>;
+    readonly deliverPendingBotMessages: Effect.Effect<number | null, PrivatePushRpcError>;
+    readonly waitForBotMessage: Effect.Effect<void>;
   }
 >()("t3/privatePush/PrivatePushService") {}
 
@@ -115,26 +124,6 @@ function storeFailure(message: string) {
     });
 }
 
-function formatAttentionAlert(item: PrivateWidgetSnapshotResponse["attention"][number]): {
-  readonly title: string;
-  readonly subtitle: string | undefined;
-  readonly body: string;
-} {
-  const title =
-    item.subStatus === "approval"
-      ? "Approval needed"
-      : item.subStatus === "input"
-        ? "Input needed"
-        : item.subStatus === "failed"
-          ? "Session failed"
-          : "Session needs attention";
-  return {
-    title,
-    subtitle: item.project || undefined,
-    body: item.title || "Open T3 to respond.",
-  };
-}
-
 const make = Effect.gen(function* () {
   const store = yield* PrivatePushStore.PrivatePushStore;
   const apns = yield* ApnsClient.ApnsClient;
@@ -146,6 +135,19 @@ const make = Effect.gen(function* () {
   const environmentAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
 
   const syncLock = yield* Semaphore.make(1);
+  const botDeliveryLock = yield* Semaphore.make(1);
+  const enrollment = yield* SubscriptionRef.make(0);
+  const botWake = yield* Queue.dropping<void>(1);
+  const enrollmentChanged = SubscriptionRef.update(enrollment, (n) => n + 1).pipe(
+    Effect.andThen(Queue.offer(botWake, undefined)),
+  );
+  const botMessageSubscriptions = SubscriptionRef.changes(enrollment).pipe(
+    Stream.mapEffect(() =>
+      Clock.currentTimeMillis.pipe(Effect.flatMap(store.botPush.hasRecipients)),
+    ),
+    Stream.mapError(storeFailure("Could not read Bot notification subscriptions.")),
+    Stream.changes,
+  );
   const dispatchStateByDevice = new Map<string, DeviceDispatchState>();
 
   const getOrCreateDeviceState = (deviceId: string): DeviceDispatchState => {
@@ -156,10 +158,7 @@ const make = Effect.gen(function* () {
         lastWidgetPushMs: 0,
         liveActivityFingerprint: null,
         lastLiveActivityPushMs: 0,
-        lastStartAttentionKeys: null,
-        liveActivityActiveByPush: false,
-        lastAlertMs: 0,
-        alertedKeys: new Set(),
+        lastAttentionKeys: null,
         backoffUntilMs: 0,
         consecutiveFailures: 0,
       };
@@ -286,6 +285,7 @@ const make = Effect.gen(function* () {
       .upsertConfig(nextConfig)
       .pipe(Effect.mapError(storeFailure("Failed to save private APNs configuration.")));
     yield* apns.invalidateJwtCache;
+    yield* enrollmentChanged;
 
     return yield* getStatus;
   });
@@ -352,6 +352,7 @@ const make = Effect.gen(function* () {
           ? input.activeActivityId
           : (existing?.activeActivityId ?? null),
       alertsEnabled: input.alertsEnabled ?? existing?.alertsEnabled ?? true,
+      botMessagesEnabled: input.botMessagesEnabled === true,
       liveActivitiesEnabled: input.liveActivitiesEnabled ?? existing?.liveActivitiesEnabled ?? true,
       widgetsEnabled: input.widgetsEnabled ?? existing?.widgetsEnabled ?? true,
       snapshotTokenVersion: nextTokenVersion,
@@ -364,14 +365,12 @@ const make = Effect.gen(function* () {
     yield* store
       .upsertDevice(nextDevice)
       .pipe(Effect.mapError(storeFailure("Failed to save iOS device registration.")));
+    yield* enrollmentChanged;
 
     // Clear stale backoff when a device re-registers fresh tokens.
     const state = getOrCreateDeviceState(input.deviceId);
     state.backoffUntilMs = 0;
     state.consecutiveFailures = 0;
-    if (updateToken.value) {
-      state.liveActivityActiveByPush = true;
-    }
 
     const issued =
       input.issueWidgetSnapshotCredential === true
@@ -405,6 +404,7 @@ const make = Effect.gen(function* () {
     const deleted = yield* store
       .deleteDevice(deviceId)
       .pipe(Effect.mapError(storeFailure("Failed to unregister iOS device.")));
+    yield* enrollmentChanged;
     return { ok: deleted };
   });
 
@@ -535,7 +535,12 @@ const make = Effect.gen(function* () {
         .recordDeviceDelivery({ deviceId: input.device.deviceId, error: result.error.message })
         .pipe(Effect.ignore);
       yield* store.recordConfigDelivery({ error: result.error.message }).pipe(Effect.ignore);
-      return { ok: false, error: result.error.message };
+      return {
+        ok: false,
+        error: result.error.message,
+        retryable:
+          result.error._tag === "ApnsTransportError" && result.error.reason !== "payload_too_large",
+      };
     }
 
     const { delivery } = result;
@@ -546,7 +551,7 @@ const make = Effect.gen(function* () {
         .recordDeviceDelivery({ deviceId: input.device.deviceId, pushedAt: nowIso, error: null })
         .pipe(Effect.ignore);
       yield* store.recordConfigDelivery({ deliveredAt: nowIso, error: null }).pipe(Effect.ignore);
-      return { ok: true, error: null };
+      return { ok: true, error: null, retryable: false };
     }
 
     const errorMessage = `APNs ${delivery.status}${delivery.reason ? ` (${delivery.reason})` : ""}`;
@@ -554,9 +559,6 @@ const make = Effect.gen(function* () {
       yield* store
         .clearDeviceToken(input.device.deviceId, input.tokenColumn, errorMessage)
         .pipe(Effect.ignore);
-      if (input.tokenColumn === "live_activity_update_token") {
-        state.liveActivityActiveByPush = false;
-      }
     } else if (delivery.retryable) {
       state.consecutiveFailures += 1;
       state.backoffUntilMs =
@@ -572,8 +574,82 @@ const make = Effect.gen(function* () {
         .pipe(Effect.ignore);
     }
     yield* store.recordConfigDelivery({ error: errorMessage }).pipe(Effect.ignore);
-    return { ok: false, error: errorMessage };
+    return { ok: false, error: errorMessage, retryable: delivery.retryable };
   });
+
+  const enqueueBotMessage = Effect.fn("PrivatePushService.enqueueBotMessage")(
+    function* (message: BotMainMessage) {
+      const now = yield* Clock.currentTimeMillis;
+      const expiresAt = Math.min(message.createdAt, now) + BOT_PUSH_LIFETIME_MS;
+      if (!Number.isFinite(expiresAt) || expiresAt <= now) return;
+      const notification = botMessageNotification(
+        yield* serverEnvironment.getEnvironmentId,
+        message,
+      );
+      if (!notification) return;
+      yield* store.botPush.enqueue(
+        notification.key,
+        yield* encodeBotPayload(notification.payload),
+        expiresAt,
+        now,
+      );
+      yield* Queue.offer(botWake, undefined);
+    },
+    Effect.mapError(storeFailure("Could not queue the Bot notification.")),
+  );
+
+  const deliverPendingBotMessages = botDeliveryLock
+    .withPermit(
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        yield* store.botPush.prune(now);
+        const rows = yield* store.botPush.due(now);
+        if (rows.length === 0) return yield* store.botPush.nextWake;
+        const { credentials } = yield* loadApnsCredentials();
+        for (const row of rows) {
+          const device = yield* store.getDevice(row.device_id);
+          const payload = decodeBotPayload(row.payload);
+          if (
+            !credentials ||
+            !device?.alertToken ||
+            Option.isNone(payload) ||
+            !(yield* store.botPush.authorized(row, yield* Clock.currentTimeMillis))
+          ) {
+            yield* store.botPush.finish(row);
+            continue;
+          }
+          const state = getOrCreateDeviceState(device.deviceId);
+          if (state.backoffUntilMs > now) {
+            yield* store.botPush.retry(row, state.backoffUntilMs);
+            continue;
+          }
+          const result = yield* deliverToDevice({
+            credentials,
+            device,
+            tokenColumn: "alert_token",
+            nowMs: now,
+            request: {
+              environment: device.apsEnvironment,
+              deviceToken: device.alertToken,
+              pushType: "alert",
+              topic: device.bundleId,
+              priority: 10,
+              collapseId: row.message_key,
+              expiration: Math.floor(row.expires_at / 1000),
+              payload: payload.value,
+            },
+          });
+          if (result.retryable) {
+            const delay = Math.min(300_000, 5_000 * 2 ** Math.min(row.attempts, 6));
+            yield* store.botPush.retry(row, Math.max(now + delay, state.backoffUntilMs));
+          } else {
+            yield* store.botPush.finish(row);
+          }
+        }
+        return yield* store.botPush.nextWake;
+      }),
+    )
+    .pipe(Effect.mapError(storeFailure("Could not deliver pending Bot notifications.")));
 
   const sendTestPush: PrivatePushService["Service"]["sendTestPush"] = Effect.fn(
     "PrivatePushService.sendTestPush",
@@ -626,9 +702,13 @@ const make = Effect.gen(function* () {
           if (res.error) errors.push(`${device.label} (widget): ${res.error}`);
         }
       }
-      if (input.includeAlert === true && device.alertToken) {
+      if (
+        input.includeAlert === true &&
+        config.alertsEnabled &&
+        device.botMessagesEnabled &&
+        device.alertToken
+      ) {
         attempted += 1;
-        const descriptor = yield* serverEnvironment.getDescriptor;
         const res = yield* deliverToDevice({
           credentials,
           device,
@@ -640,14 +720,12 @@ const make = Effect.gen(function* () {
             pushType: "alert",
             topic: ApnsClient.apnsTopicForPushType(bundleId, "alert"),
             priority: 10,
-            payload: ApnsClient.buildAttentionAlertPayload({
-              title: "T3 Private APNs Connected",
-              subtitle: descriptor.label,
-              body: "Direct Mac-to-iPhone push delivery is active.",
-              environmentId: descriptor.environmentId,
-              threadId: "test",
-              deepLink: "t3-chunqiu://",
-            }),
+            payload: {
+              aps: {
+                alert: { title: "T3 Chunqiu", body: "Bot message notifications are connected." },
+                sound: "default",
+              },
+            },
           },
         });
         if (res.ok) delivered += 1;
@@ -721,11 +799,11 @@ const make = Effect.gen(function* () {
         }
       }
 
-      // 2. ActivityKit Live Activity lifecycle (on-demand when attentionCount > 0, end when 0).
+      // Update only activities the user already started on the phone.
       if (device.liveActivitiesEnabled) {
         if (snapshot.attentionCount > 0) {
           if (device.liveActivityUpdateToken) {
-            const attentionChanged = attentionKeys !== state.lastStartAttentionKeys;
+            const attentionChanged = attentionKeys !== state.lastAttentionKeys;
             const dueForUpdate =
               liveFingerprint !== state.liveActivityFingerprint &&
               (attentionChanged ||
@@ -753,50 +831,12 @@ const make = Effect.gen(function* () {
               if (outcome.ok) {
                 state.liveActivityFingerprint = liveFingerprint;
                 state.lastLiveActivityPushMs = nowMs;
-                state.lastStartAttentionKeys = attentionKeys;
-                state.liveActivityActiveByPush = true;
+                state.lastAttentionKeys = attentionKeys;
               }
-            }
-          } else if (
-            device.liveActivityPushToStartToken &&
-            attentionKeys !== state.lastStartAttentionKeys
-          ) {
-            const firstAttention = snapshot.attention[0];
-            const alertCopy = firstAttention
-              ? formatAttentionAlert(firstAttention)
-              : { title: "Session needs attention", body: "Open T3 to respond." };
-            const outcome = yield* deliverToDevice({
-              credentials: loaded.credentials,
-              device,
-              tokenColumn: "live_activity_push_to_start_token",
-              nowMs,
-              request: {
-                environment: env,
-                deviceToken: device.liveActivityPushToStartToken,
-                pushType: "liveactivity",
-                topic: ApnsClient.apnsTopicForPushType(bundleId, "liveactivity"),
-                priority: 10,
-                collapseId: "t3-workspace-activity",
-                payload: ApnsClient.buildLiveActivityStartPayload({
-                  timestampSeconds: nowSec,
-                  staleDateSeconds: staleSec,
-                  url: liveProps.attentionUrl,
-                  propsJson: livePropsJson,
-                  alertTitle: alertCopy.title,
-                  alertBody: alertCopy.body,
-                }),
-              },
-            });
-            if (outcome.ok) {
-              state.liveActivityFingerprint = liveFingerprint;
-              state.lastLiveActivityPushMs = nowMs;
-              state.lastStartAttentionKeys = attentionKeys;
-              state.liveActivityActiveByPush = true;
             }
           }
         } else {
-          // All attention items cleared: end active Live Activity and re-arm future push-to-start.
-          state.lastStartAttentionKeys = null;
+          state.lastAttentionKeys = null;
           if (device.liveActivityUpdateToken) {
             const outcome = yield* deliverToDevice({
               credentials: loaded.credentials,
@@ -818,70 +858,12 @@ const make = Effect.gen(function* () {
               },
             });
             if (outcome.ok) {
-              state.liveActivityActiveByPush = false;
               state.liveActivityFingerprint = null;
               yield* store
                 .clearDeviceToken(device.deviceId, "live_activity_update_token", null)
                 .pipe(Effect.ignore);
             }
-          } else {
-            state.liveActivityActiveByPush = false;
           }
-        }
-      }
-
-      // 3. Standard alert push for new critical attention transitions (approval, input, failed).
-      const currentCriticalKeys = new Set<string>();
-      for (const item of snapshot.attention) {
-        if (
-          item.subStatus !== "approval" &&
-          item.subStatus !== "input" &&
-          item.subStatus !== "failed"
-        ) {
-          continue;
-        }
-        const alertKey = `${item.threadId}:${item.subStatus}:${item.updatedAt}`;
-        currentCriticalKeys.add(alertKey);
-        if (
-          loaded.config.alertsEnabled &&
-          device.alertsEnabled &&
-          device.alertToken &&
-          !state.alertedKeys.has(alertKey) &&
-          nowMs - state.lastAlertMs >= ALERT_PUSH_COOLDOWN_MS
-        ) {
-          const copy = formatAttentionAlert(item);
-          const outcome = yield* deliverToDevice({
-            credentials: loaded.credentials,
-            device,
-            tokenColumn: "alert_token",
-            nowMs,
-            request: {
-              environment: env,
-              deviceToken: device.alertToken,
-              pushType: "alert",
-              topic: ApnsClient.apnsTopicForPushType(bundleId, "alert"),
-              priority: 10,
-              collapseId: `t3-attention-${item.threadId}`,
-              payload: ApnsClient.buildAttentionAlertPayload({
-                title: copy.title,
-                ...(copy.subtitle ? { subtitle: copy.subtitle } : {}),
-                body: copy.body,
-                environmentId: snapshot.environmentId,
-                threadId: item.threadId,
-                deepLink: `t3-chunqiu://threads/${encodeURIComponent(snapshot.environmentId)}/${encodeURIComponent(item.threadId)}`,
-              }),
-            },
-          });
-          if (outcome.ok) {
-            state.alertedKeys.add(alertKey);
-            state.lastAlertMs = nowMs;
-          }
-        }
-      }
-      // Prune resolved alert keys so a future wait on the same thread alerts again.
-      for (const key of state.alertedKeys) {
-        if (!currentCriticalKeys.has(key)) {
-          state.alertedKeys.delete(key);
         }
       }
     }
@@ -899,6 +881,10 @@ const make = Effect.gen(function* () {
     updateWidgetTokenForDevice,
     getWidgetSnapshot,
     syncNow,
+    botMessageSubscriptions,
+    enqueueBotMessage,
+    deliverPendingBotMessages,
+    waitForBotMessage: Queue.take(botWake),
   });
 });
 

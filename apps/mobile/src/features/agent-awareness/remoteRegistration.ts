@@ -48,13 +48,14 @@ import {
 } from "./agentLiveActivity";
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
 import { supportsAgentAwarenessPush } from "./capabilities";
-import { makeRelayDeviceRegistrationRequest, resolveApsEnvironment } from "./registrationPayload";
+import { makeRelayDeviceRegistrationRequest, readIosApnsEnvironment } from "./registrationPayload";
 
 const REMOTE_ACTIVITY_REGISTRATION_RETRY_MS = 15_000;
 
 const AgentAwarenessOperation = Schema.Literals([
   "read-notification-permissions",
   "read-native-push-token",
+  "read-ios-apns-environment",
   "read-device-registration-relay-token",
   "read-device-unregistration-relay-token",
   "read-live-activity-registration-relay-token",
@@ -740,6 +741,14 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
     Platform.OS === "android"
       ? Constants.expoConfig?.android?.package?.trim()
       : Constants.expoConfig?.ios?.bundleIdentifier?.trim();
+  const apsEnvironment =
+    Platform.OS === "ios"
+      ? yield* Effect.tryPromise({
+          try: readIosApnsEnvironment,
+          catch: (cause) =>
+            new AgentAwarenessOperationError({ operation: "read-ios-apns-environment", cause }),
+        })
+      : undefined;
   yield* registerDeviceWithRelay(
     makeRelayDeviceRegistrationRequest({
       deviceId,
@@ -756,9 +765,7 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
         : { platform: "ios" as const, iosMajorVersion: iosMajorVersion() }),
       appVersion: Constants.expoConfig?.version,
       ...(bundleId ? { bundleId } : {}),
-      ...(Platform.OS === "ios"
-        ? { apsEnvironment: resolveApsEnvironment(Constants.expoConfig?.extra?.appVariant) }
-        : {}),
+      ...(apsEnvironment ? { apsEnvironment } : {}),
       ...(pushTokenRegistration.pushToken ? { pushToken: pushTokenRegistration.pushToken } : {}),
       notificationsEnabled: pushTokenRegistration.notificationsEnabled,
       preferences,

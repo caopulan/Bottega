@@ -224,28 +224,43 @@ function LocalWorkspaceActivitySettings() {
     getPrivatePushSyncStatus,
     getPrivatePushSyncStatus,
   );
-  const [alertPermissionNote, setAlertPermissionNote] = useState<string | null>(null);
+  const permission = useAtomValue(notificationStatusAtom);
+  const setPermission = useAtomSet(notificationStatusAtom);
   const alertsEnabled = ready && preferences.value.privatePushAlertsEnabled === true;
 
   const handleToggleAlerts = async (enabled: boolean) => {
-    setAlertPermissionNote(null);
     if (!enabled) {
       await save({ privatePushAlertsEnabled: false });
       return;
     }
-    const result = await runtime
-      .runPromise(requestAgentNotificationPermission)
-      .catch(() => ({ type: "denied" as const, canAskAgain: false }));
-    if (result.type === "granted") {
+    const result = await settleAsyncResult(() =>
+      runtime.runPromiseExit(requestAgentNotificationPermission),
+    );
+    if (result._tag === "Failure") {
+      reportAtomCommandResult(result, { label: "Bot notification permission" });
+      Dialog.alert(gt("Could not request notification permission."));
+      return;
+    }
+    if (result.value.type === "granted") {
+      setPermission("enabled");
       await save({ privatePushAlertsEnabled: true });
       return;
     }
-    setAlertPermissionNote(
-      gt(
-        "Allow notifications for T3 Chunqiu in iOS Settings to receive critical attention alerts.",
-      ),
+    setPermission("disabled");
+    Dialog.alert(
+      gt("Notification permission needed"),
+      gt("Allow notifications for T3 Chunqiu in iOS Settings to receive bot messages."),
+      [
+        { text: gt("Cancel"), style: "cancel" },
+        {
+          text: gt("Open Settings"),
+          onPress: () => {
+            void save({ privatePushAlertsEnabled: true });
+            void Linking.openSettings();
+          },
+        },
+      ],
     );
-    await save({ privatePushAlertsEnabled: false });
   };
 
   return (
@@ -254,6 +269,19 @@ function LocalWorkspaceActivitySettings() {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-6 px-5 pt-4"
       >
+        <SettingsSection>
+          <SettingsSwitchRow
+            icon="bell.badge"
+            label={gt("Bot messages")}
+            disabled={!ready || permission === "checking"}
+            value={alertsEnabled && permission === "enabled"}
+            onValueChange={(enabled) => {
+              void handleToggleAlerts(enabled);
+            }}
+            subtitle={gt("Notify me when a bot replies in its main conversation.")}
+          />
+        </SettingsSection>
+
         <SettingsSection title={gt("Live Activity Updates")}>
           <SettingsSwitchRow
             icon="bolt.circle"
@@ -263,27 +291,7 @@ function LocalWorkspaceActivitySettings() {
             onValueChange={(enabled) => {
               void save({ liveActivitiesEnabled: enabled });
             }}
-            subtitle={gt(
-              "Shows active Live Activities when sessions need attention. Your Mac server pushes updates over private APNs when configured.",
-            )}
-          />
-        </SettingsSection>
-
-        <SettingsSection title={gt("Critical Attention Alerts")}>
-          <SettingsSwitchRow
-            icon="bell.badge"
-            label={gt("Approval, input, and failure alerts")}
-            disabled={!ready}
-            value={alertsEnabled}
-            onValueChange={(enabled) => {
-              void handleToggleAlerts(enabled);
-            }}
-            subtitle={
-              alertPermissionNote ??
-              gt(
-                "Sends a standard push notification from your paired Mac server when a session needs approval, input, or fails.",
-              )
-            }
+            subtitle={gt("Show subscription usage and pending sessions on the Lock Screen.")}
           />
         </SettingsSection>
 
@@ -307,14 +315,10 @@ function LocalWorkspaceActivitySettings() {
             icon="bell.badge"
             label={gt("Registered push channels")}
             valuePosition="below"
-            value={gt(
-              "Widget push: {widget} · Live Activity start: {start} · Alerts: {alerts}. iOS manages widget reload budgets and does not guarantee immediate background delivery.",
-              {
-                widget: pushSyncStatus.hasWidgetPushToken ? gt("Ready") : gt("Waiting"),
-                start: pushSyncStatus.hasLiveActivityPushToStartToken ? gt("Ready") : gt("Waiting"),
-                alerts: pushSyncStatus.hasAlertToken ? gt("Ready") : gt("Off"),
-              },
-            )}
+            value={gt("Widgets: {widget} · Bot messages: {alerts}", {
+              widget: pushSyncStatus.hasWidgetPushToken ? gt("Ready") : gt("Waiting"),
+              alerts: pushSyncStatus.hasAlertToken ? gt("Ready") : gt("Off"),
+            })}
           />
         </SettingsSection>
       </ScrollView>

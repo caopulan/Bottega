@@ -1,3 +1,8 @@
+import { PrivateBotNotificationData } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+const isBotNotification = Schema.is(PrivateBotNotificationData);
+
 function dataFromNotificationResponse(response: unknown): Record<string, unknown> | null {
   if (typeof response !== "object" || response === null) {
     return null;
@@ -83,17 +88,62 @@ function normalizeThreadDeepLink(value: string): string | null {
   }
 }
 
-export function threadDeepLinkOnScreen(pathname: string): string | null {
-  if (pathname.startsWith("/bots/")) return normalizeThreadDeepLink(pathname);
-  const match = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
-  if (!match?.[1] || !match[2]) {
+function botMessageDeepLink(data: PrivateBotNotificationData): string | null {
+  const { environmentId, target } = data;
+  if (
+    [environmentId, ...(target.kind === "bot" ? [target.threadId] : [])].some(
+      (segment) => segment === "." || segment === ".." || /[/\\?#]/.test(segment),
+    )
+  )
+    return null;
+  try {
+    const environment = encodeURIComponent(environmentId);
+    if (target.kind === "bot") {
+      return `/threads/${environment}/${encodeURIComponent(target.threadId)}?botId=${encodeURIComponent(target.botId)}`;
+    }
+    const binding = encodeURIComponent(target.bindingId);
+    const agent = encodeURIComponent(target.agentId);
+    const session = encodeURIComponent(target.sessionKey);
+    return `/openclaw/${environment}/chat?bindingId=${binding}&agentId=${agent}&sessionKey=${session}`;
+  } catch {
     return null;
   }
-  return `/threads/${match[1]}/${match[2]}`;
+}
+
+export function threadDeepLinkOnScreen(pathname: string): string | null {
+  const path = pathname.split(/[?#]/, 1)[0] ?? "";
+  if (path.startsWith("/bots/")) return normalizeThreadDeepLink(path);
+  const match = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(path);
+  return match ? normalizeThreadDeepLink(`/threads/${match[1]}/${match[2]}`) : null;
+}
+
+export function notificationTargetsScreen(response: unknown, pathname: string | null): boolean {
+  if (!pathname) return false;
+  const data = dataFromNotificationResponse(response);
+  if (isBotNotification(data) && data.target.kind === "openclaw") {
+    const match = /^\/openclaw\/([^/?#]+)\/(agent|sessions|chat)\/?(?:\?([^#]*))?$/.exec(pathname);
+    if (!match?.[1]) return false;
+    const query = new URLSearchParams(match[3] ?? "");
+    try {
+      return (
+        decodeURIComponent(match[1]) === data.environmentId &&
+        query.get("bindingId") === data.target.bindingId &&
+        query.get("agentId") === data.target.agentId &&
+        (match[2] !== "chat" || query.get("sessionKey") === data.target.sessionKey)
+      );
+    } catch {
+      return false;
+    }
+  }
+  const href = extractAgentNotificationDeepLink(response);
+  const thread = href && threadDeepLinkOnScreen(href);
+  return thread !== null && thread === threadDeepLinkOnScreen(pathname);
 }
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
+  if (data?.kind === "bot.message")
+    return isBotNotification(data) ? botMessageDeepLink(data) : null;
   const deepLink = data?.deepLink;
   if (typeof deepLink === "string") {
     const normalizedDeepLink = normalizeThreadDeepLink(deepLink);

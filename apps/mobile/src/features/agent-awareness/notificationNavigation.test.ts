@@ -5,6 +5,7 @@ import { consumeLastAgentNotificationResponse } from "./notificationResponseCons
 
 import {
   extractAgentNotificationDeepLink,
+  notificationTargetsScreen,
   routeAgentNotificationResponseOnce,
   threadDeepLinkOnScreen,
 } from "./notificationPayload";
@@ -68,6 +69,87 @@ describe("extractAgentNotificationDeepLink", () => {
       "/bots/env/bot/",
     ]) {
       expect(extractAgentNotificationDeepLink(responseWithData({ deepLink: invalid }))).toBeNull();
+    }
+  });
+
+  it("opens the native bot's home and only quiets that conversation in its own environment", () => {
+    const notification = responseWithData({
+      kind: "bot.message",
+      environmentId: "Mac A",
+      target: { kind: "bot", botId: "review", threadId: "bot-home:review" },
+    });
+    expect(extractAgentNotificationDeepLink(notification)).toBe(
+      "/threads/Mac%20A/bot-home%3Areview?botId=review",
+    );
+    expect(
+      notificationTargetsScreen(notification, "/threads/Mac%20A/bot-home:review?botId=review"),
+    ).toBe(true);
+    expect(
+      notificationTargetsScreen(notification, "/threads/Mac%20B/bot-home:review?botId=review"),
+    ).toBe(false);
+    expect(notificationTargetsScreen(notification, "/threads/Mac%20A/subchat?botId=review")).toBe(
+      false,
+    );
+  });
+
+  it("opens a custom OpenClaw main key and keeps other sessions and bindings audible", () => {
+    const notification = responseWithData({
+      kind: "bot.message",
+      environmentId: "Mac A",
+      target: {
+        kind: "openclaw",
+        bindingId: "gateway",
+        agentId: "review",
+        sessionKey: "agent:review:topic/a+b",
+      },
+    });
+    const chat =
+      "/openclaw/Mac%20A/chat?bindingId=gateway&agentId=review&sessionKey=agent%3Areview%3Atopic%2Fa%2Bb";
+    expect(extractAgentNotificationDeepLink(notification)).toBe(chat);
+    expect(
+      notificationTargetsScreen(
+        notification,
+        "/openclaw/Mac%20A/chat?title=Main&sessionKey=agent%3Areview%3Atopic%2Fa%2Bb&agentId=review&bindingId=gateway",
+      ),
+    ).toBe(true);
+    expect(
+      notificationTargetsScreen(
+        notification,
+        "/openclaw/Mac%20A/agent?bindingId=gateway&agentId=review",
+      ),
+    ).toBe(true);
+    for (const other of [
+      chat.replace("gateway", "other"),
+      chat.replace("Mac%20A", "Mac%20B"),
+      chat.replace("topic", "history"),
+      "/openclaw/Mac%20A/room?roomId=review",
+    ]) {
+      expect(notificationTargetsScreen(notification, other)).toBe(false);
+    }
+    const ids = new Set<string>();
+    const paths: string[] = [];
+    for (let i = 0; i < 2; i++)
+      routeAgentNotificationResponseOnce({
+        handledResponseIds: ids,
+        response: notification,
+        navigate: (path) => paths.push(path),
+      });
+    expect(paths).toEqual([chat]);
+  });
+
+  it("ignores an invalid structured target even when it contains an unrelated fallback thread", () => {
+    for (const target of [
+      { kind: "bot", threadId: "..", botId: "ok" },
+      { kind: "openclaw", agentId: "bot" },
+    ]) {
+      const notification = responseWithData({
+        kind: "bot.message",
+        environmentId: "env",
+        target,
+        threadId: "unrelated",
+        deepLink: "/threads/env/unrelated",
+      });
+      expect(extractAgentNotificationDeepLink(notification)).toBeNull();
     }
   });
 

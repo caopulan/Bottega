@@ -14,6 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BotPushOutbox from "./BotPushOutbox.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 
 export const APNS_PRIVATE_KEY_SECRET_NAME = "private-push-apns-p8";
@@ -55,6 +56,7 @@ export interface StoredPrivatePushDevice {
   readonly liveActivityUpdateToken: string | null;
   readonly activeActivityId: string | null;
   readonly alertsEnabled: boolean;
+  readonly botMessagesEnabled: boolean;
   readonly liveActivitiesEnabled: boolean;
   readonly widgetsEnabled: boolean;
   readonly snapshotTokenVersion: number;
@@ -86,6 +88,7 @@ export class PrivatePushStoreError extends Schema.TaggedError<PrivatePushStoreEr
 export class PrivatePushStore extends Context.Service<
   PrivatePushStore,
   {
+    readonly botPush: Effect.Success<typeof BotPushOutbox.make>;
     readonly getConfig: Effect.Effect<StoredPrivatePushConfig, PrivatePushStoreError>;
     readonly upsertConfig: (
       config: StoredPrivatePushConfig,
@@ -163,6 +166,7 @@ interface DeviceRow {
   readonly live_activity_update_token: string | null;
   readonly active_activity_id: string | null;
   readonly alerts_enabled: number;
+  readonly bot_messages_enabled: number;
   readonly live_activities_enabled: number;
   readonly widgets_enabled: number;
   readonly snapshot_token_version: number;
@@ -224,6 +228,7 @@ function mapDeviceRow(row: DeviceRow): StoredPrivatePushDevice {
     liveActivityUpdateToken: row.live_activity_update_token,
     activeActivityId: row.active_activity_id,
     alertsEnabled: row.alerts_enabled !== 0,
+    botMessagesEnabled: row.bot_messages_enabled !== 0,
     liveActivitiesEnabled: row.live_activities_enabled !== 0,
     widgetsEnabled: row.widgets_enabled !== 0,
     snapshotTokenVersion: row.snapshot_token_version,
@@ -269,6 +274,7 @@ export function toPrivatePushDeviceSummary(
     iosMajorVersion: device.iosMajorVersion,
     appVersion: device.appVersion,
     hasAlertToken: Boolean(device.alertToken),
+    botMessagesEnabled: device.botMessagesEnabled,
     hasWidgetPushToken: Boolean(device.widgetPushToken),
     hasLiveActivityPushToStartToken: Boolean(device.liveActivityPushToStartToken),
     hasLiveActivityUpdateToken: Boolean(device.liveActivityUpdateToken),
@@ -404,7 +410,7 @@ const make = Effect.gen(function* () {
         device_id, session_id, label, bundle_id, aps_environment, ios_major_version, app_version,
         alert_token, widget_push_token, widget_kinds_json,
         live_activity_push_to_start_token, live_activity_update_token, active_activity_id,
-        alerts_enabled, live_activities_enabled, widgets_enabled, snapshot_token_version,
+        alerts_enabled, bot_messages_enabled, live_activities_enabled, widgets_enabled, snapshot_token_version,
         last_registered_at, last_push_at, last_push_error, last_widget_refresh_at
       ) VALUES (
         ${device.deviceId},
@@ -421,6 +427,7 @@ const make = Effect.gen(function* () {
         ${device.liveActivityUpdateToken},
         ${device.activeActivityId},
         ${device.alertsEnabled ? 1 : 0},
+        ${device.botMessagesEnabled ? 1 : 0},
         ${device.liveActivitiesEnabled ? 1 : 0},
         ${device.widgetsEnabled ? 1 : 0},
         ${device.snapshotTokenVersion},
@@ -443,6 +450,7 @@ const make = Effect.gen(function* () {
         live_activity_update_token = excluded.live_activity_update_token,
         active_activity_id = excluded.active_activity_id,
         alerts_enabled = excluded.alerts_enabled,
+        bot_messages_enabled = excluded.bot_messages_enabled,
         live_activities_enabled = excluded.live_activities_enabled,
         widgets_enabled = excluded.widgets_enabled,
         snapshot_token_version = excluded.snapshot_token_version,
@@ -576,6 +584,7 @@ const make = Effect.gen(function* () {
   );
 
   return PrivatePushStore.of({
+    botPush: yield* BotPushOutbox.make,
     getConfig: getConfig(),
     upsertConfig,
     recordConfigDelivery,

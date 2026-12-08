@@ -34,7 +34,8 @@ import {
 } from "../../persistence/mobile-preferences";
 import { MobileSecureStorageError } from "../../persistence/mobile-secure-storage";
 import * as MobileStorage from "../../persistence/mobile-storage";
-import { makeRelayDeviceRegistrationRequest } from "./registrationPayload";
+import { makeRelayDeviceRegistrationRequest, readIosApnsEnvironment } from "./registrationPayload";
+import * as Application from "expo-application";
 import {
   __resetAgentAwarenessRemoteRegistrationForTest,
   agentAwarenessNotificationsReady,
@@ -87,6 +88,12 @@ const registrationRecordStore = vi.hoisted(() => ({
     readonly signature: string;
     readonly pushToStartToken?: string;
   } | null,
+}));
+
+vi.mock("expo-application", () => ({
+  getIosPushNotificationServiceEnvironmentAsync: vi.fn(() => Promise.resolve("production")),
+  getIosApplicationReleaseTypeAsync: vi.fn(() => Promise.resolve(5)),
+  ApplicationReleaseType: { SIMULATOR: 1, APP_STORE: 5 },
 }));
 
 vi.mock("expo-constants", () => ({
@@ -1269,5 +1276,21 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         expect(widgetMocks.start).not.toHaveBeenCalled();
       }),
     );
+  });
+});
+
+describe("iOS APNs signing environment", () => {
+  it("registers a development-signed Release build in the sandbox and an App Store build in production", async () => {
+    vi.mocked(Application.getIosPushNotificationServiceEnvironmentAsync).mockResolvedValueOnce(
+      "development",
+    );
+    expect(await readIosApnsEnvironment()).toBe("sandbox");
+    vi.mocked(Application.getIosPushNotificationServiceEnvironmentAsync).mockResolvedValueOnce(
+      null,
+    );
+    vi.mocked(Application.getIosApplicationReleaseTypeAsync).mockResolvedValueOnce(
+      Application.ApplicationReleaseType.APP_STORE,
+    );
+    expect(await readIosApnsEnvironment()).toBe("production");
   });
 });

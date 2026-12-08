@@ -15,13 +15,12 @@ export interface PrivatePushTokenBundle {
   readonly alertToken: string | null;
   readonly widgetPushToken: string | null;
   readonly widgetKinds: readonly string[];
-  readonly liveActivityPushToStartToken: string | null;
   readonly liveActivityUpdateToken: string | null;
   readonly activeActivityId: string | null;
 }
 
 export interface PrivatePushPreferencesInput {
-  readonly alertsEnabled: boolean;
+  readonly botMessagesEnabled: boolean;
   readonly liveActivitiesEnabled: boolean;
   readonly widgetsEnabled: boolean;
 }
@@ -38,7 +37,6 @@ export interface PrivatePushSyncSnapshot {
   readonly configuredServerCount: number;
   readonly connectedDirectCount: number;
   readonly hasWidgetPushToken: boolean;
-  readonly hasLiveActivityPushToStartToken: boolean;
   readonly hasLiveActivityUpdateToken: boolean;
   readonly hasAlertToken: boolean;
   readonly lastSyncedAt: number | null;
@@ -105,7 +103,7 @@ export function createPrivatePushSyncController(deps: {
     return existing.expiresAtMs - nowMs <= SNAPSHOT_TOKEN_RENEW_BUFFER_MS;
   };
 
-  return {
+  const controller = {
     async sync(input: {
       readonly deviceId: string;
       readonly deviceLabel: string;
@@ -121,6 +119,12 @@ export function createPrivatePushSyncController(deps: {
       readonly statusCopy: PrivatePushStatusCopy;
       readonly nowMs: number;
     }): Promise<PrivatePushSyncSnapshot> {
+      const connectedIds = new Set(
+        input.connectedDirectEnvironments.map((env) => env.environmentId),
+      );
+      for (const id of lastFingerprintByEnv.keys()) {
+        if (!connectedIds.has(id)) lastFingerprintByEnv.delete(id);
+      }
       const validIds = new Set(input.allDirectEnvironments.map((env) => env.environmentId));
       for (const existingId of widgetTokenByEnv.keys()) {
         if (!validIds.has(existingId)) {
@@ -142,13 +146,15 @@ export function createPrivatePushSyncController(deps: {
           apsEnvironment: input.apsEnvironment,
           iosMajorVersion: input.iosMajorVersion,
           appVersion: input.appVersion,
-          alertToken: input.preferences.alertsEnabled ? input.tokens.alertToken : null,
+          alertToken: input.preferences.botMessagesEnabled ? input.tokens.alertToken : null,
           widgetPushToken: input.tokens.widgetPushToken,
           widgetKinds: [...input.tokens.widgetKinds],
-          liveActivityPushToStartToken: input.tokens.liveActivityPushToStartToken,
+          liveActivityPushToStartToken: null,
           liveActivityUpdateToken: input.tokens.liveActivityUpdateToken,
           activeActivityId: input.tokens.activeActivityId,
-          alertsEnabled: input.preferences.alertsEnabled,
+          // Older servers use alertsEnabled for session alerts.
+          alertsEnabled: false,
+          botMessagesEnabled: input.preferences.botMessagesEnabled,
           liveActivitiesEnabled: input.preferences.liveActivitiesEnabled,
           widgetsEnabled: input.preferences.widgetsEnabled,
         };
@@ -221,12 +227,23 @@ export function createPrivatePushSyncController(deps: {
         configuredServerCount,
         connectedDirectCount: input.connectedDirectEnvironments.length,
         hasWidgetPushToken: Boolean(input.tokens.widgetPushToken),
-        hasLiveActivityPushToStartToken: Boolean(input.tokens.liveActivityPushToStartToken),
         hasLiveActivityUpdateToken: Boolean(input.tokens.liveActivityUpdateToken),
-        hasAlertToken: Boolean(input.preferences.alertsEnabled && input.tokens.alertToken),
+        hasAlertToken: Boolean(input.preferences.botMessagesEnabled && input.tokens.alertToken),
         lastSyncedAt: syncedAny ? input.nowMs : null,
         lastError,
       };
+    },
+  };
+
+  let previous = Promise.resolve();
+  return {
+    sync(input: Parameters<typeof controller.sync>[0]) {
+      const next = previous.then(() => controller.sync(input));
+      previous = next.then(
+        () => {},
+        () => {},
+      );
+      return next;
     },
   };
 }
@@ -235,7 +252,6 @@ let currentStatus: PrivatePushSyncSnapshot = {
   configuredServerCount: 0,
   connectedDirectCount: 0,
   hasWidgetPushToken: false,
-  hasLiveActivityPushToStartToken: false,
   hasLiveActivityUpdateToken: false,
   hasAlertToken: false,
   lastSyncedAt: null,

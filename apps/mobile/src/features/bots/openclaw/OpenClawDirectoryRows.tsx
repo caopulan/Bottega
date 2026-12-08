@@ -4,8 +4,10 @@ import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
-import { Pressable, View } from "react-native";
+import { OpenClawDirectoryAvatar } from "./OpenClawDirectoryAvatar";
+import { Platform, Pressable, View } from "react-native";
+import { AsyncResult } from "effect/reactivity";
+import { mobilePreferencesAtom } from "../../../state/preferences";
 import { AppText } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
@@ -37,6 +39,7 @@ function CompactAgentRow({
   status,
   frame,
   scopes,
+  cacheAvatars,
 }: {
   readonly env: EnvironmentId;
   readonly bindingId: string;
@@ -47,6 +50,7 @@ function CompactAgentRow({
   readonly status?: string | undefined;
   readonly frame?: "approval" | "failed" | "done" | "working" | undefined;
   readonly scopes: readonly string[];
+  readonly cacheAvatars: boolean;
 }) {
   const gt = useGT();
   const go = useOpenClawNavigation(env);
@@ -88,7 +92,13 @@ function CompactAgentRow({
           }
         >
           {frame && <SidebarSessionFrame kind={frame} active={false} />}
-          <OpenClawAgentAvatar avatar={agent.avatar} size={18} />
+          <OpenClawDirectoryAvatar
+            avatar={agent.avatar}
+            size={18}
+            environmentId={env}
+            {...target}
+            enabled={cacheAvatars}
+          />
           <AppText
             numberOfLines={1}
             className={
@@ -164,6 +174,11 @@ export function OpenClawDirectoryRows({
   const gt = useGT();
   const go = useOpenClawNavigation(env);
   const names = useGatewayLabels();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const cacheAvatars =
+    Platform.OS === "ios" &&
+    AsyncResult.isSuccess(preferences) &&
+    preferences.value.privatePushAlertsEnabled === true;
   const { data, error } = useEnvironmentQuery(
     serverEnvironment.openClawDirectory({ environmentId: env, input: {} }),
   );
@@ -221,7 +236,16 @@ export function OpenClawDirectoryRows({
             return (
               <ListActionRow
                 key={agent.agentId}
-                icon="robot"
+                leading={
+                  <OpenClawDirectoryAvatar
+                    avatar={agent.avatar}
+                    size={22}
+                    environmentId={env}
+                    bindingId={bindingId}
+                    agentId={agent.agentId}
+                    enabled={cacheAvatars}
+                  />
+                }
                 label={agent.label}
                 description={status}
                 onPress={open}
@@ -239,6 +263,7 @@ export function OpenClawDirectoryRows({
               status={status}
               frame={frame}
               scopes={data.scopes}
+              cacheAvatars={cacheAvatars}
             />
           );
         })}

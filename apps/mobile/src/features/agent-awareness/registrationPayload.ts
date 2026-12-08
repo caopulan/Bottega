@@ -1,11 +1,17 @@
+import type { ApnsEnvironment } from "@t3tools/contracts";
 import type { RelayDeviceRegistrationRequest } from "@t3tools/contracts/relay";
 
 import type { Preferences } from "../../persistence/mobile-preferences";
 import { supportsAgentAwarenessPush } from "./capabilities";
 
-// Development builds use sandbox APNs; distribution builds use production APNs.
-export function resolveApsEnvironment(appVariant: unknown): "sandbox" | "production" {
-  return appVariant === "development" ? "sandbox" : "production";
+export async function readIosApnsEnvironment(): Promise<ApnsEnvironment> {
+  const application = await import("expo-application");
+  const entitlement = await application.getIosPushNotificationServiceEnvironmentAsync();
+  if (entitlement === "development") return "sandbox";
+  if (entitlement === "production") return "production";
+  // The App Store removes embedded.mobileprovision; simulators also have no profile.
+  const release = await application.getIosApplicationReleaseTypeAsync();
+  return release === application.ApplicationReleaseType.SIMULATOR ? "sandbox" : "production";
 }
 
 export function makeRelayDeviceRegistrationRequest(

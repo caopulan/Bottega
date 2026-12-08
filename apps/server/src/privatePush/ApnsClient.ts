@@ -201,36 +201,6 @@ export function buildWidgetRefreshPushPayload(): Record<string, unknown> {
   };
 }
 
-export function buildLiveActivityStartPayload(input: {
-  readonly timestampSeconds: number;
-  readonly staleDateSeconds: number;
-  readonly url: string;
-  readonly propsJson: string;
-  readonly alertTitle: string;
-  readonly alertBody: string;
-}): Record<string, unknown> {
-  return {
-    aps: {
-      timestamp: Math.floor(input.timestampSeconds),
-      event: "start",
-      "stale-date": Math.floor(input.staleDateSeconds),
-      "attributes-type": "LiveActivityAttributes",
-      attributes: {
-        url: input.url,
-      },
-      "content-state": {
-        name: "WorkspaceActivity",
-        props: input.propsJson,
-      },
-      alert: {
-        title: input.alertTitle,
-        body: input.alertBody,
-        sound: "default",
-      },
-    },
-  };
-}
-
 export function buildLiveActivityUpdatePayload(input: {
   readonly timestampSeconds: number;
   readonly staleDateSeconds: number;
@@ -264,31 +234,6 @@ export function buildLiveActivityEndPayload(input: {
         props: input.propsJson,
       },
     },
-  };
-}
-
-export function buildAttentionAlertPayload(input: {
-  readonly title: string;
-  readonly subtitle?: string;
-  readonly body: string;
-  readonly environmentId: string;
-  readonly threadId: string;
-  readonly deepLink: string;
-}): Record<string, unknown> {
-  return {
-    aps: {
-      alert: {
-        title: input.title,
-        ...(input.subtitle ? { subtitle: input.subtitle } : {}),
-        body: input.body,
-      },
-      sound: "default",
-      "interruption-level": "time-sensitive",
-      "thread-id": `t3:${input.environmentId}:${input.threadId}`,
-    },
-    environmentId: input.environmentId,
-    threadId: input.threadId,
-    deepLink: input.deepLink,
   };
 }
 

@@ -160,8 +160,8 @@ function LocalSettingsRouteScreen() {
           ? [
               {
                 id: "SettingsNotifications",
-                icon: "bolt.circle" as const,
-                label: gt("Live Activity Updates"),
+                icon: "bell.badge" as const,
+                label: gt("Notifications"),
                 target: "SettingsNotifications" as const,
               },
             ]

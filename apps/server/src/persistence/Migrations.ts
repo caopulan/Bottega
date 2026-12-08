@@ -167,6 +167,7 @@ import Migration0147 from "./Migrations/147_CollaborationAttachments.ts";
 import Migration0148 from "./Migrations/148_OpenClawProjectSessionSidebar.ts";
 import Migration0149 from "./Migrations/149_CollaborationRoomSidebar.ts";
 import Migration0150 from "./Migrations/150_OpenClawConversationSidebar.ts";
+import Migration0152 from "./Migrations/152_BotMessagePush.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -320,6 +321,7 @@ const migrationEntries = [
   [148, "OpenClawProjectSessionSidebar", Migration0148],
   [149, "CollaborationRoomSidebar", Migration0149],
   [150, "OpenClawConversationSidebar", Migration0150],
+  [152, "BotMessagePush", Migration0152],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

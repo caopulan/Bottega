@@ -8,9 +8,11 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 export function OpenClawAgentAvatar({
   avatar,
   size = 16,
+  onImageLoad,
 }: {
   readonly avatar?: Avatar | undefined;
   readonly size?: number;
+  readonly onImageLoad?: (url: string) => void;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (avatar?.kind === "text")
@@ -32,6 +34,7 @@ export function OpenClawAgentAvatar({
         contentFit="contain"
         cachePolicy="memory-disk"
         style={{ width: size, height: size, borderRadius: 3 }}
+        onLoad={() => onImageLoad?.(avatar.url)}
         onError={() => setFailedUrl(avatar.url)}
       />
     );

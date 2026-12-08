@@ -29,6 +29,7 @@ it.each([undefined, "development", "preview", "production"])(
     expect(config.scheme).toBe("t3-chunqiu");
     expect(config.extra?.relay.url).toBeNull();
     expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(false);
+    expect(config.plugins).not.toContain("./plugins/withBotNotificationService.cjs");
   },
 );
 it("enables the paid-team widget extension without enabling T3 Connect or changing the bundle id", async () => {
@@ -39,6 +40,7 @@ it("enables the paid-team widget extension without enabling T3 Connect or changi
   expect(config.extra?.relay.url).toBeNull();
   expect(config.extra?.iosSharingEnabled).toBe(false);
   expect(config.plugins).toContain("./plugins/withPrivateWidgetPushSync.cjs");
+  expect(config.plugins).toContain("./plugins/withBotNotificationService.cjs");
   const widget = config.plugins?.find(
     (entry) => Array.isArray(entry) && entry[0] === "expo-widgets",
   );

@@ -16,7 +16,8 @@ Notification permission and Android notification channels are controlled in syst
 
 ## Private direct-connected iOS builds
 
-In T3 Chunqiu, open **Settings → Live Activity Updates** to display the workspace's subscription
-limits and sessions requiring your attention. The card links to Usage or the relevant conversation.
-The app updates it while connected and marks old readings as stale. For updates while iOS has
-suspended the app, a private server must send ActivityKit push notifications using Apple APNs.
+In T3 Chunqiu, open **Settings → Notifications → Bot messages** and allow iOS notifications. A paired Mac with private APNs enabled sends the Bot’s name and a short preview when it posts a reply in its main conversation. Tap the notification to open that conversation. While you are reading it, the app keeps its notifications quiet.
+
+Notifications from each Bot stay grouped together. The notification includes the Bot’s avatar when available. iOS controls lock-screen previews. Ordinary sessions, side conversations, and group chats do not send Bot message alerts.
+
+You can also enable **Live Activity Updates** for workspace usage and pending sessions. See the [private APNs setup](./private-apns-widget-sync.md) to connect the Mac sender.

@@ -9719,9 +9719,6 @@
   "187127eac4775395": "Private APNs enabled",
   "a675413bd2f67920": "Private APNs disabled",
   "2d377b081ce8a4b6": "Enable private APNs",
-  "597716fd9ef2fb67": "Critical attention push alerts",
-  "5bf5c3f44ef4eb24": "Attention alerts enabled",
-  "97ee1fa0e6cc3af7": "Attention alerts paused",
   "3aec223cfcb67f81": "APNs environment",
   "9750eb6fa9920e3a": "Apple Developer APNs credentials",
   "085f1670ee8d2afa": "Incomplete",
@@ -9739,8 +9736,6 @@
   "a6fa41056b713e0c": "Widget pull {time}",
   "aa2955695d122422": "Last push {time}",
   "2c5674665579a329": "Remove",
-  "086b136b37b2804e": "Send direct Apple Push Notification service (APNs) triggers from this Mac server to refresh paired iOS widgets, update Live Activities, and alert on pending approvals without T3 Connect.",
-  "7186f31b51b3e92a": "Deliver standard iOS alert notifications when a session enters approval, user input, or failure. Individual iOS devices can still opt out.",
   "771d97c658353927": "Use Sandbox for Xcode debug builds and Production for TestFlight or Ad Hoc/App Store builds.",
   "65f50798302992e8": "The .p8 private key is stored locally in this server's secret store (mode 0600) and is never sent to mobile clients or returned by the API.",
   "1344593806644f77": [
@@ -13747,5 +13742,10 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "19ea04107e7d186d": "Notificações de mensagens de bots",
+  "d8051aeb511c0b45": "Receba uma notificação no iPhone quando um bot responder na conversa principal dele.",
+  "271f6e4733ae9c48": "Notificações de bots ativadas",
+  "25f9607362c96cb5": "Notificações de bots pausadas",
+  "c417f06d09efcb29": "Este Mac usa o serviço de notificações push da Apple (APNs) para atualizar widgets do iOS e avisar quando um bot responde na conversa principal, sem o T3 Connect."
 }

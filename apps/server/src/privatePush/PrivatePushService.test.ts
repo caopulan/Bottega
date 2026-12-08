@@ -28,6 +28,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
@@ -178,7 +179,7 @@ function makeHarness(options?: {
         ),
       );
 
-      return Layer.mergeAll(serviceLayer, storeLayer, secretStoreLayer);
+      return Layer.mergeAll(serviceLayer, storeLayer, secretStoreLayer, sqliteLayer);
     }),
   ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, EffectNodeCrypto.layer)));
 
@@ -186,6 +187,102 @@ function makeHarness(options?: {
 }
 
 describe("PrivatePushService", () => {
+  it.effect("delivers each Bot reply once per opted-in phone, retries and respects unpairing", () =>
+    Effect.gen(function* () {
+      let unavailable = true;
+      const harness = makeHarness({
+        respond: () => ({
+          status: unavailable ? 503 : 200,
+          apnsId: null,
+          retryAfterSeconds: null,
+          bodyText: "",
+        }),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* PrivatePushService.PrivatePushService;
+        const sessions = yield* AuthSessions.make;
+        const sessionId = AuthSessionId.make("paired-iphone");
+        const at = Date.parse("2026-12-08T01:00:00Z");
+        yield* TestClock.setTime(at);
+        yield* sessions.create({
+          sessionId,
+          subject: "iphone",
+          scopes: ["orchestration:read"],
+          method: "bearer-access-token",
+          client: {
+            label: null,
+            ipAddress: null,
+            userAgent: null,
+            deviceType: "unknown",
+            os: null,
+            browser: null,
+          },
+          issuedAt: DateTime.makeUnsafe(at),
+          expiresAt: DateTime.makeUnsafe(at + 86_400_000),
+        });
+        yield* service.saveConfig({
+          enabled: true,
+          keyId: "XYZ1234567",
+          teamId: "ABC1234567",
+          bundleId: "app.showai.t3.mobile",
+          privateKeyPem: makeP256Pem(),
+        });
+        const device = {
+          deviceId: "duo",
+          label: "Duo",
+          bundleId: "app.showai.t3.mobile",
+          apsEnvironment: "sandbox" as const,
+          alertToken: "ab".repeat(32),
+        };
+        yield* service.registerDevice({ ...device, alertsEnabled: true }, sessionId);
+        const message = {
+          messageId: "m1",
+          title: "Atlas",
+          text: "**结果**已准备好。",
+          createdAt: at,
+          target: {
+            kind: "openclaw" as const,
+            bindingId: "gateway",
+            agentId: "atlas",
+            sessionKey: "agent:atlas:inbox",
+          },
+          avatar: { kind: "text" as const, text: "🦊" },
+        };
+        yield* service.enqueueBotMessage({ ...message, messageId: "before-opt-in" });
+        yield* service.registerDevice(
+          { ...device, alertsEnabled: false, botMessagesEnabled: true },
+          sessionId,
+        );
+        yield* service.enqueueBotMessage(message);
+        yield* service.enqueueBotMessage(message);
+        yield* service.enqueueBotMessage({ ...message, messageId: "m2" });
+        const nextRetry = yield* service.deliverPendingBotMessages;
+        expect(harness.state.sentRequests).toHaveLength(1);
+        expect(nextRetry).toBe(at + 10_000);
+        unavailable = false;
+        yield* TestClock.setTime(at + 10_000);
+        yield* service.deliverPendingBotMessages;
+        expect(harness.state.sentRequests).toHaveLength(3);
+        const delivered = harness.state.sentRequests.slice(1);
+        expect(new Set(delivered.map((r) => r.headers["apns-collapse-id"])).size).toBe(2);
+        const bodies = delivered.map((r) => JSON.parse(new TextDecoder().decode(r.body)));
+        expect(bodies[0]).toMatchObject({
+          aps: { alert: { title: "Atlas", body: "结果已准备好。" }, "mutable-content": 1 },
+          body: { kind: "bot.message", environmentId: "env-mac-1", target: message.target },
+          botAvatar: message.avatar,
+        });
+        expect(bodies[0].aps["thread-id"]).toBe(bodies[1].aps["thread-id"]);
+        expect(delivered[0]?.authority).toContain("sandbox");
+        yield* service.enqueueBotMessage(message);
+        yield* service.deliverPendingBotMessages;
+        expect(harness.state.sentRequests).toHaveLength(3);
+        yield* service.enqueueBotMessage({ ...message, messageId: "m3" });
+        yield* sessions.revoke({ sessionId, revokedAt: yield* DateTime.now });
+        yield* service.deliverPendingBotMessages;
+        expect(harness.state.sentRequests).toHaveLength(3);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
   it.effect(
     "stores .p8 key only in ServerSecretStore and never exposes secrets or raw tokens",
     () =>
@@ -268,7 +365,7 @@ describe("PrivatePushService", () => {
   );
 
   it.effect(
-    "drives widget push dedupe/rate-limit, ActivityKit start/update/end, alert gating, and dead-token cleanup",
+    "keeps session changes silent while refreshing widgets and updating activities already on the phone",
     () =>
       Effect.gen(function* () {
         let failUpdateTokenWithUnregistered = false;
@@ -324,7 +421,7 @@ describe("PrivatePushService", () => {
             null,
           );
 
-          // Step 1: One approval thread appears -> sends widget push + Live Activity push-to-start + alert!
+          // A pending approval must not start a lock-screen activity or send an alert.
           harness.state.threads = [
             makeThread({
               id: ThreadId.make("thread-1"),
@@ -342,20 +439,7 @@ describe("PrivatePushService", () => {
           yield* service.syncNow;
           expect(harness.state.sentRequests.map((r) => r.headers["apns-push-type"])).toEqual([
             "widgets",
-            "liveactivity",
-            "alert",
           ]);
-          const startBody = JSON.parse(
-            new TextDecoder().decode(harness.state.sentRequests[1]!.body),
-          );
-          expect(startBody.aps.event).toBe("start");
-          expect(startBody.aps["attributes-type"]).toBe("LiveActivityAttributes");
-          expect(startBody.aps["content-state"].name).toBe("WorkspaceActivity");
-          const parsedProps = JSON.parse(startBody.aps["content-state"].props);
-          expect(parsedProps.attentionCount).toBe(1);
-          expect(parsedProps.attention[0].title).toBe("Deploy migration");
-
-          // Step 2: Immediate re-sync with identical state sends nothing (deduped).
           const countAfterStep1 = harness.state.sentRequests.length;
           yield* service.syncNow;
           expect(harness.state.sentRequests.length).toBe(countAfterStep1);
@@ -391,10 +475,7 @@ describe("PrivatePushService", () => {
 
           yield* service.syncNow;
           const step3Reqs = harness.state.sentRequests.slice(countAfterStep1);
-          expect(step3Reqs.map((r) => r.headers["apns-push-type"])).toEqual([
-            "liveactivity",
-            "alert",
-          ]);
+          expect(step3Reqs.map((r) => r.headers["apns-push-type"])).toEqual(["liveactivity"]);
           const updateBody = JSON.parse(new TextDecoder().decode(step3Reqs[0]!.body));
           expect(updateBody.aps.event).toBe("update");
           expect(JSON.parse(updateBody.aps["content-state"].props).attentionCount).toBe(2);

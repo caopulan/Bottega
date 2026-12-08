@@ -5,12 +5,12 @@ import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior
 import { routeAgentNotificationResponseOnce, threadDeepLinkOnScreen } from "./notificationPayload";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
-let deepLinkOnScreen: string | null = null;
+let pathnameOnScreen: string | null = null;
 
 /** Called with the workspace pathname on every root navigation state change. */
 export function setAgentNotificationPathname(pathname: string): void {
-  deepLinkOnScreen = threadDeepLinkOnScreen(pathname);
-  setAndroidThreadOnScreen(deepLinkOnScreen);
+  pathnameOnScreen = pathname;
+  setAndroidThreadOnScreen(threadDeepLinkOnScreen(pathname));
 }
 
 /**
@@ -22,7 +22,7 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
   const handledResponseIds = new Set<string>();
   Notifications.setNotificationHandler({
     handleNotification: (notification) =>
-      Promise.resolve(foregroundNotificationBehavior(notification, deepLinkOnScreen)),
+      Promise.resolve(foregroundNotificationBehavior(notification, pathnameOnScreen)),
   });
 
   const handleResponse = (response: Notifications.NotificationResponse): void => {

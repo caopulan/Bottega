@@ -2,9 +2,11 @@ import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import * as OrchestratorV2 from "../orchestration-v2/Orchestrator.ts";
@@ -12,6 +14,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as PrivatePushService from "./PrivatePushService.ts";
+import * as BotMainMessageSource from "./BotMainMessageSource.ts";
 
 const SYNC_COALESCE_DELAY = Duration.millis(750);
 
@@ -45,6 +48,7 @@ function isRelevantDomainEvent(event: OrchestrationV2DomainEvent): boolean {
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const privatePush = yield* PrivatePushService.PrivatePushService;
+    const botSource = yield* BotMainMessageSource.BotMainMessageSource;
     const orchestrator = yield* OrchestratorV2.OrchestratorV2;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
@@ -74,5 +78,28 @@ export const layer = Layer.effectDiscard(
     );
     yield* forkParked(Stream.runForEach(providers.streamChanges, () => scheduleSync));
     yield* forkParked(Stream.runForEach(usageLimitSources.streamChanges, () => scheduleSync));
+    yield* forkParked(
+      privatePush.botMessageSubscriptions.pipe(
+        Stream.switchMap((enabled) => (enabled ? botSource.messages : Stream.empty)),
+        Stream.runForEach(privatePush.enqueueBotMessage),
+        Effect.retry({ schedule: Schedule.spaced("5 seconds") }),
+      ),
+    );
+    yield* forkParked(
+      Effect.forever(
+        Effect.gen(function* () {
+          const next = yield* privatePush.deliverPendingBotMessages;
+          if (next === null) return yield* privatePush.waitForBotMessage;
+          const delay = Math.max(0, next - (yield* Clock.currentTimeMillis));
+          if (delay > 0)
+            yield* privatePush.waitForBotMessage.pipe(
+              Effect.timeoutOrElse({ duration: delay, orElse: () => Effect.void }),
+            );
+        }).pipe(
+          Effect.tapError(() => Effect.logWarning("Could not process Bot push deliveries.")),
+          Effect.retry({ schedule: Schedule.spaced("5 seconds") }),
+        ),
+      ),
+    );
   }),
 );

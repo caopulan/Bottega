@@ -385,7 +385,8 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission: "Allow T3 Code to access your camera so you can scan pairing QR codes.",
+        cameraPermission:
+          "Allow T3 Code to use your camera to scan pairing QR codes and attach photos to conversations.",
         microphonePermission: false,
         barcodeScannerEnabled: true,
         recordAudioAndroid: false,
@@ -445,6 +446,7 @@ const config: ExpoConfig = {
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets and push sync are added.
     ...(iosWorkspaceWidgetsEnabled
       ? [
+          "./plugins/withBotNotificationService.cjs",
           "./plugins/withWidgetLogoAsset.cjs",
           "./plugins/withPrivateWidgetPushSync.cjs",
           widgetsPlugin,
@@ -480,6 +482,23 @@ const config: ExpoConfig = {
     },
     eas: {
       observe: { endpointUrl: observeEndpointUrl },
+      ...(iosWorkspaceWidgetsEnabled && {
+        build: {
+          experimental: {
+            ios: {
+              appExtensions: [
+                {
+                  targetName: "BotNotificationService",
+                  bundleIdentifier: `${iosBundleIdentifier}.bot-notifications`,
+                  entitlements: {
+                    "com.apple.security.application-groups": [`group.${iosBundleIdentifier}`],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
     },
   },
   experiments: {

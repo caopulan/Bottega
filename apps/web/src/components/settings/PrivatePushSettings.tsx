@@ -102,7 +102,12 @@ function ConnectedPrivatePushSettings({
 
   const teamId = teamIdDraft ?? config?.teamId ?? "";
   const keyId = keyIdDraft ?? config?.keyId ?? "";
-  const bundleId = bundleIdDraft ?? config?.bundleId ?? "app.chunqiu.t3.mobile";
+  const registeredDevice = status?.devices[0];
+  const bundleId =
+    bundleIdDraft ??
+    (config?.updatedAt ? config.bundleId : registeredDevice?.bundleId) ??
+    config?.bundleId ??
+    "app.chunqiu.t3.mobile";
   const apsEnvironment = apsEnvironmentDraft ?? config?.apsEnvironment ?? "production";
 
   const applyConfigUpdate = async (
@@ -208,8 +213,8 @@ function ConnectedPrivatePushSettings({
         description={
           <T>
             Send direct Apple Push Notification service (APNs) triggers from this Mac server to
-            refresh paired iOS widgets, update Live Activities, and alert on pending approvals
-            without T3 Connect.
+            refresh paired iOS widgets and notify you when a Bot sends a message in its main
+            conversation without T3 Connect.
           </T>
         }
         control={
@@ -228,12 +233,9 @@ function ConnectedPrivatePushSettings({
       />
 
       <SettingsRow
-        title={gt("Critical attention push alerts")}
+        title={gt("Bot message notifications")}
         description={
-          <T>
-            Deliver standard iOS alert notifications when a session enters approval, user input, or
-            failure. Individual iOS devices can still opt out.
-          </T>
+          <T>Send each Bot’s replies to its main conversation as iPhone notifications.</T>
         }
         control={
           <Switch
@@ -242,10 +244,12 @@ function ConnectedPrivatePushSettings({
             onCheckedChange={(alertsEnabled) => {
               void applyConfigUpdate(
                 { alertsEnabled },
-                alertsEnabled ? gt("Attention alerts enabled") : gt("Attention alerts paused"),
+                alertsEnabled
+                  ? gt("Bot message notifications enabled")
+                  : gt("Bot message notifications paused"),
               );
             }}
-            aria-label={gt("Critical attention push alerts")}
+            aria-label={gt("Bot message notifications")}
           />
         }
       />

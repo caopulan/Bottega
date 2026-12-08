@@ -135,6 +135,7 @@ import * as PrivatePushHttp from "./privatePush/http.ts";
 import * as PrivatePushService from "./privatePush/PrivatePushService.ts";
 import * as PrivatePushStore from "./privatePush/PrivatePushStore.ts";
 import * as PrivatePushWorker from "./privatePush/PrivatePushWorker.ts";
+import * as BotMainMessageSource from "./privatePush/BotMainMessageSource.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
@@ -754,6 +755,7 @@ const layerServerRestart = Layer.effect(
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer.pipe(Layer.provide(BotActivityStore.layer)),
   PrivatePushWorker.layer.pipe(
+    Layer.provide(BotMainMessageSource.layer.pipe(Layer.provide(BotActivityStore.layer))),
     Layer.provideMerge(
       PrivatePushService.layer.pipe(
         Layer.provide(

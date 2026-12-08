@@ -108,12 +108,11 @@ describe("privatePushSync", () => {
         alertToken: "aa".repeat(32),
         widgetPushToken: "bb".repeat(32),
         widgetKinds: ["WorkspaceStatus"],
-        liveActivityPushToStartToken: "cc".repeat(32),
         liveActivityUpdateToken: null,
         activeActivityId: null,
       },
       preferences: {
-        alertsEnabled: false,
+        botMessagesEnabled: false,
         liveActivitiesEnabled: true,
         widgetsEnabled: true,
       },
@@ -125,6 +124,9 @@ describe("privatePushSync", () => {
     expect(register).toHaveBeenCalledTimes(1);
     expect(register.mock.calls[0]?.[1]).toMatchObject({
       alertToken: null,
+      alertsEnabled: false,
+      botMessagesEnabled: false,
+      liveActivityPushToStartToken: null,
       widgetPushToken: "bb".repeat(32),
       issueWidgetSnapshotCredential: true,
     });
@@ -155,6 +157,51 @@ describe("privatePushSync", () => {
       activeActivityId: "act-1",
     });
     expect(register.mock.calls[1]?.[1]?.issueWidgetSnapshotCredential).toBeUndefined();
+
+    await controller.sync({
+      ...baseInput,
+      connectedDirectEnvironments: [],
+    });
+    await controller.sync({
+      ...baseInput,
+      preferences: { ...baseInput.preferences, botMessagesEnabled: true },
+    });
+    expect(register.mock.lastCall?.[1]).toMatchObject({
+      alertToken: "aa".repeat(32),
+      alertsEnabled: false,
+      botMessagesEnabled: true,
+      liveActivityPushToStartToken: null,
+    });
+
+    const beforeReconnect = register.mock.calls.length;
+    await controller.sync({ ...baseInput, connectedDirectEnvironments: [] });
+    await controller.sync({
+      ...baseInput,
+      preferences: { ...baseInput.preferences, botMessagesEnabled: true },
+    });
+    expect(register).toHaveBeenCalledTimes(beforeReconnect + 1);
+
+    const previousRegistration = await register.mock.results[0]!.value;
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    register.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return previousRegistration;
+    });
+    const initial = controller.sync(baseInput);
+    await entered.promise;
+    const beforeRotation = register.mock.calls.length;
+    const rotated = controller.sync({
+      ...baseInput,
+      preferences: { ...baseInput.preferences, botMessagesEnabled: true },
+      tokens: { ...baseInput.tokens, alertToken: "ee".repeat(32) },
+    });
+    await Promise.resolve();
+    expect(register).toHaveBeenCalledTimes(beforeRotation);
+    release.resolve();
+    await Promise.all([initial, rotated]);
+    expect(register.mock.lastCall?.[1].alertToken).toBe("ee".repeat(32));
 
     // Removing all paired environments clears native Keychain credentials.
     await controller.sync({

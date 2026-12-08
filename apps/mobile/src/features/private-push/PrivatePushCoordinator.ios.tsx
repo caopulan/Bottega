@@ -1,9 +1,8 @@
-import { WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
+import { WS_METHODS, type ApnsEnvironment, type EnvironmentId } from "@t3tools/contracts";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import { addPushToStartTokenListener } from "expo-widgets";
 import { AsyncResult } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -17,10 +16,11 @@ import { useAppActive } from "../../lib/appState";
 import { runtime } from "../../lib/runtime";
 import * as MobileStorage from "../../persistence/mobile-storage";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
-import { resolveApsEnvironment } from "../agent-awareness/registrationPayload";
+import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
+import { readIosApnsEnvironment } from "../agent-awareness/registrationPayload";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import {
   clearNativeWidgetCredentials,
@@ -65,8 +65,11 @@ function EnabledPrivatePushCoordinator() {
   const savedConnections = useSavedRemoteConnections();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
 
-  const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [pushToStartToken, setPushToStartToken] = useState<string | null>(null);
+  const [registration, setRegistration] = useState<{
+    deviceId: string;
+    apsEnvironment: ApnsEnvironment;
+  } | null>(null);
+  const requestedPermission = useRef(false);
   const [liveActivityUpdateToken, setLiveActivityUpdateToken] = useState<string | null>(null);
   const [activeActivityId, setActiveActivityId] = useState<string | null>(null);
   const [alertToken, setAlertToken] = useState<string | null>(null);
@@ -87,39 +90,27 @@ function EnabledPrivatePushCoordinator() {
 
   const loadedPrefs = AsyncResult.isSuccess(preferencesResult) ? preferencesResult.value : null;
   const liveActivitiesEnabled = loadedPrefs?.liveActivitiesEnabled !== false;
-  const alertsEnabled = loadedPrefs?.privatePushAlertsEnabled === true;
+  const botMessagesEnabled = loadedPrefs?.privatePushAlertsEnabled === true;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the persistent per-install device identifier once from secure storage
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the stable installation ID and signed APNs environment from the device
   useEffect(() => {
     let cancelled = false;
-    void runtime
-      .runPromise(
+    void Promise.all([
+      runtime.runPromise(
         Effect.flatMap(
           MobileStorage.MobileStorage,
           (storage) => storage.loadOrCreateAgentAwarenessDeviceId,
         ),
-      )
-      .then((id) => {
-        if (!cancelled) setDeviceId(id);
+      ),
+      readIosApnsEnvironment(),
+    ])
+      .then(([deviceId, apsEnvironment]) => {
+        if (!cancelled) setRegistration({ deviceId, apsEnvironment });
       })
-      .catch(() => {});
+      .catch((error: unknown) => console.warn("Could not read iOS push registration.", error));
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to ActivityKit push-to-start token rotations from native ExpoWidgets
-  useEffect(() => {
-    try {
-      const sub = addPushToStartTokenListener((event) => {
-        if (event.activityPushToStartToken) {
-          setPushToStartToken(event.activityPushToStartToken);
-        }
-      });
-      return () => sub.remove();
-    } catch {
-      return undefined;
-    }
   }, []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes active WorkspaceActivity push tokens and refreshes the iOS 26 WidgetPushHandler token on foreground
@@ -170,32 +161,38 @@ function EnabledPrivatePushCoordinator() {
     };
   }, [appActive]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads and observes the standard APNs alert token when user opts in to critical attention alerts
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- iOS can revoke notification permission or rotate its APNs token while the app is in the background.
   useEffect(() => {
-    if (!alertsEnabled) return;
+    if (!appActive || !botMessagesEnabled) return;
     let cancelled = false;
+    let rotated = false;
+    let subscription: ReturnType<typeof Notifications.addPushTokenListener> | undefined;
     void Notifications.getPermissionsAsync()
-      .then(async (perm) => {
-        if (!perm.granted || cancelled) return;
-        const deviceToken = await Notifications.getDevicePushTokenAsync();
-        if (!cancelled && typeof deviceToken.data === "string" && deviceToken.data.length > 0) {
-          setAlertToken(deviceToken.data);
+      .then(async (permission) => {
+        if (cancelled) return;
+        if (!permission.granted) {
+          setAlertToken(null);
+          return;
+        }
+        subscription = Notifications.addPushTokenListener((token) => {
+          if (!cancelled && typeof token.data === "string" && token.data) {
+            rotated = true;
+            setAlertToken(token.data);
+          }
+        });
+        const token = await Notifications.getDevicePushTokenAsync();
+        if (!cancelled && !rotated && typeof token.data === "string" && token.data) {
+          setAlertToken(token.data);
         }
       })
-      .catch(() => {});
-
-    const sub = Notifications.addPushTokenListener((token) => {
-      if (!cancelled && typeof token.data === "string" && token.data.length > 0) {
-        setAlertToken(token.data);
-      }
-    });
+      .catch((error: unknown) => console.warn("Could not register for Bot notifications.", error));
     return () => {
       cancelled = true;
-      sub.remove();
+      subscription?.remove();
     };
-  }, [alertsEnabled]);
+  }, [botMessagesEnabled, appActive]);
 
-  const effectiveAlertToken = alertsEnabled ? alertToken : null;
+  const effectiveAlertToken = botMessagesEnabled ? alertToken : null;
 
   const directEnvironments = useMemo(() => {
     const extraRoutesByEnv = new Map<EnvironmentId, string[]>();
@@ -233,6 +230,34 @@ function EnabledPrivatePushCoordinator() {
     [directEnvironments, connectedSet],
   );
 
+  const needsPermissionChoice =
+    appActive &&
+    loadedPrefs !== null &&
+    loadedPrefs.privatePushAlertsEnabled === undefined &&
+    connectedDirectEnvironments.length > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- request system permission once after the first direct server connects.
+  useEffect(() => {
+    if (!needsPermissionChoice || requestedPermission.current) return;
+    requestedPermission.current = true;
+    void runtime
+      .runPromise(
+        requestAgentNotificationPermission.pipe(
+          Effect.flatMap((result) =>
+            saveMobilePreferences.run(appAtomRegistry, {
+              transform: (current) =>
+                current.privatePushAlertsEnabled === undefined
+                  ? { privatePushAlertsEnabled: result.type === "granted" }
+                  : {},
+            }),
+          ),
+        ),
+      )
+      .catch((error: unknown) => {
+        requestedPermission.current = false;
+        console.warn("Could not request Bot notification permission.", error);
+      });
+  }, [needsPermissionChoice]);
+
   const statusCopy = useMemo(
     () => ({
       working: m(msg("Working", { $context: "thread status" })),
@@ -246,11 +271,11 @@ function EnabledPrivatePushCoordinator() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes iOS push tokens and minimal widget snapshot credentials with connected Mac servers
   useEffect(() => {
-    if (!deviceId || !loadedPrefs) return;
+    if (!registration || !loadedPrefs) return;
+    const { deviceId, apsEnvironment } = registration;
     const bundleId = Constants.expoConfig?.ios?.bundleIdentifier ?? "app.chunqiu.t3.mobile";
     const urlScheme =
       typeof Constants.expoConfig?.scheme === "string" ? Constants.expoConfig.scheme : "t3-chunqiu";
-    const apsEnvironment = resolveApsEnvironment(Constants.expoConfig?.extra?.appVariant);
     const appVersion = Constants.expoConfig?.version ?? "2.3.0";
     const deviceLabel = Constants.deviceName?.trim() || "iPhone";
 
@@ -269,12 +294,11 @@ function EnabledPrivatePushCoordinator() {
           alertToken: effectiveAlertToken,
           widgetPushToken,
           widgetKinds,
-          liveActivityPushToStartToken: pushToStartToken,
           liveActivityUpdateToken,
           activeActivityId,
         },
         preferences: {
-          alertsEnabled,
+          botMessagesEnabled,
           liveActivitiesEnabled,
           widgetsEnabled: true,
         },
@@ -286,17 +310,16 @@ function EnabledPrivatePushCoordinator() {
       })
       .catch(() => {});
   }, [
-    deviceId,
+    registration,
     loadedPrefs,
     connectedDirectEnvironments,
     directEnvironments,
     effectiveAlertToken,
     widgetPushToken,
     widgetKinds,
-    pushToStartToken,
     liveActivityUpdateToken,
     activeActivityId,
-    alertsEnabled,
+    botMessagesEnabled,
     liveActivitiesEnabled,
     statusCopy,
   ]);

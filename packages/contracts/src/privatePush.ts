@@ -1,6 +1,35 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { BotAppearance } from "./bots.ts";
+import { OpenClawSessionRef } from "./openClaw.ts";
+
+export const PrivateBotPushTarget = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("bot"),
+    botId: TrimmedNonEmptyString,
+    threadId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({ kind: Schema.Literal("openclaw"), ...OpenClawSessionRef.fields }),
+]);
+export type PrivateBotPushTarget = typeof PrivateBotPushTarget.Type;
+
+export const PrivateBotPushAvatar = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("mascot"),
+    mascot: BotAppearance.fields.mascot,
+    color: Schema.String,
+  }),
+  Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String }),
+]);
+export type PrivateBotPushAvatar = typeof PrivateBotPushAvatar.Type;
+
+export const PrivateBotNotificationData = Schema.Struct({
+  kind: Schema.Literal("bot.message"),
+  environmentId: EnvironmentId,
+  target: PrivateBotPushTarget,
+});
+export type PrivateBotNotificationData = typeof PrivateBotNotificationData.Type;
 
 export const ApnsEnvironment = Schema.Literals(["sandbox", "production"]);
 export type ApnsEnvironment = typeof ApnsEnvironment.Type;
@@ -50,6 +79,7 @@ export const PrivatePushDeviceSummary = Schema.Struct({
   iosMajorVersion: Schema.NullOr(Schema.Number),
   appVersion: Schema.NullOr(Schema.String),
   hasAlertToken: Schema.Boolean,
+  botMessagesEnabled: Schema.optionalKey(Schema.Boolean),
   hasWidgetPushToken: Schema.Boolean,
   hasLiveActivityPushToStartToken: Schema.Boolean,
   hasLiveActivityUpdateToken: Schema.Boolean,
@@ -73,6 +103,7 @@ export const PrivatePushDeviceRegisterInput = Schema.Struct({
   iosMajorVersion: Schema.optionalKey(Schema.Number),
   appVersion: Schema.optionalKey(Schema.String),
   alertToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  botMessagesEnabled: Schema.optionalKey(Schema.Boolean),
   widgetPushToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
   widgetKinds: Schema.optionalKey(Schema.Array(Schema.String)),
   liveActivityPushToStartToken: Schema.optionalKey(Schema.NullOr(Schema.String)),

@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApi from "effect/http-api/HttpApi";
@@ -84,6 +85,10 @@ function makeWebHandler() {
     sendTestPush: () =>
       Effect.fail(new PrivatePushRpcError({ code: "not_configured", message: "unused" })),
     syncNow: Effect.void,
+    botMessageSubscriptions: Stream.empty,
+    enqueueBotMessage: () => Effect.die("unused"),
+    deliverPendingBotMessages: Effect.die("unused"),
+    waitForBotMessage: Effect.never,
   });
 
   const authLayer = Layer.succeed(EnvironmentAuth.EnvironmentAuth, {

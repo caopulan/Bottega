@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import Security
+import UIKit
 import WidgetKit
 
 private enum T3PrivatePushStorageKeys {
@@ -24,6 +25,15 @@ public final class T3PrivatePushModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("T3PrivatePush")
+
+    AsyncFunction("setBotNotificationAvatar") {
+      (environment: String, binding: String, agent: String, image: SharedRef<UIImage>?) in
+      guard let group = self.appGroupIdentifier,
+            let url = BotNotificationAvatar.cacheURL(group: group, environment: environment, binding: binding, agent: agent) else {
+        return
+      }
+      try BotNotificationAvatar.save(image?.ref, to: url)
+    }
 
     Function("getWidgetPushTokenState") { () -> [String: Any] in
       guard let defaults = self.sharedDefaults else {
