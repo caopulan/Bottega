@@ -41,7 +41,7 @@ interface ComposerPrimaryActionsProps {
   children?: ReactNode;
   compact: boolean;
   canOperateThread: boolean;
-  pendingAction: PendingActionState | null;
+  pendingAction?: PendingActionState | null;
   isRunning: boolean;
   canInterrupt: boolean;
   runId?: string | null;
@@ -62,7 +62,7 @@ interface ComposerPrimaryActionsProps {
   isEditingQueuedMessage?: boolean;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
   onResume?: () => void;
-  onPreviousPendingQuestion: () => void;
+  onPreviousPendingQuestion?: () => void;
   onInterrupt: () => void;
   compactBeforeSendTokens?: number | null;
   hideCompactToggle?: boolean;

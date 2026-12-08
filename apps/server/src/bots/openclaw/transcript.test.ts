@@ -1,6 +1,26 @@
-import { liveOpenClawActivity } from "./transcript.ts";
+import { liveOpenClawActivity, queuedOpenClawUserMessage } from "./transcript.ts";
 import { expect, it } from "@effect/vitest";
 import { readRecordedHistory } from "./conversations.ts";
+
+it("keeps webhooks and assistant notifications out of the user queue using Gateway provenance", () => {
+  const text = "Hook Mailbridge: New mail";
+  expect(queuedOpenClawUserMessage({ role: "user", content: text })).toBe(text);
+  expect(
+    queuedOpenClawUserMessage({
+      role: "user",
+      content: text,
+      provenance: { kind: "internal_system", sourceTool: "hook" },
+    }),
+  ).toBeNull();
+  expect(
+    queuedOpenClawUserMessage({
+      role: "user",
+      content: "A task finished",
+      provenance: { kind: "inter_session", sourceRole: "subagent" },
+    }),
+  ).toBeNull();
+  expect(queuedOpenClawUserMessage({ role: "user", content: text, display: false })).toBeNull();
+});
 
 it("attributes visible hook inputs by Gateway provenance and leaves user quotations and replies alone", () => {
   const text = "Hook: Release\nThe build is ready.";

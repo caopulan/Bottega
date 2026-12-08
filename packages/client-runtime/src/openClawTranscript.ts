@@ -257,27 +257,25 @@ export function timelineWithLiveReplies(
   replies: typeof OpenClawChat.Type.liveReplies | undefined,
   activeRunIds: readonly string[] = [],
 ): readonly BotTimelineMessage[] {
-  if (!replies?.length && !activeRunIds.length) return messages;
-  const active = new Set([...(replies?.map((reply) => reply.runId) ?? []), ...activeRunIds]);
+  const runId = activeRunIds[0] ?? replies?.[0]?.runId;
+  if (!runId) return messages;
+  const live = replies?.find((reply) => reply.runId === runId);
+  const tool = live?.activity?.findLast((entry) => entry.kind === "tool");
+  const thinking = live?.activity?.findLast((entry) => entry.kind === "thinking");
   return [
     ...messages,
-    ...Array.from(active, (runId): BotTimelineMessage => {
-      const live = replies?.find((reply) => reply.runId === runId);
-      const tool = live?.activity?.findLast((a) => a.kind === "tool");
-      const thinking = live?.activity?.findLast((a) => a.kind === "thinking");
-      return {
-        id: runId,
-        runId,
-        role: "assistant",
-        at: 0,
-        text: live?.text ?? "",
-        ...(live?.startedAt != null && { startedAt: live.startedAt }),
-        ...(tool?.name && { liveTool: tool.name }),
-        ...(thinking?.text && { thinking: thinking.text }),
-        ...(live?.thinkingEndedAt != null && { thinkingEndedAt: live.thinkingEndedAt }),
-        streaming: true,
-      };
-    }),
+    {
+      id: runId,
+      runId,
+      role: "assistant",
+      at: 0,
+      text: live?.text ?? "",
+      ...(live?.startedAt != null && { startedAt: live.startedAt }),
+      ...(tool?.name && { liveTool: tool.name }),
+      ...(thinking?.text && { thinking: thinking.text }),
+      ...(live?.thinkingEndedAt != null && { thinkingEndedAt: live.thinkingEndedAt }),
+      streaming: true,
+    },
   ];
 }
 

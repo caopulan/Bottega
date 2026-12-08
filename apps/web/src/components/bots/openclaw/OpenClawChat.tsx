@@ -1,39 +1,41 @@
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { composerSubmissionIntentForKey } from "~/composer-logic";
+import { composerRequiresModifier, composerSubmissionIntentForKey } from "~/composer-logic";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import {
   editOpenClawDraft,
   openClawChatViewOptions,
   openClawComposerCommandMatches,
+  openClawComposerSubmission,
+  openClawTurnControls,
   type OpenClawComposerCommand,
   prepareOpenClawDraft,
   openClawChatDraft,
 } from "@renaissancemind/client-runtime/openClawChat";
+import { resolveComposerDispatchMode } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import type {
   OpenClawChat,
   OpenClawQuestion,
   OpenClawAgentAvatar,
-  OpenClawOperate,
 } from "@renaissancemind/contracts";
 import { openClawAllows } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
-import { ArrowDownIcon, ChevronLeftIcon, LoaderCircleIcon, SquareIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronLeftIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { randomUUID } from "~/lib/utils";
+import { isMacPlatform, randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 import { ComposerSurface } from "../../chat/ComposerSurface";
-import { ComposerSendButton } from "../../chat/ComposerSendButton";
-import { Spinner } from "../../ui/spinner";
+import { ComposerPrimaryActions } from "../../chat/ComposerPrimaryActions";
 import { Button } from "../../ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../../ui/menu";
 import { OpenClawSessionControls } from "./OpenClawSessionControls";
@@ -205,6 +207,7 @@ export function OpenClawChatView(
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const followUpBehavior = useClientSettings((settings) => settings.followUpBehavior);
   const softwareKeyboard = useSoftwareKeyboardOpen();
   const { env, agent, sessionKey } = target;
   const [pages, setPages] = useState<string[]>([]);
@@ -396,31 +399,61 @@ export function OpenClawChatView(
   }, [before]);
   const canCompose = openClawAllows(target.scopes, "chat") && action.allowed && chat !== null;
   const writable = canCompose && action.online && !live.error;
-  const queueOnSend = Boolean(chat?.active && chat.sessionId && chat.inputCapabilities?.queue);
-  const send = (steer = false) => {
+  const { runId, running, canSteer, canResume } = openClawTurnControls(chat);
+  const hasContent = text.trim().length > 0 || media.attachments.length > 0;
+  const currentSession = { ...agent, sessionKey };
+  const stop = () => {
+    if (!writable || action.busy || !runId) return;
+    void action.submit({
+      ...currentSession,
+      kind: "stop",
+      ...(sessionId && { sessionId }),
+      runId,
+    });
+  };
+  const resume = () => {
+    if (!writable || action.busy || !sessionId || !canResume) return;
+    void action.submit({
+      ...currentSession,
+      kind: "outbox",
+      sessionId,
+      change: { action: "resume" },
+    });
+  };
+  const send = (alternateModifier = false) => {
     if (speech.blocksSubmission) return;
     const shortcut = commands.find((command) => text.trim() === "/" + command);
-    if (shortcut && !steer) {
+    if (shortcut) {
       runCommand(shortcut);
       return;
     }
     if (!writable || media.busy || delivery?.kind !== "send") return;
-    const input: typeof OpenClawOperate.Type =
-      queueOnSend && !steer && chat?.sessionId
-        ? {
-            ...agent,
-            sessionKey,
-            sessionId: chat.sessionId,
-            kind: "outbox",
-            change: { ...delivery, action: "enqueue" },
-          }
-        : { ...agent, sessionKey, ...delivery, ...(steer ? { queueMode: "steer" as const } : {}) };
+    const mode = resolveComposerDispatchMode({
+      running,
+      canSteer,
+      activeTurnDefault: followUpBehavior,
+      alternateModifier,
+    });
+    const input = openClawComposerSubmission(
+      currentSession,
+      delivery,
+      mode,
+      chat?.inputCapabilities?.queue === true,
+    );
     void action.submit(input, () => {
       media.clear();
       changeDraft({ draft: null, expectedRequest: delivery.requestId });
       setPages([]);
       following.current = true;
     });
+  };
+  const shortcutContext = {
+    editableFocus: true,
+    composerFocus: true,
+    draftThreadRoute: false,
+    turnRunning: running,
+    composerEmpty: !hasContent,
+    composerRequiresModifier: composerRequiresModifier(sendShortcut, text),
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" onDragOver={media.dragOver} onDrop={media.drop}>
@@ -491,7 +524,7 @@ export function OpenClawChatView(
               liveReplies={streaming}
               botLabel={target.botLabel}
               botAvatar={target.botAvatar}
-              activeRunIds={before ? undefined : chat?.activeRunIds}
+              activeRunIds={!before && runId ? [runId] : undefined}
               layout={view.layout}
               activityMode={view.activityMode}
               onReply={(message) => {
@@ -546,7 +579,7 @@ export function OpenClawChatView(
             ))}
           </div>
         )}
-        {chat?.sessionId && (
+        {chat && sessionId && (
           <OpenClawQueue
             chat={chat}
             disabled={!writable || action.busy}
@@ -554,7 +587,7 @@ export function OpenClawChatView(
               void action.submit({
                 ...agent,
                 sessionKey,
-                sessionId: queuedSessionId ?? chat.sessionId!,
+                sessionId: queuedSessionId ?? sessionId,
                 kind: "outbox",
                 change,
               })
@@ -563,7 +596,7 @@ export function OpenClawChatView(
               void action.submit({
                 ...agent,
                 sessionKey,
-                sessionId: chat.sessionId!,
+                sessionId,
                 kind: "pendingInput",
                 inputId,
                 action: kind,
@@ -628,19 +661,32 @@ export function OpenClawChatView(
                   disabled={action.busy || !canCompose || speech.freezesEditor}
                   onChange={(e) => editText(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (
-                      composerSubmissionIntentForKey({
-                        event: e.nativeEvent,
-                        keybindings,
-                        context: { editableFocus: true },
-                        isSoftwareKeyboardOpen: softwareKeyboard,
-                        isDraftThread: false,
-                        sendShortcut,
-                        prompt: text,
-                      }) === "foreground"
+                      writable &&
+                      runId &&
+                      resolveShortcutCommand(e.nativeEvent, keybindings, {
+                        context: shortcutContext,
+                      }) === "thread.stop"
                     ) {
                       e.preventDefault();
-                      send();
+                      if (!e.repeat) stop();
+                      return;
+                    }
+                    const intent = composerSubmissionIntentForKey({
+                      event: e.nativeEvent,
+                      keybindings,
+                      context: shortcutContext,
+                      isSoftwareKeyboardOpen: softwareKeyboard,
+                      isDraftThread: false,
+                      isRunning: running,
+                      sendShortcut,
+                      prompt: text,
+                    });
+                    if (intent === "foreground" || intent === "alternate") {
+                      e.preventDefault();
+                      if (canResume && !hasContent) resume();
+                      else send(intent === "alternate");
                     }
                   }}
                 />
@@ -684,84 +730,34 @@ export function OpenClawChatView(
                       </MenuPopup>
                     </Menu>
                   </div>
-                  {queueOnSend && chat?.inputCapabilities?.steer && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      disabled={
-                        !writable ||
-                        action.busy ||
-                        media.busy ||
-                        speech.blocksSubmission ||
-                        delivery?.kind !== "send"
-                      }
-                      onClick={() => send(true)}
-                    >
-                      {gt("Steer")}
-                    </Button>
-                  )}
-                  {chat?.active && (
-                    <span
-                      role="status"
-                      className="mr-auto inline-flex items-center gap-1 text-xs text-muted-foreground"
-                    >
-                      <LoaderCircleIcon className="size-3" />
-                      {gt("Running")}
-                    </span>
-                  )}
-                  {chat?.sessionId &&
-                    chat.activeRunIds.length > 1 &&
-                    chat.inputCapabilities?.queue && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        disabled={!writable || action.busy}
-                        onClick={() =>
-                          void action.submit({
-                            ...agent,
-                            sessionKey,
-                            sessionId: chat.sessionId!,
-                            kind: "stopAll",
-                          })
-                        }
-                      >
-                        {gt("Stop all runs")}
-                      </Button>
+                  <ComposerPrimaryActions
+                    key={sessionId ?? scopeKey}
+                    compact={false}
+                    canOperateThread={writable}
+                    isRunning={running}
+                    canInterrupt={runId !== null}
+                    runId={runId}
+                    followUpBehavior={followUpBehavior}
+                    canSteer={canSteer}
+                    alternateShortcutLabel={shortcutLabelForCommand(
+                      keybindings,
+                      "composer.sendAlternate",
+                      { context: shortcutContext },
                     )}
-                  {chat?.activeRunIds.map((runId, index) => (
-                    <Button
-                      key={runId}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                      disabled={!writable || action.busy}
-                      onClick={() =>
-                        void action.submit({
-                          kind: "stop",
-                          ...agent,
-                          sessionKey,
-                          ...(chat.sessionId ? { sessionId: chat.sessionId } : {}),
-                          runId,
-                        })
-                      }
-                    >
-                      <SquareIcon />
-                      {chat.activeRunIds.length === 1
-                        ? gt("Stop")
-                        : gt("Stop run {number}", { number: index + 1 })}
-                    </Button>
-                  ))}
-                  <ComposerSendButton
-                    type="submit"
-                    aria-label={queueOnSend ? gt("Queue message") : gt("Send")}
-                    title={queueOnSend ? gt("Queue message") : gt("Send")}
-                    disabled={!writable || action.busy || media.busy || delivery?.kind !== "send"}
-                    aria-busy={action.busy || undefined}
-                  >
-                    {action.busy ? <Spinner size="sm" aria-hidden="true" /> : null}
-                  </ComposerSendButton>
+                    isSendBusy={action.busy || media.busy || speech.blocksSubmission}
+                    sendDisabledReason={null}
+                    isEnvironmentUnavailable={!action.online}
+                    isPreparingWorktree={false}
+                    hasSendableContent={delivery?.kind === "send"}
+                    canResume={canResume && !hasContent}
+                    preserveComposerFocusOnPointerDown={softwareKeyboard}
+                    onSubmitMessage={(event) => {
+                      event.preventDefault();
+                      send(isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey);
+                    }}
+                    onResume={resume}
+                    onInterrupt={stop}
+                  />
                 </div>
               </div>
             </ComposerSurface.Main>

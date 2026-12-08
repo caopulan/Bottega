@@ -781,7 +781,11 @@ const make = Effect.gen(function* () {
             if (event.event === "chat") {
               const delta = openClawChatEvent(event.payload);
               if (delta?.state === "delta" && !input.before) {
-                if (delta.seq <= (seq.get(delta.runId) ?? -1)) return Option.none();
+                if (
+                  completedActivityRuns.has(delta.runId) ||
+                  delta.seq <= (seq.get(delta.runId) ?? -1)
+                )
+                  return Option.none();
                 seq.set(delta.runId, delta.seq);
                 return Option.some({
                   kind: "progress",
@@ -825,11 +829,22 @@ const make = Effect.gen(function* () {
                     .listing({ ...input, sessionId: snapshot.sessionId })
                     .pipe(Effect.mapError(toError))
                 : [];
+            const activeRunIds = snapshot.activeRunIds.filter(
+              (id) => !completedActivityRuns.has(id),
+            );
             return Option.some({
               kind: "snapshot",
-              chat: includePending
-                ? { ...snapshot, outbox: waiting }
-                : { ...snapshot, pendingInputs: [], outbox: [] },
+              chat: {
+                ...snapshot,
+                activeRunIds,
+                active:
+                  snapshot.active && (!snapshot.activeRunIds.length || activeRunIds.length > 0),
+                liveReplies: snapshot.liveReplies.filter(
+                  (reply) => !completedActivityRuns.has(reply.runId),
+                ),
+                pendingInputs: includePending ? (snapshot.pendingInputs ?? []) : [],
+                outbox: waiting,
+              },
             });
           }),
         ),
@@ -1005,13 +1020,19 @@ const make = Effect.gen(function* () {
       return { sessionKey: input.sessionKey, sessionId: null, runId: null };
     }
     const sentAt = yield* Clock.currentTimeMillis;
-    if (input.kind === "stopAll") {
-      yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
-      if (!openClawAllows(a.gateway.scopes, "chat"))
-        return yield* new OpenClawError({ reason: "forbidden" });
-      yield* outbox.pause(input).pipe(Effect.mapError(toError));
+    const resumesQueue =
+      input.kind === "send" && input.resumeQueue === true && input.queueMode !== "steer";
+    const result = yield* (input.kind === "stop" || input.kind === "stopAll") && input.sessionId
+      ? outbox.stop(a, { ...input, sessionId: input.sessionId }).pipe(Effect.mapError(toError))
+      : input.kind === "send" && resumesQueue && input.sessionId
+        ? outbox.send(a, { ...input, sessionId: input.sessionId }).pipe(Effect.mapError(toError))
+        : remote(() => a.operations.operate(input));
+    if (resumesQueue && result.sessionId) {
+      publish({
+        event: "t3.outbox.wake",
+        payload: { agentId: input.agentId, sessionKey: result.sessionKey },
+      });
     }
-    const result = yield* remote(() => a.operations.operate(input));
     if (input.kind === "send") {
       yield* work.sidebar
         .recordSend(input, `send:${input.requestId}`, sentAt)

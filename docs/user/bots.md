@@ -12,7 +12,9 @@ Choose **+ → New bot** with an administrator connection. Enter a display name 
 
 Open an assistant to resume its main conversation. The **+** next to the assistant starts a separate conversation. Pin conversations you visit often. **Show more** reveals older ones. **Settle** moves a conversation out of the active list and **Settled** lets you restore it.
 
-Send text, attach a file, paste or drop an image on desktop, or choose a photo or camera on mobile. The composer shows the attachments before sending. A changed or replaced Gateway session asks you to confirm the destination before sending a saved draft. Use the queue to manage a follow-up while the assistant is working. Items still held by T3 can be edited, reordered or removed. Once the Gateway accepts a message, its available actions depend on its state and the operations the Gateway supports. **Stop** and **Steer** target the current work.
+Send text, attach a file, paste or drop an image on desktop, or choose a photo or camera on mobile. A changed or replaced Gateway session asks you to confirm the destination before sending a saved draft.
+
+While the assistant is working, the composer uses your preference to queue a follow-up or steer the current turn when supported. **Stop** interrupts that turn and pauses messages still waiting in Bottega. Send a new message or choose **Resume thread** to continue the queue. You can edit, reorder or remove messages while Bottega holds them.
 
 The model and thinking controls apply to the current conversation. **Use agent default** clears an override. Setting a new default for the assistant is a separate administrator action. Supported thinking levels, context usage and compaction come from the Gateway. The conversation view controls the message layout and how much tool activity is visible. When a bot asks for approval, review the action and choose one of the decisions the Gateway offered for that request.
 

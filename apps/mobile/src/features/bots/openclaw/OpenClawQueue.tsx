@@ -1,4 +1,8 @@
 import type { OpenClawChat, OpenClawOutboxAction } from "@renaissancemind/contracts";
+import {
+  openClawQueuedInputs,
+  openClawTurnControls,
+} from "@renaissancemind/client-runtime/openClawChat";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -15,14 +19,15 @@ export function OpenClawQueue({
   chat: typeof OpenClawChat.Type;
   disabled: boolean;
   change: (op: typeof OpenClawOutboxAction.Type, sessionId?: string) => void;
-  pending: (id: string, action: "steer" | "remove" | "dismiss") => void;
+  pending: (id: string, action: "steer" | "remove") => void;
 }) {
   const gt = useGT();
   const [editing, setEditing] = useState<{ id: string; revision: number; text: string } | null>(
     null,
   );
-  const outbox = chat.outbox ?? [],
-    accepted = chat.pendingInputs ?? [];
+  const outbox = chat.outbox ?? [];
+  const accepted = openClawQueuedInputs(chat);
+  const { canSteer } = openClawTurnControls(chat);
   if (!outbox.length && !accepted.length) return null;
   return (
     <ScrollView
@@ -53,19 +58,15 @@ export function OpenClawQueue({
           ...(row.state !== "unknown" ? [{ id: "edit" as const, title: gt("Edit") }] : []),
           ...(i > 0 ? [{ id: "earlier" as const, title: gt("Move up") }] : []),
           ...(i < outbox.length - 1 ? [{ id: "later" as const, title: gt("Move down") }] : []),
-          ...(row.state === "queued" && chat.inputCapabilities?.steer
+          ...((row.state === "queued" && canSteer) ||
+          (!chat.active && (row.state === "queued" || row.state === "paused"))
             ? [{ id: "sendNow" as const, title: gt("Send now") }]
             : []),
-          ...(row.state === "failed" || row.state === "unknown" || row.state === "paused"
+          ...(row.state === "failed" || row.state === "unknown"
             ? [
                 {
                   id: "retry" as const,
-                  title:
-                    row.state === "unknown"
-                      ? gt("Check delivery")
-                      : row.state === "paused"
-                        ? gt("Resume")
-                        : gt("Retry"),
+                  title: row.state === "unknown" ? gt("Check delivery") : gt("Retry"),
                 },
               ]
             : []),
@@ -132,26 +133,20 @@ export function OpenClawQueue({
       {accepted.map((row) => (
         <View key={row.id} className="flex-row items-center gap-1">
           <AppText numberOfLines={2} className="flex-1">
-            {row.state === "queued"
-              ? gt("Queued on Gateway")
-              : row.state === "cancelled"
-                ? gt("Cancelled")
-                : gt("Interrupted")}{" "}
-            · {row.text}
+            {row.text}
           </AppText>
-          {row.canSteer && chat.inputCapabilities?.steer && (
+          {row.canSteer && canSteer && (
             <Button
               label={gt("Send now")}
               disabled={disabled}
               onPress={() => pending(row.id, "steer")}
             />
           )}
-          {((row.state === "queued" && row.runId) ||
-            (row.state !== "queued" && chat.inputCapabilities?.dismiss)) && (
+          {row.runId && (
             <Button
               label={gt("Remove")}
               disabled={disabled}
-              onPress={() => pending(row.id, row.state === "queued" ? "remove" : "dismiss")}
+              onPress={() => pending(row.id, "remove")}
             />
           )}
         </View>

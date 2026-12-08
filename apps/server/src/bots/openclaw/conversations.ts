@@ -19,6 +19,7 @@ import {
   GatewayTranscript,
   liveOpenClawActivity,
   projectOpenClawTranscript,
+  queuedOpenClawUserMessage,
 } from "./transcript.ts";
 import { hasOpenClawFailureNotice } from "./activity.ts";
 import { resolveOpenClawAttachments } from "./attachmentInputs.ts";
@@ -54,33 +55,21 @@ const SessionPage = Schema.Struct({
   hasMore: flag,
   nextOffset: integer,
 });
-const PendingInputMessage = Schema.Struct({
-  content: Schema.optional(Schema.Union([Schema.String, Schema.Array(Schema.Unknown)])),
-  text,
-});
-const PendingInputText = Schema.decodeUnknownOption(
-  Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
-);
-const decodePendingInputMessage = Schema.decodeUnknownOption(PendingInputMessage);
-function pendingInputText(raw: unknown) {
-  const message = decodePendingInputMessage(raw);
-  if (Option.isNone(message)) return "";
-  const { content, text: body } = message.value;
-  if (typeof content === "string") return content.slice(0, 32_000);
-  return (
-    body ??
-    content
-      ?.flatMap((part) => {
-        const decoded = PendingInputText(part);
-        return Option.isSome(decoded) ? [decoded.value.text] : [];
-      })
-      .join("\n") ??
-    ""
-  ).slice(0, 32_000);
-}
-const History = Schema.Struct({
+const InputReceipts = Schema.Struct({
   sessionKey: Schema.String,
   sessionId: text,
+  inputReceipts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        runId: Schema.String,
+        state: Schema.Literals(["pending", "consumed"]),
+        queued: flag,
+      }),
+    ),
+  ),
+});
+const History = Schema.Struct({
+  ...InputReceipts.fields,
   ...GatewayTranscript.fields,
   nextOffset: integer,
   hasMore: flag,
@@ -112,12 +101,14 @@ const History = Schema.Struct({
   ),
   pendingInputs: Schema.optional(
     Schema.Struct({
+      queuedCount: integer,
       items: Schema.Array(
         Schema.Struct({
           id: Schema.String,
           runId: text,
           message: Schema.Unknown,
           state: Schema.Literals(["queued", "cancelled", "interrupted"]),
+          queued: flag,
           steerNow: Schema.optional(Schema.Struct({ status: Schema.String })),
         }),
       ),
@@ -131,15 +122,44 @@ const CreateResult = Schema.Struct({
   runId: text,
 });
 const SendResult = Schema.Struct({ runId: Schema.String, status: text });
-const InputReceipts = Schema.Struct({
-  sessionKey: Schema.String,
-  sessionId: text,
-  inputReceipts: Schema.optional(
-    Schema.Array(
-      Schema.Struct({ runId: Schema.String, state: Schema.Literals(["pending", "consumed"]) }),
-    ),
-  ),
-});
+const AbortResult = Schema.Struct({ aborted: Schema.Boolean });
+type PendingInputs = NonNullable<typeof History.Type.pendingInputs>;
+
+function waitingInput(item: PendingInputs["items"][number], pending: PendingInputs) {
+  return item.state === "queued" && (pending.queuedCount == null || item.queued === true);
+}
+
+function runningIds(history: typeof History.Type) {
+  if (history.inFlightRun) return [history.inFlightRun.runId];
+  if (history.sessionInfo?.status === "queued") return [];
+  const pending = history.pendingInputs;
+  const waiting = pending?.items.filter((item) => waitingInput(item, pending)) ?? [];
+  // The Gateway returns at most one page of pending inputs. IDs beyond it may still be queued.
+  if (pending?.queuedCount != null && pending.queuedCount > waiting.length) return [];
+  const inactive = new Set([
+    ...waiting.map((item) => item.runId),
+    ...(pending?.items.filter((item) => item.state !== "queued").map((item) => item.runId) ?? []),
+  ]);
+  return (history.sessionInfo?.activeRunIds ?? []).filter((id) => !inactive.has(id));
+}
+
+function queuedUserInputs(pending: PendingInputs | undefined) {
+  if (!pending) return [];
+  return pending.items.flatMap((item) => {
+    if (!waitingInput(item, pending)) return [];
+    const body = queuedOpenClawUserMessage(item.message);
+    if (body === null) return [];
+    return [
+      {
+        id: item.id,
+        ...(item.runId ? { runId: item.runId } : {}),
+        state: "queued" as const,
+        text: body,
+        canSteer: item.steerNow?.status === "available",
+      },
+    ];
+  });
+}
 const Describe = Schema.Struct({ session: Schema.NullOr(Session) });
 const PendingQuestion = Schema.Struct({
   id: Schema.String,
@@ -381,7 +401,7 @@ export function makeConversations(
       hasMore: false,
     };
   }
-  async function observe(target: Target, limit: number, offset = 0) {
+  async function observe(target: Target, limit: number, offset = 0, inputRunId?: string) {
     scopedKey(target.agentId, target.sessionKey);
     const history = read(
       History,
@@ -390,6 +410,7 @@ export function makeConversations(
         sessionKey: target.sessionKey,
         limit,
         ...(offset ? { offset } : {}),
+        ...(inputRunId ? { inputRunIds: [inputRunId] } : {}),
         maxBytes: 196_608,
         maxChars: 32_000,
         toolResultMaxChars: 2_048,
@@ -460,16 +481,15 @@ export function makeConversations(
       observe(input, input.limit ?? 60, pageOffset(input.before)),
       includePending ? pending(input) : { prompts: [], approvals: [] },
     ]);
-    const activeRunIds = new Set(h.sessionInfo?.activeRunIds ?? []);
-    if (h.inFlightRun) activeRunIds.add(h.inFlightRun.runId);
+    const activeRunIds = runningIds(h);
     const failureNotice = hasOpenClawFailureNotice(h.sessionInfo ?? {});
     const attachmentLimits = inputHost?.attachmentLimits?.();
     return {
       sessionKey: h.sessionKey,
       sessionId: h.sessionId ?? null,
       messages: projectOpenClawTranscript(h),
-      activeRunIds: [...activeRunIds],
-      active: activeRunIds.size > 0 || h.sessionInfo?.hasActiveRun === true,
+      activeRunIds: activeRunIds.length === 1 ? activeRunIds : [],
+      active: activeRunIds.length > 0 || h.sessionInfo?.hasActiveRun === true,
       ...(inputHost && {
         inputCapabilities: {
           attachments: inputHost.supports("chat.send"),
@@ -481,13 +501,7 @@ export function makeConversations(
           steer: inputHost.supports("chat.steerNow"),
           dismiss: inputHost.supports("chat.pendingInputs.dismiss"),
         },
-        pendingInputs: (h.pendingInputs?.items ?? []).map((item) => ({
-          id: item.id,
-          ...(item.runId ? { runId: item.runId } : {}),
-          state: item.state,
-          text: pendingInputText(item.message),
-          canSteer: item.steerNow?.status === "available",
-        })),
+        pendingInputs: queuedUserInputs(h.pendingInputs),
       }),
       ...(h.sessionInfo && (h.sessionInfo.unread || failureNotice) && h.sessionId && !input.before
         ? {
@@ -681,7 +695,7 @@ export function makeConversations(
       case "send":
         return send(input, ownedBy);
       case "pendingInput": {
-        const history = await observe(target, 1);
+        const history = await observe(target, 60);
         if (history.sessionId !== input.sessionId) throw invalid("conflict");
         const item = history.pendingInputs?.items.find((entry) => entry.id === input.inputId);
         if (!item) throw invalid("conflict");
@@ -705,8 +719,13 @@ export function makeConversations(
               throw invalid("conflict");
           } else {
             const result = read(
-              Schema.Struct({ aborted: Schema.Boolean }),
-              await request("chat.abort", { ...target, runId: item.runId, userInitiated: true }),
+              AbortResult,
+              await request("chat.abort", {
+                ...target,
+                runId: item.runId,
+                userInitiated: true,
+                ...(history.pendingInputs?.queuedCount != null && { discardPendingInput: true }),
+              }),
             );
             if (!result.aborted) throw invalid("conflict");
           }
@@ -714,16 +733,31 @@ export function makeConversations(
         return receipt;
       }
       case "stop": {
-        await request("chat.abort", { ...target, runId: input.runId });
-        return { ...receipt, runId: input.runId };
+        const history = await observe(target, 20, 0, input.runId);
+        const pending = history.pendingInputs;
+        if (
+          history.inFlightRun?.runId !== input.runId &&
+          (history.sessionInfo?.status === "queued" ||
+            history.inputReceipts?.some((entry) => entry.runId === input.runId && entry.queued) ||
+            pending?.items.some(
+              (entry) =>
+                entry.runId === input.runId &&
+                (entry.state !== "queued" || waitingInput(entry, pending)),
+            ))
+        )
+          return receipt;
+        const result = read(
+          AbortResult,
+          await request("chat.abort", { ...target, runId: input.runId, userInitiated: true }),
+        );
+        return result.aborted ? { ...receipt, runId: input.runId } : receipt;
       }
       case "stopAll": {
-        const state = await observe(target, 1);
-        if (state.sessionId !== input.sessionId) throw invalid("conflict");
-        const ids = new Set(state.sessionInfo?.activeRunIds ?? []);
-        if (state.inFlightRun?.runId) ids.add(state.inFlightRun.runId);
+        const state = await observe(target, 20);
         await Promise.all(
-          [...ids].map((runId) => request("chat.abort", { ...target, runId, userInitiated: true })),
+          runningIds(state).map((runId) =>
+            request("chat.abort", { ...target, runId, userInitiated: true }),
+          ),
         );
         return receipt;
       }

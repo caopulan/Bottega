@@ -14,11 +14,13 @@ import type {
   OpenClawDirectoryAgent,
   OpenClawChat,
   OpenClawChatUpdate,
+  OpenClawOperate,
   OpenClawSessions,
   EnvironmentId,
   ThreadId,
   OpenClawSessionRef,
 } from "@renaissancemind/contracts";
+import type { ComposerDispatchMode } from "./state/composerDispatch.ts";
 import {
   isRecentSidebarActivity,
   selectSidebarProjectThreadPage,
@@ -352,12 +354,74 @@ export function prepareOpenClawDraft(
   };
 }
 
+type LiveChat = typeof OpenClawChat.Type;
+
+export function openClawQueuedInputs(chat: LiveChat) {
+  return (chat.pendingInputs ?? []).filter((entry) => entry.state === "queued");
+}
+
+function currentOpenClawRunId(chat: LiveChat | null | undefined) {
+  return (
+    chat?.liveReplies[0]?.runId ??
+    chat?.activeRunIds.find((id) => !chat.pendingInputs?.some((entry) => entry.runId === id)) ??
+    null
+  );
+}
+
+export function openClawTurnControls(chat: LiveChat | null | undefined) {
+  const runId = currentOpenClawRunId(chat);
+  const running = runId !== null;
+  const held = chat?.outbox?.some(
+    (entry) => entry.state === "paused" && entry.sessionId === chat.sessionId,
+  );
+  return {
+    runId,
+    running,
+    canSteer:
+      runId !== null &&
+      chat?.inputCapabilities?.steer === true &&
+      !held &&
+      !chat.approvals.length &&
+      !chat.questions.length,
+    canResume: !running && !chat?.active && held === true,
+  };
+}
+
+export function openClawComposerSubmission(
+  target: typeof OpenClawSessionRef.Type,
+  draft: Extract<ReturnType<typeof prepareOpenClawDraft>, { kind: "send" }>,
+  mode: ComposerDispatchMode,
+  queueAvailable: boolean,
+): typeof OpenClawOperate.Type {
+  const { sessionId, ...message } = draft;
+  if (mode === "queue" && queueAvailable && sessionId) {
+    return {
+      ...target,
+      sessionId,
+      kind: "outbox",
+      change: { ...message, action: "enqueue" },
+    };
+  }
+  return {
+    ...target,
+    ...draft,
+    ...(mode === "steer"
+      ? { queueMode: "steer" }
+      : {
+          ...(mode === "queue" && queueAvailable && { queueMode: "followup" }),
+          ...(sessionId && { resumeQueue: true }),
+        }),
+  };
+}
+
 export function reduceOpenClawChat(
   current: typeof OpenClawChat.Type | null,
   update: typeof OpenClawChatUpdate.Type,
 ): typeof OpenClawChat.Type | null {
   if (update.kind === "snapshot") return update.chat;
   if (!current) return null;
+  const runId = currentOpenClawRunId(current);
+  if (runId !== null && runId !== update.runId) return current;
   const prior = current.liveReplies.find((reply) => reply.runId === update.runId);
   const text = ((update.replace ? "" : (prior?.text ?? "")) + update.text).slice(-128_000);
   const next = {
@@ -376,12 +440,8 @@ export function reduceOpenClawChat(
   return {
     ...current,
     active: true,
-    activeRunIds: current.activeRunIds.includes(update.runId)
-      ? current.activeRunIds
-      : [...current.activeRunIds, update.runId],
-    liveReplies: prior
-      ? current.liveReplies.map((reply) => (reply === prior ? next : reply))
-      : [...current.liveReplies, next],
+    activeRunIds: [update.runId],
+    liveReplies: [next],
   };
 }
 

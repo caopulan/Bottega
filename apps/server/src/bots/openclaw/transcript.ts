@@ -472,6 +472,14 @@ function publicText(content: unknown) {
     .join("\n");
 }
 
+export function queuedOpenClawUserMessage(raw: unknown) {
+  const message = Option.getOrUndefined(decodeMessage(raw));
+  if (message?.role !== "user" || message.display === false) return null;
+  const provenance = Option.getOrUndefined(inputProvenance(message.provenance));
+  if (provenance?.kind === "internal_system" || provenance?.kind === "inter_session") return null;
+  return clip(publicText(message.content) || message.text || "", 32_000);
+}
+
 function isText(type: string) {
   return type === "text" || type === "input_text" || type === "output_text";
 }

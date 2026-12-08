@@ -15,15 +15,19 @@ import {
   openClawTimelineBlocks,
   openClawAttachmentDownload,
   openClawAttachmentRequest,
+  timelineWithLiveReplies,
 } from "./openClawTranscript.ts";
 import {
   editOpenClawDraft,
   makeOpenClawComposerRequests,
   openClawChatDraft,
+  openClawComposerSubmission,
   openClawDirectMessage,
   openClawDirectoryRows,
   openClawMainSessionKey,
   openClawSessionRows,
+  openClawQueuedInputs,
+  openClawTurnControls,
   selectOpenClawSessionPage,
   prepareOpenClawDraft,
   reduceOpenClawChat,
@@ -555,18 +559,24 @@ it("sends the original mention to the agent's main conversation with its T3 sour
   });
 });
 
-it("keeps interleaved runs separate and restores the Gateway snapshot after reconnect", () => {
+it("shows one current turn and leaves only waiting user messages in the queue", () => {
   const history: typeof OpenClawChat.Type = {
     sessionKey: "agent:main:work",
     sessionId: "session",
     messages: [],
-    activeRunIds: [],
-    active: false,
+    activeRunIds: ["two", "cancelled", "one"],
+    active: true,
     liveReplies: [],
+    pendingInputs: [
+      { id: "queued", runId: "two", text: "Later", state: "queued", canSteer: true },
+      { id: "terminal", runId: "cancelled", text: "", state: "cancelled", canSteer: false },
+    ],
     earlier: null,
     questions: [],
     approvals: [],
   };
+  expect(openClawTurnControls(history).runId).toBe("one");
+  expect(openClawQueuedInputs(history).map((item) => item.text)).toEqual(["Later"]);
   const first = reduceOpenClawChat(history, {
     kind: "progress",
     runId: "one",
@@ -585,11 +595,39 @@ it("keeps interleaved runs separate and restores the Gateway snapshot after reco
     text: " again",
     replace: false,
   });
-  expect(continued?.liveReplies).toEqual([
-    { runId: "one", text: "hello again" },
-    { runId: "two", text: "world" },
+  expect(continued?.liveReplies).toEqual([{ runId: "one", text: "hello again" }]);
+  expect(timelineWithLiveReplies([], continued?.liveReplies, ["one", "two"])).toMatchObject([
+    { runId: "one", text: "hello again", streaming: true },
   ]);
-  expect(reduceOpenClawChat(continued, { kind: "snapshot", chat: history })).toBe(history);
+  const next = { ...history, activeRunIds: ["three"], pendingInputs: [] };
+  expect(reduceOpenClawChat(continued, { kind: "snapshot", chat: next })).toBe(next);
+});
+
+it("keeps the same draft identity for send, queue and steer", () => {
+  const target = { bindingId: "gateway", agentId: "main", sessionKey: "agent:main:main" };
+  const draft = {
+    kind: "send" as const,
+    sessionId: "session",
+    requestId: "draft",
+    text: "Follow up",
+    replyToId: "reply",
+  };
+  expect(openClawComposerSubmission(target, draft, "auto", true)).toEqual({
+    ...target,
+    ...draft,
+    resumeQueue: true,
+  });
+  expect(openClawComposerSubmission(target, draft, "queue", true)).toMatchObject({
+    ...target,
+    kind: "outbox",
+    sessionId: "session",
+    change: { action: "enqueue", requestId: "draft", text: "Follow up", replyToId: "reply" },
+  });
+  expect(openClawComposerSubmission(target, draft, "steer", true)).toEqual({
+    ...target,
+    ...draft,
+    queueMode: "steer",
+  });
 });
 
 it("requires a new session to be accepted before sending an offline draft", () => {

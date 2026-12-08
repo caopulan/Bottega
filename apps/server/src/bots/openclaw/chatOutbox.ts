@@ -21,6 +21,8 @@ import type { ActiveGateway } from "./assignments.ts";
 import { mapGatewayError } from "./gateway.ts";
 
 type Command = Extract<typeof OpenClawOperate.Type, { kind: "outbox" }>;
+type Send = Extract<typeof OpenClawOperate.Type, { kind: "send" }>;
+type Stop = Extract<typeof OpenClawOperate.Type, { kind: "stop" | "stopAll" }>;
 export type OutboxTarget = Pick<Command, "bindingId" | "agentId" | "sessionKey" | "sessionId">;
 type Target = OutboxTarget;
 type Item = NonNullable<typeof OpenClawChat.Type.outbox>[number];
@@ -38,6 +40,8 @@ type Row = {
 };
 const live = (row: Row): row is Row & { state: Item["state"] } =>
   row.state !== "sent" && row.state !== "removed";
+const deliveryUnconfirmed = (error: OpenClawError) =>
+  ["unknown_delivery", "disconnected", "unavailable"].includes(error.reason);
 const files = Schema.fromJsonString(OpenClawInputAttachments);
 const encode = Schema.encodeSync(files);
 const decode = Schema.decodeUnknownSync(files);
@@ -69,6 +73,18 @@ export const makeChatOutbox = Effect.gen(function* () {
     sql`binding_id=${t.bindingId} AND agent_id=${t.agentId} AND session_key=${t.sessionKey} AND session_id=${t.sessionId}`;
   const rows = (t: Target) =>
     sql<Row>`SELECT * FROM openclaw_chat_outbox WHERE ${where(t)} AND state NOT IN ('sent','removed') ORDER BY position,id`;
+  const resume = (t: Target) =>
+    sql`UPDATE openclaw_chat_outbox SET state='queued',revision=revision+1 WHERE ${where(t)} AND state='paused'`;
+  const currentChat = (active: ActiveGateway, target: Target) =>
+    Effect.tryPromise({
+      try: () => active.operations.chat({ ...target, limit: 1 }, false),
+      catch: mapGatewayError,
+    }).pipe(
+      Effect.filterOrFail(
+        (chat) => chat.sessionId === target.sessionId,
+        () => new OpenClawError({ reason: "conflict" }),
+      ),
+    );
   const listing = Effect.fn("OpenClawOutbox.list")(function* (t: Target) {
     const result =
       yield* sql<Row>`SELECT * FROM openclaw_chat_outbox WHERE binding_id=${t.bindingId} AND agent_id=${t.agentId} AND session_key=${t.sessionKey} AND state NOT IN ('sent','removed') ORDER BY (session_id=${t.sessionId}) DESC,position,id`;
@@ -101,19 +117,16 @@ export const makeChatOutbox = Effect.gen(function* () {
     active: ActiveGateway,
     target: Target,
     row: Row,
-    steer: boolean,
+    sendNow: boolean,
   ) {
     const exact = yield* owner(target, row.id);
     const contentKey = yield* inputKey(exact, row);
+    const current = yield* currentChat(active, target);
+    if (current.active && !sendNow) return false;
+    const steer = current.active && sendNow;
+    if (steer && row.state === "paused") return yield* new OpenClawError({ reason: "conflict" });
     if (steer && !active.gateway.supports("chat.steerNow"))
       return yield* new OpenClawError({ reason: "unsupported" });
-    const current = yield* Effect.tryPromise({
-      try: () => active.operations.chat({ ...target, limit: 1 }, false),
-      catch: mapGatewayError,
-    });
-    if (current.sessionId !== target.sessionId)
-      return yield* new OpenClawError({ reason: "conflict" });
-    if (current.active && !steer) return false;
     const key = sql`${where(target)} AND id=${row.id}`;
     yield* sql`UPDATE openclaw_chat_outbox SET state='sending',error=NULL WHERE ${key}`;
     const outcome = yield* Effect.result(
@@ -136,11 +149,12 @@ export const makeChatOutbox = Effect.gen(function* () {
     );
     if (outcome._tag === "Failure") {
       const err = outcome.failure;
-      const unknown = ["unknown_delivery", "disconnected", "unavailable"].includes(err.reason);
+      const unknown = deliveryUnconfirmed(err);
       yield* sql`UPDATE openclaw_chat_outbox SET state=${unknown ? "unknown" : "failed"},error=${err.message} WHERE ${key}`;
       return true;
     }
     yield* markSent(target, row);
+    if (sendNow && !steer) yield* resume(target);
     return true;
   });
   const change = Effect.fn("OpenClawOutbox.change")(function* (
@@ -151,6 +165,12 @@ export const makeChatOutbox = Effect.gen(function* () {
     return yield* lock.withLock(
       outboxTargetKey(target),
       Effect.gen(function* () {
+        if (op.action === "resume") {
+          const current = yield* currentChat(active, target);
+          if (current.active) return yield* new OpenClawError({ reason: "conflict" });
+          yield* resume(target);
+          return;
+        }
         const id = op.action === "enqueue" ? op.requestId : op.itemId;
         const key = sql`${where(target)} AND id=${id}`;
         const [row] = yield* sql<Row>`SELECT * FROM openclaw_chat_outbox WHERE ${key}`;
@@ -171,20 +191,20 @@ export const makeChatOutbox = Effect.gen(function* () {
               return yield* new OpenClawError({ reason: "conflict" });
             return;
           }
-          const current = yield* Effect.tryPromise({
-            try: () => active.operations.chat({ ...target, limit: 1 }, false),
-            catch: mapGatewayError,
-          });
-          if (current.sessionId !== target.sessionId)
-            return yield* new OpenClawError({ reason: "conflict" });
+          yield* currentChat(active, target);
           const pending = yield* rows(target);
           if (pending.length >= 100) return yield* new OpenClawError({ reason: "invalid" });
           const owned = yield* owner(target, id);
           const attachments = yield* claimOpenClawAttachments(owned, id, submitted).pipe(
             Effect.provideContext(claimContext),
           );
-          yield* sql`INSERT INTO openclaw_chat_outbox(binding_id,agent_id,session_key,session_id,id,position,revision,text,attachments,reply_to,signature,state)
-          VALUES(${target.bindingId},${target.agentId},${target.sessionKey},${target.sessionId},${id},${(pending.at(-1)?.position ?? 0) + 1},0,${op.text},${encode(attachments)},${op.replyToId ?? null},${signature},'queued')`;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`INSERT INTO openclaw_chat_outbox(binding_id,agent_id,session_key,session_id,id,position,revision,text,attachments,reply_to,signature,state)
+              VALUES(${target.bindingId},${target.agentId},${target.sessionKey},${target.sessionId},${id},${(pending.at(-1)?.position ?? 0) + 1},0,${op.text},${encode(attachments)},${op.replyToId ?? null},${signature},'queued')`;
+              yield* resume(target);
+            }),
+          );
           return;
         }
         if (op.action === "remove" && row?.state === "removed") return;
@@ -207,7 +227,8 @@ export const makeChatOutbox = Effect.gen(function* () {
               yield* markSent(target, row);
               return;
             }
-            yield* sql`UPDATE openclaw_chat_outbox SET state='queued',error=NULL WHERE ${key}`;
+            if (row.state === "paused") yield* resume(target);
+            else yield* sql`UPDATE openclaw_chat_outbox SET state='queued',error=NULL WHERE ${key}`;
           } else yield* deliver(active, target, row, true);
         } else if (op.action === "edit") {
           if (row.state === "unknown" || (!op.text.trim() && !decode(row.attachments).length))
@@ -253,12 +274,53 @@ export const makeChatOutbox = Effect.gen(function* () {
     Row & Target
   >`SELECT *,binding_id AS bindingId, agent_id AS agentId, session_key AS sessionKey, session_id AS sessionId FROM openclaw_chat_outbox WHERE state IN ('sent','removed') AND attachments<>'[]'`;
   for (const row of finished) yield* release(row, row);
-  const pause = (t: Target) =>
-    lock.withLock(
-      outboxTargetKey(t),
-      sql`UPDATE openclaw_chat_outbox SET state='paused',revision=revision+1 WHERE ${where(t)} AND state='queued'`.pipe(
-        Effect.asVoid,
-      ),
+  const stop = Effect.fn("OpenClawOutbox.stop")(function* (
+    active: ActiveGateway,
+    input: Stop & Target,
+  ) {
+    return yield* lock.withLock(
+      outboxTargetKey(input),
+      Effect.gen(function* () {
+        const outcome = yield* Effect.result(
+          Effect.tryPromise({
+            try: () => active.operations.operate(input),
+            catch: mapGatewayError,
+          }),
+        );
+        const hold =
+          outcome._tag === "Success"
+            ? input.kind === "stopAll" || outcome.success.runId !== null
+            : deliveryUnconfirmed(outcome.failure);
+        if (hold)
+          yield* sql`UPDATE openclaw_chat_outbox SET state='paused',revision=revision+1 WHERE ${where(input)} AND state='queued'`;
+        if (outcome._tag === "Failure") return yield* outcome.failure;
+        return outcome.success;
+      }).pipe(Effect.uninterruptible),
     );
-  return { listing, change, targets, drain, pause };
+  });
+  const send = Effect.fn("OpenClawOutbox.send")(function* (
+    active: ActiveGateway,
+    input: Send & Target,
+  ) {
+    return yield* lock.withLock(
+      outboxTargetKey(input),
+      Effect.gen(function* () {
+        const [held] =
+          yield* sql`SELECT 1 FROM openclaw_chat_outbox WHERE ${where(input)} AND state='paused' LIMIT 1`;
+        const alreadyReceived = held
+          ? yield* Effect.tryPromise({
+              try: () => active.operations.receivedInput(input, input.requestId),
+              catch: mapGatewayError,
+            })
+          : false;
+        const receipt = yield* Effect.tryPromise({
+          try: () => active.operations.operate(input),
+          catch: mapGatewayError,
+        });
+        if (held && !alreadyReceived) yield* resume(input);
+        return receipt;
+      }),
+    );
+  });
+  return { listing, change, targets, drain, stop, send };
 });

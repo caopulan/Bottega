@@ -4,20 +4,23 @@ import {
   editOpenClawDraft,
   openClawChatViewOptions,
   openClawComposerCommandMatches,
+  openClawComposerSubmission,
+  openClawTurnControls,
   type OpenClawComposerCommand,
   prepareOpenClawDraft,
   openClawChatDraft,
 } from "@renaissancemind/client-runtime/openClawChat";
+import { type ActiveTurnComposerAction } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   openClawAllows,
   type EnvironmentId,
-  type OpenClawOperate,
   type OpenClawAgentAvatar,
   type OpenClawQuestion,
   type OpenClawSessionRef,
 } from "@renaissancemind/contracts";
-import { useGT } from "gt-react-native";
+import { AsyncResult } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, type ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -28,12 +31,17 @@ import {
   COMPOSER_BOTTOM_GUTTER,
 } from "../../../components/ComposerSurface";
 import { ComposerActionButton } from "../../../components/ComposerToolbar";
+import * as Dialog from "../../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { uuidv4 } from "../../../lib/uuid";
+import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../../../lib/followUpBehavior";
+import { useStableCallback } from "../../../lib/useStableCallback";
+import { ComposerSendAction } from "../../threads/ComposerSendAction";
+import { resolveComposerSendPresentation } from "../../threads/composerSendPresentation";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 import { useBotTranscriptViewport } from "./useBotTranscriptViewport";
@@ -44,6 +52,7 @@ import { useVoiceInputController } from "../../voice-input/useVoiceInputControll
 import { useOpenClawNavigation } from "./controls";
 import { Menu } from "../../../components/ui/Menu";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { mobilePreferencesAtom } from "../../../state/preferences";
 import { useEnvironmentQuery } from "../../../state/query";
 import { useAppActive } from "../../../lib/appState";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -150,6 +159,12 @@ export function OpenClawChatView({
   botAvatar?: OpenClawAgentAvatar | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
+  const followUpBehavior = useAtomValue(mobilePreferencesAtom, (result) =>
+    AsyncResult.isSuccess(result)
+      ? (result.value.followUpBehavior ?? DEFAULT_FOLLOW_UP_BEHAVIOR)
+      : DEFAULT_FOLLOW_UP_BEHAVIOR,
+  );
   const draftAtom = openClawChatDraft(env, target);
   const go = useOpenClawNavigation(env);
   const controlsAvailable =
@@ -314,24 +329,66 @@ export function OpenClawChatView({
     }
   };
   const delivery = prepareOpenClawDraft(draft, c, media.attachments);
-  const queueOnSend = Boolean(c?.active && c.sessionId && c.inputCapabilities?.queue);
-  const send = (steer = false) => {
+  const { runId, running, canSteer, canResume } = openClawTurnControls(c);
+  const hasContent = Boolean(draft?.text.trim() || media.attachments.length);
+  const showStop = runId !== null && !hasContent;
+  const showResume = canResume && !hasContent;
+  const writable = chat && !q.error && !before;
+  const destination = { ...target, ...(sessionId && { sessionId }) };
+  const stopTarget = runId && JSON.stringify([scopeKey, sessionId, runId]);
+  const confirmedStopTarget = useRef<string | null>(null);
+  const stop = useStableCallback((expected: string) => {
+    if (!writable || cmd.busy || !runId || stopTarget !== expected) return;
+    confirmedStopTarget.current = expected;
+    void cmd.run({ ...destination, kind: "stop", runId });
+  });
+  const requestStop = () => {
+    if (!stopTarget || !writable || cmd.busy) return;
+    if (confirmedStopTarget.current === stopTarget) {
+      stop(stopTarget);
+      return;
+    }
+    Dialog.confirm({
+      title: gt("Stop agent?"),
+      message: gt("Stop {label}?", { label: botLabel }),
+      confirmText: gt("Stop", { $context: "verb, confirm button" }),
+      destructive: true,
+      onConfirm: () => stop(stopTarget),
+    });
+  };
+  const resume = () => {
+    if (!writable || cmd.busy || !sessionId || !canResume) return;
+    void cmd.run({ ...target, sessionId, kind: "outbox", change: { action: "resume" } });
+  };
+  const sendPresentation = resolveComposerSendPresentation(
+    {
+      editingQueuedMessage: false,
+      running,
+      canSteer,
+      followUpBehavior,
+      deliveryDeferred: false,
+    },
+    messages,
+  );
+  const send = (followUp?: ActiveTurnComposerAction) => {
     if (voice.blocksSubmission) return;
     const shortcut = commands.find((command) => draft?.text.trim() === "/" + command);
-    if (shortcut && !steer) {
+    if (shortcut) {
       runCommand(shortcut);
       return;
     }
-    if (!chat || before || q.error || media.busy || delivery?.kind !== "send") return;
-    const command: typeof OpenClawOperate.Type =
-      queueOnSend && !steer && c?.sessionId
-        ? {
-            ...target,
-            sessionId: c.sessionId,
-            kind: "outbox",
-            change: { ...delivery, action: "enqueue" },
-          }
-        : { ...target, ...delivery, ...(steer ? { queueMode: "steer" as const } : {}) };
+    if (!writable || media.busy || delivery?.kind !== "send") return;
+    const mode = running
+      ? canSteer
+        ? (followUp ?? sendPresentation.action ?? "queue")
+        : "queue"
+      : "auto";
+    const command = openClawComposerSubmission(
+      target,
+      delivery,
+      mode,
+      c?.inputCapabilities?.queue === true,
+    );
     void cmd.run(command, () => {
       media.clear();
       changeDraft({ draft: null, expectedRequest: delivery.requestId });
@@ -339,7 +396,6 @@ export function OpenClawChatView({
     });
   };
 
-  const destination = { ...target, ...(c?.sessionId ? { sessionId: c.sessionId } : {}) };
   const followLatest = () => {
     viewport.refresh();
     if (atEnd.current && !before) scroll.current?.scrollToEnd({ animated: false });
@@ -410,7 +466,7 @@ export function OpenClawChatView({
               botLabel={botLabel}
               botAvatar={botAvatar}
               viewport={viewport}
-              activeRunIds={before ? undefined : c?.activeRunIds}
+              activeRunIds={!before && runId ? [runId] : undefined}
               activityMode={view.activityMode}
               layout={view.layout}
               onReply={(message) => {
@@ -430,9 +486,6 @@ export function OpenClawChatView({
             />
             {!before && (
               <>
-                {!c.activeRunIds.length && !c.liveReplies.length && c.active ? (
-                  <Notice text={gt("Running…")} />
-                ) : null}
                 {c.questions.map((question) => (
                   <QuestionForm
                     key={question.id}
@@ -500,14 +553,14 @@ export function OpenClawChatView({
             ))}
           </View>
         )}
-        {c?.sessionId && !before && (
+        {c && sessionId && !before && (
           <OpenClawQueue
             chat={c}
             disabled={!chat || cmd.busy}
             change={(change, queuedSessionId) =>
               void cmd.run({
                 ...target,
-                sessionId: queuedSessionId ?? c.sessionId!,
+                sessionId: queuedSessionId ?? sessionId,
                 kind: "outbox",
                 change,
               })
@@ -515,7 +568,7 @@ export function OpenClawChatView({
             pending={(inputId, action) =>
               void cmd.run({
                 ...target,
-                sessionId: c.sessionId!,
+                sessionId,
                 kind: "pendingInput",
                 inputId,
                 action,
@@ -613,37 +666,6 @@ export function OpenClawChatView({
                 <AppText className="text-xs">{gt("View")}</AppText>
               </Pressable>
             </Menu>
-            {queueOnSend && c?.inputCapabilities?.steer && (
-              <Button
-                label={gt("Steer")}
-                disabled={cmd.busy || media.busy || delivery?.kind !== "send"}
-                onPress={() => send(true)}
-              />
-            )}
-            {chat && c?.sessionId && c.activeRunIds.length > 1 && c.inputCapabilities?.queue && (
-              <Button
-                size="compact"
-                label={gt("Stop all runs")}
-                disabled={cmd.busy}
-                onPress={() =>
-                  void cmd.run({ ...target, sessionId: c.sessionId!, kind: "stopAll" })
-                }
-              />
-            )}
-            {chat &&
-              c?.activeRunIds.map((runId, index) => (
-                <Button
-                  key={runId}
-                  icon="stop.fill"
-                  label={
-                    c.activeRunIds.length === 1
-                      ? gt("Stop")
-                      : gt("Stop run {number}", { number: index + 1 })
-                  }
-                  disabled={cmd.busy}
-                  onPress={() => void cmd.run({ ...destination, kind: "stop", runId })}
-                />
-              ))}
           </View>
           <View className="flex-row items-center gap-1 pl-4 pr-1">
             <AppTextInput
@@ -658,7 +680,24 @@ export function OpenClawChatView({
               onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
               editable={!cmd.busy && !voice.freezesEditor}
             />
-            {cmd.busy ? (
+            {showStop ? (
+              <ComposerActionButton
+                accessibilityLabel={gt("Stop agent")}
+                size={chrome.usesLargeControls ? "large" : "regular"}
+                icon="stop.fill"
+                variant="danger"
+                disabled={!writable || cmd.busy}
+                onPress={requestStop}
+              />
+            ) : showResume ? (
+              <ComposerActionButton
+                accessibilityLabel={gt("Resume thread")}
+                size={chrome.usesLargeControls ? "large" : "regular"}
+                icon="play"
+                disabled={!writable || cmd.busy}
+                onPress={resume}
+              />
+            ) : cmd.busy ? (
               <View className="size-11 items-center justify-center">
                 <AppActivityIndicator
                   accessibilityLabel={gt("Sending…")}
@@ -666,13 +705,14 @@ export function OpenClawChatView({
                 />
               </View>
             ) : (
-              <ComposerActionButton
-                accessibilityLabel={queueOnSend ? gt("Queue message") : gt("Send")}
+              <ComposerSendAction
+                accessibilityLabel={sendPresentation.label}
                 size={chrome.usesLargeControls ? "large" : "regular"}
-                icon="arrow.up"
-                variant="primary"
-                disabled={!chat || !!q.error || !!before || media.busy || delivery?.kind !== "send"}
-                onPress={() => send()}
+                presentation={sendPresentation}
+                disabled={
+                  !writable || media.busy || voice.blocksSubmission || delivery?.kind !== "send"
+                }
+                onSend={send}
               />
             )}
           </View>

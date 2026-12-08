@@ -1,4 +1,8 @@
 import type { OpenClawChat, OpenClawOutboxAction } from "@renaissancemind/contracts";
+import {
+  openClawQueuedInputs,
+  openClawTurnControls,
+} from "@renaissancemind/client-runtime/openClawChat";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../../ui/button";
@@ -14,14 +18,15 @@ export function OpenClawQueue({
   chat: Chat;
   disabled: boolean;
   change: (op: typeof OpenClawOutboxAction.Type, sessionId?: string) => void;
-  pending: (id: string, action: "steer" | "remove" | "dismiss") => void;
+  pending: (id: string, action: "steer" | "remove") => void;
 }) {
   const gt = useGT();
   const [editing, setEditing] = useState<{ id: string; revision: number; text: string } | null>(
     null,
   );
-  const outbox = chat.outbox ?? [],
-    accepted = chat.pendingInputs ?? [];
+  const outbox = chat.outbox ?? [];
+  const accepted = openClawQueuedInputs(chat);
+  const { canSteer } = openClawTurnControls(chat);
   if (!outbox.length && !accepted.length) return null;
   return (
     <div
@@ -134,7 +139,7 @@ export function OpenClawQueue({
                     {gt("Move down")}
                   </Button>
                 )}
-                {(row.state === "failed" || row.state === "unknown" || row.state === "paused") && (
+                {(row.state === "failed" || row.state === "unknown") && (
                   <Button
                     type="button"
                     size="xs"
@@ -142,14 +147,11 @@ export function OpenClawQueue({
                     variant="outline"
                     onClick={() => change({ ...target, action: "retry" })}
                   >
-                    {row.state === "unknown"
-                      ? gt("Check delivery")
-                      : row.state === "paused"
-                        ? gt("Resume")
-                        : gt("Retry")}
+                    {row.state === "unknown" ? gt("Check delivery") : gt("Retry")}
                   </Button>
                 )}
-                {row.state === "queued" && chat.inputCapabilities?.steer && (
+                {((row.state === "queued" && canSteer) ||
+                  (!chat.active && (row.state === "queued" || row.state === "paused"))) && (
                   <Button
                     type="button"
                     size="xs"
@@ -181,15 +183,8 @@ export function OpenClawQueue({
       })}
       {accepted.map((row) => (
         <div key={row.id} className="flex min-w-0 items-center gap-1">
-          <span className="text-muted-foreground">
-            {row.state === "queued"
-              ? gt("Queued on Gateway")
-              : row.state === "cancelled"
-                ? gt("Cancelled")
-                : gt("Interrupted")}
-          </span>
           <span className="flex-1 truncate">{row.text}</span>
-          {row.canSteer && chat.inputCapabilities?.steer && (
+          {row.canSteer && canSteer && (
             <Button
               type="button"
               size="xs"
@@ -200,14 +195,13 @@ export function OpenClawQueue({
               {gt("Send now")}
             </Button>
           )}
-          {((row.state === "queued" && row.runId) ||
-            (row.state !== "queued" && chat.inputCapabilities?.dismiss)) && (
+          {row.runId && (
             <Button
               type="button"
               size="xs"
               disabled={disabled}
               variant="ghost"
-              onClick={() => pending(row.id, row.state === "queued" ? "remove" : "dismiss")}
+              onClick={() => pending(row.id, "remove")}
             >
               {gt("Remove")}
             </Button>

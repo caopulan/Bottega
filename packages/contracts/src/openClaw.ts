@@ -425,6 +425,7 @@ const OutboxItem = Schema.Struct({
   error: Optional(Schema.String),
 });
 export const OpenClawOutboxAction = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("resume") }),
   Schema.Struct({
     action: Schema.Literal("enqueue"),
     requestId: Id,
@@ -546,6 +547,7 @@ export const OpenClawOperate = Schema.Union([
     attachments: Optional(OpenClawInputAttachments),
     replyToId: Optional(Key),
     queueMode: Optional(Schema.Literals(["followup", "steer"])),
+    resumeQueue: Optional(Schema.Boolean),
   }),
   Schema.Struct({
     kind: Schema.Literal("outbox"),
