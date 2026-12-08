@@ -14,7 +14,11 @@ import * as Path from "effect/Path";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
 import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
-import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePaths.ts";
+import {
+  DESKTOP_PRODUCTION_PROFILE_NAME,
+  resolveDesktopBaseDir,
+  resolveDesktopStateDir,
+} from "./DesktopStatePaths.ts";
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import type { OtlpProtocol } from "@renaissancemind/shared/observability";
 
@@ -28,7 +32,10 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+  readonly storagePathExists?: (path: string) => boolean;
 }
+
+export type DesktopStorageName = "t3code" | "bottega";
 
 export class DesktopEnvironment extends Context.Service<
   DesktopEnvironment,
@@ -44,6 +51,7 @@ export class DesktopEnvironment extends Context.Service<
     readonly resourcesPath: string;
     readonly homeDirectory: string;
     readonly appDataDirectory: string;
+    readonly storageName: DesktopStorageName;
     readonly baseDir: string;
     readonly stateDir: string;
     readonly desktopSettingsPath: string;
@@ -156,6 +164,15 @@ const make = Effect.fn("desktop.environment.make")(function* (
       : input.platform === "darwin"
         ? path.join(homeDirectory, "Library", "Application Support")
         : Option.getOrElse(config.xdgConfigHome, () => path.join(homeDirectory, ".config"));
+  const legacyRendererDatabase = path.join(
+    appDataDirectory,
+    DESKTOP_PRODUCTION_PROFILE_NAME,
+    "IndexedDB",
+    "t3code_app_0.indexeddb.leveldb",
+    "CURRENT",
+  );
+  const storageName =
+    !isDevelopment && input.storagePathExists?.(legacyRendererDatabase) ? "t3code" : "bottega";
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
     joinPath: path.join,
@@ -196,6 +213,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     resourcesPath,
     homeDirectory,
     appDataDirectory,
+    storageName,
     baseDir,
     stateDir,
     desktopSettingsPath: path.join(stateDir, "desktop-settings.json"),

@@ -12,6 +12,8 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 
+import type { DesktopStorageName } from "../app/DesktopEnvironment.ts";
+
 export const DESKTOP_HOST = "app";
 const DESKTOP_PRODUCTION_SCHEME = "bottega";
 const DESKTOP_DEVELOPMENT_SCHEME = "bottega-dev";
@@ -20,12 +22,22 @@ export function getDesktopScheme(isDevelopment: boolean): string {
   return isDevelopment ? DESKTOP_DEVELOPMENT_SCHEME : DESKTOP_PRODUCTION_SCHEME;
 }
 
-export function getDesktopOrigin(isDevelopment: boolean): string {
-  return `${getDesktopScheme(isDevelopment)}://${DESKTOP_HOST}`;
+export function getDesktopRendererScheme(
+  isDevelopment: boolean,
+  storageName: DesktopStorageName,
+): string {
+  return storageName === "t3code" ? storageName : getDesktopScheme(isDevelopment);
 }
 
-export function getDesktopUrl(isDevelopment: boolean): string {
-  return `${getDesktopOrigin(isDevelopment)}/`;
+export function getDesktopOrigin(
+  isDevelopment: boolean,
+  storageName: DesktopStorageName = "bottega",
+): string {
+  return `${getDesktopRendererScheme(isDevelopment, storageName)}://${DESKTOP_HOST}`;
+}
+
+export function getDesktopUrl(isDevelopment: boolean, storageName: DesktopStorageName): string {
+  return `${getDesktopOrigin(isDevelopment, storageName)}/`;
 }
 
 export class ElectronProtocolRegistrationError extends Schema.TaggedError<ElectronProtocolRegistrationError>()(
@@ -109,18 +121,22 @@ function withContentSecurityPolicy(response: Response, policy: string): Response
 
 // Must run synchronously before Electron emits ready.
 function registerDesktopSchemePrivilegesSync(): void {
+  const persistentPrivileges = {
+    standard: true,
+    secure: true,
+    supportFetchAPI: true,
+    corsEnabled: true,
+    stream: true,
+    codeCache: true,
+  };
   Electron.protocol.registerSchemesAsPrivileged([
     {
       scheme: DESKTOP_PRODUCTION_SCHEME,
-      privileges: {
-        standard: true,
-        secure: true,
-        supportFetchAPI: true,
-        corsEnabled: true,
-        stream: true,
-        // Custom schemes must opt into V8 caching; dev URLs serve changing code.
-        codeCache: true,
-      },
+      privileges: persistentPrivileges,
+    },
+    {
+      scheme: "t3code",
+      privileges: persistentPrivileges,
     },
     {
       scheme: DESKTOP_DEVELOPMENT_SCHEME,

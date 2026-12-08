@@ -16,11 +16,11 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
+import type { DesktopStorageName } from "../app/DesktopEnvironment.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
 
-const PREVIEW_PARTITION_PREFIX = "persist:bottega-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
 const PREVIEW_EPHEMERAL_PARTITION_PREFIX = "bottega-preview-ephemeral-";
 const PROFILE_PARTITION_MARKER = "profile-";
@@ -348,8 +348,8 @@ const previewHostWindow = (guest: WebContents | null): BrowserWindow | undefined
   return BrowserWindow.fromWebContents(host) ?? undefined;
 };
 
-/** @public */
-export const make = Effect.gen(function* BrowserSessionMake() {
+const make = Effect.fn("BrowserSession.make")(function* (storageName: DesktopStorageName) {
+  const persistentPartitionPrefix = `persist:${storageName}-preview-`;
   const crypto = yield* Digest.Digest;
   const electronApp = yield* ElectronApp.ElectronApp;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
@@ -696,7 +696,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           }),
       ),
     );
-    const prefix = persistent ? PREVIEW_PARTITION_PREFIX : PREVIEW_EPHEMERAL_PARTITION_PREFIX;
+    const prefix = persistent ? persistentPartitionPrefix : PREVIEW_EPHEMERAL_PARTITION_PREFIX;
     return `${prefix}${namespace === "profile" ? PROFILE_PARTITION_MARKER : ""}${Hex.encode(digest).slice(0, 20)}`;
   });
 
@@ -962,7 +962,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
   return BrowserSession.of({
     getPartition,
     isPartition: (partition) =>
-      partition.startsWith(PREVIEW_PARTITION_PREFIX) ||
+      partition.startsWith(persistentPartitionPrefix) ||
       partition.startsWith(PREVIEW_EPHEMERAL_PARTITION_PREFIX),
     getSession,
     clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?) {
@@ -1022,6 +1022,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
       );
     }),
   });
-}).pipe(Effect.withSpan("BrowserSession.make"));
+});
 
-export const layer = Layer.effect(BrowserSession, make);
+export const layer = (storageName: DesktopStorageName) =>
+  Layer.effect(BrowserSession, make(storageName));

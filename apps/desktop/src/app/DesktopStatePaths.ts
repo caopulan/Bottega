@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;
+export const DESKTOP_PRODUCTION_PROFILE_NAME = "t3-chunqiu";
 
 function normalizeConfiguredBaseDir(t3Home: Option.Option<string>): Option.Option<string> {
   if (Option.isNone(t3Home)) {

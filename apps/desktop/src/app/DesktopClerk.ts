@@ -11,6 +11,7 @@ import * as Scope from "effect/Scope";
 
 import {
   codexAuthDeliveryUrl,
+  readCodexAuthDelivery,
   readCodexAuthHandoff,
 } from "@renaissancemind/shared/codexAuthHandoff";
 import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCallback.ts";
@@ -107,6 +108,10 @@ export const make = Effect.gen(function* () {
   const shell = yield* ElectronShell.ElectronShell;
   const path = yield* Path.Path;
 
+  // Electron captures the app name for the Keychain and Linux keyring during pre-ready startup.
+  if (environment.storageName === "t3code" && environment.platform !== "win32") {
+    yield* electronApp.setName(environment.storageName);
+  }
   // Must not yield: the bridge registers a scheme Electron rejects once ready.
   const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment);
   yield* electronApp.setPath("userData", userDataPath);
@@ -202,13 +207,19 @@ export const make = Effect.gen(function* () {
       };
       const resumeProviderAuth = (value: string | undefined) => {
         const destination = providerAuthReturnUrl(value);
-        const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
-        if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
+        const callbackOrigin = ElectronProtocol.getDesktopOrigin(environment.isDevelopment);
+        if (!destination?.startsWith(`${callbackOrigin}/`)) return false;
+        const rendererOrigin = ElectronProtocol.getDesktopOrigin(
+          environment.isDevelopment,
+          environment.storageName,
+        );
+        const rendererUrl = new URL(`${rendererOrigin}${destination.slice(callbackOrigin.length)}`);
+        if (value && readCodexAuthDelivery(value)) rendererUrl.hash = new URL(value).hash;
         void runPromise(
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;
             if (Option.isNone(mainWindow)) return;
-            yield* Effect.promise(() => mainWindow.value.loadURL(destination));
+            yield* Effect.promise(() => mainWindow.value.loadURL(rendererUrl.href));
             yield* electronWindow.reveal(mainWindow.value);
           }).pipe(
             Effect.catchCause((cause) =>

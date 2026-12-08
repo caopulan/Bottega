@@ -61,6 +61,7 @@ vi.mock("electron", () => ({
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import type { DesktopStorageName } from "../app/DesktopEnvironment.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 
 const { showMessageBox, showErrorBox } = vi.hoisted(() => ({
@@ -82,13 +83,15 @@ const layerDialog = Layer.succeed(ElectronDialog.ElectronDialog, {
     })),
   showErrorBox: (title, content) => Effect.sync(() => showErrorBox(title, content)),
 });
-const layer = BrowserSession.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerDialog, ElectronApp.layer),
-  ),
-);
+const layerForStorage = (storageName: DesktopStorageName) =>
+  BrowserSession.layer(storageName).pipe(
+    Layer.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerDialog, ElectronApp.layer),
+    ),
+  );
+const layer = layerForStorage("bottega");
 
-const layerDarwin = BrowserSession.layer.pipe(
+const layerDarwin = BrowserSession.layer("bottega").pipe(
   Layer.provide(
     Layer.mergeAll(
       NodeServices.layer,
@@ -176,18 +179,21 @@ describe("BrowserSession", () => {
     });
   });
 
-  it.effect("derives deterministic partitions and memoizes sessions", () =>
-    Effect.gen(function* () {
-      const browserSessions = yield* BrowserSession.BrowserSession;
+  it.effect.each(["bottega", "t3code"] as const)(
+    "reuses %s preview partitions and memoizes sessions",
+    (storageName) =>
+      Effect.gen(function* () {
+        const browserSessions = yield* BrowserSession.BrowserSession;
 
-      const partition = yield* browserSessions.getPartition("scope-a");
-      const first = yield* browserSessions.getSession("scope-a");
-      const second = yield* browserSessions.getSession("scope-a");
+        const partition = yield* browserSessions.getPartition("scope-a");
+        const first = yield* browserSessions.getSession("scope-a");
+        const second = yield* browserSessions.getSession("scope-a");
 
-      assert.strictEqual(partition, "persist:bottega-preview-f051bb2c68cb7b2fe969");
-      assert.strictEqual(first, second);
-      assert.strictEqual(fromPartition.mock.calls.length, 1);
-    }).pipe(Effect.provide(layer)),
+        assert.strictEqual(partition, `persist:${storageName}-preview-f051bb2c68cb7b2fe969`);
+        assert.isTrue(browserSessions.isPartition(partition));
+        assert.strictEqual(first, second);
+        assert.strictEqual(fromPartition.mock.calls.length, 1);
+      }).pipe(Effect.provide(layerForStorage(storageName))),
   );
 
   it.effect("keeps scopes that differ only by a lone surrogate in separate partitions", () =>

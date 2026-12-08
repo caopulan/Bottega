@@ -18,10 +18,11 @@ type ProviderAuthDelivery = NonNullable<ReturnType<typeof readCodexAuthDelivery>
 export function startProviderAuthDelivery(): void {
   if (!window.location.hash.startsWith("#codex-auth=")) return;
   const delivery = readCodexAuthDelivery(window.location.href);
+  const destination = delivery ? new URL(delivery.returnUrl) : window.location;
   window.history.replaceState(
     window.history.state,
     "",
-    delivery?.returnUrl ?? `${window.location.pathname}${window.location.search}`,
+    `${destination.pathname}${destination.search}${delivery ? destination.hash : ""}`,
   );
   if (!delivery) return;
 

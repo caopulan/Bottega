@@ -2,15 +2,19 @@ import { describe, expect, it } from "vite-plus/test";
 import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";
 
 describe("provider auth return destinations", () => {
-  it.each(["bottega", "bottega-dev"])(
-    "returns to %s Welcome and the selected settings instance",
-    (scheme) => {
+  it.each([
+    ["bottega", "bottega"],
+    ["bottega-dev", "bottega-dev"],
+    ["t3code", "bottega"],
+  ])(
+    "routes %s Welcome and the selected settings instance through %s",
+    (scheme, callbackScheme) => {
       expect(providerAuthReturnUrl(`${scheme}://app/welcome?code=secret#agents:machine-id`)).toBe(
-        `${scheme}://app/welcome#agents:machine-id`,
+        `${callbackScheme}://app/welcome#agents:machine-id`,
       );
       expect(
         providerAuthReturnUrl(`${scheme}://app/settings/providers?instanceId=work&code=secret`),
-      ).toBe(`${scheme}://app/settings/providers?instanceId=work`);
+      ).toBe(`${callbackScheme}://app/settings/providers?instanceId=work`);
     },
   );
   it.each([

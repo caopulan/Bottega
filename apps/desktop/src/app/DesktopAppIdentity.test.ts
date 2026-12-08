@@ -6,6 +6,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
+// @effect-diagnostics-next-line nodeBuiltinImport:off - The Electron startup probe reads the profile synchronously.
+import * as NodeFS from "node:fs";
 
 import type * as Electron from "electron";
 
@@ -148,6 +150,33 @@ const withIdentity = <A, E, R>(
 };
 
 describe("DesktopAppIdentity", () => {
+  it.effect.each([
+    { hasLegacy: true, isDevelopment: false, expected: "t3code" },
+    { hasLegacy: false, isDevelopment: false, expected: "bottega" },
+    { hasLegacy: true, isDevelopment: true, expected: "bottega" },
+  ])("selects $expected storage for the desktop profile ($hasLegacy, $isDevelopment)", (input) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homeDirectory = yield* fs.makeTempDirectoryScoped();
+      const indexedDb = `${homeDirectory}/Library/Application Support/t3-chunqiu/IndexedDB`;
+      for (const name of input.hasLegacy ? ["t3code", "bottega"] : ["bottega"]) {
+        const directory = `${indexedDb}/${name}_app_0.indexeddb.leveldb`;
+        yield* fs.makeDirectory(directory, { recursive: true });
+        yield* fs.writeFileString(`${directory}/CURRENT`, "MANIFEST-000001\n");
+      }
+      const environment = yield* DesktopEnvironment.DesktopEnvironment.pipe(
+        Effect.provide(
+          layerEnvironment({
+            homeDirectory,
+            env: input.isDevelopment ? { VITE_DEV_SERVER_URL: "http://localhost:5173" } : {},
+            storagePathExists: NodeFS.existsSync,
+          }),
+        ),
+      );
+      assert.equal(environment.storageName, input.expected);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("isolates the V2 profile even when the legacy V1 profile exists", () =>
     withIdentity(
       Effect.gen(function* () {
