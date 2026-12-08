@@ -1723,7 +1723,7 @@ it.effect("hides tools for links and refuses another environment while the beta 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("offers agent feedback tools only while the setting is on, to every client", () =>
+it.effect("keeps feedback tools unavailable to clients with a saved feedback preference", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const agentScope: McpInvocationContext.McpThreadInvocationScope = {
@@ -1738,7 +1738,7 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
         capabilities: new Set(["orchestration"]),
         issuedAt: 1,
       };
-      // Any OAuth client can register under the label `t3 feedback` signs in with.
+      // Outside clients can still present the former feedback CLI label.
       const cliScope: McpInvocationContext.McpInvocationScope = {
         environmentId,
         requestNamespace: "cliToken",
@@ -1834,20 +1834,18 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
           arguments: { kind: "bug", subject: "", expected: "a", actual: "b", workaround: "" },
         });
 
-      expect(yield* found).toEqual([]);
-      for (const token of ["agentToken", "cliToken"]) {
-        expect(yield* listed(token)).toEqual([]);
-        // `t3 feedback` turns exactly this answer into the Labs message.
-        expect(yield* report(token)).toMatchObject({
-          error: { code: -32602, message: "Tool 't3_feedback' not found" },
-        });
-      }
-
+      const expectUnavailable = Effect.gen(function* () {
+        expect(yield* found).toEqual([]);
+        for (const token of ["agentToken", "cliToken"]) {
+          expect(yield* listed(token)).toEqual([]);
+          expect(yield* report(token)).toMatchObject({
+            error: { code: -32602, message: "Tool 't3_feedback' not found" },
+          });
+        }
+      });
+      yield* expectUnavailable;
       yield* settings.updateSettings({ agentFeedback: { mode: "on-request" } });
-      expect(yield* found).toEqual([]);
-      for (const token of ["agentToken", "cliToken"]) {
-        expect(yield* listed(token)).toEqual([]);
-      }
+      yield* expectUnavailable;
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
