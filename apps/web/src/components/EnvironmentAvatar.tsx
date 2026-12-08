@@ -78,7 +78,7 @@ export function SidebarProjectFavicon(props: {
     <EnvironmentAvatarOverlay
       avatars={entries}
       className={cn("size-3.5", props.className)}
-      badgePaddingClassName="p-project-avatar-inset"
+      badgePaddingClassName="p-0"
     >
       <ProjectFavicon project={props.project} className="size-full" />
     </EnvironmentAvatarOverlay>
