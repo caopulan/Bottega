@@ -100,7 +100,7 @@ import type { ToolCallVisibility } from "@renaissancemind/contracts/settings";
 import { encodeComposerContextFragment } from "@renaissancemind/shared/composerContextClipboard";
 import {
   hasThreadLinks,
-  hostedThreadLink,
+  threadLinkHref,
   parseThreadLinkHref,
   threadLinkRefs,
 } from "@renaissancemind/shared/threadLinks";
@@ -3558,7 +3558,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       const thread = resolveLinkedThread(href);
       if (thread) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
-        else if (actionId === "copy-thread-link") copyTextWithHaptic(hostedThreadLink(thread));
+        else if (actionId === "copy-thread-link") copyTextWithHaptic(threadLinkHref(thread));
         return;
       }
       const deviceUrl = deviceLoopbackUrl(href);

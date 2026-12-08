@@ -82,11 +82,9 @@ import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
-import * as BotService from "../bots/BotService.ts";
 import * as OpenClawBots from "../bots/openclaw/service.ts";
 import * as BotHandlers from "./toolkits/bots/handlers.ts";
 import {
-  BotRuntime,
   BotToolkit,
   CollaborationRuntime,
   CollaborationPeerRuntime,
@@ -308,7 +306,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const settingsFlags = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
       linkedEnvironments: settings.linkedEnvironmentsEnabled,
-      agentFeedback: settings.agentFeedback.mode,
+      agentFeedback: "off" as const,
       workflows: settings.workflowsEnabled,
     })),
     Effect.orElseSucceed(() => ({
@@ -1432,10 +1430,6 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerBotToolkit = toolkitRegistration(BotToolkit, BotHandlers.layer).pipe(
   Layer.provide(
     Layer.mergeAll(
-      Layer.effect(
-        BotRuntime,
-        Effect.serviceOption(BotService.BotService).pipe(Effect.map(Option.getOrNull)),
-      ),
       Layer.effect(
         OpenClawRuntime,
         Effect.serviceOption(OpenClawBots.OpenClawBots).pipe(Effect.map(Option.getOrNull)),

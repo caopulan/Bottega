@@ -4,7 +4,6 @@ import type {
   ProviderDriverKind,
 } from "@renaissancemind/contracts";
 import { msg } from "gt-react";
-
 import { m, type MessageResolver } from "../i18n/messages";
 
 import { useServerConfigs } from "./entities";
@@ -35,20 +34,6 @@ export function firstManagedDenial(
     if (denial !== undefined) return denial;
   }
   return undefined;
-}
-
-/** What usage-data notices say when the policy turns product analytics off. */
-export function managedTelemetryOffMessage(
-  policy: ManagedPolicySummary | undefined,
-  resolve: MessageResolver = m,
-): string | undefined {
-  return policy?.limits?.telemetry === false
-    ? resolve(
-        msg("{organization} turned off anonymous usage data.", {
-          organization: policy.organization,
-        }),
-      )
-    : undefined;
 }
 
 export interface ManagedInstanceLocks {

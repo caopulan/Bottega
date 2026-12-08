@@ -40,4 +40,17 @@ describe("hostedPairing", () => {
     expect(url.searchParams.has("token")).toBe(false);
     expect(url.hash).toBe("#token=pairing-token");
   });
+
+  it("uses an HTTPS backend itself for pairing when no hosted app is configured", () => {
+    const url = new URL(
+      buildHostedPairingUrl({
+        host: "https://backend.example.com:3773",
+        token: "pairing-token",
+      }),
+    );
+
+    expect(url.origin).toBe("https://backend.example.com:3773");
+    expect(url.pathname).toBe("/pair");
+    expect(url.searchParams.get("host")).toBe("https://backend.example.com:3773");
+  });
 });

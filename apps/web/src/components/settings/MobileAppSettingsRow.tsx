@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react";
+
 import { MOBILE_APP_URL } from "../../branding";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";

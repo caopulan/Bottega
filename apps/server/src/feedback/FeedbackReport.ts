@@ -160,8 +160,6 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "bottega thread start",
   "bottega thread send",
   "bottega thread show",
-  "bottega feedback",
-  "bottega feedback list",
   "bottega workflow",
   "bottega workflow start",
   "bottega workflow list",
