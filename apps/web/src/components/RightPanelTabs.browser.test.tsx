@@ -150,7 +150,7 @@ const BROWSER_SURFACE: RightPanelSurface = {
 };
 const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 
-function panel(activeSurface: RightPanelSurface) {
+function panel(activeSurface: RightPanelSurface, overrides: Partial<RightPanelTabsProps> = {}) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
     mode: "inline",
@@ -202,8 +202,59 @@ function panel(activeSurface: RightPanelSurface) {
       </div>
     ),
   };
-  return <RightPanelTabs {...props} />;
+  return <RightPanelTabs {...props} {...overrides} />;
 }
+
+it("keeps the normal workspace actions visible when a room cannot use thread tools", async () => {
+  const openFiles = vi.fn();
+  const room: Partial<RightPanelTabsProps> = {
+    showUnavailableThreadActions: true,
+    onAddFiles: openFiles,
+    onAddTerminal: undefined,
+    onAddDiff: undefined,
+    onAddPullRequest: undefined,
+    onAddPullRequests: undefined,
+    onAddDevice: undefined,
+    surfaces: [],
+    activeSurfaceId: null,
+  };
+  const threadTools = [
+    "Terminal",
+    "Diff",
+    "Pull request",
+    "Linked items",
+    "Device",
+    "Context window",
+    "Side chat",
+  ];
+  await using screen = await render(panel(BROWSER_SURFACE, room));
+
+  const launcher = screen.getByLabelText("Open a surface");
+  await expect.element(launcher.getByRole("button", { name: "Browser B" })).toBeEnabled();
+  for (const label of threadTools) {
+    const row = launcher
+      .getByText(label, { exact: true })
+      .element()
+      .closest('[aria-disabled="true"]');
+    expect(row).not.toBeNull();
+  }
+  await launcher.getByRole("button", { name: "Files F" }).click();
+  expect(openFiles).toHaveBeenCalledTimes(1);
+
+  await screen.rerender(
+    panel(BROWSER_SURFACE, {
+      ...room,
+      surfaces: [BROWSER_SURFACE],
+      activeSurfaceId: BROWSER_SURFACE.id,
+    }),
+  );
+  await screen.getByRole("button", { name: "Add panel surface" }).click();
+  for (const label of threadTools) {
+    await expect
+      .element(page.getByRole("menuitem", { name: new RegExp(`^${label}\\b`) }))
+      .toBeDisabled();
+  }
+});
 
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
 // uncancelled button 3/4 mouseup.

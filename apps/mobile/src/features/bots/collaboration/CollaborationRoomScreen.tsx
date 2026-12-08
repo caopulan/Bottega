@@ -14,7 +14,11 @@ import {
   acknowledgeRoomSend,
 } from "@renaissancemind/client-runtime/collaboration";
 import { RoomMemberModel, RoomTurnAttention } from "./RoomActivity";
-import { collaborationRecipients, type CollaborationSettings } from "@renaissancemind/contracts";
+import {
+  AuthPreviewOperateScope,
+  collaborationRecipients,
+  type CollaborationSettings,
+} from "@renaissancemind/contracts";
 import {
   roomDiscussionTimeline,
   newCollaborationSettings,
@@ -27,7 +31,7 @@ import {
 } from "./RoomControls";
 import { BotStatusStrip } from "../BotStatusStrip";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../../layout/AdaptiveWorkspaceLayout";
-import { CollaborationWorkspaceTools } from "./CollaborationWorkspaceTools";
+import { CollaborationFilesInspector } from "./CollaborationFilesInspector";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import { BotComposerReplyBar } from "../openclaw/BotComposerReplyBar";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
@@ -91,12 +95,13 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { uuidv4 } from "../../../lib/uuid";
-import { useProjects } from "../../../state/entities";
+import { useProjects, useThreadShell } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
-import { ConversationAppBar } from "../../threads/ConversationAppBar";
+import { ThreadHeader } from "../../threads/ThreadHeader";
+import { useEnvironmentScope } from "../../../state/session";
 import {
   Field,
   Loading,
@@ -672,18 +677,47 @@ export function CollaborationRoomAppBar({
   readonly active: boolean;
 }) {
   const gt = useGT();
-  const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
+  const { showInspector } = useAdaptiveWorkspaceLayout();
+  const navigation = useNavigation();
   const directory = useMobileCollaborationDirectory(env);
   const room = directory.data?.rooms.find((candidate) => candidate.id === roomId);
+  const [openedFilesRoom, setOpenedFilesRoom] = useState<string | null>(null);
+  const worker = useThreadShell(
+    room?.workerThreadId ? { environmentId: env, threadId: room.workerThreadId } : null,
+  );
+  const projects = useProjects();
+  const canOpenFiles =
+    !!room &&
+    (!!worker?.worktreePath ||
+      projects.some((project) => project.environmentId === env && !project.isScratch));
+  const canOpenBrowser = useEnvironmentScope(env, AuthPreviewOperateScope);
+  const filesSelected = openedFilesRoom === roomId;
   const agentAvatars = new Map(useMobileAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   const displayTitle = room?.title || title || gt("Bot room");
   const subtitle = room || title ? gt("Bot room") : undefined;
   const [settingsRoom, setSettingsRoom] = useState<string | null>(null);
   return (
     <>
-      <ConversationAppBar
+      <ThreadHeader
         title={displayTitle}
-        actions={
+        environmentId={env}
+        hasThreadCwd={room !== undefined}
+        cwd={null}
+        canOpenFiles={canOpenFiles}
+        inspectorMode={filesSelected ? "files" : null}
+        onOpenFilesInspector={() => {
+          Keyboard.dismiss();
+          setOpenedFilesRoom(roomId);
+          showInspector();
+        }}
+        browser={{
+          available: canOpenBrowser,
+          open: () => {
+            Keyboard.dismiss();
+            navigation.navigate("ThreadLocalPreview", { environmentId: env, url: "" });
+          },
+        }}
+        extraActions={
           room
             ? [
                 {
@@ -692,14 +726,6 @@ export function CollaborationRoomAppBar({
                   onPress: () => {
                     Keyboard.dismiss();
                     setSettingsRoom(roomId);
-                  },
-                },
-                {
-                  accessibilityLabel: gt("Workspace panel"),
-                  icon: "sidebar.right",
-                  onPress: () => {
-                    Keyboard.dismiss();
-                    toggleAuxiliaryPane();
                   },
                 },
               ]
@@ -722,15 +748,15 @@ export function CollaborationRoomAppBar({
           ) : undefined
         }
       />
-      {active && room ? (
+      {active && room && filesSelected ? (
         <Inspector
           content={{
-            active: "workspace",
+            active: "files",
             resetKeys: [env, room.id],
             panes: [
               {
-                key: "workspace",
-                render: () => <CollaborationWorkspaceTools key={room.id} env={env} room={room} />,
+                key: "files",
+                render: () => <CollaborationFilesInspector key={room.id} env={env} room={room} />,
               },
             ],
           }}

@@ -11,7 +11,12 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 import { ConversationAppBar } from "./ConversationAppBar";
-import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type {
+  AppBarAction,
+  AppBarMenu,
+  AppBarMenuItem,
+  AppBarProps,
+} from "../../components/ui/AppBar.types";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -23,29 +28,43 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 
-export function ThreadHeader(props: {
-  readonly title: string;
-  readonly subtitle: string;
-  readonly gitControls: ThreadGitControlsProps;
-  readonly onReturnToThread?: () => void;
-  readonly draft?: boolean;
-  readonly hasThreadCwd: boolean;
-  readonly cwd: string | null;
-  readonly inspectorMode: ThreadInspectorMode | null;
-  readonly onOpenFilesInspector: () => void;
-  readonly onOpenShowAi?: () => void;
-  readonly onOpenCollaboration?: () => void;
-  readonly collaborationRunning?: boolean;
-  readonly onPromote?: () => void;
-  readonly onOpenContext?: () => void;
-}) {
+export function ThreadHeader(
+  props: {
+    readonly title: string;
+    readonly subtitle?: string;
+    readonly interactiveTitle?: AppBarProps["interactiveTitle"];
+    readonly extraActions?: readonly AppBarAction[];
+    readonly onReturnToThread?: () => void;
+    readonly draft?: boolean;
+    readonly hasThreadCwd: boolean;
+    readonly cwd: string | null;
+    readonly inspectorMode: ThreadInspectorMode | null;
+    readonly onOpenFilesInspector: () => void;
+    readonly onOpenShowAi?: () => void;
+    readonly onOpenCollaboration?: () => void;
+    readonly collaborationRunning?: boolean;
+    readonly onPromote?: () => void;
+    readonly onOpenContext?: () => void;
+  } & (
+    | { readonly gitControls: ThreadGitControlsProps }
+    | {
+        readonly gitControls?: undefined;
+        readonly environmentId: EnvironmentId;
+        readonly canOpenFiles: boolean;
+        readonly browser: { readonly available: boolean; readonly open: () => void };
+      }
+  ),
+) {
   const gt = useGT();
   const m = useMessages();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
-  const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const environmentId = props.gitControls
+    ? EnvironmentId.make(String(props.gitControls.environmentId))
+    : props.environmentId;
+  const canOpenFiles = props.gitControls ? props.gitControls.canOpenFiles : props.canOpenFiles;
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
@@ -56,12 +75,13 @@ export function ThreadHeader(props: {
           accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
           icon: "folder",
           selected: filesVisible,
-          disabled: !props.gitControls.canOpenFiles,
+          disabled: !canOpenFiles,
           separateBackground: false,
           onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
         },
       ]
     : [];
+  if (props.extraActions) actions.push(...props.extraActions);
   if (props.onOpenCollaboration) {
     actions.push({
       accessibilityLabel: gt("Bot room"),
@@ -104,12 +124,23 @@ export function ThreadHeader(props: {
   }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
   const threadActions: AppBarMenuItem[] = [];
-  if (props.onOpenContext) {
+  if (!props.gitControls) {
+    threadActions.push({
+      id: "browser",
+      title: gt("Browser"),
+      icon: "globe",
+      disabled: !props.browser.available,
+      onPress: props.browser.open,
+    });
+  }
+  if (props.onOpenContext || !props.gitControls) {
     threadActions.push({
       id: "context",
       title: gt("Context window"),
       icon: "chart.pie",
-      onPress: props.onOpenContext,
+      disabled: !props.onOpenContext,
+      subtitle: props.onOpenContext ? undefined : gt("Available from a thread."),
+      onPress: () => props.onOpenContext?.(),
     });
   }
   if (props.onPromote) {
@@ -128,6 +159,7 @@ export function ThreadHeader(props: {
     <ConversationAppBar
       title={props.title}
       subtitle={props.subtitle}
+      interactiveTitle={props.interactiveTitle}
       actions={actions}
       menus={menus}
       draft={props.draft}

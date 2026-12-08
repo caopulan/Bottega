@@ -163,6 +163,7 @@ export function CollaborationWorkspacePanel({
           }
         }}
         onAddFiles={() => useRightPanelStore.getState().open(panelRef, "files")}
+        showUnavailableThreadActions
         browserAvailable={available && canOperatePreview}
         filesAvailable={Boolean(cwd || projects.length)}
         terminalAvailable={false}

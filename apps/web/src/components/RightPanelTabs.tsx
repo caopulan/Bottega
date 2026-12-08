@@ -148,6 +148,8 @@ export interface RightPanelTabsProps {
   onAddTerminal?: (() => void) | undefined;
   onAddDiff?: (() => void) | undefined;
   onAddContext?: (() => void) | undefined;
+  /** Workspace views without an Agent session still show the standard thread actions. */
+  showUnavailableThreadActions?: boolean;
   onAddFiles: () => void;
   onAddPullRequest?: (() => void) | undefined;
   onAddPullRequests?: (() => void) | undefined;
@@ -263,13 +265,13 @@ function SurfaceMenuItem(props: {
   available: boolean;
   disabledReason?: string;
   shortcut: string;
-  onClick: () => void;
+  onClick: (() => void) | undefined;
   children: ReactNode;
 }) {
   const item = (
     <MenuItem
       className={!props.available ? "data-disabled:pointer-events-auto" : undefined}
-      onClick={props.onClick}
+      onClick={props.available ? props.onClick : undefined}
       disabled={!props.available}
       aria-keyshortcuts={props.shortcut}
     >
@@ -281,40 +283,16 @@ function SurfaceMenuItem(props: {
   return <DisabledReasonTooltip reason={props.disabledReason} trigger={item} />;
 }
 
-function RightPanelEmptyState(props: {
-  onAddBrowser: () => void;
-  onAddBrowserInProfile: (profileId: string) => void;
-  browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-  onAddTerminal?: (() => void) | undefined;
-  onAddDiff?: (() => void) | undefined;
-  onAddContext?: (() => void) | undefined;
-  onAddFiles: () => void;
-  onAddPullRequest?: (() => void) | undefined;
-  onAddPullRequests?: (() => void) | undefined;
-  onAddDevice?: (() => void) | undefined;
-  /** Absent where side chats are not offered. */
-  onAddSideChat?: (() => void) | undefined;
-  browserAvailable: boolean;
-  terminalAvailable: boolean;
-  diffAvailable: boolean;
-  filesAvailable: boolean;
-  pullRequestAvailable: boolean;
-  pullRequestsAvailable: boolean;
-  deviceAvailable: boolean;
-  sideChatAvailable: boolean;
-  sideChatDisabledReason: string | null;
-}) {
-  const gt = useGT();
-  const messages = useMessages();
-  const [highlight, setHighlight] = useState(-1);
-
+function rightPanelActions(props: RightPanelTabsProps, messages: ReturnType<typeof useMessages>) {
+  const threadRequired = messages(SURFACE_UNAVAILABLE_HINTS.device);
   const actions = [
     {
       label: msg("Browser"),
       icon: Globe2,
       shortcut: "B",
       available: props.browserAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.browser),
+      disabledReason: messages(SURFACE_DISABLED_REASONS.browser),
+      launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.browser),
       onClick: props.onAddBrowser,
     },
     {
@@ -322,7 +300,8 @@ function RightPanelEmptyState(props: {
       icon: TerminalSquare,
       shortcut: "T",
       available: props.terminalAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.terminal),
+      disabledReason: messages(SURFACE_DISABLED_REASONS.terminal),
+      launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.terminal),
       onClick: props.onAddTerminal,
     },
     {
@@ -330,7 +309,8 @@ function RightPanelEmptyState(props: {
       icon: Files,
       shortcut: "F",
       available: props.filesAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
+      disabledReason: messages(SURFACE_DISABLED_REASONS.files),
+      launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.files),
       onClick: props.onAddFiles,
     },
     {
@@ -338,7 +318,8 @@ function RightPanelEmptyState(props: {
       icon: FileDiff,
       shortcut: "D",
       available: props.diffAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
+      disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
+      launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.diff),
       onClick: props.onAddDiff,
     },
     {
@@ -346,7 +327,8 @@ function RightPanelEmptyState(props: {
       icon: PullRequestGlyph.pullRequest,
       shortcut: "P",
       available: props.pullRequestAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.pullRequest),
+      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
+      launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.pullRequest),
       onClick: props.onAddPullRequest,
     },
     {
@@ -354,46 +336,69 @@ function RightPanelEmptyState(props: {
       icon: PullRequestGlyph.link,
       shortcut: "L",
       available: props.pullRequestsAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.pullRequests),
+      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
+      launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.pullRequests),
       onClick: props.onAddPullRequests,
     },
     {
       label: msg("Device"),
-      description: msg("Watch an iOS Simulator or Android Emulator."),
       icon: Smartphone,
       shortcut: "M",
       available: props.deviceAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+      disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+      launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
-    ...(props.onAddContext
+    ...(props.onAddContext || props.showUnavailableThreadActions
       ? [
           {
             label: msg("Context window"),
             icon: ChartPie,
             shortcut: "C",
             disabledReason: "",
-            available: true,
+            available: props.onAddContext !== undefined,
+            launcherHint: threadRequired,
             onClick: props.onAddContext,
           },
         ]
       : []),
-    ...(props.onAddSideChat
+    ...(props.onAddSideChat || props.showUnavailableThreadActions
       ? [
           {
             label: msg("Side chat"),
-            description: msg("Ask a side question while this thread keeps working."),
             icon: MessagesSquare,
             shortcut: "S",
-            available: props.sideChatAvailable && !props.sideChatDisabledReason,
-            disabledReason:
+            launcherHint:
               props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
+            available: props.sideChatAvailable === true && !props.sideChatDisabledReason,
+            disabledReason:
+              props.sideChatDisabledReason ?? messages(SURFACE_DISABLED_REASONS.sideChat),
             onClick: props.onAddSideChat,
           },
         ]
       : []),
-  ].flatMap((action) => (action.onClick ? [{ ...action, onClick: action.onClick }] : []));
+  ];
+  return actions.map((action) =>
+    action.onClick
+      ? action
+      : {
+          ...action,
+          available: false,
+          disabledReason: threadRequired,
+          launcherHint: threadRequired,
+        },
+  );
+}
 
+function RightPanelEmptyState(props: {
+  actions: ReturnType<typeof rightPanelActions>;
+  onAddBrowserInProfile: (profileId: string) => void;
+  browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const [highlight, setHighlight] = useState(-1);
+  const { actions } = props;
   type SurfaceAction = (typeof actions)[number];
 
   const availableActions = actions.filter((action) => action.available);
@@ -408,7 +413,7 @@ function RightPanelEmptyState(props: {
     if (target instanceof Element && surfaceShortcutTargetsTypingContext(target)) return;
     event.preventDefault();
     event.stopPropagation();
-    action.onClick();
+    action.onClick?.();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a capture-phase window keydown listener for surface shortcuts while the menu is mounted
   useEffect(() => {
@@ -439,7 +444,7 @@ function RightPanelEmptyState(props: {
       const action = availableActions[highlightIndex];
       if (!action) return;
       event.preventDefault();
-      action.onClick();
+      action.onClick?.();
     }
   };
 
@@ -533,7 +538,7 @@ function RightPanelEmptyState(props: {
             ) : (
               <DisabledReasonTooltip
                 key={action.label}
-                reason={action.disabledReason}
+                reason={action.launcherHint}
                 trigger={
                   <div
                     tabIndex={0}
@@ -1045,89 +1050,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   const browserProfiles = useBrowserDefaults().profiles;
   const { resolvedTheme } = useTheme();
   const [renamingDevice, setRenamingDevice] = useState<string | null>(null);
-  const addSurfaceActions = [
-    {
-      label: msg("Browser"),
-      icon: Globe2,
-      shortcut: "B",
-      available: props.browserAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.browser),
-      onClick: props.onAddBrowser,
-    },
-    {
-      label: msg("Terminal"),
-      icon: TerminalSquare,
-      shortcut: "T",
-      available: props.terminalAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.terminal),
-      onClick: props.onAddTerminal,
-    },
-    {
-      label: msg("Files"),
-      icon: Files,
-      shortcut: "F",
-      available: props.filesAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.files),
-      onClick: props.onAddFiles,
-    },
-    {
-      label: msg("Diff"),
-      icon: FileDiff,
-      shortcut: "D",
-      available: props.diffAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
-      onClick: props.onAddDiff,
-    },
-    {
-      label: msg("Pull request"),
-      icon: PullRequestGlyph.pullRequest,
-      shortcut: "P",
-      available: props.pullRequestAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
-      onClick: props.onAddPullRequest,
-    },
-    {
-      label: msg("Linked items"),
-      icon: PullRequestGlyph.link,
-      shortcut: "L",
-      available: props.pullRequestsAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
-      onClick: props.onAddPullRequests,
-    },
-    {
-      label: msg("Device"),
-      icon: Smartphone,
-      shortcut: "M",
-      available: props.deviceAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.device),
-      onClick: props.onAddDevice,
-    },
-    ...(props.onAddContext
-      ? [
-          {
-            label: msg("Context window"),
-            icon: ChartPie,
-            shortcut: "C",
-            disabledReason: "",
-            available: true,
-            onClick: props.onAddContext,
-          },
-        ]
-      : []),
-    ...(props.onAddSideChat
-      ? [
-          {
-            label: msg("Side chat"),
-            icon: MessagesSquare,
-            shortcut: "S",
-            available: props.sideChatAvailable === true && !props.sideChatDisabledReason,
-            disabledReason:
-              props.sideChatDisabledReason ?? messages(SURFACE_DISABLED_REASONS.sideChat),
-            onClick: props.onAddSideChat,
-          },
-        ]
-      : []),
-  ].flatMap((action) => (action.onClick ? [{ ...action, onClick: action.onClick }] : []));
+  const addSurfaceActions = rightPanelActions(props, messages);
 
   const handleTabContextMenu = async (event: ReactMouseEvent, surface: RightPanelSurface) => {
     event.preventDefault();
@@ -1289,7 +1212,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                           : undefined;
                       if (!shouldOpenDefaultBrowserProfileFromMenuClick(pointerType)) return;
                       closeMenu();
-                      action.onClick();
+                      action.onClick?.();
                     }}
                   >
                     <Icon />
@@ -1366,26 +1289,9 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
         {props.activeSurfaceId === null ? (
           <RightPanelEmptyState
-            onAddBrowser={props.onAddBrowser}
+            actions={addSurfaceActions}
             onAddBrowserInProfile={props.onAddBrowserInProfile}
             browserProfiles={browserProfiles}
-            onAddTerminal={props.onAddTerminal}
-            onAddDiff={props.onAddDiff}
-            onAddContext={props.onAddContext}
-            onAddFiles={props.onAddFiles}
-            onAddPullRequest={props.onAddPullRequest}
-            onAddPullRequests={props.onAddPullRequests}
-            onAddDevice={props.onAddDevice}
-            onAddSideChat={props.onAddSideChat}
-            browserAvailable={props.browserAvailable}
-            terminalAvailable={props.terminalAvailable}
-            diffAvailable={props.diffAvailable}
-            filesAvailable={props.filesAvailable}
-            pullRequestAvailable={props.pullRequestAvailable}
-            pullRequestsAvailable={props.pullRequestsAvailable}
-            deviceAvailable={props.deviceAvailable}
-            sideChatAvailable={props.sideChatAvailable === true}
-            sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />
         ) : (
           props.children
