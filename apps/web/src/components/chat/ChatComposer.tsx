@@ -149,7 +149,7 @@ import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentQuery } from "~/state/query";
-import { OpenClawProjectReceipts } from "../bots/openclaw/OpenClawProjectReceipts";
+import { OpenClawProjectBotStatus } from "../bots/openclaw/OpenClawProjectBotStatus";
 import { prepareTurnAttachments } from "./chatViewSend";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
@@ -3235,6 +3235,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
 
+  const mentionProjectBot = useStableCallback((bot: { bindingId: string; agentId: string }) => {
+    const record = openClawComposerRecord({ ...bot, environmentId, label: bot.agentId });
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    const reference = formatComposerContextReference(record) + " ";
+    if (trigger?.kind === "path") {
+      applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, reference, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+      });
+    } else {
+      insertComposerText(reference, "cursor", { ensureLeadingBoundary: true });
+    }
+  });
+
   const insertAttachmentReferences = (
     references: ReadonlyArray<ComposerContextReference>,
     selection?: { start: number; end: number },
@@ -4701,10 +4714,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <>
       {persistedBotThread && activeThreadId && (
-        <OpenClawProjectReceipts
+        <OpenClawProjectBotStatus
           key={composerDraftTargetKey}
           env={environmentId}
           threadId={activeThreadId}
+          onMention={
+            canInsertComposerText && !activePendingProgress && botDispatchContext.writable
+              ? mentionProjectBot
+              : undefined
+          }
         />
       )}
       {botRoutingDraft && (

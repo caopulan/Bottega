@@ -7,8 +7,8 @@ import type {
   EnvironmentId,
 } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
-import { SlidersHorizontalIcon, SquareIcon } from "lucide-react";
-import { useState } from "react";
+import { SettingsIcon, SquareIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { randomUUID } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../../ui/button";
@@ -19,6 +19,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  DialogTrigger,
 } from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { Switch } from "../../ui/switch";
@@ -95,120 +96,132 @@ export function RoomSettingsFields({
     </div>
   );
 }
-export function RoomControls({
+export function RoomSettingsButton({
   env,
   room,
-  canStop,
+  children,
 }: {
   env: EnvironmentId;
   room: CollaborationRoom;
-  canStop: boolean;
+  children: ReactNode;
 }) {
   const gt = useGT();
   const action = useClawMutation(env, serverEnvironment.collaborationCommand);
-  const [edit, setEdit] = useState<{ value: CollaborationSettings; version: number } | null>(null);
-  const current = room.settings;
-  if (!current || room.settingsVersion === undefined || room.archived) return null;
-  const disabled = !action.allowed || !action.online || action.busy;
-  const save = (settings: CollaborationSettings, version: number, done?: () => void) =>
-    void action.submit(
-      {
-        kind: "configure",
-        roomId: room.id,
-        requestId: randomUUID(),
-        settings,
-        expectedVersion: version,
-      },
-      done,
-    );
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<{ value: CollaborationSettings; version: number } | null>(
+    null,
+  );
+  const canEdit = action.allowed && !room.archived;
+  const edit =
+    canEdit && room.settings && room.settingsVersion !== undefined
+      ? (draft ?? { value: room.settings, version: room.settingsVersion })
+      : null;
+  const disabled = !canEdit || !action.online || action.busy;
+
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      {action.allowed ? (
-        <fieldset disabled={disabled} className="flex min-w-0 flex-wrap items-center gap-1">
-          <ReplyPicker
-            members={room.members}
-            value={current.replies}
-            onChange={(replies) => save({ ...current, replies }, room.settingsVersion!)}
-          />
-          <Tooltip>
-            <TooltipTrigger
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && action.busy) return;
+        setOpen(next);
+        if (next) setDraft(null);
+      }}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DialogTrigger
               render={
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-xs"
                   aria-label={gt("Room settings")}
-                  onClick={() => setEdit({ value: current, version: room.settingsVersion! })}
                 />
               }
-            >
-              <SlidersHorizontalIcon />
-            </TooltipTrigger>
-            <TooltipPopup>{gt("Room settings")}</TooltipPopup>
-          </Tooltip>
-        </fieldset>
-      ) : null}
-      {room.workerThreadId && (
-        <label className="inline-flex items-center gap-1 text-muted-foreground">
-          <Switch
-            checked={current.autoDispatch}
-            disabled={disabled}
-            onCheckedChange={(checked) =>
-              save({ ...current, autoDispatch: checked }, room.settingsVersion!)
-            }
-          />
-          {gt("Auto-send to worker")}
-        </label>
-      )}
-      {canStop && action.allowed && (
-        <Button
-          variant="outline"
-          size="xs"
-          disabled={disabled}
-          onClick={() =>
-            void action.submit({ kind: "stop", roomId: room.id, requestId: randomUUID() })
+            />
           }
         >
-          <SquareIcon />
-          {gt("Stop room")}
-        </Button>
-      )}
-      <ClawNotice message={action.error} />
-      {edit && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open && !action.busy) setEdit(null);
-          }}
-        >
-          <DialogPopup>
-            <DialogHeader>
-              <DialogTitle>{gt("Room settings")}</DialogTitle>
-            </DialogHeader>
-            <DialogPanel>
-              <div className="grid gap-3">
+          <SettingsIcon />
+        </TooltipTrigger>
+        <TooltipPopup>{gt("Room settings")}</TooltipPopup>
+      </Tooltip>
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>{gt("Room settings")}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="grid gap-5">
+            {children}
+            {edit ? (
+              <fieldset disabled={disabled} className="grid gap-3 border-t border-border pt-4">
                 <RoomSettingsFields
                   members={room.members}
                   settings={edit.value}
-                  onChange={(value) => setEdit({ ...edit, value })}
+                  onChange={(value) => setDraft({ ...edit, value })}
                 />
+                {room.workerThreadId ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <Switch
+                      checked={edit.value.autoDispatch}
+                      onCheckedChange={(autoDispatch) =>
+                        setDraft({ ...edit, value: { ...edit.value, autoDispatch } })
+                      }
+                    />
+                    {gt("Auto-send to worker")}
+                  </label>
+                ) : null}
                 <ClawNotice message={action.error} />
-              </div>
-            </DialogPanel>
-            <DialogFooter>
-              <Button variant="ghost" onClick={() => setEdit(null)}>
-                {gt("Cancel")}
-              </Button>
-              <Button
-                disabled={disabled}
-                onClick={() => save(edit.value, edit.version, () => setEdit(null))}
-              >
-                {gt("Save")}
-              </Button>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
-      )}
+              </fieldset>
+            ) : null}
+          </div>
+        </DialogPanel>
+        {edit ? (
+          <DialogFooter>
+            <Button variant="ghost" disabled={action.busy} onClick={() => setOpen(false)}>
+              {gt("Cancel")}
+            </Button>
+            <Button
+              disabled={disabled}
+              onClick={() =>
+                void action.submit(
+                  {
+                    kind: "configure",
+                    roomId: room.id,
+                    requestId: randomUUID(),
+                    settings: edit.value,
+                    expectedVersion: edit.version,
+                  },
+                  () => setOpen(false),
+                )
+              }
+            >
+              {gt("Save")}
+            </Button>
+          </DialogFooter>
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+export function RoomStopButton({ env, roomId }: { env: EnvironmentId; roomId: string }) {
+  const gt = useGT();
+  const action = useClawMutation(env, serverEnvironment.collaborationCommand);
+  if (!action.allowed) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <ClawNotice message={action.error} />
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        disabled={!action.online || action.busy}
+        onClick={() => void action.submit({ kind: "stop", roomId, requestId: randomUUID() })}
+      >
+        <SquareIcon />
+        {gt("Stop room")}
+      </Button>
     </div>
   );
 }

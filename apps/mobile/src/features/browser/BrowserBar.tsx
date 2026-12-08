@@ -301,7 +301,7 @@ function useBrowserBarLayout(inPane: boolean) {
   const columns = use(WorkspaceColumnMetricsContext);
   const barInset = useBarInset();
   const columnTops = [...(columns?.byColumn.values() ?? [])].map((metrics) => metrics.safeArea.top);
-  const paneHeight = Math.max(barInset, ...columnTops);
+  const paneHeight = Math.max(NAVIGATION_BAR_HEIGHT, barInset, ...columnTops);
   if (inPane) {
     return {
       rowTop: Math.max(0, paneHeight - NAVIGATION_BAR_HEIGHT),

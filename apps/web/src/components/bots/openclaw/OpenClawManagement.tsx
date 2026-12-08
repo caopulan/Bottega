@@ -16,7 +16,7 @@ import {
   FileTextIcon,
   PlusIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
@@ -570,7 +570,7 @@ function JobHistory({ target, id }: { target: Target; id: string }) {
   );
 }
 
-export function OpenClawJobsView(target: Target) {
+export function OpenClawJobsView(target: Target & { headerAction?: ReactNode }) {
   const gt = useGT();
   const [offset, setOffset] = useState(0);
   const query = useEnvironmentQuery(
@@ -588,12 +588,15 @@ export function OpenClawJobsView(target: Target) {
     <section className="grid gap-3">
       <header className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{gt("Scheduled tasks")}</h2>
-        {can && (
-          <Button size="sm" onClick={() => setEdit("new")}>
-            <PlusIcon />
-            {gt("New automation")}
-          </Button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {target.headerAction}
+          {can && (
+            <Button size="sm" onClick={() => setEdit("new")}>
+              <PlusIcon />
+              {gt("New automation")}
+            </Button>
+          )}
+        </div>
       </header>
       <ClawNotice
         message={

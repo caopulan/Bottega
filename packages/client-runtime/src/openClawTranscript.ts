@@ -38,13 +38,11 @@ const toolStatuses = {
 };
 
 export type BotTranscriptMode = "compact" | "expanded" | "hidden";
-export type BotTranscriptLayout = "document" | "bubbles" | "room";
 export interface BotTranscriptOptions {
   readonly focusMessageId?: string | null | undefined;
   readonly botAvatar?: OpenClawAgentAvatar | undefined;
   readonly participantAvatars?: ReadonlyMap<string, OpenClawAgentAvatar> | undefined;
   readonly activeRunIds?: readonly string[] | undefined;
-  readonly layout?: BotTranscriptLayout | undefined;
   readonly activityMode?: BotTranscriptMode | undefined;
   readonly onRevealMessage?: ((id: string) => void) | undefined;
   readonly onReply?: ((message: BotTimelineMessage) => void) | undefined;

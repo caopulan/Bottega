@@ -529,7 +529,6 @@ export function OpenClawChatView({
               viewport={viewport}
               activeRunIds={!before && runId ? [runId] : undefined}
               activityMode={view.activityMode}
-              layout={view.layout}
               onReply={(message) => {
                 if (!message.sourceMessageId) return;
                 if (before !== undefined) setBefore(undefined);

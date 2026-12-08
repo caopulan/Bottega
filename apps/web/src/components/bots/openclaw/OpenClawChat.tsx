@@ -90,12 +90,10 @@ function ClawQuestionForm({
   target,
   question,
   sessionId,
-  attached = false,
 }: {
   target: Target;
   question: Question;
   sessionId: string | null;
-  attached?: boolean;
 }) {
   const gt = useGT();
   const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
@@ -128,9 +126,11 @@ function ClawQuestionForm({
         });
       }}
     >
-      {question.prompts.map((p) => (
+      {question.prompts.map((p, index) => (
         <fieldset key={p.id} className="grid gap-2" disabled={action.busy}>
-          <legend className="mb-0.5 font-medium text-foreground text-xs">
+          <legend
+            className={index === 0 ? "sr-only" : "mb-0.5 font-medium text-foreground text-xs"}
+          >
             {p.header || p.text}
           </legend>
           {p.header && <p className="text-muted-foreground text-xs">{p.text}</p>}
@@ -205,34 +205,28 @@ function ClawQuestionForm({
     </form>
   );
 
-  if (!attached) {
-    return (
-      <ComposerBanner.Root detached density="spacious">
-        {body}
-      </ComposerBanner.Root>
-    );
-  }
-
   return (
-    <ComposerBanner.Attachment>
-      <ComposerBanner.Root density="comfortable">
-        <ComposerBanner.Row
-          render={<button type="button" aria-expanded={expanded} />}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <ComposerBanner.Icon>
-            <MessageCircleQuestionIcon />
-          </ComposerBanner.Icon>
-          <ComposerBanner.Content>
-            <span className="truncate font-medium text-foreground">{headerTitle}</span>
-          </ComposerBanner.Content>
-          <ComposerBanner.Actions>
-            <ComposerBanner.ToggleIcon expanded={expanded} />
-          </ComposerBanner.Actions>
-        </ComposerBanner.Row>
-        {expanded ? <ComposerBanner.Body className="pe-3 pb-1">{body}</ComposerBanner.Body> : null}
-      </ComposerBanner.Root>
-    </ComposerBanner.Attachment>
+    <ComposerBanner.Root detached density="comfortable" className="w-full">
+      <ComposerBanner.Row
+        render={<button type="button" aria-expanded={expanded} />}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <ComposerBanner.Icon>
+          <MessageCircleQuestionIcon />
+        </ComposerBanner.Icon>
+        <ComposerBanner.Content>
+          <span className="truncate font-medium text-foreground">{headerTitle}</span>
+        </ComposerBanner.Content>
+        <ComposerBanner.Actions>
+          <ComposerBanner.ToggleIcon expanded={expanded} />
+        </ComposerBanner.Actions>
+      </ComposerBanner.Row>
+      {expanded ? (
+        <ComposerBanner.Scroll>
+          <ComposerBanner.Body className="pe-3 pb-1">{body}</ComposerBanner.Body>
+        </ComposerBanner.Scroll>
+      ) : null}
+    </ComposerBanner.Root>
   );
 }
 
@@ -641,7 +635,6 @@ export function OpenClawChatView(
               botLabel={target.botLabel}
               botAvatar={target.botAvatar}
               activeRunIds={!before && runId ? [runId] : undefined}
-              layout={view.layout}
               activityMode={view.activityMode}
               onReply={(message) => {
                 if (!message.sourceMessageId) return;
@@ -673,15 +666,16 @@ export function OpenClawChatView(
         </div>
       </div>
 
-      <form
-        onPaste={media.paste}
-        data-chat-composer-form="true"
-        className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          send();
-        }}
-      >
+      <div className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5">
+        {!before &&
+          chat?.questions.map((question) => (
+            <ClawQuestionForm
+              key={question.id}
+              target={target}
+              question={question}
+              sessionId={chat.sessionId}
+            />
+          ))}
         {chat && sessionId && (
           <OpenClawQueue
             chat={chat}
@@ -708,7 +702,15 @@ export function OpenClawChatView(
           />
         )}
 
-        <div className="flex min-w-0 flex-col">
+        <form
+          onPaste={media.paste}
+          data-chat-composer-form="true"
+          className="flex min-w-0 flex-col"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
           <ComposerSurface.Shell>
             <ComposerSurface.Host>
               {composerError ? (
@@ -775,17 +777,6 @@ export function OpenClawChatView(
                   </ComposerBanner.Root>
                 </ComposerBanner.Attachment>
               ) : null}
-
-              {!before &&
-                chat?.questions.map((q) => (
-                  <ClawQuestionForm
-                    key={q.id}
-                    target={target}
-                    question={q}
-                    sessionId={chat.sessionId}
-                    attached
-                  />
-                ))}
 
               {draft?.reply ? (
                 <BotComposerReplyBanner
@@ -1014,8 +1005,8 @@ export function OpenClawChatView(
               </ComposerSurface.Main>
             </ComposerSurface.Host>
           </ComposerSurface.Shell>
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

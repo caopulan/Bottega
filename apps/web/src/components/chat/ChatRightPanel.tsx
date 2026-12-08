@@ -39,6 +39,7 @@ export function WorkspaceRightPanel(
 type ChatRightPanelProps = PanelPresentation &
   Omit<RightPanelTabsProps, "mode" | "inlineSize" | "maximized"> & {
     readonly maximized: boolean;
+    readonly inlineLayoutControls?: ReactNode;
   };
 
 export function ChatRightPanel(props: ChatRightPanelProps) {
@@ -50,6 +51,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     onCloseSheet,
     maximized,
     layoutControls,
+    inlineLayoutControls,
     ...tabs
   } = props;
   return (
@@ -66,7 +68,9 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
           {...tabs}
           mode={mode}
           inlineSize={size}
-          {...(mode === "inline" ? { maximized } : { layoutControls })}
+          {...(mode === "inline"
+            ? { maximized, layoutControls: inlineLayoutControls }
+            : { layoutControls })}
         />
       )}
     </WorkspaceRightPanel>

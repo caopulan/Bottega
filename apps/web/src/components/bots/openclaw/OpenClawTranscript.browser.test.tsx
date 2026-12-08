@@ -479,7 +479,6 @@ it("renders concurrent room Bots with live intermediate activity and per-Bot sto
   const reviewerAgent = { environmentId, bindingId: "gateway", agentId: "reviewer" };
   await using screen = await render(
     <OpenClawTranscript
-      layout="room"
       onStopMember={(memberId) => stopped.push(memberId)}
       messages={collaborationTranscriptMessages(
         [

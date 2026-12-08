@@ -1,3 +1,4 @@
+import { roomBotPresence } from "@renaissancemind/client-runtime/botWork";
 import { useEffect } from "react";
 import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import {
@@ -18,7 +19,15 @@ import {
   roomDiscussionTimeline,
   newCollaborationSettings,
 } from "@renaissancemind/client-runtime/collaboration";
-import { RoomControls, RoomSettingsFields, WorkerProposal } from "./RoomControls";
+import {
+  RoomSettingsSheet,
+  RoomSettingsFields,
+  RoomStopButton,
+  WorkerProposal,
+} from "./RoomControls";
+import { BotStatusStrip } from "../BotStatusStrip";
+import { Inspector, useAdaptiveWorkspaceLayout } from "../../layout/AdaptiveWorkspaceLayout";
+import { CollaborationWorkspaceTools } from "./CollaborationWorkspaceTools";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import { BotComposerReplyBar } from "../openclaw/BotComposerReplyBar";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
@@ -46,7 +55,7 @@ import type {
   ThreadId,
 } from "@renaissancemind/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { ComposerEditor } from "../../../components/ComposerEditor";
+import { ComposerEditor, type ComposerEditorHandle } from "../../../components/ComposerEditor";
 import { ComposerCommandPopover } from "../../threads/ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "../../threads/ComposerPopoverAnchor";
 import { detectComposerMenuTrigger } from "../../threads/use-composer-command-menu";
@@ -61,7 +70,7 @@ import {
 } from "@renaissancemind/shared/openClawComposer";
 import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import {
@@ -75,6 +84,7 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { IconButton } from "../../../components/ui/IconButton";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
@@ -98,7 +108,6 @@ import {
   useMobileAvailableCollaborationAgents,
   useMobileChannelNotice,
   useMobileCollaborationDirectory,
-  useMobileMemberStateLabels,
   type MobileAvailableCollaborationAgent,
 } from "./shared";
 
@@ -240,8 +249,9 @@ function MobileMembersSection(props: {
   readonly env: EnvironmentId;
   readonly room: CollaborationRoom;
   readonly hideWorkerLink?: boolean | undefined;
+  readonly afterDismiss: (run: () => void) => void;
 }) {
-  const { env, room, hideWorkerLink } = props;
+  const { env, room, hideWorkerLink, afterDismiss } = props;
   const available = useMobileAvailableCollaborationAgents(env);
   const gt = useGT();
   const navigation = useNavigation();
@@ -249,7 +259,6 @@ function MobileMembersSection(props: {
   const { environments } = useEnvironments();
   const canCommand = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
   const command = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
-  const stateLabels = useMobileMemberStateLabels();
 
   const [adding, setAdding] = useState(false);
   const [newAgents, setNewAgents] = useState<CollaborationAgentRef[]>([]);
@@ -262,72 +271,6 @@ function MobileMembersSection(props: {
 
   return (
     <View className="gap-3">
-      <View className="gap-2 rounded-xl border border-border p-3">
-        <View className="flex-row flex-wrap items-center justify-between gap-2">
-          {!hideWorkerLink && <AppText className="font-t3-semibold text-sm">{room.title}</AppText>}
-          <View className="flex-row flex-wrap gap-2">
-            {room.workerThreadId && !hideWorkerLink && (
-              <Button
-                label={gt("Open worker")}
-                onPress={() =>
-                  navigation.dispatch(
-                    StackActions.push("Thread", {
-                      environmentId: env,
-                      threadId: room.workerThreadId!,
-                    }),
-                  )
-                }
-              />
-            )}
-            {canCommand && !room.archived && (
-              <Button
-                label={renaming ? gt("Cancel") : gt("Rename")}
-                onPress={() => {
-                  setTitleDraft(room.title);
-                  setRenaming(!renaming);
-                }}
-              />
-            )}
-            {canCommand && (
-              <Button
-                label={room.archived ? gt("Restore room") : gt("Archive room")}
-                disabled={command.busy || !command.online}
-                onPress={() =>
-                  void command.run({
-                    kind: "archive",
-                    roomId: room.id,
-                    archived: !room.archived,
-                  })
-                }
-              />
-            )}
-          </View>
-        </View>
-
-        {renaming && (
-          <View className="gap-2 pt-1">
-            <Field
-              label={gt("Room title")}
-              value={titleDraft}
-              maxLength={200}
-              onChangeText={setTitleDraft}
-            />
-            <Button
-              tone="primary"
-              label={gt("Save")}
-              loading={command.busy}
-              disabled={!titleDraft.trim() || !command.online}
-              onPress={() =>
-                void command.run(
-                  { kind: "rename", roomId: room.id, title: titleDraft.trim() },
-                  () => setRenaming(false),
-                )
-              }
-            />
-          </View>
-        )}
-      </View>
-
       <View className="flex-row items-center justify-between">
         <AppText className="text-xs font-t3-semibold text-foreground-muted">
           {gt("Bots in room ({count})", { count: room.members.length })}
@@ -405,37 +348,34 @@ function MobileMembersSection(props: {
                 )}
               </AppText>
               <RoomMemberModel agent={member.agent} sessionKey={member.sessionKey} />
-              <AppText className="text-xs text-foreground-muted">
-                {member.mode === "paused" ? gt("Paused") : stateLabels[member.state]} ·{" "}
-                {member.sessionKey
-                  ? gt("Independent session ready")
-                  : gt("Session pending gateway bind")}
-              </AppText>
             </View>
             <View className="flex-row items-center gap-1.5">
               {member.sessionKey &&
                 environments.some((item) => item.environmentId === member.agent.environmentId) && (
-                  <Button
-                    label={gt("Session")}
+                  <IconButton
+                    accessibilityLabel={gt("Open independent session")}
+                    icon="arrow.up.right"
                     onPress={() =>
-                      selectDetail({
-                        name: "OpenClawWorkspace",
-                        params: {
-                          environmentId: member.agent.environmentId,
-                          view: "chat",
-                          bindingId: member.agent.bindingId,
-                          agentId: member.agent.agentId,
-                          sessionKey: member.sessionKey!,
-                          title: member.name,
-                        },
-                      })
+                      afterDismiss(() =>
+                        selectDetail({
+                          name: "OpenClawWorkspace",
+                          params: {
+                            environmentId: member.agent.environmentId,
+                            view: "chat",
+                            bindingId: member.agent.bindingId,
+                            agentId: member.agent.agentId,
+                            sessionKey: member.sessionKey!,
+                            title: member.name,
+                          },
+                        }),
+                      )
                     }
                   />
                 )}
               {canCommand && !room.archived && (
-                <Button
-                  tone="danger"
-                  label={gt("Remove")}
+                <IconButton
+                  icon="trash"
+                  accessibilityLabel={gt("Remove {bot}", { bot: member.name })}
                   disabled={command.busy || !command.online}
                   onPress={() =>
                     void command.run({
@@ -468,6 +408,87 @@ function MobileMembersSection(props: {
           )}
         </View>
       ))}
+      <View className="gap-2 border-t border-border pt-3">
+        <View className="flex-row flex-wrap items-center justify-between gap-2">
+          <View className="flex-row flex-wrap gap-2">
+            {room.workerThreadId && !hideWorkerLink && (
+              <Button
+                label={gt("Open worker")}
+                onPress={() =>
+                  afterDismiss(() =>
+                    navigation.dispatch(
+                      StackActions.push("Thread", {
+                        environmentId: env,
+                        threadId: room.workerThreadId!,
+                      }),
+                    ),
+                  )
+                }
+              />
+            )}
+            {room.workerThreadId && canCommand && !room.archived ? (
+              <Button
+                label={gt("Move to top level")}
+                disabled={command.busy || !command.online}
+                onPress={() => void command.run({ kind: "promote", roomId: room.id })}
+              />
+            ) : null}
+            {canCommand && !room.archived ? (
+              <IconButton
+                accessibilityLabel={gt("Regenerate title")}
+                icon="arrow.clockwise"
+                disabled={command.busy || !command.online}
+                onPress={() => void command.run({ kind: "regenerateTitle", roomId: room.id })}
+              />
+            ) : null}
+            {canCommand && !room.archived && (
+              <Button
+                label={renaming ? gt("Cancel") : gt("Rename")}
+                onPress={() => {
+                  setTitleDraft(room.title);
+                  setRenaming(!renaming);
+                }}
+              />
+            )}
+            {canCommand && (
+              <Button
+                label={room.archived ? gt("Restore room") : gt("Archive room")}
+                disabled={command.busy || !command.online}
+                onPress={() =>
+                  void command.run({
+                    kind: "archive",
+                    roomId: room.id,
+                    archived: !room.archived,
+                  })
+                }
+              />
+            )}
+          </View>
+        </View>
+
+        {renaming && (
+          <View className="gap-2 pt-1">
+            <Field
+              label={gt("Room title")}
+              value={titleDraft}
+              maxLength={200}
+              onChangeText={setTitleDraft}
+            />
+            <Button
+              tone="primary"
+              label={gt("Save")}
+              loading={command.busy}
+              disabled={!titleDraft.trim() || !command.online}
+              onPress={() =>
+                void command.run(
+                  { kind: "rename", roomId: room.id, title: titleDraft.trim() },
+                  () => setRenaming(false),
+                )
+              }
+            />
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -589,41 +610,140 @@ export function CollaborationCreateView(props: {
   );
 }
 
+function CollaborationRoomSettings({
+  env,
+  roomId,
+  onClose,
+  hideWorkerLink,
+}: {
+  env: EnvironmentId;
+  roomId: string;
+  onClose: () => void;
+  hideWorkerLink?: boolean;
+}) {
+  const directory = useMobileCollaborationDirectory(env);
+  const query = useEnvironmentQuery(
+    serverEnvironment.collaborationRoom({
+      environmentId: env,
+      input: { roomId, limit: 60, live: true },
+    }),
+  );
+  const room =
+    query.data?.room ?? directory.data?.rooms.find((candidate) => candidate.id === roomId);
+  const canCommand = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
+  const afterDismiss = useRef<(() => void) | undefined>(undefined);
+  const [closing, setClosing] = useState(false);
+  if (!room) return null;
+  return (
+    <RoomSettingsSheet
+      env={env}
+      room={room}
+      canCommand={canCommand}
+      open={!closing}
+      onClose={() => {
+        const next = afterDismiss.current;
+        afterDismiss.current = undefined;
+        onClose();
+        next?.();
+      }}
+    >
+      <MobileMembersSection
+        env={env}
+        room={room}
+        hideWorkerLink={hideWorkerLink}
+        afterDismiss={(run) => {
+          afterDismiss.current = run;
+          setClosing(true);
+        }}
+      />
+    </RoomSettingsSheet>
+  );
+}
+
 export function CollaborationRoomAppBar({
   env,
   roomId,
   title,
+  active,
 }: {
   readonly env: EnvironmentId;
   readonly roomId: string;
   readonly title: string | undefined;
+  readonly active: boolean;
 }) {
   const gt = useGT();
+  const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const directory = useMobileCollaborationDirectory(env);
   const room = directory.data?.rooms.find((candidate) => candidate.id === roomId);
   const agentAvatars = new Map(useMobileAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   const displayTitle = room?.title || title || gt("Bot room");
   const subtitle = room || title ? gt("Bot room") : undefined;
+  const [settingsRoom, setSettingsRoom] = useState<string | null>(null);
   return (
-    <ConversationAppBar
-      title={displayTitle}
-      subtitle={subtitle}
-      interactiveTitle={
-        room ? (
-          <View className="max-w-64 flex-row items-center justify-center gap-2">
-            <BotSessionAvatars avatars={collaborationRoomAvatars(room, agentAvatars)} size={22} />
-            <View className="min-w-0 shrink">
-              <AppText numberOfLines={1} className="font-t3-semibold">
-                {displayTitle}
-              </AppText>
-              <AppText numberOfLines={1} className="text-xs text-foreground-muted">
-                {subtitle}
-              </AppText>
+    <>
+      <ConversationAppBar
+        title={displayTitle}
+        actions={
+          room
+            ? [
+                {
+                  accessibilityLabel: gt("Room settings"),
+                  icon: "gearshape",
+                  onPress: () => {
+                    Keyboard.dismiss();
+                    setSettingsRoom(roomId);
+                  },
+                },
+                {
+                  accessibilityLabel: gt("Workspace panel"),
+                  icon: "sidebar.right",
+                  onPress: () => {
+                    Keyboard.dismiss();
+                    toggleAuxiliaryPane();
+                  },
+                },
+              ]
+            : undefined
+        }
+        subtitle={subtitle}
+        interactiveTitle={
+          room ? (
+            <View className="max-w-64 flex-row items-center justify-center gap-2">
+              <BotSessionAvatars avatars={collaborationRoomAvatars(room, agentAvatars)} size={22} />
+              <View className="min-w-0 shrink">
+                <AppText numberOfLines={1} className="font-t3-semibold">
+                  {displayTitle}
+                </AppText>
+                <AppText numberOfLines={1} className="text-xs text-foreground-muted">
+                  {subtitle}
+                </AppText>
+              </View>
             </View>
-          </View>
-        ) : undefined
-      }
-    />
+          ) : undefined
+        }
+      />
+      {active && room ? (
+        <Inspector
+          content={{
+            active: "workspace",
+            resetKeys: [env, room.id],
+            panes: [
+              {
+                key: "workspace",
+                render: () => <CollaborationWorkspaceTools key={room.id} env={env} room={room} />,
+              },
+            ],
+          }}
+        />
+      ) : null}
+      {active && settingsRoom === roomId ? (
+        <CollaborationRoomSettings
+          env={env}
+          roomId={roomId}
+          onClose={() => setSettingsRoom(null)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -641,7 +761,7 @@ export function CollaborationRoomChatView(props: {
   const channelNotice = useMobileChannelNotice(directory.data?.channel);
 
   const [before, setBefore] = useState<number | undefined>();
-  const [tab, setTab] = useState<"chat" | "members">("chat");
+  const editor = useRef<ComposerEditorHandle>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
   const viewport = useBotTranscriptViewport(scroll);
@@ -718,32 +838,22 @@ export function CollaborationRoomChatView(props: {
     selection.start === selection.end ? detectComposerMenuTrigger(text, selection.end) : null;
   const mentionItems =
     room && trigger?.kind === "path"
-      ? [
-          {
-            id: "openclaw:all",
+      ? room.members
+          .filter((member) => member.mode !== "paused")
+          .map((member) => ({
+            id: `openclaw:${member.id}`,
             type: "openclaw" as const,
-            bindingId: room.id,
-            agentId: "all",
-            memberId: "all",
-            label: "all",
-            description: gt("Mention everyone"),
-          },
-          ...room.members
-            .filter((member) => member.mode !== "paused")
-            .map((member) => ({
-              id: `openclaw:${member.id}`,
-              type: "openclaw" as const,
-              bindingId: member.agent.bindingId,
-              agentId: member.agent.agentId,
-              memberId: member.id,
-              label: collaborationMemberLabel(member, room.members),
-              description: gt("Mention bot"),
-            })),
-        ].filter((item) =>
-          `${item.label} ${item.agentId}`
-            .toLowerCase()
-            .includes(trigger.query.trim().toLowerCase()),
-        )
+            bindingId: member.agent.bindingId,
+            agentId: member.agent.agentId,
+            memberId: member.id,
+            label: collaborationMemberLabel(member, room.members),
+            description: gt("Mention bot"),
+          }))
+          .filter((item) =>
+            `${item.label} ${item.agentId}`
+              .toLowerCase()
+              .includes(trigger.query.trim().toLowerCase()),
+          )
       : [];
 
   const available = useMobileAvailableCollaborationAgents(env);
@@ -787,24 +897,32 @@ export function CollaborationRoomChatView(props: {
     setSelection({ start: result.cursor, end: result.cursor });
   };
 
-  const insertMember = (member: CollaborationMember) =>
+  const insertMember = (member: CollaborationMember) => {
+    if (
+      !canCommand ||
+      !command.online ||
+      !room ||
+      room.archived ||
+      live.error ||
+      member.mode === "paused" ||
+      command.busy
+    )
+      return;
     insertRecord(
       openClawComposerRecord({
-        label: member.name,
+        label: collaborationMemberLabel(member, room.members),
         environmentId: member.agent.environmentId,
         bindingId: member.agent.bindingId,
         agentId: member.agent.agentId,
         memberId: member.id,
       }),
     );
+    editor.current?.focus();
+  };
 
   const mentions = room
     ? collaborationMentionIdsForDraft(text, records, room.members, draft?.mentionIds ?? [])
     : [];
-  const insertAll = () =>
-    insertRecord(
-      openClawComposerRecord({ label: "all", bindingId: roomId, agentId: "all", memberId: "all" }),
-    );
   const sendMessage = () => {
     const trimmed = openClawComposerText(text).trim();
     if (!canCompose || !room || (!trimmed && !media.attachments.length) || media.busy) return;
@@ -847,8 +965,7 @@ export function CollaborationRoomChatView(props: {
 
   const followLatest = () => {
     viewport.refresh();
-    if (atEnd.current && before === undefined && tab === "chat")
-      scroll.current?.scrollToEnd({ animated: false });
+    if (atEnd.current && before === undefined) scroll.current?.scrollToEnd({ animated: false });
   };
   return (
     <KeyboardAvoidingView
@@ -857,60 +974,6 @@ export function CollaborationRoomChatView(props: {
       behavior="padding"
       className="min-h-0 flex-1"
     >
-      {room && (
-        <View
-          className="flex-row flex-wrap items-center gap-2 px-4 pb-2"
-          style={{ paddingTop: headerOverlap + 12 }}
-        >
-          <Button
-            tone={tab === "chat" ? "primary" : "secondary"}
-            label={gt("Discussion")}
-            onPress={() => {
-              atEnd.current = true;
-              setTab("chat");
-            }}
-          />
-          <Button
-            tone={tab === "members" ? "primary" : "secondary"}
-            label={gt("Bots ({count})", { count: room.members.length })}
-            onPress={() => {
-              atEnd.current = false;
-              scroll.current?.scrollTo({ y: 0, animated: false });
-              setTab("members");
-            }}
-          />
-          {room.workerThreadId && canCommand && !room.archived && (
-            <Button
-              tone="secondary"
-              label={gt("Move to top level")}
-              disabled={command.busy || !command.online}
-              onPress={() => void command.run({ kind: "promote", roomId: room.id })}
-            />
-          )}
-          {canCommand && !room.archived && (
-            <Button
-              tone="secondary"
-              label={gt("Regenerate title")}
-              disabled={command.busy || !command.online}
-              onPress={() => void command.run({ kind: "regenerateTitle", roomId: room.id })}
-            />
-          )}
-        </View>
-      )}
-      {room && (
-        <View className="px-3 pb-1">
-          <RoomControls
-            env={env}
-            room={room}
-            canStop={canStopCollaborationRoom(
-              room,
-              env,
-              directory.data?.channel.stop === true,
-              snapshot?.liveReplies ?? [],
-            )}
-          />
-        </View>
-      )}
       <ScreenScrollView
         ref={scroll}
         className="flex-1"
@@ -918,8 +981,8 @@ export function CollaborationRoomChatView(props: {
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="never"
         contentContainerClassName="gap-3 px-4 pb-3"
-        contentContainerStyle={{ paddingTop: (room ? 0 : headerOverlap) + 12 }}
-        scrollIndicatorInsets={{ top: room ? 0 : headerOverlap }}
+        contentContainerStyle={{ paddingTop: headerOverlap + 12 }}
+        scrollIndicatorInsets={{ top: headerOverlap }}
         scrollEventThrottle={64}
         onScroll={({ nativeEvent: event }) => {
           const latest = viewport.onScroll(event);
@@ -958,282 +1021,261 @@ export function CollaborationRoomChatView(props: {
           </View>
         )}
 
-        {tab === "members" && room ? (
-          <MobileMembersSection env={env} room={room} hideWorkerLink={hideWorkerLink} />
-        ) : (
-          shown && (
-            <>
-              {shown.earlier !== null && (
-                <Button
-                  label={gt("Earlier messages")}
-                  onPress={() => {
-                    setBefore(shown.earlier ?? undefined);
-                    scroll.current?.scrollTo({ y: 0, animated: false });
-                  }}
-                />
-              )}
-              {before !== undefined && (
-                <Button
-                  label={gt("Latest messages")}
-                  onPress={() => {
-                    atEnd.current = true;
-                    setBefore(undefined);
-                  }}
-                />
-              )}
+        {shown && (
+          <>
+            {shown.earlier !== null && (
+              <Button
+                label={gt("Earlier messages")}
+                onPress={() => {
+                  setBefore(shown.earlier ?? undefined);
+                  scroll.current?.scrollTo({ y: 0, animated: false });
+                }}
+              />
+            )}
+            {before !== undefined && (
+              <Button
+                label={gt("Latest messages")}
+                onPress={() => {
+                  atEnd.current = true;
+                  setBefore(undefined);
+                }}
+              />
+            )}
 
-              {shown.messages.length === 0 && before === undefined && (
-                <Notice
-                  text={
-                    room?.workerThreadId
-                      ? gt(
-                          "No messages yet. Worker results and proposed instructions will appear here.",
-                        )
-                      : gt("No messages yet. Mention a bot or send a message to begin.")
-                  }
-                />
-              )}
-
-              {groups.map((part, index) =>
-                part.kind === "proposal" ? (
-                  <WorkerProposal
-                    key={part.proposal.id}
-                    env={env}
-                    proposal={part.proposal}
-                    canDecide={!room?.archived && before === undefined}
-                  />
-                ) : (
-                  <OpenClawTranscript
-                    focusMessageId={replyFocus}
-                    onRevealMessage={(id) =>
-                      void revealReply(id).catch(() =>
-                        setReplyStatus(gt("Original message is unavailable.")),
+            {shown.messages.length === 0 && before === undefined && (
+              <Notice
+                text={
+                  room?.workerThreadId
+                    ? gt(
+                        "No messages yet. Worker results and proposed instructions will appear here.",
                       )
-                    }
-                    key={part.messages[0]?.id ?? "live"}
-                    layout="room"
-                    participantAvatars={avatars}
-                    viewport={viewport}
-                    onReply={
-                      canCommand && command.online && !room?.archived
-                        ? (message) => {
-                            setBefore(undefined);
-                            setReply(message);
-                            const member = message.participantId
-                              ? room?.members.find((m) => m.id === message.participantId)
-                              : undefined;
-                            if (
-                              room &&
-                              member &&
-                              member.mode !== "paused" &&
-                              !collaborationRecipients(room, mentions).includes(member.id)
-                            ) {
-                              insertMember(member);
-                            }
+                    : gt("No messages yet. Mention a bot or send a message to begin.")
+                }
+              />
+            )}
+
+            {groups.map((part, index) =>
+              part.kind === "proposal" ? (
+                <WorkerProposal
+                  key={part.proposal.id}
+                  env={env}
+                  proposal={part.proposal}
+                  canDecide={!room?.archived && before === undefined}
+                />
+              ) : (
+                <OpenClawTranscript
+                  focusMessageId={replyFocus}
+                  onRevealMessage={(id) =>
+                    void revealReply(id).catch(() =>
+                      setReplyStatus(gt("Original message is unavailable.")),
+                    )
+                  }
+                  key={part.messages[0]?.id ?? "live"}
+                  participantAvatars={avatars}
+                  viewport={viewport}
+                  onReply={
+                    canCommand && command.online && !room?.archived
+                      ? (message) => {
+                          setBefore(undefined);
+                          setReply(message);
+                          const member = message.participantId
+                            ? room?.members.find((m) => m.id === message.participantId)
+                            : undefined;
+                          if (
+                            room &&
+                            member &&
+                            member.mode !== "paused" &&
+                            !collaborationRecipients(room, mentions).includes(member.id)
+                          ) {
+                            insertMember(member);
                           }
-                        : undefined
-                    }
-                    onStopMember={
-                      canCommand && command.online && !command.busy && !room?.archived
-                        ? (memberId) =>
-                            void command.run({
-                              kind: "stop",
-                              roomId,
-                              memberId,
-                              requestId: uuidv4(),
-                            })
-                        : undefined
-                    }
-                    renderTurnAttention={(turn) => {
-                      if (!turn.streamingMessage || !turn.participantId) return null;
-                      const member = room?.members.find((m) => m.id === turn.participantId);
-                      if (!member) return null;
-                      return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
-                    }}
-                    onInspect={() => {
-                      atEnd.current = false;
-                    }}
-                    environmentId={env}
-                    messages={collaborationTranscriptMessages(
-                      part.messages,
-                      env,
-                      before === undefined && index === groups.length - 1
-                        ? shown.liveReplies
-                        : undefined,
-                      shown.room.members,
-                    )}
-                    hideSourceLinks={hideWorkerLink}
-                    onMention={(id) => {
-                      const member = room?.members.find((m) => m.id === id);
-                      if (member) insertMember(member);
-                    }}
-                  />
-                ),
-              )}
-            </>
-          )
+                        }
+                      : undefined
+                  }
+                  onStopMember={
+                    canCommand && command.online && !command.busy && !room?.archived
+                      ? (memberId) =>
+                          void command.run({
+                            kind: "stop",
+                            roomId,
+                            memberId,
+                            requestId: uuidv4(),
+                          })
+                      : undefined
+                  }
+                  renderTurnAttention={(turn) => {
+                    if (!turn.streamingMessage || !turn.participantId) return null;
+                    const member = room?.members.find((m) => m.id === turn.participantId);
+                    if (!member) return null;
+                    return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
+                  }}
+                  onInspect={() => {
+                    atEnd.current = false;
+                  }}
+                  environmentId={env}
+                  messages={collaborationTranscriptMessages(
+                    part.messages,
+                    env,
+                    before === undefined && index === groups.length - 1
+                      ? shown.liveReplies
+                      : undefined,
+                    shown.room.members,
+                  )}
+                  hideSourceLinks={hideWorkerLink}
+                  onMention={(id) => {
+                    const member = room?.members.find((m) => m.id === id);
+                    if (member) insertMember(member);
+                  }}
+                />
+              ),
+            )}
+          </>
         )}
       </ScreenScrollView>
 
-      {tab === "chat" && (
-        <View
-          className="gap-2 px-3 pt-1.5"
-          style={{ paddingBottom: bottom + COMPOSER_BOTTOM_GUTTER }}
-        >
-          {canCompose && room && (
-            <ScrollView
-              horizontal
-              keyboardShouldPersistTaps="always"
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="flex-row items-center gap-1"
-            >
-              <Button
-                label={"@" + gt("All")}
-                disabled={!room.members.some((m) => m.mode !== "paused")}
-                onPress={insertAll}
-              />
-              {room.members
-                .filter((m) => m.mode !== "paused")
-                .map((m) => (
-                  <RowPressable
-                    key={m.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={"@" + collaborationMemberLabel(m, room.members)}
-                    accessibilityState={{ selected: mentions.includes(m.id) }}
-                    className={
-                      mentions.includes(m.id)
-                        ? "min-h-[44px] flex-row items-center gap-1 rounded-lg bg-secondary px-2 android:min-h-[48px]"
-                        : "min-h-[44px] flex-row items-center gap-1 rounded-lg px-2 android:min-h-[48px]"
-                    }
-                    onPress={() => insertMember(m)}
-                  >
+      <View
+        className="gap-2 px-3 pt-1.5"
+        style={{ paddingBottom: bottom + COMPOSER_BOTTOM_GUTTER }}
+      >
+        {room ? (
+          <View className="flex-row items-center gap-2">
+            <View className="min-w-0 flex-1">
+              <BotStatusStrip
+                bots={room.members.map((member) => ({
+                  id: member.id,
+                  name: collaborationMemberLabel(member, room.members),
+                  status: roomBotPresence(
+                    member,
+                    snapshot?.liveReplies?.some((reply) => reply.author.memberId === member.id) ??
+                      false,
+                  ),
+                  avatar: (
                     <OpenClawAgentAvatar
-                      avatar={avatars.get(m.id)}
-                      name={m.name}
-                      identity={m.agent.agentId}
+                      avatar={avatars.get(member.id)}
+                      name={member.name}
+                      identity={member.agent.agentId}
                       size={18}
                     />
-                    <AppText numberOfLines={1} className="text-xs">
-                      @{collaborationMemberLabel(m, room.members)}
-                    </AppText>
-                  </RowPressable>
-                ))}
-            </ScrollView>
-          )}
-          {room &&
-          (text.trim() || media.attachments.length > 0) &&
-          collaborationRecipients(room, mentions).length === 0 ? (
-            <Notice text={gt("No bot selected. This message will be saved as a room note.")} />
-          ) : null}
-          <Notice
-            text={command.online ? command.error || media.error : gt("Environment offline")}
-          />
-          {trigger?.kind === "path" && mentionItems.length > 0 && (
-            <ComposerPopoverAnchor>
-              <ComposerCommandPopover
-                items={mentionItems}
-                triggerKind="path"
-                isLoading={false}
-                onSelect={(item) => {
-                  if (item.type !== "openclaw") return;
-                  if (item.memberId === "all") {
-                    insertRecord(
-                      openClawComposerRecord({
-                        label: "all",
-                        bindingId: room?.id ?? roomId,
-                        agentId: "all",
-                        memberId: "all",
-                      }),
-                    );
-                    return;
-                  }
-                  const member = room?.members.find((entry) => entry.id === item.memberId);
-                  if (member) insertMember(member);
-                }}
-              />
-            </ComposerPopoverAnchor>
-          )}
-          <ComposerSurface
-            animateLayout={false}
-            style={{
-              borderRadius: chrome.borderRadius,
-              borderCurve: "circular",
-              overflow: "hidden",
-              paddingVertical: chrome.paddingVertical,
-            }}
-          >
-            {reply ? (
-              <BotComposerReplyBar
-                author={botMessageAuthorName(
-                  reply,
-                  gt("You", { $context: "author of the user's own message" }),
-                  gt("Assistant"),
-                )}
-                preview={summarizeBotQuoteText(reply, gt("Earlier message"))}
-                onReveal={() =>
-                  void revealReply(reply.sourceMessageId ?? reply.id).catch(() =>
-                    setReplyStatus(gt("Original message is unavailable.")),
-                  )
-                }
-                onCancel={() => setReply(null)}
-              />
-            ) : null}
-            {room?.settings ? media.strip : null}
-            <View className="flex-row items-center gap-1 pl-1 pr-1">
-              {room?.settings ? media.attachButton : null}
-              <ComposerEditor
-                style={{ minHeight: 44, maxHeight: 112, flex: 1 }}
-                contentInsetVertical={8}
-                multiline
-                value={text}
-                context={records.length > 0 ? { version: 1, records } : undefined}
-                selection={selection}
-                accessibilityLabel={gt("Message bots")}
-                placeholder={
-                  room?.archived
-                    ? gt("Restore room to send messages…")
-                    : gt("Message room or @mention a bot…")
-                }
-                editable={canCompose && !command.busy}
-                onChangeText={(value) => {
-                  const referenced = new Set(
-                    collectComposerContextReferences(value).map((entry) => entry.contextId),
-                  );
-                  setDraft({
-                    draft: editCollaborationRoomDraft(draft, {
-                      text: value,
-                      mentionIds: draft?.mentionIds ?? [],
-                      records: records.filter((entry) => referenced.has(entry.contextId)),
-                      requestId: uuidv4(),
+                  ),
+                  selected: mentions.includes(member.id),
+                  ...(canCompose &&
+                    !command.busy &&
+                    member.mode !== "paused" && {
+                      mention: () => insertMember(member),
                     }),
-                  });
-                }}
-                onSelectionChange={setSelection}
-                onSubmit={sendMessage}
+                }))}
               />
-              {command.busy ? (
-                <View className="size-11 items-center justify-center">
-                  <AppActivityIndicator
-                    accessibilityLabel={gt("Sending…")}
-                    colorClassName="accent-foreground-muted"
-                  />
-                </View>
-              ) : (
-                <ComposerActionButton
-                  accessibilityLabel={gt("Send")}
-                  size={chrome.usesLargeControls ? "large" : "regular"}
-                  icon="arrow.up"
-                  variant="primary"
-                  disabled={
-                    !canCompose || media.busy || (!text.trim() && !media.attachments.length)
-                  }
-                  onPress={sendMessage}
-                />
-              )}
             </View>
-          </ComposerSurface>
-        </View>
-      )}
+            {canCommand &&
+            canStopCollaborationRoom(
+              room,
+              env,
+              directory.data?.channel.stop === true,
+              snapshot?.liveReplies ?? [],
+            ) ? (
+              <RoomStopButton env={env} roomId={room.id} />
+            ) : null}
+          </View>
+        ) : null}
+        {room &&
+        (text.trim() || media.attachments.length > 0) &&
+        collaborationRecipients(room, mentions).length === 0 ? (
+          <Notice text={gt("No bot selected. This message will be saved as a room note.")} />
+        ) : null}
+        <Notice text={command.online ? command.error || media.error : gt("Environment offline")} />
+        {trigger?.kind === "path" && mentionItems.length > 0 && (
+          <ComposerPopoverAnchor>
+            <ComposerCommandPopover
+              items={mentionItems}
+              triggerKind="path"
+              isLoading={false}
+              onSelect={(item) => {
+                if (item.type !== "openclaw") return;
+                const member = room?.members.find((entry) => entry.id === item.memberId);
+                if (member) insertMember(member);
+              }}
+            />
+          </ComposerPopoverAnchor>
+        )}
+        <ComposerSurface
+          animateLayout={false}
+          style={{
+            borderRadius: chrome.borderRadius,
+            borderCurve: "circular",
+            overflow: "hidden",
+            paddingVertical: chrome.paddingVertical,
+          }}
+        >
+          {reply ? (
+            <BotComposerReplyBar
+              author={botMessageAuthorName(
+                reply,
+                gt("You", { $context: "author of the user's own message" }),
+                gt("Assistant"),
+              )}
+              preview={summarizeBotQuoteText(reply, gt("Earlier message"))}
+              onReveal={() =>
+                void revealReply(reply.sourceMessageId ?? reply.id).catch(() =>
+                  setReplyStatus(gt("Original message is unavailable.")),
+                )
+              }
+              onCancel={() => setReply(null)}
+            />
+          ) : null}
+          {room?.settings ? media.strip : null}
+          <View className="flex-row items-center gap-1 pl-1 pr-1">
+            {room?.settings ? media.attachButton : null}
+            <ComposerEditor
+              ref={editor}
+              style={{ minHeight: 44, maxHeight: 112, flex: 1 }}
+              contentInsetVertical={8}
+              multiline
+              value={text}
+              context={records.length > 0 ? { version: 1, records } : undefined}
+              selection={selection}
+              accessibilityLabel={gt("Message bots")}
+              placeholder={
+                room?.archived
+                  ? gt("Restore room to send messages…")
+                  : gt("Message room or @mention a bot…")
+              }
+              editable={canCompose && !command.busy}
+              onChangeText={(value) => {
+                const referenced = new Set(
+                  collectComposerContextReferences(value).map((entry) => entry.contextId),
+                );
+                setDraft({
+                  draft: editCollaborationRoomDraft(draft, {
+                    text: value,
+                    mentionIds: draft?.mentionIds ?? [],
+                    records: records.filter((entry) => referenced.has(entry.contextId)),
+                    requestId: uuidv4(),
+                  }),
+                });
+              }}
+              onSelectionChange={setSelection}
+              onSubmit={sendMessage}
+            />
+            {command.busy ? (
+              <View className="size-11 items-center justify-center">
+                <AppActivityIndicator
+                  accessibilityLabel={gt("Sending…")}
+                  colorClassName="accent-foreground-muted"
+                />
+              </View>
+            ) : (
+              <ComposerActionButton
+                accessibilityLabel={gt("Send")}
+                size={chrome.usesLargeControls ? "large" : "regular"}
+                icon="arrow.up"
+                variant="primary"
+                disabled={!canCompose || media.busy || (!text.trim() && !media.attachments.length)}
+                onPress={sendMessage}
+              />
+            )}
+          </View>
+        </ComposerSurface>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -1257,11 +1299,26 @@ export function ThreadCollaborationSheet({
   const command = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
 
   const activeRoomId = attachedRoom?.id ?? createdRoomId;
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader
         title={attachedRoom?.title ?? gt("Bot room")}
+        actions={
+          activeRoomId
+            ? [
+                {
+                  accessibilityLabel: gt("Room settings"),
+                  icon: "gearshape",
+                  onPress: () => {
+                    Keyboard.dismiss();
+                    setSettingsOpen(true);
+                  },
+                },
+              ]
+            : undefined
+        }
         onClose={() => navigation.goBack()}
       />
       <ScreenContent>
@@ -1319,6 +1376,14 @@ export function ThreadCollaborationSheet({
           </ScrollView>
         )}
       </ScreenContent>
+      {settingsOpen && activeRoomId ? (
+        <CollaborationRoomSettings
+          env={env}
+          roomId={activeRoomId}
+          onClose={() => setSettingsOpen(false)}
+          hideWorkerLink
+        />
+      ) : null}
     </View>
   );
 }

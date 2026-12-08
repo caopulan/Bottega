@@ -6,7 +6,6 @@ import {
   openClawAgentDisplayName,
   type CollaborationAgentRef,
   type CollaborationDirectory,
-  type CollaborationMember,
   type OpenClawAgentAvatar,
   type EnvironmentId,
 } from "@renaissancemind/contracts";
@@ -113,16 +112,6 @@ export function useAvailableCollaborationAgents(
             ?.label,
         },
   );
-}
-
-export function useMemberStateLabels(): Record<CollaborationMember["state"], string> {
-  const gt = useGT();
-  return {
-    ready: gt("Ready"),
-    running: gt("Running"),
-    offline: gt("Offline"),
-    unavailable: gt("Unavailable"),
-  };
 }
 
 export function useChannelNotice(

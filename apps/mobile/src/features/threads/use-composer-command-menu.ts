@@ -639,31 +639,37 @@ export function useComposerCommandMenu({
     return [];
   })();
 
+  const insertOpenClawMention = (item: { bindingId: string; agentId: string; label: string }) => {
+    if (!ownerKey) return;
+    const record = openClawComposerRecord({
+      ...item,
+      ...(environmentId ? { environmentId } : {}),
+    });
+    const start = trigger?.kind === "path" ? trigger.rangeStart : selection.start;
+    const end = trigger?.kind === "path" ? trigger.rangeEnd : selection.end;
+    const prefix = start > 0 && !/\s/u.test(draftMessage[start - 1] ?? "") ? " " : "";
+    const result = replaceTextRange(
+      draftMessage,
+      start,
+      end,
+      `${prefix}${formatComposerContextReference(record)} `,
+    );
+    onChangeDraftMessage(result.text);
+    setSelection({ start: result.cursor, end: result.cursor });
+    const draft = getComposerDraftSnapshot(ownerKey);
+    setComposerDraftContext(ownerKey, {
+      version: 1,
+      records: [
+        ...(draft.context?.records ?? []).filter((entry) => entry.contextId !== record.contextId),
+        record,
+      ],
+    });
+  };
+
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
     if (item.type === "openclaw") {
-      if (!ownerKey) return;
-      const record = openClawComposerRecord({
-        bindingId: item.bindingId,
-        agentId: item.agentId,
-        label: item.label,
-        ...(environmentId ? { environmentId } : {}),
-      });
-      const result = replaceTextRange(
-        draftMessage,
-        trigger.rangeStart,
-        trigger.rangeEnd,
-        `${formatComposerContextReference(record)} `,
-      );
-      onChangeDraftMessage(result.text);
-      const draft = getComposerDraftSnapshot(ownerKey);
-      setComposerDraftContext(ownerKey, {
-        version: 1,
-        records: [
-          ...(draft.context?.records ?? []).filter((entry) => entry.contextId !== record.contextId),
-          record,
-        ],
-      });
+      insertOpenClawMention(item);
       return;
     }
     if (item.type === "environment") {
@@ -807,5 +813,6 @@ export function useComposerCommandMenu({
           : pullRequestSearch.error
         : null,
     onSelect,
+    insertOpenClawMention,
   };
 }

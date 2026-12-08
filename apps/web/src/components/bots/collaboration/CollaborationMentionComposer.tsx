@@ -1,3 +1,6 @@
+import { roomBotPresence } from "@renaissancemind/client-runtime/botWork";
+import { BotStatusStrip } from "../BotStatusStrip";
+import { RoomStopButton } from "./RoomControls";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
 import type { OpenClawAgentAvatar } from "@renaissancemind/contracts";
 import {
@@ -12,7 +15,6 @@ import {
 } from "@renaissancemind/client-runtime/openClawTranscript";
 import { BotComposerReplyBanner } from "../openclaw/BotComposerReplyBanner";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
-import { Button } from "../../ui/button";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   collaborationMentionIdsForDraft,
@@ -81,6 +83,8 @@ export function CollaborationMentionComposer({
   cancelReply,
   onRevealReply,
   participantAvatars,
+  activeMembers,
+  canStop,
 }: {
   readonly env: EnvironmentId;
   readonly room: CollaborationRoom;
@@ -91,6 +95,8 @@ export function CollaborationMentionComposer({
   readonly cancelReply: () => void;
   readonly onRevealReply?: ((id: string) => void) | undefined;
   readonly participantAvatars: ReadonlyMap<string, OpenClawAgentAvatar>;
+  readonly activeMembers: readonly string[];
+  readonly canStop: boolean;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -120,36 +126,21 @@ export function CollaborationMentionComposer({
   const items: ComposerCommandItem[] =
     trigger?.kind !== "path"
       ? []
-      : [
-          {
-            id: "openclaw:all",
-            type: "openclaw" as const,
-            bindingId: room.id,
-            agentId: "all",
-            memberId: "all",
-            label: "all",
-            description: gt("Mention everyone"),
-          },
-          ...candidates
-            .filter((member) =>
-              `${member.name} ${member.agent.agentId}`
-                .toLowerCase()
-                .includes(trigger.query.trim().toLowerCase()),
-            )
-            .map((member) => ({
-              id: `openclaw:${member.id}`,
-              type: "openclaw" as const,
-              bindingId: member.agent.bindingId,
-              agentId: member.agent.agentId,
-              memberId: member.id,
-              label: collaborationMemberLabel(member, room.members),
-              description: gt("Mention bot"),
-            })),
-        ].filter((item) =>
-          `${item.label} ${item.agentId}`
-            .toLowerCase()
-            .includes(trigger.query.trim().toLowerCase()),
-        );
+      : candidates
+          .filter((member) =>
+            `${collaborationMemberLabel(member, room.members)} ${member.agent.agentId}`
+              .toLowerCase()
+              .includes(trigger.query.trim().toLowerCase()),
+          )
+          .map((member) => ({
+            id: `openclaw:${member.id}`,
+            type: "openclaw",
+            bindingId: member.agent.bindingId,
+            agentId: member.agent.agentId,
+            memberId: member.id,
+            label: collaborationMemberLabel(member, room.members),
+            description: gt("Mention bot"),
+          }));
   const menuOpen = trigger?.kind === "path" && triggerKey !== dismissed;
   const activeItemId =
     highlighted && items.some((item) => item.id === highlighted)
@@ -163,25 +154,18 @@ export function CollaborationMentionComposer({
     ),
   );
 
-  const insert = (
-    item: Extract<ComposerCommandItem, { type: "openclaw" }>,
-    current?: ComposerTrigger,
-  ) => {
+  const insert = (member: CollaborationMember, current?: ComposerTrigger) => {
+    if (member.mode === "paused") return;
     const snapshot = editorRef.current?.readSnapshot();
     const source = snapshot?.value ?? text;
     const rangeStart = current?.rangeStart ?? snapshot?.cursor ?? source.length;
     const rangeEnd = current?.rangeEnd ?? rangeStart;
-    const member = room.members.find((entry) => entry.id === item.memberId);
     const record = openClawComposerRecord({
-      label: item.memberId === "all" ? "all" : (member?.name ?? item.label),
-      ...(item.memberId !== "all" && member
-        ? {
-            environmentId: member.agent.environmentId,
-            bindingId: member.agent.bindingId,
-            agentId: member.agent.agentId,
-            memberId: member.id,
-          }
-        : { bindingId: room.id, agentId: "all", memberId: "all" }),
+      label: collaborationMemberLabel(member, room.members),
+      environmentId: member.agent.environmentId,
+      bindingId: member.agent.bindingId,
+      agentId: member.agent.agentId,
+      memberId: member.id,
     });
     const prefix = rangeStart > 0 && !/\s/u.test(source[rangeStart - 1] ?? "") ? " " : "";
     const replacement = `${prefix}${formatComposerContextReference(record)} `;
@@ -209,6 +193,11 @@ export function CollaborationMentionComposer({
     });
   };
 
+  const insertSuggestion = (memberId: string | undefined, current: ComposerTrigger) => {
+    const member = candidates.find((candidate) => candidate.id === memberId);
+    if (member) insert(member, current);
+  };
+
   const mentions = collaborationMentionIdsForDraft(
     text,
     records,
@@ -217,31 +206,14 @@ export function CollaborationMentionComposer({
   );
 
   useImperativeHandle(ref, () => ({
-    mention: (member) =>
-      insert({
-        id: `openclaw:${member.id}`,
-        type: "openclaw",
-        bindingId: member.agent.bindingId,
-        agentId: member.agent.agentId,
-        memberId: member.id,
-        label: member.name,
-        description: gt("Mention bot"),
-      }),
+    mention: (member) => insert(member),
     focusReply: (member) => {
       if (
         member &&
         member.mode !== "paused" &&
         !collaborationRecipients(room, mentions).includes(member.id)
       ) {
-        insert({
-          id: `openclaw:${member.id}`,
-          type: "openclaw",
-          bindingId: member.agent.bindingId,
-          agentId: member.agent.agentId,
-          memberId: member.id,
-          label: member.name,
-          description: gt("Mention bot"),
-        });
+        insert(member);
         return;
       }
       window.requestAnimationFrame(() => {
@@ -302,60 +274,33 @@ export function CollaborationMentionComposer({
 
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
-      {available && command.allowed && (
-        <div
-          className="flex min-w-0 items-center gap-1 overflow-x-auto pb-1"
-          aria-label={gt("Recipients")}
-        >
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={!candidates.length || command.busy}
-            onClick={() =>
-              insert({
-                id: "openclaw:all",
-                type: "openclaw",
-                bindingId: room.id,
-                agentId: "all",
-                memberId: "all",
-                label: "all",
-                description: gt("Mention all bots"),
-              })
-            }
-          >
-            @{gt("All")}
-          </Button>
-          {candidates.map((m) => (
-            <Button
-              key={m.id}
-              type="button"
-              size="xs"
-              variant={mentions.includes(m.id) ? "secondary" : "ghost"}
-              disabled={command.busy}
-              onClick={() =>
-                insert({
-                  id: "openclaw:" + m.id,
-                  type: "openclaw",
-                  bindingId: m.agent.bindingId,
-                  agentId: m.agent.agentId,
-                  memberId: m.id,
-                  label: m.name,
-                  description: gt("Mention bot"),
-                })
-              }
-            >
-              <ClawAvatar
-                small
-                avatar={participantAvatars.get(m.id)}
-                name={m.name}
-                identity={m.agent.agentId}
-              />
-              @{collaborationMemberLabel(m, room.members)}
-            </Button>
-          ))}
+      {room.members.length || canStop ? (
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <BotStatusStrip
+            bots={room.members.map((member) => ({
+              id: member.id,
+              name: collaborationMemberLabel(member, room.members),
+              status: roomBotPresence(member, activeMembers.includes(member.id)),
+              avatar: (
+                <ClawAvatar
+                  small
+                  avatar={participantAvatars.get(member.id)}
+                  name={member.name}
+                  identity={member.agent.agentId}
+                />
+              ),
+              selected: mentions.includes(member.id),
+              ...(available &&
+                command.allowed &&
+                command.online &&
+                !room.archived &&
+                !command.busy &&
+                member.mode !== "paused" && { mention: () => insert(member) }),
+            }))}
+          />
+          {canStop ? <RoomStopButton env={env} roomId={room.id} /> : null}
         </div>
-      )}
+      ) : null}
       {(sendText || media.attachments.length > 0) &&
         collaborationRecipients(room, mentions).length === 0 && (
           <ClawNotice message={gt("No bot selected. This message will be saved as a room note.")} />
@@ -426,7 +371,7 @@ export function CollaborationMentionComposer({
                     onHighlightedItemChange={setHighlighted}
                     onSelect={(item) => {
                       if (item.type === "openclaw" && trigger?.kind === "path") {
-                        insert(item, trigger);
+                        insertSuggestion(item.memberId, trigger);
                       }
                     }}
                   />
@@ -476,7 +421,7 @@ export function CollaborationMentionComposer({
                       }
                       if ((key === "Enter" || key === "Tab") && trigger?.kind === "path") {
                         const item = items[index];
-                        if (item?.type === "openclaw") insert(item, trigger);
+                        if (item?.type === "openclaw") insertSuggestion(item.memberId, trigger);
                         return true;
                       }
                     }

@@ -512,7 +512,12 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     return (
       <View className="flex-1 bg-screen">
         {supported ? (
-          <CollaborationRoomAppBar env={env} roomId={p.roomId} title={p.title} />
+          <CollaborationRoomAppBar
+            env={env}
+            roomId={p.roomId}
+            title={p.title}
+            active={tabActive && routeActive}
+          />
         ) : (
           <ConversationAppBar
             title={p.title || gt("Bot room")}

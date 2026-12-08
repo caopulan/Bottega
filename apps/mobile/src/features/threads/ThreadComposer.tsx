@@ -143,7 +143,7 @@ import {
   projectBotDispatchMessages,
 } from "@renaissancemind/client-runtime/openClawChat";
 import { Notice } from "../bots/openclaw/controls";
-import { OpenClawProjectReceipts } from "../bots/openclaw/OpenClawProjectReceipts";
+import { OpenClawProjectBotStatus } from "../bots/openclaw/OpenClawProjectBotStatus";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@renaissancemind/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@renaissancemind/client-runtime/link-request";
@@ -921,13 +921,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
       }}
     >
-      {clawAvailable && !props.isDraft && (
-        <OpenClawProjectReceipts
-          key={composerDraftKey}
-          env={props.environmentId}
-          threadId={props.selectedThread.id}
-        />
-      )}
       {botDraft && (
         <View className="px-3 pb-1">
           <Notice text={[routeHint, botBlockText].filter(Boolean).join(" · ")} />
@@ -950,6 +943,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         className="relative w-full self-center"
         style={{ maxWidth: props.contentMaxWidth }}
       >
+        {clawAvailable && (
+          <OpenClawProjectBotStatus
+            key={composerDraftKey}
+            env={props.environmentId}
+            threadId={props.selectedThread.id}
+            onMention={
+              !isSubmissionLocked && props.canOperateThread && canMessageClaw && !queuedEdit
+                ? (bot) => {
+                    composerMenu.insertOpenClawMention({ ...bot, label: bot.agentId });
+                    inputRef.current?.focus();
+                  }
+                : undefined
+            }
+          />
+        )}
         {props.draftControls}
         {!isSubmissionLocked &&
         composerMenu.trigger &&

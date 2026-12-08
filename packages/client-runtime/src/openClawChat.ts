@@ -186,7 +186,6 @@ type AttachmentChoice = { id: string; name: string; preview?: string } & (
 );
 export type OpenClawAttachmentChoice = AttachmentChoice;
 export type OpenClawChatViewOptions = {
-  layout: "document" | "bubbles";
   activityMode: "compact" | "expanded" | "hidden";
 };
 const OPENCLAW_COMPOSER_COMMANDS = ["new", "model", "effort", "compact"] as const;
@@ -200,9 +199,7 @@ export function openClawComposerCommandMatches(value: string, controls: boolean)
     : [];
 }
 export const openClawChatViewOptions = Atom.family((_key: string) =>
-  Atom.make<OpenClawChatViewOptions>({ layout: "bubbles", activityMode: "compact" }).pipe(
-    Atom.keepAlive,
-  ),
+  Atom.make<OpenClawChatViewOptions>({ activityMode: "compact" }).pipe(Atom.keepAlive),
 );
 type AttachmentChange =
   | { kind: "add" | "replace"; row: AttachmentChoice }

@@ -991,10 +991,7 @@ function BotTurnRow({
           ) : null}
         </div>
 
-        <AssistantMessageFrame
-          author={author}
-          className="flex min-w-0 flex-col gap-2 rounded-2xl rounded-tl-md border border-border/65 bg-card/90 px-3.5 py-2.5 shadow-2xs dark:border-border/50 dark:bg-card/75"
-        >
+        <AssistantMessageFrame author={author} className="flex min-w-0 flex-col gap-2">
           {turn.replyToId ? (
             <EmbeddedQuoteCard
               replyToId={turn.replyToId}

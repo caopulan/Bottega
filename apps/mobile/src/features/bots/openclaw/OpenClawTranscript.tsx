@@ -982,12 +982,7 @@ function BotTurnRow({
         ) : null}
       </View>
 
-      <View
-        className={cn(
-          "ml-8 min-w-0 gap-2 rounded-2xl rounded-tl-md border bg-subtle p-3",
-          highlighted ? "border-primary/60" : "border-border",
-        )}
-      >
+      <View className={cn("ml-8 min-w-0 gap-2", highlighted && "rounded-xl bg-primary/10")}>
         {turn.replyToId ? (
           <EmbeddedQuoteCard
             replyToId={turn.replyToId}

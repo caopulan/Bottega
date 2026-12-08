@@ -145,13 +145,13 @@ export interface RightPanelTabsProps {
   onAddBrowser: () => void;
   /** Keep separate from the DOM click handler so a MouseEvent cannot become a profile id. */
   onAddBrowserInProfile: (profileId: string) => void;
-  onAddTerminal: () => void;
-  onAddDiff: () => void;
+  onAddTerminal?: (() => void) | undefined;
+  onAddDiff?: (() => void) | undefined;
   onAddContext?: (() => void) | undefined;
   onAddFiles: () => void;
-  onAddPullRequest: () => void;
-  onAddPullRequests: () => void;
-  onAddDevice: () => void;
+  onAddPullRequest?: (() => void) | undefined;
+  onAddPullRequests?: (() => void) | undefined;
+  onAddDevice?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -285,13 +285,13 @@ function RightPanelEmptyState(props: {
   onAddBrowser: () => void;
   onAddBrowserInProfile: (profileId: string) => void;
   browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-  onAddTerminal: () => void;
-  onAddDiff: () => void;
+  onAddTerminal?: (() => void) | undefined;
+  onAddDiff?: (() => void) | undefined;
   onAddContext?: (() => void) | undefined;
   onAddFiles: () => void;
-  onAddPullRequest: () => void;
-  onAddPullRequests: () => void;
-  onAddDevice: () => void;
+  onAddPullRequest?: (() => void) | undefined;
+  onAddPullRequests?: (() => void) | undefined;
+  onAddDevice?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -392,7 +392,7 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-  ] as const;
+  ].flatMap((action) => (action.onClick ? [{ ...action, onClick: action.onClick }] : []));
 
   type SurfaceAction = (typeof actions)[number];
 
@@ -1127,7 +1127,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           },
         ]
       : []),
-  ] as const;
+  ].flatMap((action) => (action.onClick ? [{ ...action, onClick: action.onClick }] : []));
 
   const handleTabContextMenu = async (event: ReactMouseEvent, surface: RightPanelSurface) => {
     event.preventDefault();

@@ -162,7 +162,7 @@ interface FilePreviewPanelProps {
   relativePath: string | null;
   attachment?: ChatFileAttachment;
   threadRef: ScopedThreadRef;
-  composerDraftTarget: ScopedThreadRef | DraftId;
+  composerDraftTarget: ScopedThreadRef | DraftId | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
@@ -1328,7 +1328,7 @@ function FilePreviewPanelContent({
 }: FilePreviewPanelProps) {
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
-  const draft = typeof composerDraftTarget === "string";
+  const draft = composerDraftTarget === null || typeof composerDraftTarget === "string";
   const gt = useGT();
   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
   const m = useMessages();
@@ -1469,6 +1469,7 @@ function FilePreviewPanelContent({
   const mayOpenEditor =
     previewPath !== null &&
     !isHostFile &&
+    composerDraftTarget !== null &&
     canWriteFiles &&
     file.error === null &&
     !file.data?.truncated &&
@@ -1656,6 +1657,7 @@ function FilePreviewPanelContent({
         threadRef,
         filePath: absolutePath,
         workspaceRoot: cwd,
+        workspaceOnly: composerDraftTarget === null,
         httpBaseUrl: environmentHttpBaseUrl,
         createAssetUrl,
         openPreview,
@@ -1981,7 +1983,11 @@ function FilePreviewPanelContent({
                 contents={file.data.contents}
                 workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
                 readOnly={
-                  file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
+                  file.data.truncated ||
+                  file.data.readOnly === true ||
+                  isHostFile ||
+                  !canWriteFiles ||
+                  composerDraftTarget === null
                 }
                 onPendingChange={onPendingChange}
               />
@@ -1996,7 +2002,8 @@ function FilePreviewPanelContent({
             ) : file.data.truncated ||
               file.data.readOnly === true ||
               isHostFile ||
-              !canWriteFiles ? (
+              !canWriteFiles ||
+              composerDraftTarget === null ? (
               <WorkspaceSourcePreview
                 key={`${threadRef.threadId}:${relativePath}`}
                 cwd={cwd}

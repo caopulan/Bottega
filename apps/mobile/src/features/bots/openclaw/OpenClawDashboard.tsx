@@ -22,7 +22,8 @@ import { serverEnvironment } from "../../../state/server";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { OpenClawJobsView } from "./OpenClawJobs";
-import { Loading, type AgentRef } from "./controls";
+import { IconButton } from "../../../components/ui/IconButton";
+import { Loading, Notice, type AgentRef } from "./controls";
 
 type Props = {
   env: EnvironmentId;
@@ -56,14 +57,42 @@ export function OpenClawDashboard(props: Props) {
   if (error && page === "automations")
     return (
       <ScrollView contentContainerClassName="gap-3 p-3">
-        <Loading error={error} retry={query.refresh} />
-        <OpenClawJobsView env={env} target={target} scopes={scopes} />
+        <Notice text={error} />
+        <OpenClawJobsView
+          env={env}
+          target={target}
+          scopes={scopes}
+          headerAction={
+            allowed ? (
+              <IconButton
+                icon="arrow.clockwise"
+                accessibilityLabel={gt("Refresh")}
+                onPress={query.refresh}
+              />
+            ) : null
+          }
+        />
       </ScrollView>
     );
   if (error || !query.data)
     return (
       <View className="p-3">
-        <Loading error={error} retry={query.refresh} />
+        {error ? (
+          <View className="flex-row items-center gap-2">
+            <View className="min-w-0 flex-1">
+              <Notice text={error} />
+            </View>
+            {allowed ? (
+              <IconButton
+                icon="arrow.clockwise"
+                accessibilityLabel={gt("Refresh")}
+                onPress={query.refresh}
+              />
+            ) : null}
+          </View>
+        ) : (
+          <Loading error={null} retry={query.refresh} />
+        )}
       </View>
     );
   return (

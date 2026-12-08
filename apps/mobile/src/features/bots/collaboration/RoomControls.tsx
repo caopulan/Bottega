@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useGT } from "gt-react-native";
-import { useAtomValue } from "@effect/atom-react";
 import { roomReplyOptions, roomReplyValue } from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
@@ -12,6 +12,9 @@ import type {
   EnvironmentId,
 } from "@renaissancemind/contracts";
 import { Sheet } from "../../../components/ui/Sheet";
+import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { IconButton } from "../../../components/ui/IconButton";
+import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { Menu } from "../../../components/ui/Menu";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -63,10 +66,12 @@ export function RoomSettingsFields({
   members,
   settings,
   onChange,
+  disabled = false,
 }: {
   members: Members;
   settings: CollaborationSettings;
   onChange: (settings: CollaborationSettings) => void;
+  disabled?: boolean;
 }) {
   const gt = useGT();
   return (
@@ -75,6 +80,7 @@ export function RoomSettingsFields({
         label={gt("Room goal")}
         value={settings.purpose}
         maxLength={500}
+        editable={!disabled}
         onChangeText={(purpose) => onChange({ ...settings, purpose })}
       />
       <Field
@@ -82,95 +88,123 @@ export function RoomSettingsFields({
         multiline
         value={settings.context}
         maxLength={2400}
+        editable={!disabled}
         onChangeText={(context) => onChange({ ...settings, context })}
       />
       <Replies
         members={members}
         value={settings.replies}
+        disabled={disabled}
         change={(replies) => onChange({ ...settings, replies })}
       />
     </View>
   );
 }
-export function RoomControls({
+export function RoomSettingsSheet({
   env,
   room,
-  canStop,
+  canCommand,
+  open,
+  onClose,
+  children,
 }: {
   env: EnvironmentId;
   room: CollaborationRoom;
-  canStop: boolean;
+  canCommand: boolean;
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
 }) {
   const gt = useGT();
   const cmd = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
-  const allowed = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
-  const [edit, setEdit] = useState<{ value: CollaborationSettings; version: number } | null>(null);
-  if (!room.settings || room.settingsVersion === undefined || room.archived) return null;
-  const current = room.settings,
-    version = room.settingsVersion;
-  const disabled = !allowed || !cmd.online || cmd.busy;
-  const save = (settings: CollaborationSettings, expectedVersion: number, done?: () => void) =>
-    void cmd.run(
-      { kind: "configure", roomId: room.id, settings, expectedVersion, requestId: uuidv4() },
-      done,
-    );
+  const [draft, setDraft] = useState<{ value: CollaborationSettings; version: number } | null>(
+    null,
+  );
+  const edit = draft?.value ?? room.settings;
+  const version = draft?.version ?? room.settingsVersion;
+  const [closing, setClosing] = useState(false);
+  const disabled = !cmd.online || cmd.busy;
   return (
-    <View className="gap-1">
-      <View className="flex-row items-center flex-wrap gap-1">
-        <Replies
-          members={room.members}
-          value={current.replies}
-          disabled={disabled}
-          change={(replies) => save({ ...current, replies }, version)}
-        />
-        {allowed && (
-          <Button
-            icon="slider.horizontal.3"
-            label={gt("Room settings")}
-            onPress={() => setEdit(edit ? null : { value: current, version })}
-          />
-        )}
-        {room.workerThreadId && (
-          <Button
-            label={current.autoDispatch ? gt("Auto-send: on") : gt("Auto-send: off")}
-            disabled={disabled}
-            onPress={() => save({ ...current, autoDispatch: !current.autoDispatch }, version)}
-          />
-        )}
-        {allowed && canStop && (
-          <Button
-            label={gt("Stop room")}
-            disabled={disabled}
-            icon="stop.fill"
-            onPress={() => void cmd.run({ kind: "stop", roomId: room.id, requestId: uuidv4() })}
-          />
-        )}
-      </View>
-      {edit && (
-        <Sheet title={gt("Room settings")} dismissDisabled={cmd.busy} onClose={() => setEdit(null)}>
-          <View className="gap-2">
+    <Sheet
+      title={gt("Room settings")}
+      open={open && !closing}
+      dismissDisabled={cmd.busy}
+      onClose={onClose}
+    >
+      <ScreenScrollView
+        className="flex-1"
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
+        contentContainerClassName="gap-4 px-4 py-4 pb-8"
+      >
+        {canCommand && !room.archived && edit && version !== undefined ? (
+          <View className="gap-3 border-b border-border pb-4">
             <RoomSettingsFields
               members={room.members}
-              settings={edit.value}
-              onChange={(value) => setEdit({ ...edit, value })}
+              settings={edit}
+              disabled={disabled}
+              onChange={(value) => setDraft({ value, version })}
             />
-            <View className="flex-row gap-2">
-              <Button label={gt("Cancel")} onPress={() => setEdit(null)} />
+            {room.workerThreadId ? (
+              <View className="flex-row items-center justify-between gap-2">
+                <AppText className="text-sm font-t3-medium">{gt("Auto-send to worker")}</AppText>
+                <ThemedSwitch
+                  accessibilityLabel={gt("Auto-send to worker")}
+                  value={edit.autoDispatch}
+                  disabled={disabled}
+                  onValueChange={(autoDispatch) =>
+                    setDraft({ value: { ...edit, autoDispatch }, version })
+                  }
+                />
+              </View>
+            ) : null}
+            <View className="flex-row justify-end">
               <Button
                 label={gt("Save")}
                 tone="primary"
+                loading={cmd.busy}
                 disabled={disabled}
-                onPress={() => save(edit.value, edit.version, () => setEdit(null))}
+                onPress={() =>
+                  void cmd.run(
+                    {
+                      kind: "configure",
+                      roomId: room.id,
+                      settings: edit,
+                      expectedVersion: version,
+                      requestId: uuidv4(),
+                    },
+                    () => setClosing(true),
+                  )
+                }
               />
             </View>
             <Notice text={cmd.error} />
           </View>
-        </Sheet>
-      )}
-      <Notice text={cmd.error} />
-    </View>
+        ) : null}
+        {children}
+      </ScreenScrollView>
+    </Sheet>
   );
 }
+
+export function RoomStopButton({ env, roomId }: { env: EnvironmentId; roomId: string }) {
+  const gt = useGT();
+  const cmd = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
+  return (
+    <>
+      <Notice text={cmd.error} />
+      <IconButton
+        icon="stop.fill"
+        accessibilityLabel={gt("Stop room")}
+        disabled={!cmd.online || cmd.busy}
+        onPress={() => void cmd.run({ kind: "stop", roomId, requestId: uuidv4() })}
+      />
+    </>
+  );
+}
+
 export function WorkerProposal({
   env,
   proposal,

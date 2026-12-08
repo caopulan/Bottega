@@ -7,6 +7,7 @@ import {
 import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
 import type { OpenClawPanelPage } from "@renaissancemind/contracts";
 import { useGT, useLocale } from "gt-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ensureLocalApi } from "~/localApi";
 import { useTheme } from "~/hooks/useTheme";
@@ -18,6 +19,7 @@ import { resolveShortcutCommand } from "~/keybindings";
 import { surfaceShortcutTargetsTypingContext } from "~/lib/surfaceShortcutKey";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { OpenClawJobsView } from "./OpenClawManagement";
 import { ClawNotice, type AgentTarget } from "./shared";
 
@@ -51,16 +53,19 @@ export function OpenClawDashboard(props: Props) {
   const [attempt, setAttempt] = useState(0);
   if (!allowed || !query.data || query.error) {
     const error = allowed ? query.error : gt("Limited permissions");
+    const refresh = error && allowed ? <RefreshPanelButton onClick={query.refresh} /> : null;
     return (
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        <ClawNotice message={error || gt("Loading…")} />
-        {error && page === "automations" && (
-          <OpenClawJobsView env={env} agent={agent} scopes={scopes} />
-        )}
-        {error && allowed && (
-          <Button size="sm" variant="outline" onClick={query.refresh}>
-            {gt("Retry")}
-          </Button>
+        {error && page === "automations" ? (
+          <>
+            <ClawNotice message={error} />
+            <OpenClawJobsView env={env} agent={agent} scopes={scopes} headerAction={refresh} />
+          </>
+        ) : (
+          <div className="flex items-start justify-between gap-2">
+            <ClawNotice message={error || gt("Loading…")} />
+            {refresh}
+          </div>
         )}
       </div>
     );
@@ -82,6 +87,28 @@ export function OpenClawDashboard(props: Props) {
       dark={resolvedTheme === "dark"}
       retry={() => setAttempt(attempt + 1)}
     />
+  );
+}
+
+function RefreshPanelButton({ onClick }: { onClick: () => void }) {
+  const gt = useGT();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={gt("Refresh")}
+            onClick={onClick}
+          />
+        }
+      >
+        <RefreshCwIcon />
+      </TooltipTrigger>
+      <TooltipPopup>{gt("Refresh")}</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -236,11 +263,9 @@ function PanelFrame({
   }, [page, dark, sessionKey]);
   if (error)
     return (
-      <div className="p-3">
+      <div className="flex items-start justify-between gap-2 p-3">
         <ClawNotice message={error} />
-        <Button variant="outline" size="sm" onClick={retry}>
-          {gt("Retry")}
-        </Button>
+        <RefreshPanelButton onClick={retry} />
       </div>
     );
   return html ? (

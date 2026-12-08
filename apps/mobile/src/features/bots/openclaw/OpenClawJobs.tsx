@@ -10,7 +10,7 @@ import {
   type OpenClawSchedule,
 } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -285,10 +285,12 @@ export function OpenClawJobsView({
   env,
   target,
   scopes,
+  headerAction,
 }: {
   env: EnvironmentId;
   target: AgentRef;
   scopes: readonly string[];
+  headerAction?: ReactNode;
 }) {
   const gt = useGT(),
     [offset, setOffset] = useState(0),
@@ -311,13 +313,18 @@ export function OpenClawJobsView({
     );
   return (
     <>
-      {canManage && (
-        <Button
-          label={gt("New scheduled task")}
-          icon="plus"
-          tone="primary"
-          onPress={() => setEdit("new")}
-        />
+      {(headerAction || canManage) && (
+        <View className="flex-row items-center justify-end gap-2">
+          {headerAction}
+          {canManage && (
+            <Button
+              label={gt("New scheduled task")}
+              icon="plus"
+              tone="primary"
+              onPress={() => setEdit("new")}
+            />
+          )}
+        </View>
       )}
       <Notice text={command.error} />
       {!q.data ? (
