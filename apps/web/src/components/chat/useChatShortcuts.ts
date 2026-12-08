@@ -71,10 +71,13 @@ export function isSideChatShortcutTarget(target: EventTarget | null): boolean {
  * such as a message menu, keep their keys: neither chat acts on them.
  */
 export function isSideChatCommandTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    (target.closest("[data-side-chat-pane]") !== null || isInsideComposerFloatingLayer(target))
-  );
+  if (!(target instanceof Element)) return false;
+  // A pointer-opened popup can be visible one frame before focus leaves its trigger.
+  const popupId = target
+    .closest('[aria-haspopup][aria-expanded="true"]')
+    ?.getAttribute("aria-controls");
+  const owner = (popupId && target.ownerDocument.getElementById(popupId)) || target;
+  return owner.closest("[data-side-chat-pane]") !== null || isInsideComposerFloatingLayer(owner);
 }
 
 function sideChatOwnerFor(target: EventTarget | null): Element | null {
