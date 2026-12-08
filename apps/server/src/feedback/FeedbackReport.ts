@@ -13,7 +13,7 @@ export const FEEDBACK_TRACE_TURNS = 5;
 const reportFields = {
   kind: AgentFeedbackKind,
   subject: Schema.String.annotate({
-    description: "Bottega tool name, `t3` command, or `general`.",
+    description: "Bottega tool name, `bottega` command, or `general`.",
   }),
   expected: FeedbackText,
   actual: FeedbackText,
@@ -83,7 +83,7 @@ export type FeedbackSource = "mcp" | "cli";
 
 // Requested reports count when their card is shown, unprompted ones when stored.
 export const MAX_REPORTS_PER_TURN = 3;
-// Reports from no turn, such as `t3 feedback`, have no turn to count in.
+// Reports from no turn, such as `bottega feedback`, have no turn to count in.
 export const MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR = 10;
 
 export class FeedbackLimitError extends Schema.TaggedError<FeedbackLimitError>()(
@@ -122,15 +122,15 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
   }
 }
 
-/** The MCP client label `t3 feedback` signs in with, so its reports count as `cli`. */
+/** The stable MCP client label `bottega feedback` signs in with, so its reports count as `cli`. */
 export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
 
-/** Listed `t3` command paths a report may name. A CLI test keeps this in step with binCli. */
+/** Listed `bottega` command paths a report may name. A CLI test keeps this in step with binCli. */
 export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
-  "t3",
-  "t3 help",
+  "bottega",
+  "bottega help",
   "bottega serve",
-  "t3 app",
+  "bottega app",
   "bottega pair",
   "bottega auth",
   "bottega auth connect-device",
@@ -145,12 +145,12 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "bottega auth session issue",
   "bottega auth session list",
   "bottega auth session revoke",
-  "t3 environment",
-  "t3 environment link",
-  "t3 environment list",
-  "t3 environment unlink",
-  "t3 browser",
-  "t3 browser setup",
+  "bottega environment",
+  "bottega environment link",
+  "bottega environment list",
+  "bottega environment unlink",
+  "bottega browser",
+  "bottega browser setup",
   "bottega project",
   "bottega project add",
   "bottega project remove",
@@ -160,8 +160,8 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "bottega thread start",
   "bottega thread send",
   "bottega thread show",
-  "t3 feedback",
-  "t3 feedback list",
+  "bottega feedback",
+  "bottega feedback list",
   "bottega workflow",
   "bottega workflow start",
   "bottega workflow list",
@@ -187,36 +187,36 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "bottega update",
   "bottega install",
   "bottega uninstall",
-  "t3 theme",
-  "t3 theme set",
-  "t3 theme clear",
-  "t3 theme show",
-  "t3 trace",
-  "t3 trace summary",
+  "bottega theme",
+  "bottega theme set",
+  "bottega theme clear",
+  "bottega theme show",
+  "bottega trace",
+  "bottega trace summary",
   "bottega doctor",
   "bottega policy",
   "bottega policy show",
   "bottega policy check",
   "bottega policy templates",
   "bottega policy settings",
-  "t3 triage",
-  "Bottega Connect",
-  "Bottega Connect link",
-  "Bottega Connect login",
-  "Bottega Connect logout",
-  "Bottega Connect publish",
-  "Bottega Connect status",
-  "Bottega Connect unlink",
+  "bottega triage",
+  "bottega connect",
+  "bottega connect link",
+  "bottega connect login",
+  "bottega connect logout",
+  "bottega connect publish",
+  "bottega connect status",
+  "bottega connect unlink",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
 export type FeedbackReport = typeof FeedbackReport.Type;
 
 export const FEEDBACK_SUBJECT_MESSAGE =
-  "Set subject to the exact Bottega tool name, the t3 command, or `general`.";
+  "Set subject to the exact Bottega tool name, the bottega command, or `general`.";
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
-// Codex also registers `bottega-direct` for RenaissanceMind it keeps out of Code Mode.
+// Codex also registers `bottega-direct` for tools it keeps out of Code Mode.
 const T3_PREFIX = /^(?:(?:mcp__)?(?:bottega|t3[-_]?code)(?:[-_]direct)?(?:__|[.:/]))/iu;
 
 /** The bare name of a registered Bottega tool however a provider prefixed it, else undefined. */

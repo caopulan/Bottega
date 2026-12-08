@@ -70,6 +70,8 @@ The host's tunnel is up, but it cannot reach Bottega on the host. Common causes:
 Fix: restart Bottega on the host. For the background service, run
 `bottega service restart`. Then run `Bottega Connect status` on the host.
 
+<a id="the-t3-connect-address-does-not-resolve-or-answer"></a>
+
 ## The Bottega Connect address does not resolve or answer
 
 The host's Bottega Connect address did not resolve, refused the connection, failed a
@@ -86,6 +88,8 @@ Fix:
    environment was likely removed from Bottega Connect. Link it again: on a desktop
    host, turn **Bottega Connect** off and on in **Settings > Sharing & access**. On a
    command-line host, run `Bottega Connect link`, then restart Bottega.
+
+<a id="this-device-cant-reach-t3-connect"></a>
 
 ## This device can't reach Bottega Connect
 
@@ -143,6 +147,8 @@ automatic date and time on both devices, then retry.
 
 This app needs a newer Bottega on the host. Update Bottega on the host. See
 [Updating Bottega](./updating.md).
+
+<a id="t3-connect-returned-an-error"></a>
 
 ## Bottega Connect returned an error
 

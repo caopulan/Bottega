@@ -330,7 +330,7 @@ it.effect(
             },
           },
           Services: {
-            "svc:t3": {
+            "svc:bottega": {
               Web: { "t3:443": { Handlers: { "/t3": { Proxy: "http://127.0.0.1:3773" } } } },
             },
           },

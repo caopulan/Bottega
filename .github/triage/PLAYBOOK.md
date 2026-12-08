@@ -23,7 +23,7 @@ the server process is currently running, and the exact paths for state, logs, an
 the database.
 
 Its triage CLI version (called "Installed version" in older context files) is only
-the version of the `bottega` that ran `t3 triage`. It is often not the build the bug
+the version of the `bottega` that ran `bottega triage`. It is often not the build the bug
 happened on: `npx @renaissancemind/bottega triage` runs whatever `bottega` npm resolves, while the user may
 run the desktop app, the background service, or a nightly. The server process line
 gives the local server's version when the server recorded one.
@@ -67,7 +67,7 @@ different code depending on it:
 
 - How is Bottega running on this machine: `npx @renaissancemind/bottega serve` in a terminal, the
   background service, or the desktop app?
-- Which surface is the user connecting from: the website (app.bottega.invalid), the
+- Which surface is the user connecting from: the hosted web client, the
   desktop app against a local server, the desktop app against a remote server,
   or the mobile app?
 

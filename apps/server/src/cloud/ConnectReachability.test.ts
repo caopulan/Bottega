@@ -450,7 +450,7 @@ describe("ConnectReachability DNS failures", () => {
 });
 
 describe("Bottega Connect troubleshooting links", () => {
-  it("each section names a heading in the user guide", () => {
+  it("each section links to an anchor in the user guide", () => {
     const guide = NodeFS.readFileSync(
       new URL("../../../../docs/user/t3-connect-troubleshooting.md", import.meta.url),
       "utf8",
@@ -464,6 +464,7 @@ describe("Bottega Connect troubleshooting links", () => {
           .replace(/ /g, "-"),
       ),
     );
+    for (const match of guide.matchAll(/<a id="([^"]+)"><\/a>/g)) anchors.add(match[1]!);
     for (const section of T3_CONNECT_TROUBLESHOOTING_SECTIONS) {
       expect(anchors, section).toContain(section);
     }
