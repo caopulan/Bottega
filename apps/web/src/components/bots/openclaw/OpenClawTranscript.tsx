@@ -177,7 +177,7 @@ function ActivityRow({
             ) : (
               <div className="grid gap-1.5">
                 {view.command && (
-                  <code className="whitespace-pre-wrap break-all rounded bg-muted px-2 py-1">
+                  <code className="whitespace-pre-wrap break-all rounded bg-muted px-2 py-1 text-xs">
                     {view.command}
                   </code>
                 )}
