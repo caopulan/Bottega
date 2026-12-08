@@ -14,7 +14,7 @@ const placements = {
   folder: "start-0 top-1.5 w-8 gap-0.5",
   slim: "start-0 top-1.5 w-4 flex-col",
   card: "start-0 top-8 w-4 flex-col",
-  nested: "-start-2.5 top-0 w-4 flex-col bg-sidebar",
+  nested: "-start-2.5 top-0.75 w-4 flex-col bg-sidebar",
 };
 
 export function SidebarSubagentToggle(props: {

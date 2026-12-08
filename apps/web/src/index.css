@@ -2906,6 +2906,8 @@ code {
 
 [data-sidebar-row][data-session-status] {
   background-color: color-mix(in srgb, var(--session-frame-color) 8%, transparent);
+}
+[data-sidebar-row][data-session-status]:not([data-sidebar-subsession]) {
   margin-block: 3px;
 }
 [data-sidebar-row][data-session-flow] {
