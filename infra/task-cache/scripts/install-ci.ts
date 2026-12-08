@@ -4,9 +4,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import { configuredEndpoint } from "./configuredEndpoint.ts";
+
 if (process.env.GITHUB_REPOSITORY !== "caopulan/bottega" || process.env.GITHUB_ACTIONS !== "true")
   throw new Error("This setup is only for the maintainer repository's GitHub Actions.");
 const root = NodePath.resolve(import.meta.dirname, "../../..");
+const endpoint = await configuredEndpoint(root);
+if (!endpoint) process.exit(0);
 const hookConfig = NodePath.join(NodeOS.homedir(), ".config/vite-plus/run-hook.json");
 await NodeFSP.mkdir(NodePath.dirname(hookConfig), { recursive: true });
 await NodeFSP.writeFile(
@@ -16,9 +20,7 @@ await NodeFSP.writeFile(
     module: NodePath.join(root, "infra/task-cache/src/runHook.ts"),
   }),
 );
-const { endpoint } = JSON.parse(
-  await NodeFSP.readFile(NodePath.join(root, ".task-cache.json"), "utf8"),
-);
+
 const token = process.env.T3_TASK_CACHE_READ_TOKEN;
 if (!token || token.length < 32) throw new Error("Missing task-cache read credential");
 const credentialFile = NodePath.join(NodeOS.homedir(), ".config/t3-task-cache/credentials.json");

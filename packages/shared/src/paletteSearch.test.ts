@@ -213,14 +213,14 @@ describe("scoreThreadSearch", () => {
         thread("Diagnose Connect provisioning failures", {
           ...busy,
           branch: "t3/diagnose-connect",
-          projectTitle: "t3code",
+          projectTitle: "bottega",
         }),
-        thread("Bottega Connect Tunnel Lifecycle Review", { projectTitle: "t3code" }),
+        thread("Bottega Connect Tunnel Lifecycle Review", { projectTitle: "bottega" }),
       ])[0],
     ).toBe("Bottega Connect Tunnel Lifecycle Review");
     expect(
-      rankTitles("t3code", [
-        thread("Fix sidebar lag", { ...busy, projectTitle: "t3code", branch: "t3code/sidebar" }),
+      rankTitles("bottega", [
+        thread("Fix sidebar lag", { ...busy, projectTitle: "bottega", branch: "bottega/sidebar" }),
         thread("Bottega vs Gemini Token Volume", { projectTitle: "slophouse" }),
       ])[0],
     ).toBe("Bottega vs Gemini Token Volume");
@@ -229,10 +229,10 @@ describe("scoreThreadSearch", () => {
   it("matches pull request numbers, branches, and projects with every token somewhere", () => {
     const subject = thread("Trim model lists", {
       branch: "t3/trim-mcp-models",
-      projectTitle: "t3code",
+      projectTitle: "bottega",
       pullRequests: [{ number: 22889, title: "Smaller MCP payloads" }],
     });
-    for (const query of ["#22889", "22889", "trim mcp", "payloads t3code", "models trim"]) {
+    for (const query of ["#22889", "22889", "trim mcp", "payloads bottega", "models trim"]) {
       expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW), query).not.toBeNull();
     }
     expect(scoreThreadSearch("trim lakebed", subject, NOW)).toBeNull();
@@ -389,7 +389,7 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
     // Short words before a mere prefix are a coincidence.
     expect(rankTitles("inth", [thread("Show skill names in thread overview")])).toEqual([]);
     expect(rankTitles("tos", [thread("Move Client State to Server")])).toEqual([]);
-    expect(rankTitles("t3co", [thread("Bottega vs Gemini")])).toEqual(["Bottega vs Gemini"]);
+    expect(rankTitles("bott", [thread("Bottega vs Gemini")])).toEqual(["Bottega vs Gemini"]);
     expect(rankTitles('"sidebar lag"', [thread("Fix sidebar lag")])).toEqual(["Fix sidebar lag"]);
     // A pasted query with a separate accent mark matches the composed title.
     expect(rankTitles("cafe\u0301", [thread("Café menu")])).toEqual(["Café menu"]);
@@ -616,7 +616,7 @@ describe("scoreThreadSearch with heavy use and loose input", () => {
       ],
     });
     for (const query of [
-      "t3code#22889",
+      "bottega#22889",
       "github.com/caopulan/bottega/pull/22889",
       "https://github.com/caopulan/bottega/pull/22889/files",
       "5fe6f59c",
@@ -626,7 +626,7 @@ describe("scoreThreadSearch with heavy use and loose input", () => {
     }
     expect(scoreThreadSearch("github.com", subject, NOW)).toBeNull();
     // A number is never cut short.
-    for (const query of ["github.com/caopulan/bottega/pull/2288", "t3code#2288"]) {
+    for (const query of ["github.com/caopulan/bottega/pull/2288", "bottega#2288"]) {
       expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW), query).toBeNull();
     }
   });

@@ -1,7 +1,5 @@
 import { isWindowsAbsolutePath } from "@renaissancemind/shared/path";
 
-import { safeDecodeURIComponent } from "@renaissancemind/shared/markdownLinks";
-
 export type MediaReference =
   | {
       readonly kind: "file";
@@ -86,5 +84,10 @@ export function mediaReferenceFileName(reference: MediaReference): string | unde
   } catch {
     return undefined;
   }
-  return basename ? safeDecodeURIComponent(basename) : undefined;
+  if (!basename) return undefined;
+  try {
+    return decodeURIComponent(basename);
+  } catch {
+    return basename;
+  }
 }

@@ -578,8 +578,8 @@ describe("threadLinkContextReferences", () => {
 
   it.each([
     [
-      '<span title="https://app.bottega.invalid/threads/env/id">Reference</span>',
-      "https://app.bottega.invalid/threads/env/id",
+      '<span title="http://localhost:3773/threads/env/id">Reference</span>',
+      "http://localhost:3773/threads/env/id",
     ],
     ['<span title="<t3-thread://v2/env/id>">Reference</span>', "<t3-thread://v2/env/id>"],
   ])("keeps pasted thread URLs in HTML attributes literal (%s)", (html, url) => {
@@ -595,7 +595,7 @@ describe("threadLinkContextReferences", () => {
   });
 
   it("still converts bare thread URLs immediately adjacent to a masked HTML tag", () => {
-    const url = "https://app.bottega.invalid/threads/env/id";
+    const url = "http://localhost:3773/threads/env/id";
     const tag = `<span title="${url}">`;
     const chip = reference("env", "id", "Target");
     const pasted = threadLinkContextReferences(`${url}${tag}${url}</span>`, [], () => "Target");
@@ -608,9 +608,9 @@ describe("threadLinkContextReferences", () => {
   it("makes a chip of a copied link, a v2 link, and a labeled link, titled here", () => {
     const pasted = threadLinkContextReferences(
       [
-        "https://app.bottega.invalid/threads/env-1/t1",
+        "http://localhost:3773/threads/env-1/t1",
         "<t3-thread://v2/env-1/t2>",
-        "[Written](https://app.bottega.invalid/threads/env-2/t3)",
+        "[Written](http://localhost:3773/threads/env-2/t3)",
       ].join(" "),
       [],
       ({ threadId }) => (threadId === "t3" ? undefined : `Title ${threadId}`),
@@ -667,25 +667,22 @@ describe("threadLinkContextReferences", () => {
   it("prefers the record the copy carried, and names an unknown thread plainly", () => {
     const copied = threadContextRecord(thread("env-1", "t1"), "Copied title");
     const pasted = threadLinkContextReferences(
-      "https://app.bottega.invalid/threads/env-1/t1 https://app.bottega.invalid/threads/env-9/t9",
+      "http://localhost:3773/threads/env-1/t1 http://localhost:3773/threads/env-9/t9",
       [copied],
       () => "Here",
     );
     expect(pasted.records).toEqual([copied, threadContextRecord(thread("env-9", "t9"), "Here")]);
     expect(
-      threadLinkContextReferences(
-        "https://app.bottega.invalid/threads/env-9/t9",
-        [],
-        () => undefined,
-      ).records,
+      threadLinkContextReferences("http://localhost:3773/threads/env-9/t9", [], () => undefined)
+        .records,
     ).toEqual([threadContextRecord(thread("env-9", "t9"), "Thread")]);
   });
 
   it("keeps links it may not chip, v1 links, and links in code as written", () => {
     const text = [
-      "https://app.bottega.invalid/threads/elsewhere/t1",
+      "http://localhost:3773/threads/elsewhere/t1",
       "[Old](t3-thread://v1/t2)",
-      "`https://app.bottega.invalid/threads/env-1/t3`",
+      "`http://localhost:3773/threads/env-1/t3`",
     ].join(" ");
     const pasted = threadLinkContextReferences(
       text,

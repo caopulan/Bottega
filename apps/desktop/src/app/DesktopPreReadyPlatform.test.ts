@@ -179,7 +179,7 @@ describe("DesktopPreReadyPlatform", () => {
         );
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
         assert.include(identity.desktopEntry ?? "", "Name=Bottega (Beta)");
-        assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/t3code;");
+        assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/bottega;");
         assert.include(
           identity.desktopEntry ?? "",
           "Icon=/xdg/icons/ai.renaissancemind.bottega.desktop.png",
@@ -251,7 +251,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
-                T3CODE_DESKTOP_LAUNCHER_PATH: " /opt/Bottega/t3code ",
+                T3CODE_DESKTOP_LAUNCHER_PATH: " /opt/Bottega Beta/bottega ",
               }),
             ),
           ),
@@ -259,7 +259,7 @@ describe("DesktopPreReadyPlatform", () => {
         const entry = writeFileSyncMock.mock.calls.find(
           ([path]) => path === "/xdg/applications/ai.renaissancemind.bottega.desktop",
         )?.[1];
-        assert.include(entry, 'Exec="/opt/Bottega/t3code" %U');
+        assert.include(entry, 'Exec="/opt/Bottega Beta/bottega" %U');
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
   });

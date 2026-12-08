@@ -85,7 +85,7 @@ it("recognizes the actual Bottega MCP notification envelope only for an attested
     "状态：已完成（completed）",
     "来自：T3 / Release QA",
     "线程 ID：worker",
-    "线程链接：https://app.bottega.invalid/threads/local/worker",
+    "线程链接：http://localhost:3773/threads/local/worker",
   ].join("\n");
   const provenance = { kind: "internal_system", sourceTool: "hook" };
   const { messages } = readRecordedHistory({

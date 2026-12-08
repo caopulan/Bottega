@@ -217,7 +217,7 @@ export const FEEDBACK_SUBJECT_MESSAGE =
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `bottega-direct` for RenaissanceMind it keeps out of Code Mode.
-const T3_PREFIX = /^(?:mcp__t3[-_]?code(?:[-_]direct)?__|t3[-_]?code(?:[-_]direct)?[.:/])/iu;
+const T3_PREFIX = /^(?:(?:mcp__)?(?:bottega|t3[-_]?code)(?:[-_]direct)?(?:__|[.:/]))/iu;
 
 /** The bare name of a registered Bottega tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {

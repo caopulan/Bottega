@@ -210,11 +210,24 @@ describe("ExpandedImageDialog", () => {
     expect(zoomedWidth).toBeCloseTo(fitWidth * Math.E, 0);
 
     const pan = async (delta: { x: number; y: number }) => {
-      const { scrollLeft, scrollTop } = viewport;
+      // The browser can finish scrolling while Playwright moves the pointer to the region.
+      const start = Promise.withResolvers<{ left: number; top: number }>();
+      viewport.addEventListener(
+        "wheel",
+        () => start.resolve({ left: viewport.scrollLeft, top: viewport.scrollTop }),
+        { capture: true, once: true },
+      );
       await userEvent.wheel(viewportLocator, { delta });
+      const { left, top } = await start.promise;
       await vi.waitFor(() => {
-        expect(Math.sign(viewport.scrollLeft - scrollLeft)).toBe(Math.sign(delta.x));
-        expect(Math.sign(viewport.scrollTop - scrollTop)).toBe(Math.sign(delta.y));
+        expect(viewport.scrollLeft).toBeCloseTo(
+          Math.max(0, Math.min(left + delta.x, viewport.scrollWidth - viewport.clientWidth)),
+          0,
+        );
+        expect(viewport.scrollTop).toBeCloseTo(
+          Math.max(0, Math.min(top + delta.y, viewport.scrollHeight - viewport.clientHeight)),
+          0,
+        );
       });
     };
     await pan({ x: 60, y: 0 });

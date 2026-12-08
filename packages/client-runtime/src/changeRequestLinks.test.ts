@@ -25,7 +25,7 @@ describe("findProjectForChangeRequest", () => {
         provider: SourceControlProviderKind.make("gitlab"),
         displayName: "t3tools/platform/t3code",
         owner: "t3tools",
-        name: "t3code",
+        name: "bottega",
       }),
     ];
     expect(
@@ -42,8 +42,8 @@ describe("findProjectForChangeRequest", () => {
       project({
         canonicalKey: "github.com/caopulan/bottega",
         provider: SourceControlProviderKind.make("github"),
-        owner: "pingdotgg",
-        name: "t3code",
+        owner: "caopulan",
+        name: "bottega",
       }),
     ];
     expect(

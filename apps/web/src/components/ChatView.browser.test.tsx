@@ -618,7 +618,7 @@ it.each([
 
     const editor = page.getByTestId("composer-editor");
     await userEvent.click(editor);
-    const url = `https://app.bottega.invalid/threads/${ENVIRONMENT_ID}/${linked.id}`;
+    const url = `http://localhost:3773/threads/${ENVIRONMENT_ID}/${linked.id}`;
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/plain", `See ${url}`);
     clipboardData.setData(

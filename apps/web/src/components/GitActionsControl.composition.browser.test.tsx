@@ -1,3 +1,4 @@
+import "~/index.css";
 import { SourceControlProviderKind } from "@renaissancemind/contracts";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";

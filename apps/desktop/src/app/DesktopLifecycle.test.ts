@@ -264,7 +264,7 @@ describe("DesktopLifecycle", () => {
         Effect.provideService(HostProcess.Arguments, [
           "/opt/Bottega/t3code",
           "--no-sandbox",
-          "T3CODE://pair?token=spent",
+          "BOTTEGA://pair?token=spent",
           "bottega://new?prompt=hello",
         ]),
       );

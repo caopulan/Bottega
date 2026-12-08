@@ -12,6 +12,8 @@ import { patchNativeCli } from "../src/nativeHook.js";
 const home = NodeOS.homedir();
 const root = NodePath.resolve(import.meta.dirname, "../../..");
 const state = NodePath.join(home, ".config/t3-task-cache");
+import { configuredEndpoint } from "./configuredEndpoint.ts";
+
 const nonInteractive = process.argv.includes("--non-interactive");
 const installed = NodePath.join(home, ".local/share/t3-task-cache");
 const hookConfig = NodePath.join(home, ".config/vite-plus/run-hook.json");
@@ -65,9 +67,6 @@ if (process.argv.includes("--uninstall")) {
   process.exit(0);
 }
 
-const { endpoint: defaultEndpoint } = JSON.parse(
-  await NodeFSP.readFile(NodePath.join(root, ".task-cache.json"), "utf8"),
-);
 let credentials: Record<string, { name: string; token: string }> = {};
 try {
   credentials = JSON.parse(
@@ -84,7 +83,7 @@ const prompt = NodeReadlinePromises.createInterface({
   input: process.stdin,
   output: process.stdout,
 });
-let endpoint = process.env.T3_CACHE_SETUP_URL || defaultEndpoint;
+let endpoint = await configuredEndpoint(root);
 let name = process.env.T3_CACHE_SETUP_NAME || credentials[endpoint]?.name;
 let token = process.env.T3_CACHE_SETUP_TOKEN || credentials[endpoint]?.token;
 const initialEndpoint = endpoint;

@@ -208,6 +208,7 @@ it("installs without masking .profile and configures CI through bash", async () 
     );
     const githubEnv = NodePath.join(home, "github-env");
     await run([process.execPath, NodePath.join(import.meta.dirname, "../scripts/install-ci.ts")], {
+      T3_CACHE_SETUP_URL: `http://127.0.0.1:${address.port}/projects/test`,
       T3_TASK_CACHE_READ_TOKEN: "read-only-fixture-token-01234567890123456789",
       GITHUB_REPOSITORY: "caopulan/bottega",
       GITHUB_ACTIONS: "true",
@@ -294,10 +295,12 @@ it("does not send an old endpoint's token after changing the URL interactively",
     await NodeFSP.mkdir(NodePath.join(root, "infra/task-cache/src"));
     await NodeFSP.writeFile(NodePath.join(root, "package.json"), '{"type":"module"}');
     await NodeFSP.writeFile(NodePath.join(root, ".task-cache.json"), JSON.stringify({ endpoint }));
-    await NodeFSP.copyFile(
-      NodePath.join(import.meta.dirname, "../scripts/install.ts"),
-      NodePath.join(scripts, "install.ts"),
-    );
+    for (const file of ["install.ts", "configuredEndpoint.ts"]) {
+      await NodeFSP.copyFile(
+        NodePath.join(import.meta.dirname, "../scripts", file),
+        NodePath.join(scripts, file),
+      );
+    }
     await NodeFSP.copyFile(
       NodePath.join(import.meta.dirname, "nativeHook.js"),
       NodePath.join(root, "infra/task-cache/src/nativeHook.js"),

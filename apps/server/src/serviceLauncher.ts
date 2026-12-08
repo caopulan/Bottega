@@ -77,10 +77,15 @@ interface ManagedChild {
 const runtimePaths = (baseDir: string, version: string) => {
   const versionDir = NodePath.join(baseDir, "runtime", "versions", version);
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
-  const executableName = process.platform === "win32" ? "t3.exe" : "t3";
+  const suffix = process.platform === "win32" ? ".exe" : "";
+  const executable = NodePath.join(versionDir, `bottega${suffix}`);
+  const legacyExecutable = NodePath.join(versionDir, `t3${suffix}`);
   return {
     versionDir,
-    entryPath: NodePath.join(versionDir, executableName),
+    entryPath:
+      NodeFS.existsSync(executable) || !NodeFS.existsSync(legacyExecutable)
+        ? executable
+        : legacyExecutable,
     sentinelPath: NodePath.join(versionDir, ".install-complete"),
   };
 };
@@ -1218,7 +1223,7 @@ export class Launcher {
     )
       return;
     if (!(await runtimeExists(this.#baseDir, version))) {
-      throw new Error(`Selected t3@${version} runtime is missing or incomplete.`);
+      throw new Error(`Selected bottega@${version} runtime is missing or incomplete.`);
     }
     if (this.#stopping) return;
     const paths = runtimePaths(this.#baseDir, version);
@@ -1612,7 +1617,9 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
       state = adoptLegacyServiceState(contents);
       if (state === undefined) throw new Error("Service state is invalid or unsupported.");
       if (!(await runtimeExists(baseDir, state.activeVersion))) {
-        throw new Error(`Selected t3@${state.activeVersion} runtime is missing or incomplete.`);
+        throw new Error(
+          `Selected bottega@${state.activeVersion} runtime is missing or incomplete.`,
+        );
       }
     }
     const serviceUnit = await serviceUnitFromEnvironment(managerEnvironment);

@@ -815,6 +815,16 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
     }
   };
 
+  // A child can close either pipe just before its exit status arrives.
+  const processExitOr = (fallback: AcpError.AcpError) =>
+    options.terminationError
+      ? options.terminationError.pipe(
+          Effect.timeoutOption("250 millis"),
+          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+          Effect.map(Option.getOrElse(() => fallback)),
+        )
+      : Effect.succeed(fallback);
+
   yield* options.stdio.stdin.pipe(
     Stream.runForEach((data) =>
       (options.logIncoming
@@ -878,13 +888,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       onSuccess: () =>
         handleTermination(() => {
           const ended = new AcpError.AcpInputStreamEndedError({});
-          if (!options.terminationError) return Effect.succeed(ended);
-          // Stdout can close without process exit; use a live-clock diagnostic grace period.
-          return options.terminationError.pipe(
-            Effect.timeoutOption("250 millis"),
-            Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-            Effect.map(Option.getOrElse(() => ended)),
-          );
+          return processExitOr(ended);
         }),
     }),
     Effect.forkScoped,
@@ -956,11 +960,12 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
               : "Failed to write an outgoing ACP message",
             cause,
           });
-          return failOutgoingWrites(error).pipe(
-            Effect.andThen(
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.void
-                : handleTermination(() => Effect.succeed(error)),
+          if (Cause.hasInterruptsOnly(cause)) return failOutgoingWrites(error);
+          return processExitOr(error).pipe(
+            Effect.flatMap((reason) =>
+              failOutgoingWrites(reason).pipe(
+                Effect.andThen(handleTermination(() => Effect.succeed(reason))),
+              ),
             ),
           );
         },

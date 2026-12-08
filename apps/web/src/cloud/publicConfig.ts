@@ -1,3 +1,4 @@
+import { normalizeSelfHostedRelayUrl } from "@renaissancemind/shared/relayUrl";
 import {
   clerkFrontendApiHostnameFromPublishableKey,
   relayClerkTokenOptions,
@@ -32,12 +33,33 @@ export function trimNonEmpty(value: string | undefined): string | null {
   return value?.trim() || null;
 }
 
+function normalizeSecureUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveCloudPublicConfig(): CloudPublicConfig {
   return {
-    clerkPublishableKey: null,
-    clerkJwtTemplate: null,
-    relayUrl: null,
-    relayTracing: { tracesUrl: null, tracesDataset: null, tracesToken: null },
+    clerkPublishableKey: trimNonEmpty(
+      import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined,
+    ),
+    clerkJwtTemplate: trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE as string | undefined),
+    relayUrl: normalizeSelfHostedRelayUrl(
+      (import.meta.env.VITE_T3CODE_RELAY_URL as string | undefined) ?? "",
+    ),
+    relayTracing: {
+      tracesUrl: normalizeSecureUrl(
+        (import.meta.env.VITE_RELAY_OTLP_TRACES_URL as string | undefined) ?? "",
+      ),
+      tracesDataset: trimNonEmpty(
+        import.meta.env.VITE_RELAY_OTLP_TRACES_DATASET as string | undefined,
+      ),
+      tracesToken: trimNonEmpty(import.meta.env.VITE_RELAY_OTLP_TRACES_TOKEN as string | undefined),
+    },
   };
 }
 

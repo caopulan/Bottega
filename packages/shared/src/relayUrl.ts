@@ -1,3 +1,5 @@
+import { isT3ServiceUrl } from "./t3ServiceUrls.ts";
+
 export function normalizeSecureRelayUrl(value: string): string | null {
   try {
     const url = new URL(value.trim());
@@ -19,4 +21,9 @@ export function normalizeSecureRelayUrl(value: string): string | null {
 
 export function isSecureRelayUrl(value: string): boolean {
   return normalizeSecureRelayUrl(value) !== null;
+}
+
+export function normalizeSelfHostedRelayUrl(value: string): string | null {
+  const origin = normalizeSecureRelayUrl(value);
+  return origin && !isT3ServiceUrl(origin) ? origin : null;
 }

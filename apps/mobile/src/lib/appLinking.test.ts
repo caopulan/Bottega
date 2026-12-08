@@ -21,7 +21,7 @@ describe("shouldHandleAppLink", () => {
     "bottega://threads/env-1/thread-1",
     "bottega://pair?pairingUrl=x",
     "bottega-dev://settings/usage?tab=limits",
-    "https://app.bottega.invalid/threads/env/thread?prompt=Fix%20expo-development-client%20and%20bottega://expo-sharing",
+    "http://localhost:3773/threads/env/thread?prompt=Fix%20expo-development-client%20and%20bottega://expo-sharing",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(true);
   });

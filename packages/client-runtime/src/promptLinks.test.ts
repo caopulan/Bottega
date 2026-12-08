@@ -32,12 +32,12 @@ describe("findPromptLinkProjects", () => {
         repositoryIdentity: identity("github.com/caopulan/bottega", "github.com/me/t3code"),
       },
       { id: "none", repositoryIdentity: null },
-      { id: "recent", repositoryIdentity: identity("github.com/PingDotGG/T3Code") },
+      { id: "recent", repositoryIdentity: identity("github.com/CaoPulan/Bottega") },
       { id: "older", repositoryIdentity: identity("github.com/caopulan/bottega") },
     ];
     const ids = (owner: string, name: string) =>
       findPromptLinkProjects(projects, { owner, name }).map((project) => project.id);
-    expect(ids("pingdotgg", "t3code")).toEqual(["recent", "older"]);
+    expect(ids("caopulan", "bottega")).toEqual(["recent", "older"]);
     expect(ids("me", "t3code")).toEqual(["fork"]);
     expect(ids("gitlab", "x")).toEqual([]);
   });
@@ -49,7 +49,7 @@ describe("findPromptLinkProjects", () => {
       { id: "gitlab", repositoryIdentity: identity("gitlab.com/caopulan/bottega") },
     ];
     expect(
-      findPromptLinkProjects(projects, { owner: "pingdotgg", name: "t3code" }).map(
+      findPromptLinkProjects(projects, { owner: "caopulan", name: "bottega" }).map(
         (project) => project.id,
       ),
     ).toEqual(["gitcafe", "staging"]);

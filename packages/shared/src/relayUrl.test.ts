@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isSecureRelayUrl, normalizeSecureRelayUrl } from "./relayUrl.ts";
+import {
+  isSecureRelayUrl,
+  normalizeSecureRelayUrl,
+  normalizeSelfHostedRelayUrl,
+} from "./relayUrl.ts";
 
 describe("normalizeSecureRelayUrl", () => {
   it("normalizes secure relay origins", () => {
@@ -19,5 +23,14 @@ describe("normalizeSecureRelayUrl", () => {
   ])("rejects unsafe relay URL %s", (value) => {
     expect(normalizeSecureRelayUrl(value)).toBeNull();
     expect(isSecureRelayUrl(value)).toBe(false);
+  });
+});
+
+describe("normalizeSelfHostedRelayUrl", () => {
+  it("accepts an independent relay and rejects the upstream service", () => {
+    expect(normalizeSelfHostedRelayUrl("https://relay.example.org/")).toBe(
+      "https://relay.example.org",
+    );
+    expect(normalizeSelfHostedRelayUrl("https://relay.t3.codes")).toBeNull();
   });
 });
