@@ -1,8 +1,8 @@
 # T3 Collaboration Channel
 
-This plugin provides native OpenClaw group sessions for T3's discussion chats. T3 owns the visible rooms and membership. OpenClaw owns each participant's conversation. Installing the plugin does not create new Agents or copy existing workspaces.
+This plugin provides native OpenClaw group sessions for T3's Bot chats and Worker discussions. T3 owns the visible rooms and membership. OpenClaw owns each participant's conversation. Installing the plugin does not create new Agents or copy existing workspaces.
 
-The adapter is pinned to OpenClaw 2026.12.2, the first supported host version. It refuses the discussion operation on any other version until that version is verified. The Agent's effective model runtime must be explicitly selected as the built-in OpenClaw runtime or the supported Codex runtime. External ACP/CLI bindings, independent goals, busy sessions, and unchecked model fallbacks are rejected. This adapter supplies an exact empty per-turn tool surface and deny-all group policy. It does not register a Worker execution, general session-send, or approval tool.
+The adapter is pinned to OpenClaw 2026.12.2. Independent local Bot chats use the Agent's configured runtime, tools, and permission policy, including MCP servers. A separate discussion operation maintains an exact empty per-turn tool surface for linked Worker and peer deliveries. That operation requires the built-in OpenClaw runtime or the supported Codex runtime, with no external bindings, independent goals, or unverified model fallbacks. The native chat operation is available over the authenticated Gateway, not the linked-environment discussion transport.
 
 ## Install on a Gateway
 
@@ -20,6 +20,10 @@ In T3, open Bots and create a Bot chat, use a project's **+ → New bot session*
 
 For another environment, link it in T3 and authorize its Gateway separately. The receiving environment must also have this channel plugin and the matching T3 implementation. The peer transport is scoped to roster reads and tool-disabled discussion; it cannot approve or start Worker turns.
 
-The plugin retains read-only discussion delivery receipts in the selected Gateway state directory. An interrupted delivery whose outcome cannot be recovered is reported rather than silently repeated. The existing Main Session and other Agents' tool policy are not changed.
+The plugin retains delivery receipts in the selected Gateway state directory. An interrupted delivery whose outcome cannot be recovered is reported rather than silently repeated. Update and reload the plugin to use configured Agent tools in existing Bot chats. The native room session key and its history remain unchanged.
 
-Active discussion replies can be read incrementally by T3 through the exact delivery progress method. The original write still returns one terminal receipt; partial replies never wake another participant. No tool policy is changed.
+Active room replies can be read incrementally by T3 through the exact delivery progress method. The original write still returns one terminal receipt; partial replies never wake another participant.
+
+## Verification
+
+Run the disposable Gateway suite with `T3_OPENCLAW_TEST_BINARY="$(command -v openclaw)" vp test run apps/server/src/bots/openclaw/operations.integration.test.ts`. To exercise a real model's tool surface, also set `T3_OPENCLAW_TEST_MODEL` and its provider's API key environment variable, and select the test named `uses the configured tools in an existing Bot session`. That test runs three model turns against a random file in the temporary workspace.

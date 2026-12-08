@@ -47,16 +47,18 @@ import {
   type DeliveryRow,
 } from "./store.ts";
 import {
-  DiscussionInput,
+  RoomDeliveryInput,
+  type RoomDeliveryResult,
   DiscussionPeerRoster,
   DiscussionResult,
   DiscussionPeerProgressResult,
   type DiscussionProgress,
 } from "./gatewayProtocol.ts";
+import { prepareRoomDelivery } from "./roomDelivery.ts";
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(CollaborationCommandSchema));
 const encodeWorkerPost = Schema.encodeSync(Schema.fromJsonString(CollaborationWorkerPostSchema));
-const decodeDiscussion = Schema.decodeUnknownSync(Schema.fromJsonString(DiscussionInput));
+const decodeDiscussion = Schema.decodeUnknownSync(Schema.fromJsonString(RoomDeliveryInput));
 const agentKey = (agent: CollaborationAgentRef) =>
   JSON.stringify([agent.environmentId, agent.bindingId, agent.agentId]);
 
@@ -584,30 +586,24 @@ const make = Effect.gen(function* () {
           yield* store.setDelivery(row.id, "cancelled");
           return null;
         }
-        let discussion: DiscussionInput;
+        let discussion: RoomDeliveryInput;
         if (row.inputJson) {
           discussion = decodeDiscussion(row.inputJson);
         } else {
           const source = yield* store.getMessage(row.messageId);
           const history = (yield* store.snapshot({ roomId: current.id, limit: 24 })).messages;
-          const visible = history
-            .map((entry) => `${entry.author.name}: ${entry.text.slice(0, 1500)}`)
-            .join("\n")
-            .slice(-28_000);
-          const roster = current.members
-            .map(
-              (member) => `${member.name}: @${member.id} (OpenClaw agent: ${member.agent.agentId})`,
-            )
-            .join("\n");
-          const prompt = `Read-only T3 collaboration. Discuss the visible information; do not claim to execute work. Only explicitly mentioned participants are invoked. To hand off, include the participant's exact @handle in your visible reply. You cannot invoke yourself. ${current.workerThreadId ? "If a new worker instruction is useful, propose it. T3 dispatches the proposal to the Worker automatically." : ""}\n\nParticipants:\n${roster}\n\nRecent shared room messages:\n${visible}\n\nCurrent message from ${source.author.name}:\n${source.text.slice(0, 16_000)}`;
-          discussion = {
+          const project = current.projectId
+            ? Option.getOrUndefined(yield* projects.get(current.projectId))
+            : undefined;
+          discussion = prepareRoomDelivery({
             deliveryId: row.id,
-            roomId: current.id,
-            agentId: recipient.agent.agentId,
-            title: current.title,
-            text: prompt,
-            workerLinked: current.workerThreadId !== null,
-          };
+            room: current,
+            recipient,
+            source,
+            history,
+            environmentId,
+            ...(project && { projectTitle: project.title }),
+          });
           yield* store.setDeliveryInput(row.id, discussion);
         }
         yield* store.setDelivery(row.id, "sending");
@@ -623,26 +619,38 @@ const make = Effect.gen(function* () {
     yield* store.changed;
     const { current, recipient, discussion } = prepared;
     const local = recipient.agent.environmentId === environmentId;
-    const invocation: Effect.Effect<DiscussionResult, OpenClawError | CollaborationError> = local
-      ? openClaw
-          .discuss(recipient.agent.bindingId, discussion)
-          .pipe(Effect.mapError(OpenClaw.toError))
-      : peer
-          .call({
-            environmentId: recipient.agent.environmentId,
-            tool: "t3_collaboration_peer_discuss",
-            arguments: { bindingId: recipient.agent.bindingId, discussion },
-            limits: { runtimeMode: "approval-required", interactionMode: "default" },
-            success: DiscussionResult,
-          })
-          .pipe(
-            Effect.mapError(() =>
+    const invocation: Effect.Effect<RoomDeliveryResult, OpenClawError | CollaborationError> =
+      discussion.policy === "agent-tools"
+        ? local && current.workerThreadId === null
+          ? openClaw
+              .chatInRoom(recipient.agent.bindingId, discussion)
+              .pipe(Effect.mapError(OpenClaw.toError))
+          : Effect.fail(
               collaborationFailure(
-                "unavailable",
-                "The linked Gateway or collaboration permission is unavailable.",
+                "forbidden",
+                "Only local Bot chats can use the Agent's configured tools.",
               ),
-            ),
-          );
+            )
+        : local
+          ? openClaw
+              .discuss(recipient.agent.bindingId, discussion)
+              .pipe(Effect.mapError(OpenClaw.toError))
+          : peer
+              .call({
+                environmentId: recipient.agent.environmentId,
+                tool: "t3_collaboration_peer_discuss",
+                arguments: { bindingId: recipient.agent.bindingId, discussion },
+                limits: { runtimeMode: "approval-required", interactionMode: "default" },
+                success: DiscussionResult,
+              })
+              .pipe(
+                Effect.mapError(() =>
+                  collaborationFailure(
+                    "unavailable",
+                    "The linked Gateway or collaboration permission is unavailable.",
+                  ),
+                ),
+              );
     const messageId = yield* collaborationId("bot-reply", row.id);
     const author: CollaborationLiveReply["author"] = {
       kind: "bot",
@@ -705,6 +713,12 @@ const make = Effect.gen(function* () {
         yield* store.changed;
         return false;
       }
+      const detail =
+        local && discussion.policy === "agent-tools" && gatewayError.reason === "unsupported"
+          ? "Update and reload the T3 Collaboration channel plugin to use the Agent's tools in this chat."
+          : local
+            ? gatewayError.message
+            : toCollaborationError(result.error).message;
       yield* lock.withPermit(
         store.sql.withTransaction(
           Effect.gen(function* () {
@@ -721,7 +735,7 @@ const make = Effect.gen(function* () {
                 roomId: current.id,
                 author: { kind: "system", name: "T3", severity: "error" },
                 kind: "notice",
-                text: `${recipient.name}: ${local ? gatewayError.message : toCollaborationError(result.error).message}`,
+                text: `${recipient.name}: ${detail}`,
                 mentions: [],
               });
             }
@@ -747,6 +761,7 @@ const make = Effect.gen(function* () {
           }
           const value = result.value;
           if (
+            value.policy !== (discussion.policy ?? "text-only") ||
             value.agentId !== recipient.agent.agentId ||
             value.sessionKey !== `agent:${recipient.agent.agentId}:t3:group:${current.id}`
           ) {

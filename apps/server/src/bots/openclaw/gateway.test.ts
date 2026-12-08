@@ -37,6 +37,7 @@ describe("OpenClaw Gateway bindings", () => {
     const initialHello = new Set(["agents.list", "chat.send"]);
     expect(canRequestGatewayMethod(initialHello, "t3.collaboration.status")).toBe(true);
     expect(canRequestGatewayMethod(initialHello, "t3.collaboration.discuss")).toBe(true);
+    expect(canRequestGatewayMethod(initialHello, "t3.collaboration.chat")).toBe(true);
     expect(canRequestGatewayMethod(initialHello, "sessions.usage")).toBe(true);
     expect(canRequestGatewayMethod(initialHello, "agents.list")).toBe(true);
     expect(canRequestGatewayMethod(initialHello, "unknown.plugin.method")).toBe(false);

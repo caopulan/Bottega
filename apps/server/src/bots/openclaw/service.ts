@@ -51,8 +51,9 @@ import {
 import { makeOpenClawOperations, openClawChatEvent } from "./operations.ts";
 import {
   DiscussionCapability,
-  DiscussionResult,
+  RoomDeliveryResult,
   DiscussionProgress,
+  type AgentRoomInput,
   type DiscussionProgressTarget,
   type DiscussionInput,
 } from "../collaboration/gatewayProtocol.ts";
@@ -62,7 +63,7 @@ import { scopedKey } from "./wire.ts";
 
 export const toError = mapGatewayError;
 const isDiscussionCapability = Schema.is(DiscussionCapability);
-const decodeDiscussionResult = Schema.decodeUnknownEffect(DiscussionResult);
+const decodeRoomDeliveryResult = Schema.decodeUnknownEffect(RoomDeliveryResult);
 const decodeDiscussionProgress = Schema.decodeUnknownEffect(DiscussionProgress);
 const roomArtifacts = Schema.decodeUnknownEffect(
   Schema.Struct({
@@ -580,14 +581,18 @@ const make = Effect.gen(function* () {
       return yield* new OpenClawError({ reason: "conflict" });
     return value;
   });
-  const discuss = Effect.fn("OpenClawBots.discuss")(function* (
+  const deliverRoom = Effect.fn("OpenClawBots.deliverRoom")(function* (
     bindingId: string,
     input: DiscussionInput,
+    policy: RoomDeliveryResult["policy"],
     owner?: string,
   ) {
+    if (policy === "agent-tools" && owner !== undefined)
+      return yield* new OpenClawError({ reason: "forbidden" });
     const a = yield* selected(bindingId);
     const proof = yield* remote(() => a.gateway.request("t3.collaboration.status", {}));
-    if (!isDiscussionCapability(proof)) return yield* new OpenClawError({ reason: "unsupported" });
+    if (!isDiscussionCapability(proof) || (policy === "agent-tools" && !proof.agentTools))
+      return yield* new OpenClawError({ reason: "unsupported" });
     const agents = yield* remote(() => a.operations.agents());
     if (!agents.some((agent) => agent.id === input.agentId))
       return yield* new OpenClawError({ reason: "missing" });
@@ -613,7 +618,11 @@ const make = Effect.gen(function* () {
     }
     // The native write is still admitted once and returns its terminal receipt.
     const result = yield* remote(() =>
-      a.gateway.request("t3.collaboration.discuss", input, { timeoutMs: null }),
+      a.gateway.request(
+        policy === "agent-tools" ? "t3.collaboration.chat" : "t3.collaboration.discuss",
+        input,
+        { timeoutMs: null },
+      ),
     ).pipe(
       Effect.ensuring(
         Effect.sync(() => {
@@ -623,10 +632,11 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    const decoded = yield* decodeDiscussionResult(result).pipe(
+    const decoded = yield* decodeRoomDeliveryResult(result).pipe(
       Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
     );
     if (
+      decoded.policy !== policy ||
       decoded.agentId !== input.agentId ||
       decoded.sessionKey !== `agent:${input.agentId}:t3:group:${input.roomId}`
     ) {
@@ -713,6 +723,17 @@ const make = Effect.gen(function* () {
     const attachments = [...byReference.values()].slice(0, 32);
     return attachments.length ? { ...decoded, attachments } : decoded;
   });
+  const discuss = Effect.fn("OpenClawBots.discuss")(function* (
+    bindingId: string,
+    input: DiscussionInput,
+    owner?: string,
+  ) {
+    const reply = yield* deliverRoom(bindingId, input, "text-only", owner);
+    if (reply.policy !== "text-only") return yield* new OpenClawError({ reason: "conflict" });
+    return reply;
+  });
+  const chatInRoom = (bindingId: string, input: AgentRoomInput) =>
+    deliverRoom(bindingId, input, "agent-tools");
   const createJob = Effect.fn("OpenClawBots.createJob")(function* (
     a: ActiveGateway,
     input: Extract<typeof OpenClawManage.Type, { kind: "createJob" }>,
@@ -1027,6 +1048,7 @@ const make = Effect.gen(function* () {
           event.event === "plugins.changed",
       ).pipe(Stream.map(() => undefined)),
     discuss,
+    chatInRoom,
     discussionProgress,
     manage,
     assign,

@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/openclaw-t3-channel",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "peerDependencies": {
@@ -13,7 +13,7 @@
     "channel": {
       "id": "t3",
       "label": "T3 Collaboration",
-      "blurb": "Tool-disabled discussion with T3; T3 dispatches proposed Worker instructions automatically."
+      "blurb": "Native Bot sessions with configured tools and linked Worker discussions."
     }
   }
 }

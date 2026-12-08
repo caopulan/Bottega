@@ -12,7 +12,7 @@ import { buildAgentSessionKey, buildAgentMainSessionKey } from "openclaw/plugin-
 
 const channelId = "t3";
 const supportedVersion = "2026.12.2";
-const protocol = Object.freeze({ version: 1, policy: "text-only" });
+const protocol = Object.freeze({ version: 1, policy: "text-only", agentTools: true });
 const hex = /^[a-f0-9]{64}$/;
 const agentPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const maxText = 48_000;
@@ -31,7 +31,7 @@ const channel = createChatChannelPlugin({
     meta: {
       label: "T3 Collaboration",
       selectionLabel: "T3 Collaboration",
-      blurb: "Discussion-only T3 rooms",
+      blurb: "Native Bot sessions and Worker discussions",
     },
     capabilities: {
       chatTypes: ["group"],
@@ -53,12 +53,11 @@ const channel = createChatChannelPlugin({
     },
     groups: {
       resolveRequireMention: () => true,
-      resolveToolPolicy: () => ({ allow: [], deny: ["*"] }),
     },
   }),
 });
 
-function validate(params) {
+function validate(params, policy) {
   if (
     !params ||
     !hex.test(params.deliveryId ?? "") ||
@@ -68,7 +67,8 @@ function validate(params) {
     params.title.length > 200 ||
     typeof params.text !== "string" ||
     params.text.length > maxText ||
-    typeof params.workerLinked !== "boolean"
+    typeof params.workerLinked !== "boolean" ||
+    (policy === "agent-tools" && params.workerLinked)
   ) {
     throw new Error("Invalid T3 discussion request.");
   }
@@ -79,6 +79,7 @@ function validate(params) {
     title: params.title,
     text: params.text,
     workerLinked: params.workerLinked,
+    ...(policy === "agent-tools" && { policy }),
   };
 }
 
@@ -117,8 +118,12 @@ function ensureAvailable() {
   return cfg;
 }
 
-async function assertDiscussionRuntime(cfg, agentId, sessionKey) {
+async function assertRoomRuntime(cfg, agentId, sessionKey, policy) {
   const entry = await runtime.agent.session.getSessionEntryAsync({ agentId, sessionKey });
+  if (entry?.status === "running" || entry?.status === "queued") {
+    throw new Error("The T3 Bot session is busy.");
+  }
+  if (policy === "agent-tools") return;
   if (
     entry?.acp ||
     entry?.acpSessionBinding ||
@@ -127,8 +132,8 @@ async function assertDiscussionRuntime(cfg, agentId, sessionKey) {
   ) {
     throw new Error("External harness sessions cannot receive automated T3 discussion input.");
   }
-  if (entry?.goal || entry?.status === "running" || entry?.status === "queued") {
-    throw new Error("The T3 discussion session is busy or has an independent Goal.");
+  if (entry?.goal) {
+    throw new Error("The T3 discussion session has an independent Goal.");
   }
   const selected = runtime.modelConfig.resolveDefaultModelForAgent({ cfg, agentId });
   const provider = entry?.providerOverride ?? selected?.provider;
@@ -165,7 +170,7 @@ async function assertDiscussionRuntime(cfg, agentId, sessionKey) {
   }
 }
 
-async function runDiscussion(input, assertCurrent, onProgress) {
+async function runRoom(input, policy, assertCurrent, onProgress) {
   const cfg = ensureAvailable();
   if (!accountIds(cfg).includes(input.agentId))
     throw new Error("The selected native agent is unavailable.");
@@ -180,7 +185,7 @@ async function runDiscussion(input, assertCurrent, onProgress) {
   });
   if (sessionKey !== `agent:${input.agentId}:t3:group:${input.roomId}`)
     throw new Error("Unexpected T3 session route.");
-  await assertDiscussionRuntime(cfg, input.agentId, sessionKey);
+  await assertRoomRuntime(cfg, input.agentId, sessionKey, policy);
   assertCurrent?.();
   const route = {
     agentId: input.agentId,
@@ -217,7 +222,10 @@ async function runDiscussion(input, assertCurrent, onProgress) {
   const instruction = input.workerLinked
     ? "\nFor a linked Worker, return a JSON object with reply (string for the room) and proposal (the next instruction for T3 to dispatch automatically, or null). Do not attempt to run or dispatch anything yourself."
     : "\nReply with discussion text only.";
-  const body = `T3 discussion (no tools, no execution authority).${instruction}\n\n${input.text}`;
+  const body =
+    policy === "agent-tools"
+      ? `T3 Bot session. Use the Agent's configured tools and normal permission policy.\n\n${input.text}`
+      : `T3 discussion (no tools, no execution authority).${instruction}\n\n${input.text}`;
   const ctxPayload = runtime.channel.inbound.buildContext({
     channelIngress: access,
     channel: channelId,
@@ -250,7 +258,7 @@ async function runDiscussion(input, assertCurrent, onProgress) {
   const attachments = new Map();
   let preview = "";
   let terminalOutcome;
-  await assertDiscussionRuntime(cfg, input.agentId, sessionKey);
+  await assertRoomRuntime(cfg, input.agentId, sessionKey, policy);
   assertCurrent?.();
   const outcome = await runtime.channel.inbound.dispatch({
     cfg,
@@ -268,10 +276,8 @@ async function runDiscussion(input, assertCurrent, onProgress) {
         throw error;
       },
     },
-    // Host-level exact empty tool surface, in addition to the channel's deny-all policy.
     replyOptions: {
-      disableTools: true,
-      toolsAllow: [],
+      ...(policy === "text-only" && { disableTools: true, toolsAllow: [] }),
       runId: input.deliveryId,
       onPartialReply: (payload) => {
         if (typeof payload.text === "string") preview = payload.text.slice(0, maxText);
@@ -298,7 +304,7 @@ async function runDiscussion(input, assertCurrent, onProgress) {
   });
   const completed = terminalOutcome === "completed";
   return {
-    policy: protocol.policy,
+    policy,
     agentId: input.agentId,
     sessionKey,
     sessionId: entry?.sessionId ?? null,
@@ -306,18 +312,25 @@ async function runDiscussion(input, assertCurrent, onProgress) {
     ...(completed && attachments.size && { attachments: [...attachments.values()] }),
     error: completed
       ? null
-      : "The Agent could not complete the tool-disabled discussion. Check model authentication and session state in OpenClaw.",
+      : "The Agent could not complete the T3 turn. Check model authentication and session state in OpenClaw.",
   };
 }
 
-async function discuss(raw, assertCurrent) {
-  const input = validate(raw);
+async function deliverRoom(raw, policy, assertCurrent) {
+  const input = validate(raw, policy);
   ensureAvailable();
   const signature = NodeCrypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
   const pending = inFlight.get(input.deliveryId);
   if (pending) {
     if (pending.signature !== signature) throw new Error("Conflicting T3 delivery id.");
     return pending.result;
+  }
+  if (
+    [...inFlight.values()].some(
+      ({ progress }) => progress.roomId === input.roomId && progress.agentId === input.agentId,
+    )
+  ) {
+    throw new Error("The T3 Bot session is busy.");
   }
   const progress = {
     deliveryId: input.deliveryId,
@@ -340,7 +353,7 @@ async function discuss(raw, assertCurrent) {
         throw new Error("Conflicting T3 delivery id.", { cause: error });
       if (saved.result) return saved.result;
       throw new Error(
-        "The previous read-only discussion outcome is unknown; send a new message intentionally.",
+        "The previous T3 delivery outcome is unknown; send a new message intentionally.",
         { cause: error },
       );
     }
@@ -349,7 +362,7 @@ async function discuss(raw, assertCurrent) {
     } finally {
       await handle.close();
     }
-    const value = await runDiscussion(input, assertCurrent, (text) => {
+    const value = await runRoom(input, policy, assertCurrent, (text) => {
       progress.text = text;
     });
     const temporary = `${file}.tmp`;
@@ -370,7 +383,7 @@ async function discuss(raw, assertCurrent) {
 export default defineChannelPluginEntry({
   id: "t3",
   name: "T3 Collaboration",
-  description: "Native tool-disabled discussion rooms",
+  description: "Native Bot sessions and tool-disabled Worker/peer discussions",
   plugin: channel,
   setRuntime(value) {
     runtime = value;
@@ -402,7 +415,13 @@ export default defineChannelPluginEntry({
     );
     api.registerGatewayMethod(
       "t3.collaboration.discuss",
-      ({ params, assertHandlerCurrent }) => discuss(params, assertHandlerCurrent),
+      ({ params, assertHandlerCurrent }) => deliverRoom(params, "text-only", assertHandlerCurrent),
+      { scope: "operator.write" },
+    );
+    api.registerGatewayMethod(
+      "t3.collaboration.chat",
+      ({ params, assertHandlerCurrent }) =>
+        deliverRoom(params, "agent-tools", assertHandlerCurrent),
       { scope: "operator.write" },
     );
   },

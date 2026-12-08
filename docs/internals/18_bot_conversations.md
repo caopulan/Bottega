@@ -39,6 +39,8 @@ Every room member shares one durable message timeline. User messages, Bot replie
 
 The OpenClaw channel supplies per-agent group dispatch. T3's collaboration service owns the shared timeline, mention resolution, delivery idempotency, and loop protection.
 
+Independent local Bot chats inherit the Agent's configured tool permissions. Worker-linked and peer discussions use a distinct tool-disabled Gateway operation. Only direct human messages or local Bot handoffs in an all-local independent room use the native operation; a peer discussion cannot select it. A delivery's policy is persisted with its prompt before submission so retries retain the original authority.
+
 ## Sidebar and status
 
 Direct project sessions use project conversation rows. A thread-linked room occupies the subsession position and defaults to expanded; a user's manual collapse is retained for the current sidebar session.

@@ -142,6 +142,7 @@ const probeableGatewayMethods = new Set([
   // The collaboration plugin can be registered after the Gateway's initial hello.
   "t3.collaboration.status",
   "t3.collaboration.discuss",
+  "t3.collaboration.chat",
   "t3.collaboration.progress",
 ]);
 export const canRequestGatewayMethod = (advertised: ReadonlySet<string>, method: string) =>

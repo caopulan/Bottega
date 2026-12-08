@@ -1,0 +1,177 @@
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type CollaborationMember,
+  type CollaborationMessage,
+  type CollaborationRoom,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { expect, it } from "@effect/vitest";
+import { DiscussionPeerInput, DiscussionResult, RoomDeliveryInput } from "./gatewayProtocol.ts";
+import { prepareRoomDelivery } from "./roomDelivery.ts";
+
+const decodePeerInput = Schema.decodeUnknownSync(DiscussionPeerInput);
+const isDiscussionResult = Schema.is(DiscussionResult);
+
+const environmentId = EnvironmentId.make("local-environment");
+const projectId = ProjectId.make("project");
+const roomId = "a".repeat(64);
+const member: CollaborationMember = {
+  id: "main-member",
+  agent: { environmentId, bindingId: "gateway", agentId: "main" },
+  name: "Main",
+  mode: "mention",
+  sessionKey: null,
+  sessionId: null,
+  state: "ready",
+};
+const remoteMember: CollaborationMember = {
+  ...member,
+  id: "remote-member",
+  agent: { ...member.agent, environmentId: EnvironmentId.make("remote-environment") },
+};
+const room: CollaborationRoom = {
+  id: roomId,
+  title: "Project bots",
+  projectId,
+  workerThreadId: null,
+  archived: false,
+  createdAt: 0,
+  updatedAt: 0,
+  members: [member],
+  lastMessage: null,
+};
+const source: CollaborationMessage = {
+  id: "message",
+  roomId,
+  ordinal: 1,
+  at: 0,
+  author: { kind: "user", name: "You" },
+  kind: "chat",
+  text: "Start a T3 coding session in this project.",
+  mentions: [member.id],
+};
+const base = {
+  deliveryId: "b".repeat(64),
+  room,
+  recipient: member,
+  source,
+  history: [source],
+  environmentId,
+  projectTitle: "Example project",
+};
+
+it("lets a project Bot act using its actual tools and the project's authoritative identifiers", () => {
+  const delivery = prepareRoomDelivery(base);
+  expect(delivery.policy).toBe("agent-tools");
+  expect(delivery.text).toContain("Use your configured OpenClaw tools");
+  expect(delivery.text).toContain("T3 project: Example project");
+  expect(delivery.text).toContain("T3 project ID: project");
+  expect(delivery.text).toContain("T3 environment ID: local-environment");
+  expect(delivery.text).not.toContain("T3 thread ID:");
+  expect(delivery.text).toContain(source.text);
+  expect(prepareRoomDelivery({ ...base, room: { ...room, projectId: null } }).policy).toBe(
+    "agent-tools",
+  );
+});
+
+it("keeps Worker and linked-environment discussions tool-disabled", () => {
+  const workerThreadId = ThreadId.make("worker");
+  const worker = prepareRoomDelivery({ ...base, room: { ...room, workerThreadId } });
+  expect(worker).toMatchObject({ workerLinked: true, policy: "text-only" });
+  expect(worker.text).toContain("T3 thread ID: worker");
+  expect(worker.text).toContain("T3 dispatches the proposal to the Worker automatically");
+  const mixed = { ...room, members: [member, remoteMember] };
+  expect(prepareRoomDelivery({ ...base, room: mixed, recipient: remoteMember }).policy).toBe(
+    "text-only",
+  );
+  expect(prepareRoomDelivery({ ...base, room: mixed }).policy).toBe("agent-tools");
+  expect(
+    prepareRoomDelivery({
+      ...base,
+      room: mixed,
+      source: {
+        ...source,
+        author: {
+          kind: "bot",
+          name: remoteMember.name,
+          memberId: remoteMember.id,
+          agent: remoteMember.agent,
+        },
+      },
+    }).policy,
+  ).toBe("text-only");
+});
+
+it("keeps local Bot handoffs actionable in an ordinary local room", () => {
+  const localMember = { ...member, id: "other-member", name: "Other" };
+  const delivery = prepareRoomDelivery({
+    ...base,
+    room: { ...room, members: [member, localMember] },
+    source: {
+      ...source,
+      author: {
+        kind: "bot",
+        name: localMember.name,
+        memberId: localMember.id,
+        agent: localMember.agent,
+      },
+    },
+  });
+  expect(delivery.policy).toBe("agent-tools");
+});
+
+it("keeps both project context and the current request within the Gateway message limit", () => {
+  const longSource = { ...source, text: "request".repeat(4000) };
+  const delivery = prepareRoomDelivery({
+    ...base,
+    room: {
+      ...room,
+      members: Array.from({ length: 16 }, (_, i) => ({
+        ...member,
+        name: "Participant".repeat(100),
+        id: String(i).padStart(64, "0"),
+      })),
+    },
+    source: longSource,
+    history: Array.from({ length: 24 }, () => longSource),
+  });
+  expect(delivery.text.length).toBeLessThanOrEqual(48_000);
+  expect(delivery.text).toContain("T3 project ID: project");
+  expect(delivery.text.endsWith(longSource.text.slice(0, 16_000))).toBe(true);
+});
+
+it("preserves admitted delivery policies on retry and never exposes the native mode on the peer protocol", () => {
+  const stored = Schema.fromJsonString(RoomDeliveryInput);
+  const encode = Schema.encodeSync(stored);
+  const decode = Schema.decodeUnknownSync(stored);
+  const delivery = prepareRoomDelivery(base);
+  expect(decode(encode(delivery))).toEqual(delivery);
+  const legacy = {
+    deliveryId: base.deliveryId,
+    roomId,
+    agentId: "main",
+    title: room.title,
+    text: "Read-only T3 collaboration.",
+    workerLinked: false,
+  };
+  expect(decode(JSON.stringify(legacy))).toEqual(legacy);
+  expect(
+    decodePeerInput({
+      bindingId: "gateway",
+      discussion: delivery,
+    }).discussion,
+  ).not.toHaveProperty("policy");
+  expect(
+    isDiscussionResult({
+      policy: "agent-tools",
+      agentId: "main",
+      sessionKey: `agent:main:t3:group:${roomId}`,
+      sessionId: "session",
+      text: "reply",
+      proposal: null,
+      error: null,
+    }),
+  ).toBe(false);
+});

@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeNet from "node:net";
+import * as NodeReadline from "node:readline";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EventId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
@@ -27,10 +28,19 @@ import {
 } from "./gateway.ts";
 import { makeOpenClawOperations } from "./operations.ts";
 import { makeOpenClawActivity } from "./activity.ts";
+import {
+  DiscussionCapability,
+  DiscussionResult,
+  RoomDeliveryResult,
+} from "../collaboration/gatewayProtocol.ts";
 
 const binary = process.env.T3_OPENCLAW_TEST_BINARY;
+const evaluationModel = process.env.T3_OPENCLAW_TEST_MODEL;
 const ApprovalId = Schema.Struct({ id: Schema.String });
 const decodeTicket = Schema.decodeUnknownSync(ApprovalId);
+const decodeCapability = Schema.decodeUnknownSync(DiscussionCapability);
+const decodeDiscussion = Schema.decodeUnknownSync(DiscussionResult);
+const decodeRoomReply = Schema.decodeUnknownSync(RoomDeliveryResult);
 
 describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
   let root: string;
@@ -69,6 +79,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     }
     const config = NodePath.join(stateDir, "openclaw.json");
     const credential = NodeCrypto.randomBytes(32).toString("hex");
+    const model = evaluationModel ?? "openai/gpt-5-mini";
     await NodeFSP.writeFile(
       config,
       JSON.stringify({
@@ -82,10 +93,24 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
           ownership: "explicit",
           defaults: {
             workspace,
-            model: { primary: "openai/gpt-5-mini" },
+            model: { primary: model },
+            models: { [model]: { agentRuntime: { id: "openclaw" } } },
             systemAgent: { agentId: "main" },
           },
           entries: { main: { workspace }, second: { workspace: NodePath.join(root, "second") } },
+        },
+        tools: { profile: "full" },
+        channels: { t3: { enabled: true } },
+        plugins: {
+          load: {
+            paths: [
+              NodePath.resolve(
+                import.meta.dirname,
+                "../../../../../integrations/openclaw-t3-channel",
+              ),
+            ],
+          },
+          entries: { t3: { enabled: true } },
         },
       }),
       { mode: 0o600 },
@@ -94,7 +119,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       binary,
       ["gateway", "run", "--port", String(port), "--bind", "loopback"],
       {
-        stdio: "ignore",
+        stdio: ["ignore", "pipe", "pipe"],
         cwd: root,
         env: {
           PATH: process.env.PATH,
@@ -107,6 +132,11 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
           OPENCLAW_DISABLE_BONJOUR: "1",
           OPENCLAW_NO_RESPAWN: "1",
           OPENCLAW_EXEC_SHELL_SNAPSHOT: "0",
+          ...(evaluationModel && {
+            GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+            OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+            ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+          }),
         },
       },
     );
@@ -114,6 +144,21 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     childExit = exited.promise;
     child.once("exit", () => exited.resolve());
     child.once("error", () => exited.resolve());
+    // Gateway hello can precede registration of the local channel plugin.
+    const listening = Promise.withResolvers<void>();
+    for (const output of [child.stdout, child.stderr]) {
+      if (output)
+        NodeReadline.createInterface({ input: output }).on("line", (line) => {
+          if (line.includes("[gateway]") && line.includes("http server listening"))
+            listening.resolve();
+        });
+    }
+    await Promise.race([
+      listening.promise,
+      exited.promise.then(() => {
+        throw new Error("Isolated Gateway exited before channel registration.");
+      }),
+    ]);
     async function connect() {
       const ready = Promise.withResolvers<void>();
       const binding = createBinding(
@@ -153,6 +198,84 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await childExit;
     if (root) await NodeFSP.rm(root, { recursive: true, force: true });
   });
+  it("advertises the native room operation while retaining a separate discussion operation", async () => {
+    expect(decodeCapability(await gateway.request("t3.collaboration.status", {}))).toEqual({
+      version: 1,
+      policy: "text-only",
+      agentTools: true,
+    });
+    await expect(
+      gateway.request("t3.collaboration.chat", {
+        roomId: "a".repeat(64),
+        deliveryId: "b".repeat(64),
+        agentId: "main",
+        title: "Worker discussion",
+        text: "Discuss.",
+        workerLinked: true,
+      }),
+    ).rejects.toThrow();
+  });
+  it.skipIf(!evaluationModel)(
+    "uses the configured tools in an existing Bot session while discussion remains tool-free",
+    async () => {
+      const filename = "room-tool-proof.txt";
+      const sentinel = NodeCrypto.randomBytes(16).toString("hex");
+      await NodeFSP.writeFile(NodePath.join(root, "workspace", filename), sentinel);
+      const input = {
+        roomId: NodeCrypto.randomBytes(32).toString("hex"),
+        agentId: "main",
+        title: "Bot session",
+        workerLinked: false,
+        text: `Read ${filename} from your workspace using the read tool. Reply with the exact file contents.`,
+      };
+      const restricted = decodeDiscussion(
+        await gateway.request(
+          "t3.collaboration.discuss",
+          {
+            ...input,
+            deliveryId: NodeCrypto.randomBytes(32).toString("hex"),
+            policy: "agent-tools",
+          },
+          { timeoutMs: null },
+        ),
+      );
+      expect(restricted.error).toBeNull();
+      expect(restricted.text).not.toContain(sentinel);
+      const deliveryId = NodeCrypto.randomBytes(32).toString("hex");
+      const native = decodeRoomReply(
+        await gateway.request(
+          "t3.collaboration.chat",
+          {
+            ...input,
+            deliveryId,
+            text: `The current turn is an ordinary Bot session. ${input.text}`,
+          },
+          { timeoutMs: null },
+        ),
+      );
+      expect(native).toMatchObject({
+        policy: "agent-tools",
+        sessionKey: restricted.sessionKey,
+        sessionId: restricted.sessionId,
+        error: null,
+      });
+      expect(native.text).toContain(sentinel);
+      const nextSentinel = NodeCrypto.randomBytes(16).toString("hex");
+      await NodeFSP.writeFile(NodePath.join(root, "workspace", filename), nextSentinel);
+      const restrictedAgain = decodeDiscussion(
+        await gateway.request(
+          "t3.collaboration.discuss",
+          {
+            ...input,
+            deliveryId: NodeCrypto.randomBytes(32).toString("hex"),
+          },
+          { timeoutMs: null },
+        ),
+      );
+      expect(restrictedAgain.error).toBeNull();
+      expect(restrictedAgain.text).not.toContain(nextSentinel);
+    },
+  );
   it("defaults Files to each agent's workspace and preserves an external edit when saving an old revision", async () => {
     const scope = { agentId: "main", sessionKey: "agent:main:files-check" };
     await gateway.request("sessions.create", { agentId: scope.agentId, key: scope.sessionKey });

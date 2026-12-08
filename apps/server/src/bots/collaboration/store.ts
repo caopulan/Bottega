@@ -26,7 +26,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeCollaborationId } from "./identity.ts";
-import { DiscussionInput } from "./gatewayProtocol.ts";
+import { RoomDeliveryInput } from "./gatewayProtocol.ts";
 
 export const collaborationFailure = (reason: CollaborationError["reason"], message: string) =>
   new CollaborationError({ reason, message });
@@ -58,7 +58,7 @@ const encodeMentions = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Sche
 const attachmentsJson = Schema.fromJsonString(Schema.Array(OpenClawMediaPart));
 const decodeAttachments = Schema.decodeUnknownSync(attachmentsJson);
 const encodeAttachments = Schema.encodeSync(attachmentsJson);
-const encodeDiscussion = Schema.encodeSync(Schema.fromJsonString(DiscussionInput));
+const encodeDiscussion = Schema.encodeSync(Schema.fromJsonString(RoomDeliveryInput));
 const member = ({
   roomId: _,
   environmentId,
@@ -350,7 +350,7 @@ const make = Effect.gen(function* () {
   });
   const setDelivery = (id: string, state: "sending" | "done" | "failed" | "cancelled") =>
     sql`UPDATE collaboration_deliveries SET state=${state} WHERE id=${id} AND state IN ('pending','sending')`;
-  const setDeliveryInput = (id: string, input: DiscussionInput) =>
+  const setDeliveryInput = (id: string, input: RoomDeliveryInput) =>
     sql`UPDATE collaboration_deliveries SET input_json=${encodeDiscussion(input)} WHERE id=${id} AND input_json IS NULL AND state IN ('pending','sending')`;
   const deliveryIsSending = Effect.fn("CollaborationStore.deliveryIsSending")(function* (
     id: string,
