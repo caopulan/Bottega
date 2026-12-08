@@ -6,6 +6,7 @@ export type ConnectionWakeup =
   | "application-active"
   | "application-active-probe"
   | "application-active-long"
+  | "application-background"
   | "application-focused"
   | "credentials-changed"
   | "network-changed";
@@ -44,7 +45,7 @@ export function shouldRelistAccountAfterWakeup(reason: ConnectionWakeup): boolea
 
 // Focus fires on every window switch; any wakeup would arm a running probe's silent-socket check.
 export function reachesConnectionSupervisor(reason: ConnectionWakeup): boolean {
-  return reason !== "application-focused";
+  return reason !== "application-focused" && reason !== "application-background";
 }
 
 export class ConnectionWakeups extends Context.Service<

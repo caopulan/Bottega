@@ -23,7 +23,7 @@ import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
 import { appAtomRegistry } from "../state/atom-registry";
-import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
+import { mobileApplicationActiveWakeup, onBackgroundRefreshWake } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import * as ConnectionStorage from "./storage";
 
@@ -116,14 +116,20 @@ const layerWakeups = Wakeups.layer({
   prepareReplacementOnResume: Platform.OS === "ios",
   changes: Stream.mergeAll(
     [
-      Stream.callback<"application-active-probe" | "application-active-long">((queue) =>
+      Stream.callback<
+        "application-active-probe" | "application-active-long" | "application-background"
+      >((queue) =>
         Effect.acquireRelease(
           Effect.gen(function* () {
             const nowMs = yield* Clock.currentTimeMillis;
             let backgroundedAtMs = AppState.currentState === "background" ? nowMs : null;
-            return AppState.addEventListener("change", (state) => {
+            const removeWake = onBackgroundRefreshWake(() =>
+              Queue.offerUnsafe(queue, "application-active-long"),
+            );
+            const subscription = AppState.addEventListener("change", (state) => {
               if (state === "background") {
                 backgroundedAtMs = Date.now();
+                Queue.offerUnsafe(queue, "application-background");
                 return;
               }
               if (state === "active" && (backgroundedAtMs !== null || Platform.OS !== "ios")) {
@@ -134,6 +140,12 @@ const layerWakeups = Wakeups.layer({
                 backgroundedAtMs = null;
               }
             });
+            return {
+              remove: () => {
+                removeWake();
+                subscription.remove();
+              },
+            };
           }),
           (subscription) => Effect.sync(() => subscription.remove()),
         ).pipe(Effect.asVoid),

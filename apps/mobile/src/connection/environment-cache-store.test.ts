@@ -676,19 +676,27 @@ describe("mobile SQLite environment cache store", () => {
     }),
   );
 
-  it.effect("removes the older copy of a thread that grew past the cache limit", () =>
-    Effect.gen(function* () {
-      const memory = makeDatabase();
-      const store = yield* make().pipe(
-        Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
-      );
-      const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
-      yield* store.saveThread(ENVIRONMENT_ID, threadSnapshotWithItems());
-      expect(memory.values.has(id)).toBe(true);
-      yield* store.saveThread(ENVIRONMENT_ID, threadSnapshotWithManyItems(2, "x".repeat(200_000)));
-      expect(memory.values.has(id)).toBe(false);
-      expect(memory.removed).toEqual([id]);
-    }),
+  it.effect(
+    "retains the last readable window and replay cursor when a thread outgrows the cache",
+    () =>
+      Effect.gen(function* () {
+        const memory = makeDatabase();
+        const store = yield* make().pipe(
+          Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
+        );
+        const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
+        yield* store.saveThread(ENVIRONMENT_ID, threadSnapshotWithItems());
+        expect(memory.values.has(id)).toBe(true);
+        expect(
+          yield* store.saveThread(
+            ENVIRONMENT_ID,
+            threadSnapshotWithManyItems(8, "x".repeat(200_000)),
+          ),
+        ).toBe("skipped");
+        expect(Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toEqual(
+          threadSnapshotWithItems(),
+        );
+      }),
   );
 
   it.effect("defers cache writes while a list is scrolling and flushes once idle", () =>

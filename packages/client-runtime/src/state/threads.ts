@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
+  type ScopedThreadRef,
   type ThreadId as ThreadIdType,
 } from "@t3tools/contracts";
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
@@ -16,6 +17,7 @@ import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2Pendi
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
@@ -27,7 +29,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { observeServerTime } from "../clock.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -197,6 +199,8 @@ interface ThreadResumeSnapshot {
 interface ThreadResumeCache {
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
+  checkpoint?: Set<Deferred.Deferred<boolean>>;
+  resubscribe?: () => void;
 }
 
 function matchesThreadSnapshot(
@@ -370,8 +374,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     )
       return;
     yield* cache.saveThread(environmentId, snapshot).pipe(
-      Effect.tap(() =>
+      Effect.tap((outcome) =>
         Effect.sync(() => {
+          if (outcome === "skipped") return;
           savedSnapshot = snapshot;
           if (
             !matchesThreadSnapshot(
@@ -398,31 +403,32 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
-  yield* Effect.addFinalizer(() =>
-    Effect.suspend(() => {
-      const { state: current, sequence: snapshotSequence } = committed;
-      return Option.match(current.data, {
-        onNone: () => Effect.void,
-        onSome: (projection) =>
-          !current.history.expanded
-            ? persist(
-                snapshotToPersist(
-                  snapshotSequence,
-                  projection,
-                  current.history,
-                  committed.acceptsBoundedSnapshots === true,
-                ),
-              )
-            : // The consumer may still be waiting out its delay; an expanded thread queues
-              // only cache repairs, which must survive leaving the thread.
-              queuedSnapshot !== undefined && queuedSnapshot !== savedSnapshot
-              ? persist(queuedSnapshot)
-              : Effect.void,
-      });
-    }),
-  );
+  const persistCommitted = Effect.suspend(() => {
+    const { state: current, sequence: snapshotSequence } = committed;
+    return Option.match(current.data, {
+      onNone: () => Effect.void,
+      onSome: (projection) => {
+        if (!current.history.expanded) {
+          queuedSnapshot = snapshotToPersist(
+            snapshotSequence,
+            projection,
+            current.history,
+            committed.acceptsBoundedSnapshots === true,
+          );
+          return persist(queuedSnapshot);
+        }
+        // Only cache repairs are queued for expanded histories.
+        return queuedSnapshot !== undefined && queuedSnapshot !== savedSnapshot
+          ? persist(queuedSnapshot)
+          : Effect.void;
+      },
+    });
+  });
+  yield* Effect.addFinalizer(() => persistCommitted);
 
-  yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
+  yield* runCachePersistence(persistence, (snapshot) =>
+    snapshot === queuedSnapshot ? persist(snapshot) : Effect.void,
+  ).pipe(Effect.forkScoped);
 
   const setConnecting = SubscriptionRef.update(state, (current) =>
     current.status === "deleted" || Option.isSome(current.error)
@@ -728,6 +734,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     }),
   );
   // Keep this per-batch streaming path untraced for the same reason as applyEventsLocked.
+  let checkpointForAttempt: ThreadResumeCache["checkpoint"];
   const receiveItems = Effect.fnUntraced(function* (
     received: ReadonlyArray<readonly [input: unknown, item: OrchestrationV2ThreadStreamItem]>,
   ) {
@@ -772,6 +779,20 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         yield* applyEventsLocked(events, live);
         yield* remember;
         const { state: confirmed, sequence, acceptsBoundedSnapshots } = committed;
+        const checkpoint = checkpointForAttempt;
+        if (
+          completes &&
+          checkpoint &&
+          resumeCache?.checkpoint === checkpoint &&
+          resumeCache.owner === owner
+        ) {
+          if (confirmed.status === "live") yield* persistCommitted;
+          if (resumeCache.checkpoint === checkpoint) delete resumeCache.checkpoint;
+          checkpointForAttempt = undefined;
+          const saved =
+            committed.persisted && confirmed.status === "live" && !confirmed.history.expanded;
+          for (const waiter of checkpoint) yield* Deferred.succeed(waiter, saved);
+        }
         if (
           !activeCheckpointQueued &&
           confirmed.status === "live" &&
@@ -1097,6 +1118,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     onNone: () => Stream.never,
     onSome: (service) =>
       service.changes.pipe(
+        Stream.tap((reason) =>
+          reason === "application-background" ? persistCommitted : Effect.void,
+        ),
         Stream.filterEffect((reason) =>
           SubscriptionRef.get(state).pipe(
             Effect.map((current) =>
@@ -1123,6 +1147,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
   // A stream defect parks the subscription until something resubscribes it.
   const resubscribes = yield* Queue.unbounded<void>();
+  if (resumeCache) {
+    resumeCache.resubscribe = () => {
+      Queue.offerUnsafe(resubscribes, undefined);
+    };
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        if (resumeCache.owner === owner) delete resumeCache.resubscribe;
+      }),
+    );
+  }
   // A resumed replay that dies (an event this client cannot decode) dies the same
   // way from the same cursor, so later attempts reload the full snapshot until one applies.
   const resuming = yield* Ref.make(false);
@@ -1250,6 +1284,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           acceptDedupedBodies: true as const,
         };
         attempt = input;
+        checkpointForAttempt = resumeCache?.checkpoint;
         return input;
       }),
       {
@@ -1381,6 +1416,34 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   return {
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
+    /** A system background refresh must finish after a fresh server acknowledgement and cache write. */
+    refreshCache: Effect.fn("EnvironmentThreadState.refreshCache")(function* (
+      registry: AtomRegistry.AtomRegistry,
+      ref: ScopedThreadRef,
+    ) {
+      const waiter = yield* Deferred.make<boolean>();
+      const key = threadKey(ref);
+      const slot = resumeFamily(key);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const releaseSlot = registry.mount(slot);
+          const cache = registry.get(slot);
+          const existing = cache.checkpoint;
+          const checkpoint = existing ?? (cache.checkpoint = new Set());
+          checkpoint.add(waiter);
+          if (!existing) cache.resubscribe?.();
+          const release = registry.mount(family(key));
+          return () => {
+            checkpoint.delete(waiter);
+            if (checkpoint.size === 0 && cache.checkpoint === checkpoint) delete cache.checkpoint;
+            release();
+            releaseSlot();
+          };
+        }),
+        (release) => Effect.sync(release),
+      );
+      return yield* Deferred.await(waiter);
+    }, Effect.scoped),
   };
 }
 

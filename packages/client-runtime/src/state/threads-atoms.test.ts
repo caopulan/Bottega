@@ -66,6 +66,7 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     readonly closed: Deferred.Deferred<void>;
   }>();
   const snapshot = options?.snapshot ?? SNAPSHOT;
+  const saved: OrchestrationV2ThreadDetailSnapshot[] = [];
   let httpLoads = 0;
   let diskLoads = 0;
   let opened = 0;
@@ -178,7 +179,10 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
               diskLoads += 1;
               return Option.none();
             }),
-          saveThread: () => Effect.void,
+          saveThread: (_, value) =>
+            Effect.sync(() => {
+              saved.push(value);
+            }),
           removeThread: () => Effect.void,
           loadServerConfig: () => Effect.succeedNone,
           saveServerConfig: () => Effect.void,
@@ -227,6 +231,7 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     registry,
     makeRegistry,
     rawAtoms: raw,
+    saved,
     stateAtom,
     details,
     ref,
@@ -258,6 +263,51 @@ function currentThread(
 }
 
 describe("createEnvironmentThreadStateAtoms", () => {
+  it.effect(
+    "finishes a background refresh only after the server confirms the replay and the new cursor is saved",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const refresh = yield* h.rawAtoms.refreshCache(h.registry, h.ref).pipe(Effect.forkScoped);
+        const first = yield* Queue.take(h.subscriptions);
+        yield* Queue.offer(first.events, {
+          kind: "event",
+          sequence: 8,
+          event: {
+            id: EventId.make("background-rename"),
+            type: "thread.metadata-updated",
+            threadId: THREAD_ID,
+            occurredAt: THREAD.thread.updatedAt,
+            payload: { ...THREAD.thread, title: "Updated away from the screen" },
+          },
+        });
+        yield* Queue.offer(first.events, { kind: "synchronized" });
+        expect(yield* Fiber.join(refresh)).toBe(true);
+        expect(h.saved.at(-1)?.projection.thread.title).toBe("Updated away from the screen");
+        expect(h.saved.at(-1)?.snapshotSequence).toBe(8);
+        yield* Deferred.await(first.closed);
+      }),
+  );
+  it.effect("coalesces refreshes for an open thread and lets one caller cancel", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const unmount = h.registry.mount(h.stateAtom);
+      const first = yield* Queue.take(h.subscriptions);
+      yield* Queue.offer(first.events, { kind: "synchronized" });
+      yield* observeState(h.registry, h.stateAtom, (state) => state.status === "live");
+      const refresh = h.rawAtoms.refreshCache(h.registry, h.ref);
+      const firstCaller = yield* refresh.pipe(Effect.forkScoped);
+      const secondCaller = yield* refresh.pipe(Effect.forkScoped);
+      const next = yield* Queue.take(h.subscriptions);
+      expect(next.afterSequence).toBe(7);
+      yield* Fiber.interrupt(firstCaller);
+      yield* Queue.offer(next.events, { kind: "synchronized" });
+      expect(yield* Fiber.join(secondCaller)).toBe(true);
+      expect(h.counts()).toEqual({ httpLoads: 0, diskLoads: 1, opened: 2, active: 1 });
+      unmount();
+      yield* Deferred.await(next.closed);
+    }),
+  );
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();

@@ -212,27 +212,24 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
       const threadId = snapshot.projection.thread.id;
       const isLatest = threadWriteOrder.beginSave(environmentId, threadId);
       yield* waitUntilScrollIdle;
-      if (!isLatest()) return;
+      if (!isLatest()) return "skipped" as const;
       const payload = yield* encodeStoredThreadSnapshot({
         environmentId,
         threadId,
         snapshot,
       }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
-      if (!isLatest()) return;
+      if (!isLatest() || Option.isNone(payload)) return "skipped" as const;
       yield* waitUntilScrollIdle;
-      if (!isLatest()) return;
-      // An older copy of a thread now too large to keep would paint stale on reopen.
-      yield* Option.match(payload, {
-        onNone: () => database.removeCache(environmentId, "thread", threadId),
-        onSome: (encoded) =>
-          database.saveCache(
-            environmentId,
-            "thread",
-            threadId,
-            COMPACT_THREAD_CACHE_SCHEMA_VERSION,
-            encoded,
-          ),
-      }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
+      if (!isLatest()) return "skipped" as const;
+      yield* database
+        .saveCache(
+          environmentId,
+          "thread",
+          threadId,
+          COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+          payload.value,
+        )
+        .pipe(Effect.mapError(mapDatabaseError("save-thread")));
     }),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
       threadWriteOrder.removeThread(environmentId, threadId);

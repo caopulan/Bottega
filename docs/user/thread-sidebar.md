@@ -4,6 +4,15 @@ Use a new thread for a separate task. Choose **New worktree** when its code chan
 need a separate branch and working directory. Threads in the same checkout share its
 branch, so T3 Code refuses a branch switch there while one of them is working.
 
+## Read recent conversations on mobile
+
+While your phone is connected, T3 keeps recent conversations up to date as you move between
+threads. You can read the last saved messages offline. When you reconnect, the conversation
+catches up and older history loads as you scroll.
+
+On iPhone, enable **Settings → General → Background App Refresh** for T3 to let iOS update
+recent conversations while the app is in the background. iOS chooses when to run a refresh.
+
 ## Resize or hide the sidebar
 
 On web and desktop, drag the sidebar's right edge to resize it. Continue left past its minimum

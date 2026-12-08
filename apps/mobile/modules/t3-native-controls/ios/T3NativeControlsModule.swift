@@ -16,9 +16,28 @@ public final class T3NativeControlsModule: Module {
   /// The last file preview that closed. Written on main, read synchronously from JS.
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
+  private var threadRefreshObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
-    Events("videoPlaybackChange")
+    Events("videoPlaybackChange", "threadRefreshChanged")
+    OnStartObserving("threadRefreshChanged") {
+      self.threadRefreshObserver = NotificationCenter.default.addObserver(
+        forName: T3ThreadRefresh.changed, object: nil, queue: .main
+      ) { [weak self] _ in self?.sendEvent("threadRefreshChanged", [:]) }
+    }
+    OnStopObserving("threadRefreshChanged") {
+      if let observer = self.threadRefreshObserver { NotificationCenter.default.removeObserver(observer) }
+      self.threadRefreshObserver = nil
+    }
+    AsyncFunction("pendingThreadRefresh") { () -> String? in
+      T3ThreadRefresh.shared.pendingId
+    }.runOnQueue(.main)
+    AsyncFunction("enableThreadRefresh") { (enabled: Bool) in
+      T3ThreadRefresh.shared.setEnabled(enabled)
+    }.runOnQueue(.main)
+    AsyncFunction("finishThreadRefresh") { (id: String, success: Bool) in
+      T3ThreadRefresh.shared.finish(id, success: success)
+    }.runOnQueue(.main)
     Constants {
       if #available(iOS 26.0, *) {
         return [

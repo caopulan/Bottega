@@ -1,6 +1,16 @@
 import type { Wakeups } from "@t3tools/client-runtime/connection";
 
 const MOBILE_LONG_BACKGROUND_AFTER_MS = 10_000;
+const backgroundRefreshListeners = new Set<() => void>();
+
+export function onBackgroundRefreshWake(listener: () => void) {
+  backgroundRefreshListeners.add(listener);
+  return () => backgroundRefreshListeners.delete(listener);
+}
+
+export function wakeForBackgroundRefresh() {
+  for (const listener of backgroundRefreshListeners) listener();
+}
 
 export type MobileApplicationActiveWakeup = Extract<
   Wakeups.ConnectionWakeup,

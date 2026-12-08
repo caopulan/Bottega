@@ -1767,7 +1767,8 @@ describe("EnvironmentThreads", () => {
         const harness = yield* makeHarness({
           cached,
           cachedHistory,
-          saveThread: (_environmentId, thread) => Deferred.succeed(written, thread),
+          saveThread: (_environmentId, thread) =>
+            Deferred.succeed(written, thread).pipe(Effect.asVoid),
           ...serverItems({ "cached-command": command("cached-command", "completed", 0) }),
         });
         const before = yield* SubscriptionRef.get(harness.threadState);
@@ -2920,7 +2921,7 @@ describe("EnvironmentThreads", () => {
   );
 
   it.effect(
-    "checkpoints a running thread once after synchronization and again on close, not on each update",
+    "checkpoints a streaming conversation at sync and backgrounding, and reuses the save on close",
     () =>
       Effect.gen(function* () {
         const scope = yield* Scope.make();
@@ -2972,6 +2973,10 @@ describe("EnvironmentThreads", () => {
         yield* TestClock.adjust("10 seconds");
         expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
 
+        yield* Queue.offer(harness.wakeups, "application-background");
+        yield* Queue.offer(harness.wakeups, "application-active-long");
+        yield* awaitSubscriptionCount(harness, 2);
+        expect((yield* Ref.get(harness.savedThreads)).at(-1)?.snapshotSequence).toBe(5);
         yield* Scope.close(scope, Exit.void);
         const saved = yield* Ref.get(harness.savedThreads);
         expect(saved).toHaveLength(2);

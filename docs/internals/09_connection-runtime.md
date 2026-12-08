@@ -44,13 +44,13 @@ active connections stay manageable without extending the credential's lifetime.
 ## Subscriptions, caching, and mutations
 
 - [Thread detail](../../packages/client-runtime/src/state/threads.ts) separates subscription
-  lifetime from cache lifetime: mounted consumers share one live stream (stopping when the last
-  unmounts), while a short-lived cache retains state and its replay cursor for fast back navigation.
+  lifetime from cache lifetime. Screens and mobile preloading share one stream per thread.
+  When the last consumer leaves, a short-lived cache retains the projection and replay cursor.
 - Commit cached state and replay cursor together only after an update completes. Cancellation must
   not advance the cursor past applied data, and an old scope must not overwrite a newer scope's
   cache.
-- Keep one synchronized cache checkpoint for an active thread view, so an OS-terminated client can
-  reopen it without encoding every streaming update.
+- Checkpoint a streaming thread after synchronization and when mobile backgrounds. A scheduled
+  refresh needs a new server completion marker and a saved projection before it reports success.
 - Durable subscriptions follow replacement sessions automatically. Reconnection never auto-replays
   mutations—retry and idempotency belong to each operation.
 - A brief mobile foreground wake keeps already-live subscriptions on the incumbent session.
