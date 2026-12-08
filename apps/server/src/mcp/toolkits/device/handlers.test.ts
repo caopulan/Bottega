@@ -63,10 +63,10 @@ describe("device tool helpers", () => {
     const text = agentDeviceQuickStart(
       device,
       ["--session", "thread-1", "--config", "/tmp/host.json"],
-      "/tmp/RenaissanceMind/agent-device",
+      "/tmp/Bottega Tools/agent-device",
     );
     expect(text).toContain(
-      "'/tmp/RenaissanceMind/agent-device' snapshot -i --session thread-1 --config /tmp/host.json",
+      "'/tmp/Bottega Tools/agent-device' snapshot -i --session thread-1 --config /tmp/host.json",
     );
     expect(text).not.toContain("  agent-device ");
     expect(text).not.toContain("is on PATH");

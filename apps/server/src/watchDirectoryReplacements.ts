@@ -192,14 +192,23 @@ export const watchDirectoryPath = (
                 Option.isSome(link) ? resolveLinkedPath(entry, link.value) : Effect.succeed(entry),
               ),
               Effect.map((target) => {
-                if (target === entry || target === NodePath.dirname(target)) return watchContents;
-                return watchDirectoryReplacements(
-                  (ready) => watchDirectoryEntry(NodePath.dirname(target), ready),
-                  watchDirectoryReplacements(
-                    (ready) => watchDirectoryEntry(target, ready),
-                    watchContents,
-                  ),
-                );
+                if (target === entry) return watchContents;
+                let contents = watchContents;
+                let watchedEntry = target;
+                // Parent directories can move as a unit while the target keeps its inode.
+                for (
+                  let depth = 0;
+                  depth < 3 && watchedEntry !== NodePath.dirname(watchedEntry);
+                  depth++
+                ) {
+                  const ancestor = watchedEntry;
+                  contents = watchDirectoryReplacements(
+                    (ready) => watchDirectoryEntry(ancestor, ready),
+                    contents,
+                  );
+                  watchedEntry = NodePath.dirname(ancestor);
+                }
+                return contents;
               }),
             ),
           ),

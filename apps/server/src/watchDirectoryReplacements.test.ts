@@ -50,20 +50,22 @@ vi.mock("node:fs", async (importOriginal) => {
   return { ...actual, watch, realpath: Object.assign(actual.realpath.bind(undefined), { native }) };
 });
 
-it.live.each(["linked", "plain"] as const)(
+it.effect.each(["linked", "plain"] as const)(
   "backs off stopped watches for an unchanged %s directory",
   (kind) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const base = yield* fs.makeTempDirectoryScoped();
-      const entry = path.join(base, "linked");
+      silent.root = path.resolve("/silent-watch", "backoff");
+      const entry = path.join(silent.root, kind);
+      const target = path.join(silent.root, "backoff", "target", "shared", "themes");
       const first = path.join(base, "first", "themes");
       const second = path.join(base, "second", "themes");
       yield* fs.makeDirectory(first, { recursive: true });
       yield* fs.makeDirectory(second, { recursive: true });
-      if (kind === "linked" && !symlinksSupported) return;
-      yield* kind === "linked" ? fs.symlink(first, entry) : fs.makeDirectory(entry);
+      silent.links.clear();
+      if (kind === "linked") silent.links.set(entry, target);
       const firstIdentity = yield* fs.stat(first);
       const secondIdentity = yield* fs.stat(second);
       let identity = firstIdentity;
@@ -76,6 +78,19 @@ it.live.each(["linked", "plain"] as const)(
           FileSystem.FileSystem,
           FileSystem.FileSystem.of({
             ...fs,
+            readLink: (file) =>
+              file !== entry
+                ? fs.readLink(file)
+                : kind === "linked"
+                  ? Effect.succeed(target)
+                  : Effect.fail(
+                      PlatformError.systemError({
+                        _tag: "InvalidData",
+                        module: "FileSystem",
+                        method: "readLink",
+                        pathOrDescriptor: entry,
+                      }),
+                    ),
             stat: (file) =>
               file === entry
                 ? Queue.offer(events, "probe").pipe(Effect.map(() => identity))
@@ -84,24 +99,16 @@ it.live.each(["linked", "plain"] as const)(
         ),
         Effect.forkScoped,
       );
-      assert.deepEqual(
-        yield* Queue.takeN(events, 10),
-        // Each acquire stats too: the first, a retry after 1 tick, then after 2 more.
-        [
-          "probe",
-          "probe",
-          "refresh",
-          "probe",
-          "probe",
-          "refresh",
-          "probe",
-          "probe",
-          "probe",
-          "refresh",
-        ],
-      );
+      assert.deepEqual(yield* Queue.takeN(events, 3), ["probe", "probe", "refresh"]);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* Queue.takeAll(events), ["probe", "probe", "refresh"]);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* Queue.takeAll(events), ["probe"]);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* Queue.takeAll(events), ["probe", "probe", "refresh"]);
 
       identity = secondIdentity;
+      yield* TestClock.adjust("1 second");
       assert.deepEqual(yield* Queue.takeN(events, 3), ["probe", "probe", "refresh"]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );

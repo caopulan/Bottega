@@ -11,6 +11,7 @@ import {
 } from "@renaissancemind/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -79,6 +80,11 @@ const makeLayerRoutes = (
       Layer.provide(ServerHttp.layerApiBodyLimit),
     ),
   ).pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({ env: { T3CODE_HOSTED_APP_URL: "https://app.example.org" } }),
+      ),
+    ),
     Layer.provideMerge(layerEnvironmentAuth),
     Layer.provide(layerConfig),
     Layer.provideMerge(
@@ -818,9 +824,7 @@ it.effect(
 
       const onTunnel = yield* handoff("box.example.ts.net");
       const hosted = new URL(onTunnel.location);
-      expect(`${hosted.origin}${hosted.pathname}`).toBe(
-        "https://app.bottega.invalid/approve-agent",
-      );
+      expect(`${hosted.origin}${hosted.pathname}`).toBe("https://app.example.org/approve-agent");
       expect(hosted.searchParams.get("environment")).toEqual(expect.any(String));
       hosted.searchParams.delete("environment");
       expect(hosted.searchParams.toString()).toBe(onTunnel.query);
