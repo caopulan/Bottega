@@ -1,5 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { mainMessageAgent, openClawMainMessage, readMessageEvent } from "./mainMessages.ts";
+import {
+  mainMessageAgent,
+  openClawMainMessage,
+  readMessageEvent,
+  trackMainMessageRuns,
+} from "./mainMessages.ts";
 
 const agent = {
   id: "ash",
@@ -42,6 +47,7 @@ it("uses only a visible successful receipt from the named run", () => {
     agent,
     { ...event, result: { status: "done" as const, preview: "Here is your report" } },
     9999,
+    agent.avatar,
   );
   expect(result).toEqual({
     target: {
@@ -62,7 +68,9 @@ it("uses only a visible successful receipt from the named run", () => {
     ["running", "progress"],
   ] as const) {
     expect(
-      openClawMainMessage("mac", agent, { ...event, result: { status, preview } }, 9999),
+      openClawMainMessage("mac", agent, { ...event, result: { status, preview } }, 9999, {
+        kind: "none",
+      }),
     ).toBeNull();
   }
 });
@@ -91,7 +99,7 @@ it("accepts independently posted visible assistant messages once and ignores run
   const direct = (message: Record<string, unknown>) => {
     const event = frame(message);
     if (event?.kind !== "posted") throw new Error("Expected a standalone publication");
-    return openClawMainMessage("mac", agent, event, 9999);
+    return openClawMainMessage("mac", agent, event, 9999, { kind: "none" });
   };
   const visible = direct({ content: [{ type: "image", filename: "sketch.png" }] });
   expect(visible?.text).toContain("sketch.png");
@@ -99,4 +107,90 @@ it("accepts independently posted visible assistant messages once and ignores run
   expect(visible?.createdAt).toBe(2000);
   expect(direct({ content: "NO_REPLY" })).toBeNull();
   expect(direct({ content: [{ type: "thinking", thinking: "private reasoning" }] })).toBeNull();
+});
+
+it("takes the terminal session binding from either Gateway projection and rejects discrepant owners", () => {
+  const payload = { phase: "end", runId: "r", sessionKey: "global", sessionId: "s", agentId: "a" };
+  expect(readMessageEvent({ event: "sessions.changed", payload })).toMatchObject({
+    sessionId: "s",
+    agentId: "a",
+  });
+  expect(
+    readMessageEvent({
+      event: "sessions.changed",
+      payload: { ...payload, session: { sessionId: "other" } },
+    }),
+  ).toBeNull();
+  expect(
+    readMessageEvent({
+      event: "sessions.changed",
+      payload: { ...payload, session: { agentId: "other" } },
+    }),
+  ).toBeNull();
+});
+
+it("never substitutes a roster avatar for the avatar attached to this reply", () => {
+  const current = { kind: "image", jpegBase64: "aW1hZ2U=" } as const;
+  const reply = {
+    ...completed(agent.mainSessionKey, agent.id),
+    result: { status: "done", preview: "Ready" },
+  } as const;
+  expect(openClawMainMessage("mac", agent, reply, 2000, current)?.avatar).toEqual(current);
+  expect(openClawMainMessage("mac", agent, reply, 2000, { kind: "none" })?.avatar).toEqual({
+    kind: "none",
+  });
+});
+
+it("only accelerates a matching started main run and deduplicates its durable end", () => {
+  const runs = trackMainMessageRuns();
+  const target = { sessionKey: agent.mainSessionKey, agentId: agent.id, runId: "run-a" };
+  const frame = readMessageEvent({
+    event: "chat",
+    payload: { ...target, state: "final", message: { role: "assistant", content: "Only a hint" } },
+  });
+  const start = readMessageEvent({
+    event: "sessions.changed",
+    payload: { ...target, phase: "start", sessionId: "session-a" },
+  });
+  if (frame?.kind !== "final-frame" || start?.kind !== "started")
+    throw new Error("Expected terminal and lifecycle frames");
+  expect(runs.candidate("binding", agent.id, frame)).toBeNull();
+  runs.candidate("binding", agent.id, start);
+  expect(runs.candidate("another-binding", agent.id, frame)).toBeNull();
+  expect(runs.candidate("binding", "another-agent", frame)).toBeNull();
+  expect(runs.candidate("binding", agent.id, { ...frame, runId: "wrong-run" })).toBeNull();
+  expect(
+    runs.candidate("binding", agent.id, { ...frame, sessionId: "different-incarnation" }),
+  ).toBeNull();
+  const early = runs.candidate("binding", agent.id, frame);
+  expect(early).toMatchObject({
+    kind: "completed",
+    publication: "chat.final",
+    sessionId: "session-a",
+    runId: "run-a",
+  });
+  if (early?.kind !== "completed") throw new Error("Expected an early receipt candidate");
+  const end = completed(agent.mainSessionKey, agent.id);
+  expect(runs.wasSent("binding", agent.id, end)).toBe(false);
+  runs.markSent("binding", agent.id, early);
+  expect(runs.wasSent("binding", agent.id, end)).toBe(true);
+  runs.candidate("binding", agent.id, end);
+  expect(runs.candidate("binding", agent.id, frame)).toBeNull();
+  expect(
+    readMessageEvent({
+      event: "chat",
+      payload: {
+        ...target,
+        runId: "inject-post",
+        state: "final",
+        message: { role: "assistant", content: "posted" },
+      },
+    }),
+  ).toBeNull();
+  expect(
+    readMessageEvent({
+      event: "chat",
+      payload: { ...target, state: "delta", message: { role: "assistant", content: "stream" } },
+    }),
+  ).toBeNull();
 });

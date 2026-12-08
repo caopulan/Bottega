@@ -44,25 +44,32 @@ export function makeOpenClawOperations(
   scopes: () => readonly string[],
   inputHost?: ChatInputHost,
 ) {
-  async function agents(options?: { readonly avatars: boolean }) {
+  type RosterAgent = Awaited<ReturnType<typeof readRoster>>["agents"][number];
+  const listedAvatar = (agent: RosterAgent | undefined) =>
+    identityAvatar(agent?.identity?.avatarUrl, agent?.identity?.avatar, agent?.identity?.emoji);
+  async function agentAvatar(agentId: string, fromList?: RosterAgent) {
+    try {
+      const identity = read(AgentIdentity, await request("agent.identity.get", { agentId }));
+      if (identity.agentId !== agentId) throw invalid("conflict");
+      return identityAvatar(identity.avatar, identity.emoji);
+    } catch (error) {
+      if (!["unsupported", "missing", "forbidden"].includes(mapGatewayError(error).reason))
+        throw error;
+      const agent =
+        fromList ?? (await readRoster(request)).agents.find((entry) => entry.id === agentId);
+      return listedAvatar(agent);
+    }
+  }
+  async function agents(options?: { readonly avatars: boolean | "roster" }) {
     const { agents, scope, mainKey } = await readRoster(request);
     return Promise.all(
       agents.map(async (a) => {
-        let avatar: OpenClawAgentAvatar | undefined;
-        if (options?.avatars) {
-          try {
-            const identity = read(
-              AgentIdentity,
-              await request("agent.identity.get", { agentId: a.id }),
-            );
-            if (identity.agentId !== a.id) throw invalid("conflict");
-            avatar = identityAvatar(identity.avatar, identity.emoji);
-          } catch (error) {
-            if (!["unsupported", "missing", "forbidden"].includes(mapGatewayError(error).reason))
-              throw error;
-          }
-          avatar ??= identityAvatar(a.identity?.avatarUrl, a.identity?.avatar, a.identity?.emoji);
-        }
+        const avatar =
+          options?.avatars === "roster"
+            ? listedAvatar(a)
+            : options?.avatars
+              ? await agentAvatar(a.id, a)
+              : undefined;
         return {
           id: a.id,
           name: a.identity?.name || a.name || a.id,
@@ -105,5 +112,5 @@ export function makeOpenClawOperations(
     scopes,
     (method) => inputHost?.supports(method) === true,
   );
-  return { agents, createAgent, ...sessionControls, ...conversations, ...management };
+  return { agents, agentAvatar, createAgent, ...sessionControls, ...conversations, ...management };
 }

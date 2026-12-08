@@ -14,7 +14,17 @@ export const PrivateBotPushTarget = Schema.Union([
 ]);
 export type PrivateBotPushTarget = typeof PrivateBotPushTarget.Type;
 
+export const PRIVATE_BOT_AVATAR_JPEG_MAX_BYTES = 1800;
+export const PRIVATE_PUSH_APNS_PAYLOAD_BYTES = 4096;
+
 export const PrivateBotPushAvatar = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("none") }),
+  Schema.Struct({
+    kind: Schema.Literal("image"),
+    jpegBase64: Schema.String.check(
+      Schema.isMaxLength(4 * Math.ceil(PRIVATE_BOT_AVATAR_JPEG_MAX_BYTES / 3)),
+    ),
+  }),
   Schema.Struct({
     kind: Schema.Literal("mascot"),
     mascot: BotAppearance.fields.mascot,

@@ -12,7 +12,7 @@ T3 Chunqiu can send Apple Push Notification service (APNs) triggers directly fro
    - If the Mac is unreachable or the token is revoked, the widget preserves its last observed numbers but explicitly marks them **Disconnected** / **Out of date**—cached data is never presented as live.
    - Foreground updates and timed system timeline refreshes remain active as a compatible fallback on iOS 18–25 and whenever APNs is not configured.
 3. **ActivityKit Live Activities** update a workspace activity already open on the phone. Session changes do not start an activity or send a banner.
-4. **Bot messages** appear as ordinary iOS notifications. Each Bot’s main conversation has its own notification group. The title identifies the sender, the body previews the reply, and tapping opens the conversation in its environment. The app can show a local avatar thumbnail and respects iOS preview settings.
+4. **Bot messages** appear as ordinary iOS notifications. Each Bot’s main conversation has its own notification group. The title identifies the sender, the body previews the reply, and tapping opens the conversation in its environment. The Mac includes the current Bot photo or emoji when available. The iPhone respects iOS preview settings.
 
 ## Setup
 

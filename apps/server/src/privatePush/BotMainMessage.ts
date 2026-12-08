@@ -1,10 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- APNs grouping and collapse IDs must fit in 64 bytes.
 import * as NodeCrypto from "node:crypto";
-import type {
-  EnvironmentId,
-  PrivateBotNotificationData,
-  PrivateBotPushAvatar,
-  PrivateBotPushTarget,
+import {
+  PRIVATE_PUSH_APNS_PAYLOAD_BYTES,
+  type EnvironmentId,
+  type PrivateBotNotificationData,
+  type PrivateBotPushAvatar,
+  type PrivateBotPushTarget,
 } from "@t3tools/contracts";
 
 export interface BotMainMessage {
@@ -34,6 +35,21 @@ function digest(parts: readonly string[]) {
   return NodeCrypto.createHash("sha256").update(JSON.stringify(parts)).digest("base64url");
 }
 
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+function fitAlertText(text: string, bytes: number) {
+  if (jsonBytes(text) - 2 <= bytes) return text;
+  if (bytes < 3) return "";
+  let result = "";
+  let used = 3;
+  for (const { segment } of graphemes.segment(text)) {
+    used += jsonBytes(segment) - 2;
+    if (used > bytes) break;
+    result += segment;
+  }
+  return result.trimEnd() + "…";
+}
+
 export function botMessageNotification(environmentId: EnvironmentId, message: BotMainMessage) {
   const { target } = message;
   const sender =
@@ -53,18 +69,29 @@ export function botMessageNotification(environmentId: EnvironmentId, message: Bo
   const body = clip(plain, 140, 640);
   if (!title || !body) return null;
   const data: PrivateBotNotificationData = { kind: "bot.message", environmentId, target };
-  return {
-    key,
-    payload: {
-      aps: {
-        alert: { title, body },
-        sound: "default",
-        "thread-id": digest(sender),
-        "mutable-content": 1,
-      },
-      // Expo Notifications extracts content.data from this APNs userInfo field on iOS.
-      body: data,
-      ...(message.avatar ? { botAvatar: message.avatar } : {}),
+  const alert = { title, body };
+  const payload = {
+    aps: {
+      alert,
+      sound: "default",
+      "thread-id": digest(sender),
+      "mutable-content": 1,
     },
+    // Expo Notifications extracts content.data from this APNs userInfo field on iOS.
+    body: data,
+    botMessageKey: key,
+    botAvatar: message.avatar ?? { kind: "none" as const },
   };
+  if (jsonBytes(payload) > PRIVATE_PUSH_APNS_PAYLOAD_BYTES) {
+    payload.botAvatar = { kind: "none" };
+    if (jsonBytes(payload) > PRIVATE_PUSH_APNS_PAYLOAD_BYTES) {
+      alert.title = "";
+      alert.body = "";
+      const available = PRIVATE_PUSH_APNS_PAYLOAD_BYTES - jsonBytes(payload);
+      alert.title = fitAlertText(title, Math.min(available - 3, Math.floor(available / 2)));
+      alert.body = fitAlertText(body, available - (jsonBytes(alert.title) - 2));
+      if (!alert.title || !alert.body) return null;
+    }
+  }
+  return { key, payload };
 }

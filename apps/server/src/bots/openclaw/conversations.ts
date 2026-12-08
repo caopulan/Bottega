@@ -209,7 +209,7 @@ const Wait = Schema.Struct({
   error: text,
   terminalReply: Schema.optional(Schema.Struct({ disposition: Schema.String, text })),
   terminalReceipt: Schema.optional(
-    Schema.Struct({ runId: text, sessionKey: text, sessionId: text }),
+    Schema.Struct({ runId: text, sessionKey: text, sessionId: text, agentId: text }),
   ),
 });
 
@@ -786,17 +786,57 @@ export function makeConversations(
           h.inFlightRun?.runId === target.runId ? (h.inFlightRun.text ?? "").slice(-1000) : "",
       };
     const raw = await request("agent.wait", { runId: target.runId, timeoutMs: 1 });
-    const result = read(Wait, raw);
-    if (
+    return terminalResult(target, raw, read(Wait, raw), h.sessionId);
+  }
+
+  function conflictingReceipt(target: ExactRun, result: typeof Wait.Type) {
+    const receipt = result.terminalReceipt;
+    return (
       (result.runId && result.runId !== target.runId) ||
-      (result.terminalReceipt?.runId && result.terminalReceipt.runId !== target.runId) ||
-      (result.terminalReceipt?.sessionKey &&
-        result.terminalReceipt.sessionKey !== target.sessionKey) ||
-      (target.sessionId &&
-        result.terminalReceipt?.sessionId &&
-        result.terminalReceipt.sessionId !== target.sessionId)
-    )
+      (receipt?.runId && receipt.runId !== target.runId) ||
+      (receipt?.agentId && receipt.agentId !== target.agentId) ||
+      (receipt?.sessionKey && receipt.sessionKey !== target.sessionKey) ||
+      (target.sessionId && receipt?.sessionId && receipt.sessionId !== target.sessionId)
+    );
+  }
+
+  // sessions.changed end has already settled the run; agent.wait can wait for its terminal receipt.
+  async function completedRunResult(
+    target: ExactRun,
+    publication: "chat.final" | "sessions.changed" = "sessions.changed",
+  ): Promise<RunResult> {
+    scopedKey(target.agentId, target.sessionKey);
+    const early = publication === "chat.final";
+    const raw = await request("agent.wait", {
+      runId: target.runId,
+      timeoutMs: early ? 150 : 1_000,
+    });
+    const result = read(Wait, raw);
+    if (conflictingReceipt(target, result)) return { status: "unavailable", preview: "" };
+    const receipt = result.terminalReceipt;
+    const bound = Boolean(
+      target.sessionId && receipt?.runId === target.runId && receipt.sessionId === target.sessionId,
+    );
+    if (early) {
+      const visible = result.terminalReply;
+      if (bound && result.status === "ok" && visible?.disposition === "visible" && visible.text)
+        return { status: "done", preview: visible.text.slice(0, 2000) };
       return { status: "unavailable", preview: "" };
+    }
+    if (result.status !== "ok" || bound)
+      return terminalResult(target, raw, result, target.sessionId);
+    // Older Gateways can omit the receipt's session binding; verify it against the scoped history.
+    const history = await observe(target, 1);
+    return terminalResult(target, raw, result, history.sessionId);
+  }
+
+  async function terminalResult(
+    target: ExactRun,
+    raw: unknown,
+    result: typeof Wait.Type,
+    sessionId: string | null | undefined,
+  ): Promise<RunResult> {
+    if (conflictingReceipt(target, result)) return { status: "unavailable", preview: "" };
     if (result.status === "pending") return { status: "running", preview: "" };
     if (result.status === "error") {
       const stopped =
@@ -816,8 +856,8 @@ export function makeConversations(
     if (
       result.terminalReply?.disposition === "visible" &&
       result.terminalReply.text &&
-      h.sessionId &&
-      result.terminalReceipt?.sessionId === h.sessionId
+      sessionId &&
+      result.terminalReceipt?.sessionId === sessionId
     )
       return { status: "done", preview: result.terminalReply.text.slice(0, 2000) };
     const recovered = await recoverTerminalReply({
@@ -835,5 +875,14 @@ export function makeConversations(
       ? { status: "unavailable", preview: "" }
       : { status: "done", preview: (recovered.outputText ?? "").slice(0, 2000) };
   }
-  return { sessions, chat, needsInput, ensureSession, operate, runResult, receivedInput };
+  return {
+    sessions,
+    chat,
+    needsInput,
+    ensureSession,
+    operate,
+    runResult,
+    completedRunResult,
+    receivedInput,
+  };
 }

@@ -455,7 +455,6 @@ const make = Effect.gen(function* () {
         widgets_enabled = excluded.widgets_enabled,
         snapshot_token_version = excluded.snapshot_token_version,
         last_registered_at = excluded.last_registered_at,
-        last_push_at = excluded.last_push_at,
         last_push_error = excluded.last_push_error,
         last_widget_refresh_at = excluded.last_widget_refresh_at
     `;

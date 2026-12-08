@@ -31,10 +31,11 @@ export const make = Effect.gen(function* () {
     expiresAt: number,
     now: number,
   ) {
-    yield* sql`INSERT INTO private_bot_push_deliveries
+    const inserted = yield* sql`INSERT INTO private_bot_push_deliveries
       (device_id, session_id, message_key, payload, expires_at, next_attempt_at)
       SELECT device_id, session_id, ${key}, ${payload}, ${expiresAt}, ${now}
-      FROM (${recipients(now)}) WHERE true ON CONFLICT(device_id, message_key) DO NOTHING`;
+      FROM (${recipients(now)}) WHERE true ON CONFLICT(device_id, message_key) DO NOTHING RETURNING message_key`;
+    return inserted.length;
   });
   const due = Effect.fn("BotPushOutbox.due")(function* (now: number) {
     return yield* sql<Delivery>`SELECT device_id, session_id, message_key, payload, expires_at, attempts
@@ -51,8 +52,12 @@ export const make = Effect.gen(function* () {
     yield* sql`UPDATE private_bot_push_deliveries SET payload = NULL
       WHERE device_id = ${row.device_id} AND message_key = ${row.message_key}`;
   });
-  const retry = Effect.fn("BotPushOutbox.retry")(function* (row: Delivery, next: number) {
-    yield* sql`UPDATE private_bot_push_deliveries SET attempts = attempts + 1, next_attempt_at = ${next}
+  const reschedule = Effect.fn("BotPushOutbox.reschedule")(function* (
+    row: Delivery,
+    next: number,
+    reason: "retry" | "backoff",
+  ) {
+    yield* sql`UPDATE private_bot_push_deliveries SET attempts = attempts + ${reason === "retry" ? 1 : 0}, next_attempt_at = ${next}
       WHERE device_id = ${row.device_id} AND message_key = ${row.message_key}`;
   });
   const prune = (now: number) =>
@@ -63,5 +68,5 @@ export const make = Effect.gen(function* () {
       UNION ALL SELECT MIN(expires_at) AS at FROM private_bot_push_deliveries)`;
     return row?.at ?? null;
   });
-  return { hasRecipients, enqueue, due, authorized, finish, retry, prune, nextWake };
+  return { hasRecipients, enqueue, due, authorized, finish, reschedule, prune, nextWake };
 });

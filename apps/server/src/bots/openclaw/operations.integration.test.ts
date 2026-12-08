@@ -471,23 +471,35 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
   });
 
   it("reads the effective agent avatar and updates it when the identity changes", async () => {
+    const initialAvatar = await operations.agentAvatar("second");
     const images = [
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4piEPAAMlAS7XHNW1AAAAAElFTkSuQmCC",
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQSHkGAAIqAXOPNTkbAAAAAElFTkSuQmCC",
     ];
+    const name = "current-avatar.png";
+    const at = NodePath.join(root, "second", name);
     for (const [index, image] of images.entries()) {
-      const name = `avatar-${index}.png`;
-      await NodeFSP.writeFile(NodePath.join(root, "second", name), Buffer.from(image, "base64"));
-      await gateway.request("agents.files.set", {
-        agentId: "second",
-        name: "IDENTITY.md",
-        content: `# Identity\n- Name: Second\n- Avatar: ${name}\n`,
-      });
+      await NodeFSP.writeFile(at, Buffer.from(image, "base64"));
+      if (index === 0) {
+        await gateway.request("agents.files.set", {
+          agentId: "second",
+          name: "IDENTITY.md",
+          content: `# Identity\n- Name: Second\n- Avatar: ${name}\n`,
+        });
+      }
+      const expected = { kind: "image", url: `data:image/png;base64,${image}` };
+      expect(await operations.agentAvatar("second")).toEqual(expected);
       const agent = (await operations.agents({ avatars: true })).find(
         (agent) => agent.id === "second",
       );
-      expect(agent?.avatar).toEqual({ kind: "image", url: `data:image/png;base64,${image}` });
+      expect(agent?.avatar).toEqual(expected);
     }
+    await gateway.request("agents.files.set", {
+      agentId: "second",
+      name: "IDENTITY.md",
+      content: "# Identity\n- Name: Second\n",
+    });
+    expect(await operations.agentAvatar("second")).toEqual(initialAvatar);
   });
   it.live(
     "delivers the original assignment with the source T3 project, thread and environment",

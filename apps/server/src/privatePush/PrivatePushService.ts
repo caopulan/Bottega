@@ -518,19 +518,40 @@ const make = Effect.gen(function* () {
     readonly device: PrivatePushStore.StoredPrivatePushDevice;
     readonly tokenColumn: PrivatePushStore.DeviceTokenColumn;
     readonly request: ApnsClient.ApnsRequest;
-    readonly nowMs: number;
+    readonly botDelivery?: { readonly messageKey: string; readonly attempt: number };
   }) {
     const state = getOrCreateDeviceState(input.device.deviceId);
+    const startedAt = yield* Clock.currentTimeMillis;
     const result = yield* apns.send(input.credentials, input.request).pipe(
       Effect.map((delivery) => ({ _tag: "delivered" as const, delivery })),
       Effect.catch((error) => Effect.succeed({ _tag: "transport_error" as const, error })),
     );
-    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(input.nowMs));
+    const respondedAt = yield* Clock.currentTimeMillis;
+    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(respondedAt));
+    if (input.botDelivery) {
+      const attributes =
+        result._tag === "delivered"
+          ? {
+              status: result.delivery.status,
+              reason: result.delivery.reason,
+              apnsId: result.delivery.apnsId,
+            }
+          : { reason: result.error.reason, apnsId: input.request.apnsId };
+      yield* Effect.logInfo("Bot push attempt").pipe(
+        Effect.annotateLogs({
+          ...input.botDelivery,
+          startedAt,
+          respondedAt,
+          elapsedMs: respondedAt - startedAt,
+          ...attributes,
+        }),
+      );
+    }
 
     if (result._tag === "transport_error") {
       state.consecutiveFailures += 1;
       const delayMs = Math.min(5 * 60_000, 5_000 * 2 ** Math.min(state.consecutiveFailures - 1, 5));
-      state.backoffUntilMs = input.nowMs + delayMs;
+      state.backoffUntilMs = startedAt + delayMs;
       yield* store
         .recordDeviceDelivery({ deviceId: input.device.deviceId, error: result.error.message })
         .pipe(Effect.ignore);
@@ -562,7 +583,7 @@ const make = Effect.gen(function* () {
     } else if (delivery.retryable) {
       state.consecutiveFailures += 1;
       state.backoffUntilMs =
-        input.nowMs +
+        respondedAt +
         (delivery.retryAfterMs ??
           Math.min(5 * 60_000, 5_000 * 2 ** Math.min(state.consecutiveFailures - 1, 5)));
       yield* store
@@ -587,11 +608,21 @@ const make = Effect.gen(function* () {
         message,
       );
       if (!notification) return;
-      yield* store.botPush.enqueue(
+      const recipients = yield* store.botPush.enqueue(
         notification.key,
         yield* encodeBotPayload(notification.payload),
         expiresAt,
         now,
+      );
+      if (!recipients) return;
+      const enqueuedAt = yield* Clock.currentTimeMillis;
+      yield* Effect.logInfo("Bot push enqueued").pipe(
+        Effect.annotateLogs({
+          messageKey: notification.key,
+          createdAt: message.createdAt,
+          enqueuedAt,
+          recipients,
+        }),
       );
       yield* Queue.offer(botWake, undefined);
     },
@@ -607,9 +638,11 @@ const make = Effect.gen(function* () {
         if (rows.length === 0) return yield* store.botPush.nextWake;
         const { credentials } = yield* loadApnsCredentials();
         for (const row of rows) {
+          const attemptAt = yield* Clock.currentTimeMillis;
           const device = yield* store.getDevice(row.device_id);
           const payload = decodeBotPayload(row.payload);
           if (
+            row.expires_at <= attemptAt ||
             !credentials ||
             !device?.alertToken ||
             Option.isNone(payload) ||
@@ -619,15 +652,15 @@ const make = Effect.gen(function* () {
             continue;
           }
           const state = getOrCreateDeviceState(device.deviceId);
-          if (state.backoffUntilMs > now) {
-            yield* store.botPush.retry(row, state.backoffUntilMs);
+          if (state.backoffUntilMs > attemptAt) {
+            yield* store.botPush.reschedule(row, state.backoffUntilMs, "backoff");
             continue;
           }
           const result = yield* deliverToDevice({
             credentials,
             device,
             tokenColumn: "alert_token",
-            nowMs: now,
+            botDelivery: { messageKey: row.message_key, attempt: row.attempts + 1 },
             request: {
               environment: device.apsEnvironment,
               deviceToken: device.alertToken,
@@ -635,13 +668,18 @@ const make = Effect.gen(function* () {
               topic: device.bundleId,
               priority: 10,
               collapseId: row.message_key,
+              apnsId: ApnsClient.botApnsRequestId(row.message_key, device.deviceId),
               expiration: Math.floor(row.expires_at / 1000),
               payload: payload.value,
             },
           });
           if (result.retryable) {
             const delay = Math.min(300_000, 5_000 * 2 ** Math.min(row.attempts, 6));
-            yield* store.botPush.retry(row, Math.max(now + delay, state.backoffUntilMs));
+            yield* store.botPush.reschedule(
+              row,
+              Math.max(attemptAt + delay, state.backoffUntilMs),
+              "retry",
+            );
           } else {
             yield* store.botPush.finish(row);
           }
@@ -669,7 +707,6 @@ const make = Effect.gen(function* () {
     const targetDevices = input.deviceId
       ? allDevices.filter((device) => device.deviceId === input.deviceId)
       : allDevices;
-    const nowMs = yield* Clock.currentTimeMillis;
 
     let attempted = 0;
     let delivered = 0;
@@ -685,7 +722,6 @@ const make = Effect.gen(function* () {
           credentials,
           device,
           tokenColumn: "widget_push_token",
-          nowMs,
           request: {
             environment: env,
             deviceToken: device.widgetPushToken,
@@ -713,7 +749,6 @@ const make = Effect.gen(function* () {
           credentials,
           device,
           tokenColumn: "alert_token",
-          nowMs,
           request: {
             environment: env,
             deviceToken: device.alertToken,
@@ -782,7 +817,6 @@ const make = Effect.gen(function* () {
           credentials: loaded.credentials,
           device,
           tokenColumn: "widget_push_token",
-          nowMs,
           request: {
             environment: env,
             deviceToken: device.widgetPushToken,
@@ -813,7 +847,6 @@ const make = Effect.gen(function* () {
                 credentials: loaded.credentials,
                 device,
                 tokenColumn: "live_activity_update_token",
-                nowMs,
                 request: {
                   environment: env,
                   deviceToken: device.liveActivityUpdateToken,
@@ -842,7 +875,6 @@ const make = Effect.gen(function* () {
               credentials: loaded.credentials,
               device,
               tokenColumn: "live_activity_update_token",
-              nowMs,
               request: {
                 environment: env,
                 deviceToken: device.liveActivityUpdateToken,

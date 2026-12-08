@@ -1,5 +1,6 @@
 import { FetchHttpClient, HttpClient } from "effect/http";
 import {
+  type PrivateBotPushAvatar,
   isOpenClawIndependentChatKey,
   OpenClawError,
   type OpenClawPanelRequest,
@@ -32,6 +33,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
+import * as FiberHandle from "effect/FiberHandle";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -69,7 +71,13 @@ import {
   type DiscussionInput,
 } from "../collaboration/gatewayProtocol.ts";
 
-import { mainMessageAgent, openClawMainMessage, readMessageEvent } from "./mainMessages.ts";
+import { makeBotPushAvatarResolver } from "../../privatePush/BotPushAvatar.ts";
+import {
+  mainMessageAgent,
+  openClawMainMessage,
+  readMessageEvent,
+  trackMainMessageRuns,
+} from "./mainMessages.ts";
 import { openClawDownload } from "./fileDownload.ts";
 import { scopedKey } from "./wire.ts";
 
@@ -125,7 +133,7 @@ const emptyDirectory: typeof OpenClawDirectory.Type = {
   scopes: [],
   agents: [],
 };
-type BoundEvent = GatewayEvent & { readonly bindingId?: string };
+type BoundEvent = GatewayEvent & { readonly eventSource?: symbol };
 const syncEvent: BoundEvent = { event: "t3.resync" };
 const matchesSessionAgent = (event: GatewayEvent, agentId: string) =>
   typeof event.payload === "object" &&
@@ -158,7 +166,7 @@ const make = Effect.gen(function* () {
   const jobLocks = yield* KeyedLock.make<string>();
   const sql = store.sql;
   const lock = yield* Semaphore.make(1);
-  let active: ActiveGateway | null = null;
+  let active: (ActiveGateway & { readonly eventSource: symbol }) | null = null;
   let loaded = false;
   const listeners = new Set<(event: BoundEvent) => void>();
   const publish = (event: BoundEvent) => {
@@ -168,6 +176,7 @@ const make = Effect.gen(function* () {
     Effect.mapError(() => new OpenClawError({ reason: "forbidden" })),
   );
   const open = Effect.fn("OpenClawBots.connect")(function* (binding: Binding) {
+    const eventSource = Symbol(binding.id);
     const name = "openclaw-device-" + binding.id;
     const saved = yield* secrets.get(name);
     const token = Option.isSome(saved)
@@ -195,10 +204,11 @@ const make = Effect.gen(function* () {
                   )
               : secrets.remove(name),
           ),
-        (event) => publish({ ...event, bindingId: binding.id }),
+        (event) => publish({ ...event, eventSource }),
       ),
     );
     return {
+      eventSource,
       gateway,
       operations: makeOpenClawOperations(gateway.request, () => gateway.scopes, {
         attachmentsDir,
@@ -333,109 +343,181 @@ const make = Effect.gen(function* () {
     e.event === "agent.identity.changed" ||
     e.event === "config.changed" ||
     e.event === "t3.managed";
-  const mainMessages = Stream.suspend(() => {
-    let owner: ActiveGateway | null = null;
-    let roster: Awaited<ReturnType<ActiveGateway["operations"]["agents"]>> | undefined;
-    const subscriptions = new Map<string, { key: string; stop: () => void }>();
-    const release = () => {
-      for (const { stop } of subscriptions.values()) stop();
-      subscriptions.clear();
-      roster = undefined;
-    };
-    return events((event) => {
-      if (rosterChanged(event)) {
+  const mainMessages = Stream.unwrap(
+    Effect.gen(function* () {
+      const resolveAvatar = makeBotPushAvatarResolver();
+      const runs = trackMainMessageRuns();
+      const warmer = yield* FiberHandle.make<void>();
+      const noAvatar: PrivateBotPushAvatar = { kind: "none" };
+      let owner: ActiveGateway | null = null;
+      let roster: Awaited<ReturnType<ActiveGateway["operations"]["agents"]>> | undefined;
+      const subscriptions = new Map<string, { key: string; stop: () => void }>();
+      const release = () => {
+        for (const { stop } of subscriptions.values()) stop();
+        subscriptions.clear();
+        runs.clear();
         roster = undefined;
-        return true;
-      }
-      const message = readMessageEvent(event);
-      return (
-        message !== null &&
-        (roster === undefined || mainMessageAgent(roster, message) !== undefined)
-      );
-    }, "each").pipe(
-      Stream.mapEffect(
-        Effect.fnUntraced(
-          function* (event) {
-            const gateway = (yield* store.enabled) ? yield* get : null;
-            if (gateway !== owner) release();
-            owner = gateway;
-            if (
-              !gateway ||
-              gateway.gateway.status().state !== "ready" ||
-              !openClawAllows(gateway.gateway.scopes, "read")
-            ) {
-              release();
-              return null;
-            }
-            if (!roster || rosterChanged(event)) {
-              roster = yield* remote(() => gateway.operations.agents({ avatars: true }));
-              if (active !== gateway) return null;
-              const current = new Set(roster.map((agent) => agent.id));
-              for (const agent of roster) {
-                const previous = subscriptions.get(agent.id);
-                if (previous?.key === agent.mainSessionKey) continue;
-                previous?.stop();
-                subscriptions.set(agent.id, {
-                  key: agent.mainSessionKey,
-                  stop: gateway.gateway.watchSession(agent.id, agent.mainSessionKey),
-                });
+      };
+      return events((event) => {
+        if (rosterChanged(event)) {
+          roster = undefined;
+          return true;
+        }
+        const message = readMessageEvent(event);
+        return (
+          message !== null &&
+          (roster === undefined || mainMessageAgent(roster, message) !== undefined)
+        );
+      }, "each").pipe(
+        Stream.mapEffect(
+          Effect.fnUntraced(
+            function* (event) {
+              const gateway = (yield* store.enabled) ? yield* get : null;
+              if (gateway !== owner) release();
+              owner = gateway;
+              if (
+                !gateway ||
+                gateway.gateway.status().state !== "ready" ||
+                !openClawAllows(gateway.gateway.scopes, "read")
+              ) {
+                release();
+                return null;
               }
-              for (const [id, { stop }] of subscriptions) {
-                if (current.has(id)) continue;
-                stop();
-                subscriptions.delete(id);
-              }
-            }
-            if (event.bindingId !== gateway.gateway.binding.id) return null;
-            const candidate = readMessageEvent(event);
-            if (!candidate) return null;
-            const agent = mainMessageAgent(roster, candidate);
-            if (!agent) return null;
-            const now = yield* Clock.currentTimeMillis;
-            const resolved =
-              candidate.kind === "completed"
-                ? {
-                    ...candidate,
-                    result: yield* remote(() =>
-                      gateway.operations.runResult({
-                        agentId: agent.id,
-                        sessionKey: candidate.sessionKey,
-                        sessionId: candidate.sessionId,
-                        runId: candidate.runId,
-                      }),
-                    ).pipe(
-                      Effect.retry({
-                        times: 2,
-                        schedule: Schedule.spaced("300 millis"),
-                        while: (error) => error.reason === "unavailable",
-                      }),
-                      Effect.repeat({
-                        times: 2,
-                        schedule: Schedule.spaced("300 millis"),
-                        while: (result) =>
-                          result.status === "running" || result.status === "unavailable",
-                      }),
+              if (!roster || rosterChanged(event)) {
+                roster = yield* remote(() => gateway.operations.agents({ avatars: "roster" }));
+                if (active !== gateway) return null;
+                yield* FiberHandle.run(
+                  warmer,
+                  Effect.forEach(
+                    roster.filter(
+                      (agent) =>
+                        agent.avatar?.kind === "image" && agent.avatar.url.startsWith("data:"),
                     ),
-                  }
-                : candidate;
-            return active === gateway
-              ? openClawMainMessage(gateway.gateway.binding.id, agent, resolved, now)
-              : null;
-          },
-          (effect) =>
-            effect.pipe(
-              Effect.catch(() =>
-                Effect.logWarning("Could not read an OpenClaw main conversation reply").pipe(
-                  Effect.as(null),
+                    (agent) => remote(() => resolveAvatar(agent.avatar)).pipe(Effect.ignore),
+                    { concurrency: 2, discard: true },
+                  ),
+                );
+                const current = new Set(roster.map((agent) => agent.id));
+                for (const agent of roster) {
+                  const previous = subscriptions.get(agent.id);
+                  if (previous?.key === agent.mainSessionKey) continue;
+                  previous?.stop();
+                  subscriptions.set(agent.id, {
+                    key: agent.mainSessionKey,
+                    stop: gateway.gateway.watchSession(agent.id, agent.mainSessionKey),
+                  });
+                }
+                for (const [id, { stop }] of subscriptions) {
+                  if (current.has(id)) continue;
+                  stop();
+                  subscriptions.delete(id);
+                }
+              }
+              if (event.eventSource !== gateway.eventSource) return null;
+              const candidate = readMessageEvent(event);
+              if (!candidate) return null;
+              const agent = mainMessageAgent(roster, candidate);
+              if (!agent) return null;
+              const reply = runs.candidate(gateway.gateway.binding.id, agent.id, candidate);
+              return reply ? { gateway, agent, candidate: reply } : null;
+            },
+            Effect.catch(() =>
+              Effect.logWarning("Could not read the OpenClaw notification directory").pipe(
+                Effect.as(null),
+              ),
+            ),
+          ),
+        ),
+        Stream.filter((value) => value !== null),
+        Stream.groupByKey(({ gateway, agent }) => `${gateway.gateway.binding.id}/${agent.id}`, {
+          idleTimeToLive: "1 minute",
+        }),
+        Stream.flatMap(
+          ([, replies]) =>
+            replies.pipe(
+              Stream.mapEffect(
+                Effect.fnUntraced(
+                  function* ({ gateway, agent, candidate }) {
+                    const bindingId = gateway.gateway.binding.id;
+                    if (
+                      candidate.kind === "completed" &&
+                      runs.wasSent(bindingId, agent.id, candidate)
+                    )
+                      return null;
+                    const now = yield* Clock.currentTimeMillis;
+                    const readTerminal = (
+                      event: Extract<typeof candidate, { kind: "completed" }>,
+                    ) =>
+                      remote(() =>
+                        gateway.operations.completedRunResult(
+                          {
+                            agentId: agent.id,
+                            sessionKey: event.sessionKey,
+                            sessionId: event.sessionId,
+                            runId: event.runId,
+                          },
+                          event.publication,
+                        ),
+                      );
+                    const terminal =
+                      candidate.kind === "posted"
+                        ? Effect.succeed(candidate)
+                        : (candidate.publication === "chat.final"
+                            ? readTerminal(candidate).pipe(
+                                Effect.timeoutOrElse({
+                                  duration: "200 millis",
+                                  orElse: () =>
+                                    Effect.succeed({ status: "unavailable", preview: "" } as const),
+                                }),
+                              )
+                            : readTerminal(candidate).pipe(
+                                Effect.retry({
+                                  times: 2,
+                                  schedule: Schedule.spaced("100 millis"),
+                                  while: (error) => error.reason === "unavailable",
+                                }),
+                                Effect.repeat({
+                                  times: 2,
+                                  schedule: Schedule.spaced("100 millis"),
+                                  while: (result) =>
+                                    result.status === "running" || result.status === "unavailable",
+                                }),
+                              )
+                          ).pipe(Effect.map((result) => ({ ...candidate, result })));
+                    const avatar = remote(async () =>
+                      resolveAvatar(await gateway.operations.agentAvatar(agent.id)),
+                    ).pipe(
+                      Effect.orElseSucceed(() => noAvatar),
+                      Effect.timeoutOrElse({
+                        duration: "200 millis",
+                        orElse: () => Effect.succeed(noAvatar),
+                      }),
+                    );
+                    const [resolved, image] = yield* Effect.all([terminal, avatar], {
+                      concurrency: 2,
+                    });
+                    if (active !== gateway || !openClawAllows(gateway.gateway.scopes, "read"))
+                      return null;
+                    const reply = openClawMainMessage(bindingId, agent, resolved, now, image);
+                    if (reply && candidate.kind === "completed")
+                      runs.markSent(bindingId, agent.id, candidate);
+                    return reply;
+                  },
+                  Effect.catch(() =>
+                    Effect.logWarning("Could not read an OpenClaw main conversation reply").pipe(
+                      Effect.as(null),
+                    ),
+                  ),
                 ),
               ),
             ),
+          { concurrency: "unbounded" },
         ),
-      ),
-      Stream.filter((message) => message !== null),
-      Stream.ensuring(Effect.sync(release)),
-    );
-  });
+        Stream.filter((message) => message !== null),
+        Stream.ensuring(Effect.sync(release)),
+      );
+    }),
+  );
 
   const directory = yield* Stream.suspend(() => {
     const activity = makeOpenClawActivity();

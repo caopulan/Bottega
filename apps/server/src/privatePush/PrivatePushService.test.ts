@@ -21,6 +21,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -76,6 +77,7 @@ function makeThread(
 
 function makeHarness(options?: {
   readonly initialThreads?: readonly AgentAwarenessThread[];
+  readonly beforeResponse?: Effect.Effect<void>;
   readonly initialProviders?: readonly ServerProvider[];
   readonly respond?: (
     req: ApnsClient.ApnsHttp2TransportRequest,
@@ -129,7 +131,7 @@ function makeHarness(options?: {
                   bodyText: "",
                 }
               );
-            }),
+            }).pipe(Effect.tap(() => options?.beforeResponse ?? Effect.void)),
           close: Effect.void,
         }),
       );
@@ -191,6 +193,7 @@ describe("PrivatePushService", () => {
     Effect.gen(function* () {
       let unavailable = true;
       const harness = makeHarness({
+        beforeResponse: TestClock.adjust("300 millis"),
         respond: () => ({
           status: unavailable ? 503 : 200,
           apnsId: null,
@@ -258,13 +261,29 @@ describe("PrivatePushService", () => {
         yield* service.enqueueBotMessage({ ...message, messageId: "m2" });
         const nextRetry = yield* service.deliverPendingBotMessages;
         expect(harness.state.sentRequests).toHaveLength(1);
-        expect(nextRetry).toBe(at + 10_000);
+        expect(nextRetry).toBe(at + 10_300);
+        const sql = yield* SqlClient.SqlClient;
+        const attempts = yield* sql<{
+          attempts: number;
+        }>`SELECT attempts FROM private_bot_push_deliveries ORDER BY attempts`;
+        expect(attempts.map((row) => row.attempts)).toEqual([0, 1]);
         unavailable = false;
-        yield* TestClock.setTime(at + 10_000);
+        yield* TestClock.setTime(at + 10_300);
         yield* service.deliverPendingBotMessages;
         expect(harness.state.sentRequests).toHaveLength(3);
         const delivered = harness.state.sentRequests.slice(1);
         expect(new Set(delivered.map((r) => r.headers["apns-collapse-id"])).size).toBe(2);
+        expect(delivered[0]?.headers["apns-id"]).toBe(
+          harness.state.sentRequests[0]?.headers["apns-id"],
+        );
+        expect(delivered[0]?.headers["apns-id"]).toMatch(
+          /^[a-f\d]{8}-[a-f\d]{4}-8[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/,
+        );
+        expect(delivered[1]?.headers["apns-id"]).not.toBe(delivered[0]?.headers["apns-id"]);
+        const accepted = yield* service.getStatus;
+        const expectedReceipt = DateTime.formatIso(DateTime.makeUnsafe(at + 10_900));
+        expect(accepted.config.lastDeliveryAt).toBe(expectedReceipt);
+        expect(accepted.devices[0]?.lastPushAt).toBe(expectedReceipt);
         const bodies = delivered.map((r) => JSON.parse(new TextDecoder().decode(r.body)));
         expect(bodies[0]).toMatchObject({
           aps: { alert: { title: "Atlas", body: "结果已准备好。" }, "mutable-content": 1 },

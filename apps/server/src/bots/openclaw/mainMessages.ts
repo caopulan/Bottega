@@ -1,3 +1,4 @@
+import type { PrivateBotPushAvatar } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -10,13 +11,23 @@ import { integer, text } from "./wire.ts";
 const eventTarget = {
   sessionKey: Schema.String,
   agentId: text,
+  sessionId: text,
   session: Schema.optional(Schema.NullOr(Schema.Struct({ agentId: text, sessionId: text }))),
   ts: integer,
 };
-const decodeCompleted = Schema.decodeUnknownOption(
+const decodeFinalFrame = Schema.decodeUnknownOption(
   Schema.Struct({
     ...eventTarget,
-    phase: Schema.Literal("end"),
+    state: Schema.Literal("final"),
+    runId: Schema.String,
+    message: Schema.Unknown,
+    stopReason: text,
+  }),
+);
+const decodeLifecycle = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...eventTarget,
+    phase: Schema.Literals(["start", "end"]),
     runId: Schema.String,
   }),
 );
@@ -42,15 +53,51 @@ type Agent = Awaited<ReturnType<ActiveGateway["operations"]["agents"]>>[number];
 type MessageEvent = ReturnType<typeof readMessageEvent>;
 export function readMessageEvent(event: GatewayEvent) {
   if (event.event === "sessions.changed") {
-    const completed = Option.getOrUndefined(decodeCompleted(event.payload));
-    if (!completed) return null;
+    const frame = Option.getOrUndefined(decodeLifecycle(event.payload));
+    if (
+      !frame ||
+      (frame.sessionId &&
+        frame.session?.sessionId &&
+        frame.sessionId !== frame.session.sessionId) ||
+      (frame.agentId && frame.session?.agentId && frame.agentId !== frame.session.agentId)
+    )
+      return null;
+    const target = {
+      agentId: frame.agentId ?? frame.session?.agentId,
+      sessionKey: frame.sessionKey,
+      sessionId: frame.sessionId ?? frame.session?.sessionId ?? null,
+      runId: frame.runId,
+      at: frame.ts,
+    };
+    return frame.phase === "start"
+      ? { kind: "started" as const, ...target }
+      : { kind: "completed" as const, publication: "sessions.changed" as const, ...target };
+  }
+  if (event.event === "chat") {
+    const frame = Option.getOrUndefined(decodeFinalFrame(event.payload));
+    if (
+      !frame ||
+      frame.runId.startsWith("inject-") ||
+      (frame.stopReason && !["stop", "end_turn", "stop_sequence"].includes(frame.stopReason))
+    )
+      return null;
+    const message = Option.getOrUndefined(decodeAssistant(frame.message));
+    if (
+      !message ||
+      (message.runId && message.runId !== frame.runId) ||
+      (message.__openclaw?.runId && message.__openclaw.runId !== frame.runId) ||
+      message.phase === "commentary" ||
+      message.phase === "partial_answer" ||
+      (message.stopReason && !["stop", "end_turn", "stop_sequence"].includes(message.stopReason))
+    )
+      return null;
     return {
-      kind: "completed" as const,
-      agentId: completed.agentId ?? completed.session?.agentId,
-      sessionKey: completed.sessionKey,
-      sessionId: completed.session?.sessionId ?? null,
-      runId: completed.runId,
-      at: completed.ts,
+      kind: "final-frame" as const,
+      agentId: frame.agentId,
+      sessionKey: frame.sessionKey,
+      sessionId: frame.sessionId ?? null,
+      runId: frame.runId,
+      at: frame.ts,
     };
   }
   if (event.event !== "session.message") return null;
@@ -85,16 +132,71 @@ export function mainMessageAgent(agents: readonly Agent[], event: NonNullable<Me
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+type ReceiptEvent = Omit<
+  Extract<NonNullable<MessageEvent>, { kind: "completed" }>,
+  "publication"
+> & {
+  readonly publication: "chat.final" | "sessions.changed";
+};
+
 type ResolvedMessage =
   | Extract<NonNullable<MessageEvent>, { kind: "posted" }>
-  | (Extract<NonNullable<MessageEvent>, { kind: "completed" }> & {
+  | (ReceiptEvent & {
       result: Awaited<ReturnType<ActiveGateway["operations"]["runResult"]>>;
     });
+
+export function trackMainMessageRuns() {
+  const starts = new Map<string, string>();
+  const sent = new Map<string, true>();
+  const key = (bindingId: string, agentId: string, event: { sessionKey: string; runId: string }) =>
+    JSON.stringify([bindingId, agentId, event.sessionKey, event.runId]);
+  const remember = <V>(map: Map<string, V>, id: string, v: V) => {
+    map.delete(id);
+    map.set(id, v);
+    if (map.size > 512) {
+      const first = map.keys().next();
+      if (!first.done) map.delete(first.value);
+    }
+  };
+  const candidate = (
+    bindingId: string,
+    agentId: string,
+    event: NonNullable<MessageEvent>,
+  ): ReceiptEvent | Extract<NonNullable<MessageEvent>, { kind: "posted" }> | null => {
+    if (event.kind === "posted") return event;
+    const id = key(bindingId, agentId, event);
+    if (event.kind === "started") {
+      if (event.sessionId) remember(starts, id, event.sessionId);
+      return null;
+    }
+    if (event.kind === "completed") {
+      starts.delete(id);
+      return event;
+    }
+    // chat.final has no session id on current Gateways and can also represent a UI-only publication.
+    const sessionId = starts.get(id);
+    if (!sessionId || (event.sessionId && event.sessionId !== sessionId)) return null;
+    return { ...event, kind: "completed", publication: "chat.final", sessionId };
+  };
+  return {
+    candidate,
+    wasSent: (bindingId: string, agentId: string, event: ReceiptEvent) =>
+      sent.has(key(bindingId, agentId, event)),
+    markSent: (bindingId: string, agentId: string, event: ReceiptEvent) =>
+      remember(sent, key(bindingId, agentId, event), true),
+    clear: () => {
+      starts.clear();
+      sent.clear();
+    },
+  };
+}
+
 export function openClawMainMessage(
   bindingId: string,
   agent: Agent,
   event: ResolvedMessage,
   receivedAt: number,
+  avatar: PrivateBotPushAvatar,
 ): BotMainMessage | null {
   let messageId: string;
   let preview: string;
@@ -125,6 +227,6 @@ export function openClawMainMessage(
     title: agent.name,
     text: preview,
     createdAt,
-    ...(agent.avatar?.kind === "text" && { avatar: agent.avatar }),
+    avatar,
   };
 }

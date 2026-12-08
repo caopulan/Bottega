@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Direct Apple APNs HTTP/2 transport and ES256 P-256 JWT signing use Node built-ins.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp2 from "node:http2";
-import type { ApnsEnvironment } from "@t3tools/contracts";
+import { PRIVATE_PUSH_APNS_PAYLOAD_BYTES, type ApnsEnvironment } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,7 +13,6 @@ const APNS_SANDBOX_HOST = "https://api.sandbox.push.apple.com";
 // Apple rejects tokens older than 60 minutes and throttles refreshes faster than 20 minutes.
 const APNS_JWT_MAX_AGE_SECONDS = 50 * 60;
 const APNS_REQUEST_TIMEOUT_MS = 10_000;
-const APNS_MAX_PAYLOAD_BYTES = 4096;
 
 const APNS_INVALID_TOKEN_REASONS = new Set([
   "BadDeviceToken",
@@ -41,6 +40,7 @@ export interface ApnsRequest {
   readonly priority: 5 | 10;
   readonly expiration?: number;
   readonly collapseId?: string;
+  readonly apnsId?: string;
   readonly payload: Readonly<Record<string, unknown>>;
 }
 
@@ -92,7 +92,7 @@ export class ApnsTransportError extends Schema.TaggedError<ApnsTransportError>()
   "ApnsTransportError",
   {
     environment: Schema.Literals(["sandbox", "production"]),
-    reason: Schema.Literals(["timeout", "connection_failed", "payload_too_large"]),
+    reason: Schema.Literals(["timeout", "connection_failed", "not_processed", "payload_too_large"]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -100,6 +100,8 @@ export class ApnsTransportError extends Schema.TaggedError<ApnsTransportError>()
     switch (this.reason) {
       case "timeout":
         return `APNs ${this.environment} request timed out.`;
+      case "not_processed":
+        return `Apple APNs ${this.environment} did not process the request on this connection.`;
       case "connection_failed":
         return `Could not reach Apple APNs (${this.environment}).`;
       case "payload_too_large":
@@ -176,6 +178,24 @@ export function signApnsJwt(input: {
       return `${signingInput}.${toBase64Url(signature)}`;
     }),
   );
+}
+
+export function botApnsRequestId(messageKey: string, deviceId: string): string {
+  const hash = NodeCrypto.createHash("sha256")
+    .update(messageKey)
+    .update("\0")
+    .update(deviceId)
+    .digest();
+  hash[6] = (hash[6]! & 0x0f) | 0x80;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = hash.toString("hex", 0, 16);
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
 }
 
 function resolveApnsAuthority(environment: ApnsEnvironment): string {
@@ -292,132 +312,235 @@ export type ApnsTransport = {
   readonly close: Effect.Effect<void>;
 };
 
-function makeNodeHttp2Transport(): ApnsTransport {
-  const sessions = new Map<string, NodeHttp2.ClientHttp2Session>();
+interface PooledSession {
+  readonly session: NodeHttp2.ClientHttp2Session;
+  pendingRequests: number;
+  lastUsedAt: number;
+  lastAcceptedStream: number;
+  probe?: Promise<boolean> | undefined;
+}
 
-  const dropSession = (authority: string, session?: NodeHttp2.ClientHttp2Session) => {
-    const current = sessions.get(authority);
-    if (session && current !== session) return;
-    sessions.delete(authority);
-    if (current && !current.closed) {
-      current.destroy();
+function pingIdleSession(
+  session: NodeHttp2.ClientHttp2Session,
+  timeoutMs: number,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let finished = false;
+    const done = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      session.off("timeout", expired);
+      if (!session.destroyed) session.setTimeout(0);
+      resolve(ok);
+    };
+    const expired = () => done(false);
+    try {
+      session.setTimeout(timeoutMs, expired);
+      if (!session.ping((error) => done(!error))) done(false);
+    } catch {
+      done(false);
     }
+  });
+}
+
+export function makeNodeHttp2Transport({
+  idleProbeAfterMs = 60_000,
+  idleProbeTimeoutMs = 500,
+} = {}): ApnsTransport {
+  const sessions = new Map<string, PooledSession>();
+  const live = new Set<NodeHttp2.ClientHttp2Session>();
+
+  const forget = (authority: string, entry: PooledSession) => {
+    if (sessions.get(authority) === entry) sessions.delete(authority);
   };
-
-  const getSession = (authority: string): NodeHttp2.ClientHttp2Session => {
-    const existing = sessions.get(authority);
-    if (existing && !existing.closed && !existing.destroyed) {
-      return existing;
-    }
+  const retire = (authority: string, entry: PooledSession) => {
+    forget(authority, entry);
+    entry.session.close();
+  };
+  const open = (authority: string): PooledSession => {
     const session = NodeHttp2.connect(authority);
-    session.on("error", () => dropSession(authority, session));
-    session.on("close", () => dropSession(authority, session));
-    session.on("goaway", () => dropSession(authority, session));
-    sessions.set(authority, session);
-    return session;
+    const entry: PooledSession = {
+      session,
+      pendingRequests: 0,
+      lastUsedAt: performance.now(),
+      lastAcceptedStream: Infinity,
+    };
+    session.on("error", () => forget(authority, entry));
+    session.once("close", () => {
+      forget(authority, entry);
+      live.delete(session);
+    });
+    session.on("goaway", (_errorCode, lastStreamId) => {
+      entry.lastAcceptedStream = Math.min(entry.lastAcceptedStream, lastStreamId);
+      retire(authority, entry);
+    });
+    sessions.set(authority, entry);
+    live.add(session);
+    return entry;
+  };
+  const acquire = async (authority: string): Promise<PooledSession> => {
+    const entry = sessions.get(authority);
+    if (!entry || entry.session.closed || entry.session.destroyed) return open(authority);
+    if (
+      !entry.probe &&
+      (entry.pendingRequests > 0 ||
+        entry.session.connecting ||
+        performance.now() - entry.lastUsedAt < idleProbeAfterMs)
+    ) {
+      return entry;
+    }
+    // An idle TCP mapping can disappear without closing Node's session. Probe before writing a POST.
+    entry.probe ??= pingIdleSession(entry.session, idleProbeTimeoutMs).then((ok) => {
+      entry.probe = undefined;
+      if (ok) entry.lastUsedAt = performance.now();
+      else {
+        forget(authority, entry);
+        entry.session.destroy();
+      }
+      return ok;
+    });
+    if ((await entry.probe) && sessions.get(authority) === entry) return entry;
+    return sessions.get(authority) ?? open(authority);
   };
 
-  const executeOnce = (
-    req: ApnsHttp2TransportRequest,
-    environment: ApnsEnvironment,
-  ): Effect.Effect<ApnsHttp2TransportResponse, ApnsTransportError> =>
-    Effect.callback((resume) => {
-      let settled = false;
-      const finish = (effect: Effect.Effect<ApnsHttp2TransportResponse, ApnsTransportError>) => {
-        if (settled) return;
-        settled = true;
-        resume(effect);
-      };
-
-      let session: NodeHttp2.ClientHttp2Session;
-      try {
-        session = getSession(req.authority);
-      } catch (cause) {
-        finish(
-          Effect.fail(new ApnsTransportError({ environment, reason: "connection_failed", cause })),
+  const executeOnce: ApnsTransport["request"] = Effect.fn("ApnsClient.transportRequest")(
+    function* (req, environment) {
+      const previous = sessions.get(req.authority);
+      const clock = yield* Clock.Clock;
+      const entry = yield* Effect.tryPromise({
+        try: () => acquire(req.authority),
+        catch: (cause) => new ApnsTransportError({ environment, reason: "not_processed", cause }),
+      });
+      if (previous && previous !== entry) {
+        yield* Effect.logInfo("Reopened APNs connection before sending").pipe(
+          Effect.annotateLogs({ environment, apnsId: req.headers["apns-id"] }),
         );
-        return;
       }
-
-      const stream = session.request({
-        ":method": "POST",
-        ":path": req.path,
-        ...req.headers,
-      });
-
-      let status = 0;
-      let apnsId: string | null = null;
-      let retryAfterSeconds: number | null = null;
-      const chunks: Buffer[] = [];
-
-      stream.setTimeout(APNS_REQUEST_TIMEOUT_MS, () => {
-        stream.close(NodeHttp2.constants.NGHTTP2_CANCEL);
-        dropSession(req.authority, session);
-        finish(Effect.fail(new ApnsTransportError({ environment, reason: "timeout" })));
-      });
-
-      stream.on("response", (headers) => {
-        const rawStatus = headers[":status"];
-        status = typeof rawStatus === "number" ? rawStatus : Number(rawStatus ?? 0);
-        const rawApnsId = headers["apns-id"];
-        apnsId = typeof rawApnsId === "string" ? rawApnsId : null;
-        const rawRetryAfter = headers["retry-after"];
-        if (typeof rawRetryAfter === "string") {
-          const parsed = Number(rawRetryAfter);
-          if (Number.isFinite(parsed) && parsed > 0) {
-            retryAfterSeconds = parsed;
+      return yield* Effect.callback<ApnsHttp2TransportResponse, ApnsTransportError>((resume) => {
+        const { session } = entry;
+        let stream: NodeHttp2.ClientHttp2Stream;
+        try {
+          stream = session.request({ ":method": "POST", ":path": req.path, ...req.headers });
+        } catch (cause) {
+          retire(req.authority, entry);
+          resume(
+            Effect.fail(new ApnsTransportError({ environment, reason: "not_processed", cause })),
+          );
+          return;
+        }
+        entry.pendingRequests++;
+        let settled = false;
+        let status = 0;
+        let apnsId: string | null = null;
+        let retryAfterSeconds: number | null = null;
+        const chunks: Buffer[] = [];
+        const settle = () => {
+          if (settled) return false;
+          settled = true;
+          entry.pendingRequests--;
+          entry.lastUsedAt = performance.now();
+          return true;
+        };
+        const finish = (effect: Effect.Effect<ApnsHttp2TransportResponse, ApnsTransportError>) => {
+          if (settle()) resume(effect);
+        };
+        const fail = (cause?: unknown) => {
+          if (settled) return;
+          if (status > 0) {
+            finish(
+              Effect.succeed({
+                status,
+                apnsId,
+                retryAfterSeconds,
+                bodyText: Buffer.concat(chunks).toString("utf8"),
+              }),
+            );
+            return;
           }
-        }
-      });
-
-      stream.on("data", (chunk: Buffer | string) => {
-        chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
-      });
-
-      stream.on("end", () => {
-        finish(
-          Effect.succeed({
-            status,
-            apnsId,
-            retryAfterSeconds,
-            bodyText: Buffer.concat(chunks).toString("utf8"),
-          }),
-        );
-      });
-
-      stream.on("error", (cause) => {
-        dropSession(req.authority, session);
-        finish(
-          Effect.fail(new ApnsTransportError({ environment, reason: "connection_failed", cause })),
-        );
-      });
-
-      stream.end(Buffer.from(req.body));
-
-      return Effect.sync(() => {
-        if (!stream.closed && !stream.destroyed) {
+          // RFC 9113 §8.7: only REFUSED_STREAM and stream IDs past GOAWAY are known unprocessed.
+          const unprocessed =
+            stream.id === undefined ||
+            stream.id > entry.lastAcceptedStream ||
+            stream.rstCode === NodeHttp2.constants.NGHTTP2_REFUSED_STREAM;
+          retire(req.authority, entry);
+          finish(
+            Effect.fail(
+              new ApnsTransportError({
+                environment,
+                reason: unprocessed ? "not_processed" : "connection_failed",
+                cause,
+              }),
+            ),
+          );
+        };
+        stream.setTimeout(APNS_REQUEST_TIMEOUT_MS, () => {
+          if (settled) {
+            stream.close(NodeHttp2.constants.NGHTTP2_CANCEL);
+            return;
+          }
+          retire(req.authority, entry);
+          finish(
+            Effect.fail(
+              new ApnsTransportError({
+                environment,
+                reason: stream.id === undefined ? "not_processed" : "timeout",
+              }),
+            ),
+          );
           stream.close(NodeHttp2.constants.NGHTTP2_CANCEL);
-        }
+        });
+        stream.once("close", () => {
+          fail();
+        });
+        stream.on("error", fail);
+        stream.once("response", (headers) => {
+          status = Number(headers[":status"]);
+          const id = headers["apns-id"];
+          apnsId = typeof id === "string" ? id : null;
+          const wait = headers["retry-after"];
+          if (typeof wait === "string") {
+            const seconds = /^\d+$/.test(wait)
+              ? Number(wait)
+              : (Date.parse(wait) - clock.currentTimeMillisUnsafe()) / 1000;
+            if (Number.isFinite(seconds)) retryAfterSeconds = Math.max(0, seconds);
+          }
+          if (status >= 200 && status < 300)
+            finish(Effect.succeed({ status, apnsId, retryAfterSeconds, bodyText: "" }));
+        });
+        stream.on("data", (chunk: Buffer | string) => {
+          if (!settled) chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
+        });
+        stream.once("end", () => {
+          if (!status) return fail();
+          finish(
+            Effect.succeed({
+              status,
+              apnsId,
+              retryAfterSeconds,
+              bodyText: Buffer.concat(chunks).toString("utf8"),
+            }),
+          );
+        });
+        stream.end(req.body);
+        return Effect.sync(() => {
+          if (!settle()) return;
+          stream.close(NodeHttp2.constants.NGHTTP2_CANCEL);
+        });
       });
-    });
+    },
+  );
 
   const request: ApnsTransport["request"] = (req, environment) =>
     executeOnce(req, environment).pipe(
-      Effect.catchTags({
-        ApnsTransportError: (error) =>
-          error.reason === "connection_failed" ? executeOnce(req, environment) : Effect.fail(error),
-      }),
+      Effect.catchIf(
+        (error) => error.reason === "not_processed",
+        () => executeOnce(req, environment),
+      ),
     );
-
   const close = Effect.sync(() => {
-    for (const [authority, session] of sessions) {
-      sessions.delete(authority);
-      if (!session.closed) {
-        session.close();
-      }
-    }
+    sessions.clear();
+    for (const session of live) session.close();
   });
-
   return { request, close };
 }
 
@@ -468,7 +591,7 @@ export const makeFromTransport = Effect.fn("ApnsClient.makeFromTransport")(funct
       ),
     );
     const bodyBytes = new TextEncoder().encode(payloadJson);
-    if (bodyBytes.byteLength > APNS_MAX_PAYLOAD_BYTES) {
+    if (bodyBytes.byteLength > PRIVATE_PUSH_APNS_PAYLOAD_BYTES) {
       return yield* new ApnsTransportError({
         environment: request.environment,
         reason: "payload_too_large",
@@ -483,6 +606,7 @@ export const makeFromTransport = Effect.fn("ApnsClient.makeFromTransport")(funct
       "content-type": "application/json",
       "content-length": String(bodyBytes.byteLength),
     };
+    if (request.apnsId) headers["apns-id"] = request.apnsId;
     if (request.expiration !== undefined) {
       headers["apns-expiration"] = String(Math.floor(request.expiration));
     }

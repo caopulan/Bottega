@@ -1,79 +1,172 @@
+import CryptoKit
+import Foundation
+import ImageIO
 import Intents
 import UIKit
 import UserNotifications
 
+// Siri's incoming interaction donation and the system expiration callback can finish on different queues.
+final class BotNotificationDelivery {
+  private let lock = NSLock()
+  private var pending: (handler: (UNNotificationContent, String) -> Void, fallback: () -> UNNotificationContent)?
+  private var timer: DispatchWorkItem?
+
+  init(original: UNNotificationContent, handler: @escaping (UNNotificationContent, String) -> Void) {
+    pending = (handler, { original })
+  }
+
+  var isPending: Bool { lock.withLock { pending != nil } }
+
+  func arm(until deadline: DispatchTime, fallback: @escaping () -> UNNotificationContent) {
+    let task = DispatchWorkItem { [weak self] in self?.finish(reason: "deadline") }
+    let armed = lock.withLock {
+      guard pending != nil else { return false }
+      pending?.fallback = fallback
+      timer = task
+      return true
+    }
+    if armed { DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: deadline, execute: task) }
+  }
+
+  func finish(_ content: UNNotificationContent? = nil, reason: String) {
+    let delivery = lock.withLock {
+      let delivery = pending
+      pending = nil
+      timer?.cancel()
+      timer = nil
+      return delivery
+    }
+    if let delivery { delivery.handler(content ?? delivery.fallback(), reason) }
+  }
+}
+
+enum OpenClawPushArtwork {
+  case jpeg(Data)
+  case text(String)
+  case initials
+  case legacyCache
+
+  init(metadata: [String: String]?) {
+    guard let metadata else {
+      self = .legacyCache
+      return
+    }
+    if metadata["kind"] == "text", let text = metadata["text"], !text.isEmpty {
+      self = .text(String(text.prefix(2)))
+    } else if metadata["kind"] == "image", let encoded = metadata["jpegBase64"],
+              encoded.utf8.count <= 4096, let data = Data(base64Encoded: encoded),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.jpeg",
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...256).contains(width),
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...256).contains(height) {
+      self = .jpeg(data)
+    } else {
+      self = .initials
+    }
+  }
+}
+
 final class NotificationService: UNNotificationServiceExtension {
   private let lock = NSLock()
-  private var pending: ((UNNotificationContent) -> Void, UNNotificationContent)?
+  private var current: BotNotificationDelivery?
+
+  private struct Artwork {
+    let bytes: Data
+    let fileExtension: String
+    let source: String
+  }
 
   override func didReceive(
     _ request: UNNotificationRequest,
     withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
   ) {
-    lock.lock()
-    pending = (contentHandler, request.content)
-    lock.unlock()
-
-    guard let data = request.content.userInfo["body"] as? [String: Any],
+    let start = DispatchTime.now()
+    let receivedAt = Date().timeIntervalSince1970
+    let content = request.content
+    guard let data = content.userInfo["body"] as? [String: Any],
           data["kind"] as? String == "bot.message",
           let target = data["target"] as? [String: Any],
-          let environment = data["environmentId"] as? String,
-          let content = request.content.mutableCopy() as? UNMutableNotificationContent,
-          let thumbnail = avatar(target: target, environment: environment,
-                                 metadata: content.userInfo["botAvatar"] as? [String: String],
-                                 title: content.title)?.pngData() else {
-      finish()
+          let environment = data["environmentId"] as? String else {
+      contentHandler(content)
       return
     }
 
+    let group = Bundle.main.object(forInfoDictionaryKey: "T3BotAvatarAppGroup") as? String
+    let art = artwork(target: target, environment: environment, group: group,
+                      metadata: content.userInfo["botAvatar"] as? [String: String], title: content.title)
+    let delivery = BotNotificationDelivery(original: content) { result, mode in
+      let handedOffAt = Date().timeIntervalSince1970
+      contentHandler(result)
+      if let group, let key = content.userInfo["botMessageKey"] as? String, key.utf8.count == 43,
+         let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+        // One local receipt separates APNs transit from extension work without retaining message content.
+        let receipt: [String: Any] = [
+          "messageKey": key, "receivedAtMs": Int64(receivedAt * 1000),
+          "handedOffAtMs": Int64(handedOffAt * 1000), "presentation": mode,
+          "avatarSource": art?.source ?? "none",
+          "avatarHash": art.map { SHA256.hash(data: $0.bytes).prefix(8).map { String(format: "%02x", $0) }.joined() } ?? "",
+        ]
+        let dir = container.appendingPathComponent("Library/Caches/T3BotNotifications", isDirectory: true)
+        if let bytes = try? JSONSerialization.data(withJSONObject: receipt) {
+          try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+          try? bytes.write(to: dir.appendingPathComponent("last-delivery.json"),
+                           options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+      }
+    }
+    lock.withLock { current = delivery }
+    guard let art else {
+      delivery.finish(reason: "plain")
+      return
+    }
+
+    delivery.arm(until: start + .milliseconds(300)) { Self.withAttachment(content, art) }
     let identity = content.threadIdentifier
+    let image = INImage(imageData: art.bytes)
     let sender = INPerson(personHandle: INPersonHandle(value: identity, type: .unknown),
-                          nameComponents: nil, displayName: content.title, image: INImage(imageData: thumbnail),
+                          nameComponents: nil, displayName: content.title, image: image,
                           contactIdentifier: nil, customIdentifier: identity)
     let intent = INSendMessageIntent(recipients: nil, outgoingMessageType: .outgoingMessageText,
                                      content: nil, speakableGroupName: nil, conversationIdentifier: identity,
                                      serviceName: nil, sender: sender, attachments: nil)
+    intent.setImage(image, forParameterNamed: \.sender)
     let interaction = INInteraction(intent: intent, response: nil)
     interaction.direction = .incoming
     interaction.donate { error in
+      guard delivery.isPending else { return }
       if error == nil, let communication = try? content.updating(from: intent) {
-        self.finish(communication)
+        delivery.finish(communication, reason: "communication")
       } else {
-        self.finishWithAttachment(content, thumbnail)
+        delivery.finish(reason: "attachment")
       }
     }
   }
 
-  private func finishWithAttachment(_ content: UNMutableNotificationContent, _ thumbnail: Data) {
+  override func serviceExtensionTimeWillExpire() {
+    lock.withLock { current }?.finish(reason: "expiration")
+  }
+
+  private static func withAttachment(_ original: UNNotificationContent, _ artwork: Artwork) -> UNNotificationContent {
+    guard let content = original.mutableCopy() as? UNMutableNotificationContent else { return original }
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-      .appendingPathExtension("png")
+      .appendingPathExtension(artwork.fileExtension)
     do {
-      try thumbnail.write(to: url)
+      try artwork.bytes.write(to: url)
       content.attachments = [try UNNotificationAttachment(identifier: "bot-avatar", url: url)]
-      finish(content)
+      return content
     } catch {
       try? FileManager.default.removeItem(at: url)
-      finish()
+      return original
     }
   }
 
-  override func serviceExtensionTimeWillExpire() {
-    finish()
-  }
-
-  private func finish(_ content: UNNotificationContent? = nil) {
-    lock.lock()
-    let delivery = pending
-    pending = nil
-    lock.unlock()
-    if let (handler, original) = delivery { handler(content ?? original) }
-  }
-
-  private func avatar(
-    target: [String: Any], environment: String, metadata: [String: String]?, title: String
-  ) -> UIImage? {
+  private func artwork(
+    target: [String: Any], environment: String, group: String?, metadata: [String: String]?, title: String
+  ) -> Artwork? {
     var picture: UIImage?
     var label: String?
+    var source = "initials"
     var color = UIColor(red: 0.20, green: 0.29, blue: 0.37, alpha: 1)
     switch target["kind"] as? String {
     case "bot":
@@ -82,22 +175,30 @@ final class NotificationService: UNNotificationServiceExtension {
          let url = Bundle.main.url(forResource: mascot, withExtension: "webp") {
         picture = UIImage(contentsOfFile: url.path)
         color = tileColor(metadata?["color"]) ?? color
+        source = "mascot"
       }
     case "openclaw":
-      if metadata?["kind"] == "text", let value = metadata?["text"], !value.isEmpty {
-        label = String(value.prefix(2))
-      } else if let binding = target["bindingId"] as? String, let agent = target["agentId"] as? String,
-                let group = Bundle.main.object(forInfoDictionaryKey: "T3BotAvatarAppGroup") as? String,
-                let url = BotNotificationAvatar.cacheURL(group: group, environment: environment, binding: binding, agent: agent),
-                let cached = UIImage(contentsOfFile: url.path) {
-        return cached
+      switch OpenClawPushArtwork(metadata: metadata) {
+      case let .jpeg(bytes):
+        return Artwork(bytes: bytes, fileExtension: "jpg", source: "inline")
+      case let .text(text):
+        label = text
+        source = "text"
+      case .legacyCache:
+        if let group, let binding = target["bindingId"] as? String, let agent = target["agentId"] as? String,
+           let url = BotNotificationAvatar.cacheURL(group: group, environment: environment, binding: binding, agent: agent),
+           let bytes = try? Data(contentsOf: url), UIImage(data: bytes) != nil {
+          return Artwork(bytes: bytes, fileExtension: "png", source: "legacy-cache")
+        }
+      case .initials:
+        break
       }
     default:
       return nil
     }
     let initials = title.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
     let text = label ?? (initials.isEmpty ? "?" : String(initials))
-    return BotNotificationAvatar.render { bounds in
+    let image = BotNotificationAvatar.render { bounds in
       color.setFill()
       UIRectFill(bounds)
       if let picture {
@@ -112,6 +213,7 @@ final class NotificationService: UNNotificationServiceExtension {
         glyphs.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
       }
     }
+    return image.pngData().map { Artwork(bytes: $0, fileExtension: "png", source: source) }
   }
 
   private func tileColor(_ hex: String?) -> UIColor? {
