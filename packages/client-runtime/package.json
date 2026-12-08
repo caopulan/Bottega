@@ -404,6 +404,7 @@
       "default": "./src/botCreation.ts"
     },
     "./openClawTranscript": "./src/openClawTranscript.ts",
+    "./openClawSource": "./src/openClawSource.ts",
     "./openClawPanel": "./src/openclaw-panel/bridge.ts",
     "./openClawPanel/files.html": "./src/openclaw-panel/vendor/files.html",
     "./openClawPanel/document.html": "./src/openclaw-panel/vendor/panel.html",

@@ -17,6 +17,7 @@ import { msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import { contextCompactionLabel } from "./work-log/presentation.ts";
 import { openClawProjectName } from "./openClawChat.ts";
+import type { BotSourceThread } from "./openClawSource.ts";
 
 const mediaLabels = {
   image: msg("Image"),
@@ -314,7 +315,7 @@ function messageEvent(
   event: EventKind;
   label: string;
   sender: string;
-  sourceThread: Extract<OpenClawMessageOrigin, { kind: "t3-session" }>["thread"] | null;
+  sourceThread: BotSourceThread | null;
   status?: { label: string; tone: "neutral" | "success" | "warning" | "danger" } | undefined;
 } | null {
   const origin = message.origin;
@@ -322,9 +323,13 @@ function messageEvent(
     const status = notificationStatuses[origin.status];
     return {
       event: "mcp",
-      label: resolve(msg("MCP notification")),
+      label: resolve(msg("Session message")),
       sender: origin.sender,
-      sourceThread: origin.thread,
+      sourceThread:
+        origin.thread ??
+        (origin.unscopedThreadId
+          ? { environmentId: null, threadId: origin.unscopedThreadId, title: origin.sender }
+          : null),
       status: { label: resolve(status.label), tone: status.tone },
     };
   }

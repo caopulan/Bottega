@@ -112,6 +112,52 @@ it("recognizes the actual Bottega MCP notification envelope only for an attested
   expect(messages[2]?.origin).toMatchObject({ kind: "gateway", event: "webhook" });
 });
 
+it("recognizes a long externally wrapped T3 notification before truncating its body", () => {
+  const text = "验收通过。\n" + "任务细节。".repeat(5000);
+  const hook = [
+    "Security notice",
+    '<<<EXTERNAL_UNTRUSTED_CONTENT id="abc123">>>',
+    "Source: Webhook",
+    "Task: T3 / Release QA",
+    "---",
+    "收到来自 T3 会话的通知，请用简洁中文转达或跟进处理：",
+    "",
+    text,
+    "",
+    "状态：已完成（completed）",
+    "来自：T3 / Release QA",
+    "线程 ID：worker",
+    "线程链接：t3-thread://v1/worker",
+    '<<<END_EXTERNAL_UNTRUSTED_CONTENT id="abc123">>>',
+  ].join("\n");
+  const provenance = { kind: "internal_system", sourceTool: "hook" };
+  const { messages } = readRecordedHistory({
+    messages: [
+      { role: "user", content: [{ type: "text", text: hook }], provenance },
+      { role: "user", content: hook },
+      {
+        role: "user",
+        content: hook.replace(
+          'END_EXTERNAL_UNTRUSTED_CONTENT id="abc123"',
+          'END_EXTERNAL_UNTRUSTED_CONTENT id="abc124"',
+        ),
+        provenance,
+      },
+    ],
+  });
+  expect(messages[0]?.origin).toEqual({
+    kind: "t3-notification",
+    status: "completed",
+    sender: "Release QA",
+    thread: null,
+    unscopedThreadId: "worker",
+  });
+  expect(messages[0]?.text).toMatch(/^验收通过。/u);
+  expect(messages[0]?.text.length).toBeLessThan(text.length);
+  expect(messages[1]?.origin).toBeUndefined();
+  expect(messages[2]?.origin).toMatchObject({ kind: "gateway", event: "webhook" });
+});
+
 it("keeps a Codex-mirrored Hook as an event only in its system-created job's initial transcript", () => {
   const body = [
     "Job ID: job-1 | Received: Tuesday, December 8th",

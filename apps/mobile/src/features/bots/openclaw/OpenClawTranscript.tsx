@@ -52,6 +52,7 @@ import {
 import { OpenClawMediaGroup } from "./OpenClawAttachment";
 import { useOpenClawNavigation } from "./controls";
 import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
+import { BotSourceHeader } from "./BotSourceHeader";
 import { useEnvironmentPresentation } from "../../../state/presentation";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 import { formatDuration } from "@renaissancemind/shared/orchestrationTiming";
@@ -385,6 +386,7 @@ function SourceSessionAction({
 }
 
 function EventNotice({
+  environmentId,
   openLink,
   openSource,
   view,
@@ -396,6 +398,7 @@ function EventNotice({
   attachmentTarget,
 }: {
   attachmentTarget?: BotAttachmentTarget | undefined;
+  environmentId: EnvironmentId;
   view: Extract<OpenClawMessageView, { kind: "event" }>;
   openLink: (href: string) => void;
   openSource: (thread: SourceThread) => void;
@@ -407,9 +410,11 @@ function EventNotice({
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
+  const source = view.sourceThread;
+  const showType = source === null || view.event === "worker-result";
   const accessibleName = [
-    view.label,
-    view.sender,
+    showType ? view.label : null,
+    source ? null : view.sender,
     view.summary,
     view.status?.label,
     view.mediaLabel,
@@ -418,29 +423,32 @@ function EventNotice({
     .filter(Boolean)
     .join(" · ");
   const showSummary = Boolean(view.summary) && (!expanded || view.keepSummaryOpen);
-  const source = !hideSourceLinks && view.sourceThread?.title ? view.sourceThread : null;
-  const expandable = view.parts.length > 0 || source !== null;
+  const expandable = view.parts.length > 0;
   const header = (
     <View className="min-h-[44px] min-w-0 flex-row items-center gap-2.5 px-3 py-2 android:min-h-[48px]">
-      <View className="size-8 shrink-0 items-center justify-center rounded-md bg-update">
-        <SymbolView
-          name={eventIcons[view.event]}
-          size={15}
-          tintColorClassName="accent-update-foreground"
-        />
-      </View>
+      {!source && (
+        <View className="size-8 shrink-0 items-center justify-center rounded-md bg-update">
+          <SymbolView
+            name={eventIcons[view.event]}
+            size={15}
+            tintColorClassName="accent-update-foreground"
+          />
+        </View>
+      )}
       <View className="min-w-0 flex-1 gap-0.5">
-        <AppText
-          numberOfLines={expanded ? undefined : 1}
-          className="min-w-0 text-xs text-foreground-muted"
-        >
-          {view.label}
-          {view.sender && " · "}
-          {view.sender}
-        </AppText>
-        {showSummary ? (
+        {showType && (
           <AppText
             numberOfLines={expanded ? undefined : 1}
+            className="min-w-0 text-xs text-foreground-muted"
+          >
+            {view.label}
+            {!source && view.sender && " · "}
+            {!source && view.sender}
+          </AppText>
+        )}
+        {showSummary ? (
+          <AppText
+            numberOfLines={expanded ? undefined : source ? 3 : 1}
             className="min-w-0 font-t3-medium text-sm"
           >
             {view.summary}
@@ -484,6 +492,14 @@ function EventNotice({
   );
   return (
     <View className="w-full min-w-0 overflow-hidden rounded-xl border border-border bg-subtle">
+      {source && (
+        <BotSourceHeader
+          thread={source}
+          viaEnvironmentId={environmentId}
+          hideLink={hideSourceLinks}
+          onOpen={openSource}
+        />
+      )}
       {expandable ? (
         <Pressable
           accessibilityRole="button"
@@ -515,17 +531,14 @@ function EventNotice({
             onLinkPress={openLink}
             attachmentTarget={attachmentTarget}
           />
-          {source || text ? (
-            <View className="flex-row items-center justify-between">
-              {source ? <SourceSessionAction thread={source} onOpen={openSource} /> : <View />}
-              {text ? (
-                <CopyTextButton
-                  accessibilityLabel={gt("Copy message")}
-                  text={text}
-                  tintColor={styles.subtleIcon}
-                  buttonSize={44}
-                />
-              ) : null}
+          {text ? (
+            <View className="flex-row items-center justify-end">
+              <CopyTextButton
+                accessibilityLabel={gt("Copy message")}
+                text={text}
+                tintColor={styles.subtleIcon}
+                buttonSize={44}
+              />
             </View>
           ) : null}
         </View>
@@ -828,7 +841,7 @@ export function OpenClawTranscript({
 }) {
   const openThread = useOpenThreadLink(environmentId);
   const openSource = (thread: SourceThread) =>
-    openThread(scopeThreadRef(thread.environmentId, thread.threadId));
+    openThread(scopeThreadRef(thread.environmentId, thread.threadId), thread.title);
   const openLink = (href: string) => {
     const link = parseThreadLinkHref(href);
     if (link) {
@@ -911,6 +924,7 @@ export function OpenClawTranscript({
             <EventNotice
               key={message.id}
               view={view}
+              environmentId={environmentId}
               attachmentTarget={message.attachmentTarget ?? attachmentTarget}
               text={message.text}
               time={time}

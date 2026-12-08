@@ -4506,6 +4506,7 @@ export const OrchestrationV2ThreadTitles = Schema.Record(ThreadId, Schema.String
 export const OrchestrationV2ThreadLinkMetadata = Schema.Struct({
   title: Schema.String,
   projectId: Schema.NullOr(ProjectId),
+  providerInstanceId: Schema.optionalKey(ProviderInstanceId),
 });
 export type OrchestrationV2ThreadLinkMetadata = typeof OrchestrationV2ThreadLinkMetadata.Type;
 

@@ -558,6 +558,7 @@ function CollaborationRoomConversation(props: {
                   />
                 ) : (
                   <OpenClawTranscript
+                    environmentId={env}
                     focusMessageId={replyFocus}
                     onRevealMessage={(id) =>
                       void revealReply(id).catch(() =>

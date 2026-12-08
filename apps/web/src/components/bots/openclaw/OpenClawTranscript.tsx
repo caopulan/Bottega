@@ -50,6 +50,7 @@ import { TimelineSystemDivider } from "../../chat/TimelineSystemDivider";
 import { CollapsibleUserMessageBody, UserMessageBubble } from "../../chat/UserMessageBubble";
 import { WorkLogButton, WorkLogDetails, WorkLogRow } from "../../chat/WorkLog";
 import { ClawAvatar } from "./ClawAvatar";
+import { BotSourceHeader } from "./BotSourceHeader";
 
 import { OpenClawMediaGroup } from "./OpenClawAttachment";
 
@@ -309,6 +310,7 @@ function SourceSessionLink({ thread }: { thread: SourceThread }) {
 function EventNotice({
   view,
   message,
+  environmentId,
   timestampFormat,
   hideSourceLinks,
   onInspect,
@@ -317,6 +319,7 @@ function EventNotice({
   attachmentTarget?: BotAttachmentTarget | undefined;
   view: Extract<OpenClawMessageView, { kind: "event" }>;
   message: OpenClawChatMessage;
+  environmentId: EnvironmentId | null;
   timestampFormat: TimestampFormat;
   hideSourceLinks: boolean;
   onInspect?: (() => void) | undefined;
@@ -330,9 +333,11 @@ function EventNotice({
   const fullTime = createdAt
     ? formatChatTimestampTooltip(createdAt, timestampFormat, resolve)
     : undefined;
+  const source = view.sourceThread;
+  const showType = source === null || view.event === "worker-result";
   const accessibleName = [
-    view.label,
-    view.sender,
+    showType ? view.label : null,
+    source ? null : view.sender,
     view.summary,
     view.status?.label,
     view.mediaLabel,
@@ -341,32 +346,35 @@ function EventNotice({
     .filter(Boolean)
     .join(" · ");
   const showSummary = view.summary && (!expanded || view.keepSummaryOpen);
-  const source = !hideSourceLinks && view.sourceThread?.title ? view.sourceThread : null;
-  const expandable = view.parts.length > 0 || source !== null;
+  const expandable = view.parts.length > 0;
   const Icon = eventIcons[view.event];
   const header = (
     <span className="flex min-h-11 w-full min-w-0 items-center gap-2.5 px-3 py-2 text-start text-sm">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-info/10 text-info-foreground">
-        <Icon className="size-4" aria-hidden="true" />
-      </span>
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span
-          className={cn(
-            "min-w-0 text-xs text-muted-foreground",
-            expanded ? "break-words" : "truncate",
-          )}
-          dir="auto"
-        >
-          {view.label}
-          {view.sender && " · "}
-          {view.sender}
+      {!source && (
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-info/10 text-info-foreground">
+          <Icon className="size-4" aria-hidden="true" />
         </span>
+      )}
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        {showType && (
+          <span
+            className={cn(
+              "min-w-0 text-xs text-muted-foreground",
+              expanded ? "break-words" : "truncate",
+            )}
+            dir="auto"
+          >
+            {view.label}
+            {!source && view.sender && " · "}
+            {!source && view.sender}
+          </span>
+        )}
         {showSummary && (
           <span
             dir="auto"
             className={cn(
               "min-w-0 font-medium leading-snug text-foreground",
-              !expanded && "truncate",
+              !expanded && (source ? "line-clamp-3" : "truncate"),
             )}
           >
             {view.summary}
@@ -412,8 +420,15 @@ function EventNotice({
   return (
     <article className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-card">
       <MessageAuthorHeading>
-        {[view.label, view.sender].filter(Boolean).join(" · ")}
+        {[showType ? view.label : null, view.sender].filter(Boolean).join(" · ")}
       </MessageAuthorHeading>
+      {source && (
+        <BotSourceHeader
+          thread={source}
+          viaEnvironmentId={environmentId}
+          hideLink={hideSourceLinks}
+        />
+      )}
       {expandable ? (
         <Collapsible
           open={expanded}
@@ -443,10 +458,9 @@ function EventNotice({
                   />
                 </div>
               )}
-              {(source || message.text) && (
-                <div className="mt-1 flex items-center justify-between gap-2">
-                  {source ? <SourceSessionLink thread={source} /> : <span />}
-                  {message.text && <MessageCopyButton text={message.text} variant="ghost" />}
+              {message.text && (
+                <div className="mt-1 flex items-center justify-end">
+                  <MessageCopyButton text={message.text} variant="ghost" />
                 </div>
               )}
             </div>
@@ -706,6 +720,7 @@ function MessageRow({
 }
 
 export function OpenClawTranscript({
+  environmentId,
   messages,
   liveReplies,
   attachmentTarget,
@@ -715,6 +730,7 @@ export function OpenClawTranscript({
   onInspect,
   ...options
 }: BotTranscriptOptions & {
+  environmentId?: EnvironmentId | undefined;
   messages: readonly BotTimelineMessage[];
   attachmentTarget?: BotAttachmentTarget | undefined;
   liveReplies?: typeof OpenClawChat.Type.liveReplies | undefined;
@@ -807,6 +823,7 @@ export function OpenClawTranscript({
               key={message.id}
               view={view}
               message={message}
+              environmentId={environmentId ?? attachmentTarget?.environmentId ?? null}
               attachmentTarget={message.attachmentTarget ?? attachmentTarget}
               timestampFormat={timestampFormat}
               hideSourceLinks={hideSourceLinks}

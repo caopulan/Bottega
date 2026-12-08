@@ -214,6 +214,32 @@ export const GatewayTranscript = Schema.Struct({
   sessionInfo: Schema.optional(GatewaySessionFacts),
 });
 
+function externalWebhookBody(body: string) {
+  const lines = body.replace(/\r\n/g, "\n").split("\n");
+  const begin = lines.findIndex((line) =>
+    /^<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]+">>>$/u.test(line),
+  );
+  const marker = /^<<<EXTERNAL_UNTRUSTED_CONTENT id="([a-f0-9]+)">>>$/u.exec(
+    lines[begin] ?? "",
+  )?.[1];
+  const end = marker
+    ? lines.indexOf(`<<<END_EXTERNAL_UNTRUSTED_CONTENT id="${marker}">>>`, begin + 1)
+    : -1;
+  const task = lines[begin + 2];
+  if (
+    begin < 0 ||
+    end <= begin + 4 ||
+    lines[begin + 1] !== "Source: Webhook" ||
+    !task?.startsWith("Task: ") ||
+    lines[begin + 3] !== "---"
+  )
+    return null;
+  return {
+    body: lines.slice(begin + 4, end).join("\n"),
+    sender: task.slice("Task: ".length),
+  };
+}
+
 function mirroredAutomationInput(
   body: string,
   facts: typeof GatewaySessionFacts.Type | undefined,
@@ -231,22 +257,7 @@ function mirroredAutomationInput(
   const job = /^agent:[^:]+:cron:([^:]+)(?::run:[^:]+)?$/u.exec(facts.key ?? "")?.[1];
   const received = /^Job ID: ([^\s|]+) \| Received: [^\r\n]+/u.exec(body)?.[1];
   if (!job || received !== job) return null;
-  const lines = body.replace(/\r\n/g, "\n").split("\n");
-  const begin = lines.findIndex((line) =>
-    /^<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]+">>>$/u.test(line),
-  );
-  const marker = /^<<<EXTERNAL_UNTRUSTED_CONTENT id="([a-f0-9]+)">>>$/u.exec(
-    lines[begin] ?? "",
-  )?.[1];
-  const end = marker
-    ? lines.indexOf(`<<<END_EXTERNAL_UNTRUSTED_CONTENT id="${marker}">>>`, begin + 1)
-    : -1;
-  const webhook =
-    begin >= 0 &&
-    end > begin + 4 &&
-    lines[begin + 1] === "Source: Webhook" &&
-    lines[begin + 2]?.startsWith("Task: ") &&
-    lines[begin + 3] === "---";
+  const webhook = externalWebhookBody(body);
   const origin: GatewayOrigin = {
     kind: "gateway",
     event: webhook ? "webhook" : "schedule",
@@ -256,8 +267,8 @@ function mirroredAutomationInput(
   };
   return {
     origin,
-    body: webhook ? lines.slice(begin + 4, end).join("\n") : body,
-    sender: webhook ? lines[begin + 2]?.slice("Task: ".length) : undefined,
+    body: webhook?.body ?? body,
+    sender: webhook?.sender,
   };
 }
 
@@ -616,6 +627,9 @@ export function projectOpenClawTranscript(
     if (role !== "user" && role !== "assistant" && role !== "system" && role !== "tool") continue;
     const origin =
       role === "user" || role === "system" ? gatewayMessageOrigin(m.provenance) : undefined;
+    const preserveEnvelope =
+      origin?.event === "webhook" ||
+      (!origin && role === "user" && meta?.seq === 1 && page.sessionInfo?.createdVia === "cron");
     if ((role === "user" && !meta?.steerTargetRunId) || meta?.kind === "reset") turn++;
     const runId = meta?.runId || m.runId;
     const stopped =
@@ -668,7 +682,8 @@ export function projectOpenClawTranscript(
       const externalBody = mirrored?.body ?? body;
       const notification =
         externalInput?.event === "webhook" && plainContent
-          ? readT3SessionNotification(externalBody)
+          ? (readT3SessionNotification(externalBody) ??
+            readT3SessionNotification(externalWebhookBody(externalBody)?.body ?? ""))
           : null;
       const displayed = clip(notification?.body ?? externalBody, limit);
       const displayedPresentation: Presentation | undefined =
@@ -782,7 +797,10 @@ export function projectOpenClawTranscript(
       let parts: Part[] = [];
       const flush = () => {
         if (!parts.length) return;
-        const bounded = boundedParts(parts, limit);
+        const bounded =
+          preserveEnvelope && parts.every((part) => part.type === "text")
+            ? parts
+            : boundedParts(parts, limit);
         const body = bounded.map(partText).join("\n");
         const rich = bounded.some((p) => p.type !== "text");
         add(
@@ -798,7 +816,8 @@ export function projectOpenClawTranscript(
       };
       if (typeof m.content === "string" || !m.content) {
         const value = typeof m.content === "string" ? m.content : m.text;
-        if (value) parts.push({ type: "text", text: clip(value, limit) });
+        if (value)
+          parts.push({ type: "text", text: preserveEnvelope ? value : clip(value, limit) });
       }
       for (const b of visibleBlocks(m.content)) {
         const op = toolType(b.type);
@@ -824,7 +843,8 @@ export function projectOpenClawTranscript(
           if (role === "assistant" && b.phase === "commentary") {
             flush();
             add(role, b.text, { kind: "commentary" });
-          } else parts.push({ type: "text", text: clip(b.text, limit) });
+          } else
+            parts.push({ type: "text", text: preserveEnvelope ? b.text : clip(b.text, limit) });
         } else {
           const media = mediaPart(b);
           if (media) parts.push(media);

@@ -1,9 +1,21 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawTranscript } from "./OpenClawTranscript";
-import { EnvironmentId, ThreadId, type CollaborationMessage } from "@renaissancemind/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type CollaborationMessage,
+} from "@renaissancemind/contracts";
 import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { environmentProjects } from "~/state/projects";
+import { environmentThreadShells } from "~/state/threads";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { serverEnvironment } from "~/state/server";
 
 it("renders a Room's messages, source events and mention actions using the direct conversation timeline", async () => {
   const environmentId = EnvironmentId.make("timeline-test");
@@ -58,20 +70,110 @@ it("renders a Room's messages, source events and mention actions using the direc
   expect(screen.container.querySelector("[data-user-message-bubble]")?.textContent).toContain(
     "Review the release",
   );
-  const event = screen.getByRole("button", { name: /MCP.*Release QA.*Build complete/ });
+  const event = screen.getByRole("button", { name: /Build complete/ });
   await expect.element(event).toHaveAttribute("aria-expanded", "false");
+  expect(
+    screen
+      .getByRole("link", { name: "Open source session: Release QA" })
+      .elements()
+      .map((element) => element.getAttribute("href")),
+  ).toEqual(["/timeline-test/source-thread", "/timeline-test/source-thread"]);
   await userEvent.click(event);
   expect(inspections).toBe(1);
   await expect.element(screen.getByText("Three tests passed")).toBeVisible();
-  await expect
-    .element(screen.getByRole("link", { name: "Open source session" }))
-    .toHaveAttribute("href", "/timeline-test/source-thread");
   await expect.element(screen.getByText("I checked the build.")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Mention Reviewer" }));
   expect(mentioned).toEqual(["member"]);
   await expect
     .element(screen.getByRole("button", { name: /Worker result.*Worker finished/ }))
     .toBeVisible();
+});
+
+it("shows the actual source project and current agent session before opening a T3 notification", async () => {
+  const environmentId = EnvironmentId.make("source-environment");
+  const threadId = ThreadId.make("source-session");
+  const projectId = ProjectId.make("source-project");
+  const ref = { environmentId, threadId };
+  const time = "2026-12-08T00:00:00.000Z";
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(environmentThreadShells.quietThreadShellAtom(ref), null, {
+        skipInitialRun: true,
+      }),
+      Atom.initialValue(
+        orchestrationEnvironment.threadLinkMetadata({
+          environmentId,
+          input: { threadIds: [threadId] },
+        }),
+        AsyncResult.success({
+          [threadId]: {
+            title: "Release verification",
+            projectId,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+        }),
+        { skipInitialRun: true },
+      ),
+      Atom.initialValue(
+        environmentProjects.projectAtom({ environmentId, projectId }),
+        {
+          id: projectId,
+          environmentId,
+          title: "ShowAI",
+          workspaceRoot: "/workspace/showai",
+          defaultModelSelection: null,
+          projectIcon: { kind: "emoji", emoji: "📘" },
+          createdAt: time,
+          updatedAt: time,
+          scripts: [],
+        },
+        { skipInitialRun: true },
+      ),
+      Atom.initialValue(serverEnvironment.providersValueAtom(environmentId), null, {
+        skipInitialRun: true,
+      }),
+    ],
+  });
+  try {
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <OpenClawTranscript
+          environmentId={environmentId}
+          messages={[
+            {
+              id: "notification",
+              role: "system",
+              source: "webhook",
+              at: 0,
+              text: "Release is ready\n\nThe tests passed.",
+              origin: {
+                kind: "t3-notification",
+                status: "completed",
+                sender: "Previous session title",
+                thread: { ...ref, title: "Previous session title" },
+              },
+            },
+          ]}
+        />
+      </RegistryContext.Provider>,
+    );
+    const source = screen.getByRole("link", { name: "Open source session: Release verification" });
+    await expect.element(source).toHaveAttribute("href", "/source-environment/source-session");
+    await expect.element(screen.getByText("ShowAI")).toBeVisible();
+    expect(source.element().textContent).toContain("📘");
+    expect(source.element().querySelector("svg")).not.toBeNull();
+    expect(screen.getByText("Webhook", { exact: true }).query()).toBeNull();
+    const disclosure = screen.getByRole("button", { name: /Release is ready/ });
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(disclosure);
+    await expect.element(screen.getByText("The tests passed.")).toBeVisible();
+    await userEvent.click(source);
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe("/source-environment/source-session"),
+    );
+  } finally {
+    registry.dispose();
+  }
 });
 
 it("distinguishes two notices from one sender and expands them independently", async () => {
