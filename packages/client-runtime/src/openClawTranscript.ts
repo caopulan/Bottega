@@ -1,4 +1,6 @@
+import { makeCollaborationMentionFormatter } from "@renaissancemind/shared/collaborationMentions";
 import type {
+  CollaborationMember,
   CollaborationMessage,
   CollaborationLiveReply,
   ChatAttachment,
@@ -546,9 +548,12 @@ export function collaborationTranscriptMessages(
   messages: readonly CollaborationMessage[],
   environmentId: EnvironmentId,
   liveReplies: readonly CollaborationLiveReply[] = [],
+  members: readonly CollaborationMember[] = [],
 ): BotTimelineMessage[] {
+  const formatMentions = makeCollaborationMentionFormatter(members);
   const recorded = messages.map((message): BotTimelineMessage => {
-    const { author, id, at, text } = message;
+    const { author, id, at } = message;
+    const text = formatMentions(message.text);
     const base = {
       id,
       at,
@@ -618,7 +623,7 @@ export function collaborationTranscriptMessages(
               runId: reply.id,
               at: 0,
               role: "assistant",
-              text: reply.text,
+              text: formatMentions(reply.text),
               ...(reply.startedAt != null && { startedAt: reply.startedAt }),
               ...(reply.tool && { liveTool: reply.tool }),
               senderLabel: openClawProjectName({

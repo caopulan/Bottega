@@ -4,6 +4,37 @@ function escapeRegex(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function collaborationMentionPattern(tokens: Iterable<string>) {
+  const sorted = [...tokens].sort((a, b) => b.length - a.length);
+  return new RegExp(
+    `(^|\\s|[(])@(${sorted.map(escapeRegex).join("|")})(?=$|\\s|[.,!?;:()，。！？；：、])`,
+    "gi",
+  );
+}
+
+export function collaborationMemberLabel(
+  member: CollaborationMember,
+  members: readonly CollaborationMember[],
+  hostLabel?: string,
+): string {
+  if (!members.some((other) => other.id !== member.id && other.name === member.name))
+    return member.name;
+  return `${member.name} (${hostLabel ?? member.agent.environmentId}, ${member.agent.agentId})`;
+}
+
+export function makeCollaborationMentionFormatter(members: readonly CollaborationMember[]) {
+  const labels = new Map(
+    members.map((member) => [member.id.toLowerCase(), collaborationMemberLabel(member, members)]),
+  );
+  if (labels.size === 0) return (text: string) => text;
+  const pattern = collaborationMentionPattern(labels.keys());
+  return (text: string) =>
+    text.replace(
+      pattern,
+      (_match, prefix: string, id: string) => `${prefix}@${labels.get(id.toLowerCase()) ?? id}`,
+    );
+}
+
 export function resolveCollaborationMentions(
   text: string,
   members: readonly CollaborationMember[],
@@ -20,13 +51,9 @@ export function resolveCollaborationMentions(
       aliases.set(key, ids);
     }
   }
-  const tokens = ["all", ...aliases.keys()].sort((a, b) => b.length - a.length);
-  const pattern = new RegExp(
-    `(?:^|\\s|[(])@(${tokens.map(escapeRegex).join("|")})(?=$|\\s|[.,!?;:()，。！？；：、])`,
-    "gi",
-  );
+  const pattern = collaborationMentionPattern(["all", ...aliases.keys()]);
   for (const match of text.matchAll(pattern)) {
-    const token = match[1]!.toLowerCase();
+    const token = match[2]!.toLowerCase();
     if (token === "all") {
       for (const member of members) selected.add(member.id);
       continue;

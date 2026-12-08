@@ -29,7 +29,10 @@ import { sortActiveThreadsByOrderKey, sortSettledThreads } from "./state/threadS
 import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./state/threadInbox.ts";
 import { openClawProjectName } from "./openClawChat.ts";
 
-export { resolveCollaborationMentions } from "@renaissancemind/shared/collaborationMentions";
+export {
+  collaborationMemberLabel,
+  resolveCollaborationMentions,
+} from "@renaissancemind/shared/collaborationMentions";
 
 export const MAX_COLLABORATION_MEMBERS = 16;
 
@@ -532,16 +535,6 @@ export function toggleCollaborationMentionIds(
   return targets.every((id) => selected.includes(id))
     ? selected.filter((id) => !targetIds.has(id))
     : [...new Set([...selected, ...targets])];
-}
-
-export function collaborationMemberLabel(
-  member: CollaborationMember,
-  members: readonly CollaborationMember[],
-  hostLabel?: string,
-): string {
-  if (!members.some((other) => other.id !== member.id && other.name === member.name))
-    return member.name;
-  return `${member.name} (${hostLabel ?? member.agent.environmentId}, ${member.agent.agentId})`;
 }
 
 export function collaborationMentionIdsForDraft(
