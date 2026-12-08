@@ -934,7 +934,15 @@ it.layer(layerTest)("CodexDriver", (it) => {
   it.effect("probes again when auth.json in the Codex home changes", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const codexHome = yield* fs.makeTempDirectoryScoped({ prefix: "bottega-codex-auth-watch-" });
+      const parent = yield* fs.makeTempDirectoryScoped({ prefix: "bottega-codex-auth-watch-" });
+      const codexHome = NodePath.join(parent, "home");
+      yield* fs.makeDirectory(codexHome);
+      parentWatches.set(parent, undefined);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          parentWatches.delete(parent);
+        }),
+      );
       const watchedPath = yield* Deferred.make<string>();
       const homeEvents = yield* Queue.unbounded<FileSystem.WatchEvent>();
       const probes = yield* Queue.unbounded<void>();
@@ -948,9 +956,12 @@ it.layer(layerTest)("CodexDriver", (it) => {
         // OS watchers can miss events written right after they start, so the test supplies them.
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
-          watch: (path) =>
+          watch: (path, options) =>
             Stream.unwrap(
-              Deferred.succeed(watchedPath, path).pipe(Effect.as(Stream.fromQueue(homeEvents))),
+              Effect.sync(() => options?.onReady?.()).pipe(
+                Effect.andThen(Deferred.succeed(watchedPath, path)),
+                Effect.as(Stream.fromQueue(homeEvents)),
+              ),
             ),
         }),
         Effect.provideService(
