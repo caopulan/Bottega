@@ -185,7 +185,7 @@ function ActivityRow({
                   (file && target ? (
                     <OpenClawMediaGroup target={target} parts={[file]} />
                   ) : (
-                    <code className="break-all">{view.filePath}</code>
+                    <code className="break-all text-xs">{view.filePath}</code>
                   ))}
                 {view.childSessionKey && target && (
                   <Link
