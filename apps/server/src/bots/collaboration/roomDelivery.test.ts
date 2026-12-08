@@ -65,7 +65,7 @@ const base = {
 it("lets a project Bot act using its actual tools and the project's authoritative identifiers", () => {
   const delivery = prepareRoomDelivery(base);
   expect(delivery.policy).toBe("agent-tools");
-  expect(delivery.text).toContain("configured OpenClaw tools");
+  expect(delivery.text).toContain("normally available tools");
   expect(delivery.text).toContain("Bottega project: Example project");
   expect(delivery.text).toContain("Bottega project ID: project");
   expect(delivery.text).toContain("Bottega environment ID: local-environment");
@@ -76,11 +76,31 @@ it("lets a project Bot act using its actual tools and the project's authoritativ
   );
 });
 
+it("omits unavailable optional sections and keeps the current instruction out of room history", () => {
+  const empty = prepareRoomDelivery(base);
+  expect(empty.text).not.toContain("Room goal:");
+  expect(empty.text).not.toContain("Shared background:");
+  expect(empty.text).not.toContain("Quoted message from");
+  expect(empty.text).not.toContain("Recent shared room messages:");
+
+  const delivery = prepareRoomDelivery({
+    ...base,
+    history: [source, { ...source, id: "earlier", text: "Earlier room message" }],
+  });
+  expect(delivery.text).toContain("Recent shared room messages:\nYou: Earlier room message");
+  expect(delivery.text.split(source.text)).toHaveLength(2);
+});
+
 it("gives local Bots unrestricted native tools even in Worker-linked and mixed rooms, while remote peers stay text-only", () => {
   const workerThreadId = ThreadId.make("worker");
   const worker = prepareRoomDelivery({ ...base, room: { ...room, workerThreadId } });
   expect(worker).toMatchObject({ workerLinked: false, policy: "agent-tools" });
+  expect(worker.text).toContain(
+    'The user mentioned you in an Agent session in the Bottega project "Example project"',
+  );
   expect(worker.text).toContain("Bottega thread ID: worker");
+  expect(worker.text).toContain("Related session:");
+  expect(worker.text).toContain("inspect the related session's status and details");
   expect(worker.text).not.toContain("without tools");
   const mixed = { ...room, members: [member, remoteMember] };
   expect(prepareRoomDelivery({ ...base, room: mixed, recipient: remoteMember }).policy).toBe(
@@ -135,11 +155,11 @@ it("keeps both project context and the current request within the Gateway messag
       })),
     },
     source: longSource,
-    history: Array.from({ length: 24 }, () => longSource),
+    history: Array.from({ length: 24 }, (_, i) => ({ ...longSource, id: `history-${i}` })),
   });
   expect(delivery.text.length).toBeLessThanOrEqual(48_000);
   expect(delivery.text).toContain("Bottega project ID: project");
-  expect(delivery.text.endsWith(longSource.text.slice(0, 16_000))).toBe(true);
+  expect(delivery.text).toContain(longSource.text.slice(0, 16_000));
 });
 
 it("preserves admitted delivery policies on retry and never exposes the native mode on the peer protocol", () => {

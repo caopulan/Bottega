@@ -266,7 +266,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     : "\nReply with discussion text only.";
   const body =
     policy === "agent-tools"
-      ? `Bottega Bot session. Use the Agent's configured tools and normal permission policy.\n\n${input.text}`
+      ? input.text
       : `Bottega discussion (no tools, no execution authority).${instruction}\n\n${input.text}`;
   const media = [];
   for (const file of input.attachments ?? []) {
