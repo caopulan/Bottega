@@ -1,4 +1,4 @@
-import { botIdentityTemplates } from "@t3tools/client-runtime/botCreation";
+import { openClawRoleTemplates } from "@t3tools/client-runtime/openClawRoleTemplates";
 import { BotSelect } from "../BotSelect";
 import { useAtomValue } from "@effect/atom-react";
 import { suggestedOpenClawId } from "@t3tools/client-runtime/openClawChat";
@@ -199,17 +199,17 @@ export function OpenClawAddAgent({
                         <BotSelect
                           label={gt("Role template")}
                           value={
-                            botIdentityTemplates.find((t) => translate(t.does) === role)?.id ?? ""
+                            openClawRoleTemplates.find((t) => translate(t.does) === role)?.id ?? ""
                           }
                           options={[
                             { value: "", label: gt("Custom") },
-                            ...botIdentityTemplates.map((t) => ({
+                            ...openClawRoleTemplates.map((t) => ({
                               value: t.id,
                               label: translate(t.name),
                             })),
                           ]}
                           onChange={(value) => {
-                            const template = botIdentityTemplates.find((t) => t.id === value);
+                            const template = openClawRoleTemplates.find((t) => t.id === value);
                             if (template) {
                               setRole(translate(template.does));
                               if (!name.trim()) setName(translate(template.name));

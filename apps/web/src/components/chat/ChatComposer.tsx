@@ -807,16 +807,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     openClawDirectory,
   );
   const roomTargets = useEnvironmentQuery(
-    botRoutingDraft && botConfig?.openClawCollaboration && openClawRecipients.length > 1
+    botRoutingDraft && botConfig?.openClawCollaboration && openClawRecipients.length > 0
       ? serverEnvironment.collaborationDirectory({ environmentId, input: {} })
       : null,
   );
-  const assignOpenClaw = useAtomCommand(serverEnvironment.openClawAssign, { reportFailure: false });
   const startCollaboration = useAtomCommand(serverEnvironment.collaborationCommand, {
     reportFailure: false,
   });
   const botWritable = useAtomValue(
-    serverEnvironment.openClawAssign.permissionAtom(environmentId, {}),
+    serverEnvironment.collaborationCommand.permissionAtom(environmentId, {}),
   );
   const botDispatchContext = {
     persistedThread: persistedBotThread,
@@ -824,7 +823,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     online: environmentUnavailable === null,
     resolving:
       (!openClawDirectory && directoryQuery.isPending) ||
-      (openClawRecipients.length > 1 && !roomTargets.data && roomTargets.isPending),
+      (openClawRecipients.length > 0 && !roomTargets.data && roomTargets.isPending),
     editing: !!questionAttachmentTarget || isEditingQueuedMessage,
     attachmentCount: attachmentDraft.images.length + attachmentDraft.files.length,
     canSend: openClawAllows(openClawDirectory?.scopes ?? [], "chat"),
@@ -840,9 +839,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const routeHint =
     projectBotRoute.kind === "bots"
       ? gt("Send to {name}", {
-          name:
-            (projectBotRoute.targets.length > 1 ? gt("Bot room") + " · " : "") +
-            projectBotRoute.targets.map((t) => t.label).join(", "),
+          name: gt("Bot room") + " · " + projectBotRoute.targets.map((t) => t.label).join(", "),
         })
       : null;
   const sendOpenClawRecipients = (original: string) => {
@@ -893,37 +890,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             }));
           openClawComposerRequests.keepPrepared(composerDraftTargetKey, requestId, attachments);
           const sentFiles = attachments.length ? { attachments } : {};
-          const target = targets[0]!;
-          const result =
-            targets.length === 1
-              ? await assignOpenClaw({
-                  environmentId,
-                  input: {
-                    bindingId: target.bindingId,
-                    agentId: target.agentId,
-                    projectId: activeThread.projectId,
-                    sourceThreadId: activeThread.id,
-                    requestId,
-                    instruction: text,
-                    reuseSession: true,
-                    ...sentFiles,
-                  },
-                })
-              : await startCollaboration({
-                  environmentId,
-                  input: {
-                    kind: "attach",
-                    threadId: activeThread.id,
-                    agents: targets.map((t) => ({
-                      environmentId,
-                      bindingId: t.bindingId,
-                      agentId: t.agentId,
-                    })),
-                    requestId,
-                    text,
-                    ...sentFiles,
-                  },
-                });
+          const result = await startCollaboration({
+            environmentId,
+            input: {
+              kind: "attach",
+              threadId: activeThread.id,
+              agents: targets.map((t) => ({
+                environmentId,
+                bindingId: t.bindingId,
+                agentId: t.agentId,
+              })),
+              requestId,
+              text,
+              ...sentFiles,
+            },
+          });
           if (result._tag === "Failure") {
             toastManager.add({
               type: "error",
@@ -959,10 +940,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               promptRef.current = "";
               resetComposerTrigger(null);
             }
-            if (targets.length > 1)
-              useRightPanelStore
-                .getState()
-                .open(scopeThreadRef(environmentId, activeThread.id), "collaboration");
+            useRightPanelStore
+              .getState()
+              .open(scopeThreadRef(environmentId, activeThread.id), "collaboration");
           }
         } catch (error) {
           toastManager.add({

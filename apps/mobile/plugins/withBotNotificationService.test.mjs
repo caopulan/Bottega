@@ -10,7 +10,7 @@ const { IOSConfig } = require("expo/config-plugins");
 const plist = require("@expo/plist").default;
 const { configureBotNotificationService } = require("./withBotNotificationService.cjs");
 
-it("embeds one notification service with its display assets and the same app group on repeat prebuild", () => {
+it("embeds one notification service with the same app group on repeat prebuild", () => {
   const appRoot = NodePath.resolve(import.meta.dirname, "..");
   const template = NodePath.join(
     NodePath.dirname(require.resolve("expo/package.json")),
@@ -72,16 +72,5 @@ it("embeds one notification service with its display assets and the same app gro
       NodeFS.readFileSync(NodePath.join(dir, "BotNotificationService.entitlements"), "utf8"),
     ),
   ).toEqual({ "com.apple.security.application-groups": ["group.example.t3"] });
-  const copied = target.buildPhases.flatMap(({ value }) =>
-    (objects.PBXResourcesBuildPhase[value]?.files ?? []).map((item) =>
-      objects.PBXFileReference[objects.PBXBuildFile[item.value].fileRef].name.replaceAll('"', ""),
-    ),
-  );
-  expect(copied.sort()).toEqual(
-    NodeFS.readdirSync(NodePath.resolve(appRoot, "../../assets/bots/orca"))
-      .filter((name) => name.endsWith(".webp"))
-      .sort(),
-  );
-  for (const name of copied)
-    expect(NodeFS.statSync(NodePath.join(dir, name)).size).toBeGreaterThan(0);
+  expect(NodeFS.existsSync(NodePath.join(dir, "NotificationService.swift"))).toBe(true);
 });

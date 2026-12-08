@@ -1,4 +1,3 @@
-import { BotRemoveInput } from "./bots.ts";
 import { isOpenClawSessionFileMethod } from "./openClaw.ts";
 import { isShowAiTabId } from "./showAi.ts";
 import * as Schema from "effect/Schema";
@@ -111,28 +110,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 
   // Starts an agent session on this environment that can read its logs and database.
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botGitHubReviewMode]: AuthSettingsWriteScope,
-  [WS_METHODS.botGitHubConnect]: AuthSettingsWriteScope,
-  [WS_METHODS.botGitHubChange]: AuthSettingsWriteScope,
-  [WS_METHODS.botGitHubWebhook]: AuthSettingsWriteScope,
-  [WS_METHODS.botGitHubDraft]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botGitHubPublish]: AuthSourceControlWriteScope,
-  [WS_METHODS.botsSchedule]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botsRemove]: AuthSettingsWriteScope,
-  [WS_METHODS.botsImportGrok]: AuthSettingsWriteScope,
-  [WS_METHODS.botsSave]: AuthSettingsWriteScope,
-  [WS_METHODS.botAppsConfigure]: AuthSettingsWriteScope,
-  [WS_METHODS.botAppsCheck]: AuthSettingsWriteScope,
-  [WS_METHODS.botAppsDecide]: AuthSettingsWriteScope,
-  [WS_METHODS.botChatCreate]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botsHome]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botWorkSubmit]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botWorkAnswer]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botWorkAct]: AuthOrchestrationOperateScope,
-  [WS_METHODS.botDecideMemory]: AuthSettingsWriteScope,
-  [WS_METHODS.botWorkspaceWrite]: AuthFilesystemWriteScope,
-  [WS_METHODS.botMemoryManage]: AuthSettingsWriteScope,
-  [WS_METHODS.botMemorySave]: AuthSettingsWriteScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
@@ -168,7 +145,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
-const decodeBotRemove = Schema.decodeUnknownSync(BotRemoveInput);
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -242,34 +218,6 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.showAiOpen)
     return [AuthAccessWriteScope, AuthPreviewOperateScope, AuthOrchestrationReadScope];
-  if (
-    method === WS_METHODS.botGitHubReviewMode ||
-    method === WS_METHODS.botGitHubConnect ||
-    method === WS_METHODS.botGitHubChange ||
-    method === WS_METHODS.botGitHubWebhook
-  )
-    return [
-      AuthSettingsWriteScope,
-      AuthProvidersManageScope,
-      AuthSourceControlWriteScope,
-      AuthOrchestrationOperateScope,
-    ];
-  if (
-    method === WS_METHODS.botAppsConfigure ||
-    method === WS_METHODS.botAppsCheck ||
-    method === WS_METHODS.botAppsDecide
-  )
-    return [AuthSettingsWriteScope, AuthProvidersManageScope, AuthOrchestrationOperateScope];
-  if (method === WS_METHODS.botGitHubPublish)
-    return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
-  if (method === WS_METHODS.botWorkspaceWrite)
-    return [AuthFilesystemReadScope, AuthFilesystemWriteScope, AuthSettingsWriteScope];
-  if (method === WS_METHODS.botsRemove)
-    return input !== undefined && decodeBotRemove(input).removeThreads
-      ? [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope]
-      : [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
-  if (method === WS_METHODS.botsSave || method === WS_METHODS.botsImportGrok)
-    return [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

@@ -103,6 +103,7 @@ it("advertises object inputs only for collaboration messaging and exposes no pro
     "t3_collaboration_peer_discuss",
     "t3_collaboration_peer_progress",
     "t3_collaboration_peer_roster",
+    "t3_collaboration_peer_stop",
     "t3_collaboration_post",
     "t3_collaboration_read",
   ]);

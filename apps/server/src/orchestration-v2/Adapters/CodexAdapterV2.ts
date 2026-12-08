@@ -169,7 +169,6 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { appContextDelivery } from "@t3tools/provider-core/server/appContext";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -8261,33 +8260,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               return updated;
             });
             const full = turnStartParams.additionalContext;
-            const seen = (yield* Ref.get(additionalContextByThread)).get(threadId);
-            const delivery =
-              full &&
-              Object.fromEntries(
-                Object.entries(full).flatMap(([key, value]) => {
-                  if (!key.startsWith("bot_")) return [[key, value]];
-                  const old = seen?.[key]?.value;
-                  return old === value.value
-                    ? []
-                    : [
-                        [
-                          key,
-                          { ...value, value: appContextDelivery({ key, text: value.value }, old) },
-                        ],
-                      ];
-                }),
-              );
             // Completion can remove the old context while turn/start is in flight.
             const previousTurns = new Map([
               ...(yield* Ref.get(settledTurns)),
               ...(yield* Ref.get(activeTurns)),
             ]);
             const started = yield* client
-              .request("turn/start", {
-                ...turnStartParams,
-                ...(delivery ? { additionalContext: delivery } : {}),
-              })
+              .request("turn/start", turnStartParams)
               .pipe(withAppServerDeadline("turn/start"));
             yield* Ref.update(additionalContextByThread, (current) => {
               const next = new Map(current);
@@ -8965,7 +8944,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 input: [
                   ...unsentNotes.map((entry) => ({
                     type: "text" as const,
-                    text: `<external_${entry.key}>${appContextDelivery(entry, sentContext?.[entry.key]?.value)}</external_${entry.key}>`,
+                    text: `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
                   })),
                   ...codexInput,
                 ],

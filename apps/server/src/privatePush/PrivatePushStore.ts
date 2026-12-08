@@ -629,7 +629,7 @@ const make = Effect.gen(function* () {
   const listMutedBots = Effect.gen(function* () {
     const rows = yield* sql<{
       payload: string;
-    }>`SELECT payload FROM private_push_muted_bots ORDER BY bot_key`;
+    }>`SELECT payload FROM private_push_muted_bots WHERE json_extract(payload, '$.target.kind') = 'openclaw' ORDER BY bot_key`;
     return yield* Effect.forEach(rows, (row) => Schema.decodeEffect(mutedBotJson)(row.payload));
   }).pipe(Effect.mapError(mapError("listMutedBots")));
   const setMutedBot = Effect.fn("PrivatePushStore.setMutedBot")(

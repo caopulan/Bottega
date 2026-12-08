@@ -50,7 +50,6 @@ import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as Threads from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Settings from "../../serverSettings.ts";
 import * as OpenClaw from "../openclaw/service.ts";
-import * as BotStore from "../BotStore.ts";
 import {
   CollaborationStore,
   collaborationFailure,
@@ -68,6 +67,7 @@ import {
   type DiscussionProgress,
 } from "./gatewayProtocol.ts";
 import { prepareRoomDelivery } from "./roomDelivery.ts";
+import { formatBotTitleContext, makeBotTitleGenerator } from "../botTitleGeneration.ts";
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(CollaborationCommandSchema));
 const encodeWorkerPost = Schema.encodeSync(Schema.fromJsonString(CollaborationWorkerPostSchema));
@@ -104,17 +104,24 @@ const make = Effect.gen(function* () {
   const peerLinks = yield* PeerLinks.PeerLinks;
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
-  const botStore = yield* BotStore.BotStore;
   const config = yield* ServerConfig.ServerConfig;
   const attachmentDeps = yield* Effect.context<
     ServerConfig.ServerConfig | DocumentText | FileSystem.FileSystem
   >();
   const settings = yield* Settings.ServerSettingsService;
+  const serviceScope = yield* Effect.scope;
+  const titleGenerator = yield* makeBotTitleGenerator;
+  const titlingRooms = new Set<string>();
   const lock = yield* Semaphore.make(1);
   const wake = yield* Queue.dropping<void>(1);
   const busyRooms = new Set<string>();
-  const gate = botStore.requireEnabled.pipe(
+  const gate = settings.getSettings.pipe(
     Effect.mapError(() => collaborationFailure("forbidden", "Enable Bots to use collaboration.")),
+    Effect.flatMap((s) =>
+      s.botsEnabled
+        ? Effect.void
+        : Effect.fail(collaborationFailure("forbidden", "Enable Bots to use collaboration.")),
+    ),
   );
   let channel: CollaborationDirectory["channel"] = {
     state: "offline",
@@ -399,16 +406,91 @@ const make = Effect.gen(function* () {
       expectedVersion,
     );
   });
+  const scheduleRoomAutoTitle = (input: {
+    readonly roomId: string;
+    readonly message: string;
+    readonly attachments: readonly ChatAttachment[];
+    readonly projectId: CollaborationRoom["projectId"];
+  }) => {
+    if (!titleGenerator.available || titlingRooms.has(input.roomId)) return Effect.void;
+    titlingRooms.add(input.roomId);
+    return titleGenerator
+      .generate({
+        message: input.message,
+        attachments: input.attachments,
+        projectId: input.projectId,
+        retry: true,
+      })
+      .pipe(
+        Effect.flatMap((title) =>
+          title
+            ? store
+                .renameRoom(input.roomId, title, "auto", true)
+                .pipe(Effect.flatMap((updated) => (updated ? store.changed : Effect.void)))
+            : Effect.void,
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logDebug("Collaboration room title generation skipped", cause),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            titlingRooms.delete(input.roomId);
+          }),
+        ),
+        Effect.forkIn(serviceScope),
+        Effect.asVoid,
+      );
+  };
+  const regenerateRoomTitle = Effect.fn("Collaboration.regenerateTitle")(function* (
+    roomId: string,
+  ) {
+    const snapshot = yield* store.snapshot({ roomId, limit: 30 });
+    if (snapshot.room.archived)
+      return yield* collaborationFailure("conflict", "Restore this chat before making changes.");
+    const context = formatBotTitleContext(
+      snapshot.messages.flatMap((entry) =>
+        entry.kind === "chat" && (entry.author.kind === "user" || entry.author.kind === "bot")
+          ? [
+              {
+                role: entry.author.kind === "user" ? ("user" as const) : ("assistant" as const),
+                text: entry.text,
+              },
+            ]
+          : [],
+      ),
+    );
+    const uploads = snapshot.messages.flatMap((entry) => entry.uploads ?? []).slice(0, 6);
+    if (!context && uploads.length === 0)
+      return yield* collaborationFailure("invalid", "This chat has no messages to title yet.");
+    const nextTitle = yield* titleGenerator
+      .generate({
+        message: context,
+        attachments: uploads,
+        projectId: snapshot.room.projectId,
+        previousTitle: snapshot.room.title,
+      })
+      .pipe(
+        Effect.mapError(() =>
+          collaborationFailure("unavailable", "Could not generate a title for this chat."),
+        ),
+      );
+    if (nextTitle) {
+      yield* store.renameRoom(roomId, nextTitle, "auto");
+      yield* store.changed;
+    }
+    return { roomId };
+  });
   const command = Effect.fn("Collaboration.command")(function* (input: CollaborationCommand) {
     yield* gate;
     if (input.kind === "stop") return yield* stop(input);
+    if (input.kind === "regenerateTitle") return yield* regenerateRoomTitle(input.roomId);
     const target = yield* lock.withPermit(
       Effect.gen(function* () {
         const signature = encodeCommand(input);
         const requestId = "requestId" in input ? input.requestId : undefined;
         if (requestId) {
           const previous = yield* store.ensureRequest(requestId, signature);
-          if (previous) return { roomId: previous, refresh: null };
+          if (previous) return { roomId: previous, refresh: null, autoTitle: null };
         }
         const agents = "agents" in input ? yield* verifiedAgents(input.agents) : [];
         const linkedWorker = input.kind === "attach" ? yield* worker(input.threadId) : null;
@@ -419,12 +501,26 @@ const make = Effect.gen(function* () {
         ) {
           return yield* collaborationFailure("missing", "Project no longer exists.");
         }
-        const roomId =
-          input.kind === "create"
-            ? yield* collaborationId("chat", environmentId, input.requestId)
-            : input.kind === "attach"
-              ? yield* collaborationId("worker", environmentId, input.threadId)
-              : input.roomId;
+        let roomId: string;
+        if (input.kind === "create") {
+          roomId = yield* collaborationId("chat", environmentId, input.requestId);
+        } else if (input.kind === "attach") {
+          const existingWorkerRoom = yield* store.findWorkerRoomId(input.threadId);
+          if (existingWorkerRoom) {
+            roomId = existingWorkerRoom;
+          } else {
+            const defaultWorkerRoom = yield* collaborationId(
+              "worker",
+              environmentId,
+              input.threadId,
+            );
+            roomId = (yield* store.roomExists(defaultWorkerRoom))
+              ? yield* collaborationId("worker", environmentId, input.threadId, input.requestId)
+              : defaultWorkerRoom;
+          }
+        } else {
+          roomId = input.roomId;
+        }
         let uploads: readonly ChatAttachment[] = [];
         if ((input.kind === "attach" || input.kind === "send") && input.attachments?.length) {
           const current = input.kind === "send" ? yield* activeRoom(roomId) : null;
@@ -457,24 +553,33 @@ const make = Effect.gen(function* () {
         }
         return yield* store.sql.withTransaction(
           Effect.gen(function* () {
+            let newlyCreated = false;
             if (input.kind === "create") {
-              yield* store.createRoom({
+              newlyCreated = (yield* store.createRoom({
                 id: roomId,
                 title: input.title,
                 projectId: input.projectId,
                 workerThreadId: null,
-              });
+                titleSource: input.autoTitle ? null : "manual",
+              })).created;
             } else if (input.kind === "attach" && linkedWorker) {
-              yield* store.createRoom({
+              newlyCreated = (yield* store.createRoom({
                 id: roomId,
                 title: linkedWorker.title.slice(0, 200),
                 projectId: linkedWorker.projectId,
                 workerThreadId: linkedWorker.id,
-              });
+                titleSource: null,
+              })).created;
             }
             const current =
               input.kind === "archive" ? yield* store.readRoom(roomId) : yield* activeRoom(roomId);
             let refresh: ThreadId | null = null;
+            let autoTitle: {
+              readonly roomId: string;
+              readonly message: string;
+              readonly attachments: readonly ChatAttachment[];
+              readonly projectId: CollaborationRoom["projectId"];
+            } | null = null;
             switch (input.kind) {
               case "create":
               case "attach":
@@ -493,6 +598,12 @@ const make = Effect.gen(function* () {
                 }
                 if (input.kind === "create" && input.settings) {
                   yield* settingsForMembers(yield* store.readRoom(roomId), input.settings, 0);
+                } else if (input.kind === "attach" && newlyCreated && agents.length === 1) {
+                  yield* settingsForMembers(
+                    yield* store.readRoom(roomId),
+                    { ...defaultCollaborationSettings, replies: { kind: "all" } },
+                    0,
+                  );
                 }
                 if (current.workerThreadId !== null && invited.length > 0) {
                   const shell = yield* worker(current.workerThreadId);
@@ -535,6 +646,14 @@ const make = Effect.gen(function* () {
                     })
                   ) {
                     yield* store.enqueue(messageId, discussionRecipients(withMembers, mentions));
+                    if (yield* store.titleEligible(roomId)) {
+                      autoTitle = {
+                        roomId,
+                        message: input.text ?? "",
+                        attachments: uploads,
+                        projectId: withMembers.projectId,
+                      };
+                    }
                   }
                 }
                 yield* store.touchRoom(roomId);
@@ -576,7 +695,11 @@ const make = Effect.gen(function* () {
                 yield* settingsForMembers(current, input.settings, input.expectedVersion);
                 break;
               case "rename": {
-                yield* store.sql`UPDATE collaboration_rooms SET title=${input.title},updated_at=${yield* Clock.currentTimeMillis} WHERE id=${roomId}`;
+                yield* store.renameRoom(roomId, input.title, "manual");
+                break;
+              }
+              case "promote": {
+                yield* store.promoteRoom(roomId);
                 break;
               }
               case "archive":
@@ -628,17 +751,26 @@ const make = Effect.gen(function* () {
                   })
                 ) {
                   yield* store.enqueue(id, recipients);
+                  if (yield* store.titleEligible(roomId)) {
+                    autoTitle = {
+                      roomId,
+                      message: input.text,
+                      attachments: uploads,
+                      projectId: current.projectId,
+                    };
+                  }
                 }
                 break;
               }
             }
             if (requestId) yield* store.recordRequest(requestId, signature, roomId);
-            return { roomId, refresh };
+            return { roomId, refresh, autoTitle };
           }),
         );
       }),
     );
     yield* changed;
+    if (target.autoTitle) yield* scheduleRoomAutoTitle(target.autoTitle);
     if (target.refresh) yield* refreshWorker(target.refresh);
     return { roomId: target.roomId };
   });
@@ -869,7 +1001,7 @@ const make = Effect.gen(function* () {
       discussion: RoomDeliveryInput,
     ): Effect.Effect<RoomDeliveryResult, OpenClawError | CollaborationError> =>
       discussion.policy === "agent-tools"
-        ? local && current.workerThreadId === null
+        ? local
           ? openClaw
               .chatInRoom(recipient.agent.bindingId, discussion)
               .pipe(Effect.mapError(OpenClaw.toError))

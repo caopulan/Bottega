@@ -735,3 +735,22 @@ it("requests an artifact from its exact native session and accepts only signed h
   expect(openClawAttachmentDownload(base, { url: "//other.example/secret" }, part)).toBeNull();
   expect(openClawAttachmentDownload(base, { url: "javascript:alert(1)" }, part)).toBeNull();
 });
+
+it("applies T3-managed sidebar titles to independent OpenClaw conversations without overriding Main", () => {
+  const mainKey = "agent:main:main";
+  const chatKey = `agent:main:t3-chat-${"a".repeat(64)}`;
+  const rows = openClawSessionRows(
+    mainKey,
+    [
+      { key: mainKey, title: "Gateway main", sessionId: "s0", updatedAt: 10, active: false },
+      { key: chatKey, title: "Raw first sentence", sessionId: "s1", updatedAt: 20, active: false },
+    ],
+    undefined,
+    [
+      { key: mainKey, pinned: true, settled: false, title: "Ignored main title" },
+      { key: chatKey, pinned: null, settled: false, title: "Generated short title" },
+    ],
+  );
+  expect(rows.find((row) => row.key === mainKey)?.title).toBe("main");
+  expect(rows.find((row) => row.key === chatKey)?.title).toBe("Generated short title");
+});

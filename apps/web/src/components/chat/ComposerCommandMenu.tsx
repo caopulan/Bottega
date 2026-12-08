@@ -52,14 +52,6 @@ export type ComposerCommandItem =
     }
   | {
       id: string;
-      type: "bot";
-      botId: string;
-      label: string;
-      description: string;
-      mentionOnly?: boolean;
-    }
-  | {
-      id: string;
       type: "path";
       path: string;
       pathKind: ProjectEntry["kind"];
@@ -341,7 +333,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           theme={props.resolvedTheme}
         />
       ) : null}
-      {props.item.type === "openclaw" || props.item.type === "bot" ? (
+      {props.item.type === "openclaw" ? (
         <BotIcon aria-hidden className="size-4 shrink-0 text-secondary-label" />
       ) : null}
       {props.item.type === "thread" ? (

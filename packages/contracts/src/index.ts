@@ -73,8 +73,6 @@ export * from "./scheduledTask.ts";
 export * from "./milestones.ts";
 export * from "./workflow.ts";
 export * from "./bots.ts";
-export * from "./grokBotImport.ts";
-export * from "./botGitHub.ts";
 export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";
 export * from "./rpc.ts";

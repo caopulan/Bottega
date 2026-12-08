@@ -110,6 +110,10 @@ export function CollaborationRoomSubsession({
   const gt = useGT();
   const selected = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   const { isMobile, setOpenMobile } = useSidebarMobile();
+  const roomCommand = serverEnvironment.collaborationCommand;
+  const allowed = useAtomValue(roomCommand.permissionAtom(environmentId));
+  const runRoomCommand = useAtomCommand(roomCommand);
+  const [busy, setBusy] = useState(false);
   const active = selected?.room === room.id && selected.env === environmentId;
   const running = collaborationRoomRunning(room);
   return (
@@ -118,6 +122,42 @@ export function CollaborationRoomSubsession({
       search={{ env: environmentId, room: room.id }}
       aria-current={active ? "page" : undefined}
       onClick={isMobile ? () => setOpenMobile(false) : undefined}
+      onContextMenu={(event) => {
+        const api = readLocalApi();
+        if (!api || !allowed) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void settlePromise(() =>
+          api.contextMenu.show<"promote" | "regenerateTitle">(
+            [
+              {
+                id: "promote",
+                label: gt("Move to top level"),
+                icon: "folder-tree",
+                disabled: busy,
+              },
+              {
+                id: "regenerateTitle",
+                label: gt("Regenerate title"),
+                icon: "refresh-cw",
+                disabled: busy,
+              },
+            ],
+            { x: event.clientX, y: event.clientY },
+            contextMenuSourceOf(event),
+          ),
+        ).then(async (result) => {
+          if (result._tag !== "Success" || !result.value) return;
+          setBusy(true);
+          await runRoomCommand({
+            environmentId,
+            input:
+              result.value === "promote"
+                ? { kind: "promote", roomId: room.id }
+                : { kind: "regenerateTitle", roomId: room.id },
+          }).finally(() => setBusy(false));
+        });
+      }}
       className={cn(
         sidebarSessionSurfaceClassName({ active }),
         sidebarSessionCompactClassName("compact"),
@@ -204,6 +244,7 @@ export function ProjectBotConversationRow({
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const directCommand = serverEnvironment.openClawProjectSessionSettle;
+  const operateDirect = serverEnvironment.openClawOperate;
   const roomCommand = serverEnvironment.collaborationCommand;
   const allowed = useAtomValue(
     row.kind === "room"
@@ -211,6 +252,7 @@ export function ProjectBotConversationRow({
       : directCommand.permissionAtom(row.environmentId),
   );
   const settleDirect = useAtomCommand(directCommand);
+  const runOperateDirect = useAtomCommand(operateDirect);
   const settleRoom = useAtomCommand(roomCommand);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -396,24 +438,57 @@ export function ProjectBotConversationRow({
         }}
         onContextMenu={(event) => {
           const api = readLocalApi();
-          if (!api || !canTriage) return;
+          if (!api || !allowed) return;
           event.preventDefault();
           event.stopPropagation();
           void settlePromise(() =>
-            api.contextMenu.show(
+            api.contextMenu.show<"triage" | "regenerateTitle">(
               [
+                ...(canTriage
+                  ? [
+                      {
+                        id: "triage" as const,
+                        label: actionLabel,
+                        icon: settled ? "undo" : "check",
+                        disabled: busy,
+                      },
+                    ]
+                  : []),
                 {
-                  id: "triage",
-                  label: actionLabel,
-                  icon: settled ? "undo" : "check",
+                  id: "regenerateTitle" as const,
+                  label: gt("Regenerate title"),
+                  icon: "refresh-cw",
                   disabled: busy,
                 },
               ],
               { x: event.clientX, y: event.clientY },
               contextMenuSourceOf(event),
             ),
-          ).then((result) => {
-            if (result._tag === "Success" && result.value === "triage") void triage();
+          ).then(async (result) => {
+            if (result._tag !== "Success" || !result.value) return;
+            if (result.value === "triage") {
+              void triage();
+              return;
+            }
+            setBusy(true);
+            const command =
+              row.kind === "room"
+                ? settleRoom({
+                    environmentId: row.environmentId,
+                    input: { kind: "regenerateTitle", roomId: row.room.id },
+                  })
+                : runOperateDirect({
+                    environmentId: row.environmentId,
+                    input: {
+                      kind: "regenerateTitle",
+                      bindingId: row.session.bindingId,
+                      agentId: row.session.agentId,
+                      sessionKey: row.session.sessionKey,
+                    },
+                  });
+            await command.finally(() => {
+              setBusy(false);
+            });
           });
         }}
       >

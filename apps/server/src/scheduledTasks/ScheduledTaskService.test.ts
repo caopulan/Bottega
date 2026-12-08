@@ -130,6 +130,8 @@ it.effect("loads only due tasks and skips corrupt due rows without decoding sett
     ]) {
       yield* insertRow(sql, { ...row, prompt: secret }, now);
     }
+    yield* insertRow(sql, { id: "native-bot", next: now, enabled: 1, status: "never" }, now);
+    yield* sql`UPDATE scheduled_tasks SET bot_id = 'retired' WHERE task_id = 'native-bot'`;
     const warnings: unknown[] = [];
     const tasks = yield* ScheduledTaskService.listDueTasks(DateTime.makeUnsafe(now)).pipe(
       Effect.provide(

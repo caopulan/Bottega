@@ -147,10 +147,10 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
           {gt("Connect OpenClaw")}
         </Button>
       )}
-      {(search.view === "gateway" || (search.view === "settings" && !search.bot)) && data && (
+      {(search.view === "gateway" || search.view === "settings") && data && (
         <OpenClawConnection env={env} directory={data} close={close} />
       )}
-      {(search.view === "new-agent" || search.view === "create") && data && (
+      {search.view === "new-agent" && data && (
         <OpenClawAddAgent env={env} directory={data} close={close} />
       )}
       {search.view === "new-room" &&

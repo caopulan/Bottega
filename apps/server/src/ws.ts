@@ -147,12 +147,10 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
-import { botRpc, optionalRpc } from "./bots/botRpc.ts";
-import * as BotGitHub from "./bots/BotGitHub.ts";
+import { optionalRpc } from "./bots/botRpc.ts";
 import * as OpenClawBots from "./bots/openclaw/service.ts";
 import * as Collaboration from "./bots/collaboration/service.ts";
 import { toCollaborationError } from "./bots/collaboration/store.ts";
-import * as Bots from "./bots/BotService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
@@ -1566,11 +1564,6 @@ export const layerWsRpc = (
         yield* Effect.serviceOption(Collaboration.CollaborationService),
         toCollaborationError,
       );
-      const bots = botRpc(yield* Effect.serviceOption(Bots.BotService), Bots.toBotError);
-      const botGitHub = botRpc(
-        yield* Effect.serviceOption(BotGitHub.BotGitHub),
-        BotGitHub.toGitHubError,
-      );
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -2059,16 +2052,10 @@ export const layerWsRpc = (
             ? {}
             : { managedPolicy: serverSettings.managedPolicy }),
           shellResumeCompletionMarker: true,
-          bots: bots.available,
-          botWorkspaces: bots.available,
+          bots: openClaw.available,
           openClawBots: openClaw.available,
           openClawConversationControls: openClaw.available,
           openClawCollaboration: collaboration.available,
-          botChatSessions: bots.available,
-          botChatWorkspaces: bots.available,
-          botAppearance: bots.available,
-          botGrokImport: bots.available,
-          botAutomaticMemory: bots.available,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
           threadContextSources: true,
@@ -2546,48 +2533,6 @@ export const layerWsRpc = (
           ),
         [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
           providerSessionManager.subscribePromptSuggestion(input.threadId),
-        [WS_METHODS.botGitHubList]: (input) =>
-          botGitHub.query((service) => service.list(input.botId)),
-        [WS_METHODS.botGitHubReview]: (input) =>
-          botGitHub.query((service) => service.review(input)),
-        [WS_METHODS.botGitHubReviewMode]: (input) =>
-          botGitHub.command((service) => service.reviewMode(input)),
-        [WS_METHODS.botGitHubConnect]: (input) =>
-          botGitHub.command((service) => service.connect(input)),
-        [WS_METHODS.botGitHubChange]: (input) =>
-          botGitHub.command((service) => service.change(input)),
-        [WS_METHODS.botGitHubWebhook]: (input) =>
-          botGitHub.command((service) => service.endpoint(input)),
-        [WS_METHODS.botGitHubDraft]: (input) =>
-          botGitHub.command((service) => service.saveDraft(input)),
-        [WS_METHODS.botGitHubPublish]: (input) =>
-          botGitHub.command((service) => service.publish(input)),
-        [WS_METHODS.botWorkSource]: (input) =>
-          bots.query((service) => service.source(input.threadId)),
-        [WS_METHODS.botsSchedule]: (input) =>
-          bots.command((service) =>
-            service
-              .schedule(input)
-              .pipe(Effect.provideService(ScheduledTasks.ScheduledTaskService, scheduledTasks)),
-          ),
-        [WS_METHODS.botsDirectory]: (input) => bots.query((service) => service.directory(input)),
-        [WS_METHODS.botsProfile]: (input) => bots.stream((s) => s.watchProfile(input.botId)),
-        [WS_METHODS.botRemovalPlan]: (input) =>
-          bots.query((service) => service.removalPlan(input.botId)),
-        [WS_METHODS.botsRemove]: (input) => bots.command((service) => service.remove(input)),
-        [WS_METHODS.botsImportGrok]: (input) => bots.command((s) => s.importGrok(input)),
-        [WS_METHODS.botsSave]: (input) => bots.command((service) => service.save(input)),
-        [WS_METHODS.botAppsList]: (input) =>
-          bots.query((service) => service.apps.list(input.botId)),
-        [WS_METHODS.botAppsConfigure]: (input) =>
-          bots.command((service) => service.apps.configure(input)),
-        [WS_METHODS.botAppsCheck]: (input) =>
-          bots.command((service) => service.apps.check(input.botId, input.appId)),
-        [WS_METHODS.botAppsRequests]: (input) =>
-          bots.query((service) => service.apps.requests(input.botId)),
-        [WS_METHODS.botAppsDecide]: (input) =>
-          bots.command((service) => service.apps.decide(input)),
-        [WS_METHODS.botChats]: (input) => bots.query((s) => s.sessions(input)),
         [WS_METHODS.openClawDirectory]: () => openClaw.stream((s) => s.directory()),
         [WS_METHODS.openClawSessions]: (input) => openClaw.stream((s) => s.sessions(input)),
         [WS_METHODS.openClawChat]: (input) =>
@@ -2619,47 +2564,6 @@ export const layerWsRpc = (
         [WS_METHODS.collaborationCommand]: (input) =>
           collaboration.command((s) => s.command(input)),
         [WS_METHODS.collaborationDecide]: (input) => collaboration.command((s) => s.decide(input)),
-        [WS_METHODS.botChatCreate]: (input) => bots.command((s) => s.createChat(input)),
-        [WS_METHODS.botsHome]: (input) => bots.command((service) => service.home(input.botId)),
-        [WS_METHODS.botWorkList]: (input) => bots.query((service) => service.list(input)),
-        [WS_METHODS.botWorkDetail]: (input) => bots.query((service) => service.detail(input)),
-        [WS_METHODS.botWorkSubmit]: (input) => bots.command((service) => service.submit(input)),
-        [WS_METHODS.botWorkAnswer]: (input) => bots.command((service) => service.answer(input)),
-        [WS_METHODS.botWorkAct]: (input) => bots.command((service) => service.act(input)),
-        [WS_METHODS.botProposals]: (input) => bots.query((service) => service.proposals(input)),
-        [WS_METHODS.botDecideMemory]: (input) => bots.command((service) => service.decide(input)),
-        [WS_METHODS.botWorkspaceList]: (input) =>
-          bots.stream((s) =>
-            s.workspace.observe(
-              input.botId,
-              input.directory ?? "",
-              s.workspace.list(input),
-              undefined,
-              s.workspaceUpdates(input.botId),
-            ),
-          ),
-        [WS_METHODS.botWorkspaceRead]: (input) =>
-          bots.stream((s) =>
-            s.workspace.observe(
-              input.botId,
-              input.path.split("/").slice(0, -1).join("/"),
-              s.workspace.read(input),
-              input.path.split("/").at(-1),
-              s.workspaceUpdates(input.botId),
-            ),
-          ),
-        [WS_METHODS.botWorkspaceWrite]: (input) =>
-          bots.command((s) =>
-            s.requireEnabled.pipe(
-              Effect.andThen(s.workspace.write(input)),
-              Effect.andThen(s.changed),
-            ),
-          ),
-        [WS_METHODS.botMemoryStatus]: (input) => bots.query((s) => s.maintenance.status(input)),
-        [WS_METHODS.botMemoryManage]: (input) => bots.command((s) => s.maintenance.manage(input)),
-        [WS_METHODS.botMemoryRead]: (input) => bots.stream((s) => s.watchMemory(input)),
-        [WS_METHODS.botMemorySave]: (input) =>
-          bots.command((service) => service.saveMemory(input, currentSessionId)),
         [WS_METHODS.workflowsSubscribe]: (input) =>
           input.changes === true ? workflows.watch : Workflows.wholeLists(workflows.watch),
         [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,

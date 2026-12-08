@@ -179,10 +179,10 @@ function isAgentBusyPromptError(error: EffectAcpErrors.AcpError): boolean {
 
 type AcpAppContextEntry = NonNullable<
   ProviderAdapter.ProviderAdapterV2TurnInput["appContext"]
->[number] & { readonly delivery?: string };
+>[number];
 
 function formatAcpAppContextEntry(entry: AcpAppContextEntry): string {
-  return `<external_${entry.key}>${entry.delivery ?? entry.text}</external_${entry.key}>`;
+  return `<external_${entry.key}>${entry.text}</external_${entry.key}>`;
 }
 
 function unsentAcpAppContext(

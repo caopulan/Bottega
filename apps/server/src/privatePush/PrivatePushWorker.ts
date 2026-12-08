@@ -22,7 +22,6 @@ import * as OpenClawBots from "../bots/openclaw/service.ts";
 import * as CollaborationStore from "../bots/collaboration/store.ts";
 import { makeOpenClawAlerts, makeCollaborationAlerts, makeUsageAlerts } from "./OtherAlerts.ts";
 import { makeThreadAlerts } from "./ThreadAlerts.ts";
-import * as BotMainMessageSource from "./BotMainMessageSource.ts";
 
 const SYNC_COALESCE_DELAY = Duration.millis(750);
 
@@ -56,7 +55,6 @@ function isRelevantDomainEvent(event: OrchestrationV2DomainEvent): boolean {
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const privatePush = yield* PrivatePushService.PrivatePushService;
-    const botSource = yield* BotMainMessageSource.BotMainMessageSource;
     const orchestrator = yield* OrchestratorV2.OrchestratorV2;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
@@ -234,7 +232,7 @@ export const layer = Layer.effectDiscard(
     yield* forkParked(Stream.runForEach(usageLimitSources.streamChanges, () => scheduleSync));
     yield* forkParked(
       privatePush.botMessageSubscriptions.pipe(
-        Stream.switchMap((enabled) => (enabled ? botSource.messages : Stream.empty)),
+        Stream.switchMap((enabled) => (enabled ? openClaw.mainMessages : Stream.empty)),
         Stream.runForEach(privatePush.enqueueBotMessage),
         Effect.retry({ schedule: Schedule.spaced("5 seconds") }),
       ),

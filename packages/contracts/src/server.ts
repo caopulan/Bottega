@@ -729,20 +729,15 @@ export const ServerConfig = Schema.Struct({
   /** Present when an administrator's policy file manages this environment. */
   managedPolicy: Schema.optionalKey(ManagedPolicySummary),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
+  /** Older clients require both flags to show their OpenClaw workspace. */
+  bots: Schema.optionalKey(Schema.Boolean),
+  openClawBots: Schema.optionalKey(Schema.Boolean),
+  openClawConversationControls: Schema.optionalKey(Schema.Boolean),
+  openClawCollaboration: Schema.optionalKey(Schema.Boolean),
   /**
    * The shell can leave idle subagent children out of snapshots (`omitIdleSubagents`), and
    * `getThreadFamily` and `getWorktreeThreadIds` serve the rows it leaves out.
    */
-  bots: Schema.optionalKey(Schema.Boolean),
-  botWorkspaces: Schema.optionalKey(Schema.Boolean),
-  openClawBots: Schema.optionalKey(Schema.Boolean),
-  openClawConversationControls: Schema.optionalKey(Schema.Boolean),
-  openClawCollaboration: Schema.optionalKey(Schema.Boolean),
-  botChatSessions: Schema.optionalKey(Schema.Boolean),
-  botChatWorkspaces: Schema.optionalKey(Schema.Boolean),
-  botAppearance: Schema.optionalKey(Schema.Boolean),
-  botGrokImport: Schema.optionalKey(Schema.Boolean),
-  botAutomaticMemory: Schema.optionalKey(Schema.Boolean),
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
   threadContextExplorer: Schema.optionalKey(Schema.Boolean),

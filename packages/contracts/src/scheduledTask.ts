@@ -245,7 +245,8 @@ export function scheduledTaskThreadMode(
 }
 
 export const ScheduledTask = Schema.Struct({
-  botId: Schema.optional(TrimmedNonEmptyString),
+  // Older servers may return native Bot schedules. Skip those entries when decoding a list.
+  botId: Schema.optional(Schema.Null),
   id: ScheduledTaskId,
   title: TrimmedNonEmptyString,
   prompt: TrimmedNonEmptyString,
@@ -284,7 +285,8 @@ export const ScheduledTaskListResult = Schema.Struct({
 export type ScheduledTaskListResult = typeof ScheduledTaskListResult.Type;
 
 export const ScheduledTaskUpsertInput = Schema.Struct({
-  botId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  // Reject retired destinations from older clients before a task can be routed to a thread.
+  botId: Schema.optional(Schema.Null),
   id: Schema.optional(ScheduledTaskId),
   requireExisting: Schema.optional(Schema.Boolean).annotate({
     description:

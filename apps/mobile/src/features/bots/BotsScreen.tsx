@@ -17,18 +17,6 @@ import { OpenClawBotMenu } from "./OpenClawBotMenu";
 import { Notice } from "./openclaw/controls";
 type Params = {
   environmentId: string;
-  botId?: string;
-  itemId?: string;
-  fromChat?: boolean;
-  view?:
-    | "import"
-    | "create"
-    | "settings"
-    | "memory"
-    | "automation"
-    | "files"
-    | "items"
-    | "connectors";
 };
 
 export function BotsScreen({ preferredEnvironment }: { preferredEnvironment?: string } = {}) {

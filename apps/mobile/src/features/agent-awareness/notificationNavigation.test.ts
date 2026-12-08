@@ -7,7 +7,6 @@ import {
   extractAgentNotificationDeepLink,
   notificationTargetsScreen,
   routeAgentNotificationResponseOnce,
-  threadDeepLinkOnScreen,
 } from "./notificationPayload";
 
 function responseWithData(data: Record<string, unknown>, identifier = "notification-1") {
@@ -82,42 +81,19 @@ it("opens and suppresses new alert targets only on their matching screens", () =
 });
 
 describe("extractAgentNotificationDeepLink", () => {
-  it("opens the exact bot item from a notification on both warm and cold navigation", () => {
-    const link = "/bots/build%20host/review/item-42";
+  it("ignores retired native bot destinations", () => {
+    expect(
+      extractAgentNotificationDeepLink(responseWithData({ deepLink: "/bots/env/review/item" })),
+    ).toBeNull();
     expect(
       extractAgentNotificationDeepLink(
-        responseWithData({ deepLink: link, environmentId: "another", threadId: "other" }),
+        responseWithData({
+          kind: "bot.message",
+          environmentId: "env",
+          target: { kind: "bot", botId: "review", threadId: "bot-home:review" },
+        }),
       ),
-    ).toBe(link);
-    expect(threadDeepLinkOnScreen(link)).toBe(link);
-    for (const invalid of [
-      "/bots/env/%2e%2e/item",
-      "/bots/env/bot/item?other=1",
-      "/bots/env/bot/a%2Fb",
-      "/bots/env/bot/",
-    ]) {
-      expect(extractAgentNotificationDeepLink(responseWithData({ deepLink: invalid }))).toBeNull();
-    }
-  });
-
-  it("opens the native bot's home and only quiets that conversation in its own environment", () => {
-    const notification = responseWithData({
-      kind: "bot.message",
-      environmentId: "Mac A",
-      target: { kind: "bot", botId: "review", threadId: "bot-home:review" },
-    });
-    expect(extractAgentNotificationDeepLink(notification)).toBe(
-      "/threads/Mac%20A/bot-home%3Areview?botId=review",
-    );
-    expect(
-      notificationTargetsScreen(notification, "/threads/Mac%20A/bot-home:review?botId=review"),
-    ).toBe(true);
-    expect(
-      notificationTargetsScreen(notification, "/threads/Mac%20B/bot-home:review?botId=review"),
-    ).toBe(false);
-    expect(notificationTargetsScreen(notification, "/threads/Mac%20A/subchat?botId=review")).toBe(
-      false,
-    );
+    ).toBeNull();
   });
 
   it("opens a custom OpenClaw main key and keeps other sessions and bindings audible", () => {

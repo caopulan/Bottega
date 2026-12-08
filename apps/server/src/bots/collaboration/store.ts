@@ -277,11 +277,50 @@ const make = Effect.gen(function* () {
     title: string;
     projectId: ProjectId | null;
     workerThreadId: ThreadId | null;
+    titleSource?: "manual" | "auto" | null;
   }) {
     const now = yield* Clock.currentTimeMillis;
-    yield* sql`INSERT INTO collaboration_rooms(id,title,project_id,worker_thread_id,created_at,updated_at)
-      VALUES(${input.id},${input.title},${input.projectId},${input.workerThreadId},${now},${now}) ON CONFLICT(id) DO NOTHING`;
-    return yield* readRoom(input.id);
+    const titleSource = input.titleSource === undefined ? null : input.titleSource;
+    const inserted =
+      yield* sql`INSERT INTO collaboration_rooms(id,title,title_source,project_id,worker_thread_id,created_at,updated_at)
+      VALUES(${input.id},${input.title},${titleSource},${input.projectId},${input.workerThreadId},${now},${now}) ON CONFLICT(id) DO NOTHING RETURNING id`;
+    return { room: yield* readRoom(input.id), created: inserted.length > 0 };
+  });
+  const findWorkerRoomId = Effect.fn("CollaborationStore.findWorkerRoomId")(function* (
+    threadId: ThreadId,
+  ) {
+    const [row] = yield* sql<{ id: string }>`SELECT id FROM collaboration_rooms
+      WHERE worker_thread_id=${threadId} ORDER BY archived ASC, updated_at DESC, id LIMIT 1`;
+    return row?.id ?? null;
+  });
+  const roomExists = Effect.fn("CollaborationStore.roomExists")(function* (roomId: string) {
+    const [row] = yield* sql<{ id: string }>`SELECT id FROM collaboration_rooms WHERE id=${roomId}`;
+    return row !== undefined;
+  });
+  const titleEligible = Effect.fn("CollaborationStore.titleEligible")(function* (roomId: string) {
+    const [row] = yield* sql<{
+      titleSource: string | null;
+    }>`SELECT title_source AS titleSource FROM collaboration_rooms WHERE id=${roomId}`;
+    return row !== undefined && row.titleSource === null;
+  });
+  const renameRoom = Effect.fn("CollaborationStore.renameRoom")(function* (
+    roomId: string,
+    title: string,
+    source: "manual" | "auto",
+    onlyIfAutoEligible = false,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const rows = onlyIfAutoEligible
+      ? yield* sql`UPDATE collaboration_rooms SET title=${title},title_source=${source}
+          WHERE id=${roomId} AND title_source IS NULL RETURNING id`
+      : yield* sql`UPDATE collaboration_rooms SET title=${title},title_source=${source},updated_at=${now}
+          WHERE id=${roomId} RETURNING id`;
+    return rows.length > 0;
+  });
+  const promoteRoom = Effect.fn("CollaborationStore.promoteRoom")(function* (roomId: string) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`UPDATE collaboration_rooms SET worker_thread_id=NULL,updated_at=${now} WHERE id=${roomId}`;
+    yield* sql`UPDATE collaboration_proposals SET state='cancelled',resolved_at=${now} WHERE room_id=${roomId} AND state='pending'`;
   });
   const upsertMember = Effect.fn("CollaborationStore.upsertMember")(function* (
     roomId: string,
@@ -582,6 +621,11 @@ const make = Effect.gen(function* () {
     ensureRequest,
     recordRequest,
     createRoom,
+    findWorkerRoomId,
+    roomExists,
+    titleEligible,
+    renameRoom,
+    promoteRoom,
     configure,
     upsertMember,
     touchRoom,

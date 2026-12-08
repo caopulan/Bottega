@@ -158,37 +158,30 @@ describe("sending from a project composer", () => {
       expect(projectBotDispatchBlock(route, { ...good, editing: true })).toBe("editing");
     }
   });
-  it("distinguishes native single-agent send and collaboration-channel file capabilities", () => {
+  it("routes both single-bot and multi-bot mentions through collaboration room capabilities", () => {
     const old = { ...good, roomUploads: false, directUploads: false };
-    expect(projectBotDispatchBlock(one, old)).toBeNull();
-    expect(projectBotDispatchBlock(room, old)).toBeNull();
-    expect(projectBotDispatchBlock(one, { ...old, attachmentCount: 1 })).toBe("attachments");
-    expect(projectBotDispatchBlock(room, { ...good, roomState: "missing" })).toBe("room");
-    expect(projectBotDispatchBlock(room, { ...good, canCreateRoom: false })).toBe("room");
-    expect(
-      projectBotDispatchBlock(room, {
-        ...good,
-        attachmentCount: 1,
-        roomUploads: false,
-        directUploads: true,
-      }),
-    ).toBe("attachments");
-    expect(
-      projectBotDispatchBlock(room, {
-        ...good,
-        attachmentCount: 1,
-        roomUploads: true,
-        directUploads: false,
-      }),
-    ).toBeNull();
-    expect(
-      projectBotDispatchBlock(one, {
-        ...good,
-        attachmentCount: 1,
-        directUploads: true,
-        roomUploads: false,
-      }),
-    ).toBeNull();
+    for (const route of [one, room]) {
+      expect(projectBotDispatchBlock(route, old)).toBeNull();
+      expect(projectBotDispatchBlock(route, { ...old, attachmentCount: 1 })).toBe("attachments");
+      expect(projectBotDispatchBlock(route, { ...good, roomState: "missing" })).toBe("room");
+      expect(projectBotDispatchBlock(route, { ...good, canCreateRoom: false })).toBe("room");
+      expect(
+        projectBotDispatchBlock(route, {
+          ...good,
+          attachmentCount: 1,
+          roomUploads: false,
+          directUploads: true,
+        }),
+      ).toBe("attachments");
+      expect(
+        projectBotDispatchBlock(route, {
+          ...good,
+          attachmentCount: 1,
+          roomUploads: true,
+          directUploads: false,
+        }),
+      ).toBeNull();
+    }
   });
   it("retains a newer draft when text or just attachments changed during delivery", () => {
     const sent = projectBotDraftSignature("Review", [{ id: "one" }]);

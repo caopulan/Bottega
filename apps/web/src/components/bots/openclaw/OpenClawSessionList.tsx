@@ -148,7 +148,7 @@ export function OpenClawSessionList({
           ? { x: event.clientX, y: event.clientY }
           : { x: rect.right, y: rect.bottom };
       void settlePromise(() =>
-        api.contextMenu.show<typeof OpenClawOrganizeConversation.Type.action>(
+        api.contextMenu.show<typeof OpenClawOrganizeConversation.Type.action | "regenerateTitle">(
           [
             {
               id: row.pinned ? "unpin" : "pin",
@@ -160,6 +160,15 @@ export function OpenClawSessionList({
               label: row.settled ? gt("Un-settle thread") : gt("Settle thread"),
               icon: row.settled ? "undo" : "check",
             },
+            ...(!isMain
+              ? [
+                  {
+                    id: "regenerateTitle" as const,
+                    label: gt("Regenerate title"),
+                    icon: "refresh-cw",
+                  },
+                ]
+              : []),
           ],
           position,
           source,
@@ -167,6 +176,10 @@ export function OpenClawSessionList({
       ).then((result) => {
         if (result._tag !== "Success" || !result.value) return;
         const action = result.value;
+        if (action === "regenerateTitle") {
+          void organize.submit({ kind: "regenerateTitle", ...target.agent, sessionKey: row.key });
+          return;
+        }
         void organize.submit(
           { kind: "organize", ...target.agent, sessionKey: row.key, action },
           action === "settle" ? () => setShowSettled(false) : undefined,

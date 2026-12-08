@@ -68,16 +68,6 @@ function normalizeThreadDeepLink(value: string): string | null {
   }
 
   const parts = value.split("/");
-  if (parts.length === 5 && parts[0] === "" && parts[1] === "bots") {
-    try {
-      const segments = parts.slice(2).map(decodeURIComponent);
-      if (segments.some((x) => !x.trim() || x === "." || x === ".." || /[/?#\\]/.test(x)))
-        return null;
-      return "/bots/" + segments.map(encodeURIComponent).join("/");
-    } catch {
-      return null;
-    }
-  }
   if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "threads") {
     return null;
   }
@@ -94,17 +84,9 @@ function normalizeThreadDeepLink(value: string): string | null {
 
 function botMessageDeepLink(data: PrivateBotNotificationData): string | null {
   const { environmentId, target } = data;
-  if (
-    [environmentId, ...(target.kind === "bot" ? [target.threadId] : [])].some(
-      (segment) => segment === "." || segment === ".." || /[/\\?#]/.test(segment),
-    )
-  )
-    return null;
+  if (environmentId === "." || environmentId === ".." || /[/\\?#]/.test(environmentId)) return null;
   try {
     const environment = encodeURIComponent(environmentId);
-    if (target.kind === "bot") {
-      return `/threads/${environment}/${encodeURIComponent(target.threadId)}?botId=${encodeURIComponent(target.botId)}`;
-    }
     const binding = encodeURIComponent(target.bindingId);
     const agent = encodeURIComponent(target.agentId);
     const session = encodeURIComponent(target.sessionKey);
@@ -116,7 +98,6 @@ function botMessageDeepLink(data: PrivateBotNotificationData): string | null {
 
 export function threadDeepLinkOnScreen(pathname: string): string | null {
   const path = pathname.split(/[?#]/, 1)[0] ?? "";
-  if (path.startsWith("/bots/")) return normalizeThreadDeepLink(path);
   const match = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(path);
   return match ? normalizeThreadDeepLink(`/threads/${match[1]}/${match[2]}`) : null;
 }
@@ -150,7 +131,7 @@ export function notificationTargetsScreen(response: unknown, pathname: string | 
           },
         }
       : data;
-  if (isBotNotification(openClawData) && openClawData.target.kind === "openclaw") {
+  if (isBotNotification(openClawData)) {
     const match = /^\/openclaw\/([^/?#]+)\/(agent|sessions|chat)\/?(?:\?([^#]*))?$/.exec(pathname);
     if (!match?.[1]) return false;
     const query = new URLSearchParams(match[3] ?? "");

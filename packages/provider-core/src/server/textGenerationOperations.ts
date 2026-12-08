@@ -1,12 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import {
-  BotMemoryOperations,
-  type ChatAttachment,
-  type ModelSelection,
-  TextGenerationError,
-} from "@t3tools/contracts";
+import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@t3tools/contracts";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
@@ -207,14 +202,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
   });
 
   return {
-    generateBotMemory: (input) =>
-      run({
-        operation: "generateBotMemory",
-        cwd: input.cwd,
-        modelSelection: input.modelSelection,
-        prompt: input.prompt,
-        outputSchema: BotMemoryOperations,
-      }),
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

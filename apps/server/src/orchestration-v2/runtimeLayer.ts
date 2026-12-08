@@ -64,14 +64,10 @@ import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
-import * as BotGitHub from "../bots/BotGitHub.ts";
-import * as BotSecrets from "../secrets/SecretResolver.ts";
-import * as BotSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerSecrets from "../auth/ServerSecretStore.ts";
 import * as OpenClawBots from "../bots/openclaw/service.ts";
 import * as Collaboration from "../bots/collaboration/service.ts";
 import * as CollaborationStore from "../bots/collaboration/store.ts";
-import * as BotService from "../bots/BotService.ts";
-import * as BotStore from "../bots/BotStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -196,7 +192,6 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      BotStore.layer,
       layerContextHandoffServiceProvided,
       layerEventSink,
       IdAllocator.layer,
@@ -215,7 +210,6 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
 const layerProviderTurnControlServiceProvided = ProviderTurnControlService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      BotStore.layer,
       layerEventSink,
       McpAppModelContext.layer,
       ProjectionStore.layer,
@@ -352,11 +346,6 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
-const layerBotGitHubProvided = BotGitHub.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(BotStore.layer, BotSecretStore.layer, BotSecrets.layer, GitVcsDriver.layer),
-  ),
-);
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -364,22 +353,8 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerThreadManagementProvided,
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
-      BotStore.layer,
     ),
   ),
-);
-const layerBotsProvided = BotService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      ProjectionStore.layer,
-      layerScheduledTaskProvided,
-      layerBotGitHubProvided,
-      layerThreadLaunchProvided,
-      layerThreadManagementProvided,
-      layerManagedProjectFoldersProvided,
-    ),
-  ),
-  Layer.provide(Layer.mergeAll(BotStore.layer, BotSecretStore.layer, GitVcsDriver.layer)),
 );
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
@@ -400,13 +375,12 @@ const layerProviderContinuationWorkerProvided = ProviderContinuationService.laye
     ),
   ),
 );
+const layerTextGeneration = TextGeneration.layer.pipe(
+  Layer.provide(ProviderInstallationGate.layer),
+);
 const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      layerThreadManagementProvided,
-      ProjectStore.layer,
-      TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
-    ),
+    Layer.mergeAll(layerThreadManagementProvided, ProjectStore.layer, layerTextGeneration),
   ),
 );
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
@@ -471,7 +445,12 @@ export const layer = Layer.mergeAll(
 
 const layerOpenClawProvided = OpenClawBots.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, BotStore.layer, BotSecretStore.layer),
+    Layer.mergeAll(
+      ProjectionStore.layer,
+      ProjectStore.layer,
+      ServerSecrets.layer,
+      layerTextGeneration,
+    ),
   ),
 );
 const layerCollaborationProvided = Collaboration.layer.pipe(
@@ -481,10 +460,10 @@ const layerCollaborationProvided = Collaboration.layer.pipe(
       layerOpenClawProvided,
       ProjectionStore.layer,
       ProjectStore.layer,
-      BotStore.layer,
       layerThreadManagementProvided,
       layerEventSink,
       layerPeerMcpProvided,
+      layerTextGeneration,
     ),
   ),
 );
@@ -498,8 +477,6 @@ export const layerProduction = Layer.mergeAll(
   layerThreadLaunchProvided,
   layerOpenClawProvided,
   layerCollaborationProvided,
-  layerBotsProvided,
-  layerBotGitHubProvided,
   layerThreadImportProvided,
   layerScheduledTaskProvided,
   layerWorkflowsProvided,

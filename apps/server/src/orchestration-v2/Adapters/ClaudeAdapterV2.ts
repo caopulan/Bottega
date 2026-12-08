@@ -14434,10 +14434,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
                           message,
-                          changedAppContext(appContext, delivered).map((entry) => ({
-                            ...entry,
-                            text: entry.delivery,
-                          })),
+                          changedAppContext(appContext, delivered),
                           pdfReservation,
                         );
                         appContextSent = withContext !== message;
@@ -15017,10 +15014,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               currentTurn.appContextOffered ?? deliveredAppContext.get(existing.nativeThreadId);
             const userMessage = withClaudeAppContext(
               steerMessage,
-              changedAppContext(appContext, seenAppContext).map((entry) => ({
-                ...entry,
-                text: entry.delivery,
-              })),
+              changedAppContext(appContext, seenAppContext),
               pdfReservation,
             );
             // `offer` may call this twice; a second call must not restore notes compaction cleared.

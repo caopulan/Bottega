@@ -13,7 +13,7 @@
     "channel": {
       "id": "t3",
       "label": "T3 Collaboration",
-      "blurb": "Native Bot sessions with configured tools and linked Worker discussions."
+      "blurb": "OpenClaw chat sessions with configured tools and linked Worker discussions."
     }
   }
 }

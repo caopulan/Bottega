@@ -1,13 +1,16 @@
 import {
+  isBotExecutionThread,
+  PRIVATE_PUSH_APNS_PAYLOAD_BYTES,
   PrivatePushRpcError,
   privatePushBotKey,
+  type PrivateBotPushAvatar,
   type PrivatePushBotIdentity,
   type PrivatePushSetMutedBotInput,
   type PrivatePushSetDeviceCategoriesInput,
   type AuthSessionId,
   type PrivatePushCategory,
   type PrivateAlertNotificationData,
-  type ThreadId,
+  ThreadId,
   type PrivatePushApnsConfigInput,
   type PrivatePushDeviceRegisterInput,
   type PrivatePushDeviceRegisterResult,
@@ -34,11 +37,13 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as ApnsClient from "./ApnsClient.ts";
 import { botMessageNotification, type BotMainMessage } from "./BotMainMessage.ts";
+import { fallbackProjectPushAvatar, makeProjectPushIconResolver } from "./ProjectPushIcon.ts";
 import * as PrivatePushStore from "./PrivatePushStore.ts";
 import {
   buildPrivateWidgetSnapshot,
@@ -193,6 +198,10 @@ const make = Effect.gen(function* () {
   const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const environmentAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+  const faviconResolver = yield* Effect.serviceOption(
+    ProjectFaviconResolver.ProjectFaviconResolver,
+  );
+  const resolveProjectIcon = makeProjectPushIconResolver();
 
   const syncLock = yield* Semaphore.make(1);
   const alertDeliveryLock = yield* Semaphore.make(1);
@@ -690,24 +699,89 @@ const make = Effect.gen(function* () {
     return { ok: false, error: errorMessage, retryable: delivery.retryable };
   });
 
+  const resolveThreadProjectIcon = Effect.fn("PrivatePushService.resolveThreadProjectIcon")(
+    function* (data: PrivateAlertNotificationData) {
+      if (data.kind !== "thread.notification" && data.kind !== "agent.notification") return null;
+      const thread = yield* projections
+        .getThreadShell(ThreadId.make(data.threadId))
+        .pipe(Effect.orElseSucceed(() => null));
+      if (!thread || isBotExecutionThread(thread.id)) return null;
+      const projectOpt = yield* projects
+        .getById(thread.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isNone(projectOpt)) return null;
+      const project = projectOpt.value;
+      const fallback = fallbackProjectPushAvatar(project);
+      const needsFavicon =
+        (!project.projectIcon || project.projectIcon.kind === "image") &&
+        Option.isSome(faviconResolver);
+      const resolvedFaviconPath = needsFavicon
+        ? yield* faviconResolver.value
+            .resolvePath(project.workspaceRoot, project.faviconPath ?? undefined)
+            .pipe(
+              Effect.orElseSucceed(() => null),
+              Effect.timeoutOrElse({
+                duration: "250 millis",
+                orElse: () => Effect.succeed(null),
+              }),
+            )
+        : null;
+      const avatar = yield* Effect.promise(() =>
+        resolveProjectIcon(project, resolvedFaviconPath).catch(() => fallback),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: "500 millis",
+          orElse: () => Effect.succeed(fallback),
+        }),
+      );
+      const threadGroup = NodeCrypto.createHash("sha256")
+        .update(data.environmentId)
+        .update("\0project\0")
+        .update(project.id)
+        .digest("base64url");
+      return { avatar: avatar.kind === "none" ? null : avatar, fallback, threadGroup };
+    },
+  );
+
   const enqueueAlert = Effect.fn("PrivatePushService.enqueueAlert")(
     function* (input: PrivateAlert) {
       const now = yield* Clock.currentTimeMillis;
       const key = NodeCrypto.createHash("sha256")
         .update(input.category + ":" + input.key)
         .digest("base64url");
-      const payload = {
+      const alert = {
+        title: Array.from(input.title).slice(0, 80).join(""),
+        body: Array.from(input.body).slice(0, 300).join(""),
+      };
+      const projectIcon = yield* resolveThreadProjectIcon(input.data);
+      const buildPayload = (
+        avatar: PrivateBotPushAvatar | null,
+        threadGroup: string | null,
+      ): Record<string, Schema.Json> => ({
         aps: {
-          alert: {
-            title: Array.from(input.title).slice(0, 80).join(""),
-            body: Array.from(input.body).slice(0, 300).join(""),
-          },
+          alert,
           sound: "default",
+          ...(threadGroup ? { "thread-id": threadGroup } : {}),
+          ...(avatar && avatar.kind !== "none" ? { "mutable-content": 1 } : {}),
         },
         body: input.data,
-      };
-      const encoded = yield* encodeAlertPayload(payload);
-      if (Buffer.byteLength(encoded) > 4096) return 0;
+        ...(avatar && avatar.kind !== "none" ? { botAvatar: avatar } : {}),
+      });
+      let encoded = yield* encodeAlertPayload(
+        buildPayload(projectIcon?.avatar ?? null, projectIcon?.threadGroup ?? null),
+      );
+      if (
+        Buffer.byteLength(encoded) > PRIVATE_PUSH_APNS_PAYLOAD_BYTES &&
+        projectIcon?.avatar?.kind === "image"
+      ) {
+        encoded = yield* encodeAlertPayload(
+          buildPayload(projectIcon.fallback, projectIcon.threadGroup),
+        );
+      }
+      if (Buffer.byteLength(encoded) > PRIVATE_PUSH_APNS_PAYLOAD_BYTES && projectIcon) {
+        encoded = yield* encodeAlertPayload(buildPayload(null, projectIcon.threadGroup));
+      }
+      if (Buffer.byteLength(encoded) > PRIVATE_PUSH_APNS_PAYLOAD_BYTES) return 0;
       const count = yield* store.alertOutbox.enqueue(
         key,
         encoded,

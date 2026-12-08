@@ -469,9 +469,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.selectedThread.projectId,
   );
   const canMessageClaw = useAtomValue(
-    serverEnvironment.openClawAssign.permissionAtom(props.environmentId, {}),
+    serverEnvironment.collaborationCommand.permissionAtom(props.environmentId, {}),
   );
-  const assignOpenClaw = useAtomCommand(serverEnvironment.openClawAssign, { reportFailure: false });
   const attachRoom = useAtomCommand(serverEnvironment.collaborationCommand, {
     reportFailure: false,
   });
@@ -499,7 +498,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   );
   const roomTargets = useEnvironmentQuery(
     chatRecipients.kind === "bots" &&
-      chatRecipients.targets.length > 1 &&
+      chatRecipients.targets.length > 0 &&
       props.serverConfig?.openClawCollaboration
       ? serverEnvironment.collaborationDirectory({ environmentId: props.environmentId, input: {} })
       : null,
@@ -511,7 +510,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     resolving:
       (!openClawDirectory && directoryQuery.isPending) ||
       (chatRecipients.kind === "bots" &&
-        chatRecipients.targets.length > 1 &&
+        chatRecipients.targets.length > 0 &&
         !roomTargets.data &&
         roomTargets.isPending),
     editing: queuedEdit !== null,
@@ -528,9 +527,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const routeHint =
     chatRecipients.kind === "bots"
       ? gt("Send to {name}", {
-          name:
-            (chatRecipients.targets.length > 1 ? gt("Bot room") + " · " : "") +
-            chatRecipients.targets.map((t) => t.label).join(", "),
+          name: gt("Bot room") + " · " + chatRecipients.targets.map((t) => t.label).join(", "),
         })
       : null;
   const composerMenu = useComposerCommandMenu({
@@ -745,37 +742,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               openClawComposerRequests.keepPrepared(composerDraftKey, requestId, attachments);
             }
             const files = attachments.length ? { attachments } : {};
-            const target = targets[0]!;
-            const result =
-              targets.length === 1
-                ? await assignOpenClaw({
-                    environmentId: props.environmentId,
-                    input: {
-                      bindingId: target.bindingId,
-                      agentId: target.agentId,
-                      projectId: props.selectedThread.projectId,
-                      sourceThreadId: props.selectedThread.id,
-                      requestId,
-                      instruction: text,
-                      reuseSession: true,
-                      ...files,
-                    },
-                  })
-                : await attachRoom({
-                    environmentId: props.environmentId,
-                    input: {
-                      kind: "attach",
-                      threadId: props.selectedThread.id,
-                      agents: targets.map((t) => ({
-                        environmentId: props.environmentId,
-                        bindingId: t.bindingId,
-                        agentId: t.agentId,
-                      })),
-                      requestId,
-                      text,
-                      ...files,
-                    },
-                  });
+            const result = await attachRoom({
+              environmentId: props.environmentId,
+              input: {
+                kind: "attach",
+                threadId: props.selectedThread.id,
+                agents: targets.map((t) => ({
+                  environmentId: props.environmentId,
+                  bindingId: t.bindingId,
+                  agentId: t.agentId,
+                })),
+                requestId,
+                text,
+                ...files,
+              },
+            });
             if (result._tag === "Failure") {
               setBotNotice({
                 owner: composerDraftKey,
@@ -796,11 +777,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             if (projectBotDraftSignature(current.text, current.attachments) !== signature) return;
             setComposerDraftText(composerDraftKey, "");
             for (const file of picked) removeComposerDraftAttachment(composerDraftKey, file.id);
-            if (
-              targets.length > 1 &&
-              shownOwner.current === composerDraftKey &&
-              navigation.isFocused()
-            )
+            if (shownOwner.current === composerDraftKey && navigation.isFocused())
               navigation.dispatch(
                 StackActions.push("ThreadCollaboration", {
                   environmentId: props.environmentId,

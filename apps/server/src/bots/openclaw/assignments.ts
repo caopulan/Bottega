@@ -363,12 +363,13 @@ export const makeAssignments = Effect.gen(function* () {
         first_id: string;
         first_instruction: string;
         first_created_at: number;
+        sidebar_title: string | null;
         settled_at: number | null;
         unsettled_at: number | null;
         latest_user_message_at: number | null;
       }
     >`
-      SELECT assignments.*, sidebar.settled_at, sidebar.unsettled_at, sidebar.latest_user_message_at FROM (
+      SELECT assignments.*, sidebar.title AS sidebar_title, sidebar.settled_at, sidebar.unsettled_at, sidebar.latest_user_message_at FROM (
         SELECT *, ROW_NUMBER() OVER latest AS position,
           FIRST_VALUE(id) OVER oldest AS first_id,
           FIRST_VALUE(COALESCE(NULLIF(TRIM(instruction),''), json_extract(input_attachments,'$.original[0].name'),'')) OVER oldest AS first_instruction,
@@ -404,7 +405,7 @@ export const makeAssignments = Effect.gen(function* () {
         sessionId: row.session_id,
         projectId: row.project_id,
         sourceThreadId: row.source_thread_id,
-        title: row.first_instruction.slice(0, 160),
+        title: (row.sidebar_title?.trim() || row.first_instruction).slice(0, 160),
         status,
         ...(activity ? { activity } : {}),
         preview: "",

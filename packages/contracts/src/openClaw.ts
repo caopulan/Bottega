@@ -243,6 +243,7 @@ const ConversationPreference = Schema.Struct({
   key: Key,
   pinned: Schema.NullOr(Schema.Boolean),
   settled: Schema.Boolean,
+  title: Optional(NullableString),
 });
 export const OpenClawOrganizeConversation = Schema.Struct({
   kind: Schema.Literal("organize"),
@@ -521,6 +522,15 @@ export const OpenClawChatUpdate = Schema.Union([
 const activeTarget = { ...OpenClawSessionRef.fields, sessionId: Optional(Id) };
 export const OpenClawOperate = Schema.Union([
   OpenClawOrganizeConversation,
+  Schema.Struct({
+    kind: Schema.Literal("rename"),
+    ...OpenClawSessionRef.fields,
+    title: bounded(200),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("regenerateTitle"),
+    ...OpenClawSessionRef.fields,
+  }),
   Schema.Struct({ kind: Schema.Literal("create"), ...OpenClawAgentRef.fields, requestId: Id }),
   Schema.Struct({
     kind: Schema.Literal("read"),

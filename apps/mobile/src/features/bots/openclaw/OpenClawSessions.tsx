@@ -40,7 +40,7 @@ import {
   useOpenClawNavigation,
 } from "./controls";
 
-type Action = typeof OpenClawOrganizeConversation.Type.action;
+type Action = typeof OpenClawOrganizeConversation.Type.action | "regenerateTitle";
 type SessionRow = ReturnType<typeof openClawSessionRows>[number];
 
 export function useNewOpenClawConversation(
@@ -70,6 +70,7 @@ export function useNewOpenClawConversation(
 function ConversationRow({
   row,
   title,
+  isMain,
   avatars,
   selected,
   drawer,
@@ -78,6 +79,7 @@ function ConversationRow({
 }: {
   row: SessionRow;
   title: string;
+  isMain: boolean;
   avatars: readonly SidebarBotAvatar[];
   selected: boolean;
   drawer: boolean;
@@ -186,10 +188,20 @@ function ConversationRow({
               title: settle,
               image: row.settled ? "arrow.uturn.backward" : "checkmark",
             },
+            ...(!isMain
+              ? [
+                  {
+                    id: "regenerateTitle",
+                    title: gt("Regenerate title"),
+                    image: "arrow.clockwise",
+                  },
+                ]
+              : []),
           ]}
           onPressAction={({ nativeEvent }) => {
             if (nativeEvent.event === "pin") togglePin();
             if (nativeEvent.event === "settle") toggleSettled();
+            if (nativeEvent.event === "regenerateTitle") onAction?.("regenerateTitle");
           }}
         >
           {content(close)}
@@ -251,6 +263,7 @@ export function OpenClawSessionList({
         key={row.key}
         row={row}
         title={title}
+        isMain={main}
         avatars={avatars}
         selected={row.key === selected}
         drawer={drawer}
@@ -262,10 +275,12 @@ export function OpenClawSessionList({
         onAction={
           canOrganize
             ? (action) =>
-                void organize.run(
-                  { ...target, kind: "organize", sessionKey: row.key, action },
-                  action === "settle" ? () => setShowSettled(false) : undefined,
-                )
+                action === "regenerateTitle"
+                  ? void organize.run({ ...target, kind: "regenerateTitle", sessionKey: row.key })
+                  : void organize.run(
+                      { ...target, kind: "organize", sessionKey: row.key, action },
+                      action === "settle" ? () => setShowSettled(false) : undefined,
+                    )
             : undefined
         }
       />

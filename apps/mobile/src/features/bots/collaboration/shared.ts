@@ -3,7 +3,7 @@ import { collaborationAgentKey } from "@t3tools/client-runtime/collaboration";
 import { openClawProjectName } from "@t3tools/client-runtime/openClawChat";
 import {
   AuthOrchestrationReadScope,
-  offersBots,
+  offersOpenClawBots,
   type CollaborationAgentRef,
   type CollaborationDirectory,
   type CollaborationMember,
@@ -77,7 +77,9 @@ export function useMobileCollaborationSupported(env: EnvironmentId | null | unde
       : serverEnvironment.configValueAtom("" as EnvironmentId),
   );
   const canRead = useEnvironmentScope(env ?? null, AuthOrchestrationReadScope);
-  return Boolean(env && canRead && offersBots(config) && config?.openClawCollaboration === true);
+  return Boolean(
+    env && canRead && offersOpenClawBots(config) && config?.openClawCollaboration === true,
+  );
 }
 
 export function useMobileCollaborationDirectory(env: EnvironmentId, active = true) {

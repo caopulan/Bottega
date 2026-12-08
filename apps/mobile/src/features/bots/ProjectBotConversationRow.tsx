@@ -99,24 +99,71 @@ function ProjectBotRoomRow({
 }) {
   const gt = useGT();
   const go = useOpenClawNavigation(item.environmentId);
+  const roomCommand = serverEnvironment.collaborationCommand;
+  const allowed = useAtomValue(roomCommand.permissionAtom(item.environmentId));
+  const runRoomCommand = useAtomCommand(roomCommand);
+  const [busy, setBusy] = useState(false);
   const room = item.room;
   const running = collaborationRoomRunning(room);
+  const runAction = async (kind: "promote" | "regenerateTitle") => {
+    if (busy || !allowed) return;
+    setBusy(true);
+    await runRoomCommand({
+      environmentId: item.environmentId,
+      input: { kind, roomId: room.id },
+    }).finally(() => setBusy(false));
+  };
+  const rowContent = (
+    <RowPressable
+      className="min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 android:min-h-[48px]"
+      onPress={() => go({ view: "room", roomId: room.id, title: room.title })}
+    >
+      <BotSessionAvatars avatars={collaborationRoomAvatars(room)} />
+      <AppText numberOfLines={1} className="min-w-0 flex-1 text-sm">
+        {room.title}
+      </AppText>
+      {running && <AppText className="text-xs text-info-foreground">{gt("Running")}</AppText>}
+    </RowPressable>
+  );
   return (
     <View
       className={
         item.parentThreadKey ? "flex-row items-center pl-12" : "flex-row items-center pl-8"
       }
     >
-      <RowPressable
-        className="min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 android:min-h-[48px]"
-        onPress={() => go({ view: "room", roomId: room.id, title: room.title })}
-      >
-        <BotSessionAvatars avatars={collaborationRoomAvatars(room)} />
-        <AppText numberOfLines={1} className="min-w-0 flex-1 text-sm">
-          {room.title}
-        </AppText>
-        {running && <AppText className="text-xs text-info-foreground">{gt("Running")}</AppText>}
-      </RowPressable>
+      {allowed ? (
+        <Menu
+          accessibilityLabel={room.title}
+          shouldOpenOnLongPress
+          actions={[
+            ...(room.workerThreadId
+              ? [
+                  {
+                    id: "promote",
+                    title: gt("Move to top level"),
+                    image: "folder",
+                    attributes: busy ? { disabled: true } : undefined,
+                  },
+                ]
+              : []),
+            {
+              id: "regenerateTitle",
+              title: gt("Regenerate title"),
+              image: "arrow.clockwise",
+              attributes: busy ? { disabled: true } : undefined,
+            },
+          ]}
+          onPressAction={({ nativeEvent }) => {
+            if (nativeEvent.event === "promote" || nativeEvent.event === "regenerateTitle") {
+              void runAction(nativeEvent.event);
+            }
+          }}
+        >
+          {rowContent}
+        </Menu>
+      ) : (
+        rowContent
+      )}
     </View>
   );
 }
@@ -143,6 +190,7 @@ function ProjectBotSessionRow({
     selected,
   );
   const directCommand = serverEnvironment.openClawProjectSessionSettle;
+  const operateDirect = serverEnvironment.openClawOperate;
   const roomCommand = serverEnvironment.collaborationCommand;
   const allowed = useAtomValue(
     row.kind === "room"
@@ -150,6 +198,7 @@ function ProjectBotSessionRow({
       : directCommand.permissionAtom(item.environmentId),
   );
   const settleDirect = useAtomCommand(directCommand);
+  const runOperateDirect = useAtomCommand(operateDirect);
   const settleRoom = useAtomCommand(roomCommand);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -195,6 +244,30 @@ function ProjectBotSessionRow({
           "bindingId" in current.params &&
           current.params.bindingId === row.session.bindingId;
     if (matches && navigation.canGoBack()) navigation.goBack();
+  };
+  const regenerateTitle = async () => {
+    if (inFlight.current || !allowed) return;
+    inFlight.current = true;
+    setBusy(true);
+    const command =
+      row.kind === "room"
+        ? settleRoom({
+            environmentId: row.environmentId,
+            input: { kind: "regenerateTitle", roomId: row.room.id },
+          })
+        : runOperateDirect({
+            environmentId: row.environmentId,
+            input: {
+              kind: "regenerateTitle",
+              bindingId: row.session.bindingId,
+              agentId: row.session.agentId,
+              sessionKey: row.session.sessionKey,
+            },
+          });
+    await command.finally(() => {
+      inFlight.current = false;
+      setBusy(false);
+    });
   };
   const open = () =>
     go(
@@ -365,8 +438,17 @@ function ProjectBotSessionRow({
                 image: action.icon,
                 attributes: busy ? { disabled: true } : undefined,
               },
+              {
+                id: "regenerateTitle",
+                title: gt("Regenerate title"),
+                image: "arrow.clockwise",
+                attributes: busy ? { disabled: true } : undefined,
+              },
             ]}
-            onPressAction={() => void triage()}
+            onPressAction={({ nativeEvent }) => {
+              if (nativeEvent.event === "regenerateTitle") void regenerateTitle();
+              else void triage();
+            }}
             shouldOpenOnLongPress
           >
             {rowContent(close)}

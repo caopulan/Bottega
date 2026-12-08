@@ -40,6 +40,20 @@ final class BotNotificationDelivery {
   }
 }
 
+func decodeInlineJpeg(_ encoded: String?) -> Data? {
+  guard let encoded,
+        encoded.utf8.count <= 4096,
+        let data = Data(base64Encoded: encoded),
+        let source = CGImageSourceCreateWithData(data as CFData, nil),
+        CGImageSourceGetType(source) as String? == "public.jpeg",
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...256).contains(width),
+        let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...256).contains(height) else {
+    return nil
+  }
+  return data
+}
+
 enum OpenClawPushArtwork {
   case jpeg(Data)
   case text(String)
@@ -53,16 +67,30 @@ enum OpenClawPushArtwork {
     }
     if metadata["kind"] == "text", let text = metadata["text"], !text.isEmpty {
       self = .text(String(text.prefix(2)))
-    } else if metadata["kind"] == "image", let encoded = metadata["jpegBase64"],
-              encoded.utf8.count <= 4096, let data = Data(base64Encoded: encoded),
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              CGImageSourceGetType(source) as String? == "public.jpeg",
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...256).contains(width),
-              let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...256).contains(height) {
+    } else if metadata["kind"] == "image", let data = decodeInlineJpeg(metadata["jpegBase64"]) {
       self = .jpeg(data)
     } else {
       self = .initials
+    }
+  }
+}
+
+enum ProjectPushArtwork {
+  case jpeg(Data)
+  case text(String, color: String?)
+  case none
+
+  init(metadata: [String: String]?) {
+    guard let metadata else {
+      self = .none
+      return
+    }
+    if metadata["kind"] == "text", let text = metadata["text"], !text.isEmpty {
+      self = .text(String(text.prefix(2)), color: metadata["color"])
+    } else if metadata["kind"] == "image", let data = decodeInlineJpeg(metadata["jpegBase64"]) {
+      self = .jpeg(data)
+    } else {
+      self = .none
     }
   }
 }
@@ -85,16 +113,28 @@ final class NotificationService: UNNotificationServiceExtension {
     let receivedAt = Date().timeIntervalSince1970
     let content = request.content
     guard let data = content.userInfo["body"] as? [String: Any],
-          data["kind"] as? String == "bot.message",
-          let target = data["target"] as? [String: Any],
+          let kind = data["kind"] as? String,
           let environment = data["environmentId"] as? String else {
       contentHandler(content)
       return
     }
 
     let group = Bundle.main.object(forInfoDictionaryKey: "T3BotAvatarAppGroup") as? String
-    let art = artwork(target: target, environment: environment, group: group,
-                      metadata: content.userInfo["botAvatar"] as? [String: String], title: content.title)
+    let metadata = content.userInfo["botAvatar"] as? [String: String]
+    let art: Artwork?
+    if kind == "bot.message" {
+      guard let target = data["target"] as? [String: Any] else {
+        contentHandler(content)
+        return
+      }
+      art = artwork(target: target, environment: environment, group: group,
+                    metadata: metadata, title: content.title)
+    } else if kind == "thread.notification" || kind == "agent.notification" {
+      art = projectArtwork(metadata: metadata)
+    } else {
+      contentHandler(content)
+      return
+    }
     let delivery = BotNotificationDelivery(original: content) { result, mode in
       let handedOffAt = Date().timeIntervalSince1970
       contentHandler(result)
@@ -122,7 +162,9 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     delivery.arm(until: start + .milliseconds(300)) { Self.withAttachment(content, art) }
-    let identity = content.threadIdentifier
+    let identity = content.threadIdentifier.isEmpty
+      ? (data["threadId"] as? String ?? environment)
+      : content.threadIdentifier
     let image = INImage(imageData: art.bytes)
     let sender = INPerson(personHandle: INPersonHandle(value: identity, type: .unknown),
                           nameComponents: nil, displayName: content.title, image: image,
@@ -164,46 +206,50 @@ final class NotificationService: UNNotificationServiceExtension {
   private func artwork(
     target: [String: Any], environment: String, group: String?, metadata: [String: String]?, title: String
   ) -> Artwork? {
-    var picture: UIImage?
+    guard target["kind"] as? String == "openclaw" else { return nil }
     var label: String?
     var source = "initials"
-    var color = UIColor(red: 0.20, green: 0.29, blue: 0.37, alpha: 1)
-    switch target["kind"] as? String {
-    case "bot":
-      if metadata?["kind"] == "mascot", let mascot = metadata?["mascot"],
-         mascot.range(of: "^[A-Z][0-9]$", options: .regularExpression) != nil,
-         let url = Bundle.main.url(forResource: mascot, withExtension: "webp") {
-        picture = UIImage(contentsOfFile: url.path)
-        color = tileColor(metadata?["color"]) ?? color
-        source = "mascot"
+    let color = UIColor(red: 0.20, green: 0.29, blue: 0.37, alpha: 1)
+    switch OpenClawPushArtwork(metadata: metadata) {
+    case let .jpeg(bytes):
+      return Artwork(bytes: bytes, fileExtension: "jpg", source: "inline")
+    case let .text(text):
+      label = text
+      source = "text"
+    case .legacyCache:
+      if let group, let binding = target["bindingId"] as? String, let agent = target["agentId"] as? String,
+         let url = BotNotificationAvatar.cacheURL(group: group, environment: environment, binding: binding, agent: agent),
+         let bytes = try? Data(contentsOf: url), UIImage(data: bytes) != nil {
+        return Artwork(bytes: bytes, fileExtension: "png", source: "legacy-cache")
       }
-    case "openclaw":
-      switch OpenClawPushArtwork(metadata: metadata) {
-      case let .jpeg(bytes):
-        return Artwork(bytes: bytes, fileExtension: "jpg", source: "inline")
-      case let .text(text):
-        label = text
-        source = "text"
-      case .legacyCache:
-        if let group, let binding = target["bindingId"] as? String, let agent = target["agentId"] as? String,
-           let url = BotNotificationAvatar.cacheURL(group: group, environment: environment, binding: binding, agent: agent),
-           let bytes = try? Data(contentsOf: url), UIImage(data: bytes) != nil {
-          return Artwork(bytes: bytes, fileExtension: "png", source: "legacy-cache")
-        }
-      case .initials:
-        break
-      }
-    default:
-      return nil
+    case .initials:
+      break
     }
     let initials = title.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
     let text = label ?? (initials.isEmpty ? "?" : String(initials))
     let image = BotNotificationAvatar.render { bounds in
       color.setFill()
       UIRectFill(bounds)
-      if let picture {
-        BotNotificationAvatar.draw(picture, in: bounds.insetBy(dx: 9, dy: 9))
-      } else {
+      let attributes: [NSAttributedString.Key: Any] = [
+        .font: UIFont.systemFont(ofSize: text.count > 1 ? 61 : 86, weight: .semibold),
+        .foregroundColor: UIColor.white,
+      ]
+      let glyphs = NSAttributedString(string: text, attributes: attributes)
+      let size = glyphs.size()
+      glyphs.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+    }
+    return image.pngData().map { Artwork(bytes: $0, fileExtension: "png", source: source) }
+  }
+
+  private func projectArtwork(metadata: [String: String]?) -> Artwork? {
+    switch ProjectPushArtwork(metadata: metadata) {
+    case let .jpeg(bytes):
+      return Artwork(bytes: bytes, fileExtension: "jpg", source: "project-inline")
+    case let .text(text, colorHex):
+      let color = tileColor(colorHex) ?? UIColor(red: 0.15, green: 0.18, blue: 0.23, alpha: 1)
+      let image = BotNotificationAvatar.render { bounds in
+        color.setFill()
+        UIRectFill(bounds)
         let attributes: [NSAttributedString.Key: Any] = [
           .font: UIFont.systemFont(ofSize: text.count > 1 ? 61 : 86, weight: .semibold),
           .foregroundColor: UIColor.white,
@@ -212,8 +258,10 @@ final class NotificationService: UNNotificationServiceExtension {
         let size = glyphs.size()
         glyphs.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
       }
+      return image.pngData().map { Artwork(bytes: $0, fileExtension: "png", source: "project-text") }
+    case .none:
+      return nil
     }
-    return image.pngData().map { Artwork(bytes: $0, fileExtension: "png", source: source) }
   }
 
   private func tileColor(_ hex: String?) -> UIColor? {

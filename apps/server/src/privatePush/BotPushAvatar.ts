@@ -229,10 +229,8 @@ async function readRemote(
   }
 }
 
-export function makeBotPushAvatarResolver() {
+export function makePushImageEncoder() {
   const contents = new Map<string, Promise<PrivateBotPushAvatar>>();
-  const remote = new Map<string, RemoteThumbnail>();
-  const loading = new Map<string, Promise<PrivateBotPushAvatar>>();
   let busy = 0;
   const waiting: Array<() => void> = [];
   const render = async (bytes: Buffer, mime: string): Promise<PrivateBotPushAvatar> => {
@@ -250,7 +248,8 @@ export function makeBotPushAvatarResolver() {
       else busy--;
     }
   };
-  const convert = (bytes: Buffer, mime: string) => {
+  const encodeBytes = (bytes: Buffer, mime: string): Promise<PrivateBotPushAvatar> => {
+    if (bytes.length === 0 || bytes.length > MAX_INPUT_BYTES) return Promise.resolve(NO_AVATAR);
     const digest = NodeCrypto.createHash("sha256").update(bytes).digest("base64url");
     const cached = contents.get(digest);
     if (cached) return cached;
@@ -262,20 +261,29 @@ export function makeBotPushAvatarResolver() {
       });
     return remember(contents, digest, result);
   };
+  const encodeDataUrl = (uri: string): Promise<PrivateBotPushAvatar> => {
+    if (uri.length > Math.ceil(MAX_INPUT_BYTES / 3) * 4 + 64) return Promise.resolve(NO_AVATAR);
+    const comma = uri.indexOf(",");
+    if (comma < 0) return Promise.resolve(NO_AVATAR);
+    const meta = /^data:(image\/(?:png|jpeg|gif|webp|svg\+xml));base64$/i.exec(uri.slice(0, comma));
+    if (!meta) return Promise.resolve(NO_AVATAR);
+    const bytes = Buffer.from(uri.slice(comma + 1), "base64");
+    return bytes.length <= MAX_INPUT_BYTES
+      ? encodeBytes(bytes, meta[1]!.toLowerCase())
+      : Promise.resolve(NO_AVATAR);
+  };
+  return { encodeBytes, encodeDataUrl };
+}
+
+export function makeBotPushAvatarResolver() {
+  const { encodeBytes: convert, encodeDataUrl } = makePushImageEncoder();
+  const remote = new Map<string, RemoteThumbnail>();
+  const loading = new Map<string, Promise<PrivateBotPushAvatar>>();
   return async (source: OpenClawAgentAvatar | undefined): Promise<PrivateBotPushAvatar> => {
     if (!source) return NO_AVATAR;
     if (source.kind === "text") return source;
     const uri = source.url;
-    if (uri.startsWith("data:")) {
-      if (uri.length > Math.ceil(MAX_INPUT_BYTES / 3) * 4 + 64) return NO_AVATAR;
-      const comma = uri.indexOf(",");
-      const meta = /^data:(image\/(?:png|jpeg|gif|webp|svg\+xml));base64$/i.exec(
-        uri.slice(0, comma),
-      );
-      if (!meta) return NO_AVATAR;
-      const bytes = Buffer.from(uri.slice(comma + 1), "base64");
-      return bytes.length <= MAX_INPUT_BYTES ? convert(bytes, meta[1]!.toLowerCase()) : NO_AVATAR;
-    }
+    if (uri.startsWith("data:")) return encodeDataUrl(uri);
     if (uri.length > 8192) return NO_AVATAR;
     const running = loading.get(uri);
     if (running) return running;

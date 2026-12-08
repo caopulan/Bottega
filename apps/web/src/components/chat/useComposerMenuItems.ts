@@ -1,4 +1,4 @@
-import { openClawAllows, offersBots } from "@t3tools/contracts";
+import { openClawAllows, offersOpenClawBots } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -129,16 +129,12 @@ export function useComposerMenuItems({
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
   const botConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const botsEnabled = offersBots(botConfig);
+  const botsEnabled = offersOpenClawBots(botConfig);
   const canMessageClaw = useAtomValue(
     serverEnvironment.openClawAssign.permissionAtom(environmentId, {}),
   );
   const claw = useEnvironmentQuery(
-    isPathTrigger &&
-      botsEnabled &&
-      botConfig?.openClawBots &&
-      canMessageClaw &&
-      questionAttachmentTarget === null
+    isPathTrigger && botsEnabled && canMessageClaw && questionAttachmentTarget === null
       ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
       : null,
   ).data;

@@ -38,7 +38,7 @@ const channel = createChatChannelPlugin({
     meta: {
       label: "T3 Collaboration",
       selectionLabel: "T3 Collaboration",
-      blurb: "Native Bot sessions and Worker discussions",
+      blurb: "OpenClaw chat sessions and Worker discussions",
     },
     capabilities: {
       chatTypes: ["group"],
@@ -107,8 +107,7 @@ function validate(params, policy) {
     params.title.length > 200 ||
     typeof params.text !== "string" ||
     params.text.length > maxText ||
-    typeof params.workerLinked !== "boolean" ||
-    (policy === "agent-tools" && params.workerLinked)
+    typeof params.workerLinked !== "boolean"
   ) {
     throw new Error("Invalid T3 discussion request.");
   }
@@ -543,7 +542,7 @@ async function stopRoom(params, assertCurrent) {
 export default defineChannelPluginEntry({
   id: "t3",
   name: "T3 Collaboration",
-  description: "Native Bot sessions and tool-disabled Worker/peer discussions",
+  description: "OpenClaw chat sessions and tool-disabled Worker/peer discussions",
   plugin: channel,
   setRuntime(value) {
     runtime = value;

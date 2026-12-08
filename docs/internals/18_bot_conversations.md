@@ -6,23 +6,23 @@ This is the interaction and state contract for OpenClaw direct conversations and
 
 - Bots owns independent conversations explicitly created from Bots. Selecting a Bot opens its main conversation; expanding it does not enumerate project or room-owned native sessions.
 - A conversation started from a project thread belongs to that project and is not duplicated under Bots.
-- One mentioned OpenClaw Bot creates or resumes a project-linked direct session. It uses the existing OpenClaw project-assignment record and its own native session, never the Bot's global main session.
-- Multiple mentioned Bots create or resume the collaboration room attached to the source thread. The room is a subsession of that thread.
-- A project room without a source thread appears at project level. A standalone room appears under Bots.
+- Mentioning one or more OpenClaw Bots in a project thread creates or resumes the collaboration room attached to the source thread. The room is a subsession of that thread and can be promoted (`promote`) to a top-level project room, preserving its history while detaching it from the source thread.
+- A project room without a source thread (created directly or promoted from a thread) appears at project level. A standalone room appears under Bots.
 - A room's per-member native `t3:group:*` session is an implementation detail reachable from member details, not another sidebar conversation.
+
+Databases upgraded from the native Bot runtime can still contain its internal threads and schedules. Keep those threads out of ordinary discovery and leave schedules with a stored Bot destination dormant. Treating a missing destination as a new thread would execute an old automation in a different context.
 
 ## Starting a conversation
 
 The ordinary coding composer treats completed OpenClaw mention chips as routing targets.
 
 - No OpenClaw target: submit to the coding Agent normally.
-- One target: create or resume its linked direct session and send the message there.
-- Multiple targets: add the targets to the source thread's collaboration room and send the first room message with exactly those members mentioned.
+- One or more targets: add the targets to the source thread's attached collaboration room, send the message mentioning exactly those members, and open the room panel alongside the thread.
 - A message containing OpenClaw routing targets is never written to or submitted to the coding Agent. A persisted chip is resolved against its original environment and Gateway identity; an unresolved chip blocks sending instead of falling back to coding.
-- Creation, linking, and first delivery are a server operation with an idempotency key. The service serializes direct conversation creation by source thread and Bot. The unchanged draft retains its admission id on retry; failure leaves the draft intact.
-- The new conversation opens after admission. Existing equivalent linked conversations are reused where the owning records permit it.
+- Creation, linking, and first delivery are a server operation with an idempotency key. The unchanged draft retains its admission id on retry; failure leaves the draft intact.
+- The attached room opens after admission. Existing active attached rooms for that thread are reused; promoting a room detaches it so a subsequent mention starts a fresh attached room without colliding with the promoted one.
 
-The top-right room action only creates or opens the room and selects members. It never sends a message or starts a Bot turn. A later message starts work only for its explicit mentions.
+The top-right room action only creates or opens the room and selects members. It never sends a message or starts a Bot turn. A later message starts work only for its explicit mentions (or room reply settings).
 
 ## Mention-only rooms
 
@@ -39,7 +39,9 @@ Every room member shares one durable message timeline. User messages, Bot replie
 
 The OpenClaw channel supplies per-agent group dispatch. T3's collaboration service owns the shared timeline, mention resolution, delivery idempotency, and loop protection.
 
-Independent local Bot chats inherit the Agent's configured tool permissions. Worker-linked and peer discussions use a distinct tool-disabled Gateway operation. Only direct human messages or local Bot handoffs in an all-local independent room use the native operation; a peer discussion cannot select it. A delivery's policy is persisted with its prompt before submission so retries retain the original authority.
+Local Bot room deliveries inherit each Agent's configured tool permissions without extra restrictions, matching an ordinary Bot session in a group chat. Remote peer deliveries over linked environments continue to use the tool-disabled peer discussion operation. A delivery's policy is persisted with its prompt before submission so retries retain the original authority.
+
+Bot rooms and T3-managed OpenClaw conversations automatically generate concise titles via T3's `TextGeneration` service after the first message (unless manually named) and support manual rename and title regeneration, stored in T3's SQLite database.
 
 ## Sidebar and status
 
@@ -57,7 +59,7 @@ parent.running = its own active run OR any linked room/subsession is running
 
 One source finishing must not clear another source. Running is shown while any source is active; needs-input, failure, and unread remain separate attention signals. Connection availability is not a running state.
 
-Routine OpenClaw status belongs on sidebar rows, the room header, and member avatars. The coding composer does not carry OpenClaw room cards or recipient banners. Its existing native T3 Bot work links retain their own behavior. Project session rows combine persisted ownership with the Gateway activity projection; an offline Gateway does not erase project ownership.
+Routine OpenClaw status belongs on sidebar rows, the room header, and member avatars. The coding composer does not carry OpenClaw room cards or recipient banners. Project session rows combine persisted ownership with the Gateway activity projection; an offline Gateway does not erase project ownership.
 
 ## Composer and timeline
 
