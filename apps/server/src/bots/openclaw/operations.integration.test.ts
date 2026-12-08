@@ -214,7 +214,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await childExit;
     if (root) await NodeFSP.rm(root, { recursive: true, force: true });
   });
-  it("advertises the native room operation while retaining a separate discussion operation", async () => {
+  it("admits worker-linked local chats with agent tools and advertises tool-free discussion", async () => {
     expect(decodeCapability(await gateway.request("t3.collaboration.status", {}))).toEqual({
       version: 1,
       policy: "text-only",
@@ -222,16 +222,25 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       uploads: true,
       stop: true,
     });
+    const chat = {
+      roomId: "a".repeat(64),
+      deliveryId: "b".repeat(64),
+      agentId: "main",
+      title: "Worker discussion",
+      text: "Discuss.",
+    };
     await expect(
-      gateway.request("t3.collaboration.chat", {
-        roomId: "a".repeat(64),
-        deliveryId: "b".repeat(64),
-        agentId: "main",
-        title: "Worker discussion",
-        text: "Discuss.",
-        workerLinked: true,
-      }),
+      gateway.request("t3.collaboration.chat", { ...chat, workerLinked: "true" }),
     ).rejects.toThrow();
+    const reply = decodeRoomReply(
+      await gateway.request("t3.collaboration.chat", { ...chat, workerLinked: true }),
+    );
+    expect(reply).toMatchObject({
+      policy: "agent-tools",
+      agentId: chat.agentId,
+      sessionKey: `agent:main:t3:group:${chat.roomId}`,
+      sessionId: expect.any(String),
+    });
   });
   it("fences a stopped room delivery across retries and rejects malformed media before dispatch", async () => {
     const target = { roomId: "c".repeat(64), deliveryId: "d".repeat(64), agentId: "main" };
