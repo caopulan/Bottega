@@ -65,24 +65,30 @@ export function useTextFieldSpeech(input: {
 
 export type TextFieldSpeech = ReturnType<typeof useTextFieldSpeech>;
 
+export function TextFieldSpeechPreview({ preview }: Pick<TextFieldSpeech, "preview">) {
+  return preview ? (
+    <p
+      role="status"
+      className="order-first max-h-24 w-full overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-sm break-words whitespace-pre-wrap"
+    >
+      {preview.committed}
+      <span className="text-muted-foreground">{preview.tentative}</span>
+    </p>
+  ) : null;
+}
+
 export function TextFieldSpeechControls({
   speech,
   disabled = false,
+  showPreview = true,
 }: {
   speech: TextFieldSpeech;
   disabled?: boolean;
+  showPreview?: boolean;
 }) {
   return (
     <>
-      {speech.preview ? (
-        <p
-          role="status"
-          className="order-first max-h-24 w-full overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-sm break-words whitespace-pre-wrap"
-        >
-          {speech.preview.committed}
-          <span className="text-muted-foreground">{speech.preview.tentative}</span>
-        </p>
-      ) : null}
+      {showPreview ? <TextFieldSpeechPreview preview={speech.preview} /> : null}
       <ComposerSpeechRecordingPill
         size="compact"
         state={speech.state}

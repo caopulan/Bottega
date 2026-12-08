@@ -38,7 +38,11 @@ import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentAc
 import { observeResize } from "~/lib/observeResize";
 import { isMacPlatform, randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
+import {
+  TextFieldSpeechControls,
+  TextFieldSpeechPreview,
+  useTextFieldSpeech,
+} from "~/speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -904,8 +908,9 @@ export function OpenClawChatView(
                       }}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 px-0.5">
-                    <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1">
+                  <TextFieldSpeechPreview preview={speech.preview} />
+                  <div className="flex min-w-0 items-center gap-1.5 px-0.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-1">
                       {chat?.inputCapabilities?.attachments ? media.attachButton : null}
                       <OpenClawSessionControls
                         openPicker={picker}
@@ -917,9 +922,14 @@ export function OpenClawChatView(
                         scopes={target.scopes}
                       />
                       <Menu>
-                        <MenuTrigger render={<ComposerControl size="xs" />}>
+                        <MenuTrigger render={<ComposerControl size="xs" />} aria-label={gt("View")}>
                           <SlidersHorizontalIcon data-composer-control-icon className="size-3.5" />
-                          <span data-composer-control-label>{gt("View")}</span>
+                          <span
+                            data-composer-control-label
+                            className="@max-[460px]/composer-surface:hidden"
+                          >
+                            {gt("View")}
+                          </span>
                         </MenuTrigger>
                         <MenuPopup align="start" side="top" {...composerFloatingLayerProps}>
                           <MenuGroup>
@@ -974,10 +984,11 @@ export function OpenClawChatView(
                         </MenuPopup>
                       </Menu>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex max-w-[58%] min-w-0 shrink-0 items-center gap-1.5">
                       <TextFieldSpeechControls
                         speech={speech}
                         disabled={!writable || action.busy}
+                        showPreview={false}
                       />
                       <ComposerPrimaryActions
                         key={sessionId ?? scopeKey}

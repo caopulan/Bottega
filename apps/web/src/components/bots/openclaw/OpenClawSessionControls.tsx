@@ -6,7 +6,7 @@ import {
   type OpenClawSetSession,
 } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronDownIcon, LockKeyholeIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CpuIcon, LockKeyholeIcon } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -226,7 +226,7 @@ export function OpenClawSessionControls({
   const footerNotice = action.error || query.error || catalog.error || permissionNotice;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
+    <div className="flex min-w-0 items-center gap-1">
       <Popover
         open={modelPickerOpen}
         onOpenChange={(open) => {
@@ -252,7 +252,12 @@ export function OpenClawSessionControls({
             .filter(Boolean)
             .join(" · ")}
         >
-          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <CpuIcon
+            aria-hidden="true"
+            data-composer-control-icon
+            className="hidden size-3.5 @max-[340px]/composer-surface:block"
+          />
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 @max-[340px]/composer-surface:hidden">
             {(modelOverride || effortOverride) && (
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
             )}
@@ -260,7 +265,7 @@ export function OpenClawSessionControls({
               {modelName}
             </span>
             {hasEffort && (effortWord || effortBar) ? (
-              <span className="-ms-0.5 flex shrink-0 items-center gap-1 text-muted-foreground group-hover/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground">
+              <span className="-ms-0.5 flex shrink-0 items-center gap-1 text-muted-foreground group-hover/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground @max-[460px]/composer-surface:hidden">
                 {effortWord ? (
                   <span data-composer-control-label className="max-w-20 truncate text-xs">
                     {effortWord}
@@ -272,9 +277,15 @@ export function OpenClawSessionControls({
             ) : null}
           </span>
           {canEdit ? (
-            <ChevronDownIcon data-composer-control-chevron className="size-3.5 shrink-0" />
+            <ChevronDownIcon
+              data-composer-control-chevron
+              className="size-3.5 shrink-0 @max-[340px]/composer-surface:hidden"
+            />
           ) : state ? (
-            <LockKeyholeIcon data-composer-control-icon className="size-3.5 shrink-0" />
+            <LockKeyholeIcon
+              data-composer-control-icon
+              className="size-3.5 shrink-0 @max-[340px]/composer-surface:hidden"
+            />
           ) : null}
         </PopoverTrigger>
         <PopoverPopup
@@ -567,7 +578,10 @@ export function OpenClawSessionControls({
               )}
             </svg>
             {pct !== null ? (
-              <span data-composer-control-label className="tabular-nums">
+              <span
+                data-composer-control-label
+                className="tabular-nums @max-[380px]/composer-surface:hidden"
+              >
                 {pct}%
               </span>
             ) : null}
