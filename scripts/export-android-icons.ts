@@ -83,15 +83,39 @@ const readLayerSource = Effect.fn("androidIcons.readLayerSource")(function* (
   );
 });
 
-const renderForeground = Effect.fn("androidIcons.renderForeground")(function* (
+const renderWordmark = Effect.fn("androidIcons.renderWordmark")(function* (
   repositoryRoot: string,
   size: number,
 ) {
-  const text = yield* readLayerSource(repositoryRoot, "prod", "text.svg");
+  const text = yield* readLayerSource(repositoryRoot, "dev", "text.svg");
   const paths = text.match(/<path[^>]*\/>/g) ?? [];
   return yield* rasterize(
     "foreground",
     canvasSvg(size, `<g transform="${wordmarkTransform(size)}">${paths.join("")}</g>`),
+    size,
+  );
+});
+
+const renderTerminal = Effect.fn("androidIcons.renderTerminal")(function* (
+  repositoryRoot: string,
+  size: number,
+  monochrome = false,
+) {
+  const source = yield* readLayerSource(repositoryRoot, "prod", "terminal.svg");
+  // The launcher crops a 108dp layer to a 72dp mask. Keep the keyboard corners inside it.
+  const scale = (size * 0.7) / COMPOSER_CANVAS_PT;
+  const inset = (size - COMPOSER_CANVAS_PT * scale) / 2;
+  const transform = `translate(${inset} ${inset}) scale(${scale})`;
+  const terminal = `<g transform="${transform}">${source}</g>`;
+  // Android tints the alpha mask. Let the dark display cut through around the bright eyes.
+  const mask = `<filter id="mono" color-interpolation-filters="sRGB"><feColorMatrix type="matrix"
+    values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1 1 1 0 -0.6"/></filter>`;
+  return yield* rasterize(
+    "terminal",
+    canvasSvg(
+      size,
+      monochrome ? `<defs>${mask}</defs><g filter="url(#mono)">${terminal}</g>` : terminal,
+    ),
     size,
   );
 });
@@ -179,7 +203,8 @@ const renderSplashIcon = Effect.fn("androidIcons.renderSplashIcon")(function* (
   variant: IconVariant,
 ) {
   const background = yield* renderBackground(repositoryRoot, variant, SPLASH_CANVAS);
-  const foreground = yield* renderForeground(repositoryRoot, SPLASH_CANVAS);
+  const renderMark = variant === "prod" ? renderTerminal : renderWordmark;
+  const foreground = yield* renderMark(repositoryRoot, SPLASH_CANVAS);
   return yield* composite(`${variant}-splash`, background, [{ input: foreground }]);
 });
 
@@ -188,7 +213,10 @@ const exportAndroidIcons = Effect.gen(function* () {
   const path = yield* Path.Path;
   const repositoryRoot = path.resolve(import.meta.dirname, "..");
   const outputs = [
-    ["android-icon-foreground.png", yield* renderForeground(repositoryRoot, ADAPTIVE_CANVAS)],
+    ["android-icon-foreground.png", yield* renderWordmark(repositoryRoot, ADAPTIVE_CANVAS)],
+    ["android-icon-foreground-prod.png", yield* renderTerminal(repositoryRoot, ADAPTIVE_CANVAS)],
+    ["android-icon-mark-prod.png", yield* renderTerminal(repositoryRoot, ADAPTIVE_CANVAS, true)],
+    ["android-notification-icon-prod.png", yield* renderTerminal(repositoryRoot, 96, true)],
     [
       "android-icon-background-dev.png",
       yield* renderDevelopmentBackground(repositoryRoot, ADAPTIVE_CANVAS),
