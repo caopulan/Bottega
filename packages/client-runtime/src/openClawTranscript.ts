@@ -1,6 +1,8 @@
 import type {
   CollaborationMessage,
   CollaborationLiveReply,
+  ChatAttachment,
+  OpenClawAgentAvatar,
   OpenClawAgentRef,
   OpenClawChat,
   OpenClawMediaPart,
@@ -31,14 +33,201 @@ const toolStatuses = {
   skipped: msg("Skipped"),
 };
 
-function messageParts(message: OpenClawChatMessage, resolve: MFunctionType) {
-  return message.presentation?.kind === "content"
-    ? message.presentation.parts.map((part, ordinal) =>
-        part.type === "text"
-          ? { ...part, key: ordinal }
-          : { ...part, key: ordinal, name: part.name || resolve(mediaLabels[part.type]) },
-      )
-    : [{ type: "text" as const, key: 0, text: message.text }];
+export type BotTranscriptMode = "compact" | "expanded" | "hidden";
+export type BotTranscriptLayout = "document" | "bubbles" | "room";
+export interface BotTranscriptOptions {
+  readonly focusMessageId?: string | null | undefined;
+  readonly botAvatar?: OpenClawAgentAvatar | undefined;
+  readonly participantAvatars?: ReadonlyMap<string, OpenClawAgentAvatar> | undefined;
+  readonly activeRunIds?: readonly string[] | undefined;
+  readonly layout?: BotTranscriptLayout | undefined;
+  readonly activityMode?: BotTranscriptMode | undefined;
+  readonly onRevealMessage?: ((id: string) => void) | undefined;
+  readonly onReply?: ((message: BotTimelineMessage) => void) | undefined;
+}
+
+export function createBotReplyLookup() {
+  let controller: AbortController | null = null;
+  return {
+    cancel: () => controller?.abort(),
+    async find<C extends string | number>(
+      earlier: C | null | undefined,
+      readPage: (
+        cursor: C,
+        signal: AbortSignal,
+      ) => Promise<{ found: boolean; earlier: C | null } | null>,
+    ): Promise<readonly C[] | "cancelled" | null> {
+      controller?.abort();
+      const active = new AbortController();
+      controller = active;
+      const cursors = new Set<C>();
+      let cursor = earlier;
+      while (cursor != null && !cursors.has(cursor)) {
+        cursors.add(cursor);
+        const page = await readPage(cursor, active.signal).catch((error: unknown) => {
+          if (active.signal.aborted) return null;
+          throw error;
+        });
+        if (active.signal.aborted) return "cancelled";
+        if (!page) return null;
+        if (page.found) return [...cursors];
+        cursor = page.earlier;
+      }
+      return null;
+    },
+  };
+}
+
+export type BotMediaSource = {
+  readonly url: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly external: boolean;
+};
+
+export function botMediaKey(part: BotMediaPart, target?: BotAttachmentTarget) {
+  return JSON.stringify([
+    target?.environmentId,
+    target?.bindingId,
+    target?.agentId,
+    target?.sessionKey,
+    part.reference,
+    part.type,
+    part.name,
+    part.mimeType,
+  ]);
+}
+
+export function botUploadResource(part: BotMediaPart, attachmentId: string) {
+  return {
+    _tag: "attachment" as const,
+    attachmentId,
+    fileName: part.name,
+    ...(part.mimeType && { mimeType: part.mimeType }),
+    ...(part.type === "image" || part.type === "audio" || part.type === "video"
+      ? { disposition: "inline" as const }
+      : {}),
+  };
+}
+
+export async function resolveBotMedia(
+  part: BotMediaPart,
+  target: BotAttachmentTarget | undefined,
+  base: string | null,
+  read: (target: BotAttachmentTarget, input: typeof OpenClawPanelRequest.Type) => Promise<unknown>,
+  upload: (
+    env: EnvironmentId,
+    resource: ReturnType<typeof botUploadResource>,
+  ) => Promise<string | null>,
+): Promise<BotMediaSource | null> {
+  const ref = part.reference;
+  if (!ref) return null;
+  const mimeType =
+    part.mimeType || (part.type === "file" ? "application/octet-stream" : part.type + "/*");
+  if (ref.kind === "external" || ref.kind === "upload") {
+    const url =
+      ref.kind === "external"
+        ? openClawExternalAttachmentUrl(ref.url)
+        : await upload(ref.environmentId, botUploadResource(part, ref.attachmentId));
+    return url ? { url, name: part.name, mimeType, external: ref.kind === "external" } : null;
+  }
+  if (!target || !base) return null;
+  const input: typeof OpenClawPanelRequest.Type =
+    ref.kind === "session-file"
+      ? {
+          bindingId: target.bindingId,
+          agentId: target.agentId,
+          fileSession: target.sessionKey,
+          method: "sessions.files.download",
+          params: { path: ref.path },
+        }
+      : openClawAttachmentRequest(target, part, ref);
+  const value = await read(target, input);
+  const file = openClawAttachmentDownload(base, value, part);
+  if (!file) return null;
+  return file.kind === "external"
+    ? { url: file.url, name: part.name, mimeType, external: true }
+    : { url: file.url, name: file.name, mimeType: file.mimeType || mimeType, external: false };
+}
+
+export type BotMediaPart = Omit<OpenClawMediaPart, "reference"> & {
+  readonly reference?:
+    | { readonly kind: "session-file"; readonly path: string }
+    | OpenClawMediaPart["reference"]
+    | {
+        readonly kind: "upload";
+        readonly environmentId: EnvironmentId;
+        readonly attachmentId: string;
+      };
+};
+export type BotDisplayMedia = BotMediaPart & { readonly key: number };
+type DisplayPart = (BotMediaPart | { readonly type: "text"; readonly text: string }) & {
+  readonly key: number;
+};
+
+function messageParts(message: BotTimelineMessage, resolve: MFunctionType): DisplayPart[] {
+  const parts: DisplayPart[] =
+    message.presentation?.kind === "content"
+      ? message.presentation.parts.map((part, ordinal) =>
+          part.type === "text"
+            ? { ...part, key: ordinal }
+            : { ...part, key: ordinal, name: part.name || resolve(mediaLabels[part.type]) },
+        )
+      : [{ type: "text" as const, key: 0, text: message.text }];
+  if (message.uploads) {
+    for (const file of message.uploads.files) {
+      const kind = file.mimeType.split("/")[0];
+      parts.push({
+        key: parts.length,
+        type: kind === "image" || kind === "audio" || kind === "video" ? kind : "file",
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        reference: {
+          kind: "upload",
+          environmentId: message.uploads.environmentId,
+          attachmentId: file.id,
+        },
+      });
+    }
+  }
+  return parts;
+}
+
+export function groupBotContentParts(parts: readonly DisplayPart[]) {
+  const groups: (
+    | Extract<DisplayPart, { type: "text" }>
+    | { type: "media"; key: number; images: boolean; parts: BotDisplayMedia[] }
+  )[] = [];
+  for (const part of parts) {
+    if (part.type === "text") {
+      groups.push(part);
+      continue;
+    }
+    const previous = groups.at(-1);
+    if (part.type === "image" && previous?.type === "media" && previous.images)
+      previous.parts.push(part);
+    else
+      groups.push({ type: "media", key: part.key, images: part.type === "image", parts: [part] });
+  }
+  return groups;
+}
+
+const avatarColors = ["#365B75", "#714D6F", "#396157", "#755337", "#525680", "#774B53"];
+export function openClawAvatarFallback(name: string, identity = name) {
+  let hash = 0;
+  for (const character of identity) hash = (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0;
+  const words = name
+    .trim()
+    .split(/[\s._-]+/u)
+    .filter(Boolean);
+  const initials =
+    words.length > 1
+      ? [words[0], words.at(-1)].map((w) => Array.from(w ?? "")[0]).join("")
+      : Array.from(words[0] ?? "•")
+          .slice(0, 2)
+          .join("");
+  return { initials: initials.toUpperCase(), color: avatarColors[hash % avatarColors.length]! };
 }
 
 function skipBlankLines(text: string) {
@@ -52,26 +241,42 @@ export type BotAttachmentTarget = typeof OpenClawAgentRef.Type & {
 export type BotTimelineMessage = OpenClawChatMessage & {
   readonly participantId?: string;
   readonly streaming?: boolean;
+  readonly startedAt?: number;
+  readonly liveTool?: string;
+  readonly authorAgentId?: string;
+  readonly remoteEnvironmentId?: EnvironmentId;
+  readonly thinking?: string;
+  readonly thinkingEndedAt?: number;
   readonly attachmentTarget?: BotAttachmentTarget;
+  readonly uploads?: { environmentId: EnvironmentId; files: readonly ChatAttachment[] };
 };
 
 export function timelineWithLiveReplies(
   messages: readonly BotTimelineMessage[],
   replies: typeof OpenClawChat.Type.liveReplies | undefined,
+  activeRunIds: readonly string[] = [],
 ): readonly BotTimelineMessage[] {
-  if (!replies?.length) return messages;
+  if (!replies?.length && !activeRunIds.length) return messages;
+  const active = new Set([...(replies?.map((reply) => reply.runId) ?? []), ...activeRunIds]);
   return [
     ...messages,
-    ...replies
-      .filter((r) => r.text)
-      .map((r): BotTimelineMessage => ({
-        id: r.runId,
-        runId: r.runId,
+    ...Array.from(active, (runId): BotTimelineMessage => {
+      const live = replies?.find((reply) => reply.runId === runId);
+      const tool = live?.activity?.findLast((a) => a.kind === "tool");
+      const thinking = live?.activity?.findLast((a) => a.kind === "thinking");
+      return {
+        id: runId,
+        runId,
         role: "assistant",
         at: 0,
-        text: r.text,
+        text: live?.text ?? "",
+        ...(live?.startedAt != null && { startedAt: live.startedAt }),
+        ...(tool?.name && { liveTool: tool.name }),
+        ...(thinking?.text && { thinking: thinking.text }),
+        ...(live?.thinkingEndedAt != null && { thinkingEndedAt: live.thinkingEndedAt }),
         streaming: true,
-      })),
+      };
+    }),
   ];
 }
 
@@ -209,7 +414,7 @@ function eventView(
 }
 
 function messageView(
-  message: OpenClawChatMessage,
+  message: BotTimelineMessage,
   visibility: ToolCallVisibility,
   resolve: MFunctionType,
 ) {
@@ -231,6 +436,10 @@ function messageView(
       title: tool?.title || resolve(msg("Tool output")),
       status: status ? resolve(toolStatuses[status]) : "",
       failed: status === "failed" || status === "blocked",
+      command: tool?.command,
+      filePath: tool?.filePath,
+      exitCode: tool?.exitCode,
+      childSessionKey: tool?.childSessionKey,
     } as const;
   }
   if (presentation?.kind === "reasoning" || presentation?.kind === "commentary") {
@@ -238,6 +447,10 @@ function messageView(
     return {
       kind: "work",
       activity: "reasoning",
+      command: undefined,
+      filePath: undefined,
+      exitCode: undefined,
+      childSessionKey: undefined,
       title: resolve(presentation.kind === "reasoning" ? msg("Reasoning") : msg("Progress")),
       status: "",
       failed: false,
@@ -331,7 +544,14 @@ export function collaborationTranscriptMessages(
 ): BotTimelineMessage[] {
   const recorded = messages.map((message): BotTimelineMessage => {
     const { author, id, at, text } = message;
-    const base = { id, at, text };
+    const base = {
+      id,
+      at,
+      text,
+      sourceMessageId: id,
+      ...(message.replyToId && { replyToId: message.replyToId }),
+      ...(message.uploads?.length && { uploads: { environmentId, files: message.uploads } }),
+    };
     if (author.kind === "system" || message.kind === "notice") {
       return {
         ...base,
@@ -359,6 +579,10 @@ export function collaborationTranscriptMessages(
         role: "assistant",
         senderLabel: openClawProjectName({ id: author.agent.agentId, name: author.name }),
         participantId: author.memberId,
+        authorAgentId: author.agent.agentId,
+        ...(author.agent.environmentId !== environmentId && {
+          remoteEnvironmentId: author.agent.environmentId,
+        }),
         runId: message.id,
         attachmentTarget: {
           ...author.agent,
@@ -382,7 +606,7 @@ export function collaborationTranscriptMessages(
   return [
     ...recorded,
     ...liveReplies.flatMap((reply): BotTimelineMessage[] =>
-      reply.text && !seen.has(reply.id)
+      !seen.has(reply.id)
         ? [
             {
               id: reply.id,
@@ -390,11 +614,17 @@ export function collaborationTranscriptMessages(
               at: 0,
               role: "assistant",
               text: reply.text,
+              ...(reply.startedAt != null && { startedAt: reply.startedAt }),
+              ...(reply.tool && { liveTool: reply.tool }),
               senderLabel: openClawProjectName({
                 id: reply.author.agent.agentId,
                 name: reply.author.name,
               }),
               participantId: reply.author.memberId,
+              authorAgentId: reply.author.agent.agentId,
+              ...(reply.author.agent.environmentId !== environmentId && {
+                remoteEnvironmentId: reply.author.agent.environmentId,
+              }),
               streaming: true,
             },
           ]
@@ -416,6 +646,7 @@ export function openClawTimelineBlocks(
   messages: readonly BotTimelineMessage[],
   visibility: ToolCallVisibility,
   resolve: MFunctionType,
+  mode?: BotTranscriptMode,
 ): OpenClawTimelineBlock[] {
   const blocks: OpenClawTimelineBlock[] = [];
   let work: HistoryRow[] = [];
@@ -429,8 +660,9 @@ export function openClawTimelineBlocks(
     }
     work = [];
   };
-  for (const row of openClawHistoryRows(messages, visibility, resolve)) {
+  for (const row of openClawHistoryRows(messages, mode ? "showAll" : visibility, resolve)) {
     if (row.view.kind === "work") {
+      if (mode === "hidden") continue;
       if (
         work.length &&
         (work[0]!.message.runId !== row.message.runId ||
@@ -447,11 +679,22 @@ export function openClawTimelineBlocks(
   return blocks;
 }
 
+export function openClawToolFile(path: string): BotDisplayMedia | null {
+  if (
+    path.startsWith("/") ||
+    path.startsWith("~") ||
+    path.includes("\\") ||
+    /^[A-Za-z]:/u.test(path) ||
+    path.split("/").includes("..")
+  )
+    return null;
+  return { key: 0, type: "file", name: path, reference: { kind: "session-file", path } };
+}
 export function openClawAttachmentRequest(
   target: BotAttachmentTarget,
-  part: OpenClawMediaPart,
+  part: Pick<OpenClawMediaPart, "name">,
   reference: Exclude<NonNullable<OpenClawMediaPart["reference"]>, { kind: "external" }>,
-) {
+): typeof OpenClawPanelRequest.Type {
   const scope = {
     bindingId: target.bindingId,
     agentId: target.agentId,
@@ -476,14 +719,18 @@ export function openClawAttachmentRequest(
   ) satisfies typeof OpenClawPanelRequest.Type;
 }
 
-export function openClawExternalAttachmentUrl(value: string): string | null {
+function openClawExternalAttachmentUrl(value: string): string | null {
   const url = URL.parse(value);
   return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
     ? url.href
     : null;
 }
 
-export function openClawAttachmentDownload(base: string, value: unknown, part: OpenClawMediaPart) {
+export function openClawAttachmentDownload(
+  base: string,
+  value: unknown,
+  part: Pick<OpenClawMediaPart, "name" | "mimeType">,
+) {
   if (!value || typeof value !== "object" || !("url" in value) || typeof value.url !== "string")
     return null;
   const { url } = value;

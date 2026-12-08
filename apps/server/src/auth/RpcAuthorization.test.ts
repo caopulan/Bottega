@@ -64,6 +64,23 @@ describe("RPC authorization scopes", () => {
 
   it("distinguishes an OpenClaw reader, project operator, file editor and connection administrator", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.openClawChat)).toBe(AuthOrchestrationReadScope);
+    expect(clientRpcRequiredScopes(WS_METHODS.openClawControls, {})).toEqual([
+      AuthOrchestrationReadScope,
+    ]);
+    expect(clientRpcRequiredScopes(WS_METHODS.openClawControls, { includeModels: true })).toEqual([
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.openClawSetSession, { change: { kind: "model" } }),
+    ).toEqual([AuthOrchestrationOperateScope]);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.openClawSetSession, { change: { kind: "agentModel" } }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope, AuthOrchestrationOperateScope]);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.openClawManage, { kind: "initializeRole" }),
+    ).toContain(AuthFilesystemWriteScope);
+
     expect(requiredScopeForRpcMethod(WS_METHODS.openClawRunHistory)).toBe(
       AuthOrchestrationReadScope,
     );

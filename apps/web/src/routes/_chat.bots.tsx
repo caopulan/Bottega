@@ -25,6 +25,8 @@ export const Route = createFileRoute("/_chat/bots")({
       | "overview"
       | "create"
       | "new-room"
+      | "new-agent"
+      | "gateway"
       | "settings"
       | "memory"
       | "automation"
@@ -55,6 +57,8 @@ export const Route = createFileRoute("/_chat/bots")({
     raw.view === "overview" ||
     raw.view === "create" ||
     raw.view === "new-room" ||
+    raw.view === "new-agent" ||
+    raw.view === "gateway" ||
     raw.view === "settings" ||
     raw.view === "memory" ||
     raw.view === "files" ||

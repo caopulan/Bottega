@@ -200,7 +200,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             {props.canCreateBotChat && (
               <MenuItem onClick={() => props.onNewBotChat(group)}>
                 <BotIcon />
-                {gt("New bot session")}
+                {gt("New bot room")}
               </MenuItem>
             )}
           </MenuPopup>

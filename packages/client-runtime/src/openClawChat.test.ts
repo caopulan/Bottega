@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
   EnvironmentId,
   ThreadId,
   type OpenClawChat,
@@ -40,6 +41,59 @@ it("retries the same Bot draft with its original admission id and prevents dupli
   expect(requests.begin("source", "review", id)).toBe("1");
   requests.finish("source", "1", true);
   expect(requests.begin("source", "review", id)).toBe("2");
+});
+
+it("reuses the exact prepared file references on retry and isolates source threads", () => {
+  const requests = makeOpenClawComposerRequests();
+  const id = requests.begin("source-a", "review with a file", () => "request")!;
+  const files = [
+    {
+      type: "image" as const,
+      id: "pending-img",
+      name: "screen.png",
+      mimeType: "image/png",
+      sizeBytes: 32,
+    },
+  ];
+  requests.keepPrepared("source-a", id, files);
+  requests.finish("source-a", id, false);
+  const retry = requests.begin("source-a", "review with a file", () => "incorrect")!;
+  expect(retry).toBe(id);
+  expect(requests.prepared("source-a", retry)).toBe(files);
+  expect(requests.prepared("source-b", retry)).toBeUndefined();
+  requests.finish("source-a", "different", true);
+  expect(requests.prepared("source-a", id)).toBe(files);
+  requests.finish("source-a", id, true);
+  expect(requests.prepared("source-a", id)).toBeUndefined();
+});
+
+it("settles projected Bot deliveries once, including failures before and after admission", async () => {
+  const requests = makeOpenClawComposerRequests();
+  let serial = 0,
+    settled = 0;
+  const begin = () => requests.begin("source", "same draft", () => String(++serial))!;
+  const settle = () => {
+    settled++;
+  };
+  const pending = begin();
+  await expect(
+    requests.run("source", pending, () => Promise.reject(new Error("disconnected")), settle),
+  ).rejects.toThrow("disconnected");
+  expect(begin()).toBe(pending);
+  await expect(
+    requests.run(
+      "source",
+      pending,
+      async (accepted) => {
+        accepted();
+        expect(requests.begin("source", "new", () => String(++serial))).toBeNull();
+        throw new Error("draft changed");
+      },
+      settle,
+    ),
+  ).rejects.toThrow("draft changed");
+  expect(begin()).not.toBe(pending);
+  expect(settled).toBe(2);
 });
 
 it("keeps webhook inputs and both assistant turns visible in Zen mode", () => {
@@ -518,6 +572,32 @@ it("requires a new session to be accepted before sending an offline draft", () =
   expect(prepareOpenClawDraft(repeatedInput, reconnected)).toEqual(message);
   expect(prepareOpenClawDraft(approved, { sessionId: "another" })).toEqual({ kind: "review" });
   expect(editOpenClawDraft(approved, { ...approved, text: "" })).toBeNull();
+});
+
+it("sends an attachment without a caption and preserves the original reply identity across a reconnect", () => {
+  const file = {
+    id: ChatAttachmentId.make("pending-file"),
+    type: "file" as const,
+    name: "notes.txt",
+    mimeType: "text/plain",
+    sizeBytes: 12,
+  };
+  const draft = {
+    text: "",
+    sessionId: "one",
+    requestId: "request",
+    reply: { id: "source-message", preview: "Notes" },
+  };
+  expect(prepareOpenClawDraft(draft, { sessionId: "one" })).toBeNull();
+  expect(prepareOpenClawDraft(draft, { sessionId: "two" }, [file])).toEqual({ kind: "review" });
+  expect(prepareOpenClawDraft(draft, { sessionId: "one" }, [file])).toEqual({
+    kind: "send",
+    text: "",
+    attachments: [file],
+    sessionId: "one",
+    requestId: "request",
+    replyToId: "source-message",
+  });
 });
 
 it("restores a draft only in its Gateway conversation and ignores superseded send receipts", () => {

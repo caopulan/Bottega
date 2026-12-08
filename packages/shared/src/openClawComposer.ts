@@ -59,7 +59,7 @@ export function openClawComposerTargets(
 export function openClawComposerText(text: string): string {
   return replaceComposerContextReferences(text, (reference) => {
     if (reference.kind !== "openclaw") return reference.source;
-    const separator = /^[\p{L}\p{N}\p{M}_@\[]/u.test(text.slice(reference.end)) ? " " : "";
+    const separator = /^[\p{L}\p{N}\p{M}_@[]/u.test(text.slice(reference.end)) ? " " : "";
     return `@${reference.label}${separator}`;
   });
 }
@@ -109,4 +109,41 @@ export function openClawComposerRoute(
   );
   if (targets.length !== referenced.size) return { kind: "unavailable" as const };
   return { kind: "bots" as const, targets, text: openClawComposerText(text).trim() };
+}
+
+export interface ProjectBotDispatchContext {
+  readonly persistedThread: boolean;
+  readonly writable: boolean;
+  readonly online: boolean;
+  readonly resolving: boolean;
+  readonly editing: boolean;
+  readonly attachmentCount: number;
+  readonly canSend: boolean;
+  readonly canCreateRoom: boolean;
+  readonly roomState: "ready" | "missing" | "offline" | "unsupported" | undefined;
+  readonly directUploads: boolean;
+  readonly roomUploads: boolean;
+}
+
+export function projectBotDispatchBlock(
+  route: ReturnType<typeof openClawComposerRoute>,
+  context: ProjectBotDispatchContext,
+) {
+  if (route.kind === "coding") return null;
+  if (!context.persistedThread) return "thread";
+  if (!context.online) return "offline";
+  if (!context.writable) return "readOnly";
+  if (context.editing) return "editing";
+  if (context.resolving) return "loading";
+  if (route.kind === "unavailable") return "unavailable";
+  if (!context.canSend) return "readOnly";
+  const room = route.targets.length > 1;
+  if (room && (!context.canCreateRoom || context.roomState !== "ready")) return "room";
+  if (context.attachmentCount && !(room ? context.roomUploads : context.directUploads))
+    return "attachments";
+  return null;
+}
+
+export function projectBotDraftSignature(text: string, attachments: readonly { id: string }[]) {
+  return JSON.stringify([text, attachments.map((file) => file.id)]);
 }

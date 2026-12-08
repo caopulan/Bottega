@@ -1,6 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Older Gateways can omit transcript IDs.
 import * as NodeCrypto from "node:crypto";
-import type { OpenClawChatMessage, OpenClawMessageOrigin } from "@t3tools/contracts";
+import {
+  mergeOpenClawLiveActivity,
+  type OpenClawLiveActivity,
+  type OpenClawChatMessage,
+  type OpenClawMessageOrigin,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, text } from "./wire.ts";
@@ -8,6 +13,8 @@ import { readT3SessionNotification } from "./t3Notification.ts";
 
 const Metadata = Schema.Struct({
   id: text,
+  replyToId: Schema.optional(Schema.Unknown),
+  replyToMessage: Schema.optional(Schema.Unknown),
   seq: integer,
   runId: text,
   recordTimestampMs: integer,
@@ -29,6 +36,7 @@ const ToolFields = {
   tool_use_id: text,
   isError: flag,
   is_error: flag,
+  details: Schema.optional(Schema.Unknown),
   content: Schema.optional(Schema.Unknown),
 };
 const Message = Schema.Struct({
@@ -39,6 +47,7 @@ const Message = Schema.Struct({
   text,
   runId: text,
   senderLabel: text,
+  openclawDelivery: Schema.optional(Schema.Unknown),
   provenance: Schema.optional(Schema.Unknown),
   display: flag,
   isReasoning: flag,
@@ -49,6 +58,19 @@ const Message = Schema.Struct({
   openclawRunError: Schema.optional(Schema.NullOr(Schema.Struct({ summary: text }))),
   __openclaw: Schema.optional(Metadata),
 });
+const deliveryReply = Schema.decodeUnknownOption(Schema.Struct({ replyToId: text }));
+const gatewayQuote = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    message: Schema.Struct({
+      role: Schema.Literals(["user", "assistant"]),
+      display: flag,
+      isReasoning: flag,
+      text,
+      content: Schema.optional(Schema.Unknown),
+    }),
+  }),
+);
 const inputProvenance = Schema.decodeUnknownOption(
   Schema.Struct({
     kind: Schema.String,
@@ -122,6 +144,63 @@ const ActivityGroup = Schema.Struct({
   messageId: Schema.String,
   items: Schema.Array(Schema.Unknown),
 });
+const liveActivityEvent = Schema.decodeUnknownOption(
+  Schema.Struct({
+    runId: Schema.String,
+    seq: integer,
+    ts: integer,
+    stream: Schema.Literals(["tool", "thinking"]),
+    data: Schema.Struct({
+      phase: text,
+      name: text,
+      toolCallId: text,
+      itemId: text,
+      text,
+      display: flag,
+      redacted: flag,
+    }),
+  }),
+);
+export function readOpenClawLiveActivity(raw: unknown) {
+  const event = Option.getOrUndefined(liveActivityEvent(raw));
+  if (
+    !event ||
+    !event.runId.trim() ||
+    event.runId.length > 256 ||
+    event.data.redacted ||
+    event.data.display === false
+  )
+    return null;
+  const { data, runId } = event;
+  let change: OpenClawLiveActivity;
+  if (event.stream === "thinking") {
+    if (
+      !data.itemId ||
+      data.itemId !== data.itemId.trim() ||
+      data.itemId.length > 256 ||
+      data.phase === "persisted" ||
+      typeof data.text !== "string"
+    )
+      return null;
+    change = { kind: "thinking", id: data.itemId, text: clip(data.text, 4096) };
+  } else {
+    const id = data.toolCallId;
+    if (!id || id !== id.trim() || id.length > 256) return null;
+    if (data.phase === "result" || data.phase === "end") change = { kind: "tool", id, name: null };
+    else if (data.phase === "start" && data.name)
+      change = { kind: "tool", id, name: clip(data.name, 120) };
+    else return null;
+  }
+  return { runId, seq: event.seq, at: event.ts, change };
+}
+export function liveOpenClawActivity(events: readonly unknown[] | undefined, runId: string) {
+  let activity: readonly OpenClawLiveActivity[] = [];
+  for (const raw of events ?? []) {
+    const event = readOpenClawLiveActivity(raw);
+    if (event?.runId === runId) activity = mergeOpenClawLiveActivity(activity, event.change);
+  }
+  return activity.length ? { activity } : {};
+}
 export const GatewaySessionFacts = Schema.Struct({
   key: text,
   createdVia: text,
@@ -425,6 +504,34 @@ function toolStatus(
   return result && error != null ? (error ? "failed" : "completed") : undefined;
 }
 
+const resultFacts = Schema.decodeUnknownOption(
+  Schema.Struct({
+    exitCode: integer,
+    childSessionKey: text,
+  }),
+);
+function displayedToolFields(
+  args:
+    | {
+        command?: string | null | undefined;
+        path?: string | null | undefined;
+        file_path?: string | null | undefined;
+      }
+    | undefined,
+  rawResult: unknown,
+) {
+  const result = Option.getOrUndefined(resultFacts(rawResult));
+  const filePath = args?.path || args?.file_path;
+  return {
+    ...(args?.command && { command: clip(args.command, 4096) }),
+    ...(filePath && { filePath: clip(filePath, 1024) }),
+    ...(result?.exitCode != null && { exitCode: result.exitCode }),
+    ...(result?.childSessionKey &&
+      /^agent:[a-z0-9_-]+:[^\s]+$/u.test(result.childSessionKey) &&
+      result.childSessionKey.length <= 1024 && { childSessionKey: result.childSessionKey }),
+  };
+}
+
 type ToolFragment = { index: number; details: string[]; presentation: Tool; result: boolean };
 
 function mergeToolResults(rows: OpenClawChatMessage[], pairs: Map<string, ToolFragment[]>) {
@@ -438,6 +545,7 @@ function mergeToolResults(rows: OpenClawChatMessage[], pairs: Map<string, ToolFr
       ...row,
       text: clip([...new Set([...call.details, ...result.details])].join("\n"), 8192),
       presentation: {
+        ...call.presentation,
         ...result.presentation,
         title: result.presentation.title || call.presentation.title,
       },
@@ -510,7 +618,21 @@ export function projectOpenClawTranscript(
       role === "user" || role === "system" ? gatewayMessageOrigin(m.provenance) : undefined;
     if ((role === "user" && !meta?.steerTargetRunId) || meta?.kind === "reset") turn++;
     const runId = meta?.runId || m.runId;
+    const stopped =
+      role === "assistant" &&
+      (m.stopReason === "aborted" ||
+        m.stopReason === "cancelled" ||
+        m.stopReason === "interrupted");
     const sourceId = meta?.id || m.id;
+    const replyId =
+      typeof meta?.replyToId === "string" && meta.replyToId.trim()
+        ? meta.replyToId
+        : Option.getOrUndefined(deliveryReply(m.openclawDelivery))?.replyToId;
+    const quoted = replyId && Option.getOrUndefined(gatewayQuote(meta?.replyToMessage))?.message;
+    const quoteText =
+      quoted && quoted.display !== false && !quoted.isReasoning
+        ? clip(publicText(quoted.content) || quoted.text || "", 180)
+        : "";
     const base =
       sourceId ??
       String(meta?.seq ?? NodeCrypto.createHash("sha256").update(JSON.stringify(m)).digest("hex"));
@@ -518,6 +640,7 @@ export function projectOpenClawTranscript(
     siblings.set(base, sibling + 1);
     const id = base + ":" + sibling;
     let ordinal = 0;
+    const startIndex = rows.length;
     const stamp =
       typeof m.timestamp === "number"
         ? m.timestamp
@@ -554,6 +677,15 @@ export function projectOpenClawTranscript(
           : presentation;
       rows.push({
         id: index ? id + ":" + index : id,
+        ...(sourceId &&
+          sourceId === sourceId.trim() &&
+          sourceId.length <= 1024 && { sourceMessageId: sourceId }),
+        ...(replyId &&
+          replyId === replyId.trim() &&
+          replyId.length <= 1024 && {
+            replyToId: replyId,
+            ...(quoteText && { replyPreview: quoteText }),
+          }),
         at,
         role: externalInput ? "system" : rowRole,
         ...(externalInput?.event === "webhook" && { source: "webhook" as const }),
@@ -585,7 +717,7 @@ export function projectOpenClawTranscript(
       (role === "assistant" && m.stopReason === "error")
     ) {
       const body = m.openclawRunError?.summary || m.errorMessage || publicText(m.content) || m.text;
-      if (body) add("system", body, { kind: "error" });
+      add("system", body || "", { kind: "error" });
       continue;
     }
     const group = sourceId ? groups.get(sourceId) : undefined;
@@ -595,6 +727,7 @@ export function projectOpenClawTranscript(
       result: boolean,
       detail: string,
       item?: ActivityItem,
+      fields?: ReturnType<typeof displayedToolFields>,
     ) => {
       if (group && !item) {
         const matches = (candidate: ActivityItem) =>
@@ -620,7 +753,7 @@ export function projectOpenClawTranscript(
       ]
         .filter((value): value is string => Boolean(value))
         .map((value) => clip(value, 4096));
-      const presentation: Tool = { kind: "tool", title, ...(status && { status }) };
+      const presentation: Tool = { kind: "tool", title, ...(status && { status }), ...fields };
       if (pair && !item?.unpairedCall) {
         const key = JSON.stringify([turn, runId || "", pair]);
         const fragments = pairs.get(key) ?? [];
@@ -637,7 +770,14 @@ export function projectOpenClawTranscript(
         nested?.text ||
         m.text ||
         "";
-      addTool(m, toolId(m) || (nested && toolId(nested)), true, body);
+      addTool(
+        m,
+        toolId(m) || (nested && toolId(nested)),
+        true,
+        body,
+        undefined,
+        displayedToolFields(undefined, m.details ?? nested?.output),
+      );
     } else {
       let parts: Part[] = [];
       const flush = () => {
@@ -669,7 +809,14 @@ export function projectOpenClawTranscript(
             op === "result"
               ? publicText(b.content ?? b.output) || b.text
               : args?.command || args?.path || args?.file_path || args?.query;
-          addTool(b, toolId(b) || b.id, op === "result", detail || "");
+          addTool(
+            b,
+            toolId(b) || b.id,
+            op === "result",
+            detail || "",
+            undefined,
+            displayedToolFields(args, b.output ?? b.details),
+          );
         } else if (role === "assistant" && b.type === "thinking" && b.thinking) {
           flush();
           add("assistant", b.thinking, { kind: "reasoning" });
@@ -701,6 +848,17 @@ export function projectOpenClawTranscript(
     if (group?.last === m) {
       for (const item of group.unused)
         addTool(m, item.toolCallId, item.phase === "end" && !item.unpairedCall, "", item);
+    }
+    if (stopped) {
+      const end = rows.findLastIndex(
+        (row, index) =>
+          index >= startIndex &&
+          row.role === "assistant" &&
+          (!row.presentation || row.presentation.kind === "content"),
+      );
+      if (end < 0) add("assistant", "");
+      const index = end < 0 ? rows.length - 1 : end;
+      rows[index] = { ...rows[index]!, stopped: true };
     }
   }
   return mergeToolResults(rows, pairs);

@@ -5,6 +5,9 @@ import { formatComposerContextReference } from "./composerContextReferences.ts";
 import {
   openClawComposerRecord,
   openClawComposerTargets,
+  projectBotDispatchBlock,
+  projectBotDraftSignature,
+  type ProjectBotDispatchContext,
   openClawComposerRoute,
   openClawDirectoryComposerRecords,
   openClawComposerText,
@@ -106,5 +109,92 @@ describe("OpenClaw composer targets", () => {
     expect(openClawComposerRoute("@Planner review this", environmentId, directory)).toEqual({
       kind: "coding",
     });
+  });
+});
+
+describe("sending from a project composer", () => {
+  const environmentId = EnvironmentId.make("local");
+  const planner = openClawComposerRecord({
+    environmentId,
+    bindingId: "gw",
+    agentId: "planner",
+    label: "Planner",
+  });
+  const reviewer = openClawComposerRecord({
+    environmentId,
+    bindingId: "gw",
+    agentId: "reviewer",
+    label: "Reviewer",
+  });
+  const good: ProjectBotDispatchContext = {
+    persistedThread: true,
+    writable: true,
+    online: true,
+    resolving: false,
+    editing: false,
+    attachmentCount: 0,
+    canSend: true,
+    canCreateRoom: true,
+    roomState: "ready",
+    directUploads: true,
+    roomUploads: true,
+  };
+  const one = { kind: "bots" as const, targets: [planner], text: "Review" };
+  const room = { ...one, targets: [planner, reviewer] };
+  it("preserves citation-free coding, identifies drafts, and blocks stale or read-only bot routes before sending", () => {
+    expect(projectBotDispatchBlock({ kind: "coding" }, { ...good, writable: false })).toBeNull();
+    expect(
+      projectBotDispatchBlock({ kind: "unavailable" }, { ...good, persistedThread: false }),
+    ).toBe("thread");
+    expect(projectBotDispatchBlock({ kind: "unavailable" }, { ...good, resolving: true })).toBe(
+      "loading",
+    );
+    expect(projectBotDispatchBlock({ kind: "unavailable" }, good)).toBe("unavailable");
+    for (const route of [one, room]) {
+      expect(projectBotDispatchBlock(route, good)).toBeNull();
+      expect(projectBotDispatchBlock(route, { ...good, writable: false })).toBe("readOnly");
+      expect(projectBotDispatchBlock(route, { ...good, canSend: false })).toBe("readOnly");
+      expect(projectBotDispatchBlock(route, { ...good, online: false })).toBe("offline");
+      expect(projectBotDispatchBlock(route, { ...good, editing: true })).toBe("editing");
+    }
+  });
+  it("distinguishes native single-agent send and collaboration-channel file capabilities", () => {
+    const old = { ...good, roomUploads: false, directUploads: false };
+    expect(projectBotDispatchBlock(one, old)).toBeNull();
+    expect(projectBotDispatchBlock(room, old)).toBeNull();
+    expect(projectBotDispatchBlock(one, { ...old, attachmentCount: 1 })).toBe("attachments");
+    expect(projectBotDispatchBlock(room, { ...good, roomState: "missing" })).toBe("room");
+    expect(projectBotDispatchBlock(room, { ...good, canCreateRoom: false })).toBe("room");
+    expect(
+      projectBotDispatchBlock(room, {
+        ...good,
+        attachmentCount: 1,
+        roomUploads: false,
+        directUploads: true,
+      }),
+    ).toBe("attachments");
+    expect(
+      projectBotDispatchBlock(room, {
+        ...good,
+        attachmentCount: 1,
+        roomUploads: true,
+        directUploads: false,
+      }),
+    ).toBeNull();
+    expect(
+      projectBotDispatchBlock(one, {
+        ...good,
+        attachmentCount: 1,
+        directUploads: true,
+        roomUploads: false,
+      }),
+    ).toBeNull();
+  });
+  it("retains a newer draft when text or just attachments changed during delivery", () => {
+    const sent = projectBotDraftSignature("Review", [{ id: "one" }]);
+    expect(sent).toBe(projectBotDraftSignature("Review", [{ id: "one" }]));
+    expect(sent).not.toBe(projectBotDraftSignature("Review again", [{ id: "one" }]));
+    expect(sent).not.toBe(projectBotDraftSignature("Review", [{ id: "one" }, { id: "two" }]));
+    expect(sent).not.toBe(projectBotDraftSignature("Review", [{ id: "two" }]));
   });
 });

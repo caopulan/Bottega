@@ -44,6 +44,7 @@ export function openClawPanelShortcutContext() {
   };
 }
 export function OpenClawPanelTabs(props: {
+  showSessions?: boolean;
   mode: "inline" | "sheet";
   open: boolean;
   maximized: boolean;
@@ -53,6 +54,9 @@ export function OpenClawPanelTabs(props: {
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const sections = OPENCLAW_TOOL_SECTIONS.filter(
+    (section) => section !== "sessions" || props.showSessions !== false,
+  );
   const labels = {
     files: gt("Files"),
     usage: gt("Usage"),
@@ -68,12 +72,12 @@ export function OpenClawPanelTabs(props: {
       open={props.open}
       maximized={props.maximized}
       activeSurfaceId={props.active}
-      tabIds={[...OPENCLAW_TOOL_SECTIONS]}
+      tabIds={sections}
       keybindings={keybindings}
       getShortcutContext={openClawPanelShortcutContext}
       layoutControls={props.controls}
     >
-      {OPENCLAW_TOOL_SECTIONS.map((section) => {
+      {sections.map((section) => {
         const Icon = tools[section],
           title = labels[section];
         return (

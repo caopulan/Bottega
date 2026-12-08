@@ -1,3 +1,4 @@
+import { openClawAvatarFallback } from "@t3tools/client-runtime/openClawTranscript";
 import { Image } from "expo-image";
 import { useState } from "react";
 import { View } from "react-native";
@@ -9,10 +10,14 @@ export function OpenClawAgentAvatar({
   avatar,
   size = 16,
   onImageLoad,
+  name,
+  identity,
 }: {
   readonly avatar?: Avatar | undefined;
   readonly size?: number;
   readonly onImageLoad?: (url: string) => void;
+  readonly name?: string | undefined;
+  readonly identity?: string | undefined;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (avatar?.kind === "text")
@@ -38,5 +43,21 @@ export function OpenClawAgentAvatar({
         onError={() => setFailedUrl(avatar.url)}
       />
     );
+  if (name || identity) {
+    const fallback = openClawAvatarFallback(name || identity || "", identity);
+    return (
+      <View
+        className="items-center justify-center rounded"
+        style={{ width: size, height: size, backgroundColor: fallback.color }}
+      >
+        <AppText
+          numberOfLines={1}
+          style={{ color: "white", fontSize: Math.max(8, size * 0.43), fontWeight: "600" }}
+        >
+          {fallback.initials}
+        </AppText>
+      </View>
+    );
+  }
   return <SymbolView name="robot" size={size} tintColorClassName="accent-foreground-muted" />;
 }

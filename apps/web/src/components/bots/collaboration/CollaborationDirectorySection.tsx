@@ -1,3 +1,6 @@
+import { newCollaborationSettings } from "@t3tools/client-runtime/collaboration";
+import type { CollaborationSettings } from "@t3tools/contracts";
+import { RoomSettingsFields } from "./RoomControls";
 import {
   defaultCollaborationRoomTitle,
   filterCollaborationRooms,
@@ -10,7 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, PlusIcon, UsersIcon } from "lucide-react";
+import { MessagesSquareIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { randomUUID } from "~/lib/utils";
@@ -18,7 +21,14 @@ import { useProjects } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { BotSelect } from "../BotSelect";
@@ -54,9 +64,11 @@ export function CollaborationCreateDialog(props: {
   const [selectedEntries, setSelectedEntries] = useState<AvailableCollaborationAgent[]>([]);
   const [requestId, setRequestId] = useState(randomUUID);
 
+  const [customSettings, setCustomSettings] = useState<CollaborationSettings | null>(null);
+  const settings = newCollaborationSettings(selectedAgents, customSettings);
   const suggestedTitle = defaultCollaborationRoomTitle(
     selectedEntries.map((entry) => entry.name),
-    gt("Bot chat"),
+    gt("Bot room"),
   );
   const effectiveTitle = title.trim() || suggestedTitle;
 
@@ -73,7 +85,9 @@ export function CollaborationCreateDialog(props: {
       }}
     >
       <DialogPopup>
-        <DialogTitle>{gt("New bot chat")}</DialogTitle>
+        <DialogHeader>
+          <DialogTitle>{gt("New bot room")}</DialogTitle>
+        </DialogHeader>
         <form
           className="grid gap-3.5"
           onSubmit={(event) => {
@@ -88,6 +102,7 @@ export function CollaborationCreateDialog(props: {
                   projectId ??
                   (projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId)),
                 agents: selectedAgents,
+                ...(directory.data?.roomControls && { settings }),
               },
               (receipt) => {
                 onCreated?.(receipt.roomId);
@@ -97,49 +112,60 @@ export function CollaborationCreateDialog(props: {
             );
           }}
         >
-          <label className="grid gap-1.5 text-sm">
-            {gt("Room title (optional)")}
-            <Input
-              value={title}
-              maxLength={200}
-              placeholder={suggestedTitle}
-              disabled={command.busy}
-              onChange={(event) => {
-                setTitle(event.target.value);
-                setRequestId(randomUUID());
-              }}
-            />
-          </label>
-
-          {projectId === undefined && (
+          <DialogPanel>
             <label className="grid gap-1.5 text-sm">
-              {gt("Project scope")}
-              <BotSelect
-                label={gt("Project scope")}
-                value={projectValue}
-                options={projectOptions}
-                onChange={(value) => {
-                  setProjectValue(value);
+              {gt("Room title (optional)")}
+              <Input
+                value={title}
+                maxLength={200}
+                placeholder={suggestedTitle}
+                disabled={command.busy}
+                onChange={(event) => {
+                  setTitle(event.target.value);
                   setRequestId(randomUUID());
                 }}
               />
             </label>
-          )}
 
-          <CollaborationAgentPicker
-            env={env}
-            selected={selectedAgents}
-            disabled={command.busy || !command.allowed}
-            onChange={(next, entries) => {
-              setSelectedAgents(next);
-              setSelectedEntries(entries);
-              setRequestId(randomUUID());
-            }}
-          />
+            {projectId === undefined && (
+              <label className="grid gap-1.5 text-sm">
+                {gt("Project scope")}
+                <BotSelect
+                  label={gt("Project scope")}
+                  value={projectValue}
+                  options={projectOptions}
+                  onChange={(value) => {
+                    setProjectValue(value);
+                    setRequestId(randomUUID());
+                  }}
+                />
+              </label>
+            )}
 
-          <ClawNotice message={channelNotice || command.error} />
+            <CollaborationAgentPicker
+              env={env}
+              selected={selectedAgents}
+              disabled={command.busy || !command.allowed}
+              onChange={(next, entries) => {
+                setSelectedAgents(next);
+                setSelectedEntries(entries);
+                setRequestId(randomUUID());
+              }}
+            />
 
-          <div className="flex justify-end gap-2">
+            {directory.data?.roomControls && (
+              <RoomSettingsFields
+                members={selectedEntries}
+                settings={settings}
+                onChange={(value) => {
+                  setCustomSettings(value);
+                  setRequestId(randomUUID());
+                }}
+              />
+            )}
+            <ClawNotice message={channelNotice || command.error} />
+          </DialogPanel>
+          <DialogFooter>
             <Button type="button" variant="ghost" disabled={command.busy} onClick={onClose}>
               {gt("Cancel")}
             </Button>
@@ -150,29 +176,12 @@ export function CollaborationCreateDialog(props: {
               }
             >
               <MessagesSquareIcon />
-              {gt("Create chat")}
+              {gt("Create room")}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogPopup>
     </Dialog>
-  );
-}
-
-export function CollaborationNewRoomButton(props: { readonly env: EnvironmentId }) {
-  const gt = useGT();
-  const directory = useCollaborationDirectory(props.env);
-  const command = useClawMutation(props.env, serverEnvironment.collaborationCommand);
-  const [open, setOpen] = useState(false);
-  if (!directory.supported || !command.allowed) return null;
-  return (
-    <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        <PlusIcon />
-        {gt("New bot chat")}
-      </Button>
-      {open && <CollaborationCreateDialog env={props.env} onClose={() => setOpen(false)} />}
-    </>
   );
 }
 
@@ -193,10 +202,10 @@ export function CollaborationDirectorySection(props: {
   if (rooms.length === 0 && !directory.error) return null;
 
   return (
-    <section aria-label={gt("Bot chats")} className="grid gap-2">
+    <section aria-label={gt("Bot rooms")} className="grid gap-2">
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          {archived ? gt("Archived bot chats") : gt("Bot chats")}
+          {archived ? gt("Archived bot rooms") : gt("Bot rooms")}
         </h2>
         <span className="text-xs text-muted-foreground">{rooms.length}</span>
       </div>

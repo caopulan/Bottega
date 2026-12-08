@@ -299,8 +299,8 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
-import { isBotExecutionThread, offersBots } from "@t3tools/contracts";
-import { BotSidebar, BotSidebarUsage } from "./bots/BotSidebar";
+import { isBotExecutionThread, offersOpenClawBots } from "@t3tools/contracts";
+import { BotSidebar } from "./bots/BotSidebar";
 import {
   ProjectBotConversationRow,
   projectBotRowMatches,
@@ -1077,7 +1077,7 @@ function useSidebarLookups() {
   const projectGroups = useSidebarProjectGroups(selectedCustomGroupId);
   const botConversations = useProjectBotConversations(
     [...serverConfigs]
-      .filter(([, config]) => offersBots(config))
+      .filter(([, config]) => offersOpenClawBots(config))
       .map(([environmentId]) => environmentId),
   );
   const collaborationRoomByThread = new Map(
@@ -1432,14 +1432,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           );
   const allThreads = useQuietThreadShells();
-  const [botProjectFilters, setBotProjectFilters] = useState<ReadonlySet<string>>(() => new Set());
   const threads = allThreads
-    .filter(
-      (t) =>
-        !isBotExecutionThread(t.id) ||
-        t.pinnedAt !== null ||
-        botProjectFilters.has(t.environmentId + ":" + t.projectId),
-    )
+    .filter((thread) => !isBotExecutionThread(thread.id) || thread.pinnedAt !== null)
     .map((thread) =>
       linkedBotRunningByThread.has(threadShellKey(thread))
         ? { ...thread, remoteWorking: true, linkedBotRunning: true }
@@ -1625,7 +1619,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = projectFolderTarget(group);
     const config = serverConfigs.get(target.environmentId);
     return (
-      offersBots(config) &&
+      offersOpenClawBots(config) &&
       config?.openClawCollaboration === true &&
       readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
     );
@@ -1764,14 +1758,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   },
                 ],
               },
-              {
-                id: "bot-threads",
-                label: group.memberProjectRefs.some((p) =>
-                  botProjectFilters.has(p.environmentId + ":" + p.projectId),
-                )
-                  ? gt("Hide bot threads")
-                  : gt("Show bot threads"),
-              },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1815,19 +1801,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
-          case "bot-threads": {
-            const keys = group.memberProjectRefs.map((p) => p.environmentId + ":" + p.projectId);
-            setBotProjectFilters((previous) => {
-              const next = new Set(previous),
-                hide = keys.some((k) => next.has(k));
-              for (const key of keys) {
-                if (hide) next.delete(key);
-                else next.add(key);
-              }
-              return next;
-            });
-            break;
-          }
           case "new-thread":
             startThreadInProjectFolder(group);
             return;
@@ -3787,7 +3760,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
-      <BotSidebarUsage />
       <BotSidebar />
       <SidebarContent
         ref={sidebarContentRef}

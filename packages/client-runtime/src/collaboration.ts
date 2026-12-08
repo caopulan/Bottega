@@ -2,8 +2,13 @@ import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 import { openClawComposerTargets } from "@t3tools/shared/openClawComposer";
 import { scopedThreadKey } from "./environment/scoped.ts";
+import { defaultCollaborationSettings } from "@t3tools/contracts";
 import type {
   CollaborationAgentRef,
+  CollaborationLiveReply,
+  CollaborationSettings,
+  CollaborationReplies,
+  CollaborationMessage,
   CollaborationDirectory,
   CollaborationMember,
   CollaborationProposal,
@@ -29,6 +34,116 @@ export const MAX_COLLABORATION_MEMBERS = 16;
 
 export function collaborationAgentKey(agent: CollaborationAgentRef): string {
   return JSON.stringify([agent.environmentId, agent.bindingId, agent.agentId]);
+}
+
+export function newCollaborationSettings(
+  agents: readonly CollaborationAgentRef[],
+  draft: CollaborationSettings | null,
+) {
+  const defaults = {
+    ...defaultCollaborationSettings,
+    replies: agents.length === 1 ? { kind: "all" as const } : { kind: "mentions" as const },
+  };
+  if (!draft) return defaults;
+  const { replies } = draft;
+  return replies.kind === "lead" &&
+    !agents.some((agent) => collaborationAgentKey(agent) === collaborationAgentKey(replies.agent))
+    ? { ...draft, replies: defaults.replies }
+    : draft;
+}
+
+export function roomReplyOptions(
+  members: readonly { agent: CollaborationAgentRef; name: string }[],
+  labels: { all: string; mentions: string; lead: (name: string) => string },
+): readonly { value: string; label: string; replies: CollaborationReplies }[] {
+  return [
+    { value: "all", label: labels.all, replies: { kind: "all" } },
+    { value: "mentions", label: labels.mentions, replies: { kind: "mentions" } },
+    ...members.map((member) => ({
+      value: collaborationAgentKey(member.agent),
+      label: labels.lead(member.name),
+      replies: { kind: "lead" as const, agent: member.agent },
+    })),
+  ];
+}
+
+export function roomReplyValue(replies: CollaborationReplies) {
+  return replies.kind === "lead" ? collaborationAgentKey(replies.agent) : replies.kind;
+}
+
+export function roomDiscussionTimeline(snapshot: CollaborationRoomSnapshot, latest: boolean) {
+  type Part =
+    | { kind: "messages"; messages: CollaborationMessage[] }
+    | { kind: "proposal"; proposal: CollaborationProposal };
+  const parts: Part[] = [];
+  const first = snapshot.messages[0]?.at;
+  const last = snapshot.messages.at(-1)?.at;
+  const proposals = snapshot.proposals
+    .filter(
+      (p) =>
+        (latest && p.state === "pending") ||
+        ((snapshot.earlier === null || first === undefined || p.createdAt >= first) &&
+          (latest || (last !== undefined && p.createdAt <= last))),
+    )
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  let index = 0;
+  for (const message of snapshot.messages) {
+    while (proposals[index] && proposals[index]!.createdAt < message.at) {
+      parts.push({ kind: "proposal", proposal: proposals[index++]! });
+    }
+    const group = parts.at(-1);
+    if (group?.kind === "messages") group.messages.push(message);
+    else parts.push({ kind: "messages", messages: [message] });
+  }
+  for (const proposal of proposals.slice(index)) parts.push({ kind: "proposal", proposal });
+  return parts;
+}
+
+export function canStopCollaborationRoom(
+  room: CollaborationRoom,
+  host: EnvironmentId,
+  localStop: boolean,
+  progress: readonly CollaborationLiveReply[],
+) {
+  const running = room.members.filter((member) => member.state === "running");
+  return (
+    !!room.settings &&
+    running.length > 0 &&
+    running.every((member) =>
+      member.agent.environmentId === host
+        ? localStop
+        : progress.some((reply) => reply.author.memberId === member.id && reply.canStop === true),
+    )
+  );
+}
+
+const pendingRoomSends = new Map<string, { signature: string; id: string }>();
+export function roomSendIdentity(
+  scope: string,
+  payload: {
+    body: string;
+    revision: number | undefined;
+    mentions: readonly string[];
+    uploads: readonly { id: string }[];
+    quote: string | undefined;
+  },
+  newId: () => string,
+) {
+  const signature = JSON.stringify([
+    payload.body,
+    payload.revision,
+    payload.mentions,
+    payload.uploads.map((upload) => upload.id),
+    payload.quote,
+  ]);
+  const previous = pendingRoomSends.get(scope);
+  if (previous?.signature === signature) return previous.id;
+  const id = newId();
+  pendingRoomSends.set(scope, { signature, id });
+  return id;
+}
+export function acknowledgeRoomSend(scope: string, id: string) {
+  if (pendingRoomSends.get(scope)?.id === id) pendingRoomSends.delete(scope);
 }
 
 export function defaultCollaborationRoomTitle(

@@ -23,11 +23,11 @@ const room = Schema.Struct({
 export const OpenClawConversationLocation = Schema.Union([agent, chat, room]);
 export type OpenClawWorkspaceParams =
   | typeof OpenClawConversationLocation.Type
-  | { view: "gateway"; environmentId: string }
+  | { view: "gateway" | "new-agent"; environmentId: string }
   | { view: "new-room"; environmentId: string; projectId?: string };
 export type OpenClawWorkspacePage =
   | Omit<typeof agent.Type, "environmentId">
   | Omit<typeof chat.Type, "environmentId">
   | Omit<typeof room.Type, "environmentId">
-  | { view: "gateway" }
+  | { view: "gateway" | "new-agent" }
   | { view: "new-room"; projectId?: string };

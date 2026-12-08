@@ -7,12 +7,19 @@ import {
   createChatChannelPlugin,
   createChannelPluginBase,
 } from "openclaw/plugin-sdk/channel-core";
+import { saveMediaBuffer } from "openclaw/plugin-sdk/media-store";
 import { listAgentIds } from "openclaw/plugin-sdk/agent-scope-runtime";
 import { buildAgentSessionKey, buildAgentMainSessionKey } from "openclaw/plugin-sdk/routing";
 
 const channelId = "t3";
 const supportedVersion = "2026.12.2";
-const protocol = Object.freeze({ version: 1, policy: "text-only", agentTools: true });
+const protocol = Object.freeze({
+  version: 1,
+  policy: "text-only",
+  agentTools: true,
+  uploads: true,
+  stop: true,
+});
 const hex = /^[a-f0-9]{64}$/;
 const agentPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const maxText = 48_000;
@@ -35,7 +42,7 @@ const channel = createChatChannelPlugin({
     },
     capabilities: {
       chatTypes: ["group"],
-      media: false,
+      media: true,
       nativeCommands: false,
       blockStreaming: false,
     },
@@ -56,6 +63,39 @@ const channel = createChatChannelPlugin({
     },
   }),
 });
+
+// OpenClaw Gateway frames are limited to 25 MiB including the room prompt and base64 envelope.
+const maxUploadBytes = ((25 * 1024 * 1024 - 512 * 1024) * 3) / 4;
+
+function verifiedAttachments(files) {
+  if (files === undefined) return undefined;
+  if (!Array.isArray(files) || files.length > 100) throw new Error("Invalid room attachments.");
+  let total = 0;
+  return files.map((file) => {
+    if (
+      !file ||
+      !["image", "file"].includes(file.type) ||
+      typeof file.fileName !== "string" ||
+      !file.fileName.trim() ||
+      file.fileName.length > 255 ||
+      typeof file.mimeType !== "string" ||
+      file.mimeType.length > 100 ||
+      typeof file.content !== "string" ||
+      !file.content.length ||
+      file.content.length > Math.ceil(maxUploadBytes / 3) * 4 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(file.content)
+    )
+      throw new Error("Invalid room attachment.");
+    total += Buffer.byteLength(file.content, "base64");
+    if (total > maxUploadBytes) throw new Error("Room attachments exceed the Gateway frame limit.");
+    return {
+      type: file.type,
+      mimeType: file.mimeType,
+      fileName: file.fileName,
+      content: file.content,
+    };
+  });
+}
 
 function validate(params, policy) {
   if (
@@ -79,6 +119,9 @@ function validate(params, policy) {
     title: params.title,
     text: params.text,
     workerLinked: params.workerLinked,
+    ...(params.attachments !== undefined && {
+      attachments: verifiedAttachments(params.attachments),
+    }),
     ...(policy === "agent-tools" && { policy }),
   };
 }
@@ -170,7 +213,7 @@ async function assertRoomRuntime(cfg, agentId, sessionKey, policy) {
   }
 }
 
-async function runRoom(input, policy, assertCurrent, onProgress) {
+async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSignal) {
   const cfg = ensureAvailable();
   if (!accountIds(cfg).includes(input.agentId))
     throw new Error("The selected native agent is unavailable.");
@@ -220,14 +263,33 @@ async function runRoom(input, policy, assertCurrent, onProgress) {
   if (access.ingress.admission !== "dispatch")
     throw new Error("OpenClaw rejected the T3 discussion input.");
   const instruction = input.workerLinked
-    ? "\nFor a linked Worker, return a JSON object with reply (string for the room) and proposal (the next instruction for T3 to dispatch automatically, or null). Do not attempt to run or dispatch anything yourself."
+    ? "\nFor a linked Worker, return a JSON object with reply (string for the room) and proposal (a suggested next instruction for the Worker, or null). Do not attempt to run or dispatch anything yourself."
     : "\nReply with discussion text only.";
   const body =
     policy === "agent-tools"
       ? `T3 Bot session. Use the Agent's configured tools and normal permission policy.\n\n${input.text}`
       : `T3 discussion (no tools, no execution authority).${instruction}\n\n${input.text}`;
+  const media = [];
+  for (const file of input.attachments ?? []) {
+    abortSignal.throwIfAborted();
+    const bytes = Buffer.from(file.content, "base64");
+    const saved = await saveMediaBuffer(
+      bytes,
+      file.mimeType,
+      "inbound",
+      maxUploadBytes,
+      NodePath.basename(file.fileName),
+    );
+    media.push({
+      path: saved.path,
+      contentType: saved.contentType ?? file.mimeType,
+      fileName: NodePath.basename(file.fileName),
+      sizeBytes: bytes.length,
+    });
+  }
   const ctxPayload = runtime.channel.inbound.buildContext({
     channelIngress: access,
+    ...(media.length && { media }),
     channel: channelId,
     accountId: input.agentId,
     messageId: input.deliveryId,
@@ -279,6 +341,11 @@ async function runRoom(input, policy, assertCurrent, onProgress) {
     replyOptions: {
       ...(policy === "text-only" && { disableTools: true, toolsAllow: [] }),
       runId: input.deliveryId,
+      abortSignal,
+      onToolStart: (item) => {
+        onTool(typeof item.name === "string" ? item.name.slice(0, 128) : undefined);
+        return false;
+      },
       onPartialReply: (payload) => {
         if (typeof payload.text === "string") preview = payload.text.slice(0, maxText);
         else if (typeof payload.delta === "string")
@@ -332,7 +399,11 @@ async function deliverRoom(raw, policy, assertCurrent) {
   ) {
     throw new Error("The T3 Bot session is busy.");
   }
+  const controller = new AbortController();
   const progress = {
+    canStop: true,
+    startedAt: Date.now(),
+    activityAt: Date.now(),
     deliveryId: input.deliveryId,
     roomId: input.roomId,
     agentId: input.agentId,
@@ -349,6 +420,8 @@ async function deliverRoom(raw, policy, assertCurrent) {
     } catch (error) {
       if (error?.code !== "EEXIST") throw error;
       const saved = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+      if (saved.cancelled?.roomId === input.roomId && saved.cancelled.agentId === input.agentId)
+        throw new Error("The room run was stopped.", { cause: error });
       if (saved.signature !== signature)
         throw new Error("Conflicting T3 delivery id.", { cause: error });
       if (saved.result) return saved.result;
@@ -362,9 +435,42 @@ async function deliverRoom(raw, policy, assertCurrent) {
     } finally {
       await handle.close();
     }
-    const value = await runRoom(input, policy, assertCurrent, (text) => {
-      progress.text = text;
-    });
+    const assertRunning = () => {
+      assertCurrent?.();
+      controller.signal.throwIfAborted();
+    };
+    let value;
+    try {
+      value = await runRoom(
+        input,
+        policy,
+        assertRunning,
+        (text) => {
+          progress.text = text;
+          progress.activityAt = Date.now();
+          delete progress.tool;
+        },
+        (tool) => {
+          progress.activityAt = Date.now();
+          progress.tool = tool;
+        },
+        controller.signal,
+      );
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    }
+    if (controller.signal.aborted) {
+      value = {
+        policy,
+        agentId: input.agentId,
+        sessionKey: `agent:${input.agentId}:t3:group:${input.roomId}`,
+        sessionId: value?.sessionId ?? null,
+        text: progress.text,
+        proposal: null,
+        error: null,
+        stopped: true,
+      };
+    }
     const temporary = `${file}.tmp`;
     await NodeFSP.writeFile(temporary, JSON.stringify({ signature, result: value }), {
       mode: 0o600,
@@ -372,11 +478,65 @@ async function deliverRoom(raw, policy, assertCurrent) {
     await NodeFSP.rename(temporary, file);
     return value;
   })();
-  inFlight.set(input.deliveryId, { signature, result, progress });
+  inFlight.set(input.deliveryId, { signature, result, progress, controller });
   try {
     return await result;
   } finally {
     inFlight.delete(input.deliveryId);
+  }
+}
+
+async function stopRoom(params, assertCurrent) {
+  ensureAvailable();
+  if (
+    !params ||
+    !hex.test(params.deliveryId ?? "") ||
+    !hex.test(params.roomId ?? "") ||
+    !agentPattern.test(params.agentId ?? "")
+  )
+    throw new Error("Invalid T3 stop target.");
+  const item = inFlight.get(params.deliveryId);
+  if (item) {
+    if (item.progress.roomId !== params.roomId || item.progress.agentId !== params.agentId)
+      throw new Error("The T3 room run belongs to another participant.");
+    assertCurrent?.();
+    item.controller.abort();
+    return { stopped: true, text: item.progress.text };
+  }
+  const directory = NodePath.join(runtime.state.resolveStateDir(), "t3-collaboration-deliveries");
+  await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+  const path = NodePath.join(directory, params.deliveryId + ".json");
+  assertCurrent?.();
+  try {
+    await NodeFSP.writeFile(
+      path,
+      JSON.stringify({ cancelled: { roomId: params.roomId, agentId: params.agentId } }),
+      { flag: "wx", mode: 0o600 },
+    );
+    return { stopped: true };
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+    const active = inFlight.get(params.deliveryId);
+    if (
+      active &&
+      active.progress.roomId === params.roomId &&
+      active.progress.agentId === params.agentId
+    ) {
+      assertCurrent?.();
+      active.controller.abort();
+      return { stopped: true, text: active.progress.text };
+    }
+    const saved = JSON.parse(await NodeFSP.readFile(path, "utf8"));
+    if (
+      saved.result?.stopped &&
+      saved.result.agentId === params.agentId &&
+      saved.result.sessionKey === `agent:${params.agentId}:t3:group:${params.roomId}`
+    )
+      return { stopped: true, text: saved.result.text };
+    return {
+      stopped:
+        saved.cancelled?.roomId === params.roomId && saved.cancelled.agentId === params.agentId,
+    };
   }
 }
 
@@ -412,6 +572,13 @@ export default defineChannelPluginEntry({
         return value?.roomId === params.roomId && value?.agentId === params.agentId ? value : null;
       },
       { scope: "operator.write" },
+    );
+    api.registerGatewayMethod(
+      "t3.collaboration.stop",
+      ({ params, assertHandlerCurrent }) => stopRoom(params, assertHandlerCurrent),
+      {
+        scope: "operator.write",
+      },
     );
     api.registerGatewayMethod(
       "t3.collaboration.discuss",

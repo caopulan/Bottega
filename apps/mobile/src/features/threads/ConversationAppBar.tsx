@@ -5,7 +5,7 @@ import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 
 export function ConversationAppBar(
-  props: Pick<AppBarProps, "title" | "subtitle" | "actions" | "menus"> & {
+  props: Pick<AppBarProps, "title" | "subtitle" | "actions" | "menus" | "interactiveTitle"> & {
     draft?: boolean | undefined;
     onReturnToThread?: (() => void) | undefined;
   },
@@ -16,6 +16,7 @@ export function ConversationAppBar(
   return (
     <AppBar
       title={props.title}
+      interactiveTitle={props.interactiveTitle}
       subtitle={props.subtitle}
       onBackToList={goBack}
       onCompose={props.draft ? undefined : startNewTask}

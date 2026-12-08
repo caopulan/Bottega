@@ -580,6 +580,8 @@ export const WS_METHODS = {
   openClawRunHistory: "openClaw.runHistory",
   openClawSkills: "openClaw.skills",
   openClawFile: "openClaw.file",
+  openClawControls: "openClaw.controls",
+  openClawSetSession: "openClaw.setSession",
   openClawSource: "openClaw.source",
   openClawConfigure: "openClaw.configure",
   openClawOperate: "openClaw.operate",
@@ -2672,6 +2674,17 @@ const WsOpenClawSkillsRpc = Rpc.make(WS_METHODS.openClawSkills, {
   stream: true,
   error: openClawRpcError,
 });
+const WsOpenClawControlsRpc = Rpc.make(WS_METHODS.openClawControls, {
+  payload: OpenClaw.OpenClawControlsInput,
+  success: OpenClaw.OpenClawSessionControls,
+  stream: true,
+  error: openClawRpcError,
+});
+const WsOpenClawSetSessionRpc = Rpc.make(WS_METHODS.openClawSetSession, {
+  payload: OpenClaw.OpenClawSetSession,
+  success: OpenClaw.OpenClawSetSessionResult,
+  error: openClawRpcError,
+});
 const WsOpenClawFileRpc = Rpc.make(WS_METHODS.openClawFile, {
   payload: OpenClaw.OpenClawFileInput,
   success: OpenClaw.OpenClawFile,
@@ -3231,6 +3244,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsOpenClawRunHistoryRpc,
   WsOpenClawSkillsRpc,
   WsOpenClawFileRpc,
+  WsOpenClawControlsRpc,
+  WsOpenClawSetSessionRpc,
   WsOpenClawSourceRpc,
   WsOpenClawConfigureRpc,
   WsOpenClawOperateRpc,

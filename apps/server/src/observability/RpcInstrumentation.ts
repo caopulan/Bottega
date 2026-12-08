@@ -124,6 +124,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.openClawRuns]: "bots",
   [WS_METHODS.openClawRunHistory]: "bots",
   [WS_METHODS.openClawSkills]: "bots",
+  [WS_METHODS.openClawControls]: "bots",
+  [WS_METHODS.openClawSetSession]: "bots",
   [WS_METHODS.openClawFile]: "bots",
   [WS_METHODS.openClawSource]: "bots",
   [WS_METHODS.openClawConfigure]: "bots",

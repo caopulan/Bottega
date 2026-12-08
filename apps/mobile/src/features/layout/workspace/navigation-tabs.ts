@@ -1,4 +1,4 @@
-import { offersBots } from "@t3tools/contracts";
+import { offersOpenClawBots } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
@@ -61,6 +61,6 @@ export function useEnabledNavigationTabs() {
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const configs = useServerConfigs();
-  const botsAvailable = [...configs.values()].some((c) => offersBots(c));
+  const botsAvailable = [...configs.values()].some((c) => offersOpenClawBots(c));
   return enabledNavigationTabs(order, hidden).filter((tab) => tab !== "bots" || botsAvailable);
 }

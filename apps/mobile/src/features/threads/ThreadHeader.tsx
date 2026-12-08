@@ -38,7 +38,6 @@ export function ThreadHeader(props: {
   readonly collaborationRunning?: boolean;
   readonly onPromote?: () => void;
   readonly onOpenContext?: () => void;
-  readonly onOpenBotWorkspace?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -63,13 +62,6 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
-  if (props.onOpenBotWorkspace)
-    actions.unshift({
-      accessibilityLabel: gt("Bot workspace"),
-      icon: "sidebar.right",
-      separateBackground: false,
-      onPress: props.onOpenBotWorkspace,
-    });
   if (props.onOpenCollaboration) {
     actions.push({
       accessibilityLabel: gt("Bot room"),

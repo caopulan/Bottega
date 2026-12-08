@@ -84,7 +84,7 @@ import {
   useProjectBotConversations,
   useSelectedProjectBotKey,
 } from "../bots/useProjectBotConversations";
-import { offersBots } from "@t3tools/contracts";
+import { offersOpenClawBots } from "@t3tools/contracts";
 import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "../home/HomeProjectFolderRow";
 import {
@@ -147,7 +147,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const serverConfigs = useServerConfigs();
   const botConversations = useProjectBotConversations(
     [...serverConfigs]
-      .filter(([, config]) => offersBots(config))
+      .filter(([, config]) => offersOpenClawBots(config))
       .map(([environmentId]) => environmentId),
   );
   const selectedBotKey = useSelectedProjectBotKey(botConversations);
@@ -852,7 +852,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
-                ListHeaderComponent={<BotSidebar sidebar />}
+                ListHeaderComponent={<BotSidebar sidebar search={props.searchQuery} />}
                 automaticallyAdjustsScrollIndicatorInsets
                 // The column lays the list under its bar, glass or solid; UIKit insets it past both.
                 contentInsetAdjustmentBehavior="automatic"
@@ -896,7 +896,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       >
         {listItems.length === 0 ? (
           <>
-            <BotSidebar sidebar />
+            <BotSidebar sidebar search={props.searchQuery} />
             <View className="flex-1 items-center justify-center">{listEmpty}</View>
           </>
         ) : (
@@ -915,7 +915,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
-                ListHeaderComponent={<BotSidebar sidebar />}
+                ListHeaderComponent={<BotSidebar sidebar search={props.searchQuery} />}
                 contentContainerStyle={{
                   paddingBottom: floatingTabsEnabled
                     ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize

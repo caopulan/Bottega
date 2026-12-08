@@ -1,3 +1,4 @@
+import { openClawAllows, type ChatAttachment as ContractChatAttachment } from "@t3tools/contracts";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -15,6 +16,7 @@ import {
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useAtomValue } from "@effect/atom-react";
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -30,7 +32,6 @@ import type {
   AssistantCitation,
   ComposerContextId,
   ResponseContextRecord,
-  ChatAttachment as ContractChatAttachment,
   ChatFileAttachment,
   EnvironmentId,
   ProviderOptionSelection,
@@ -58,11 +59,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
-import {
-  settlePromise,
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
@@ -70,9 +67,14 @@ import {
   openClawComposerRecord,
   hasOpenClawComposerReferences,
   openClawComposerRoute,
+  projectBotDispatchBlock,
+  projectBotDraftSignature,
   openClawDirectoryComposerRecords,
 } from "@t3tools/shared/openClawComposer";
-import { openClawComposerRequests } from "@t3tools/client-runtime/openClawChat";
+import {
+  openClawComposerRequests,
+  projectBotDispatchMessages,
+} from "@t3tools/client-runtime/openClawChat";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
@@ -141,7 +143,7 @@ import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentQuery } from "~/state/query";
-import { BotQuickAssign, BotSourceCards } from "../bots/BotQuickAssign";
+import { OpenClawProjectReceipts } from "../bots/openclaw/OpenClawProjectReceipts";
 import { prepareTurnAttachments } from "./chatViewSend";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
@@ -788,122 +790,192 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }, []);
   const questionPreparations = useQuestionAttachmentPreparation((state) => state.counts);
   const prompt = composerDraft.prompt;
-  const [botAssignment, setBotAssignment] = useState<{
-    target: { kind: "t3"; id: string };
-    name: string;
-    text: string;
-    original: string;
-  } | null>(null);
+  const [sendingBotKey, setSendingBotKey] = useState<string | null>(null);
   const botRoutingDraft = hasOpenClawComposerReferences(prompt);
-  const assignOpenClaw = useAtomCommand(serverEnvironment.openClawAssign, { reportFailure: false });
-  const openClawDirectory = useEnvironmentQuery(
-    activeThread && botRoutingDraft
+  const persistedBotThread =
+    routeKind !== "draft" && activeThread !== null && Boolean(activeThreadId);
+  const botConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const directoryQuery = useEnvironmentQuery(
+    persistedBotThread && botRoutingDraft && botConfig?.openClawBots
       ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
       : null,
-  ).data;
+  );
+  const openClawDirectory = directoryQuery.data;
   const openClawRecipients = openClawDirectoryComposerRecords(
     prompt,
     environmentId,
     openClawDirectory,
   );
+  const roomTargets = useEnvironmentQuery(
+    botRoutingDraft && botConfig?.openClawCollaboration && openClawRecipients.length > 1
+      ? serverEnvironment.collaborationDirectory({ environmentId, input: {} })
+      : null,
+  );
+  const assignOpenClaw = useAtomCommand(serverEnvironment.openClawAssign, { reportFailure: false });
   const startCollaboration = useAtomCommand(serverEnvironment.collaborationCommand, {
     reportFailure: false,
   });
+  const botWritable = useAtomValue(
+    serverEnvironment.openClawAssign.permissionAtom(environmentId, {}),
+  );
+  const botDispatchContext = {
+    persistedThread: persistedBotThread,
+    writable: canOperateThread && botWritable,
+    online: environmentUnavailable === null,
+    resolving:
+      (!openClawDirectory && directoryQuery.isPending) ||
+      (openClawRecipients.length > 1 && !roomTargets.data && roomTargets.isPending),
+    editing: !!questionAttachmentTarget || isEditingQueuedMessage,
+    attachmentCount: attachmentDraft.images.length + attachmentDraft.files.length,
+    canSend: openClawAllows(openClawDirectory?.scopes ?? [], "chat"),
+    canCreateRoom: botConfig?.openClawCollaboration === true,
+    roomState: roomTargets.data?.channel.state,
+    directUploads: openClawDirectory?.chatAttachments === true,
+    roomUploads:
+      roomTargets.data?.roomControls === true && roomTargets.data.channel.uploads === true,
+  };
+  const projectBotRoute = openClawComposerRoute(prompt, environmentId, openClawDirectory);
+  const botBlock = projectBotDispatchBlock(projectBotRoute, botDispatchContext);
+  const botBlockText = botBlock ? m(projectBotDispatchMessages[botBlock]) : null;
+  const routeHint =
+    projectBotRoute.kind === "bots"
+      ? gt("Send to {name}", {
+          name:
+            (projectBotRoute.targets.length > 1 ? gt("Bot room") + " · " : "") +
+            projectBotRoute.targets.map((t) => t.label).join(", "),
+        })
+      : null;
   const sendOpenClawRecipients = (original: string) => {
     const route = openClawComposerRoute(original, environmentId, openClawDirectory);
-    if (!activeThread || route.kind !== "bots") {
+    const sendingDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const images = sendingDraft?.images ?? [];
+    const files = sendingDraft?.files ?? [];
+    const picked = [...images, ...files];
+    const denied = projectBotDispatchBlock(route, {
+      ...botDispatchContext,
+      attachmentCount: picked.length,
+      writable:
+        botDispatchContext.writable &&
+        readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
+    });
+    if (denied || route.kind !== "bots" || !activeThread) {
       toastManager.add({
         type: "error",
-        title: gt("Bot recipients are unavailable. Reconnect or select them again."),
+        title: m(projectBotDispatchMessages[denied ?? "unavailable"]),
       });
       return false;
     }
     if (
-      questionAttachmentTarget ||
-      isEditingQueuedMessage ||
-      composerImages.length ||
-      composerFiles.length
+      countPreparingComposerImages(attachmentTargetKey) > 0 ||
+      pendingDraftWork.has(attachmentTargetKey)
     ) {
-      toastManager.add({
-        type: "error",
-        title: gt("Open a Bot conversation from a text draft before sending."),
-      });
+      toastManager.add({ type: "info", title: gt("Wait for attachments to finish uploading.") });
       return false;
     }
-    const { targets, text } = route;
-    const requestId = openClawComposerRequests.begin(composerDraftTargetKey, original, randomUUID);
+    const signature = projectBotDraftSignature(original, picked);
+    const requestId = openClawComposerRequests.begin(composerDraftTargetKey, signature, randomUUID);
     if (!requestId) return false;
-    const complete = <A,>(result: AtomCommandResult<A, unknown>, open: (value: A) => void) => {
-      openClawComposerRequests.finish(composerDraftTargetKey, requestId, result._tag === "Success");
-      if (result._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not send message"),
-          description: String(squashAtomCommandFailure(result)),
-        });
-        return;
-      }
-      const stillViewing =
-        composerMountedRef.current && composerDraftTargetKeyRef.current === composerDraftTargetKey;
-      if (
-        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt === original
-      ) {
-        setPrompt("");
-        if (stillViewing) {
-          promptRef.current = "";
-          resetComposerTrigger(null);
-        }
-      }
-      if (stillViewing) open(result.value);
-    };
-    if (targets.length === 1) {
-      const target = targets[0]!;
-      void assignOpenClaw({
-        environmentId,
-        input: {
-          bindingId: target.bindingId,
-          agentId: target.agentId,
-          projectId: activeThread.projectId,
-          sourceThreadId: activeThread.id,
-          requestId,
-          instruction: text,
-          reuseSession: true,
-        },
-      }).then((result) =>
-        complete(result, (receipt) => {
-          void navigate({
-            to: "/bots",
-            search: {
-              env: environmentId,
-              claw: target.bindingId,
-              agent: target.agentId,
-              conversation: receipt.sessionKey,
-            },
+    const { targets, text } = route;
+    setSendingBotKey(composerDraftTargetKey);
+    void openClawComposerRequests.run(
+      composerDraftTargetKey,
+      requestId,
+      async (accepted) => {
+        try {
+          const cached = openClawComposerRequests.prepared(composerDraftTargetKey, requestId);
+          const attachments =
+            cached ??
+            (await prepareTurnAttachments({
+              environmentId,
+              attachments: picked,
+              usesAttachmentUploads: true,
+              draftTarget: composerDraftTarget,
+            }));
+          openClawComposerRequests.keepPrepared(composerDraftTargetKey, requestId, attachments);
+          const sentFiles = attachments.length ? { attachments } : {};
+          const target = targets[0]!;
+          const result =
+            targets.length === 1
+              ? await assignOpenClaw({
+                  environmentId,
+                  input: {
+                    bindingId: target.bindingId,
+                    agentId: target.agentId,
+                    projectId: activeThread.projectId,
+                    sourceThreadId: activeThread.id,
+                    requestId,
+                    instruction: text,
+                    reuseSession: true,
+                    ...sentFiles,
+                  },
+                })
+              : await startCollaboration({
+                  environmentId,
+                  input: {
+                    kind: "attach",
+                    threadId: activeThread.id,
+                    agents: targets.map((t) => ({
+                      environmentId,
+                      bindingId: t.bindingId,
+                      agentId: t.agentId,
+                    })),
+                    requestId,
+                    text,
+                    ...sentFiles,
+                  },
+                });
+          if (result._tag === "Failure") {
+            toastManager.add({
+              type: "error",
+              title: gt("Could not send message"),
+              description: String(squashAtomCommandFailure(result)),
+              data: { threadRef: scopeThreadRef(environmentId, activeThread.id) },
+            });
+            return;
+          }
+          accepted();
+          const stored = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+          if (
+            !stored ||
+            projectBotDraftSignature(stored.prompt, [...stored.images, ...stored.files]) !==
+              signature
+          )
+            return;
+          const stillViewing =
+            composerMountedRef.current &&
+            composerDraftTargetKeyRef.current === composerDraftTargetKey;
+          if (stillViewing && promptRef.current !== original) return;
+          setComposerDraftPrompt(composerDraftTarget, "");
+          for (const image of images) {
+            releaseAttachmentUpload(image.id);
+            removeComposerDraftImage(composerDraftTarget, image.id);
+          }
+          for (const file of files) {
+            releaseDraftAttachment(file);
+            removeComposerDraftFile(composerDraftTarget, file.id);
+          }
+          if (stillViewing) {
+            if (promptRef.current === original) {
+              promptRef.current = "";
+              resetComposerTrigger(null);
+            }
+            if (targets.length > 1)
+              useRightPanelStore
+                .getState()
+                .open(scopeThreadRef(environmentId, activeThread.id), "collaboration");
+          }
+        } catch (error) {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not send message"),
+            description: String(error),
+            data: { threadRef: scopeThreadRef(environmentId, activeThread.id) },
           });
-        }),
-      );
-      return true;
-    }
-    void startCollaboration({
-      environmentId,
-      input: {
-        kind: "attach",
-        threadId: activeThread.id,
-        agents: targets.map((target) => ({
-          environmentId,
-          bindingId: target.bindingId,
-          agentId: target.agentId,
-        })),
-        requestId,
-        text,
+        }
       },
-    }).then((result) =>
-      complete(result, (receipt) => {
-        void navigate({
-          to: "/bots",
-          search: { env: environmentId, room: receipt.roomId },
-        });
-      }),
+      () => {
+        setSendingBotKey((key) => (key === composerDraftTargetKey ? null : key));
+      },
     );
     return true;
   };
@@ -1223,14 +1295,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
-  const sendDisabledReason =
-    externalSendDisabledReason ??
-    (multipleModelSelections?.length === 0 ? gt("Select at least one model.") : null) ??
-    (activePendingProgress
-      ? attachmentBlockReason
-      : (attachmentBlockReason ??
-        runtimeModeCeilingDenial ??
-        (multipleModelSelections === null ? providerSendBlockReason : null)));
+  const sendDisabledReason = botRoutingDraft
+    ? (botBlockText ??
+      attachmentBlockReason ??
+      (sendingBotKey === composerDraftTargetKey ? gt("Sending…") : null))
+    : (externalSendDisabledReason ??
+      (multipleModelSelections?.length === 0 ? gt("Select at least one model.") : null) ??
+      (activePendingProgress
+        ? attachmentBlockReason
+        : (attachmentBlockReason ??
+          runtimeModeCeilingDenial ??
+          (multipleModelSelections === null ? providerSendBlockReason : null))));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const selectedProviderSkills = selectedProviderStatus
@@ -1532,12 +1607,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;
   const collapsedComposerPrimaryActionDisabled =
-    phase === "running" ||
+    (!botRoutingDraft && phase === "running") ||
     isSendBusy ||
     composerSendHeld ||
     isSendDisabled ||
-    noProviderAvailable ||
-    projectSelectionRequired ||
+    (!botRoutingDraft && (noProviderAvailable || projectSelectionRequired)) ||
     environmentUnavailable !== null ||
     (!hasMessageToSend && !showResumeAction);
   const collapsedComposerPrimaryActionLabel = composerSendHeld
@@ -2261,7 +2335,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (speechInput.preparing ? gt("Preparing voice input") : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!botRoutingDraft &&
+      !activePendingProgress &&
+      (noProviderAvailable || projectSelectionRequired));
   const dictationShortcutLabel = useDictationShortcut({
     keybindings,
     speech: speechInput,
@@ -2308,33 +2384,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
       );
       setComposerHighlightedItemId(null);
-      return;
-    }
-    if (item.type === "bot" && activeThreadId && pullRequestProjectId) {
-      if (item.mentionOnly) {
-        const replacement =
-          formatComposerContextReference({
-            kind: "bot",
-            contextId: toKindScopedComposerContextId("bot", item.botId),
-            label: item.label,
-          }) + " ";
-        if (
-          applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, replacement, {
-            expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
-          })
-        )
-          setComposerHighlightedItemId(null);
-        return;
-      }
-      setBotAssignment({
-        target: { kind: "t3", id: item.botId },
-        name: item.label,
-        text: (
-          snapshot.value.slice(0, trigger.rangeStart) + snapshot.value.slice(trigger.rangeEnd)
-        ).trim(),
-        original: snapshot.value,
-      });
-      dismissComposerTrigger(trigger);
       return;
     }
     if (item.type === "path") {
@@ -4552,7 +4601,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     compact={isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}
                     pendingAction={pendingPrimaryAction}
-                    isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
+                    isRunning={
+                      !botRoutingDraft &&
+                      (phase === "running" || phase === "connecting") &&
+                      !draftRunsLocally
+                    }
                     canInterrupt={canInterrupt}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}
@@ -4661,39 +4714,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   return (
     <>
-      {activeThreadId && <BotSourceCards environmentId={environmentId} threadId={activeThreadId} />}
-      {botAssignment && activeThreadId && pullRequestProjectId && (
-        <BotQuickAssign
-          key={activeThreadId + botAssignment.target.id}
-          environmentId={environmentId}
-          projectId={pullRequestProjectId}
+      {persistedBotThread && activeThreadId && (
+        <OpenClawProjectReceipts
+          key={composerDraftTargetKey}
+          env={environmentId}
           threadId={activeThreadId}
-          botId={botAssignment.target.id}
-          name={botAssignment.name}
-          initialText={botAssignment.text}
-          files={[...composerImages, ...composerFiles]}
-          prepare={(ids) =>
-            prepareTurnAttachments({
-              environmentId,
-              attachments: [...composerImages, ...composerFiles].filter((a) => ids.has(a.id)),
-              usesAttachmentUploads: true,
-              draftTarget: composerDraftTarget,
-            })
-          }
-          close={() => setBotAssignment(null)}
-          sent={(ids) => {
-            for (const image of composerImages)
-              if (ids.has(image.id)) removeComposerImageFromDraft(image.id);
-            for (const file of composerFiles)
-              if (ids.has(file.id)) removeComposerFileFromDraft(file.id);
-            if (promptRef.current === botAssignment.original) {
-              setPrompt("");
-              resetComposerTrigger(null);
-            }
-            setBotAssignment(null);
-            setComposerHighlightedItemId(null);
-          }}
         />
+      )}
+      {botRoutingDraft && (
+        <div
+          role="status"
+          className="mx-auto w-full max-w-(--chat-content-max-width) px-3 text-xs text-muted-foreground sm:px-5"
+        >
+          <span className="block truncate">
+            {[routeHint, botBlockText].filter(Boolean).join(" · ")}
+          </span>
+        </div>
       )}
       {composerForm}
     </>

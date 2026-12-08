@@ -18,6 +18,7 @@ import {
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
 import { migrationManifest, runMigrations } from "./Migrations.ts";
+import roomControlsMigration from "./Migrations/154_CollaborationRoomControls.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
@@ -39,6 +40,42 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect("keeps existing Bot room messages when upgrading a released database", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 152 });
+      yield* sql`INSERT INTO collaboration_rooms (id,title,created_at,updated_at) VALUES ('room','Writing',1,1)`;
+      yield* sql`INSERT INTO collaboration_messages (id,room_id,created_at,author_json,kind,text,mentions_json)
+        VALUES ('note','room',1,'{"kind":"user","name":"You"}','chat','Original note','[]')`;
+      yield* runMigrations();
+      assert.deepStrictEqual(
+        yield* sql`SELECT title,settings_version,settings_json FROM collaboration_rooms WHERE id='room'`,
+        [{ title: "Writing", settings_version: 0, settings_json: null }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT text,reply_to_id,uploads_json FROM collaboration_messages WHERE id='note'`,
+        [{ text: "Original note", reply_to_id: null, uploads_json: null }],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("preserves room controls from development builds that used migration 151", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 150 });
+      yield* roomControlsMigration;
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id,name) VALUES (151,'CollaborationRoomControls')`;
+      yield* sql`INSERT INTO collaboration_rooms (id,title,created_at,updated_at,settings_version)
+        VALUES ('room','Writing',1,1,3)`;
+      yield* runMigrations();
+      assert.deepStrictEqual(
+        yield* sql`SELECT title,settings_version FROM collaboration_rooms WHERE id='room'`,
+        [{ title: "Writing", settings_version: 3 }],
+      );
+      assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("backfills the last human message for existing independent project Bot rooms", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

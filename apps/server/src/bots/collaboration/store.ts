@@ -1,4 +1,7 @@
 import {
+  ChatAttachment,
+  CollaborationSettings,
+  defaultCollaborationSettings,
   CollaborationAuthor,
   OpenClawMediaPart,
   type CollaborationLiveReply,
@@ -36,17 +39,23 @@ export const toCollaborationError = (error: unknown): CollaborationError => {
   return collaborationFailure("unavailable", "Collaboration is unavailable.");
 };
 
-type RoomRow = Omit<CollaborationRoom, "members" | "archived" | "sidebar"> & {
+type RoomRow = Omit<CollaborationRoom, "members" | "archived" | "sidebar" | "settings"> & {
   archived: number;
+  settingsJson: string | null;
   settledAt: number | null;
   unsettledAt: number | null;
   latestUserMessageAt: number | null;
 };
 type MemberRow = Omit<CollaborationMember, "agent"> & CollaborationAgentRef & { roomId: string };
-type MessageRow = Omit<CollaborationMessage, "author" | "mentions" | "attachments"> & {
+type MessageRow = Omit<
+  CollaborationMessage,
+  "author" | "mentions" | "attachments" | "uploads" | "replyToId"
+> & {
   author: string;
   mentions: string;
   attachments: string | null;
+  uploads: string | null;
+  replyToId: string | null;
 };
 export type DeliveryRow = {
   id: string;
@@ -63,6 +72,12 @@ const encodeMentions = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Sche
 const attachmentsJson = Schema.fromJsonString(Schema.Array(OpenClawMediaPart));
 const decodeAttachments = Schema.decodeUnknownSync(attachmentsJson);
 const encodeAttachments = Schema.encodeSync(attachmentsJson);
+const settingsJson = Schema.fromJsonString(CollaborationSettings);
+const decodeSettings = Schema.decodeUnknownSync(settingsJson);
+const encodeSettings = Schema.encodeSync(settingsJson);
+const uploadsJson = Schema.fromJsonString(Schema.Array(ChatAttachment));
+const decodeUploads = Schema.decodeUnknownSync(uploadsJson);
+const encodeUploads = Schema.encodeSync(uploadsJson);
 const encodeDiscussion = Schema.encodeSync(Schema.fromJsonString(RoomDeliveryInput));
 const member = ({
   roomId: _,
@@ -74,19 +89,29 @@ const member = ({
   ...value,
   agent: { environmentId, bindingId, agentId },
 });
-const message = ({ attachments, ...value }: MessageRow): CollaborationMessage => ({
+const message = ({
+  attachments,
+  uploads,
+  replyToId,
+  ...value
+}: MessageRow): CollaborationMessage => ({
   ...value,
   author: decodeAuthor(value.author),
   mentions: decodeMentions(value.mentions),
   ...(attachments && { attachments: decodeAttachments(attachments) }),
+  ...(uploads && { uploads: decodeUploads(uploads) }),
+  ...(replyToId && { replyToId }),
 });
 const roomWithMembers = (
-  { settledAt, unsettledAt, latestUserMessageAt, ...row }: RoomRow,
+  { settledAt, unsettledAt, latestUserMessageAt, settingsJson: settings, ...row }: RoomRow,
   members: readonly CollaborationMember[],
 ): CollaborationRoom => ({
   ...row,
   archived: row.archived !== 0,
   members,
+  ...(row.settingsVersion !== undefined && {
+    settings: settings ? decodeSettings(settings) : defaultCollaborationSettings,
+  }),
   ...(row.projectId !== null && row.workerThreadId === null
     ? {
         sidebar: {
@@ -125,7 +150,15 @@ const make = Effect.gen(function* () {
     roomId: string,
     reply: CollaborationLiveReply,
   ) {
-    if (live.get(deliveryId)?.reply.text === reply.text) return;
+    const previous = live.get(deliveryId)?.reply;
+    if (
+      previous &&
+      previous.text === reply.text &&
+      previous.startedAt === reply.startedAt &&
+      previous.activityAt === reply.activityAt &&
+      previous.tool === reply.tool
+    )
+      return;
     if (!(yield* deliveryIsSending(deliveryId))) return;
     live.set(deliveryId, { roomId, reply });
     yield* SubscriptionRef.update(revision, (v) => ({ ...v, progress: v.progress + 1 }));
@@ -146,6 +179,7 @@ const make = Effect.gen(function* () {
     roomId?: string,
   ) => sql<RoomRow>`SELECT id,title,project_id AS projectId,worker_thread_id AS workerThreadId, archived,
       created_at AS createdAt,updated_at AS updatedAt,
+      ${roomId === undefined ? sql`NULL AS settingsJson` : sql`settings_json AS settingsJson,settings_version AS settingsVersion`},
       settled_at AS settledAt,unsettled_at AS unsettledAt,latest_user_message_at AS latestUserMessageAt,
       (SELECT substr(text,1,160) FROM collaboration_messages WHERE room_id=collaboration_rooms.id ORDER BY ordinal DESC LIMIT 1) AS lastMessage
     FROM collaboration_rooms WHERE ${roomId === undefined ? sql`1` : sql`id=${roomId}`} ORDER BY archived,updated_at DESC,id`;
@@ -177,7 +211,7 @@ const make = Effect.gen(function* () {
   const proposals = (
     roomId: string,
   ) => sql<CollaborationProposal>`SELECT id,room_id AS roomId,worker_thread_id AS workerThreadId,member_id AS memberId,
-      member_name AS memberName,instruction,state,created_at AS createdAt,resolved_at AS resolvedAt,run_id AS runId,detail
+      member_name AS memberName,instruction,state,created_at AS createdAt,resolved_at AS resolvedAt,run_id AS runId,dispatched_instruction AS dispatchedInstruction,detail
       FROM collaboration_proposals WHERE room_id=${roomId} ORDER BY (state='pending') DESC,created_at DESC,id LIMIT 200`;
   const snapshot = Effect.fn("CollaborationStore.snapshot")(function* (
     input: typeof CollaborationRoomInput.Type,
@@ -185,7 +219,7 @@ const make = Effect.gen(function* () {
     const room = yield* readRoom(input.roomId);
     const limit = input.limit ?? 100;
     const rows =
-      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments
+      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments,uploads_json AS uploads,reply_to_id AS replyToId
       FROM collaboration_messages WHERE room_id=${room.id} AND ${input.before === undefined ? sql`1` : sql`ordinal<${input.before}`}
       ORDER BY ordinal DESC LIMIT ${limit + 1}`;
     const page = rows.slice(0, limit).reverse().map(message);
@@ -270,6 +304,23 @@ const make = Effect.gen(function* () {
   const touchRoom = Effect.fn("CollaborationStore.touchRoom")(function* (roomId: string) {
     yield* sql`UPDATE collaboration_rooms SET updated_at=${yield* Clock.currentTimeMillis} WHERE id=${roomId}`;
   });
+  const configure = Effect.fn("CollaborationStore.configure")(function* (
+    roomId: string,
+    settings: CollaborationSettings,
+    expectedVersion: number,
+  ) {
+    const affected =
+      yield* sql`UPDATE collaboration_rooms SET settings_json=${encodeSettings(settings)},
+      settings_version=settings_version+1,updated_at=${yield* Clock.currentTimeMillis}
+      WHERE id=${roomId} AND settings_version=${expectedVersion} RETURNING id`;
+    if (!affected.length)
+      return yield* collaborationFailure(
+        "conflict",
+        "Room settings changed. Reopen settings to review the latest changes.",
+      );
+    if (!settings.autoDispatch)
+      yield* sql`UPDATE collaboration_proposals SET automatic=0 WHERE room_id=${roomId} AND state='pending'`;
+  });
   const resetInactiveMembers = (roomId: string) =>
     sql`UPDATE collaboration_members SET state='ready' WHERE room_id=${roomId} AND state='running'
       AND NOT EXISTS (SELECT 1 FROM collaboration_deliveries WHERE member_id=collaboration_members.id AND state='sending')`;
@@ -312,8 +363,8 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const added = yield* sql<{
       id: string;
-    }>`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json,attachments_json)
-        VALUES(${input.id},${input.roomId},${now},${encodeAuthor(input.author)},${input.kind},${input.text},${encodeMentions(input.mentions)},${input.attachments?.length ? encodeAttachments(input.attachments) : null})
+    }>`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json,attachments_json,uploads_json,reply_to_id)
+        VALUES(${input.id},${input.roomId},${now},${encodeAuthor(input.author)},${input.kind},${input.text},${encodeMentions(input.mentions)},${input.attachments?.length ? encodeAttachments(input.attachments) : null},${input.uploads?.length ? encodeUploads(input.uploads) : null},${input.replyToId ?? null})
         ON CONFLICT(id) DO NOTHING RETURNING id`;
     if (added.length) {
       if (input.author.kind === "user") {
@@ -366,7 +417,7 @@ const make = Effect.gen(function* () {
   });
   const getMessage = Effect.fn("CollaborationStore.getMessage")(function* (id: string) {
     const [row] =
-      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments
+      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments,uploads_json AS uploads,reply_to_id AS replyToId
       FROM collaboration_messages WHERE id=${id}`;
     if (!row) return yield* collaborationFailure("missing", "Message no longer exists.");
     return message(row);
@@ -399,6 +450,58 @@ const make = Effect.gen(function* () {
     }>`SELECT COUNT(*) AS active FROM collaboration_deliveries WHERE id=${id} AND state='sending'`;
     return row?.active === 1;
   });
+  const captureStop = Effect.fn("CollaborationStore.captureStop")(function* (
+    requestId: string,
+    roomId: string,
+    memberId: string | undefined,
+  ) {
+    yield* sql`INSERT INTO collaboration_stops(request_id,delivery_id)
+      SELECT ${requestId},d.id FROM collaboration_deliveries d JOIN collaboration_members m ON m.id=d.member_id
+      WHERE m.room_id=${roomId} AND ${memberId ? sql`m.id=${memberId}` : sql`1`} AND d.state IN ('pending','sending')`;
+    const cancelled = yield* sql`UPDATE collaboration_deliveries SET state='cancelled'
+      WHERE state='pending' AND id IN (SELECT delivery_id FROM collaboration_stops WHERE request_id=${requestId}) RETURNING id`;
+    yield* resetInactiveMembers(roomId);
+    return cancelled.length;
+  });
+  const activeStopTargets = (requestId: string) => sql<{
+    id: string;
+    memberId: string;
+    name: string;
+    environmentId: EnvironmentId;
+    bindingId: string;
+    agentId: string;
+  }>`
+    SELECT d.id,m.id AS memberId,m.name,m.environment_id AS environmentId,m.binding_id AS bindingId,m.agent_id AS agentId
+    FROM collaboration_stops s JOIN collaboration_deliveries d ON d.id=s.delivery_id JOIN collaboration_members m ON m.id=d.member_id
+    WHERE s.request_id=${requestId} AND d.state='sending'`;
+  const finishStopped = Effect.fn("CollaborationStore.finishStopped")(function* (entry: {
+    id: string;
+    roomId: string;
+    memberId: string;
+    name: string;
+    agent: CollaborationAgentRef;
+    text?: string | undefined;
+  }) {
+    yield* setDelivery(entry.id, "cancelled");
+    yield* resetInactiveMembers(entry.roomId);
+    if (entry.text?.trim())
+      yield* addMessage({
+        id: yield* collaborationId("bot-reply", entry.id),
+        roomId: entry.roomId,
+        author: { kind: "bot", memberId: entry.memberId, name: entry.name, agent: entry.agent },
+        kind: "chat",
+        text: entry.text,
+        mentions: [],
+      });
+    yield* addMessage({
+      id: yield* collaborationId("stopped", entry.id),
+      roomId: entry.roomId,
+      author: { kind: "system", name: entry.name },
+      kind: "notice",
+      text: "Stopped",
+      mentions: [],
+    });
+  });
   const cancelWorkerDeliveries = Effect.fn("CollaborationStore.cancelWorkerDeliveries")(function* (
     roomId: string,
   ) {
@@ -417,15 +520,18 @@ const make = Effect.gen(function* () {
     memberId: string;
     memberName: string;
     instruction: string;
+    automatic?: boolean;
   }) {
-    yield* sql`INSERT INTO collaboration_proposals(id,room_id,worker_thread_id,member_id,member_name,instruction,state,created_at)
-      VALUES(${input.id},${input.roomId},${input.workerThreadId},${input.memberId},${input.memberName},${input.instruction},'pending',${yield* Clock.currentTimeMillis})
+    yield* sql`INSERT INTO collaboration_proposals(id,room_id,worker_thread_id,member_id,member_name,instruction,state,created_at,automatic)
+      VALUES(${input.id},${input.roomId},${input.workerThreadId},${input.memberId},${input.memberName},${input.instruction},'pending',${yield* Clock.currentTimeMillis},${Number(input.automatic ?? true)})
       ON CONFLICT(id) DO NOTHING`;
   });
   const automaticProposals = Effect.fn("CollaborationStore.automaticProposals")(function* () {
-    return yield* sql<CollaborationProposal>`SELECT id,room_id AS roomId,worker_thread_id AS workerThreadId,member_id AS memberId,
-      member_name AS memberName,instruction,state,created_at AS createdAt,resolved_at AS resolvedAt,run_id AS runId,detail
-      FROM collaboration_proposals WHERE state='pending' OR (state='approved' AND run_id IS NULL AND request_id LIKE 'collaboration-auto:%')
+    return yield* sql<
+      CollaborationProposal & { requestId: string | null }
+    >`SELECT request_id AS requestId,id,room_id AS roomId,worker_thread_id AS workerThreadId,member_id AS memberId,
+      member_name AS memberName,instruction,state,created_at AS createdAt,resolved_at AS resolvedAt,run_id AS runId,dispatched_instruction AS dispatchedInstruction,detail
+      FROM collaboration_proposals WHERE (state='pending' AND automatic=1) OR (state='approved' AND run_id IS NULL AND request_id IS NOT NULL)
       ORDER BY created_at,id`;
   });
   const getProposal = Effect.fn("CollaborationStore.getProposal")(function* (
@@ -433,15 +539,21 @@ const make = Effect.gen(function* () {
     proposalId: string,
   ) {
     const [row] = yield* sql<
-      CollaborationProposal & { requestId: string | null }
+      CollaborationProposal & { requestId: string | null; automatic: number }
     >`SELECT id,room_id AS roomId,worker_thread_id AS workerThreadId,member_id AS memberId,
-      member_name AS memberName,instruction,state,created_at AS createdAt,resolved_at AS resolvedAt,run_id AS runId,detail,request_id AS requestId
+      member_name AS memberName,instruction,state,created_at AS createdAt,resolved_at AS resolvedAt,run_id AS runId,dispatched_instruction AS dispatchedInstruction,detail,automatic,request_id AS requestId
       FROM collaboration_proposals WHERE room_id=${roomId} AND id=${proposalId}`;
     if (!row) return yield* collaborationFailure("missing", "Suggestion no longer exists.");
     return row;
   });
-  const decide = (id: string, requestId: string, state: "approved" | "rejected", now: number) =>
-    sql`UPDATE collaboration_proposals SET state=${state},resolved_at=${now},request_id=${requestId} WHERE id=${id} AND state='pending'`;
+  const decide = (
+    id: string,
+    requestId: string,
+    state: "approved" | "rejected",
+    now: number,
+    instruction?: string,
+  ) =>
+    sql`UPDATE collaboration_proposals SET state=${state},resolved_at=${now},request_id=${requestId},dispatched_instruction=${instruction ?? null} WHERE id=${id} AND state='pending'`;
   const recordDecisionResult = (id: string, runId: string | null, detail: string | null) =>
     sql`UPDATE collaboration_proposals SET state=${runId ? "approved" : "failed"},run_id=${runId},detail=${detail} WHERE id=${id} AND state='approved'`;
   const failProposal = Effect.fn("CollaborationStore.failProposal")(function* (
@@ -470,6 +582,7 @@ const make = Effect.gen(function* () {
     ensureRequest,
     recordRequest,
     createRoom,
+    configure,
     upsertMember,
     touchRoom,
     updateMemberMode,
@@ -485,6 +598,10 @@ const make = Effect.gen(function* () {
     setDeliveryInput,
     deliveryIsSending,
     cancelWorkerDeliveries,
+    captureStop,
+    finishStopped,
+    activeStopTargets,
+    resetInactiveMembers,
     recordSession,
     setMemberState,
     addProposal,

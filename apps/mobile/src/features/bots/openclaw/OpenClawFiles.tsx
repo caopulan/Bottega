@@ -131,6 +131,7 @@ export function OpenClawSkillsView({
 }) {
   const gt = useGT();
   const [opened, setOpened] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const q = useEnvironmentQuery(
     serverEnvironment.openClawSkills({ environmentId: env, input: target }),
   );
@@ -142,44 +143,62 @@ export function OpenClawSkillsView({
   return (
     <View className="gap-3">
       <Notice text={change.error} />
+      <Field label={gt("Search skills")} value={search} onChangeText={setSearch} />
+      {q.data.customSelection !== undefined && (
+        <AppText>
+          {q.data.customSelection ? gt("Custom skill selection") : gt("Inherited skills")}
+        </AppText>
+      )}
+      {q.data.customSelection && canManage && (
+        <Button
+          size="compact"
+          label={gt("Restore inherited skills")}
+          disabled={!change.online || change.busy}
+          onPress={() => void change.run({ ...target, kind: "inheritSkills" })}
+        />
+      )}
       {!q.data.skills.length && <Notice text={gt("No skills found.")} />}
-      {q.data.skills.map((s) => (
-        <View key={s.key} className="gap-1 border-b border-border pb-3">
-          <View className="flex-row items-center gap-2">
-            <AppText className="flex-1 font-t3-medium">{s.name}</AppText>
-            <AppText className="text-xs text-foreground-muted">
-              {s.enabled ? gt("Enabled") : gt("Disabled")}
-            </AppText>
-          </View>
-          {!!s.description && <Notice text={s.description} />}
-          <View className="flex-row flex-wrap gap-2">
-            <Button
-              label={opened === s.key ? gt("Close") : gt("Instructions")}
-              onPress={() => setOpened(opened === s.key ? null : s.key)}
-            />
-            {canManage && (
+      {q.data.skills
+        .filter((s) =>
+          (s.name + " " + s.description).toLowerCase().includes(search.trim().toLowerCase()),
+        )
+        .map((s) => (
+          <View key={s.key} className="gap-1 border-b border-border pb-3">
+            <View className="flex-row items-center gap-2">
+              <AppText className="flex-1 font-t3-medium">{s.name}</AppText>
+              <AppText className="text-xs text-foreground-muted">
+                {s.enabled ? gt("Enabled") : gt("Disabled")}
+              </AppText>
+            </View>
+            {!!s.description && <Notice text={s.description} />}
+            <View className="flex-row flex-wrap gap-2">
               <Button
-                label={s.enabled ? gt("Disable") : gt("Enable")}
-                disabled={change.busy}
-                onPress={() =>
-                  void change.run(
-                    { ...target, kind: "enableSkill", key: s.key, enabled: !s.enabled },
-                    () => q.refresh(),
-                  )
-                }
+                label={opened === s.key ? gt("Close") : gt("Instructions")}
+                onPress={() => setOpened(opened === s.key ? null : s.key)}
+              />
+              {canManage && (
+                <Button
+                  label={s.enabled ? gt("Disable") : gt("Enable")}
+                  disabled={change.busy}
+                  onPress={() =>
+                    void change.run(
+                      { ...target, kind: "enableSkill", key: s.key, enabled: !s.enabled },
+                      () => q.refresh(),
+                    )
+                  }
+                />
+              )}
+            </View>
+            {opened === s.key && (
+              <OpenClawFileView
+                env={env}
+                target={target}
+                file={{ kind: "skill", key: s.key }}
+                scopes={scopes}
               />
             )}
           </View>
-          {opened === s.key && (
-            <OpenClawFileView
-              env={env}
-              target={target}
-              file={{ kind: "skill", key: s.key }}
-              scopes={scopes}
-            />
-          )}
-        </View>
-      ))}
+        ))}
     </View>
   );
 }

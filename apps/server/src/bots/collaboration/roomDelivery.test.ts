@@ -175,3 +175,26 @@ it("preserves admitted delivery policies on retry and never exposes the native m
     }),
   ).toBe(false);
 });
+
+it("delivers shared context, the quoted message and the current dispatch choice", () => {
+  const delivery = prepareRoomDelivery({
+    ...base,
+    room: {
+      ...room,
+      workerThreadId: ThreadId.make("worker"),
+      settings: {
+        purpose: "Review the release",
+        context: "Target Android",
+        replies: { kind: "mentions" },
+        autoDispatch: false,
+      },
+    },
+    quote: { ...source, text: "Earlier design decision" },
+  });
+  expect(delivery.text).toContain("Review the release");
+  expect(delivery.text).toContain("Target Android");
+  expect(delivery.text).toContain("Quoted message from");
+  expect(delivery.text).toContain("Earlier design decision");
+  expect(delivery.text).toContain("reviews Worker instructions before dispatch");
+  expect(delivery.text).not.toContain("dispatches the proposal to the Worker automatically");
+});

@@ -1,3 +1,7 @@
+import { hasSavedOpenClawCredential } from "@t3tools/client-runtime/openClawChat";
+import { Pressable } from "react-native";
+import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
+import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { Inspector } from "../../layout/AdaptiveWorkspaceLayout";
 import { useGatewayLabels } from "./OpenClawDirectoryRows";
 import {
@@ -111,6 +115,13 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
     Extract<typeof OpenClawConfigure.Type, { kind: "connect" }>["auth"]
   >(directory.auth ?? "token");
   const [credential, setCredential] = useState("");
+  const [reachableUrl, setReachableUrl] = useState("");
+  const enhanced =
+    useAtomValue(serverEnvironment.configValueAtom(env))?.openClawConversationControls === true;
+  const savedCredential = hasSavedOpenClawCredential(directory, url, auth);
+  const pairingCommand = directory.pairingRequestId
+    ? "openclaw devices approve " + directory.pairingRequestId
+    : "openclaw devices list";
   const authLabels = { token: gt("Token"), password: gt("Password"), bootstrap: gt("Setup token") };
   const bind = directory.bindingId;
   const disconnect = () =>
@@ -137,8 +148,45 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
           <Notice text={directory.detail} />
         </View>
       )}
+      {directory.state === "pairing" && (
+        <View className="gap-1">
+          <AppText selectable>{pairingCommand}</AppText>
+          <Button
+            size="compact"
+            label={gt("Copy command")}
+            onPress={() => void copyTextWithHaptic(pairingCommand)}
+          />
+          {can && (
+            <Button
+              size="compact"
+              label={gt("Check approval")}
+              disabled={command.busy}
+              onPress={() =>
+                void command.run({
+                  kind: "connect",
+                  url,
+                  auth,
+                  ...(consoleUrl ? { consoleUrl } : {}),
+                })
+              }
+            />
+          )}
+        </View>
+      )}
       {can && (directory.state === "unconfigured" || editing) ? (
         <>
+          <View className="flex-row gap-2">
+            <Button
+              size="compact"
+              label={gt("This host")}
+              onPress={() => setUrl("ws://127.0.0.1:18789")}
+            />
+            <Button
+              size="compact"
+              label={gt("Remote Gateway")}
+              onPress={() => setUrl(url.startsWith("wss:") ? url : "")}
+            />
+          </View>
           <Field
             label={gt("Gateway URL")}
             value={url}
@@ -173,6 +221,7 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
             label={authLabels[auth]}
             secureTextEntry
             value={credential}
+            placeholder={savedCredential ? gt("Saved credential") : ""}
             onChangeText={setCredential}
             autoCapitalize="none"
             autoCorrect={false}
@@ -229,8 +278,23 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
           )}
         </>
       )}
+      {enhanced && can && (
+        <View className="gap-1">
+          <Button
+            size="compact"
+            label={gt("Test connection")}
+            disabled={!command.online || command.busy || !url.trim()}
+            onPress={() => {
+              setReachableUrl("");
+              void command.run({ kind: "probe", url: url.trim() }, () => setReachableUrl(url));
+            }}
+          />
+          {reachableUrl && reachableUrl === url ? (
+            <Notice text={gt("Gateway endpoint is reachable.")} />
+          ) : null}
+        </View>
+      )}
       <Notice text={command.error} />
-      {!editing && <OpenClawAddAgent env={env} directory={directory} />}
       {bind &&
         directory.agents.map((agent) => (
           <ListActionRow
@@ -283,23 +347,26 @@ function OpenClawToolsPane({
   const create = useNewOpenClawConversation(env, target, directory.scopes, onOpenSession);
   return (
     <View className="flex-1 bg-screen">
-      <AppBar
-        title={labels[section]}
-        actions={section === "sessions" && create ? [create] : []}
-        menus={[
-          {
-            title: gt("Views", { $context: "workspace inspector pages" }),
-            icon: "square.grid.2x2",
-            items: OPENCLAW_TOOL_SECTIONS.map((key) => ({
-              id: key,
-              title: labels[key],
-              selected: key === section,
-              onPress: () => select(key),
-            })),
-          },
-        ]}
-      />
+      <AppBar title={labels[section]} actions={section === "sessions" && create ? [create] : []} />
       <View className="min-h-0 flex-1" style={{ paddingTop: top }}>
+        <View className="shrink-0 border-b border-border">
+          <ScrollView
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            contentContainerClassName="items-center gap-1 px-2 py-1"
+          >
+            {OPENCLAW_TOOL_SECTIONS.map((key) => (
+              <Button
+                key={key}
+                size="compact"
+                tone={section === key ? "primary" : "secondary"}
+                label={labels[key]}
+                onPress={() => select(key)}
+              />
+            ))}
+          </ScrollView>
+        </View>
         {section === "files" ||
         section === "usage" ||
         section === "plugins" ||
@@ -368,7 +435,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     (roomPage ? config?.openClawCollaboration : config?.openClawBots) === true;
   const isAgentChat = p.view === "agent" || p.view === "sessions" || p.view === "chat";
   const q = useEnvironmentQuery(
-    supported && (isAgentChat || p.view === "gateway")
+    supported && (isAgentChat || p.view === "new-agent" || p.view === "gateway")
       ? serverEnvironment.openClawDirectory({ environmentId: env, input: {} })
       : null,
   );
@@ -378,7 +445,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const names = useGatewayLabels();
   let notice: string | null = null;
   if (!supported) notice = gt("Connect to an environment that supports OpenClaw.");
-  else if (p.view === "gateway" || isAgentChat) {
+  else if (p.view === "gateway" || p.view === "new-agent" || isAgentChat) {
     if (!directory) notice = q.error ?? gt("Connecting…");
     else if (isAgentChat) {
       if (!bound) notice = gt("This Gateway is no longer connected.");
@@ -400,7 +467,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     ? (p.panel ?? (p.view === "sessions" ? "sessions" : undefined))
     : undefined;
   const section =
-    isOpenClawToolsPanel(requestedPanel) && requestedPanel !== "tools" ? requestedPanel : "usage";
+    isOpenClawToolsPanel(requestedPanel) && requestedPanel !== "tools" ? requestedPanel : "memory";
   const selectPanel = useCallback(
     (next: OpenClawToolSection) => {
       const root = rootStackState(nav);
@@ -417,13 +484,20 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   if (p.view === "room") {
     return (
       <View className="flex-1 bg-screen">
-        <ConversationAppBar title={p.title || gt("Bot room")} subtitle={gt("Bot chats")} />
+        <ConversationAppBar
+          title={p.title || gt("Bot room")}
+          subtitle={p.title ? gt("Bot room") : undefined}
+        />
         {!supported ? (
           <View className="p-4">
             <Notice text={notice} />
           </View>
         ) : (
-          <CollaborationRoomChatView key={p.roomId} env={env} roomId={p.roomId} />
+          <CollaborationRoomChatView
+            key={JSON.stringify([env, p.roomId])}
+            env={env}
+            roomId={p.roomId}
+          />
         )}
       </View>
     );
@@ -431,7 +505,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   if (p.view === "new-room") {
     return (
       <View className="flex-1 bg-screen">
-        <AppBar title={gt("New bot chat")} onBack={() => nav.goBack()} />
+        <AppBar title={gt("New bot room")} onBack={() => nav.goBack()} />
         <ScreenScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
           keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
@@ -456,6 +530,34 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
       {chat ? (
         <ConversationAppBar
           title={chatTitle}
+          interactiveTitle={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Sessions") + " · " + projectName}
+              disabled={!toolsAvailable}
+              onPress={() => {
+                Keyboard.dismiss();
+                selectPanel("sessions");
+                if (!panes.auxiliaryPaneVisible && !inspectorSheetOpen) toggleAuxiliaryPane();
+              }}
+              className="min-h-[44px] max-w-64 flex-row items-center justify-center gap-2 android:min-h-[48px]"
+            >
+              <OpenClawAgentAvatar
+                avatar={agent?.avatar}
+                name={projectName}
+                identity={agent?.id}
+                size={24}
+              />
+              <View className="min-w-0 shrink">
+                <AppText numberOfLines={1} className="font-t3-semibold">
+                  {chatTitle} ⌄
+                </AppText>
+                <AppText numberOfLines={1} className="text-xs text-foreground-muted">
+                  {projectName}
+                </AppText>
+              </View>
+            </Pressable>
+          }
           subtitle={projectName}
           actions={[
             {
@@ -472,15 +574,19 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
           ]}
         />
       ) : (
-        <AppBar title={gt("OpenClaw Gateway")} onBack={() => nav.goBack()} />
+        <AppBar
+          title={p.view === "new-agent" ? gt("New bot") : gt("OpenClaw Gateway")}
+          onBack={() => nav.goBack()}
+        />
       )}
       {chat && sessionKey ? (
         <>
           <OpenClawChatView
-            key={JSON.stringify([p.bindingId, p.agentId, sessionKey])}
+            key={JSON.stringify([env, p.bindingId, p.agentId, sessionKey])}
             env={env}
             target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey }}
             scopes={directory?.scopes ?? []}
+            botAvatar={agent?.avatar}
             botLabel={agent ? openClawProjectName(agent) : p.agentId}
             available={notice === null}
             viewing={tabActive && routeActive && !inspectorSheetOpen}
@@ -544,6 +650,8 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
             <Notice text={notice} />
           ) : p.view === "gateway" ? (
             <Gateway key={directory.bindingId ?? "new"} env={env} directory={directory} />
+          ) : p.view === "new-agent" ? (
+            <OpenClawAddAgent env={env} directory={directory} />
           ) : null}
         </ScreenScrollView>
       )}

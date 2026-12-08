@@ -120,13 +120,16 @@ vi.mock("@effect/atom-react", async (original) => {
   const actual = await original<typeof import("@effect/atom-react")>();
   return {
     ...actual,
-    useAtomValue: (atom: unknown) => {
+    useAtomValue: (...args: Parameters<typeof actual.useAtomValue>) => {
+      const [atom] = args;
       if (atom === serverEnvironment.configValueAtom(remoteThread.environmentId))
         return scopes.scratchAvailable;
       if (atom === threadWorkspaceDialogAtom) return actual.useAtomValue(threadWorkspaceDialogAtom);
       if (atom === canMoveThreadWorkspaceAtom(remoteThread.environmentId))
         return scopes.workspaceMoves;
-      return atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [];
+      return atom === primaryServerKeybindingsAtom
+        ? DEFAULT_RESOLVED_KEYBINDINGS
+        : actual.useAtomValue(...args);
     },
   };
 });

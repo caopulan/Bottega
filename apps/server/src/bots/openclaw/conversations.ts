@@ -14,8 +14,22 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, invalid, read, scopedKey, text, type GatewayRequest } from "./wire.ts";
-import { GatewaySessionFacts, GatewayTranscript, projectOpenClawTranscript } from "./transcript.ts";
+import {
+  GatewaySessionFacts,
+  GatewayTranscript,
+  liveOpenClawActivity,
+  projectOpenClawTranscript,
+} from "./transcript.ts";
 import { hasOpenClawFailureNotice } from "./activity.ts";
+import { resolveOpenClawAttachments } from "./attachmentInputs.ts";
+
+export interface ChatInputHost {
+  readonly attachmentsDir: string;
+  readonly supports: (method: string) => boolean;
+  readonly attachmentLimits?: () =>
+    | { maxBytes: number; maxImageBytes: number; maxPayload: number }
+    | undefined;
+}
 
 const isOpenClawError = Schema.is(OpenClawError);
 const strings = Schema.Array(Schema.String);
@@ -40,6 +54,30 @@ const SessionPage = Schema.Struct({
   hasMore: flag,
   nextOffset: integer,
 });
+const PendingInputMessage = Schema.Struct({
+  content: Schema.optional(Schema.Union([Schema.String, Schema.Array(Schema.Unknown)])),
+  text,
+});
+const PendingInputText = Schema.decodeUnknownOption(
+  Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+);
+const decodePendingInputMessage = Schema.decodeUnknownOption(PendingInputMessage);
+function pendingInputText(raw: unknown) {
+  const message = decodePendingInputMessage(raw);
+  if (Option.isNone(message)) return "";
+  const { content, text: body } = message.value;
+  if (typeof content === "string") return content.slice(0, 32_000);
+  return (
+    body ??
+    content
+      ?.flatMap((part) => {
+        const decoded = PendingInputText(part);
+        return Option.isSome(decoded) ? [decoded.value.text] : [];
+      })
+      .join("\n") ??
+    ""
+  ).slice(0, 32_000);
+}
 const History = Schema.Struct({
   sessionKey: Schema.String,
   sessionId: text,
@@ -62,7 +100,29 @@ const History = Schema.Struct({
       endedAt: integer,
     }),
   ),
-  inFlightRun: Schema.optional(Schema.Struct({ runId: Schema.String, text })),
+  inFlightRun: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        runId: Schema.String,
+        text,
+        startedAt: integer,
+        events: Schema.optional(Schema.Array(Schema.Unknown)),
+      }),
+    ),
+  ),
+  pendingInputs: Schema.optional(
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          runId: text,
+          message: Schema.Unknown,
+          state: Schema.Literals(["queued", "cancelled", "interrupted"]),
+          steerNow: Schema.optional(Schema.Struct({ status: Schema.String })),
+        }),
+      ),
+    }),
+  ),
 });
 const CreateResult = Schema.Struct({
   ok: Schema.Boolean,
@@ -71,6 +131,15 @@ const CreateResult = Schema.Struct({
   runId: text,
 });
 const SendResult = Schema.Struct({ runId: Schema.String, status: text });
+const InputReceipts = Schema.Struct({
+  sessionKey: Schema.String,
+  sessionId: text,
+  inputReceipts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ runId: Schema.String, state: Schema.Literals(["pending", "consumed"]) }),
+    ),
+  ),
+});
 const Describe = Schema.Struct({ session: Schema.NullOr(Session) });
 const PendingQuestion = Schema.Struct({
   id: Schema.String,
@@ -95,6 +164,7 @@ const PendingQuestion = Schema.Struct({
 const Questions = Schema.Struct({ questions: Schema.Array(PendingQuestion) });
 const Approval = Schema.Struct({
   id: Schema.String,
+  expiresAtMs: integer,
   request: Schema.Struct({
     sessionKey: text,
     sessionId: text,
@@ -113,6 +183,16 @@ const Approval = Schema.Struct({
   }),
 });
 const Approvals = Schema.Array(Approval);
+const approvalDecisions = ["allow-once", "allow-always", "deny"] as const;
+function offeredDecisions(
+  entry: typeof Approval.Type & { kind: "exec" | "plugin" | "system-agent" },
+) {
+  const choices = entry.request.allowedDecisions ?? ["allow-once", "deny"];
+  return approvalDecisions.filter(
+    (option) =>
+      choices.includes(option) && (option !== "allow-always" || entry.kind !== "system-agent"),
+  );
+}
 const Event = Schema.Struct({
   sessionKey: Schema.String,
   agentId: text,
@@ -219,7 +299,11 @@ type RunResult = {
   preview: string;
 };
 
-export function makeConversations(request: GatewayRequest, scopes: () => readonly string[]) {
+export function makeConversations(
+  request: GatewayRequest,
+  scopes: () => readonly string[],
+  inputHost?: ChatInputHost,
+) {
   async function sessions(
     input: typeof OpenClawSessionsInput.Type,
   ): Promise<typeof OpenClawSessions.Type> {
@@ -350,6 +434,23 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
     ]);
     return { prompts, approvals: [...exec, ...plugin, ...system] };
   }
+  async function receivedInput(target: Target, runId: string) {
+    scopedKey(target.agentId, target.sessionKey);
+    const result = read(
+      InputReceipts,
+      await request("chat.history", {
+        agentId: target.agentId,
+        sessionKey: target.sessionKey,
+        sessionId: target.sessionId,
+        limit: 1,
+        maxBytes: 16_384,
+        inputRunIds: [runId],
+      }),
+    );
+    if (result.sessionId !== target.sessionId || result.sessionKey !== target.sessionKey)
+      throw invalid("conflict");
+    return result.inputReceipts?.some((receipt) => receipt.runId === runId) === true;
+  }
   async function chat(
     input: typeof OpenClawChatInput.Type,
     includePending = true,
@@ -362,12 +463,32 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
     const activeRunIds = new Set(h.sessionInfo?.activeRunIds ?? []);
     if (h.inFlightRun) activeRunIds.add(h.inFlightRun.runId);
     const failureNotice = hasOpenClawFailureNotice(h.sessionInfo ?? {});
+    const attachmentLimits = inputHost?.attachmentLimits?.();
     return {
       sessionKey: h.sessionKey,
       sessionId: h.sessionId ?? null,
       messages: projectOpenClawTranscript(h),
       activeRunIds: [...activeRunIds],
       active: activeRunIds.size > 0 || h.sessionInfo?.hasActiveRun === true,
+      ...(inputHost && {
+        inputCapabilities: {
+          attachments: inputHost.supports("chat.send"),
+          ...(attachmentLimits && {
+            maxAttachmentBytes: attachmentLimits.maxBytes,
+            maxImageBytes: attachmentLimits.maxImageBytes,
+          }),
+          queue: true,
+          steer: inputHost.supports("chat.steerNow"),
+          dismiss: inputHost.supports("chat.pendingInputs.dismiss"),
+        },
+        pendingInputs: (h.pendingInputs?.items ?? []).map((item) => ({
+          id: item.id,
+          ...(item.runId ? { runId: item.runId } : {}),
+          state: item.state,
+          text: pendingInputText(item.message),
+          canSteer: item.steerNow?.status === "available",
+        })),
+      }),
       ...(h.sessionInfo && (h.sessionInfo.unread || failureNotice) && h.sessionId && !input.before
         ? {
             readMarker: {
@@ -380,8 +501,15 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
             },
           }
         : {}),
-      liveReplies: h.inFlightRun?.text
-        ? [{ runId: h.inFlightRun.runId, text: h.inFlightRun.text }]
+      liveReplies: h.inFlightRun
+        ? [
+            {
+              runId: h.inFlightRun.runId,
+              text: h.inFlightRun.text ?? "",
+              ...(h.inFlightRun.startedAt != null && { startedAt: h.inFlightRun.startedAt }),
+              ...liveOpenClawActivity(h.inFlightRun.events, h.inFlightRun.runId),
+            },
+          ]
         : [],
       earlier: h.hasMore && h.nextOffset != null ? String(h.nextOffset) : null,
       questions: p.prompts.map((q) => ({
@@ -399,19 +527,26 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
       })),
       approvals: p.approvals
         .filter((a) => targets({ ...input, sessionId: h.sessionId }, a.request))
-        .map(({ id, kind, request: a }) => ({
-          id,
-          kind,
-          title:
-            a.title ||
-            a.command ||
-            (a.commandArgv?.length ? JSON.stringify(a.commandArgv) : undefined) ||
-            a.pluginId ||
-            kind,
-          detail: [a.description, a.detail, a.cwd, a.warningText, a.proposalHash]
-            .filter(Boolean)
-            .join("\n"),
-        })),
+        .map((entry) => {
+          const a = entry.request;
+          const command =
+            a.command || (a.commandArgv?.length ? JSON.stringify(a.commandArgv) : undefined);
+          return {
+            id: entry.id,
+            kind: entry.kind,
+            title: a.title || command || a.pluginId || entry.kind,
+            detail: [a.description, a.detail, a.cwd, a.warningText, a.proposalHash]
+              .filter(Boolean)
+              .join("\n"),
+            description: [a.description, a.detail, a.proposalHash].filter(Boolean).join("\n"),
+            ...(command && { command }),
+            ...(a.cwd && { cwd: a.cwd }),
+            ...(a.warningText && { warning: a.warningText }),
+            ...(a.runId && { runId: a.runId }),
+            ...(entry.expiresAtMs != null && { expiresAtMs: entry.expiresAtMs }),
+            allowedDecisions: offeredDecisions(entry),
+          };
+        }),
     };
   }
   async function needsInput(target: Target) {
@@ -459,37 +594,63 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
     string,
     { signature: string; receipt: Promise<typeof OpenClawReceipt.Type> }
   >();
-  function send(input: Extract<typeof OpenClawOperate.Type, { kind: "send" }>) {
+  function send(input: Extract<typeof OpenClawOperate.Type, { kind: "send" }>, ownedBy?: string) {
+    if (!input.text.trim() && !input.attachments?.length) throw invalid("invalid");
     const signature = JSON.stringify([
       input.agentId,
       input.sessionKey,
       input.sessionId ?? null,
       input.text,
+      input.attachments ?? [],
+      input.queueMode ?? null,
+      input.replyToId ?? null,
     ]);
     const previous = sending.get(input.requestId);
     if (previous) {
       if (previous.signature !== signature) throw invalid("conflict");
       return previous.receipt;
     }
-    const receipt = request("chat.send", {
-      sessionKey: input.sessionKey,
-      agentId: input.agentId,
-      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-      message: input.text,
-      deliver: false,
-      idempotencyKey: input.requestId,
-    })
-      .then((value) => ({
+    const receipt = (async () => {
+      if (input.attachments?.length && !inputHost?.supports("chat.send"))
+        throw invalid("unsupported");
+      const attachments =
+        input.attachments?.length && inputHost
+          ? await resolveOpenClawAttachments(
+              inputHost.attachmentsDir,
+              input.attachments,
+              ownedBy,
+              inputHost.attachmentLimits?.(),
+            )
+          : undefined;
+      return request("chat.send", {
         sessionKey: input.sessionKey,
-        sessionId: input.sessionId ?? null,
-        runId: read(SendResult, value).runId,
-      }))
+        agentId: input.agentId,
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        message: input.text,
+        ...(attachments && { attachments }),
+        ...(input.replyToId && { replyToId: input.replyToId }),
+        ...(input.queueMode && { queueMode: input.queueMode }),
+        deliver: false,
+        idempotencyKey: input.requestId,
+      });
+    })()
+      .then((value) => {
+        const result = read(SendResult, value);
+        if (result.status === "error") throw invalid("invalid");
+        if (result.status === "timeout") throw invalid("unknown_delivery");
+        return {
+          sessionKey: input.sessionKey,
+          sessionId: input.sessionId ?? null,
+          runId: result.runId,
+        };
+      })
       .finally(() => sending.delete(input.requestId));
     sending.set(input.requestId, { signature, receipt });
     return receipt;
   }
   async function operate(
-    input: Exclude<typeof OpenClawOperate.Type, { kind: "organize" }>,
+    input: Exclude<typeof OpenClawOperate.Type, { kind: "organize" | "outbox" }>,
+    ownedBy?: string,
   ): Promise<typeof OpenClawReceipt.Type> {
     if (input.kind === "create") return ensureSession(input);
     scopedKey(input.agentId, input.sessionKey);
@@ -515,10 +676,53 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
         return receipt;
       }
       case "send":
-        return send(input);
+        return send(input, ownedBy);
+      case "pendingInput": {
+        const history = await observe(target, 1);
+        if (history.sessionId !== input.sessionId) throw invalid("conflict");
+        const item = history.pendingInputs?.items.find((entry) => entry.id === input.inputId);
+        if (!item) throw invalid("conflict");
+        if (input.action === "dismiss") {
+          if (item.state === "queued") throw invalid("conflict");
+          const result = read(
+            Schema.Struct({ dismissedIds: strings, missingIds: strings }),
+            await request("chat.pendingInputs.dismiss", { ...target, inputIds: [item.id] }),
+          );
+          if (!result.dismissedIds.includes(item.id) && !result.missingIds.includes(item.id))
+            throw invalid("conflict");
+        } else {
+          if (!item.runId || item.state !== "queued") throw invalid("conflict");
+          if (input.action === "steer") {
+            if (item.steerNow?.status !== "available") throw invalid("conflict");
+            const result = read(
+              Schema.Struct({ status: Schema.String }),
+              await request("chat.steerNow", { ...target, runId: item.runId }),
+            );
+            if (!["interrupted", "idle", "settled"].includes(result.status))
+              throw invalid("conflict");
+          } else {
+            const result = read(
+              Schema.Struct({ aborted: Schema.Boolean }),
+              await request("chat.abort", { ...target, runId: item.runId, userInitiated: true }),
+            );
+            if (!result.aborted) throw invalid("conflict");
+          }
+        }
+        return receipt;
+      }
       case "stop": {
         await request("chat.abort", { ...target, runId: input.runId });
         return { ...receipt, runId: input.runId };
+      }
+      case "stopAll": {
+        const state = await observe(target, 1);
+        if (state.sessionId !== input.sessionId) throw invalid("conflict");
+        const ids = new Set(state.sessionInfo?.activeRunIds ?? []);
+        if (state.inFlightRun?.runId) ids.add(state.inFlightRun.runId);
+        await Promise.all(
+          [...ids].map((runId) => request("chat.abort", { ...target, runId, userInitiated: true })),
+        );
+        return receipt;
       }
       case "question": {
         const prompt = (await questions(target)).find((q) => q.id === input.id);
@@ -544,11 +748,18 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
       case "approval": {
         const entry = (await approvals(target, input.approvalKind)).find((a) => a.id === input.id);
         if (!entry) throw invalid("missing");
-        if (
-          entry.request.allowedDecisions &&
-          !entry.request.allowedDecisions.includes(input.decision)
-        )
-          throw invalid("forbidden");
+        if (input.runId && input.runId !== entry.request.runId) throw invalid("conflict");
+        if (!offeredDecisions(entry).includes(input.decision)) throw invalid("forbidden");
+        if (input.sessionId && !entry.request.sessionId) {
+          const { session } = read(
+            Describe,
+            await request("sessions.describe", {
+              agentId: input.agentId,
+              key: input.sessionKey,
+            }),
+          );
+          if (session?.sessionId !== input.sessionId) throw invalid("conflict");
+        }
         await request("approval.resolve", {
           id: entry.id,
           kind: entry.kind,
@@ -624,5 +835,5 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
       ? { status: "unavailable", preview: "" }
       : { status: "done", preview: (recovered.outputText ?? "").slice(0, 2000) };
   }
-  return { sessions, chat, needsInput, ensureSession, operate, runResult };
+  return { sessions, chat, needsInput, ensureSession, operate, runResult, receivedInput };
 }

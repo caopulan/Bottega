@@ -16,7 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
-  offersBots,
+  offersOpenClawBots,
   type EnvironmentId,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
@@ -218,7 +218,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const serverConfigs = useServerConfigs();
   const botConversations = useProjectBotConversations(
     [...serverConfigs]
-      .filter(([, config]) => offersBots(config))
+      .filter(([, config]) => offersOpenClawBots(config))
       .map(([environmentId]) => environmentId),
   );
   const selectedBotKey = useSelectedProjectBotKey(botConversations);
@@ -832,7 +832,7 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <View style={{ paddingTop: rowsInset }}>
-          <BotSidebar sidebar={sidebarSurface} />
+          <BotSidebar sidebar={sidebarSurface} search={props.searchQuery} />
         </View>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View
@@ -883,7 +883,7 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const v2ListHeader = (
     <>
-      <BotSidebar sidebar={sidebarSurface} />
+      <BotSidebar sidebar={sidebarSurface} search={props.searchQuery} />
       {listHeader}
     </>
   );

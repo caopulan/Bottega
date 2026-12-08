@@ -1,6 +1,11 @@
-import { type OpenClawAgentAvatar, type OpenClawConfigure } from "@t3tools/contracts";
+import {
+  openClawAllows,
+  type OpenClawAgentAvatar,
+  type OpenClawConfigure,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { makeConversations } from "./conversations.ts";
+import { makeConversations, type ChatInputHost } from "./conversations.ts";
+import { makeSessionControls } from "./sessionControls.ts";
 import { makeManagement } from "./management.ts";
 import { invalid, read, readRoster, text, type GatewayRequest } from "./wire.ts";
 import { mapGatewayError } from "./gateway.ts";
@@ -34,7 +39,11 @@ function identityAvatar(
 
 export { openClawChatEvent, openClawSessionKey } from "./conversations.ts";
 
-export function makeOpenClawOperations(request: GatewayRequest, scopes: () => readonly string[]) {
+export function makeOpenClawOperations(
+  request: GatewayRequest,
+  scopes: () => readonly string[],
+  inputHost?: ChatInputHost,
+) {
   async function agents(options?: { readonly avatars: boolean }) {
     const { agents, scope, mainKey } = await readRoster(request);
     return Promise.all(
@@ -63,7 +72,7 @@ export function makeOpenClawOperations(request: GatewayRequest, scopes: () => re
       }),
     );
   }
-  const conversations = makeConversations(request, scopes);
+  const conversations = makeConversations(request, scopes, inputHost);
   async function createAgent(
     input: Extract<typeof OpenClawConfigure.Type, { kind: "createAgent" }>,
   ) {
@@ -72,6 +81,8 @@ export function makeOpenClawOperations(request: GatewayRequest, scopes: () => re
       await request("agents.create", {
         agentId: input.agentId,
         name: input.name ?? input.agentId,
+        ...(input.emoji ? { emoji: input.emoji } : {}),
+        ...(input.model ? { model: input.model } : {}),
       }),
     );
     if (result.agentId !== input.agentId) throw invalid("conflict");
@@ -87,6 +98,12 @@ export function makeOpenClawOperations(request: GatewayRequest, scopes: () => re
           prefix: "skills",
         })
       ).sessionKey,
+    () => openClawAllows(scopes(), "admin") && inputHost?.supports("config.get") === true,
   );
-  return { agents, createAgent, ...conversations, ...management };
+  const sessionControls = makeSessionControls(
+    request,
+    scopes,
+    (method) => inputHost?.supports(method) === true,
+  );
+  return { agents, createAgent, ...sessionControls, ...conversations, ...management };
 }

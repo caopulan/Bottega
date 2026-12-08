@@ -138,23 +138,10 @@ export function useComposerMenuItems({
       botsEnabled &&
       botConfig?.openClawBots &&
       canMessageClaw &&
-      activeThreadId &&
       questionAttachmentTarget === null
       ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
       : null,
   ).data;
-  const botDirectory = useEnvironmentQuery(
-    isPathTrigger &&
-      botsEnabled &&
-      pullRequestProjectId &&
-      activeThreadId &&
-      questionAttachmentTarget === null
-      ? serverEnvironment.botsDirectory({
-          environmentId,
-          input: { projectId: pullRequestProjectId, query: pathTriggerQuery, limit: 6 },
-        })
-      : null,
-  );
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
@@ -261,27 +248,6 @@ export function useComposerMenuItems({
                 description: gt("Mention OpenClaw bot"),
               }))
           : []),
-        ...(botDirectory.data?.bots ?? []).flatMap((b) =>
-          b.lifecycle !== "active"
-            ? []
-            : [
-                {
-                  id: "bot-mention:" + b.id,
-                  type: "bot" as const,
-                  botId: b.id,
-                  label: b.name,
-                  description: gt("Mention bot"),
-                  mentionOnly: true,
-                },
-                {
-                  id: "bot:" + b.id,
-                  type: "bot" as const,
-                  botId: b.id,
-                  label: b.name,
-                  description: gt("Assign to bot"),
-                },
-              ],
-        ),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

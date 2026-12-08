@@ -11,6 +11,7 @@ export function prepareRoomDelivery(input: {
   room: CollaborationRoom;
   recipient: CollaborationMember;
   source: CollaborationMessage;
+  quote?: CollaborationMessage;
   history: readonly CollaborationMessage[];
   environmentId: EnvironmentId;
   projectTitle?: string;
@@ -35,6 +36,8 @@ export function prepareRoomDelivery(input: {
     )
     .join("\n");
   const context = [
+    ...(room.settings?.purpose ? [`Room goal: ${room.settings.purpose}`] : []),
+    ...(room.settings?.context ? [`Shared background: ${room.settings.context}`] : []),
     `T3 environment ID: ${environmentId}`,
     ...(room.projectId
       ? [
@@ -44,8 +47,15 @@ export function prepareRoomDelivery(input: {
       : []),
     ...(room.workerThreadId ? [`T3 thread ID: ${room.workerThreadId}`] : []),
   ].join("\n");
-  const prefix = `${policy} Only explicitly mentioned participants are invoked. To hand off, include the participant's exact @handle in your visible reply. You cannot invoke yourself.${workerLinked ? " If a new Worker instruction is useful, propose it. T3 dispatches the proposal to the Worker automatically." : ""}\n\n${context}\n\nParticipants:\n${roster}\n\nRecent shared room messages:\n`;
-  const suffix = `\n\nCurrent message from ${source.author.name.slice(0, 200)}:\n${source.text.slice(0, 16_000)}`;
+  const dispatch =
+    room.settings?.autoDispatch === false
+      ? "The room owner reviews Worker instructions before dispatch."
+      : "T3 dispatches the proposal to the Worker automatically.";
+  const prefix = `${policy} To hand the discussion to another participant, include the participant's exact @handle in your visible reply. You cannot invoke yourself.${workerLinked ? ` If a new Worker instruction is useful, propose it. ${dispatch}` : ""}\n\n${context}\n\nParticipants:\n${roster}\n\nRecent shared room messages:\n`;
+  const quote = input.quote
+    ? `\n\nQuoted message from ${input.quote.author.name.slice(0, 200)}:\n${input.quote.text.slice(0, 2000)}`
+    : "";
+  const suffix = `${quote}\n\nCurrent message from ${source.author.name.slice(0, 200)}:\n${source.text.slice(0, 16_000)}`;
   const historyBudget = Math.max(0, Math.min(28_000, 48_000 - prefix.length - suffix.length));
   const visible = historyBudget
     ? history

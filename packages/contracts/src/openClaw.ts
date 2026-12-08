@@ -1,10 +1,15 @@
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ChatAttachment, PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "./chatAttachment.ts";
 
 const bounded = (length: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(length));
 const Id = bounded(256);
 const Key = bounded(1024);
-const Text = bounded(32_000);
+export const OpenClawInstruction = bounded(32_000);
+const MessageText = Schema.String.check(Schema.isMaxLength(32_000));
+export const OpenClawInputAttachments = Schema.Array(ChatAttachment).check(
+  Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
+);
 const FileContent = Schema.String.check(Schema.isMaxLength(128_000));
 const Optional = Schema.optionalKey;
 const NullableString = Schema.NullOr(Schema.String);
@@ -16,6 +21,7 @@ export const OpenClawNewAgentId = Schema.String.check(
 export const isOpenClawNewAgentId = Schema.is(OpenClawNewAgentId);
 
 export const OpenClawConfigure = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("probe"), url: bounded(2048) }),
   Schema.Struct({
     kind: Schema.Literal("connect"),
     url: bounded(2048),
@@ -29,6 +35,8 @@ export const OpenClawConfigure = Schema.Union([
     bindingId: Id,
     agentId: OpenClawNewAgentId,
     name: Optional(bounded(180)),
+    emoji: Optional(bounded(16)),
+    model: Optional(bounded(256)),
   }),
 ]);
 export const OpenClawAgent = Schema.Struct({ id: Id, name: Schema.String });
@@ -80,9 +88,12 @@ export const OpenClawDirectory = Schema.Struct({
   url: NullableString,
   consoleUrl: NullableString,
   publicConsoleUrl: NullableString,
+  pairingRequestId: Optional(Id),
+  hasSavedCredential: Optional(Schema.Boolean),
   detail: NullableString,
   scopes: Schema.Array(Schema.String),
   canCreateAgent: Optional(Schema.Boolean),
+  chatAttachments: Optional(Schema.Boolean),
   projectSessions: Optional(Schema.Array(OpenClawProjectSession)),
   agents: Schema.Array(
     Schema.Struct({
@@ -183,6 +194,49 @@ export const OpenClawPanelUpdate = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("event"), event: Schema.String, payload: Schema.Json }),
 ]);
 export const OpenClawSessionRef = Schema.Struct({ ...OpenClawAgentRef.fields, sessionKey: Key });
+export const OpenClawControlsInput = Schema.Struct({
+  ...OpenClawAgentRef.fields,
+  sessionKey: Optional(Key),
+  includeModels: Optional(Schema.Boolean),
+});
+const EffortOption = Schema.Struct({ id: Schema.String, label: Schema.String });
+export const OpenClawSessionControls = Schema.Struct({
+  models: Schema.Array(
+    Schema.Struct({ id: Schema.String, name: Schema.String, levels: Schema.Array(EffortOption) }),
+  ),
+  sessionId: NullableString,
+  model: NullableString,
+  modelSource: NullableString,
+  agentModel: Optional(NullableString),
+  effortOverridden: Optional(Schema.Boolean),
+  effort: NullableString,
+  levels: Schema.Array(EffortOption),
+  usedTokens: Schema.NullOr(Schema.Number),
+  contextTokens: Schema.NullOr(Schema.Number),
+  locked: Schema.Boolean,
+  active: Schema.Boolean,
+  canSet: Schema.Boolean,
+  canCompact: Schema.Boolean,
+  canSetDefault: Schema.Boolean,
+});
+export const OpenClawSetSession = Schema.Struct({
+  ...OpenClawSessionRef.fields,
+  sessionId: NullableString,
+  change: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("model"), value: Schema.NullOr(Id) }),
+    Schema.Struct({ kind: Schema.Literal("effort"), value: Schema.NullOr(bounded(64)) }),
+    Schema.Struct({ kind: Schema.Literal("compact") }),
+    Schema.Struct({ kind: Schema.Literal("agentModel"), value: Schema.NullOr(Id) }),
+  ]),
+});
+export const OpenClawSetSessionResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("updated") }),
+  Schema.Struct({
+    kind: Schema.Literal("compact"),
+    compacted: Schema.Boolean,
+    reason: NullableString,
+  }),
+]);
 export const isOpenClawIndependentChatKey = (key: string) =>
   /^agent:[^:]+:t3-chat-[a-f0-9]{64}$/.test(key);
 const ConversationPreference = Schema.Struct({
@@ -248,6 +302,13 @@ export const OpenClawApproval = Schema.Struct({
   kind: Schema.Literals(["exec", "plugin", "system-agent"]),
   title: Schema.String,
   detail: Schema.String,
+  description: Optional(Schema.String),
+  command: Optional(Schema.String),
+  cwd: Optional(Schema.String),
+  warning: Optional(Schema.String),
+  runId: Optional(Id),
+  expiresAtMs: Optional(Schema.Number),
+  allowedDecisions: Optional(Schema.Array(Schema.Literals(["allow-once", "allow-always", "deny"]))),
 });
 export const OpenClawMediaPart = Schema.Struct({
   type: Schema.Literals(["image", "audio", "video", "file", "attachment_error"]),
@@ -318,6 +379,10 @@ export const OpenClawMessageOrigin = Schema.Union([
 export type OpenClawMessageOrigin = typeof OpenClawMessageOrigin.Type;
 export const OpenClawChatMessage = Schema.Struct({
   id: Schema.String,
+  sourceMessageId: Optional(Key),
+  stopped: Optional(Schema.Boolean),
+  replyPreview: Optional(Schema.String),
+  replyToId: Optional(Key),
   role: Schema.Literals(["user", "assistant", "tool", "system"]),
   text: Schema.String,
   at: Schema.Number,
@@ -331,6 +396,10 @@ export const OpenClawChatMessage = Schema.Struct({
       Schema.Struct({
         kind: Schema.Literal("tool"),
         title: Schema.String,
+        command: Optional(Schema.String),
+        filePath: Optional(Schema.String),
+        exitCode: Optional(Schema.Int),
+        childSessionKey: Optional(Key),
         status: Optional(Schema.Literals(["running", "completed", "failed", "blocked", "skipped"])),
       }),
       Schema.Struct({
@@ -343,19 +412,95 @@ export const OpenClawChatMessage = Schema.Struct({
   ),
 });
 export type OpenClawChatMessage = typeof OpenClawChatMessage.Type;
+const OutboxItem = Schema.Struct({
+  id: Id,
+  sessionId: Optional(Id),
+  text: MessageText,
+  attachments: OpenClawInputAttachments,
+  replyToId: Optional(Key),
+  revision: Offset,
+  state: Schema.Literals(["queued", "sending", "failed", "unknown", "paused"]),
+  error: Optional(Schema.String),
+});
+export const OpenClawOutboxAction = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("enqueue"),
+    requestId: Id,
+    text: MessageText,
+    attachments: Optional(OpenClawInputAttachments),
+    replyToId: Optional(Key),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("edit"),
+    itemId: Id,
+    revision: Offset,
+    text: MessageText,
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["earlier", "later", "remove", "sendNow", "retry"]),
+    itemId: Id,
+    revision: Offset,
+  }),
+]);
+export const OpenClawLiveActivity = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("tool"), id: Id, name: Schema.NullOr(Schema.String) }),
+  Schema.Struct({ kind: Schema.Literal("thinking"), id: Id, text: Schema.String }),
+]);
+export type OpenClawLiveActivity = typeof OpenClawLiveActivity.Type;
+export function mergeOpenClawLiveActivity(
+  events: readonly OpenClawLiveActivity[],
+  next: OpenClawLiveActivity,
+) {
+  const rest = events.filter(
+    (entry) => entry.kind !== next.kind || (next.kind === "tool" && entry.id !== next.id),
+  );
+  if (next.kind === "tool" ? !next.name : !next.text) return rest;
+  return [...rest.slice(-31), next];
+}
+
 export const OpenClawChat = Schema.Struct({
   sessionKey: Key,
   sessionId: NullableString,
   messages: Schema.Array(OpenClawChatMessage),
   activeRunIds: Schema.Array(Id),
   active: Schema.Boolean,
+  inputCapabilities: Optional(
+    Schema.Struct({
+      attachments: Schema.Boolean,
+      maxAttachmentBytes: Optional(Offset),
+      maxImageBytes: Optional(Offset),
+      queue: Schema.Boolean,
+      steer: Schema.Boolean,
+      dismiss: Schema.Boolean,
+    }),
+  ),
+  outbox: Optional(Schema.Array(OutboxItem)),
+  pendingInputs: Optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Id,
+        runId: Optional(Id),
+        text: MessageText,
+        state: Schema.Literals(["queued", "cancelled", "interrupted"]),
+        canSteer: Schema.Boolean,
+      }),
+    ),
+  ),
   readMarker: Optional(
     Schema.Struct({
       markedUnreadAt: Schema.NullOr(Schema.Number),
       activityAt: Schema.Number,
     }),
   ),
-  liveReplies: Schema.Array(Schema.Struct({ runId: Id, text: Schema.String })),
+  liveReplies: Schema.Array(
+    Schema.Struct({
+      runId: Id,
+      text: Schema.String,
+      startedAt: Optional(Schema.Number),
+      thinkingEndedAt: Optional(Schema.Number),
+      activity: Optional(Schema.Array(OpenClawLiveActivity)),
+    }),
+  ),
   earlier: NullableString,
   questions: Schema.Array(OpenClawQuestion),
   approvals: Schema.Array(OpenClawApproval),
@@ -367,6 +512,9 @@ export const OpenClawChatUpdate = Schema.Union([
     runId: Id,
     text: Schema.String,
     replace: Schema.Boolean,
+    activity: Optional(OpenClawLiveActivity),
+    observedAt: Optional(Schema.Number),
+    startedAt: Optional(Schema.Number),
   }),
 ]);
 const activeTarget = { ...OpenClawSessionRef.fields, sessionId: Optional(Id) };
@@ -379,8 +527,30 @@ export const OpenClawOperate = Schema.Union([
     sessionId: Id,
     expectedMarkedUnreadAt: Schema.NullOr(Offset),
   }),
-  Schema.Struct({ kind: Schema.Literal("send"), ...activeTarget, requestId: Id, text: Text }),
+  Schema.Struct({
+    kind: Schema.Literal("send"),
+    ...activeTarget,
+    requestId: Id,
+    text: MessageText,
+    attachments: Optional(OpenClawInputAttachments),
+    replyToId: Optional(Key),
+    queueMode: Optional(Schema.Literals(["followup", "steer"])),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("outbox"),
+    ...OpenClawSessionRef.fields,
+    sessionId: Id,
+    change: OpenClawOutboxAction,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("pendingInput"),
+    ...OpenClawSessionRef.fields,
+    sessionId: Id,
+    inputId: Id,
+    action: Schema.Literals(["steer", "remove", "dismiss"]),
+  }),
   Schema.Struct({ kind: Schema.Literal("stop"), ...activeTarget, runId: Id }),
+  Schema.Struct({ kind: Schema.Literal("stopAll"), ...OpenClawSessionRef.fields, sessionId: Id }),
   Schema.Struct({
     kind: Schema.Literal("question"),
     ...activeTarget,
@@ -393,7 +563,8 @@ export const OpenClawOperate = Schema.Union([
     ...activeTarget,
     id: Id,
     approvalKind: OpenClawApproval.fields.kind,
-    decision: Schema.Literals(["allow-once", "deny"]),
+    decision: Schema.Literals(["allow-once", "allow-always", "deny"]),
+    runId: Optional(Id),
   }),
 ]);
 export const OpenClawReceipt = Schema.Struct({
@@ -461,6 +632,7 @@ export const OpenClawRuns = Schema.Struct({
   hasMore: Schema.Boolean,
 });
 export const OpenClawSkills = Schema.Struct({
+  customSelection: Optional(Schema.Boolean),
   skills: Schema.Array(
     Schema.Struct({
       key: Id,
@@ -484,8 +656,14 @@ export const OpenClawFile = Schema.Struct({
   workspace: Schema.String,
   editable: Schema.Boolean,
 });
-const jobFields = { name: bounded(180), prompt: Text, schedule: OpenClawSchedule };
+const jobFields = { name: bounded(180), prompt: OpenClawInstruction, schedule: OpenClawSchedule };
 export const OpenClawManage = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("initializeRole"),
+    ...OpenClawAgentRef.fields,
+    role: bounded(4096),
+  }),
+  Schema.Struct({ kind: Schema.Literal("inheritSkills"), ...OpenClawAgentRef.fields }),
   Schema.Struct({
     kind: Schema.Literal("createJob"),
     ...OpenClawAgentRef.fields,
@@ -531,7 +709,8 @@ export const OpenClawAssign = Schema.Struct({
   projectId: ProjectId,
   sourceThreadId: ThreadId,
   requestId: Id,
-  instruction: Text,
+  instruction: MessageText,
+  attachments: Optional(OpenClawInputAttachments),
   reuseSession: Optional(Schema.Boolean),
 });
 export function openClawSourceMessage(input: {

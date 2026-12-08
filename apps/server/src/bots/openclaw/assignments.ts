@@ -5,6 +5,7 @@ import * as Clock from "effect/Clock";
 import {
   openClawSourceMessage,
   OpenClawError,
+  OpenClawInputAttachments,
   type OpenClawAssign,
   type OpenClawAssignments,
   type OpenClawChat,
@@ -30,6 +31,7 @@ import {
   mapGatewayError,
   type OpenClawGateway,
 } from "./gateway.ts";
+import { claimOpenClawAttachments } from "./attachmentInputs.ts";
 import { openClawSessionKey, type makeOpenClawOperations } from "./operations.ts";
 
 type Operations = ReturnType<typeof makeOpenClawOperations>;
@@ -46,6 +48,7 @@ type Row = {
   request_id: string;
   instruction: string;
   message: string;
+  input_attachments: string | null;
   session_id: string | null;
   run_id: string | null;
   phase: Card["status"] | "sending";
@@ -55,6 +58,17 @@ type Row = {
 };
 export type ActiveGateway = { gateway: OpenClawGateway; operations: Operations };
 const assignmentIdentity = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const assignmentFiles = Schema.fromJsonString(
+  Schema.Struct({
+    original: OpenClawInputAttachments,
+    claimed: OpenClawInputAttachments,
+  }),
+);
+const decodeFiles = Schema.decodeUnknownSync(assignmentFiles);
+const titleFor = (row: Pick<Row, "instruction" | "input_attachments">) =>
+  row.instruction.trim() ||
+  (row.input_attachments ? (decodeFiles(row.input_attachments).original[0]?.name ?? "") : "");
+const encodeFiles = Schema.encodeSync(assignmentFiles);
 const conversationLock = (bindingId: string, threadId: string, agentId: string) =>
   assignmentIdentity([bindingId, threadId, agentId]);
 const terminal = (state: Row["phase"]) =>
@@ -76,6 +90,8 @@ export const makeAssignments = Effect.gen(function* () {
   const environmentId = yield* identity.getEnvironmentId;
   const locks = yield* KeyedLock.make<string>();
   const sidebar = yield* makeProjectSessionSidebar;
+  const attachmentContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof claimOpenClawAttachments>>>();
   const dispatch = Effect.fn("OpenClawAssignments.dispatch")(function* (
     active: ActiveGateway,
     row: Row,
@@ -101,7 +117,7 @@ export const makeAssignments = Effect.gen(function* () {
           requestId: row.id,
           sessionKey: row.session_key,
           prefix: "project",
-          displayName: row.instruction.replace(/\s+/g, " ").slice(0, 96),
+          displayName: titleFor(row).replace(/\s+/g, " ").slice(0, 96),
           ...(isLoopbackGateway(active.gateway.binding.url)
             ? { cwd: thread.worktreePath ?? project.value.workspaceRoot }
             : {}),
@@ -114,15 +130,19 @@ export const makeAssignments = Effect.gen(function* () {
     }
     yield* sql`UPDATE openclaw_project_assignments SET phase='sending' WHERE id=${row.id}`;
     const result = yield* remote(() =>
-      active.operations.operate({
-        kind: "send",
-        bindingId: row.binding_id,
-        agentId: row.agent_id,
-        sessionKey: row.session_key,
-        sessionId,
-        requestId: row.id,
-        text: row.message,
-      }),
+      active.operations.operate(
+        {
+          kind: "send",
+          bindingId: row.binding_id,
+          agentId: row.agent_id,
+          sessionKey: row.session_key,
+          sessionId,
+          requestId: row.id,
+          text: row.message,
+          ...(row.input_attachments && { attachments: decodeFiles(row.input_attachments).claimed }),
+        },
+        row.source_thread_id,
+      ),
     );
     if (!result.runId) return yield* new OpenClawError({ reason: "unknown_delivery" });
     yield* sql`UPDATE openclaw_project_assignments SET phase='running',run_id=${result.runId} WHERE id=${row.id}`;
@@ -144,6 +164,8 @@ export const makeAssignments = Effect.gen(function* () {
     input: Assignment,
     origin: Exclude<AssignmentOrigin, "unknown"> = "user",
   ) {
+    if (!input.instruction.trim() && !input.attachments?.length)
+      return yield* new OpenClawError({ reason: "invalid" });
     const material = assignmentIdentity([input.bindingId, input.sourceThreadId, input.requestId]);
     const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
     return yield* locks.withLock(
@@ -158,6 +180,18 @@ export const makeAssignments = Effect.gen(function* () {
           Option.isNone(project)
         )
           return yield* new OpenClawError({ reason: "missing" });
+        const [prior] = yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE id=${id}`;
+        const original = input.attachments ?? [];
+        const encoded = prior
+          ? prior.input_attachments
+          : original.length
+            ? encodeFiles({
+                original,
+                claimed: yield* claimOpenClawAttachments(input.sourceThreadId, id, original).pipe(
+                  Effect.provideContext(attachmentContext),
+                ),
+              })
+            : null;
         const [existing] = input.reuseSession
           ? yield* sql<Row>`SELECT * FROM openclaw_project_assignments
             WHERE binding_id=${input.bindingId} AND agent_id=${input.agentId}
@@ -173,14 +207,18 @@ export const makeAssignments = Effect.gen(function* () {
           threadId: input.sourceThreadId,
           environmentId,
         });
-        yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,session_id,phase,created_at,origin)
-        VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},${existing?.session_id ?? null},'pending',${yield* Clock.currentTimeMillis},${origin})
+        yield* sql`INSERT INTO openclaw_project_assignments(id,binding_id,agent_id,session_key,source_thread_id,project_id,request_id,instruction,message,session_id,phase,created_at,origin,input_attachments)
+        VALUES(${id},${input.bindingId},${input.agentId},${sessionKey},${input.sourceThreadId},${input.projectId},${input.requestId},${input.instruction},${message},${existing?.session_id ?? null},'pending',${yield* Clock.currentTimeMillis},${origin},${encoded})
         ON CONFLICT(binding_id,source_thread_id,request_id) DO NOTHING`;
         const [row] = yield* sql<Row>`SELECT * FROM openclaw_project_assignments WHERE id=${id}`;
         if (
           !row ||
           row.agent_id !== input.agentId ||
           row.instruction !== input.instruction ||
+          !Schema.toEquivalence(OpenClawInputAttachments)(
+            row.input_attachments ? decodeFiles(row.input_attachments).original : [],
+            original,
+          ) ||
           row.project_id !== input.projectId ||
           (row.origin !== "unknown" && row.origin !== origin)
         )
@@ -199,17 +237,27 @@ export const makeAssignments = Effect.gen(function* () {
     chat: typeof OpenClawChat.Type,
   ) {
     if (!chat.sessionId || !chat.sessionKey.includes(":t3-project-")) return chat;
-    const texts = chat.messages.flatMap((message) =>
-      message.role === "user" && !message.origin && !message.source ? [message.text] : [],
-    );
-    if (!texts.length) return chat;
+    const bodies = new Map<string, string>();
+    const counts = new Map<string, number>();
+    for (const message of chat.messages) {
+      if (message.role !== "user" || message.origin || message.source) continue;
+      // The transcript's display text includes file labels. The Gateway sends the original text in separate content parts.
+      const parts =
+        message.presentation?.kind === "content" ? message.presentation.parts : undefined;
+      const body = parts?.some((part) => part.type !== "text")
+        ? parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+        : message.text;
+      bodies.set(message.id, body);
+      counts.set(body, (counts.get(body) ?? 0) + 1);
+    }
+    if (!bodies.size) return chat;
     const rows = yield* sql<
       Pick<Row, "source_thread_id" | "origin" | "instruction" | "message" | "run_id">
     >`
       SELECT source_thread_id,origin,instruction,message,run_id
       FROM openclaw_project_assignments WHERE binding_id=${input.bindingId}
       AND agent_id=${input.agentId} AND session_key=${chat.sessionKey} AND session_id=${chat.sessionId}
-      AND run_id IS NOT NULL AND message IN ${sql.in([...new Set(texts)])}`;
+      AND run_id IS NOT NULL AND message IN ${sql.in([...counts.keys()])}`;
     if (!rows.length) return chat;
     const titles = new Map<Assignment["sourceThreadId"], string | null>();
     for (const row of rows) {
@@ -218,18 +266,15 @@ export const makeAssignments = Effect.gen(function* () {
       titles.set(row.source_thread_id, thread && !thread.deletedAt ? thread.title : null);
     }
     const messages = chat.messages.map((message): OpenClawChatMessage => {
-      if (message.role !== "user" || message.origin || message.source) return message;
-      const matches = rows.filter((row) => row.message === message.text);
+      const body = bodies.get(message.id);
+      if (body === undefined) return message;
+      const matches = rows.filter((row) => row.message === body);
       const exactRun = message.runId
         ? matches.find((row) => row.run_id === message.runId)
         : undefined;
       const row =
         exactRun ??
-        (!message.runId &&
-        matches.length === 1 &&
-        texts.filter((value) => value === message.text).length === 1
-          ? matches[0]
-          : undefined);
+        (!message.runId && matches.length === 1 && counts.get(body) === 1 ? matches[0] : undefined);
       if (!row) return message;
       const origin = {
         kind: "t3-session" as const,
@@ -244,7 +289,15 @@ export const makeAssignments = Effect.gen(function* () {
         ...message,
         origin,
         text: row.instruction,
-        presentation: { kind: "content", parts: [{ type: "text", text: row.instruction }] },
+        presentation: {
+          kind: "content",
+          parts: [
+            ...(row.instruction ? [{ type: "text" as const, text: row.instruction }] : []),
+            ...(message.presentation?.kind === "content"
+              ? message.presentation.parts.filter((part) => part.type !== "text")
+              : []),
+          ],
+        },
       };
     });
     return { ...chat, messages };
@@ -280,7 +333,7 @@ export const makeAssignments = Effect.gen(function* () {
       bindingId: row.binding_id,
       agentId: row.agent_id,
       sessionKey: row.session_key,
-      title: row.instruction.slice(0, 160),
+      title: titleFor(row).slice(0, 160),
       status: online || terminal(status) ? status : ("unavailable" as const),
       preview: live.result,
       runId: live.run_id,
@@ -318,7 +371,7 @@ export const makeAssignments = Effect.gen(function* () {
       SELECT assignments.*, sidebar.settled_at, sidebar.unsettled_at, sidebar.latest_user_message_at FROM (
         SELECT *, ROW_NUMBER() OVER latest AS position,
           FIRST_VALUE(id) OVER oldest AS first_id,
-          FIRST_VALUE(instruction) OVER oldest AS first_instruction,
+          FIRST_VALUE(COALESCE(NULLIF(TRIM(instruction),''), json_extract(input_attachments,'$.original[0].name'),'')) OVER oldest AS first_instruction,
           FIRST_VALUE(created_at) OVER oldest AS first_created_at
         FROM openclaw_project_assignments
         WINDOW latest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at DESC,rowid DESC),

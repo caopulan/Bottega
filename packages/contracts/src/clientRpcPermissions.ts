@@ -36,6 +36,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.openClawPanel]: AuthAccessWriteScope,
   [WS_METHODS.openClawPanelRequest]: AuthAccessWriteScope,
   [WS_METHODS.openClawConfigure]: AuthSettingsWriteScope,
+  [WS_METHODS.openClawSetSession]: AuthOrchestrationOperateScope,
+  [WS_METHODS.openClawControls]: AuthOrchestrationReadScope,
   [WS_METHODS.openClawOperate]: AuthOrchestrationOperateScope,
   [WS_METHODS.openClawManage]: AuthSettingsWriteScope,
   [WS_METHODS.openClawAssign]: AuthOrchestrationOperateScope,
@@ -201,6 +203,25 @@ export function clientRpcRequiredScopes(
     }
     return OPENCLAW_PANEL_SCOPES;
   }
+  if (
+    method === WS_METHODS.openClawControls &&
+    typeof input === "object" &&
+    input !== null &&
+    "includeModels" in input &&
+    input.includeModels === true
+  )
+    return [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+  if (
+    method === WS_METHODS.openClawSetSession &&
+    typeof input === "object" &&
+    input !== null &&
+    "change" in input &&
+    typeof input.change === "object" &&
+    input.change !== null &&
+    "kind" in input.change &&
+    input.change.kind === "agentModel"
+  )
+    return [AuthSettingsWriteScope, AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.openClawConfigure)
     return [AuthSettingsWriteScope, AuthProvidersManageScope, AuthAccessWriteScope];
   if (method === WS_METHODS.openClawManage) {
@@ -208,7 +229,12 @@ export function clientRpcRequiredScopes(
       AuthSettingsWriteScope,
       AuthOrchestrationOperateScope,
     ];
-    if (typeof input === "object" && input !== null && "kind" in input && input.kind === "saveFile")
+    if (
+      typeof input === "object" &&
+      input !== null &&
+      "kind" in input &&
+      (input.kind === "saveFile" || input.kind === "initializeRole")
+    )
       return [...required, AuthFilesystemWriteScope];
     return required;
   }

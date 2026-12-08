@@ -21,6 +21,7 @@ import {
   OpenClawAgent,
   OpenClawAgentRef,
   OpenClawAssign,
+  OpenClawInstruction,
   OpenClawAssignments,
   OpenClawReceipt,
   CollaborationRoomSnapshot,
@@ -35,6 +36,7 @@ import {
   DiscussionPeerInput,
   DiscussionPeerProgress,
   DiscussionPeerProgressResult,
+  DiscussionStopReceipt,
   DiscussionPeerRoster,
   DiscussionResult,
 } from "../../../bots/collaboration/gatewayProtocol.ts";
@@ -56,7 +58,7 @@ export class CollaborationRuntime extends Context.Reference<Pick<
 > | null>("t3/mcp/CollaborationRuntime", { defaultValue: () => null }) {}
 export class CollaborationPeerRuntime extends Context.Reference<Pick<
   OpenClawBots["Service"],
-  "directory" | "discuss" | "discussionProgress"
+  "directory" | "discuss" | "discussionProgress" | "stopDiscussion" | "collaborationStatus"
 > | null>("t3/mcp/CollaborationPeerRuntime", { defaultValue: () => null }) {}
 const peerCollaborationDependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -85,6 +87,14 @@ const CollaborationPeerDiscussTool = Tool.make("t3_collaboration_peer_discuss", 
 })
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
+const CollaborationPeerStopTool = Tool.make("t3_collaboration_peer_stop", {
+  description: "Stop the originating linked environment’s exact active OpenClaw room delivery.",
+  parameters: DiscussionPeerProgress,
+  success: DiscussionStopReceipt,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: peerCollaborationDependencies,
+}).annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 const CollaborationPeerProgressTool = Tool.make("t3_collaboration_peer_progress", {
   description:
     "Read the provisional reply of a discussion delivery admitted by this linked environment.",
@@ -152,7 +162,7 @@ const OpenClawAssignTool = Tool.make("t3_openclaw_assign", {
     "Assign explicitly requested work to a listed OpenClaw assistant from this project thread. Reuse the same bindingId and requestId when retrying.",
   parameters: Schema.Struct({
     ...OpenClawAgentRef.fields,
-    instruction: OpenClawAssign.fields.instruction,
+    instruction: OpenClawInstruction,
     requestId: OpenClawAssign.fields.requestId,
   }),
   success: Schema.Struct({ runId: OpenClawReceipt.fields.runId }),
@@ -359,6 +369,7 @@ export const BotToolkit = Toolkit.make(
   CollaborationPeerRosterTool,
   CollaborationPeerDiscussTool,
   CollaborationPeerProgressTool,
+  CollaborationPeerStopTool,
   BotSubmitTool,
   Handoff,
   HandoffStatus,

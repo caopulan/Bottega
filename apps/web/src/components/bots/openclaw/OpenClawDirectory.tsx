@@ -1,60 +1,26 @@
-import { useAtomValue } from "@effect/atom-react";
+import { openClawEnvironmentLabel } from "@t3tools/client-runtime/openClawChat";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
 import { sidebarStatusHasFlow } from "@t3tools/client-runtime/state/sidebar-presentation";
-import type { EnvironmentId, OpenClawAgentAvatar, OpenClawDirectory } from "@t3tools/contracts";
+import type { EnvironmentId, OpenClawDirectory } from "@t3tools/contracts";
+import { agentRowExpanded } from "./sidebarState";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useEnvironment } from "~/state/environments";
+import { useEnvironment, useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
-import { cn } from "~/lib/utils";
 import { Button } from "../../ui/button";
-import openClawLogo from "../../mcp/logos/openclaw.png";
+import { ClawAvatar } from "./ClawAvatar";
+export { ClawAvatar } from "./ClawAvatar";
 import { OpenClawConnection } from "./OpenClawConnection";
 import { NewOpenClawConversationButton, OpenClawSessionList } from "./OpenClawSessionList";
 import { agentSearch, ClawActivity, ClawNotice, useClawDirectory } from "./shared";
 
 type Directory = typeof OpenClawDirectory.Type;
-
-export function ClawAvatar({
-  small,
-  avatar,
-  className,
-}: {
-  small?: boolean;
-  avatar?: OpenClawAgentAvatar | undefined;
-  className?: string;
-}) {
-  const size = className ?? (small ? "size-5 rounded" : "size-8 rounded-lg");
-  if (avatar?.kind === "text")
-    return (
-      <span
-        aria-hidden
-        className={cn(
-          "inline-flex shrink-0 items-center justify-center overflow-hidden leading-none",
-          size,
-        )}
-      >
-        {avatar.text}
-      </span>
-    );
-  return (
-    <img
-      alt=""
-      src={avatar?.kind === "image" ? avatar.url : openClawLogo}
-      onError={(event) => {
-        if (event.currentTarget.getAttribute("src") !== openClawLogo)
-          event.currentTarget.src = openClawLogo;
-      }}
-      draggable={false}
-      className={cn("shrink-0 object-contain", size)}
-    />
-  );
-}
 
 function OpenClawProjectRow({
   env,
@@ -95,7 +61,9 @@ function OpenClawProjectRow({
           ? gt("New message")
           : null;
   const navigate = useNavigate();
-  const [manualExpanded, setManualExpanded] = useState<boolean | undefined>(undefined);
+  const [manualExpanded, setManualExpanded] = useAtom(
+    agentRowExpanded(JSON.stringify([env, bindingId, agent.agentId])),
+  );
   const expanded = manualExpanded ?? active;
   const target = { env, agent: { bindingId, agentId: agent.agentId } };
   const openSession = (key: string) => {
@@ -117,7 +85,12 @@ function OpenClawProjectRow({
       data-session-flow={hasFrameFlow ? "" : undefined}
       className={`relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
     >
-      <ClawAvatar small={compact} avatar={agent.avatar} />
+      <ClawAvatar
+        small={compact}
+        avatar={agent.avatar}
+        name={agent.label}
+        identity={agent.agentId}
+      />
       <span className="min-w-0 truncate font-medium">{agent.label}</span>
       {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
       {agent.status === "running" && <ClawActivity status="running" />}
@@ -204,12 +177,13 @@ export function OpenClawDirectoryRows({
 export function OpenClawSidebarRows({ env, showHost }: { env: EnvironmentId; showHost: boolean }) {
   const directory = useClawDirectory(env);
   const host = useEnvironment(env);
+  const { environments } = useEnvironments();
   return directory.data ? (
     <OpenClawDirectoryRows
       env={env}
       directory={directory.data}
       compact
-      hostLabel={showHost ? host?.label : undefined}
+      hostLabel={showHost && host ? openClawEnvironmentLabel(host, environments) : undefined}
     />
   ) : null;
 }

@@ -1837,6 +1837,15 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.openClawSkills,
       idleTtlMs: 0,
     }),
+    openClawControls: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:openClaw.controls",
+      tag: WS_METHODS.openClawControls,
+      idleTtlMs: 0,
+    }),
+    openClawSetSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:openClaw.setSession",
+      tag: WS_METHODS.openClawSetSession,
+    }),
     openClawFile: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:openClaw.file",
       tag: WS_METHODS.openClawFile,

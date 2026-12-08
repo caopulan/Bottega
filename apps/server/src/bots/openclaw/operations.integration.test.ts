@@ -15,11 +15,14 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import * as ServerConfig from "../../config.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { makeAssignments } from "./assignments.ts";
+import { makeChatOutbox } from "./chatOutbox.ts";
+import { createPendingAttachmentId } from "../../attachmentStore.ts";
 import {
   connectGateway,
   createBinding,
@@ -37,6 +40,18 @@ import {
 const binary = process.env.T3_OPENCLAW_TEST_BINARY;
 const evaluationModel = process.env.T3_OPENCLAW_TEST_MODEL;
 const ApprovalId = Schema.Struct({ id: Schema.String });
+const decodeAgentSkillConfig = Schema.decodeUnknownSync(
+  Schema.Struct({
+    config: Schema.Struct({
+      agents: Schema.Struct({
+        entries: Schema.Record(
+          Schema.String,
+          Schema.Struct({ skills: Schema.optionalKey(Schema.Array(Schema.String)) }),
+        ),
+      }),
+    }),
+  }),
+);
 const decodeTicket = Schema.decodeUnknownSync(ApprovalId);
 const decodeCapability = Schema.decodeUnknownSync(DiscussionCapability);
 const decodeDiscussion = Schema.decodeUnknownSync(DiscussionResult);
@@ -49,6 +64,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
   let gateway: OpenClawGateway;
   let requester: OpenClawGateway;
   let observe: ((event: GatewayEvent) => void) | undefined;
+  let observeLog: ((line: string) => void) | undefined;
   let operations: ReturnType<typeof makeOpenClawOperations>;
   const target = { bindingId: "test", agentId: "main" };
   beforeAll(async () => {
@@ -128,7 +144,6 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
           OPENCLAW_HOME: root,
           OPENCLAW_STATE_DIR: stateDir,
           OPENCLAW_CONFIG_PATH: config,
-          OPENCLAW_SKIP_CHANNELS: "1",
           OPENCLAW_DISABLE_BONJOUR: "1",
           OPENCLAW_NO_RESPAWN: "1",
           OPENCLAW_EXEC_SHELL_SNAPSHOT: "0",
@@ -149,6 +164,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     for (const output of [child.stdout, child.stderr]) {
       if (output)
         NodeReadline.createInterface({ input: output }).on("line", (line) => {
+          observeLog?.(line);
           if (line.includes("[gateway]") && line.includes("http server listening"))
             listening.resolve();
         });
@@ -203,6 +219,8 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       version: 1,
       policy: "text-only",
       agentTools: true,
+      uploads: true,
+      stop: true,
     });
     await expect(
       gateway.request("t3.collaboration.chat", {
@@ -215,6 +233,86 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       }),
     ).rejects.toThrow();
   });
+  it("fences a stopped room delivery across retries and rejects malformed media before dispatch", async () => {
+    const target = { roomId: "c".repeat(64), deliveryId: "d".repeat(64), agentId: "main" };
+    expect(await gateway.request("t3.collaboration.stop", target)).toMatchObject({ stopped: true });
+    expect(await gateway.request("t3.collaboration.stop", target)).toMatchObject({ stopped: true });
+    await expect(
+      gateway.request("t3.collaboration.chat", {
+        ...target,
+        title: "Stop",
+        text: "First message",
+        workerLinked: false,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      gateway.request("t3.collaboration.chat", {
+        ...target,
+        deliveryId: "e".repeat(64),
+        title: "Image",
+        text: "Read image",
+        workerLinked: false,
+        attachments: [{ type: "image", fileName: "one.png", mimeType: "image/png", content: "$$" }],
+      }),
+    ).rejects.toThrow();
+  });
+  it.skipIf(Boolean(evaluationModel))(
+    "delivers room image bytes to the isolated Gateway and stops that active delivery",
+    async () => {
+      const bytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2xUAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const target = { roomId: "f".repeat(64), deliveryId: "7".repeat(64), agentId: "main" };
+      const mediaDirectory = NodePath.join(root, "state", "media", "inbound");
+      await NodeFSP.mkdir(mediaDirectory, { recursive: true });
+      const controller = new AbortController();
+      const fileArrival = (async () => {
+        for await (const entry of NodeFSP.watch(mediaDirectory, { signal: controller.signal })) {
+          if (entry.filename && !entry.filename.startsWith(".") && entry.filename.endsWith(".png"))
+            return entry.filename;
+        }
+        throw new Error("No room image was received");
+      })();
+      const run = gateway
+        .request("t3.collaboration.chat", {
+          ...target,
+          title: "Room image",
+          workerLinked: false,
+          text: "Review this image.",
+          attachments: [
+            {
+              type: "image",
+              fileName: "room-proof.png",
+              mimeType: "image/png",
+              content: bytes.toString("base64"),
+            },
+          ],
+        })
+        .then(
+          (value) => value,
+          (cause: unknown) => ({ cause }),
+        );
+      try {
+        const observed = await Promise.race([
+          fileArrival,
+          run.then((cause) => {
+            throw new Error("Room ended before receiving image", { cause });
+          }),
+        ]);
+        const stopping = await gateway.request("t3.collaboration.stop", target);
+        expect(stopping).toMatchObject({ stopped: true });
+        expect(await NodeFSP.readFile(NodePath.join(mediaDirectory, observed))).toEqual(bytes);
+        expect(await run).toMatchObject({
+          stopped: true,
+          sessionKey: `agent:main:t3:group:${target.roomId}`,
+        });
+        expect(await gateway.request("t3.collaboration.progress", target)).toBe(null);
+      } finally {
+        controller.abort();
+      }
+    },
+  );
   it.skipIf(!evaluationModel)(
     "uses the configured tools in an existing Bot session while discussion remains tool-free",
     async () => {
@@ -572,12 +670,186 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
             }),
           ]),
         );
+        const config = yield* ServerConfig.ServerConfig;
+        const imageOperations = makeOpenClawOperations(gateway.request, () => gateway.scopes, {
+          attachmentsDir: config.attachmentsDir,
+          supports: gateway.supports,
+        });
+        const image = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2xUAAAAASUVORK5CYII=",
+          "base64",
+        );
+        const pendingId = createPendingAttachmentId("png");
+        const inputPath = NodePath.join(config.attachmentsDir, pendingId + ".png");
+        yield* Effect.promise(() => NodeFSP.mkdir(config.attachmentsDir, { recursive: true }));
+        yield* Effect.promise(() => NodeFSP.writeFile(inputPath, image));
+        const file = {
+          type: "image" as const,
+          id: pendingId,
+          mimeType: "image/png",
+          name: "source-screen.png",
+          sizeBytes: image.byteLength,
+        };
+        const withImage = {
+          ...followUp,
+          instruction: "Review the screenshot from this thread",
+          requestId: "source-image-request",
+          attachments: [file],
+        };
+        const active = { gateway, operations: imageOperations };
+        const imageReceipt = yield* assignments.assign(active, withImage, "user");
+        expect(imageReceipt.sessionKey).toBe(receipt.sessionKey);
+        expect(imageReceipt.runId).toBeTruthy();
+        yield* Effect.promise(() => NodeFSP.rm(inputPath));
+        expect(yield* assignments.assign(active, withImage, "user")).toEqual(imageReceipt);
+        const cards = yield* assignments.source(active, { threadId: sourceThreadId });
+        expect(cards.items.find((item) => item.runId === imageReceipt.runId)).toMatchObject({
+          agentId: "main",
+          bindingId: gateway.binding.id,
+          sessionKey: receipt.sessionKey,
+          title: withImage.instruction,
+        });
+        if (!imageReceipt.runId) throw new Error("Missing project attachment run");
+        yield* Effect.promise(() =>
+          gateway.request("agent.wait", { runId: imageReceipt.runId, timeoutMs: 10_000 }),
+        );
+        const received = yield* Effect.promise(() =>
+          imageOperations.chat({ ...target, sessionKey: receipt.sessionKey }, false),
+        );
+        const linked = yield* assignments.presentChat(
+          { bindingId: gateway.binding.id, agentId: "main", sessionKey: receipt.sessionKey },
+          received,
+        );
+        const posts = linked.messages.filter(
+          (m) => m.role === "user" && m.text.includes(withImage.instruction),
+        );
+        expect(posts).toHaveLength(1);
+        const post = posts[0]!;
+        const presented = post.presentation?.kind === "content" ? post.presentation.parts : [];
+        expect(post.origin).toMatchObject({
+          kind: "t3-session",
+          via: "user",
+          thread: { environmentId, threadId: sourceThreadId },
+        });
+        expect(presented.some((part) => part.type === "image")).toBe(true);
+        const wrongSource = yield* Effect.flip(
+          assignments.assign(
+            active,
+            { ...withImage, sourceThreadId: ThreadId.make("not-a-project-thread") },
+            "user",
+          ),
+        );
+        expect(wrongSource).toMatchObject({ reason: "missing" });
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer).pipe(
+          Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer, DocumentText.layer).pipe(
             Layer.provideMerge(Sqlite.layerMemory),
             Layer.provideMerge(ServerEnvironment.layerIdentity),
-            Layer.provide(ServerConfig.layerTest(root, { prefix: "t3-assignment-source-" })),
+            Layer.provideMerge(ServerConfig.layerTest(root, { prefix: "t3-assignment-source-" })),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, EffectNodeCrypto.layer)),
+          ),
+        ),
+      ),
+  );
+  it.live(
+    "retains attachment-only queued drafts, order and revisions across clients and retries",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const native = makeOpenClawOperations(gateway.request, () => gateway.scopes, {
+          attachmentsDir: config.attachmentsDir,
+          supports: gateway.supports,
+        });
+        const active = { gateway, operations: native };
+        const target = yield* Effect.promise(async () => {
+          const fresh = await native.operate({
+            kind: "create",
+            bindingId: gateway.binding.id,
+            agentId: "main",
+            requestId: "t3-queue-control-test",
+          });
+          if (!fresh.sessionId) throw new Error("Expected an identified Gateway conversation");
+          return {
+            bindingId: gateway.binding.id,
+            agentId: "main",
+            sessionKey: fresh.sessionKey,
+            sessionId: fresh.sessionId,
+          };
+        });
+        const path = NodePath.join(config.attachmentsDir);
+        const upload = createPendingAttachmentId("txt");
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(NodePath.join(path, upload + ".txt"), "queue"),
+        );
+        const attach = {
+          type: "file" as const,
+          id: upload,
+          name: "note.txt",
+          mimeType: "text/plain",
+          sizeBytes: 5,
+        };
+        const queued = yield* makeChatOutbox;
+        const add = {
+          ...target,
+          kind: "outbox" as const,
+          change: {
+            action: "enqueue" as const,
+            requestId: "first",
+            text: "",
+            attachments: [attach],
+          },
+        };
+        yield* queued.change(active, add);
+        yield* Effect.promise(() => NodeFSP.unlink(NodePath.join(path, upload + ".txt")));
+        yield* queued.change(active, add);
+        yield* queued.change(active, {
+          ...target,
+          kind: "outbox",
+          change: { action: "enqueue", requestId: "second", text: "other" },
+        });
+        expect((yield* queued.listing(target)).map((r) => r.id)).toEqual(["first", "second"]);
+        yield* queued.change(active, {
+          ...target,
+          kind: "outbox",
+          change: { action: "earlier", itemId: "second", revision: 0 },
+        });
+        const ordered = yield* queued.listing(target);
+        expect(ordered.map((r) => r.id)).toEqual(["second", "first"]);
+        const stale = yield* Effect.result(
+          queued.change(active, {
+            ...target,
+            kind: "outbox",
+            change: { action: "edit", itemId: "first", revision: 0, text: "stale" },
+          }),
+        );
+        expect(stale._tag).toBe("Failure");
+        yield* queued.change(active, {
+          ...target,
+          kind: "outbox",
+          change: {
+            action: "edit",
+            itemId: "first",
+            revision: ordered[1]!.revision,
+            text: "see note",
+          },
+        });
+        const [second, first] = yield* (yield* makeChatOutbox).listing(target);
+        expect(first).toMatchObject({
+          id: "first",
+          text: "see note",
+          attachments: [{ name: "note.txt" }],
+        });
+        expect(first!.attachments[0]!.id).not.toBe(upload);
+        yield* queued.change(active, {
+          ...target,
+          kind: "outbox",
+          change: { action: "remove", itemId: "second", revision: second!.revision },
+        });
+        expect((yield* queued.listing(target)).map((r) => r.id)).toEqual(["first"]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(Sqlite.layerMemory, DocumentText.layer).pipe(
+            Layer.provideMerge(ServerConfig.layerTest(root, { prefix: "t3-claw-queue-" })),
             Layer.provideMerge(Layer.mergeAll(NodeServices.layer, EffectNodeCrypto.layer)),
           ),
         ),
@@ -707,13 +979,28 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
         pluginId: "scope-test",
         title: "Review sample",
         description: "Verify this disposable request.",
+        allowedDecisions: ["allow-once", "deny"],
         twoPhase: true,
         timeoutMs: 60_000,
       }),
     );
     const open = await operations.chat(source);
     expect(open.questions.map((q) => q.id)).toContain(question.id);
-    expect(open.approvals.map((a) => a.id)).toContain(approval.id);
+    expect(open.approvals.find((a) => a.id === approval.id)).toMatchObject({
+      title: "Review sample",
+      description: "Verify this disposable request.",
+      expiresAtMs: expect.any(Number),
+      allowedDecisions: ["allow-once", "deny"],
+    });
+    await expect(
+      operations.operate({
+        ...source,
+        kind: "approval",
+        approvalKind: "plugin",
+        id: approval.id,
+        decision: "allow-always",
+      }),
+    ).rejects.toMatchObject({ reason: "forbidden" });
     const readOnly = await operations.chat(source, false);
     expect(readOnly.questions).toHaveLength(0);
     expect(readOnly.approvals).toHaveLength(0);
@@ -740,8 +1027,12 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     await expect(operations.operate({ ...wrong, ...decide })).rejects.toMatchObject({
       reason: "missing",
     });
+    await expect(
+      operations.operate({ ...source, ...decide, sessionId: NodeCrypto.randomUUID() }),
+    ).rejects.toThrow();
     await operations.operate({ ...source, ...answer });
-    await operations.operate({ ...source, ...decide });
+    expect(open.sessionId).toBeTruthy();
+    await operations.operate({ ...source, ...decide, sessionId: open.sessionId! });
     const closed = await operations.chat(source);
     expect(closed.questions).toHaveLength(0);
     expect(closed.approvals).toHaveLength(0);
@@ -789,6 +1080,78 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     expect((await operations.skills(target)).skills.find((s) => s.key === skill.key)?.enabled).toBe(
       true,
     );
+  });
+  it("creates a named assistant with an emoji and saves its role without replacing workspace content", async () => {
+    const agent = { bindingId: target.bindingId, agentId: "qa-role-author" };
+    await operations.createAgent({
+      ...agent,
+      kind: "createAgent",
+      name: "QA Author",
+      emoji: "✍️",
+      model: evaluationModel ?? "openai/gpt-5-mini",
+    });
+    const scope = (await operations.agents({ avatars: true })).find(
+      (row) => row.id === agent.agentId,
+    );
+    expect(scope?.name).toBe("QA Author");
+    expect(scope?.avatar).toMatchObject({ kind: "text", text: "✍️" });
+    const original = await gateway.request("agents.files.get", {
+      agentId: agent.agentId,
+      name: "SOUL.md",
+    });
+    const file = Schema.Struct({
+      file: Schema.Struct({ content: Schema.optionalKey(Schema.String) }),
+    });
+    const originalText = Schema.decodeUnknownSync(file)(original).file.content?.trimEnd() ?? "";
+    const role = "Review documents and cite sources.";
+    await operations.manage({ ...agent, kind: "initializeRole", role });
+    await operations.manage({ ...agent, kind: "initializeRole", role });
+    const updated = Schema.decodeUnknownSync(file)(
+      await gateway.request("agents.files.get", { agentId: agent.agentId, name: "SOUL.md" }),
+    );
+    expect(updated.file.content?.startsWith(originalText)).toBe(true);
+    expect(updated.file.content?.split(role)).toHaveLength(2);
+  });
+  it("keeps room operations available after a new bot's config reloads", async () => {
+    const agentId = "reload-proof";
+    const reloaded = Promise.withResolvers<void>();
+    observeLog = (line) => {
+      if (line.includes("config hot reload applied") && line.includes(agentId)) reloaded.resolve();
+    };
+    try {
+      await operations.createAgent({
+        ...target,
+        kind: "createAgent",
+        agentId,
+        name: "Reload proof",
+      });
+      await Promise.race([
+        reloaded.promise,
+        childExit?.then(() => {
+          throw new Error("Gateway exited before applying the new bot");
+        }),
+      ]);
+      expect(await gateway.request("t3.collaboration.status", {})).toMatchObject({ version: 1 });
+    } finally {
+      observeLog = undefined;
+    }
+  });
+  it("restores the inherited skill selection without changing another agent", async () => {
+    const id = { ...target, agentId: "second" };
+    const list = await operations.skills(id);
+    const skill = list.skills.find((s) => s.name === "scope-test");
+    if (!skill) throw new Error("The isolated workspace skill is missing.");
+    await operations.manage({ ...id, kind: "enableSkill", key: skill.key, enabled: false });
+    expect((await operations.skills(id)).skills.find((s) => s.key === skill.key)?.enabled).toBe(
+      false,
+    );
+    await operations.manage({ ...id, kind: "inheritSkills" });
+    await operations.manage({ ...id, kind: "inheritSkills" });
+    expect((await operations.skills(id)).skills.find((s) => s.key === skill.key)?.enabled).toBe(
+      true,
+    );
+    const cfg = decodeAgentSkillConfig(await gateway.request("config.get", {}));
+    expect(cfg.config.agents.entries.second).not.toHaveProperty("skills");
   });
   it("creates one scheduled job on retry and rejects edits from a stale revision and from another agent", async () => {
     const input = {

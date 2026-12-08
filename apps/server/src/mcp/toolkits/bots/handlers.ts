@@ -122,7 +122,10 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
         });
       }
       const query = input.query?.toLowerCase();
+      const features = yield* service.collaborationStatus().pipe(Effect.mapError(openClawFailure));
       return {
+        uploads: "uploads" in features && features.uploads === true,
+        stop: "stop" in features && features.stop === true,
         bindingId: directory.value.bindingId,
         agents: directory.value.agents
           .filter(
@@ -152,6 +155,27 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
           });
         return yield* service
           .discuss(input.bindingId, input.discussion, scope.client.sessionId)
+          .pipe(Effect.mapError(openClawFailure));
+      }),
+    { linkedCallers: "allowed" },
+  ),
+  t3_collaboration_peer_stop: McpToolAccess.writes(
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.client?.linked !== true || scope.client.access === "read-only")
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only the authorized discussion sender can stop its delivery.",
+          });
+        const service = yield* CollaborationPeerRuntime;
+        if (!service)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Collaboration is unavailable.",
+          });
+        return yield* service
+          .stopDiscussion(input.bindingId, input.target, scope.client.sessionId)
           .pipe(Effect.mapError(openClawFailure));
       }),
     { linkedCallers: "allowed" },

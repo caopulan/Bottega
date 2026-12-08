@@ -200,6 +200,7 @@ function standardSchedule(patch: typeof OpenClawSchedule.Type, old: typeof WireJ
 export function makeManagement(
   request: GatewayRequest,
   ensureEditor: (agentId: string, workspace: string) => Promise<string>,
+  canReadConfig: () => boolean = () => false,
 ) {
   async function jobs(input: typeof OpenClawJobsInput.Type): Promise<typeof OpenClawJobs.Type> {
     const page = read(
@@ -273,8 +274,19 @@ export function makeManagement(
     return report;
   }
   async function skills(input: typeof OpenClawAgentRef.Type): Promise<typeof OpenClawSkills.Type> {
-    const report = await inventory(input.agentId);
+    const [report, configuration] = await Promise.all([
+      inventory(input.agentId),
+      canReadConfig() ? request("config.get", {}).then((value) => read(Config, value)) : null,
+    ]);
     return {
+      ...(configuration?.valid !== false && configuration
+        ? {
+            customSelection: Object.hasOwn(
+              configuration.config.agents?.entries?.[input.agentId] ?? {},
+              "skills",
+            ),
+          }
+        : {}),
       skills: report.skills.map((skill) => ({
         key: skill.skillKey,
         name: skill.name,
@@ -475,6 +487,45 @@ export function makeManagement(
   }
   async function manage(input: typeof OpenClawManage.Type) {
     switch (input.kind) {
+      case "initializeRole": {
+        const name = "SOUL.md";
+        const result = read(
+          Memory,
+          await request("agents.files.get", { agentId: input.agentId, name }),
+        );
+        if (result.agentId !== input.agentId || result.file.name !== name)
+          throw invalid("conflict");
+        if (!result.file.missing && (!result.file.hash || typeof result.file.content !== "string"))
+          throw invalid("unsupported");
+        const existing = result.file.content?.trimEnd() ?? "";
+        const section = "## Role\n\n" + input.role.trim();
+        if (existing === section || existing.endsWith("\n\n" + section)) return;
+        await request("agents.files.set", {
+          agentId: input.agentId,
+          name,
+          content: (existing ? existing + "\n\n" : "") + section + "\n",
+          expectedWorkspace: result.workspace,
+          ...(result.file.missing ? { expectedMissing: true } : { expectedHash: result.file.hash }),
+        });
+        return;
+      }
+      case "inheritSkills": {
+        if (
+          !/^[a-z0-9][a-z0-9_-]*$/.test(input.agentId) ||
+          ["constructor", "prototype"].includes(input.agentId)
+        )
+          throw invalid("invalid");
+        const config = read(Config, await request("config.get", {}));
+        if (config.valid === false) throw invalid("conflict");
+        if (!Object.hasOwn(config.config.agents?.entries?.[input.agentId] ?? {}, "skills")) return;
+        await request("config.patch", {
+          baseHash: config.hash,
+          raw: JSON.stringify({ agents: { entries: { [input.agentId]: { skills: null } } } }),
+          replacePaths: [`agents.entries.${input.agentId}.skills`],
+          response: "summary",
+        });
+        return;
+      }
       case "saveFile":
         return saveFile(input);
       case "enableSkill":

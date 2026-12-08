@@ -1,3 +1,4 @@
+import { RoomMemberModel } from "./RoomActivity";
 import {
   collaborationAgentKey,
   MAX_COLLABORATION_MEMBERS,
@@ -113,8 +114,16 @@ export function CollaborationAgentPicker(props: {
                 >
                   {checked ? <CheckIcon className="size-3" /> : null}
                 </span>
-                <ClawAvatar small />
-                <span className="min-w-0 flex-1 truncate font-medium">{entry.label}</span>
+                <ClawAvatar
+                  small
+                  avatar={entry.avatar}
+                  name={entry.name}
+                  identity={entry.agent.agentId}
+                />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {entry.label}
+                  {checked && <RoomMemberModel agent={entry.agent} sessionKey={entry.sessionKey} />}
+                </span>
                 {entry.hostLabel && (
                   <span className="shrink-0 truncate text-xs text-muted-foreground">
                     {entry.hostLabel}

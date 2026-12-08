@@ -189,6 +189,7 @@ describe("sidebar project folder new thread", () => {
           dev1,
           {
             bots: true,
+            openClawBots: true,
             openClawCollaboration: true,
             settings: { botsEnabled: true },
           } as EnvironmentServerConfig,
@@ -224,12 +225,12 @@ describe("sidebar project folder new thread", () => {
       </SidebarProvider>,
     );
     await userEvent.click(screen.getByRole("button", { name: "New session in acme/demo-repo" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "New agent session" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "New agent session" }));
 
     expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef);
 
     await userEvent.click(screen.getByRole("button", { name: "New session in acme/demo-repo" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "New bot session" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "New bot room" }));
 
     expect(screen.router?.state.location.pathname).toBe("/bots");
     expect(screen.router?.state.location.search).toMatchObject({

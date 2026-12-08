@@ -149,7 +149,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
-import { useBotEnvironmentIds } from "./bots/botEnvironments";
+import { useBotEnvironmentIds, useBotPaletteCatalog } from "./bots/botEnvironments";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
@@ -598,14 +598,11 @@ function OpenCommandPaletteDialog(props: {
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
   const botEnvironmentIds = useBotEnvironmentIds();
   const botsReachable = botEnvironmentIds.length > 0;
+  const botPalette = useBotPaletteCatalog(botEnvironmentIds);
   const serverConfigs = useServerConfigs();
   const openClawBotEnvId =
-    botEnvironmentIds.find(
-      (id) =>
-        id === activeThread?.environmentId && serverConfigs.get(id)?.openClawCollaboration === true,
-    ) ??
-    botEnvironmentIds.find((id) => serverConfigs.get(id)?.openClawCollaboration === true) ??
-    null;
+    botPalette.hosts.find((host) => host.canRoom && host.env === activeThread?.environmentId)
+      ?.env ?? botPalette.hosts.find((host) => host.canRoom)?.env;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -1919,12 +1916,51 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+  for (const target of deferredQuery.trim() ? botPalette.targets : []) {
+    const host = environments.find((entry) => entry.environmentId === target.env);
+    actionItems.push({
+      kind: "action",
+      value: "bot-target:" + target.key,
+      searchTerms: [
+        target.label,
+        host?.label ?? "",
+        "openclaw",
+        "bot",
+        "room" in target.search ? "room" : "agent",
+      ],
+      title:
+        botEnvironmentIds.length > 1 && host ? target.label + " · " + host.label : target.label,
+      icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/bots", search: target.search });
+      },
+    });
+  }
+  for (const { env, canCreate, canConnect } of botPalette.hosts) {
+    const host = environments.find((entry) => entry.environmentId === env);
+    for (const [view, label, available] of [
+      ["new-agent", gt("New bot"), canCreate],
+      ["gateway", gt("Gateway connection"), canConnect],
+    ] as const) {
+      if (!available) continue;
+      actionItems.push({
+        kind: "action",
+        value: "bot-action:" + view + ":" + env,
+        searchTerms: [label, "openclaw", "bot", host?.label ?? ""],
+        title: botEnvironmentIds.length > 1 && host ? label + " · " + host.label : label,
+        icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({ to: "/bots", search: { env, view } });
+        },
+      });
+    }
+  }
   if (openClawBotEnvId) {
     actionItems.push({
       kind: "action",
       value: "action:new-bot-chat",
       searchTerms: ["bot", "bots", "chat", "room", "openclaw", "collaborate"],
-      title: gt("New bot chat"),
+      title: gt("New bot room"),
       icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({

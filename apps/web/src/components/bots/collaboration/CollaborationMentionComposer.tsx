@@ -1,3 +1,10 @@
+import { ClawAvatar } from "../openclaw/OpenClawDirectory";
+import type { OpenClawAgentAvatar } from "@t3tools/contracts";
+import { roomSendIdentity, acknowledgeRoomSend } from "@t3tools/client-runtime/collaboration";
+import { collaborationRecipients } from "@t3tools/contracts";
+import type { BotTimelineMessage } from "@t3tools/client-runtime/openClawTranscript";
+import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
+import { Button } from "../../ui/button";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   collaborationMentionIdsForDraft,
@@ -52,12 +59,18 @@ export function CollaborationMentionComposer({
   available,
   ref,
   onSent,
+  reply,
+  cancelReply,
+  participantAvatars,
 }: {
   readonly env: EnvironmentId;
   readonly room: CollaborationRoom;
   readonly available: boolean;
   readonly ref?: Ref<CollaborationMentionComposerHandle>;
   readonly onSent: () => void;
+  readonly reply: BotTimelineMessage | null;
+  readonly cancelReply: () => void;
+  readonly participantAvatars: ReadonlyMap<string, OpenClawAgentAvatar>;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -74,6 +87,12 @@ export function CollaborationMentionComposer({
   const [draft, setDraft] = useAtom(collaborationRoomDraft(env, room.id));
   const text = draft?.text ?? "";
   const records = draft?.records ?? [];
+  const media = useOpenClawAttachments(
+    env,
+    room.id,
+    !!room.settings && available && command.online && command.allowed && !room.archived,
+  );
+  const scopeKey = JSON.stringify([env, room.id]);
   const sendText = openClawComposerText(text).trim();
   const trigger = detectComposerTrigger(text, selection.expanded);
   const triggerKey = trigger ? `${trigger.rangeStart}:${trigger.rangeEnd}:${trigger.query}` : null;
@@ -183,9 +202,17 @@ export function CollaborationMentionComposer({
       }),
   }));
 
+  const mentions = collaborationMentionIdsForDraft(
+    text,
+    records,
+    room.members,
+    draft?.mentionIds ?? [],
+  );
+
   const send = () => {
     if (
-      !sendText ||
+      (!sendText && !media.attachments.length) ||
+      media.busy ||
       !available ||
       !command.allowed ||
       !command.online ||
@@ -193,20 +220,39 @@ export function CollaborationMentionComposer({
       room.archived
     )
       return;
-    const requestId = draft?.requestId ?? randomUUID();
-    const mentions = collaborationMentionIdsForDraft(
-      text,
-      records,
-      room.members,
-      draft?.mentionIds ?? [],
+    const requestId = roomSendIdentity(
+      scopeKey,
+      {
+        body: sendText,
+        revision: room.settingsVersion,
+        mentions,
+        uploads: media.attachments,
+        quote: reply?.sourceMessageId ?? reply?.id,
+      },
+      randomUUID,
     );
+
+    const draftRequest = draft?.requestId;
     void command.submit(
-      { kind: "send", roomId: room.id, requestId, text: sendText, mentions },
+      {
+        kind: "send",
+        roomId: room.id,
+        requestId,
+        text: sendText,
+        mentions,
+        ...(media.attachments.length && { attachments: media.attachments }),
+        ...(reply && { replyToId: reply.sourceMessageId ?? reply.id }),
+        ...(room.settingsVersion !== undefined && {
+          expectedSettingsVersion: room.settingsVersion,
+        }),
+      },
       () => {
-        setDraft({ draft: null, expectedRequest: requestId });
+        if (draftRequest) setDraft({ draft: null, expectedRequest: draftRequest });
         setSelection({ collapsed: 0, expanded: 0 });
         setDismissed(null);
         setHighlighted(null);
+        media.clear();
+        acknowledgeRoomSend(scopeKey, requestId);
         onSent();
       },
     );
@@ -214,8 +260,78 @@ export function CollaborationMentionComposer({
 
   return (
     <div className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
+      {reply && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {gt("Replying to {text}", { text: reply.text.slice(0, 160) })}
+          </span>
+          <Button size="xs" variant="ghost" onClick={cancelReply}>
+            {gt("Cancel reply")}
+          </Button>
+        </div>
+      )}
+      {available && command.allowed && (
+        <div
+          className="flex min-w-0 items-center gap-1 overflow-x-auto pb-1"
+          aria-label={gt("Recipients")}
+        >
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={!candidates.length || command.busy}
+            onClick={() =>
+              insert({
+                id: "openclaw:all",
+                type: "openclaw",
+                bindingId: room.id,
+                agentId: "all",
+                memberId: "all",
+                label: "all",
+                description: gt("Mention all bots"),
+              })
+            }
+          >
+            @{gt("All")}
+          </Button>
+          {candidates.map((m) => (
+            <Button
+              key={m.id}
+              type="button"
+              size="xs"
+              variant={mentions.includes(m.id) ? "secondary" : "ghost"}
+              disabled={command.busy}
+              onClick={() =>
+                insert({
+                  id: "openclaw:" + m.id,
+                  type: "openclaw",
+                  bindingId: m.agent.bindingId,
+                  agentId: m.agent.agentId,
+                  memberId: m.id,
+                  label: m.name,
+                  description: gt("Mention bot"),
+                })
+              }
+            >
+              <ClawAvatar
+                small
+                avatar={participantAvatars.get(m.id)}
+                name={m.name}
+                identity={m.agent.agentId}
+              />
+              @{collaborationMemberLabel(m, room.members)}
+            </Button>
+          ))}
+        </div>
+      )}
+      {(sendText || media.attachments.length > 0) &&
+        collaborationRecipients(room, mentions).length === 0 && (
+          <ClawNotice message={gt("No bot selected. This message will be saved as a room note.")} />
+        )}
       <ClawNotice message={command.error} />
       <form
+        onDragOver={media.dragOver}
+        onDrop={media.drop}
         data-chat-composer-form="true"
         onSubmit={(event) => {
           event.preventDefault();
@@ -313,16 +429,22 @@ export function CollaborationMentionComposer({
                     }
                     return false;
                   }}
-                  onPaste={() => {}}
+                  onPaste={media.paste}
                   editorRef={editorRef}
                 />
-                <div className="flex justify-end px-1 pt-1">
+                <div className="flex items-end justify-between gap-2 px-1 pt-1">
+                  {room.settings && media.controls}
                   <ComposerSendButton
                     type="submit"
                     aria-label={gt("Send")}
                     title={gt("Send")}
                     disabled={
-                      !available || !command.allowed || !command.online || command.busy || !sendText
+                      !available ||
+                      !command.allowed ||
+                      !command.online ||
+                      command.busy ||
+                      media.busy ||
+                      (!sendText && !media.attachments.length)
                     }
                     aria-busy={command.busy || undefined}
                   >

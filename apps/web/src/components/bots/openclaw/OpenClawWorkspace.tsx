@@ -32,6 +32,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { OpenClawChatView } from "./OpenClawChat";
 import { ClawState, OpenClawConnection } from "./OpenClawConnection";
 import { OpenClawDashboard } from "./OpenClawDashboard";
+import { useSidebarVisibility } from "../../ui/sidebar";
+import { agentRowExpanded, botSectionExpanded } from "./sidebarState";
 import { ClawAvatar } from "./OpenClawDirectory";
 import { OpenClawFiles } from "./OpenClawManagement";
 import { OpenClawPanelTabs, openClawPanelShortcutContext } from "./OpenClawPanelTabs";
@@ -49,7 +51,7 @@ const PanelState = Schema.Struct({
   selected: Section,
   open: Schema.optionalKey(Schema.Boolean),
 });
-const initialPanelState: typeof PanelState.Type = { selected: "usage" };
+const initialPanelState: typeof PanelState.Type = { selected: "memory", open: false };
 
 export function OpenClawWorkspace(
   props: AgentTarget & { conversation?: string | undefined; panel?: AgentView | undefined },
@@ -83,20 +85,28 @@ export function OpenClawWorkspace(
       : currentSession
         ? currentSession.title || gt("Untitled thread")
         : conversation;
-  const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId, conversation]);
+  const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId]);
+  const sidebarVisible = useSidebarVisibility();
+  const sectionExpanded = useAtomValue(botSectionExpanded);
+  const rowExpanded = useAtomValue(agentRowExpanded(storageKey));
+  const sidebarShowsSessions = sidebarVisible && sectionExpanded && rowExpanded !== false;
   const [saved, save] = useLocalStorage(
     "t3.openClawPanel.tabs:" + storageKey,
     initialPanelState,
     PanelState,
   );
-  const section = panel && panel !== "tools" && panel !== "chats" ? panel : saved.selected;
+  const requestedSection = panel && panel !== "tools" && panel !== "chats" ? panel : saved.selected;
+  const section =
+    requestedSection === "sessions" && sidebarShowsSessions && panel !== "sessions"
+      ? "memory"
+      : requestedSection;
   const [maximized, setMaximized] = useState(false);
   const narrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const open = !!(
     connected &&
     currentAgent &&
     !directory.error &&
-    (panel === undefined ? (!narrow || maximized) && saved.open !== false : panel !== "chats")
+    (panel === undefined ? (!narrow || maximized) && saved.open === true : panel !== "chats")
   );
   const sheet = narrow && !maximized;
   const [container, setContainer] = useState<HTMLElement | null>(null);
@@ -193,7 +203,12 @@ export function OpenClawWorkspace(
                 search={{ env }}
                 className="flex min-w-0 items-center gap-1.5 rounded-sm hover:text-foreground"
               >
-                <ClawAvatar small />
+                <ClawAvatar
+                  small
+                  avatar={currentAgent?.avatar}
+                  name={currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
+                  identity={agent.agentId}
+                />
                 <WorkspaceBreadcrumbText>
                   {currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
                 </WorkspaceBreadcrumbText>
@@ -247,10 +262,11 @@ export function OpenClawWorkspace(
           </div>
         ) : (
           <OpenClawChatView
-            key={conversation}
+            key={JSON.stringify([env, agent.bindingId, agent.agentId, conversation])}
             env={env}
             agent={agent}
             sessionKey={conversation}
+            botAvatar={currentAgent?.avatar}
             botLabel={currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
             viewing={!configure && !(presence.present && (sheet || maximized))}
             scopes={scopes}
@@ -277,6 +293,7 @@ export function OpenClawWorkspace(
               workspaceLabel={gt("Workspace panel")}
             >
               <OpenClawPanelTabs
+                showSessions={!sidebarShowsSessions || section === "sessions"}
                 mode={mode}
                 active={section}
                 controls={controls}

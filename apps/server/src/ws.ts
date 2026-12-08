@@ -2060,6 +2060,7 @@ export const layerWsRpc = (
           bots: bots.available,
           botWorkspaces: bots.available,
           openClawBots: openClaw.available,
+          openClawConversationControls: openClaw.available,
           openClawCollaboration: collaboration.available,
           botChatSessions: bots.available,
           botChatWorkspaces: bots.available,
@@ -2601,6 +2602,8 @@ export const layerWsRpc = (
         [WS_METHODS.openClawPanelRequest]: (input) =>
           openClaw.command((s) => s.panelRequest(input)),
         [WS_METHODS.openClawSkills]: (input) => openClaw.stream((s) => s.skills(input)),
+        [WS_METHODS.openClawControls]: (input) => openClaw.stream((s) => s.controls(input)),
+        [WS_METHODS.openClawSetSession]: (input) => openClaw.command((s) => s.setSession(input)),
         [WS_METHODS.openClawFile]: (input) => openClaw.stream((s) => s.file(input)),
         [WS_METHODS.openClawSource]: (input) => openClaw.stream((s) => s.source(input)),
         [WS_METHODS.openClawConfigure]: (input) => openClaw.command((s) => s.configure(input)),

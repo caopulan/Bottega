@@ -1,6 +1,13 @@
+import { useAtomCommand } from "../../state/use-atom-command";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { ChatAttachment as BotUpload } from "@t3tools/contracts";
+import { prepareTurnAttachments as prepareBotAttachments } from "../../lib/attachmentUpload";
+import { uploadComposerAttachmentShared } from "../../state/composer-attachment-uploads";
+import { removeComposerDraftAttachment } from "../../state/use-composer-drafts";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentQuery } from "../../state/query";
-import { offersBots } from "@t3tools/contracts";
+import { offersOpenClawBots, openClawAllows } from "@t3tools/contracts";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -29,7 +36,14 @@ import {
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -118,10 +132,15 @@ import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import {
   hasOpenClawComposerReferences,
   openClawComposerRoute,
+  projectBotDispatchBlock,
+  projectBotDraftSignature,
 } from "@t3tools/shared/openClawComposer";
-import { openClawComposerRequests } from "@t3tools/client-runtime/openClawChat";
-import { Notice, useOpenClawCommand, useOpenClawNavigation } from "../bots/openclaw/controls";
-import { BotComposerWork, SourceWork } from "../bots/BotComposerWork";
+import {
+  openClawComposerRequests,
+  projectBotDispatchMessages,
+} from "@t3tools/client-runtime/openClawChat";
+import { Notice } from "../bots/openclaw/controls";
+import { OpenClawProjectReceipts } from "../bots/openclaw/OpenClawProjectReceipts";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -209,6 +228,8 @@ export interface ThreadComposerProps {
   readonly onHeightChange?: (height: number) => void;
   readonly onEditorFocusChange?: (focused: boolean) => void;
 }
+
+const decodeProjectBotAttachments = Schema.decodeUnknownSync(Schema.Array(BotUpload));
 
 const COMPOSER_ATTACHMENT_ENTERING =
   Platform.OS === "android"
@@ -330,6 +351,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     draftMessage.trim().length > 0 ||
     draftAttachments.length > 0 ||
     queuedEditAttachments.length > 0;
+  const botDraft = hasOpenClawComposerReferences(draftMessage);
   const showStopAction = !hasContent && props.canStopThread && queuedEdit === null;
   const onResumeQueue = props.onResumeQueue;
   const [resumingQueue, setResumingQueue] = useState(false);
@@ -410,7 +432,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const sendPresentation = resolveComposerSendPresentation(
     {
       editingQueuedMessage: queuedEdit !== null,
-      running: props.activeThreadBusy && !draftRunsLocally,
+      running: !botDraft && props.activeThreadBusy && !draftRunsLocally,
       canSteer: props.canSteerActiveTurn,
       followUpBehavior: props.followUpBehavior,
       deliveryDeferred:
@@ -446,38 +468,73 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     undefined,
     props.selectedThread.projectId,
   );
-  const [botAssignment, setBotAssignment] = useState<{
-    id: string;
-    name: string;
-    text: string;
-    original: string;
-  } | null>(null);
-  const openClaw = useOpenClawNavigation(props.environmentId);
   const canMessageClaw = useAtomValue(
     serverEnvironment.openClawAssign.permissionAtom(props.environmentId, {}),
   );
-  const clawMessage = useOpenClawCommand(props.environmentId, serverEnvironment.openClawAssign);
-  const [clawRoutingError, setClawRoutingError] = useState("");
-  const collaboration = useOpenClawCommand(
-    props.environmentId,
-    serverEnvironment.collaborationCommand,
-  );
-  const clawAvailable =
-    offersBots(props.serverConfig) && props.serverConfig?.openClawBots === true && !props.isDraft;
-  const openClawDirectory = useEnvironmentQuery(
-    clawAvailable && hasOpenClawComposerReferences(draftMessage)
+  const assignOpenClaw = useAtomCommand(serverEnvironment.openClawAssign, { reportFailure: false });
+  const attachRoom = useAtomCommand(serverEnvironment.collaborationCommand, {
+    reportFailure: false,
+  });
+  const [botNotice, setBotNotice] = useState<{ owner: string; message: string } | null>(null);
+  const [sendingBotKey, setSendingBotKey] = useState<string | null>(null);
+  const shownOwner = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- async delivery may finish after navigation or disposal
+  useLayoutEffect(() => {
+    shownOwner.current = composerDraftKey;
+    return () => {
+      shownOwner.current = null;
+    };
+  }, [composerDraftKey]);
+  const clawAvailable = offersOpenClawBots(props.serverConfig) && !props.isDraft;
+  const directoryQuery = useEnvironmentQuery(
+    clawAvailable && botDraft
       ? serverEnvironment.openClawDirectory({ environmentId: props.environmentId, input: {} })
       : null,
-  ).data;
+  );
+  const openClawDirectory = directoryQuery.data;
+  const chatRecipients = openClawComposerRoute(
+    draftMessage,
+    props.environmentId,
+    openClawDirectory,
+  );
+  const roomTargets = useEnvironmentQuery(
+    chatRecipients.kind === "bots" &&
+      chatRecipients.targets.length > 1 &&
+      props.serverConfig?.openClawCollaboration
+      ? serverEnvironment.collaborationDirectory({ environmentId: props.environmentId, input: {} })
+      : null,
+  );
+  const projectBotContext = {
+    persistedThread: !props.isDraft,
+    writable: canMessageClaw && props.canOperateThread,
+    online: props.connectionState === "connected",
+    resolving:
+      (!openClawDirectory && directoryQuery.isPending) ||
+      (chatRecipients.kind === "bots" &&
+        chatRecipients.targets.length > 1 &&
+        !roomTargets.data &&
+        roomTargets.isPending),
+    editing: queuedEdit !== null,
+    attachmentCount: draftAttachments.length,
+    canSend: openClawAllows(openClawDirectory?.scopes ?? [], "chat"),
+    canCreateRoom: props.serverConfig?.openClawCollaboration === true,
+    roomState: roomTargets.data?.channel.state,
+    directUploads: openClawDirectory?.chatAttachments === true,
+    roomUploads:
+      roomTargets.data?.roomControls === true && roomTargets.data.channel.uploads === true,
+  };
+  const botBlock = projectBotDispatchBlock(chatRecipients, projectBotContext);
+  const botBlockText = botBlock ? messages(projectBotDispatchMessages[botBlock]) : null;
+  const routeHint =
+    chatRecipients.kind === "bots"
+      ? gt("Send to {name}", {
+          name:
+            (chatRecipients.targets.length > 1 ? gt("Bot room") + " · " : "") +
+            chatRecipients.targets.map((t) => t.label).join(", "),
+        })
+      : null;
   const composerMenu = useComposerCommandMenu({
-    openClawEnabled: clawAvailable && canMessageClaw,
-    onBot:
-      offersBots(props.serverConfig) && !props.isDraft
-        ? (id, name, text) => {
-            setBotAssignment({ id, name, text, original: draftMessage });
-            inputRef.current?.blur();
-          }
-        : undefined,
+    openClawEnabled: offersOpenClawBots(props.serverConfig) && canMessageClaw,
     projects,
     draftMessage: draftMessage,
     ownerKey: composerDraftKey,
@@ -555,7 +612,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const contextImports = useAtomValue(composerContextImportsAtom);
   const sendBlockedReason =
     (queuedEdit?.saving === true ? gt("Saving…") : null) ??
-    props.sendBlockedReason ??
+    (botDraft
+      ? (botBlockText ?? (sendingBotKey === composerDraftKey ? gt("Sending…") : null))
+      : props.sendBlockedReason) ??
     (pendingPastedTextAttachmentCount > 0 ? gt("Attaching pasted text") : null) ??
     attachmentBlockReason;
   const canSend =
@@ -564,7 +623,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     !contextImports[composerDraftKey] &&
     !isSubmissionLocked &&
     sendBlockedReason === null &&
-    !modelUnavailable;
+    (botDraft || !modelUnavailable);
 
   // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
@@ -622,87 +681,147 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     const threadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
     if (inFlightThreadIdsRef.current.has(threadKey)) return;
     inFlightThreadIdsRef.current.add(threadKey);
-    await inputRef.current?.flushPendingInput();
+    const editor = inputRef.current;
+    if (editor) {
+      const flush = await settlePromise(() => editor.flushPendingInput());
+      if (flush._tag === "Failure") {
+        inFlightThreadIdsRef.current.delete(threadKey);
+        setBotNotice({ owner: composerDraftKey, message: String(squashAtomCommandFailure(flush)) });
+        return;
+      }
+    }
+    if (shownOwner.current !== composerDraftKey) {
+      inFlightThreadIdsRef.current.delete(threadKey);
+      return;
+    }
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
     const route = openClawComposerRoute(draftAtSend.text, props.environmentId, openClawDirectory);
     if (route.kind !== "coding") {
-      setClawRoutingError("");
-      if (route.kind !== "bots" || props.isDraft) {
-        setClawRoutingError(gt("Bot recipients are unavailable. Reconnect or select them again."));
-        inFlightThreadIdsRef.current.delete(threadKey);
-        return;
-      }
-      if (queuedEdit || draftAtSend.attachments.length > 0) {
-        setClawRoutingError(gt("Open a Bot conversation from a text draft before sending."));
+      setBotNotice(null);
+      const picked = draftAtSend.attachments;
+      const denied = projectBotDispatchBlock(route, {
+        ...projectBotContext,
+        attachmentCount: picked.length,
+      });
+      if (denied || route.kind !== "bots") {
+        setBotNotice({
+          owner: composerDraftKey,
+          message: messages(projectBotDispatchMessages[denied ?? "unavailable"]),
+        });
         inFlightThreadIdsRef.current.delete(threadKey);
         return;
       }
       const { targets, text } = route;
-      const requestId = openClawComposerRequests.begin(threadKey, draftAtSend.text, uuidv4);
+      const signature = projectBotDraftSignature(draftAtSend.text, picked);
+      const requestId = openClawComposerRequests.begin(composerDraftKey, signature, uuidv4);
       if (!requestId) {
         inFlightThreadIdsRef.current.delete(threadKey);
         return;
       }
-      let delivered = false;
-      const clear = () => {
-        delivered = true;
-        if (getComposerDraftSnapshot(composerDraftKey).text === draftAtSend.text) {
-          onChangeDraftMessage("");
-        }
-      };
-      if (targets.length === 1) {
-        const target = targets[0]!;
-        await clawMessage.run(
-          {
-            bindingId: target.bindingId,
-            agentId: target.agentId,
-            projectId: props.selectedThread.projectId,
-            sourceThreadId: props.selectedThread.id,
-            requestId,
-            instruction: text,
-            reuseSession: true,
-          },
-          (receipt) => {
-            clear();
-            if (navigation.isFocused())
-              openClaw({
-                view: "chat",
-                bindingId: target.bindingId,
-                agentId: target.agentId,
-                sessionKey: receipt.sessionKey,
-                title: target.label,
+      setSendingBotKey(composerDraftKey);
+      const finished = await settlePromise(() =>
+        openClawComposerRequests.run(
+          composerDraftKey,
+          requestId,
+          async (accepted) => {
+            let attachments = openClawComposerRequests.prepared(composerDraftKey, requestId);
+            if (!attachments) {
+              const prepared = await Effect.runPromise(
+                prepareBotAttachments({
+                  environmentId: props.environmentId,
+                  attachments: picked,
+                  supportsImageUploads: true,
+                  uploadAttachment: (a) => uploadComposerAttachmentShared(props.environmentId, a),
+                }),
+              );
+              if (prepared.status !== "ready") {
+                setBotNotice({
+                  owner: composerDraftKey,
+                  message: gt("Wait for attachments to finish uploading."),
+                });
+                return;
+              }
+              attachments = decodeProjectBotAttachments(prepared.attachments);
+              openClawComposerRequests.keepPrepared(composerDraftKey, requestId, attachments);
+            }
+            const files = attachments.length ? { attachments } : {};
+            const target = targets[0]!;
+            const result =
+              targets.length === 1
+                ? await assignOpenClaw({
+                    environmentId: props.environmentId,
+                    input: {
+                      bindingId: target.bindingId,
+                      agentId: target.agentId,
+                      projectId: props.selectedThread.projectId,
+                      sourceThreadId: props.selectedThread.id,
+                      requestId,
+                      instruction: text,
+                      reuseSession: true,
+                      ...files,
+                    },
+                  })
+                : await attachRoom({
+                    environmentId: props.environmentId,
+                    input: {
+                      kind: "attach",
+                      threadId: props.selectedThread.id,
+                      agents: targets.map((t) => ({
+                        environmentId: props.environmentId,
+                        bindingId: t.bindingId,
+                        agentId: t.agentId,
+                      })),
+                      requestId,
+                      text,
+                      ...files,
+                    },
+                  });
+            if (result._tag === "Failure") {
+              setBotNotice({
+                owner: composerDraftKey,
+                message: String(squashAtomCommandFailure(result)),
               });
+              return;
+            }
+            accepted();
+            if (shownOwner.current === composerDraftKey && navigation.isFocused()) {
+              const currentEditor = inputRef.current;
+              if (
+                currentEditor &&
+                (await settlePromise(() => currentEditor.flushPendingInput()))._tag === "Failure"
+              )
+                return;
+            }
+            const current = getComposerDraftSnapshot(composerDraftKey);
+            if (projectBotDraftSignature(current.text, current.attachments) !== signature) return;
+            setComposerDraftText(composerDraftKey, "");
+            for (const file of picked) removeComposerDraftAttachment(composerDraftKey, file.id);
+            if (
+              targets.length > 1 &&
+              shownOwner.current === composerDraftKey &&
+              navigation.isFocused()
+            )
+              navigation.dispatch(
+                StackActions.push("ThreadCollaboration", {
+                  environmentId: props.environmentId,
+                  threadId: props.selectedThread.id,
+                }),
+              );
           },
-        );
-      } else {
-        await collaboration.run(
-          {
-            kind: "attach",
-            threadId: props.selectedThread.id,
-            agents: targets.map((target) => ({
-              environmentId: props.environmentId,
-              bindingId: target.bindingId,
-              agentId: target.agentId,
-            })),
-            requestId,
-            text,
+          () => {
+            inFlightThreadIdsRef.current.delete(threadKey);
+            setSendingBotKey((key) => (key === composerDraftKey ? null : key));
           },
-          (receipt) => {
-            clear();
-            if (navigation.isFocused())
-              openClaw({
-                view: "room",
-                roomId: receipt.roomId,
-                title: targets.map((target) => target.label).join(", "),
-              });
-          },
-        );
-      }
-      openClawComposerRequests.finish(threadKey, requestId, delivered);
-      inFlightThreadIdsRef.current.delete(threadKey);
+        ),
+      );
+      if (finished._tag === "Failure")
+        setBotNotice({
+          owner: composerDraftKey,
+          message: String(squashAtomCommandFailure(finished)),
+        });
       return;
     }
-    setClawRoutingError("");
+    setBotNotice(null);
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
       return (
@@ -879,33 +998,23 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
       }}
     >
-      {offersBots(props.serverConfig) && !props.isDraft && (
-        <SourceWork env={props.environmentId} threadId={props.selectedThread.id} />
-      )}
-      {(clawRoutingError || (clawAvailable && (clawMessage.error || collaboration.error))) && (
-        <View className="px-3 pb-1">
-          <Notice text={clawRoutingError || clawMessage.error || collaboration.error} />
-        </View>
-      )}
-      {botAssignment && (
-        <BotComposerWork
-          key={props.selectedThread.id + botAssignment.id}
+      {clawAvailable && !props.isDraft && (
+        <OpenClawProjectReceipts
+          key={composerDraftKey}
           env={props.environmentId}
-          projectId={props.selectedThread.projectId}
           threadId={props.selectedThread.id}
-          botId={botAssignment.id}
-          name={botAssignment.name}
-          text={botAssignment.text}
-          attachments={draftAttachments}
-          close={() => setBotAssignment(null)}
-          sent={(ids) => {
-            for (const id of ids) props.onRemoveDraftImage(id);
-            if (draftMessage === botAssignment.original) onChangeDraftMessage("");
-            setBotAssignment(null);
-          }}
         />
       )}
-      {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
+      {botDraft && (
+        <View className="px-3 pb-1">
+          <Notice text={[routeHint, botBlockText].filter(Boolean).join(" · ")} />
+        </View>
+      )}
+      {botNotice?.owner === composerDraftKey && (
+        <View className="px-3 pb-1">
+          <Notice text={botNotice.message} />
+        </View>
+      )}
       <View
         className={
           Platform.OS === "android"
@@ -920,7 +1029,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       >
         {props.draftControls}
         {!isSubmissionLocked &&
-        !botAssignment &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
           <ComposerPopoverAnchor>

@@ -14,6 +14,12 @@ export function offersBots(config: Pick<ServerConfig, "bots" | "settings"> | nul
   return config?.bots === true && config.settings.botsEnabled;
 }
 
+export function offersOpenClawBots(
+  config: Pick<ServerConfig, "bots" | "settings" | "openClawBots"> | null | undefined,
+) {
+  return offersBots(config) && config?.openClawBots === true;
+}
+
 const Key = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
 const Skills = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(160))).check(
   Schema.isMaxLength(64),

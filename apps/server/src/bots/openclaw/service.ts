@@ -1,3 +1,4 @@
+import { FetchHttpClient, HttpClient } from "effect/http";
 import {
   isOpenClawIndependentChatKey,
   OpenClawError,
@@ -13,6 +14,8 @@ import {
   type OpenClawConfigure,
   OpenClawDirectory,
   type OpenClawFileInput,
+  type OpenClawControlsInput,
+  type OpenClawSetSession,
   type OpenClawJobsInput,
   OpenClawManage,
   type OpenClawOperate,
@@ -39,6 +42,8 @@ import * as Stream from "effect/Stream";
 import * as Secrets from "../../auth/ServerSecretStore.ts";
 import * as BotStore from "../BotStore.ts";
 import { makeAssignments, type ActiveGateway } from "./assignments.ts";
+import { makeChatOutbox, outboxTargetKey, type OutboxTarget } from "./chatOutbox.ts";
+import { ServerConfig } from "../../config.ts";
 import { makeOpenClawActivity } from "./activity.ts";
 import { makeConversationSidebar } from "./conversationSidebar.ts";
 import {
@@ -47,13 +52,16 @@ import {
   type GatewayEvent,
   connectGateway,
   createBinding,
+  gatewayHealthUrl,
   mapGatewayError,
   isOpenClawError,
   isPanelEvent,
 } from "./gateway.ts";
+import { readOpenClawLiveActivity } from "./transcript.ts";
 import { makeOpenClawOperations, openClawChatEvent } from "./operations.ts";
 import {
   DiscussionCapability,
+  DiscussionStopReceipt,
   RoomDeliveryResult,
   DiscussionProgress,
   type AgentRoomInput,
@@ -67,6 +75,7 @@ import { scopedKey } from "./wire.ts";
 
 export const toError = mapGatewayError;
 const isDiscussionCapability = Schema.is(DiscussionCapability);
+const isDiscussionStopReceipt = Schema.is(DiscussionStopReceipt);
 const decodeRoomDeliveryResult = Schema.decodeUnknownEffect(RoomDeliveryResult);
 const decodeDiscussionProgress = Schema.decodeUnknownEffect(DiscussionProgress);
 const roomArtifacts = Schema.decodeUnknownEffect(
@@ -142,6 +151,8 @@ const make = Effect.gen(function* () {
   const runSecret = Effect.runPromiseWith(yield* Effect.context<never>());
   const store = yield* BotStore.BotStore;
   const work = yield* makeAssignments;
+  const outbox = yield* makeChatOutbox;
+  const { attachmentsDir } = yield* ServerConfig;
   const conversationSidebar = yield* makeConversationSidebar;
   const digest = yield* Digest.Digest;
   const jobLocks = yield* KeyedLock.make<string>();
@@ -187,7 +198,14 @@ const make = Effect.gen(function* () {
         (event) => publish({ ...event, bindingId: binding.id }),
       ),
     );
-    return { gateway, operations: makeOpenClawOperations(gateway.request, () => gateway.scopes) };
+    return {
+      gateway,
+      operations: makeOpenClawOperations(gateway.request, () => gateway.scopes, {
+        attachmentsDir,
+        supports: gateway.supports,
+        attachmentLimits: () => gateway.attachmentLimits,
+      }),
+    };
   });
   const get = lock.withPermit(
     Effect.gen(function* () {
@@ -215,6 +233,22 @@ const make = Effect.gen(function* () {
   const configure = Effect.fn("OpenClawBots.configure")(function* (
     input: typeof OpenClawConfigure.Type,
   ) {
+    if (input.kind === "probe") {
+      yield* gate;
+      const url = yield* Effect.try({ try: () => gatewayHealthUrl(input.url), catch: toError });
+      const response = yield* HttpClient.head(url).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, {
+          redirect: "error",
+          credentials: "omit",
+        }),
+        Effect.provide(FetchHttpClient.layer),
+        Effect.timeout("5 seconds"),
+        Effect.mapError(() => new OpenClawError({ reason: "unavailable" })),
+      );
+      if (response.status < 200 || response.status >= 300)
+        return yield* new OpenClawError({ reason: "unavailable" });
+      return;
+    }
     if (input.kind === "createAgent") {
       const a = yield* selected(input.bindingId);
       yield* remote(() => a.operations.createAgent(input));
@@ -550,6 +584,29 @@ const make = Effect.gen(function* () {
     e.event.startsWith("skills.") ||
     e.event === "config.changed" ||
     e.event.startsWith("agents.files.");
+  const controls = (input: typeof OpenClawControlsInput.Type) =>
+    watch(
+      input.bindingId,
+      (e) =>
+        manageUpdate(e) ||
+        e.event === "t3.session.settings" ||
+        e.event === "chat.metadata.changed" ||
+        (e.event === "sessions.changed" &&
+          !!input.sessionKey &&
+          matchesSession(e, input.agentId, input.sessionKey)),
+      (o) => o.controls(input),
+    );
+  const setSession = Effect.fn("OpenClawBots.setSession")(function* (
+    input: typeof OpenClawSetSession.Type,
+  ) {
+    const a = yield* selected(input.bindingId);
+    const receipt = yield* remote(() => a.operations.setSession(input));
+    publish({
+      event: "t3.session.settings",
+      payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+    });
+    return receipt;
+  });
   const skills = (input: typeof OpenClawAgentRef.Type) =>
     watch(input.bindingId, manageUpdate, (o) => o.skills(input));
   const file = (input: typeof OpenClawFileInput.Type) =>
@@ -559,6 +616,9 @@ const make = Effect.gen(function* () {
       let attached: ActiveGateway | null = null;
       let release: undefined | (() => void);
       const seq = new Map<string, number>();
+      const activitySeq = new Map<string, number>();
+      const completedActivityRuns = new Set<string>();
+      const nextThinkingAt = new Map<string, number>();
       const accept = (e: GatewayEvent) =>
         serverUpdate(e) ||
         (includePending && inputUpdate(e)) ||
@@ -574,11 +634,39 @@ const make = Effect.gen(function* () {
               seq.clear();
               return Option.none();
             }
-            if (serverUpdate(event)) seq.clear();
+            if (serverUpdate(event)) {
+              seq.clear();
+              activitySeq.clear();
+              completedActivityRuns.clear();
+              nextThinkingAt.clear();
+            }
             if (a !== attached) {
               release?.();
               release = a.gateway.watchSession(input.agentId, input.sessionKey);
               attached = a;
+            }
+            if (event.event === "agent") {
+              if (input.before) return Option.none();
+              const delta = readOpenClawLiveActivity(event.payload);
+              if (
+                !delta ||
+                completedActivityRuns.has(delta.runId) ||
+                (delta.seq != null && delta.seq <= (activitySeq.get(delta.runId) ?? -1))
+              )
+                return Option.none();
+              if (delta.seq != null) activitySeq.set(delta.runId, delta.seq);
+              if (delta.change.kind === "thinking" && delta.at != null && delta.change.text) {
+                if (delta.at < (nextThinkingAt.get(delta.runId) ?? 0)) return Option.none();
+                nextThinkingAt.set(delta.runId, delta.at + 250);
+              }
+              return Option.some({
+                kind: "progress",
+                runId: delta.runId,
+                text: "",
+                replace: false,
+                activity: delta.change,
+                ...(delta.at != null && { startedAt: delta.at }),
+              });
             }
             if (event.event === "chat") {
               const delta = openClawChatEvent(event.payload);
@@ -589,11 +677,21 @@ const make = Effect.gen(function* () {
                   kind: "progress",
                   runId: delta.runId,
                   text: delta.deltaText,
+                  observedAt: yield* Clock.currentTimeMillis,
                   replace: delta.replace,
                 });
               }
               if (delta?.state === "delta") return Option.none();
-              if (delta) seq.delete(delta.runId);
+              if (delta) {
+                seq.delete(delta.runId);
+                if (delta.state !== "status") {
+                  completedActivityRuns.add(delta.runId);
+                  if (completedActivityRuns.size > 64)
+                    completedActivityRuns.delete(completedActivityRuns.values().next().value!);
+                  activitySeq.delete(delta.runId);
+                  nextThinkingAt.delete(delta.runId);
+                }
+              }
             } else if (
               !(
                 serverUpdate(event) ||
@@ -603,6 +701,7 @@ const make = Effect.gen(function* () {
                   "sessions.changed",
                   "t3.session.ready",
                   "t3.session.changed",
+                  "t3.outbox.changed",
                   "t3.session.failure",
                 ].includes(event.event)
               )
@@ -610,7 +709,18 @@ const make = Effect.gen(function* () {
               return Option.none();
             const native = yield* remote(() => a.operations.chat(input, includePending));
             const snapshot = yield* work.presentChat(input, native).pipe(Effect.mapError(toError));
-            return Option.some({ kind: "snapshot", chat: snapshot });
+            const waiting =
+              includePending && !input.before && snapshot.sessionId
+                ? yield* outbox
+                    .listing({ ...input, sessionId: snapshot.sessionId })
+                    .pipe(Effect.mapError(toError))
+                : [];
+            return Option.some({
+              kind: "snapshot",
+              chat: includePending
+                ? { ...snapshot, outbox: waiting }
+                : { ...snapshot, pendingInputs: [], outbox: [] },
+            });
           }),
         ),
         Stream.filter(Option.isSome),
@@ -620,6 +730,16 @@ const make = Effect.gen(function* () {
     });
   const operate = Effect.fn("OpenClawBots.operate")(function* (input: typeof OpenClawOperate.Type) {
     const a = yield* selected(input.bindingId);
+    if (input.kind === "outbox") {
+      yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
+      if (!openClawAllows(a.gateway.scopes, "chat"))
+        return yield* new OpenClawError({ reason: "forbidden" });
+      yield* outbox.change(a, input).pipe(Effect.mapError(toError));
+      const target = { agentId: input.agentId, sessionKey: input.sessionKey };
+      publish({ event: "t3.outbox.wake", payload: target });
+      publish({ event: "t3.outbox.changed", payload: target });
+      return { sessionId: input.sessionId, sessionKey: input.sessionKey, runId: null };
+    }
     if (input.kind === "organize") {
       yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
       if (!isOpenClawIndependentChatKey(input.sessionKey)) {
@@ -636,6 +756,12 @@ const make = Effect.gen(function* () {
       return { sessionKey: input.sessionKey, sessionId: null, runId: null };
     }
     const sentAt = yield* Clock.currentTimeMillis;
+    if (input.kind === "stopAll") {
+      yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
+      if (!openClawAllows(a.gateway.scopes, "chat"))
+        return yield* new OpenClawError({ reason: "forbidden" });
+      yield* outbox.pause(input).pipe(Effect.mapError(toError));
+    }
     const result = yield* remote(() => a.operations.operate(input));
     if (input.kind === "send")
       yield* work.sidebar
@@ -666,7 +792,12 @@ const make = Effect.gen(function* () {
     return yield* remote(() => a.gateway.request("t3.collaboration.status", {})).pipe(
       Effect.map((value) =>
         isDiscussionCapability(value)
-          ? { state: "ready" as const, detail: null }
+          ? {
+              state: "ready" as const,
+              detail: null,
+              uploads: value.uploads === true,
+              stop: value.stop === true,
+            }
           : {
               state: "unsupported" as const,
               detail: "The installed channel does not prove a tool-disabled discussion surface.",
@@ -723,6 +854,27 @@ const make = Effect.gen(function* () {
       return yield* new OpenClawError({ reason: "conflict" });
     return value;
   });
+  const stopDiscussion = Effect.fn("OpenClawBots.stopDiscussion")(function* (
+    bindingId: string,
+    target: DiscussionProgressTarget,
+    owner?: string,
+  ) {
+    if (owner !== undefined) {
+      const entry = peerDiscussions.get(target.deliveryId);
+      if (
+        !entry ||
+        entry.owner !== owner ||
+        entry.bindingId !== bindingId ||
+        entry.roomId !== target.roomId ||
+        entry.agentId !== target.agentId
+      )
+        return yield* new OpenClawError({ reason: "forbidden" });
+    }
+    const a = yield* selected(bindingId);
+    const result = yield* remote(() => a.gateway.request("t3.collaboration.stop", target));
+    if (!isDiscussionStopReceipt(result)) return yield* new OpenClawError({ reason: "invalid" });
+    return result;
+  });
   const deliverRoom = Effect.fn("OpenClawBots.deliverRoom")(function* (
     bindingId: string,
     input: DiscussionInput,
@@ -733,7 +885,11 @@ const make = Effect.gen(function* () {
       return yield* new OpenClawError({ reason: "forbidden" });
     const a = yield* selected(bindingId);
     const proof = yield* remote(() => a.gateway.request("t3.collaboration.status", {}));
-    if (!isDiscussionCapability(proof) || (policy === "agent-tools" && !proof.agentTools))
+    if (
+      !isDiscussionCapability(proof) ||
+      (policy === "agent-tools" && !proof.agentTools) ||
+      (input.attachments?.length && !proof.uploads)
+    )
       return yield* new OpenClawError({ reason: "unsupported" });
     const agents = yield* remote(() => a.operations.agents());
     if (!agents.some((agent) => agent.id === input.agentId))
@@ -1149,6 +1305,53 @@ const make = Effect.gen(function* () {
         Stream.ensuring(Effect.sync(clear)),
       );
     });
+  const outboxWatches = new Map<string, { target: OutboxTarget; release: () => void }>();
+  const clearOutboxWatches = () => {
+    for (const watch of outboxWatches.values()) watch.release();
+    outboxWatches.clear();
+  };
+  yield* Effect.addFinalizer(() => Effect.sync(clearOutboxWatches));
+  yield* events(
+    (e) =>
+      serverUpdate(e) ||
+      e.event === "t3.outbox.wake" ||
+      (outboxWatches.size > 0 &&
+        ["session.message", "sessions.changed", "chat"].includes(e.event) &&
+        !(e.event === "chat" && openClawChatEvent(e.payload)?.state === "delta") &&
+        [...outboxWatches.values()].some((w) =>
+          matchesSession(e, w.target.agentId, w.target.sessionKey),
+        )),
+    false,
+  ).pipe(
+    Stream.runForEach((e) =>
+      Effect.gen(function* () {
+        const a = active;
+        if (serverUpdate(e)) clearOutboxWatches();
+        if (!a || a.gateway.status().state !== "ready" || !(yield* store.enabled)) return;
+        const items = yield* outbox.targets(a.gateway.binding.id);
+        const current = new Set(items.map(outboxTargetKey));
+        for (const [key, w] of outboxWatches)
+          if (!current.has(key)) {
+            w.release();
+            outboxWatches.delete(key);
+          }
+        for (const t of items) {
+          const key = outboxTargetKey(t);
+          if (!outboxWatches.has(key))
+            outboxWatches.set(key, {
+              target: t,
+              release: a.gateway.watchSession(t.agentId, t.sessionKey),
+            });
+          if (serverUpdate(e) || matchesSession(e, t.agentId, t.sessionKey)) {
+            if (yield* outbox.drain(a, t)) publish({ event: "t3.outbox.changed", payload: t });
+          }
+        }
+      }).pipe(
+        Effect.catchCause((cause) => Effect.logDebug("OpenClaw outbox refresh deferred", cause)),
+      ),
+    ),
+    Effect.forkScoped,
+  );
   yield* events((e) => e.event === "t3.connection").pipe(
     Stream.drop(1),
     Stream.runForEach(() =>
@@ -1176,6 +1379,8 @@ const make = Effect.gen(function* () {
     jobs,
     runs,
     runHistory,
+    controls,
+    setSession,
     skills,
     file,
     source,
@@ -1193,6 +1398,7 @@ const make = Effect.gen(function* () {
     discuss,
     chatInRoom,
     discussionProgress,
+    stopDiscussion,
     manage,
     assign,
   };

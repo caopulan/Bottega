@@ -1,3 +1,4 @@
+import { liveOpenClawActivity } from "./transcript.ts";
 import { expect, it } from "@effect/vitest";
 import { readRecordedHistory } from "./conversations.ts";
 
@@ -454,4 +455,118 @@ it("associates offloaded native inbound attachments with their exact message wit
     ],
   });
   expect(messages[0]?.text).not.toContain("media://");
+});
+
+it("keeps the Gateway entry id separate from projected row ids for quoted replies", () => {
+  const [old, first, response] = readRecordedHistory({
+    messages: [
+      { role: "user", text: "Legacy", timestamp: 1 },
+      { role: "user", text: "Original", __openclaw: { id: "user-original", seq: 2 } },
+      {
+        role: "assistant",
+        text: "Answer",
+        __openclaw: { id: "assistant-answer", replyToId: "user-original", seq: 3 },
+      },
+    ],
+  }).messages;
+  expect(old).not.toHaveProperty("sourceMessageId");
+  expect(first).toMatchObject({ sourceMessageId: "user-original" });
+  expect(first?.id).not.toBe(first?.sourceMessageId);
+  expect(response).toMatchObject({
+    sourceMessageId: "assistant-answer",
+    replyToId: "user-original",
+  });
+});
+
+it("projects only current public tool and thinking activity from the bound run", () => {
+  const tool = (runId: string, toolCallId: string, phase: string, name: string) => ({
+    runId,
+    stream: "tool",
+    data: { phase, toolCallId, name },
+  });
+  const summary = (text: string, redacted = false) => ({
+    runId: "this",
+    stream: "thinking",
+    data: { itemId: "summary", text, redacted },
+  });
+  expect(
+    liveOpenClawActivity(
+      [
+        tool("this", "first", "start", "Read"),
+        tool("other", "outside", "start", "Other"),
+        tool("this", "second", "start", "Search"),
+        tool("this", "first", "result", "Read"),
+        summary("Earlier"),
+        summary("Visible summary"),
+        summary("Secret", true),
+      ],
+      "this",
+    ),
+  ).toEqual({
+    activity: [
+      { kind: "tool", id: "second", name: "Search" },
+      { kind: "thinking", id: "summary", text: "Visible summary" },
+    ],
+  });
+});
+
+it("keeps structured tool facts across the separate call and result and marks the stopped reply", () => {
+  const rows = readRecordedHistory({
+    messages: [
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call", name: "read", arguments: { path: "notes.md" } }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call",
+        details: { exitCode: 0 },
+        content: [{ type: "text", text: "tool output" }],
+      },
+      { role: "assistant", stopReason: "aborted", content: [] },
+    ],
+  }).messages;
+  expect(rows[0]).toMatchObject({
+    role: "tool",
+    presentation: { filePath: "notes.md", exitCode: 0 },
+  });
+  expect(rows[1]).toMatchObject({ role: "assistant", text: "", stopped: true });
+});
+
+it("retains legacy message bodies and projects only visible quoted content", () => {
+  const rows = readRecordedHistory({
+    messages: [
+      { role: "user", id: "one", content: "original", openclawDelivery: null },
+      {
+        role: "assistant",
+        id: "two",
+        text: "reply",
+        __openclaw: {
+          replyToId: "one",
+          replyToMessage: {
+            ok: true,
+            message: {
+              role: "user",
+              content: [
+                { type: "text", text: "quoted body" },
+                { type: "thinking", thinking: "hidden" },
+              ],
+            },
+          },
+        },
+      },
+      {
+        role: "assistant",
+        id: "three",
+        text: "third",
+        __openclaw: {
+          replyToId: "one",
+          replyToMessage: { ok: false, unavailableReason: "not_visible" },
+        },
+      },
+    ],
+  }).messages;
+  expect(rows[0]?.text).toBe("original");
+  expect(rows[1]?.replyPreview).toBe("quoted body");
+  expect(rows[2]).not.toHaveProperty("replyPreview");
 });

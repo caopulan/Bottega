@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  defaultCollaborationSettings,
+  collaborationRecipients,
   ProjectId,
   ThreadId,
   CollaborationCommand,
@@ -361,4 +363,108 @@ it.effect(
       yield* store.setProgress(delivery.id, "room", { ...live, text: "stale" });
       assert.deepEqual((yield* store.snapshot({ roomId: "room", live: true })).liveReplies, []);
     }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("preserves room policy across reads and prevents unaddressed Bot-to-Bot loops", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    yield* store.createRoom({ id: "room", title: "Policy", projectId: null, workerThreadId: null });
+    const planner = yield* store.upsertMember("room", agent("planner"), "Planner", "mention");
+    const reviewer = yield* store.upsertMember("room", agent("reviewer"), "Reviewer", "mention");
+    {
+      const old = yield* store.readRoom("room");
+      assert.deepEqual(old.settings, defaultCollaborationSettings);
+      assert.isEmpty(discussionRecipients(old, []));
+    }
+    yield* store.configure(
+      "room",
+      {
+        ...defaultCollaborationSettings,
+        purpose: "Research",
+        context: "Cite sources",
+        replies: { kind: "all" },
+      },
+      0,
+    );
+    const all = yield* store.readRoom("room");
+    assert.deepEqual(discussionRecipients(all, []), [planner, reviewer]);
+    assert.deepEqual(discussionRecipients(all, [reviewer]), [reviewer]);
+    assert.isEmpty(discussionRecipients(all, [], planner));
+    assert.isEmpty(collaborationRecipients(all, [], false));
+    assert.propertyVal(
+      yield* Effect.flip(store.configure("room", defaultCollaborationSettings, 0)),
+      "reason",
+      "conflict",
+    );
+    yield* store.configure(
+      "room",
+      { ...defaultCollaborationSettings, replies: { kind: "lead", agent: agent("reviewer") } },
+      1,
+    );
+    assert.deepEqual(discussionRecipients(yield* store.readRoom("room"), []), [reviewer]);
+    yield* store.updateMemberMode("room", reviewer, "paused");
+    assert.isEmpty(discussionRecipients(yield* store.readRoom("room"), []));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "turning off automatic dispatch keeps pending proposals manual across restart and re-enabling",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* CollaborationStore;
+      yield* store.createRoom({ id: "room", title: "Dispatch", projectId, workerThreadId });
+      const memberId = yield* store.upsertMember("room", agent("planner"), "Planner", "mention");
+      const proposal = {
+        id: "first",
+        roomId: "room",
+        workerThreadId,
+        memberId,
+        memberName: "Planner",
+        instruction: "Run checks",
+      };
+      yield* store.addProposal(proposal);
+      yield* store.configure("room", { ...defaultCollaborationSettings, autoDispatch: false }, 0);
+      yield* store.addProposal({ ...proposal, id: "second", automatic: false });
+      yield* store.configure("room", defaultCollaborationSettings, 1);
+      assert.isEmpty(yield* store.automaticProposals());
+      yield* store.decide("first", "reviewed", "approved", 1, "Run the focused checks");
+      const [recover] = yield* store.automaticProposals();
+      assert.equal(recover?.requestId, "reviewed");
+      assert.equal(recover?.dispatchedInstruction, "Run the focused checks");
+      yield* store.recordDecisionResult("first", "run", null);
+      assert.isEmpty(yield* store.automaticProposals());
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("stop captures only the deliveries pending at the time of the request", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    yield* store.createRoom({ id: "room", title: "Stop", projectId: null, workerThreadId: null });
+    const memberId = yield* store.upsertMember("room", agent("planner"), "Planner", "mention");
+    const post = (id: string) =>
+      store
+        .addMessage({
+          id,
+          roomId: "room",
+          author: { kind: "user", name: "You" },
+          kind: "chat",
+          text: id,
+          mentions: [memberId],
+        })
+        .pipe(Effect.andThen(store.enqueue(id, [memberId])));
+    yield* post("first");
+    const running = yield* store.nextDelivery();
+    if (!running) return assert.fail("missing delivery");
+    yield* store.setDelivery(running.id, "sending");
+    yield* post("queued-before-stop");
+    yield* store.captureStop("stop-once", "room", undefined);
+    yield* post("after-stop");
+    assert.deepEqual(
+      (yield* store.activeStopTargets("stop-once")).map((d) => d.id),
+      [running.id],
+    );
+    yield* store.setDelivery(running.id, "cancelled");
+    assert.isEmpty(yield* store.activeStopTargets("stop-once"));
+    assert.equal((yield* store.nextDelivery())?.messageId, "after-stop");
+  }).pipe(Effect.provide(layer)),
 );

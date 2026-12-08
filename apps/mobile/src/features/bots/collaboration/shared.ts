@@ -7,6 +7,7 @@ import {
   type CollaborationAgentRef,
   type CollaborationDirectory,
   type CollaborationMember,
+  type OpenClawAgentAvatar,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -25,6 +26,8 @@ export interface MobileAvailableCollaborationAgent {
   readonly label: string;
   readonly hostLabel?: string | undefined;
   readonly ready: boolean;
+  readonly avatar?: OpenClawAgentAvatar | undefined;
+  readonly sessionKey: string | null;
 }
 
 const availableAgentsByHosts = Atom.family((serializedIds: string) => {
@@ -55,6 +58,8 @@ const availableAgentsByHosts = Atom.family((serializedIds: string) => {
         };
         return {
           key: collaborationAgentKey(agent),
+          avatar: item.avatar,
+          sessionKey: item.mainSessionKey ?? null,
           agent,
           name,
           label: duplicateNames.has(name) ? `${name} (${item.id})` : name,

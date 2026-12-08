@@ -1,10 +1,15 @@
+import { useEffect } from "react";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { createBotReplyLookup } from "@t3tools/client-runtime/openClawTranscript";
+import { RoomActivity, RoomMemberModel } from "./RoomActivity";
 import {
   collaborationAgentKey,
   defaultCollaborationRoomTitle,
   findWorkerCollaborationRoom,
   collaborationMemberLabel,
   MAX_COLLABORATION_MEMBERS,
-  partitionCollaborationProposals,
+  roomDiscussionTimeline,
+  canStopCollaborationRoom,
 } from "@t3tools/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
@@ -61,9 +66,12 @@ import {
   CollaborationMentionComposer,
   type CollaborationMentionComposerHandle,
 } from "./CollaborationMentionComposer";
-import { CollaborationProposalHistory } from "./CollaborationProposals";
+import { WorkerProposal } from "./CollaborationProposals";
+import { RoomControls } from "./RoomControls";
+import type { BotTimelineMessage } from "@t3tools/client-runtime/openClawTranscript";
 import {
   useChannelNotice,
+  useAvailableCollaborationAgents,
   useCollaborationDirectory,
   useMemberStateLabels,
   type AvailableCollaborationAgent,
@@ -72,9 +80,9 @@ import {
 function CollaborationMembersManager(props: {
   readonly env: EnvironmentId;
   readonly room: CollaborationRoom;
-  readonly resolvedProposals: ReturnType<typeof partitionCollaborationProposals>["resolved"];
 }) {
-  const { env, room, resolvedProposals } = props;
+  const { env, room } = props;
+  const available = useAvailableCollaborationAgents(env);
   const gt = useGT();
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
   const { environments } = useEnvironments();
@@ -169,7 +177,14 @@ function CollaborationMembersManager(props: {
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <ClawAvatar small />
+                  <ClawAvatar
+                    small
+                    avatar={
+                      available.find((a) => a.key === collaborationAgentKey(member.agent))?.avatar
+                    }
+                    name={member.name}
+                    identity={member.agent.agentId}
+                  />
                   <div className="min-w-0">
                     <div className="truncate font-medium text-foreground">
                       {collaborationMemberLabel(
@@ -180,6 +195,7 @@ function CollaborationMembersManager(props: {
                         )?.label,
                       )}
                     </div>
+                    <RoomMemberModel agent={member.agent} sessionKey={member.sessionKey} />
                     <div className="truncate text-2xs text-muted-foreground">
                       {member.sessionKey ? (
                         <Link
@@ -205,7 +221,7 @@ function CollaborationMembersManager(props: {
                   </div>
                 </div>
                 <Badge variant={stateBadgeVariant} size="sm">
-                  {stateLabels[member.state]}
+                  {member.mode === "paused" ? gt("Paused") : stateLabels[member.state]}
                 </Badge>
               </div>
 
@@ -262,8 +278,6 @@ function CollaborationMembersManager(props: {
           );
         })}
       </div>
-
-      <CollaborationProposalHistory proposals={resolvedProposals} />
     </div>
   );
 }
@@ -276,6 +290,7 @@ function CollaborationRoomConversation(props: {
   readonly embedded?: boolean | undefined;
 }) {
   const { env, roomId, channelNotice, hideWorkerLink, embedded } = props;
+  const directory = useCollaborationDirectory(env);
   const gt = useGT();
   const [pages, setPages] = useState<number[]>([]);
   const before = pages.at(-1);
@@ -298,14 +313,57 @@ function CollaborationRoomConversation(props: {
   const current = before !== undefined ? history : live;
   const snapshot = live.data;
   const shown = current.data;
+
+  const scrolling = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const [replyLookup] = useState(createBotReplyLookup);
+  const [replyFocus, setReplyFocus] = useState<string | null>(null);
+  const [replyStatus, setReplyStatus] = useState<string | null>(null);
+  const readReplyPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
+    reportFailure: false,
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
+  useEffect(() => replyLookup.cancel, [replyLookup]);
+  const revealReply = async (id: string) => {
+    if (shown?.messages.some((message) => message.id === id)) {
+      following.current = false;
+      replyLookup.cancel();
+      setReplyStatus(null);
+      scrolling.current
+        ?.querySelector<HTMLElement>('[data-bot-source="' + CSS.escape(id) + '"]')
+        ?.scrollIntoView({ block: "center", behavior: "instant" });
+      setReplyFocus(id);
+      return;
+    }
+    setReplyStatus(gt("Finding original message…"));
+    setReplyFocus(null);
+    const found = await replyLookup.find(shown?.earlier, async (cursor, signal) => {
+      const result = await readReplyPage(
+        { environmentId: env, input: { roomId, before: cursor, limit: 80 } },
+        { signal },
+      );
+      if (result._tag !== "Success") return null;
+      return {
+        found: result.value.messages.some((message) => message.id === id),
+        earlier: result.value.earlier,
+      };
+    });
+    if (found === "cancelled") return;
+    if (!found?.length) {
+      setReplyStatus(gt("Original message is unavailable."));
+      return;
+    }
+    setReplyStatus(null);
+    setPages((previous) => [...previous, ...found]);
+    following.current = false;
+    setReplyFocus(id);
+  };
   const room = snapshot?.room;
 
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
   const mentionComposer = useRef<CollaborationMentionComposerHandle>(null);
 
-  const scrolling = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the live collaboration room scrolled to the latest message while following
   useLayoutEffect(() => {
@@ -317,9 +375,19 @@ function CollaborationRoomConversation(props: {
     };
     follow();
     return observeResize(body, follow);
-  }, [before, embeddedTab]);
+  }, [before, embeddedTab, scrolling]);
 
-  const proposals = partitionCollaborationProposals(snapshot?.proposals ?? []);
+  const available = useAvailableCollaborationAgents(env);
+  const avatars = new Map(
+    room?.members.flatMap((m) => {
+      const avatar = available.find((a) => a.key === collaborationAgentKey(m.agent))?.avatar;
+      return avatar ? [[m.id, avatar] as const] : [];
+    }),
+  );
+  const [reply, setReply] = useState<BotTimelineMessage | null>(null);
+  const groups = shown ? roomDiscussionTimeline(shown, before === undefined) : [];
+  if (before === undefined && shown?.liveReplies?.length && groups.at(-1)?.kind !== "messages")
+    groups.push({ kind: "messages", messages: [] });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -377,6 +445,20 @@ function CollaborationRoomConversation(props: {
         </div>
       )}
 
+      {room && (
+        <div className="border-b border-border px-3 py-1">
+          <RoomControls
+            env={env}
+            room={room}
+            canStop={canStopCollaborationRoom(
+              room,
+              env,
+              directory.data?.channel.stop === true,
+              snapshot?.liveReplies ?? [],
+            )}
+          />
+        </div>
+      )}
       {room?.archived && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs">
           <span className="text-muted-foreground">
@@ -411,11 +493,7 @@ function CollaborationRoomConversation(props: {
 
       {embedded && embeddedTab === "members" && room ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <CollaborationMembersManager
-            env={env}
-            room={room}
-            resolvedProposals={proposals.resolved}
-          />
+          <CollaborationMembersManager env={env} room={room} />
         </div>
       ) : (
         <>
@@ -463,33 +541,62 @@ function CollaborationRoomConversation(props: {
                 )}
               </div>
 
+              <ClawNotice message={replyStatus} />
               <ClawNotice
                 message={current.error || (!shown && current.isPending ? gt("Loading…") : null)}
               />
 
-              {shown && (
-                <OpenClawTranscript
-                  onInspect={() => {
-                    following.current = false;
-                  }}
-                  messages={collaborationTranscriptMessages(
-                    shown.messages,
-                    env,
-                    before === undefined ? shown.liveReplies : undefined,
-                  )}
-                  hideSourceLinks={hideWorkerLink}
-                  onMention={(participantId) => {
-                    const member = room?.members.find((entry) => entry.id === participantId);
-                    if (member) mentionComposer.current?.mention(member);
-                  }}
-                />
+              {groups.map((part, index) =>
+                part.kind === "proposal" ? (
+                  <WorkerProposal
+                    key={part.proposal.id}
+                    env={env}
+                    proposal={part.proposal}
+                    canDecide={!room?.archived && before === undefined}
+                  />
+                ) : (
+                  <OpenClawTranscript
+                    focusMessageId={replyFocus}
+                    onRevealMessage={(id) =>
+                      void revealReply(id).catch(() =>
+                        setReplyStatus(gt("Original message is unavailable.")),
+                      )
+                    }
+                    key={part.messages[0]?.id ?? "live"}
+                    layout="room"
+                    participantAvatars={avatars}
+                    onReply={
+                      !room?.archived && command.allowed
+                        ? (message) => {
+                            setPages([]);
+                            setReply(message);
+                          }
+                        : undefined
+                    }
+                    onInspect={() => {
+                      following.current = false;
+                    }}
+                    messages={collaborationTranscriptMessages(
+                      part.messages,
+                      env,
+                      before === undefined && index === groups.length - 1
+                        ? shown?.liveReplies
+                        : undefined,
+                    )}
+                    hideSourceLinks={hideWorkerLink}
+                    onMention={(id) => {
+                      const member = room?.members.find((m) => m.id === id);
+                      if (member) mentionComposer.current?.mention(member);
+                    }}
+                  />
+                ),
               )}
 
               {shown && shown.messages.length === 0 && before === undefined && (
                 <p className="py-6 text-center text-xs text-muted-foreground">
                   {room?.workerThreadId
                     ? gt(
-                        "No messages yet. Bots here observe worker results and can dispatch the next worker turn automatically.",
+                        "No messages yet. Worker results and proposed instructions will appear here.",
                       )
                     : gt("No messages yet. Mention a bot or send a message to begin.")}
                 </p>
@@ -497,13 +604,27 @@ function CollaborationRoomConversation(props: {
             </div>
           </div>
 
+          {before === undefined &&
+            snapshot?.liveReplies?.map((reply) => (
+              <RoomActivity
+                key={reply.id}
+                env={env}
+                roomId={roomId}
+                reply={reply}
+                canStop={reply.canStop === true}
+              />
+            ))}
           {room && (
             <CollaborationMentionComposer
               ref={mentionComposer}
+              participantAvatars={avatars}
+              reply={reply}
+              cancelReply={() => setReply(null)}
               env={env}
               room={room}
               available={!live.error}
               onSent={() => {
+                setReply(null);
                 setPages([]);
                 following.current = true;
               }}
@@ -552,8 +673,6 @@ export function CollaborationRoomWorkspace(props: {
     edge: "left",
   });
 
-  const proposals = partitionCollaborationProposals(live.data?.proposals ?? []);
-
   return (
     <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -566,7 +685,7 @@ export function CollaborationRoomWorkspace(props: {
                 className="flex min-w-0 items-center gap-1.5 rounded-sm text-muted-foreground hover:text-foreground"
               >
                 <MessagesSquareIcon className="size-3.5 shrink-0" />
-                <WorkspaceBreadcrumbText>{gt("Bot chats")}</WorkspaceBreadcrumbText>
+                <WorkspaceBreadcrumbText>{gt("Bot rooms")}</WorkspaceBreadcrumbText>
               </Link>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
@@ -687,7 +806,7 @@ export function CollaborationRoomWorkspace(props: {
           </div>
         ) : (
           <CollaborationRoomConversation
-            key={roomId}
+            key={JSON.stringify([env, roomId])}
             env={env}
             roomId={roomId}
             channelNotice={channelNotice}
@@ -716,11 +835,7 @@ export function CollaborationRoomWorkspace(props: {
             }}
           />
           <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
-            <CollaborationMembersManager
-              env={env}
-              room={room}
-              resolvedProposals={proposals.resolved}
-            />
+            <CollaborationMembersManager env={env} room={room} />
           </div>
         </aside>
       )}
@@ -756,7 +871,7 @@ export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThre
     return (
       <section aria-label={gt("Worker bot room")} className="flex h-full min-h-0 flex-col">
         <CollaborationRoomConversation
-          key={activeRoomId}
+          key={JSON.stringify([env, activeRoomId])}
           env={env}
           roomId={activeRoomId}
           channelNotice={channelNotice}

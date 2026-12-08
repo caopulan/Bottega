@@ -44,5 +44,8 @@ describe("OpenClaw Gateway bindings", () => {
     expect(mapGatewayError(new Error("unknown method: t3.collaboration.status")).reason).toBe(
       "unsupported",
     );
+    expect(
+      mapGatewayError(new Error("Enable the T3 collaboration channel in OpenClaw.")).reason,
+    ).toBe("unsupported");
   });
 });

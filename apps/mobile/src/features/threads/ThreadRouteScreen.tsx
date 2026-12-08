@@ -1426,19 +1426,6 @@ function ThreadRouteContent(
             props.inspectorPresentation ? null : (
               <ThreadHeader
                 title={selectedThread.title}
-                onOpenBotWorkspace={
-                  params.botId
-                    ? () =>
-                        navigation.dispatch(
-                          StackActions.push("BotWorkspace", {
-                            environmentId,
-                            botId: params.botId,
-                            view: "items",
-                            fromChat: true,
-                          }),
-                        )
-                    : undefined
-                }
                 subtitle={threadStatusLabel ?? headerSubtitle}
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}

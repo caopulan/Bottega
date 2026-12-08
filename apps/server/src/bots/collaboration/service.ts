@@ -1,5 +1,9 @@
 import {
   CommandId,
+  collaborationRecipients,
+  defaultCollaborationSettings,
+  type CollaborationSettings,
+  type ChatAttachment,
   MessageId,
   CollaborationCommand as CollaborationCommandSchema,
   CollaborationWorkerPost as CollaborationWorkerPostSchema,
@@ -20,6 +24,13 @@ import {
 } from "@t3tools/contracts";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
 import { resolveCollaborationMentions } from "@t3tools/shared/collaborationMentions";
+import * as ServerConfig from "../../config.ts";
+import type * as FileSystem from "effect/FileSystem";
+import type { DocumentText } from "../../provider/DocumentText.ts";
+import {
+  claimOpenClawAttachments,
+  resolveOpenClawAttachments,
+} from "../openclaw/attachmentInputs.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -52,6 +63,8 @@ import {
   DiscussionPeerRoster,
   DiscussionResult,
   DiscussionPeerProgressResult,
+  DiscussionStopReceipt,
+  ROOM_UPLOAD_CONTENT_LIMIT,
   type DiscussionProgress,
 } from "./gatewayProtocol.ts";
 import { prepareRoomDelivery } from "./roomDelivery.ts";
@@ -67,11 +80,7 @@ export function discussionRecipients(
   mentions: readonly string[],
   authorMemberId?: string,
 ) {
-  const selected = new Set(mentions);
-  return room.members
-    .filter((member) => member.mode !== "paused" && member.id !== authorMemberId)
-    .filter((member) => selected.has(member.id))
-    .map((member) => member.id);
+  return collaborationRecipients(room, mentions, authorMemberId === undefined, authorMemberId);
 }
 
 export function proposalMatches(proposal: CollaborationProposal, decision: CollaborationDecision) {
@@ -96,6 +105,10 @@ const make = Effect.gen(function* () {
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
   const botStore = yield* BotStore.BotStore;
+  const config = yield* ServerConfig.ServerConfig;
+  const attachmentDeps = yield* Effect.context<
+    ServerConfig.ServerConfig | DocumentText | FileSystem.FileSystem
+  >();
   const settings = yield* Settings.ServerSettingsService;
   const lock = yield* Semaphore.make(1);
   const wake = yield* Queue.dropping<void>(1);
@@ -123,6 +136,7 @@ const make = Effect.gen(function* () {
         const links = yield* peerLinks.list.pipe(Effect.orElseSucceed(() => []));
         return {
           rooms,
+          roomControls: true,
           channel,
           linkedEnvironmentIds: links
             .filter((link) => link.status !== "expired" && link.access !== "read-only")
@@ -258,8 +272,136 @@ const make = Effect.gen(function* () {
     yield* changed;
   });
 
+  const claimUploads = Effect.fn("Collaboration.claimUploads")(function* (
+    roomId: string,
+    requestId: string,
+    files: readonly ChatAttachment[],
+    destinations: readonly CollaborationAgentRef[],
+  ) {
+    if (!files.length) return [];
+    if (files.some((file) => file.type !== "image" && file.type !== "file"))
+      return yield* collaborationFailure(
+        "invalid",
+        "This attachment type is not supported in a room.",
+      );
+    if (
+      files.reduce((sum, file) => sum + Math.ceil(file.sizeBytes / 3) * 4, 0) >
+      ROOM_UPLOAD_CONTENT_LIMIT
+    )
+      return yield* collaborationFailure(
+        "invalid",
+        "These attachments exceed the OpenClaw Gateway message size limit.",
+      );
+    for (const host of new Set(destinations.map((agent) => agent.environmentId))) {
+      const capability =
+        host === environmentId
+          ? yield* updateChannel
+          : yield* peer.call({
+              environmentId: host,
+              tool: "t3_collaboration_peer_roster",
+              arguments: {},
+              limits: { runtimeMode: "approval-required", interactionMode: "default" },
+              success: DiscussionPeerRoster,
+            });
+      if (!("uploads" in capability) || capability.uploads !== true)
+        return yield* collaborationFailure(
+          "unavailable",
+          "Update the destination's T3 Collaboration channel to send attachments.",
+        );
+    }
+    return yield* claimOpenClawAttachments(roomId, requestId, files).pipe(
+      Effect.provide(attachmentDeps),
+      Effect.mapError(() =>
+        collaborationFailure("invalid", "This attachment is unavailable for delivery to the room."),
+      ),
+    );
+  });
+  const stop = Effect.fn("Collaboration.stop")(function* (
+    input: Extract<CollaborationCommand, { kind: "stop" }>,
+  ) {
+    const signature = encodeCommand(input);
+    const targets = yield* lock.withPermit(
+      store.sql.withTransaction(
+        Effect.gen(function* () {
+          if (!(yield* store.ensureRequest(input.requestId, signature))) {
+            const room = yield* activeRoom(input.roomId);
+            if (input.memberId && !room.members.some((member) => member.id === input.memberId))
+              return yield* collaborationFailure("missing", "The Bot is no longer in this room.");
+            const queued = yield* store.captureStop(input.requestId, room.id, input.memberId);
+            if (queued)
+              yield* store.addMessage({
+                id: yield* collaborationId("stopped-queue", input.requestId),
+                roomId: room.id,
+                author: { kind: "system", name: "T3" },
+                kind: "notice",
+                text: `Cancelled queued replies: ${queued}`,
+                mentions: [],
+              });
+            yield* store.recordRequest(input.requestId, signature, room.id);
+          }
+          return yield* store.activeStopTargets(input.requestId);
+        }),
+      ),
+    );
+    yield* store.changed;
+    for (const target of targets) {
+      const ref = { deliveryId: target.id, roomId: input.roomId, agentId: target.agentId };
+      const result =
+        target.environmentId === environmentId
+          ? yield* openClaw.stopDiscussion(target.bindingId, ref)
+          : yield* peer.call({
+              environmentId: target.environmentId,
+              tool: "t3_collaboration_peer_stop",
+              arguments: { bindingId: target.bindingId, target: ref },
+              limits: { runtimeMode: "approval-required", interactionMode: "default" },
+              success: DiscussionStopReceipt,
+            });
+      if (!result.stopped && (yield* store.deliveryIsSending(target.id)))
+        return yield* collaborationFailure(
+          "conflict",
+          "The Gateway could not confirm stopping this run. Refresh the room and try again.",
+        );
+      if (result.stopped)
+        yield* lock.withPermit(
+          store.sql.withTransaction(
+            store.finishStopped({
+              id: target.id,
+              roomId: input.roomId,
+              memberId: target.memberId,
+              name: target.name,
+              agent: {
+                environmentId: target.environmentId,
+                bindingId: target.bindingId,
+                agentId: target.agentId,
+              },
+              text: result.text,
+            }),
+          ),
+        );
+    }
+    yield* changed;
+    return { roomId: input.roomId };
+  });
+  const settingsForMembers = Effect.fn("Collaboration.settingsForMembers")(function* (
+    room: CollaborationRoom,
+    draft: CollaborationSettings,
+    expectedVersion: number,
+  ) {
+    const routing = draft.replies;
+    if (
+      routing.kind === "lead" &&
+      !room.members.some((member) => agentKey(member.agent) === agentKey(routing.agent))
+    )
+      return yield* collaborationFailure("invalid", "Choose a lead Bot from this room.");
+    yield* store.configure(
+      room.id,
+      { ...draft, purpose: draft.purpose.trim(), context: draft.context.trim() },
+      expectedVersion,
+    );
+  });
   const command = Effect.fn("Collaboration.command")(function* (input: CollaborationCommand) {
     yield* gate;
+    if (input.kind === "stop") return yield* stop(input);
     const target = yield* lock.withPermit(
       Effect.gen(function* () {
         const signature = encodeCommand(input);
@@ -277,14 +419,44 @@ const make = Effect.gen(function* () {
         ) {
           return yield* collaborationFailure("missing", "Project no longer exists.");
         }
+        const roomId =
+          input.kind === "create"
+            ? yield* collaborationId("chat", environmentId, input.requestId)
+            : input.kind === "attach"
+              ? yield* collaborationId("worker", environmentId, input.threadId)
+              : input.roomId;
+        let uploads: readonly ChatAttachment[] = [];
+        if ((input.kind === "attach" || input.kind === "send") && input.attachments?.length) {
+          const current = input.kind === "send" ? yield* activeRoom(roomId) : null;
+          if (
+            current &&
+            input.kind === "send" &&
+            input.expectedSettingsVersion !== undefined &&
+            current.settingsVersion !== input.expectedSettingsVersion
+          )
+            return yield* collaborationFailure(
+              "conflict",
+              "Room reply settings changed. Review the recipients and send again.",
+            );
+          const participants =
+            current && input.kind === "send"
+              ? collaborationRecipients(
+                  current,
+                  input.mentions,
+                  input.expectedSettingsVersion !== undefined,
+                )
+              : [];
+          uploads = yield* claimUploads(
+            roomId,
+            input.requestId,
+            input.attachments,
+            current
+              ? current.members.filter((m) => participants.includes(m.id)).map((m) => m.agent)
+              : agents.map((m) => m.agent),
+          );
+        }
         return yield* store.sql.withTransaction(
           Effect.gen(function* () {
-            const roomId =
-              input.kind === "create"
-                ? yield* collaborationId("chat", environmentId, input.requestId)
-                : input.kind === "attach"
-                  ? yield* collaborationId("worker", environmentId, input.threadId)
-                  : input.roomId;
             if (input.kind === "create") {
               yield* store.createRoom({
                 id: roomId,
@@ -319,6 +491,9 @@ const make = Effect.gen(function* () {
                   const memberId = yield* store.upsertMember(roomId, entry.agent, entry.name, mode);
                   if (!existing.has(agentKey(entry.agent))) invited.push(memberId);
                 }
+                if (input.kind === "create" && input.settings) {
+                  yield* settingsForMembers(yield* store.readRoom(roomId), input.settings, 0);
+                }
                 if (current.workerThreadId !== null && invited.length > 0) {
                   const shell = yield* worker(current.workerThreadId);
                   if (shell.activeRunId !== null || shell.latestRunId === null) {
@@ -332,12 +507,12 @@ const make = Effect.gen(function* () {
                       roomId,
                       author: { kind: "system", name: "T3" },
                       kind: "notice",
-                      text: `You have joined the existing Worker “${shell.title}”. It is ${shell.activeRunId ? "currently running" : "idle"}. Future results will appear in this chat. Discuss and propose the next Worker instruction; T3 dispatches it automatically.`,
+                      text: `You have joined the existing Worker “${shell.title}”. It is ${shell.activeRunId ? "currently running" : "idle"}. Future results and proposed Worker instructions appear in this room.`,
                       mentions: invited,
                     });
                   }
                 }
-                if (input.kind === "attach" && input.text) {
+                if (input.kind === "attach" && (input.text || input.attachments?.length)) {
                   const withMembers = yield* store.readRoom(roomId);
                   const targets = new Set(agents.map((entry) => agentKey(entry.agent)));
                   const mentions = withMembers.members
@@ -354,7 +529,8 @@ const make = Effect.gen(function* () {
                       roomId,
                       author: { kind: "user", name: "You" },
                       kind: "chat",
-                      text: input.text,
+                      text: input.text ?? "",
+                      ...(uploads.length && { uploads }),
                       mentions,
                     })
                   ) {
@@ -371,6 +547,19 @@ const make = Effect.gen(function* () {
                     "missing",
                     "Bot no longer participates in this chat.",
                   );
+                const removed = current.members.find((m) => m.id === input.memberId);
+                const settings = current.settings;
+                if (
+                  settings?.replies.kind === "lead" &&
+                  removed &&
+                  agentKey(settings.replies.agent) === agentKey(removed.agent)
+                ) {
+                  yield* store.configure(
+                    roomId,
+                    { ...settings, replies: { kind: "mentions" } },
+                    current.settingsVersion ?? 0,
+                  );
+                }
                 yield* store.removeMember(roomId, input.memberId);
                 break;
               }
@@ -383,6 +572,9 @@ const make = Effect.gen(function* () {
                 yield* store.updateMemberMode(roomId, input.memberId, input.mode);
                 break;
               }
+              case "configure":
+                yield* settingsForMembers(current, input.settings, input.expectedVersion);
+                break;
               case "rename": {
                 yield* store.sql`UPDATE collaboration_rooms SET title=${input.title},updated_at=${yield* Clock.currentTimeMillis} WHERE id=${roomId}`;
                 break;
@@ -399,6 +591,29 @@ const make = Effect.gen(function* () {
                     "invalid",
                     "Mentioned Bot is not in this chat.",
                   );
+                if (!input.text.trim() && !input.attachments?.length)
+                  return yield* collaborationFailure(
+                    "invalid",
+                    "Type a message or add an attachment.",
+                  );
+                if (input.replyToId && (yield* store.getMessage(input.replyToId)).roomId !== roomId)
+                  return yield* collaborationFailure(
+                    "invalid",
+                    "The quoted message is not in this room.",
+                  );
+                if (
+                  input.expectedSettingsVersion !== undefined &&
+                  input.expectedSettingsVersion !== current.settingsVersion
+                )
+                  return yield* collaborationFailure(
+                    "conflict",
+                    "Room reply settings changed. Review the recipients and send again.",
+                  );
+                const recipients = collaborationRecipients(
+                  current,
+                  input.mentions,
+                  input.expectedSettingsVersion !== undefined,
+                );
                 const id = yield* collaborationId("human-message", roomId, input.requestId);
                 if (
                   yield* store.addMessage({
@@ -407,10 +622,12 @@ const make = Effect.gen(function* () {
                     author: { kind: "user", name: "You" },
                     kind: "chat",
                     text: input.text,
-                    mentions: [...new Set(input.mentions)],
+                    mentions: recipients,
+                    ...(uploads.length && { uploads }),
+                    ...(input.replyToId && { replyToId: input.replyToId }),
                   })
                 ) {
-                  yield* store.enqueue(id, discussionRecipients(current, input.mentions));
+                  yield* store.enqueue(id, recipients);
                 }
                 break;
               }
@@ -473,7 +690,7 @@ const make = Effect.gen(function* () {
           ) {
             yield* store.enqueue(
               yield* collaborationId("worker-message", link.roomId, requestId),
-              discussionRecipients(current, input.mentions),
+              collaborationRecipients(current, input.mentions, false),
             );
           }
           yield* store.recordRequest(requestId, signature, link.roomId);
@@ -486,7 +703,10 @@ const make = Effect.gen(function* () {
   });
 
   // Interactive and automatic decisions share exact target checks and idempotent Worker delivery.
-  const decide = Effect.fn("Collaboration.decide")(function* (input: CollaborationDecision) {
+  const decide = Effect.fn("Collaboration.decide")(function* (
+    input: CollaborationDecision,
+    automatic = false,
+  ) {
     yield* gate;
     const admission = yield* lock.withPermit(
       store.sql.withTransaction(
@@ -497,12 +717,12 @@ const make = Effect.gen(function* () {
               "conflict",
               "The suggestion changed; review it again.",
             );
-          const resumeAutomatic =
+          const resumeDecision =
             proposal.state === "approved" &&
             proposal.runId === null &&
             proposal.requestId === input.requestId &&
             input.decision === "approve";
-          if (proposal.state !== "pending" && !resumeAutomatic) {
+          if (proposal.state !== "pending" && !resumeDecision) {
             if (proposal.requestId === input.requestId) return { proposal, projectId: null };
             return yield* collaborationFailure(
               "conflict",
@@ -510,6 +730,19 @@ const make = Effect.gen(function* () {
             );
           }
           const current = yield* activeRoom(input.roomId);
+          if (
+            automatic &&
+            proposal.state === "pending" &&
+            (!proposal.automatic || current.settings?.autoDispatch === false)
+          ) {
+            return { proposal, projectId: null };
+          }
+          if (
+            resumeDecision &&
+            (proposal.dispatchedInstruction ?? proposal.instruction) !==
+              (input.editedInstruction ?? input.instruction)
+          )
+            return yield* collaborationFailure("conflict", "The approved instruction has changed.");
           if (
             current.workerThreadId !== input.workerThreadId ||
             !current.members.some((m) => m.id === proposal.memberId)
@@ -526,6 +759,7 @@ const make = Effect.gen(function* () {
               input.requestId,
               input.decision === "approve" ? "approved" : "rejected",
               yield* Clock.currentTimeMillis,
+              input.decision === "approve" ? input.editedInstruction : undefined,
             );
           }
           const resolved = yield* store.getProposal(input.roomId, input.proposalId);
@@ -541,7 +775,7 @@ const make = Effect.gen(function* () {
           threadId: input.workerThreadId,
           commandId: CommandId.make(`collaboration-approval:${input.proposalId}`),
           messageId: MessageId.make(`collaboration-approval:${input.proposalId}`),
-          text: input.instruction,
+          text: admission.proposal.dispatchedInstruction ?? admission.proposal.instruction,
           attachments: [],
           mode: "queue",
           createdBy: "user",
@@ -561,16 +795,22 @@ const make = Effect.gen(function* () {
   });
 
   const runAutomatically = Effect.fn("Collaboration.runAutomatically")(function* (
-    proposal: CollaborationProposal,
+    proposal: CollaborationProposal & { requestId?: string | null },
   ) {
-    yield* decide({
-      roomId: proposal.roomId,
-      requestId: `collaboration-auto:${proposal.id}`,
-      proposalId: proposal.id,
-      workerThreadId: proposal.workerThreadId,
-      instruction: proposal.instruction,
-      decision: "approve",
-    }).pipe(
+    yield* decide(
+      {
+        roomId: proposal.roomId,
+        requestId: proposal.requestId ?? `collaboration-auto:${proposal.id}`,
+        proposalId: proposal.id,
+        workerThreadId: proposal.workerThreadId,
+        instruction: proposal.instruction,
+        ...(proposal.dispatchedInstruction && {
+          editedInstruction: proposal.dispatchedInstruction,
+        }),
+        decision: "approve",
+      },
+      true,
+    ).pipe(
       Effect.catch((error) =>
         store
           .failProposal(proposal.id, toCollaborationError(error).message)
@@ -603,6 +843,7 @@ const make = Effect.gen(function* () {
             room: current,
             recipient,
             source,
+            ...(source.replyToId && { quote: yield* store.getMessage(source.replyToId) }),
             history,
             environmentId,
             ...(project && { projectTitle: project.title }),
@@ -620,9 +861,13 @@ const make = Effect.gen(function* () {
       return true;
     }
     yield* store.changed;
-    const { current, recipient, discussion } = prepared;
+    const { current, recipient } = prepared;
+    const source = yield* store.getMessage(row.messageId);
+    const discussion = prepared.discussion;
     const local = recipient.agent.environmentId === environmentId;
-    const invocation: Effect.Effect<RoomDeliveryResult, OpenClawError | CollaborationError> =
+    const invoke = (
+      discussion: RoomDeliveryInput,
+    ): Effect.Effect<RoomDeliveryResult, OpenClawError | CollaborationError> =>
       discussion.policy === "agent-tools"
         ? local && current.workerThreadId === null
           ? openClaw
@@ -654,6 +899,14 @@ const make = Effect.gen(function* () {
                   ),
                 ),
               );
+    const invocation = source.uploads?.length
+      ? Effect.tryPromise({
+          try: () =>
+            resolveOpenClawAttachments(config.attachmentsDir, source.uploads ?? [], current.id),
+          catch: () =>
+            collaborationFailure("unavailable", "The room attachment is no longer available."),
+        }).pipe(Effect.flatMap((attachments) => invoke({ ...discussion, attachments })))
+      : invoke(discussion);
     const messageId = yield* collaborationId("bot-reply", row.id);
     const author: CollaborationLiveReply["author"] = {
       kind: "bot",
@@ -684,7 +937,15 @@ const make = Effect.gen(function* () {
         value.deliveryId === target.deliveryId &&
         value.roomId === target.roomId &&
         value.agentId === target.agentId
-          ? store.setProgress(row.id, current.id, { id: messageId, author, text: value.text })
+          ? store.setProgress(row.id, current.id, {
+              id: messageId,
+              author,
+              text: value.text,
+              ...(value.startedAt !== undefined && { startedAt: value.startedAt }),
+              ...(value.activityAt !== undefined && { activityAt: value.activityAt }),
+              ...(value.tool && { tool: value.tool }),
+              ...(value.canStop === true && { canStop: true }),
+            })
           : Effect.void,
       ),
       Effect.repeat(Schedule.spaced(local ? "250 millis" : "750 millis")),
@@ -773,6 +1034,17 @@ const make = Effect.gen(function* () {
             return null;
           }
           yield* store.recordSession(recipient.id, value.sessionKey, value.sessionId);
+          if (value.stopped) {
+            yield* store.finishStopped({
+              id: row.id,
+              roomId: current.id,
+              memberId: recipient.id,
+              name: recipient.name,
+              agent: recipient.agent,
+              text: value.text,
+            });
+            return null;
+          }
           if (value.error !== null) {
             yield* store.setMemberState(recipient.id, "unavailable");
             yield* store.setDelivery(row.id, "failed");
@@ -829,11 +1101,13 @@ const make = Effect.gen(function* () {
               memberId: recipient.id,
               memberName: recipient.name,
               instruction: value.proposal.trim(),
+              automatic:
+                updated.settings?.autoDispatch ?? defaultCollaborationSettings.autoDispatch,
             });
             proposal = yield* store.getProposal(current.id, id);
           }
           yield* store.setDelivery(row.id, "done");
-          return proposal;
+          return updated.settings?.autoDispatch === false ? null : proposal;
         }),
       ),
     );

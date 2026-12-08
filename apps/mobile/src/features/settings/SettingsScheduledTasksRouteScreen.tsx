@@ -765,14 +765,6 @@ function TaskForm({
     automaticBaseRefs.error === null;
   const config = useEnvironmentServerConfig(environmentId);
   const destinationLabel = useScheduledTaskDestinationLabel(environmentId, draft.threadId);
-  const botOptions = useEnvironmentQuery(
-    offersBots(config) && draft.projectId
-      ? serverEnvironment.botsDirectory({
-          environmentId,
-          input: { projectId: draft.projectId, limit: 50 },
-        })
-      : null,
-  );
   const boundThread = useScheduledTaskThread(environmentId, draft.threadId);
   // Bound runs use the thread's current model, so the locked row shows that one.
   const shownSelection =
@@ -1059,22 +1051,14 @@ function TaskForm({
                     )
           }
         >
-          {offersBots(config) && (
-            <SelectRow
-              label={gt("Bot destination")}
-              value={
-                botOptions.data?.bots.find((b) => b.id === draft.botId)?.name ??
-                (draft.botId || gt("Use thread destination"))
-              }
-              actions={[
-                { id: "none", title: gt("Use thread destination") },
-                ...(botOptions.data?.bots ?? []).map((b) => ({ id: b.id, title: b.name })),
-              ]}
-              onSelect={(v) =>
+          {offersBots(config) && draft.botId && (
+            <Button
+              label={gt("Use thread destination")}
+              onPress={() =>
                 setDraft((current) => ({
                   ...unbindDraftFromThread(current),
                   threadMode: "new_thread",
-                  botId: v === "none" ? null : v,
+                  botId: null,
                 }))
               }
             />

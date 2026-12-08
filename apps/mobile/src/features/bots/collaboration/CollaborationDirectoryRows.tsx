@@ -52,11 +52,12 @@ export function CollaborationDirectoryRows(props: {
   if (!directory.supported) return null;
   if (!directory.data) return compact ? null : <Notice text={directory.error} />;
 
+  const searching = query.trim().length > 0;
   const rooms = filterCollaborationRooms(directory.data.rooms, {
     query,
     archived,
-    projectId: "none",
-  }).filter((room) => room.workerThreadId === null);
+    projectId: searching ? "all" : "none",
+  }).filter((room) => searching || room.workerThreadId === null);
   if (rooms.length === 0) return null;
   const shownRooms = compact ? rooms.slice(0, 5) : rooms;
 
@@ -64,7 +65,7 @@ export function CollaborationDirectoryRows(props: {
     <View className="gap-0.5">
       {!compact && (
         <AppText className="pt-1 text-xs font-t3-semibold text-foreground-muted">
-          {archived ? gt("Archived bot chats") : gt("Bot chats")}
+          {archived ? gt("Archived bot rooms") : gt("Bot rooms")}
         </AppText>
       )}
       {shownRooms.map((room) => {

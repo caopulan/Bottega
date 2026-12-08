@@ -1,13 +1,23 @@
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { createBotReplyLookup } from "@t3tools/client-runtime/openClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { composerSubmissionIntentForKey } from "~/composer-logic";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import {
   editOpenClawDraft,
+  openClawChatViewOptions,
+  openClawComposerCommandMatches,
+  type OpenClawComposerCommand,
   prepareOpenClawDraft,
   openClawChatDraft,
 } from "@t3tools/client-runtime/openClawChat";
-import type { OpenClawChat, OpenClawQuestion } from "@t3tools/contracts";
+import type {
+  OpenClawChat,
+  OpenClawQuestion,
+  OpenClawAgentAvatar,
+  OpenClawOperate,
+} from "@t3tools/contracts";
 import { openClawAllows } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ChevronLeftIcon, LoaderCircleIcon, SquareIcon } from "lucide-react";
@@ -19,11 +29,20 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 import { ComposerSurface } from "../../chat/ComposerSurface";
 import { ComposerSendButton } from "../../chat/ComposerSendButton";
 import { Spinner } from "../../ui/spinner";
 import { Button } from "../../ui/button";
+import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../../ui/menu";
+import { OpenClawSessionControls } from "./OpenClawSessionControls";
+import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
+import { OpenClawQueue } from "./OpenClawQueue";
+import { useNavigate } from "@tanstack/react-router";
+import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
+import { agentSearch } from "./shared";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { Input } from "../../ui/input";
 import { Textarea } from "../../ui/textarea";
 import { ClawNotice, useClawMutation, type AgentTarget } from "./shared";
@@ -138,8 +157,7 @@ function ClawQuestionForm({
   );
 }
 
-function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
-  const gt = useGT();
+export function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
   const session = {
     ...target.agent,
@@ -148,52 +166,28 @@ function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   };
   return (
     <>
-      {chat.approvals.map((a) => (
-        <section key={a.id} className="grid gap-2 rounded-xl border border-border p-3">
-          <h3 className="text-sm font-semibold">{a.title || gt("Approval required")}</h3>
-          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-xs">
-            {a.detail}
-          </pre>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              disabled={
-                action.busy || !action.allowed || !openClawAllows(target.scopes, "approval")
-              }
-              onClick={() =>
-                void action.submit({
-                  kind: "approval",
-                  ...session,
-                  id: a.id,
-                  approvalKind: a.kind,
-                  decision: "allow-once",
-                })
-              }
-            >
-              {gt("Allow once")}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={
-                action.busy || !action.allowed || !openClawAllows(target.scopes, "approval")
-              }
-              onClick={() =>
-                void action.submit({
-                  kind: "approval",
-                  ...session,
-                  id: a.id,
-                  approvalKind: a.kind,
-                  decision: "deny",
-                })
-              }
-            >
-              {gt("Deny")}
-            </Button>
-          </div>
-        </section>
+      {chat.approvals.map((approval) => (
+        <OpenClawApprovalCard
+          key={approval.kind + approval.id}
+          approval={approval}
+          disabled={
+            action.busy ||
+            !action.allowed ||
+            !action.online ||
+            !openClawAllows(target.scopes, "approval")
+          }
+          onDecide={(decision) =>
+            void action.submit({
+              ...session,
+              kind: "approval",
+              approvalKind: approval.kind,
+              id: approval.id,
+              decision,
+              ...(approval.runId && { runId: approval.runId }),
+            })
+          }
+        />
       ))}
-      <ClawNotice message={action.error} />
       {chat.questions.map((q) => (
         <ClawQuestionForm key={q.id} target={target} question={q} sessionId={chat.sessionId} />
       ))}
@@ -201,7 +195,13 @@ function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   );
 }
 
-export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: string }) {
+export function OpenClawChatView(
+  target: Target & {
+    viewing: boolean;
+    botLabel: string;
+    botAvatar?: OpenClawAgentAvatar | undefined;
+  },
+) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
@@ -226,13 +226,127 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
   const current = before ? history : live;
   const chat = live.data;
   const shown = current.data;
-  const [draft, changeDraft] = useAtom(openClawChatDraft(env, { ...agent, sessionKey }));
-  const text = draft?.text ?? "";
-  const delivery = prepareOpenClawDraft(draft, chat);
-  const sessionChanged = delivery?.kind === "review";
-  const action = useClawMutation(env, serverEnvironment.openClawOperate);
+
   const scrolling = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const [replyLookup] = useState(createBotReplyLookup);
+  const [replyFocus, setReplyFocus] = useState<string | null>(null);
+  const [replyStatus, setReplyStatus] = useState<string | null>(null);
+  const readReplyPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
+    reportFailure: false,
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
+  useEffect(() => replyLookup.cancel, [replyLookup]);
+  const revealReply = async (id: string) => {
+    if (shown?.messages.some((message) => message.sourceMessageId === id)) {
+      following.current = false;
+      replyLookup.cancel();
+      setReplyStatus(null);
+      scrolling.current
+        ?.querySelector<HTMLElement>('[data-bot-source="' + CSS.escape(id) + '"]')
+        ?.scrollIntoView({ block: "center", behavior: "instant" });
+      setReplyFocus(id);
+      return;
+    }
+    setReplyStatus(gt("Finding original message…"));
+    setReplyFocus(null);
+    const found = await replyLookup.find(shown?.earlier, async (cursor, signal) => {
+      const result = await readReplyPage(
+        { environmentId: env, input: { ...agent, sessionKey, before: cursor, limit: 60 } },
+        { signal },
+      );
+      if (result._tag !== "Success" || result.value.sessionId !== shown?.sessionId) return null;
+      return {
+        found: result.value.messages.some((message) => message.sourceMessageId === id),
+        earlier: result.value.earlier,
+      };
+    });
+    if (found === "cancelled") return;
+    if (!found?.length) {
+      setReplyStatus(gt("Original message is unavailable."));
+      return;
+    }
+    setReplyStatus(null);
+    setPages((previous) => [...previous, ...found]);
+    following.current = false;
+    setReplyFocus(id);
+  };
+  const draftAtom = openClawChatDraft(env, { ...agent, sessionKey });
+  const [draft, changeDraft] = useAtom(draftAtom);
+  const navigate = useNavigate();
+  const controlsAvailable =
+    useAtomValue(serverEnvironment.configValueAtom(env))?.openClawConversationControls === true;
+  const [picker, setPicker] = useState<"model" | "effort" | "context" | null>(null);
+  const textField = useRef<HTMLTextAreaElement>(null);
+  const scopeKey = JSON.stringify([env, agent.bindingId, agent.agentId, sessionKey]);
+  const [view, setView] = useAtom(openClawChatViewOptions(scopeKey));
+  const action = useClawMutation(env, serverEnvironment.openClawOperate);
+  const media = useOpenClawAttachments(
+    env,
+    scopeKey,
+    !!chat?.inputCapabilities?.attachments &&
+      action.allowed &&
+      action.online &&
+      !action.busy &&
+      openClawAllows(target.scopes, "chat"),
+    () => {
+      const current = appAtomRegistry.get(draftAtom);
+      changeDraft({
+        draft: {
+          text: "",
+          sessionId: chat?.sessionId ?? null,
+          ...current,
+          requestId: randomUUID(),
+        },
+      });
+    },
+    chat?.inputCapabilities,
+  );
+  const text = draft?.text ?? "";
+  const editText = (value: string) => {
+    const current = appAtomRegistry.get(draftAtom);
+    const next = {
+      ...current,
+      text: value,
+      sessionId: current ? current.sessionId : (chat?.sessionId ?? null),
+      requestId: randomUUID(),
+    };
+    changeDraft({
+      draft:
+        editOpenClawDraft(current, next) ?? (media.busy || media.attachments.length ? next : null),
+    });
+  };
+  const speech = useTextFieldSpeech({
+    offerSetup: true,
+    environmentId: env,
+    ownerKey: scopeKey,
+    text,
+    textareaRef: textField,
+    onTextChange: editText,
+    disabled:
+      !action.allowed || !action.online || action.busy || !openClawAllows(target.scopes, "chat"),
+  });
+  const commands =
+    media.attachments.length || media.busy
+      ? []
+      : openClawComposerCommandMatches(text, controlsAvailable);
+  const runCommand = (command: OpenClawComposerCommand) => {
+    if (action.busy || !action.allowed || !action.online) return;
+    if (command === "new") {
+      void action.submit(
+        { kind: "create", ...agent, requestId: draft?.requestId ?? randomUUID() },
+        (receipt) => {
+          if (draft) changeDraft({ draft: null, expectedRequest: draft.requestId });
+          void navigate({ to: "/bots", search: agentSearch(target, receipt.sessionKey) });
+        },
+      );
+    } else {
+      setPicker(command === "compact" ? "context" : command);
+      if (draft) changeDraft({ draft: null, expectedRequest: draft.requestId });
+    }
+  };
+  const delivery = prepareOpenClawDraft(draft, chat, media.attachments);
+  const sessionChanged = delivery?.kind === "review";
   const [atLatest, setAtLatest] = useState(true);
   const windowActivity = useSyncExternalStore(subscribeDocumentActivity, getDocumentActivity);
   const markRead = useAtomCommand(serverEnvironment.openClawOperate, { reportFailure: false });
@@ -282,16 +396,34 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
   }, [before]);
   const canCompose = openClawAllows(target.scopes, "chat") && action.allowed && chat !== null;
   const writable = canCompose && action.online && !live.error;
-  const send = () => {
-    if (!writable || delivery?.kind !== "send") return;
-    void action.submit({ ...agent, sessionKey, ...delivery }, () => {
+  const queueOnSend = Boolean(chat?.active && chat.sessionId && chat.inputCapabilities?.queue);
+  const send = (steer = false) => {
+    if (speech.blocksSubmission) return;
+    const shortcut = commands.find((command) => text.trim() === "/" + command);
+    if (shortcut && !steer) {
+      runCommand(shortcut);
+      return;
+    }
+    if (!writable || media.busy || delivery?.kind !== "send") return;
+    const input: typeof OpenClawOperate.Type =
+      queueOnSend && !steer && chat?.sessionId
+        ? {
+            ...agent,
+            sessionKey,
+            sessionId: chat.sessionId,
+            kind: "outbox",
+            change: { ...delivery, action: "enqueue" },
+          }
+        : { ...agent, sessionKey, ...delivery, ...(steer ? { queueMode: "steer" as const } : {}) };
+    void action.submit(input, () => {
+      media.clear();
       changeDraft({ draft: null, expectedRequest: delivery.requestId });
       setPages([]);
       following.current = true;
     });
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" onDragOver={media.dragOver} onDrop={media.drop}>
       <div
         ref={scrolling}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both"
@@ -335,11 +467,18 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
               </Button>
             )}
           </div>
+          <ClawNotice message={replyStatus} />
           <ClawNotice
             message={current.error || (!shown && current.isPending ? gt("Loading…") : null)}
           />
           {shown && (
             <OpenClawTranscript
+              focusMessageId={replyFocus}
+              onRevealMessage={(id) =>
+                void revealReply(id).catch(() =>
+                  setReplyStatus(gt("Original message is unavailable.")),
+                )
+              }
               onInspect={() => {
                 following.current = false;
               }}
@@ -351,6 +490,23 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
               }}
               liveReplies={streaming}
               botLabel={target.botLabel}
+              botAvatar={target.botAvatar}
+              activeRunIds={before ? undefined : chat?.activeRunIds}
+              layout={view.layout}
+              activityMode={view.activityMode}
+              onReply={(message) => {
+                if (!message.sourceMessageId) return;
+                if (before !== undefined) setPages([]);
+                changeDraft({
+                  draft: {
+                    text,
+                    sessionId: chat?.sessionId ?? null,
+                    ...draft,
+                    requestId: randomUUID(),
+                    reply: { id: message.sourceMessageId, preview: message.text.slice(0, 120) },
+                  },
+                });
+              }}
             />
           )}
           {!before && chat && <ClawAttention target={target} chat={chat} />}
@@ -360,6 +516,7 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
         </div>
       </div>
       <form
+        onPaste={media.paste}
         className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -367,6 +524,72 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
         }}
       >
         <ClawNotice message={action.error} />
+        {commands.length > 0 && (
+          <div className="flex flex-wrap gap-1" aria-label={gt("Commands")}>
+            {commands.map((command) => (
+              <Button
+                key={command}
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => runCommand(command)}
+              >
+                /{command} ·{" "}
+                {command === "new"
+                  ? gt("New conversation")
+                  : command === "model"
+                    ? gt("Model")
+                    : command === "effort"
+                      ? gt("Thinking effort")
+                      : gt("Compact context")}
+              </Button>
+            ))}
+          </div>
+        )}
+        {chat?.sessionId && (
+          <OpenClawQueue
+            chat={chat}
+            disabled={!writable || action.busy}
+            change={(change, queuedSessionId) =>
+              void action.submit({
+                ...agent,
+                sessionKey,
+                sessionId: queuedSessionId ?? chat.sessionId!,
+                kind: "outbox",
+                change,
+              })
+            }
+            pending={(inputId, kind) =>
+              void action.submit({
+                ...agent,
+                sessionKey,
+                sessionId: chat.sessionId!,
+                kind: "pendingInput",
+                inputId,
+                action: kind,
+              })
+            }
+          />
+        )}
+        {draft?.reply && (
+          <div className="flex items-center gap-1 rounded-md bg-secondary px-2 text-xs">
+            <span className="flex-1 truncate">
+              {gt("Replying to {message}", { message: draft.reply.preview })}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                changeDraft({
+                  draft: { text, sessionId: draft.sessionId, requestId: randomUUID() },
+                })
+              }
+            >
+              {gt("Cancel reply")}
+            </Button>
+          </div>
+        )}
         {sessionChanged && draft && chat && (
           <div className="flex flex-wrap items-center gap-2">
             <ClawNotice
@@ -394,24 +617,16 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
             <ComposerSurface.Main>
               <div data-chat-composer-surface className="px-2 py-2 text-sm">
                 <Textarea
+                  ref={textField}
                   unstyled
-                  className="block w-full [&_textarea]:resize-none"
+                  className="block w-full [&_textarea]:field-sizing-content [&_textarea]:max-h-36 [&_textarea]:resize-none"
                   aria-label={gt("Message")}
                   maxLength={32000}
                   rows={2}
                   placeholder={gt("Message this assistant…")}
                   value={text}
-                  disabled={action.busy || !canCompose}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    changeDraft({
-                      draft: editOpenClawDraft(draft, {
-                        text: value,
-                        sessionId: chat?.sessionId ?? null,
-                        requestId: randomUUID(),
-                      }),
-                    });
-                  }}
+                  disabled={action.busy || !canCompose || speech.freezesEditor}
+                  onChange={(e) => editText(e.target.value)}
                   onKeyDown={(e) => {
                     if (
                       composerSubmissionIntentForKey({
@@ -430,6 +645,62 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
                   }}
                 />
                 <div className="flex flex-wrap items-center justify-end gap-2 px-1">
+                  <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1">
+                    {chat?.inputCapabilities?.attachments && media.controls}
+                    <TextFieldSpeechControls speech={speech} disabled={!writable || action.busy} />
+                    <OpenClawSessionControls
+                      openPicker={picker}
+                      onPickerChange={setPicker}
+                      env={env}
+                      agent={agent}
+                      sessionKey={sessionKey}
+                      sessionId={chat?.sessionId ?? null}
+                      scopes={target.scopes}
+                    />
+                    <Menu>
+                      <MenuTrigger render={<Button type="button" size="xs" variant="ghost" />}>
+                        {gt("View")}
+                      </MenuTrigger>
+                      <MenuPopup>
+                        <MenuItem
+                          onClick={() =>
+                            setView({
+                              ...view,
+                              layout: view.layout === "bubbles" ? "document" : "bubbles",
+                            })
+                          }
+                        >
+                          {view.layout === "bubbles" ? gt("Document layout") : gt("Chat bubbles")}
+                        </MenuItem>
+                        <MenuItem onClick={() => setView({ ...view, activityMode: "compact" })}>
+                          {gt("Fold tool activity")}
+                        </MenuItem>
+                        <MenuItem onClick={() => setView({ ...view, activityMode: "expanded" })}>
+                          {gt("Expand tool activity")}
+                        </MenuItem>
+                        <MenuItem onClick={() => setView({ ...view, activityMode: "hidden" })}>
+                          {gt("Hide tool activity")}
+                        </MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  </div>
+                  {queueOnSend && chat?.inputCapabilities?.steer && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={
+                        !writable ||
+                        action.busy ||
+                        media.busy ||
+                        speech.blocksSubmission ||
+                        delivery?.kind !== "send"
+                      }
+                      onClick={() => send(true)}
+                    >
+                      {gt("Steer")}
+                    </Button>
+                  )}
                   {chat?.active && (
                     <span
                       role="status"
@@ -439,6 +710,26 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
                       {gt("Running")}
                     </span>
                   )}
+                  {chat?.sessionId &&
+                    chat.activeRunIds.length > 1 &&
+                    chat.inputCapabilities?.queue && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={!writable || action.busy}
+                        onClick={() =>
+                          void action.submit({
+                            ...agent,
+                            sessionKey,
+                            sessionId: chat.sessionId!,
+                            kind: "stopAll",
+                          })
+                        }
+                      >
+                        {gt("Stop all runs")}
+                      </Button>
+                    )}
                   {chat?.activeRunIds.map((runId, index) => (
                     <Button
                       key={runId}
@@ -464,9 +755,9 @@ export function OpenClawChatView(target: Target & { viewing: boolean; botLabel: 
                   ))}
                   <ComposerSendButton
                     type="submit"
-                    aria-label={gt("Send")}
-                    title={gt("Send")}
-                    disabled={!writable || action.busy || delivery?.kind !== "send"}
+                    aria-label={queueOnSend ? gt("Queue message") : gt("Send")}
+                    title={queueOnSend ? gt("Queue message") : gt("Send")}
+                    disabled={!writable || action.busy || media.busy || delivery?.kind !== "send"}
                     aria-busy={action.busy || undefined}
                   >
                     {action.busy ? <Spinner size="sm" aria-hidden="true" /> : null}

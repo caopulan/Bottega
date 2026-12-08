@@ -1,3 +1,5 @@
+import { hasSavedOpenClawCredential } from "@t3tools/client-runtime/openClawChat";
+import { useAtomValue } from "@effect/atom-react";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { isLoopbackHost } from "@t3tools/shared/preview";
@@ -21,10 +23,16 @@ import { isElectron } from "~/env";
 import { useEnvironment, useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../../ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { BotSelect } from "../BotSelect";
-import { OpenClawAddAgent } from "./OpenClawAddAgent";
 import { openClawConsoleTarget } from "./consoleTarget";
 import { ClawNotice, useClawMutation } from "./shared";
 
@@ -267,6 +275,16 @@ export function OpenClawConnection({
   const [auth, setAuth] = useState<Auth>(directory.auth ?? "token");
   const [credential, setCredential] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const enhanced =
+    useAtomValue(serverEnvironment.configValueAtom(env))?.openClawConversationControls === true;
+  const [reachableUrl, setReachableUrl] = useState("");
+  const [connectionSubmitted, setConnectionSubmitted] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const pairingCommand = directory.pairingRequestId
+    ? "openclaw devices approve " + directory.pairingRequestId
+    : "openclaw devices list";
+  const savedCredential = hasSavedOpenClawCredential(directory, url, auth);
+
   const save = () =>
     void action.submit(
       {
@@ -278,7 +296,7 @@ export function OpenClawConnection({
       },
       () => {
         setCredential("");
-        close();
+        setConnectionSubmitted(true);
       },
     );
   return (
@@ -289,83 +307,151 @@ export function OpenClawConnection({
       }}
     >
       <DialogPopup>
-        <DialogTitle>{gt("OpenClaw Gateway")}</DialogTitle>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <ClawState env={env} directory={directory} />
-          <OpenClawConsole env={env} directory={directory} />
-        </div>
-        <ClawNotice message={directory.detail} />
-        <OpenClawAddAgent key={directory.bindingId} env={env} directory={directory} close={close} />
-        {directory.state === "pairing" && (
-          <p className="text-sm text-muted-foreground">
-            {gt("Approve this T3 device in OpenClaw to finish connecting.")}
-          </p>
-        )}
+        <DialogHeader>
+          <DialogTitle>{gt("OpenClaw Gateway")}</DialogTitle>
+        </DialogHeader>
         <form
-          className="grid gap-4"
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             save();
           }}
         >
-          <fieldset disabled={!action.allowed || action.busy} className="grid gap-3">
-            <label className="grid gap-1.5 text-sm">
-              {gt("Gateway URL")}
-              <Input
-                type="url"
-                required
-                value={url}
-                maxLength={2048}
-                onChange={(e) => setUrl(e.target.value)}
-                autoComplete="off"
-              />
-            </label>
-            <label className="grid gap-1.5 text-sm">
-              {gt("Authentication")}
-              <BotSelect
-                label={gt("Authentication")}
-                value={auth}
-                options={[
-                  { value: "token", label: gt("Gateway token") },
-                  { value: "password", label: gt("Password") },
-                  { value: "bootstrap", label: gt("Setup token") },
-                ]}
-                onChange={(v) => {
-                  if (v === "token" || v === "password" || v === "bootstrap") {
-                    setAuth(v);
-                    setCredential("");
-                  }
-                }}
-              />
-            </label>
-            <label className="grid gap-1.5 text-sm">
-              {auth === "password"
-                ? gt("Password")
-                : auth === "bootstrap"
-                  ? gt("Setup token")
-                  : gt("Gateway token")}
-              <Input
-                type="password"
-                value={credential}
-                onChange={(e) => setCredential(e.target.value)}
-                maxLength={8192}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <label className="grid gap-1.5 text-sm">
-              {gt("Remote console URL (optional)")}
-              <Input
-                type="url"
-                placeholder="https://"
-                value={publicUrl}
-                maxLength={2048}
-                onChange={(e) => setPublicUrl(e.target.value)}
-              />
-            </label>
-          </fieldset>
-          <ClawNotice message={action.error} />
-          <div className="flex flex-wrap justify-end gap-2">
+          <DialogPanel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ClawState env={env} directory={directory} />
+              <OpenClawConsole env={env} directory={directory} />
+            </div>
+            <ClawNotice message={directory.detail} />
+            {directory.state === "pairing" && (
+              <p className="text-sm text-muted-foreground">
+                {gt("Approve this T3 device in OpenClaw to finish connecting.")}
+                <code className="block select-all py-1">{pairingCommand}</code>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(pairingCommand);
+                    setCopied(true);
+                  }}
+                >
+                  {copied ? gt("Copied") : gt("Copy command")}
+                </Button>
+                {action.allowed && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={action.busy}
+                    onClick={save}
+                  >
+                    {gt("Check approval")}
+                  </Button>
+                )}
+              </p>
+            )}
+            <fieldset disabled={!action.allowed || action.busy} className="grid gap-3">
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setUrl("ws://127.0.0.1:18789")}
+                >
+                  {gt("This host")}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setUrl(url.startsWith("wss:") ? url : "")}
+                >
+                  {gt("Remote Gateway")}
+                </Button>
+              </div>
+              <label className="grid gap-1.5 text-sm">
+                {gt("Gateway URL")}
+                <Input
+                  type="url"
+                  required
+                  value={url}
+                  maxLength={2048}
+                  onChange={(e) => setUrl(e.target.value)}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm">
+                {gt("Authentication")}
+                <BotSelect
+                  label={gt("Authentication")}
+                  value={auth}
+                  options={[
+                    { value: "token", label: gt("Gateway token") },
+                    { value: "password", label: gt("Password") },
+                    { value: "bootstrap", label: gt("Setup token") },
+                  ]}
+                  onChange={(v) => {
+                    if (v === "token" || v === "password" || v === "bootstrap") {
+                      setAuth(v);
+                      setCredential("");
+                    }
+                  }}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm">
+                {auth === "password"
+                  ? gt("Password")
+                  : auth === "bootstrap"
+                    ? gt("Setup token")
+                    : gt("Gateway token")}
+                <Input
+                  type="password"
+                  placeholder={savedCredential ? gt("Saved credential") : undefined}
+                  value={credential}
+                  onChange={(e) => setCredential(e.target.value)}
+                  maxLength={8192}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm">
+                {gt("Remote console URL (optional)")}
+                <Input
+                  type="url"
+                  placeholder="https://"
+                  value={publicUrl}
+                  maxLength={2048}
+                  onChange={(e) => setPublicUrl(e.target.value)}
+                />
+              </label>
+            </fieldset>
+            {enhanced && action.allowed && (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={!action.online || action.busy || !url.trim()}
+                  onClick={() => {
+                    setReachableUrl("");
+                    void action.submit({ kind: "probe", url: url.trim() }, () =>
+                      setReachableUrl(url),
+                    );
+                  }}
+                >
+                  {gt("Test connection")}
+                </Button>
+                {reachableUrl && reachableUrl === url && (
+                  <span role="status" className="text-xs text-muted-foreground">
+                    {gt("Gateway endpoint is reachable.")}
+                  </span>
+                )}
+              </div>
+            )}
+            <ClawNotice message={action.error} />
+          </DialogPanel>
+          <DialogFooter>
             {directory.bindingId && action.allowed && (
               <Button
                 type="button"
@@ -391,7 +477,7 @@ export function OpenClawConnection({
               disabled={action.busy}
               onClick={close}
             >
-              {gt("Close")}
+              {connectionSubmitted && directory.state === "ready" ? gt("Done") : gt("Close")}
             </Button>
             {action.allowed && (
               <Button size="sm" type="submit" disabled={action.busy || !url.trim()}>
@@ -399,7 +485,7 @@ export function OpenClawConnection({
                 {directory.bindingId ? gt("Reconnect") : gt("Connect")}
               </Button>
             )}
-          </div>
+          </DialogFooter>
         </form>
       </DialogPopup>
     </Dialog>

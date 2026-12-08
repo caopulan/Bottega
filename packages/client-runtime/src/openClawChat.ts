@@ -1,6 +1,14 @@
+import { msg } from "gt-i18n";
+import type { projectBotDispatchBlock } from "@t3tools/shared/openClawComposer";
+import { deriveAvailableInstanceId } from "./providerInstanceIds.ts";
 import { Atom } from "effect/reactivity";
-import { isOpenClawIndependentChatKey, openClawSourceMessage } from "@t3tools/contracts";
+import {
+  mergeOpenClawLiveActivity,
+  isOpenClawIndependentChatKey,
+  openClawSourceMessage,
+} from "@t3tools/contracts";
 import type {
+  ChatAttachment,
   OpenClawAgent,
   OpenClawAgentRef,
   OpenClawDirectoryAgent,
@@ -17,12 +25,12 @@ import {
 } from "./state/sidebarPresentation.ts";
 
 export const OPENCLAW_TOOL_SECTIONS = [
+  "memory",
+  "skills",
+  "automations",
   "files",
   "usage",
   "plugins",
-  "automations",
-  "memory",
-  "skills",
   "sessions",
 ] as const;
 export type OpenClawToolSection = (typeof OPENCLAW_TOOL_SECTIONS)[number];
@@ -162,23 +170,129 @@ export interface OpenClawMessageDraft {
   readonly text: string;
   readonly requestId: string;
   readonly sessionId: string | null;
+  readonly reply?: { readonly id: string; readonly preview: string };
 }
 
+type AttachmentChoice = { id: string; name: string; preview?: string } & (
+  | { state: "uploading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; attachment: ChatAttachment }
+);
+export type OpenClawAttachmentChoice = AttachmentChoice;
+export type OpenClawChatViewOptions = {
+  layout: "document" | "bubbles";
+  activityMode: "compact" | "expanded" | "hidden";
+};
+const OPENCLAW_COMPOSER_COMMANDS = ["new", "model", "effort", "compact"] as const;
+export type OpenClawComposerCommand = (typeof OPENCLAW_COMPOSER_COMMANDS)[number];
+export function openClawComposerCommandMatches(value: string, controls: boolean) {
+  const query = value.trimStart().toLowerCase();
+  return query.startsWith("/")
+    ? OPENCLAW_COMPOSER_COMMANDS.filter(
+        (command) => (controls || command === "new") && ("/" + command).startsWith(query),
+      )
+    : [];
+}
+export const openClawChatViewOptions = Atom.family((_key: string) =>
+  Atom.make<OpenClawChatViewOptions>({ layout: "document", activityMode: "compact" }).pipe(
+    Atom.keepAlive,
+  ),
+);
+type AttachmentChange =
+  | { kind: "add" | "replace"; row: AttachmentChoice }
+  | { kind: "remove"; id: string };
+const emptyAttachmentDraft: readonly AttachmentChoice[] = [];
+const attachmentDrafts = Atom.make<ReadonlyMap<string, readonly AttachmentChoice[]>>(
+  new Map(),
+).pipe(Atom.keepAlive);
+export const openClawAttachmentDraft = Atom.family((key: string) =>
+  Atom.writable(
+    (get) => get(attachmentDrafts).get(key) ?? emptyAttachmentDraft,
+    (ctx, change: AttachmentChange) => {
+      const current = ctx.get(attachmentDrafts);
+      const rows = current.get(key) ?? emptyAttachmentDraft;
+      if (
+        change.kind !== "add" &&
+        !rows.some((row) => row.id === (change.kind === "remove" ? change.id : change.row.id))
+      )
+        return;
+      const updated =
+        change.kind === "remove"
+          ? rows.filter((row) => row.id !== change.id)
+          : change.kind === "add"
+            ? [...rows, change.row]
+            : rows.map((row) => (row.id === change.row.id ? change.row : row));
+      const next = new Map(current);
+      if (updated.length) next.set(key, updated);
+      else next.delete(key);
+      ctx.set(attachmentDrafts, next);
+    },
+  ),
+);
+
+export const projectBotDispatchMessages = {
+  thread: msg("Open an existing project thread to send to a bot."),
+  offline: msg("Environment offline"),
+  readOnly: msg("Limited permissions"),
+  editing: msg("Open a Bot conversation from a text draft before sending."),
+  loading: msg("Loading…"),
+  unavailable: msg("Bot recipients are unavailable. Reconnect or select them again."),
+  room: msg("OpenClaw bot collaboration is not enabled on this environment."),
+  attachments: msg("Update this host to send attachments to a bot."),
+} satisfies Record<NonNullable<ReturnType<typeof projectBotDispatchBlock>>, ReturnType<typeof msg>>;
+
 export function makeOpenClawComposerRequests() {
-  const requests = new Map<string, { text: string; requestId: string; sending: boolean }>();
+  const requests = new Map<
+    string,
+    {
+      signature: string;
+      requestId: string;
+      sending: boolean;
+      attachments?: readonly ChatAttachment[];
+    }
+  >();
+  const finish = (key: string, requestId: string, delivered: boolean) => {
+    const request = requests.get(key);
+    if (request?.requestId !== requestId) return;
+    if (delivered) requests.delete(key);
+    else request.sending = false;
+  };
   return {
-    begin(key: string, text: string, newId: () => string) {
+    begin(key: string, signature: string, newId: () => string) {
       const previous = requests.get(key);
       if (previous?.sending) return null;
-      const requestId = previous?.text === text ? previous.requestId : newId();
-      requests.set(key, { text, requestId, sending: true });
-      return requestId;
+      const request =
+        previous?.signature === signature
+          ? previous
+          : { signature, requestId: newId(), sending: false };
+      request.sending = true;
+      requests.set(key, request);
+      return request.requestId;
     },
-    finish(key: string, requestId: string, delivered: boolean) {
-      const previous = requests.get(key);
-      if (previous?.requestId !== requestId) return;
-      if (delivered) requests.delete(key);
-      else requests.set(key, { ...previous, sending: false });
+    prepared(key: string, requestId: string) {
+      const request = requests.get(key);
+      return request?.requestId === requestId ? request.attachments : undefined;
+    },
+    keepPrepared(key: string, requestId: string, attachments: readonly ChatAttachment[]) {
+      const request = requests.get(key);
+      if (request?.requestId === requestId) request.attachments = attachments;
+    },
+    finish,
+    async run(
+      key: string,
+      requestId: string,
+      dispatch: (accepted: () => void) => Promise<void>,
+      settled: () => void,
+    ) {
+      let delivered = false;
+      try {
+        await dispatch(() => {
+          delivered = true;
+        });
+      } finally {
+        finish(key, requestId, delivered);
+        settled();
+      }
     },
   };
 }
@@ -214,21 +328,24 @@ export function editOpenClawDraft(
   previous: OpenClawMessageDraft | null | undefined,
   next: OpenClawMessageDraft,
 ): OpenClawMessageDraft | null {
-  if (!next.text) return null;
-  if (previous?.text === next.text) return previous;
+  if (!next.text && !next.reply) return null;
+  if (previous?.text === next.text && previous.reply?.id === next.reply?.id) return previous;
   return { ...next, sessionId: previous ? previous.sessionId : next.sessionId };
 }
 
 export function prepareOpenClawDraft(
   draft: OpenClawMessageDraft | null | undefined,
   session: Pick<typeof OpenClawChat.Type, "sessionId"> | null | undefined,
+  attachments: readonly ChatAttachment[] = [],
 ) {
-  if (!draft || !session || !draft.text.trim()) return null;
+  if (!draft || !session || (!draft.text.trim() && !attachments.length)) return null;
   if (draft.sessionId !== session.sessionId) return { kind: "review" } as const;
   return {
     kind: "send" as const,
     requestId: draft.requestId,
     text: draft.text.trim(),
+    ...(attachments.length ? { attachments } : {}),
+    ...(draft.reply ? { replyToId: draft.reply.id } : {}),
     ...(draft.sessionId === null ? {} : { sessionId: draft.sessionId }),
   };
 }
@@ -241,7 +358,19 @@ export function reduceOpenClawChat(
   if (!current) return null;
   const prior = current.liveReplies.find((reply) => reply.runId === update.runId);
   const text = ((update.replace ? "" : (prior?.text ?? "")) + update.text).slice(-128_000);
-  const next = { runId: update.runId, text };
+  const next = {
+    ...prior,
+    runId: update.runId,
+    text,
+    ...(update.text &&
+      prior?.activity?.some((item) => item.kind === "thinking") &&
+      !prior.thinkingEndedAt &&
+      update.observedAt != null && { thinkingEndedAt: update.observedAt }),
+    ...(!prior?.startedAt && update.startedAt != null && { startedAt: update.startedAt }),
+    ...(update.activity && {
+      activity: mergeOpenClawLiveActivity(prior?.activity ?? [], update.activity),
+    }),
+  };
   return {
     ...current,
     active: true,
@@ -252,4 +381,44 @@ export function reduceOpenClawChat(
       ? current.liveReplies.map((reply) => (reply === prior ? next : reply))
       : [...current.liveReplies, next],
   };
+}
+
+export function suggestedOpenClawId(
+  name: string,
+  fallback: string,
+  agents: readonly { id: string }[],
+) {
+  if (!name.trim()) return "";
+  const derive = (value: string) =>
+    value
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64) || fallback;
+  return deriveAvailableInstanceId(derive, name, new Set(agents.map((agent) => agent.id)));
+}
+
+export function hasSavedOpenClawCredential(
+  directory: { url: string | null; auth: string | null; hasSavedCredential?: boolean },
+  url: string,
+  auth: string,
+) {
+  if (!directory.hasSavedCredential || !directory.url || auth !== directory.auth) return false;
+  try {
+    return new URL(url).href === new URL(directory.url).href;
+  } catch {
+    return false;
+  }
+}
+
+export function openClawEnvironmentLabel(
+  host: { environmentId: string; label: string },
+  hosts: ReadonlyArray<{ environmentId: string; label: string }>,
+) {
+  const duplicate = hosts.some(
+    (other) => other.environmentId !== host.environmentId && other.label === host.label,
+  );
+  return duplicate ? host.label + " · " + host.environmentId.slice(0, 6) : host.label;
 }

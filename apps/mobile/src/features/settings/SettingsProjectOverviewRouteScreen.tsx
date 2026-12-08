@@ -5,14 +5,7 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import * as Dialog from "../../components/ui/Dialog";
-import { useAtomValue } from "@effect/atom-react";
-import { scopedProjectKey } from "../../lib/scopedEntities";
-import { visibleBotThreadProjects } from "../../state/threads";
-import {
-  AuthOrchestrationOperateScope,
-  offersBots,
-  type ProjectCustomGroup,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ProjectCustomGroup } from "@t3tools/contracts";
 import { buildCustomProjectGroups } from "@t3tools/client-runtime/state/custom-project-groups";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import {
@@ -30,7 +23,7 @@ import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { projectEnvironment } from "../../state/projects";
-import { useProjects, useThreadShells, useServerConfigs } from "../../state/entities";
+import { useProjects, useThreadShells } from "../../state/entities";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
@@ -155,11 +148,6 @@ function ProjectOverviewContent(props: {
   const gt = useGT();
   const { isRemoving, setIsRemoving, startRemoval, finishRemoval } = props;
   const representative = props.members[0]!;
-  const configs = useServerConfigs();
-  const visibleBots = useAtomValue(visibleBotThreadProjects);
-  const botProjects = props.members
-    .filter((p) => offersBots(configs.get(p.environmentId)))
-    .map((p) => scopedProjectKey(p.environmentId, p.id));
   const displayName = deriveProjectGroupLabel({
     groupKey: props.group.key,
     representative,
@@ -467,25 +455,6 @@ function ProjectOverviewContent(props: {
         </SettingsSection>
       ) : null}
 
-      {botProjects.length > 0 && (
-        <SettingsSection title={gt("Bots")}>
-          <SettingsSwitchRow
-            icon="robot"
-            label={gt("Show bot threads")}
-            value={botProjects.every((key) => visibleBots.has(key))}
-            onValueChange={(show) => {
-              appAtomRegistry.update(visibleBotThreadProjects, (current) => {
-                const next = new Set(current);
-                for (const key of botProjects) {
-                  if (show) next.add(key);
-                  else next.delete(key);
-                }
-                return next;
-              });
-            }}
-          />
-        </SettingsSection>
-      )}
       {canOrganize ? (
         <SettingsSection title={gt("Organize")}>
           <SettingsSwitchRow

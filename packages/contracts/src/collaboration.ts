@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { OpenClawAgentRef, OpenClawMediaPart, ProjectBotSessionSidebar } from "./openClaw.ts";
+import {
+  OpenClawInputAttachments,
+  OpenClawAgentRef,
+  OpenClawMediaPart,
+  ProjectBotSessionSidebar,
+} from "./openClaw.ts";
+import { ChatAttachment } from "./chatAttachment.ts";
 
 const Id = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 const Text = TrimmedNonEmptyString.check(Schema.isMaxLength(32_000));
@@ -14,6 +20,25 @@ export const CollaborationAgentRef = Schema.Struct({
   ...OpenClawAgentRef.fields,
 });
 export type CollaborationAgentRef = typeof CollaborationAgentRef.Type;
+
+export const CollaborationReplies = Schema.Union([
+  Schema.Struct({ kind: Schema.Literals(["all", "mentions"]) }),
+  Schema.Struct({ kind: Schema.Literal("lead"), agent: CollaborationAgentRef }),
+]);
+export type CollaborationReplies = typeof CollaborationReplies.Type;
+export const CollaborationSettings = Schema.Struct({
+  purpose: Schema.String.check(Schema.isMaxLength(500)),
+  context: Schema.String.check(Schema.isMaxLength(2400)),
+  replies: CollaborationReplies,
+  autoDispatch: Schema.Boolean,
+});
+export type CollaborationSettings = typeof CollaborationSettings.Type;
+export const defaultCollaborationSettings: CollaborationSettings = {
+  purpose: "",
+  context: "",
+  replies: { kind: "mentions" },
+  autoDispatch: true,
+};
 
 export const CollaborationMemberMode = Schema.Literals(["mention", "follow", "silent", "paused"]);
 export type CollaborationMemberMode = typeof CollaborationMemberMode.Type;
@@ -40,8 +65,32 @@ export const CollaborationRoom = Schema.Struct({
   members: Schema.Array(CollaborationMember),
   lastMessage: NullableString,
   sidebar: Optional(ProjectBotSessionSidebar),
+  settings: Optional(CollaborationSettings),
+  settingsVersion: Optional(Schema.Int),
 });
 export type CollaborationRoom = typeof CollaborationRoom.Type;
+
+export function collaborationRecipients(
+  room: Pick<CollaborationRoom, "members" | "settings">,
+  mentions: readonly string[],
+  useRoomDefault = true,
+  authorId?: string,
+) {
+  const targets = new Set(mentions);
+  const replies = room.settings?.replies;
+  return room.members
+    .filter((member) => {
+      if (member.mode === "paused" || member.id === authorId) return false;
+      if (targets.size || !useRoomDefault) return targets.has(member.id);
+      if (replies?.kind !== "lead") return replies?.kind === "all";
+      return (
+        member.agent.environmentId === replies.agent.environmentId &&
+        member.agent.bindingId === replies.agent.bindingId &&
+        member.agent.agentId === replies.agent.agentId
+      );
+    })
+    .map((member) => member.id);
+}
 
 const CollaborationBotAuthor = Schema.Struct({
   kind: Schema.Literal("bot"),
@@ -69,6 +118,8 @@ export const CollaborationMessage = Schema.Struct({
   text: Schema.String,
   mentions: Schema.Array(Id),
   attachments: Optional(Schema.Array(OpenClawMediaPart)),
+  uploads: Optional(Schema.Array(ChatAttachment)),
+  replyToId: Optional(Id),
 });
 export type CollaborationMessage = typeof CollaborationMessage.Type;
 
@@ -84,14 +135,18 @@ export const CollaborationProposal = Schema.Struct({
   resolvedAt: Schema.NullOr(At),
   runId: NullableString,
   detail: NullableString,
+  dispatchedInstruction: Optional(NullableString),
 });
 export type CollaborationProposal = typeof CollaborationProposal.Type;
 
 export const CollaborationDirectory = Schema.Struct({
   rooms: Schema.Array(CollaborationRoom),
+  roomControls: Optional(Schema.Boolean),
   linkedEnvironmentIds: Optional(Schema.Array(EnvironmentId)),
   channel: Schema.Struct({
     state: Schema.Literals(["ready", "missing", "offline", "unsupported"]),
+    uploads: Optional(Schema.Boolean),
+    stop: Optional(Schema.Boolean),
     detail: NullableString,
   }),
 });
@@ -107,6 +162,10 @@ export const CollaborationLiveReply = Schema.Struct({
   id: Id,
   author: CollaborationBotAuthor,
   text: Schema.String,
+  startedAt: Optional(Schema.Number),
+  activityAt: Optional(Schema.Number),
+  tool: Optional(Schema.String),
+  canStop: Optional(Schema.Boolean),
 });
 export type CollaborationLiveReply = typeof CollaborationLiveReply.Type;
 export const CollaborationRoomSnapshot = Schema.Struct({
@@ -140,6 +199,7 @@ export const CollaborationCommand = Schema.Union([
     title: Title,
     projectId: Schema.NullOr(ProjectId),
     agents: Members,
+    settings: Optional(CollaborationSettings),
   }),
   Schema.Struct({
     kind: Schema.Literal("attach"),
@@ -147,6 +207,7 @@ export const CollaborationCommand = Schema.Union([
     threadId: ThreadId,
     agents: Members,
     text: Optional(Text),
+    attachments: Optional(OpenClawInputAttachments),
   }),
   Schema.Struct({
     kind: Schema.Literal("add"),
@@ -166,13 +227,29 @@ export const CollaborationCommand = Schema.Union([
     mode: CollaborationMemberMode,
   }),
   Schema.Struct({ kind: Schema.Literal("rename"), ...RoomTarget, title: Title }),
+  Schema.Struct({
+    kind: Schema.Literal("configure"),
+    ...RoomTarget,
+    ...Request,
+    settings: CollaborationSettings,
+    expectedVersion: Schema.Int,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("stop"),
+    ...RoomTarget,
+    ...Request,
+    memberId: Optional(Id),
+  }),
   Schema.Struct({ kind: Schema.Literal("archive"), ...RoomTarget, archived: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("settle"), ...RoomTarget, settled: Schema.Boolean }),
   Schema.Struct({
     kind: Schema.Literal("send"),
     ...RoomTarget,
     ...Request,
-    text: Text,
+    text: Schema.String.check(Schema.isMaxLength(32_000)),
+    attachments: Optional(OpenClawInputAttachments),
+    replyToId: Optional(Id),
+    expectedSettingsVersion: Optional(Schema.Int),
     mentions: Schema.Array(Id).check(Schema.isMaxLength(16)),
   }),
 ]);
@@ -194,6 +271,7 @@ export const CollaborationDecision = Schema.Struct({
   proposalId: Id,
   workerThreadId: ThreadId,
   instruction: Text,
+  editedInstruction: Optional(Text),
   decision: Schema.Literals(["approve", "reject"]),
 });
 export type CollaborationDecision = typeof CollaborationDecision.Type;

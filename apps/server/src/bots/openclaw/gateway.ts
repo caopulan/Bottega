@@ -58,6 +58,12 @@ function endpoint(value: string, consolePage: boolean) {
   }
   return url.href;
 }
+export function gatewayHealthUrl(value: string) {
+  const url = new URL(endpoint(value, false));
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  url.pathname = "/healthz";
+  return url;
+}
 const publicBytes = (pem: string) => {
   const x = NodeCrypto.createPublicKey(pem).export({ format: "jwk" }).x;
   if (!x) throw new Error("Invalid Ed25519 identity");
@@ -118,7 +124,9 @@ export function mapGatewayError(error: unknown): OpenClawError {
           ? "conflict"
           : /not.found|unknown session|unknown agent|chat for this run is unavailable/.test(text)
             ? "missing"
-            : /unknown.method|not.supported|method.not.found/.test(text)
+            : /unknown.method|not.supported|method.not.found|enable the t3 collaboration channel|t3 discussion channel requires verified openclaw/.test(
+                  text,
+                )
               ? "unsupported"
               : /invalid.request|invalid.param/.test(text)
                 ? "invalid"
@@ -174,8 +182,10 @@ export async function connectGateway(
   let current = true;
   let state: typeof OpenClawDirectory.Type.state = "connecting";
   let detail: string | null = null;
+  let pairingRequestId: string | null = null;
   let scopes: readonly string[] = [];
   let methods = new Set<string>();
+  let attachmentLimits: { maxBytes: number; maxImageBytes: number; maxPayload: number } | undefined;
   let panelEvents: string[] = [];
   let epoch = 0;
   const selected = new Map<string, { agentId: string; key: string; count: number }>();
@@ -265,9 +275,13 @@ export async function connectGateway(
       releaseSubscriptions();
       coordinator = new GatewaySessionMessageSubscriptionCoordinator(client);
       state = "ready";
+      pairingRequestId = null;
       detail = null;
       scopes = hello.auth?.scopes ?? token?.scopes ?? [];
       methods = new Set(hello.features.methods);
+      attachmentLimits = hello.policy.attachments
+        ? { ...hello.policy.attachments, maxPayload: hello.policy.maxPayload }
+        : undefined;
       panelEvents = hello.features.events.filter(isPanelEvent);
       if (methods.has("sessions.subscribe"))
         void client.request("sessions.subscribe", {}).catch(() => undefined);
@@ -293,7 +307,8 @@ export async function connectGateway(
         /^[A-Za-z0-9_-]{1,128}$/.test(details.requestId)
           ? details.requestId
           : null;
-      detail = requestId ? failure.message + " " + requestId : failure.message;
+      pairingRequestId = state === "pairing" ? requestId : null;
+      detail = failure.message;
       notify();
     },
     onClose: () => {
@@ -312,6 +327,12 @@ export async function connectGateway(
   client.start();
   return {
     binding,
+    supports(method: string) {
+      return state === "ready" && methods.has(method);
+    },
+    get attachmentLimits() {
+      return attachmentLimits;
+    },
     get scopes() {
       return scopes;
     },
@@ -333,6 +354,9 @@ export async function connectGateway(
         url: binding.url,
         consoleUrl: consoleUrl.href,
         publicConsoleUrl: binding.publicConsoleUrl,
+        hasSavedCredential: !!binding.credential || !!token?.token,
+        ...(state === "pairing" && pairingRequestId ? { pairingRequestId } : {}),
+        chatAttachments: state === "ready" && methods.has("chat.send"),
         canCreateAgent:
           state === "ready" && methods.has("agents.create") && openClawAllows(scopes, "admin"),
         detail,
@@ -407,6 +431,13 @@ export async function connectGateway(
       if (!canRequestGatewayMethod(methods, method))
         throw new OpenClawError({ reason: "unsupported" });
       return client.request<unknown>(method, params, options).catch((cause) => {
+        if (
+          method === "sessions.compact" &&
+          typeof params.expectedSessionId === "string" &&
+          cause instanceof Error &&
+          /unexpected property ['"]expectedSessionId['"]/i.test(cause.message)
+        )
+          throw new OpenClawError({ reason: "unsupported" });
         const error = mapGatewayError(cause);
         if (
           isOpenClawSessionFileMethod(method) &&

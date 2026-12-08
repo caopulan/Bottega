@@ -1535,14 +1535,6 @@ function ScheduledTaskEditorForm({
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const supportsBots = offersBots(environment?.serverConfig);
-  const botOptions = useEnvironmentQuery(
-    supportsBots && selectedProjectId
-      ? serverEnvironment.botsDirectory({
-          environmentId,
-          input: { projectId: selectedProjectId as ProjectId, limit: 50 },
-        })
-      : null,
-  );
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
   const automaticBaseRef = draft.workspaceMode === "worktree" && !draft.baseRef.trim();
   const automaticBaseRefs = usePaginatedBranches({
@@ -1816,34 +1808,20 @@ function ScheduledTaskEditorForm({
             />
           </Field>
 
-          {supportsBots && (
-            <Field label={gt("Bot destination")} htmlFor="scheduled-task-bot">
-              <Select
-                value={draft.botId ?? ""}
-                onValueChange={(v) =>
-                  setDraft((current) => ({
-                    ...unbindDraftFromThread(current),
-                    threadMode: "new_thread",
-                    botId: v || null,
-                  }))
-                }
-              >
-                <SelectTrigger id="scheduled-task-bot" size="sm">
-                  <SelectValue>
-                    {botOptions.data?.bots.find((b) => b.id === draft.botId)?.name ??
-                      (draft.botId || gt("Use thread destination"))}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="">{gt("Use thread destination")}</SelectItem>
-                  {botOptions.data?.bots.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {b.name}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </Field>
+          {supportsBots && draft.botId && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setDraft((current) => ({
+                  ...unbindDraftFromThread(current),
+                  threadMode: "new_thread",
+                  botId: null,
+                }))
+              }
+            >
+              {gt("Use thread destination")}
+            </Button>
           )}
           {!draft.botId && (
             <ScheduledTaskDestination

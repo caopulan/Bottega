@@ -736,6 +736,7 @@ export const ServerConfig = Schema.Struct({
   bots: Schema.optionalKey(Schema.Boolean),
   botWorkspaces: Schema.optionalKey(Schema.Boolean),
   openClawBots: Schema.optionalKey(Schema.Boolean),
+  openClawConversationControls: Schema.optionalKey(Schema.Boolean),
   openClawCollaboration: Schema.optionalKey(Schema.Boolean),
   botChatSessions: Schema.optionalKey(Schema.Boolean),
   botChatWorkspaces: Schema.optionalKey(Schema.Boolean),

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 import { EnvironmentId, ThreadId, type CollaborationMessage } from "@t3tools/contracts";
@@ -195,11 +195,12 @@ it("renders legacy messages, tools and streaming Markdown through the conversati
   await expect.element(screen.getByText("Session reset")).toBeVisible();
   await expect.element(screen.getByText("new", { exact: true })).toBeVisible();
   const tool = screen.getByRole("button", { name: /Read report.*Failed/ });
-  await expect.element(tool).toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(tool);
+  await expect.element(tool).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText("Only in the result")).toBeVisible();
-  await userEvent.keyboard("{Enter}");
+  await userEvent.click(tool);
   await expect.element(tool).toHaveAttribute("aria-expanded", "false");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(tool).toHaveAttribute("aria-expanded", "true");
 });
 
 it("keeps the Room Bot's author and visible text while replacing a partial with its final reply", async () => {
@@ -238,4 +239,78 @@ it("keeps the Room Bot's author and visible text while replacing a partial with 
   );
   await expect.element(screen.getByText("Finished answer")).toBeVisible();
   expect(screen.getByText("First words").query()).toBeNull();
+});
+
+it("shows the running assistant before its first text and quotes a persisted Gateway entry", async () => {
+  const replies: string[] = [];
+  await using screen = await render(
+    <OpenClawTranscript
+      botLabel="Researcher"
+      activeRunIds={["run"]}
+      messages={[
+        {
+          id: "ui:user:0",
+          sourceMessageId: "gateway-user",
+          role: "user",
+          text: "Review my change",
+          at: 0,
+        },
+        {
+          id: "ui:bot:0",
+          sourceMessageId: "gateway-bot",
+          replyToId: "gateway-user",
+          role: "assistant",
+          text: "I will review it.",
+          at: 0,
+        },
+      ]}
+      onReply={(row) => {
+        if (row.sourceMessageId) replies.push(row.sourceMessageId);
+      }}
+    />,
+  );
+  await expect.element(screen.getByRole("status")).toBeVisible();
+  expect(screen.getByRole("status").element().textContent).toContain("Working");
+  await userEvent.click(screen.getByRole("button", { name: "Reply to Researcher" }));
+  expect(replies).toEqual(["gateway-bot"]);
+  await userEvent.click(screen.getByRole("button", { name: "Review my change" }));
+  expect(screen.container.querySelector('[data-bot-source="gateway-user"]')).not.toBeNull();
+});
+
+it("displays image attachments inline and opens their gallery", async () => {
+  const image = new URL("../../mcp/logos/openclaw.png?no-inline", import.meta.url).href;
+  await using screen = await render(
+    <OpenClawTranscript
+      botLabel="Researcher"
+      messages={[
+        {
+          id: "response",
+          role: "assistant",
+          at: 0,
+          text: "",
+          presentation: {
+            kind: "content",
+            parts: [
+              {
+                type: "image",
+                name: "First diagram",
+                mimeType: "image/png",
+                reference: { kind: "external", url: image },
+              },
+              {
+                type: "image",
+                name: "Second diagram",
+                mimeType: "image/png",
+                reference: { kind: "external", url: image },
+              },
+            ],
+          },
+        },
+      ]}
+    />,
+  );
+  await expect.element(screen.getByRole("img", { name: "First diagram" })).toBeVisible();
+  await expect.element(screen.getByRole("img", { name: "Second diagram" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Open Second diagram" }));
+  await expect.element(page.getByRole("dialog")).toBeVisible();
 });

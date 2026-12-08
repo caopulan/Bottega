@@ -145,10 +145,34 @@ function AgentSkills({ target }: { target: Target }) {
   );
   const change = useClawMutation(target.env, serverEnvironment.openClawManage);
   const [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const available = change.allowed && openClawAllows(target.scopes, "admin");
   return (
     <section className="grid gap-3">
       <h2 className="text-lg font-semibold">{gt("Skills")}</h2>
+      <Input
+        aria-label={gt("Search skills")}
+        placeholder={gt("Search skills")}
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      {query.data?.customSelection !== undefined && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span>
+            {query.data.customSelection ? gt("Custom skill selection") : gt("Inherited skills")}
+          </span>
+          {query.data.customSelection && available && (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!change.online || change.busy}
+              onClick={() => void change.submit({ ...target.agent, kind: "inheritSkills" })}
+            >
+              {gt("Restore inherited skills")}
+            </Button>
+          )}
+        </div>
+      )}
       <ClawNotice
         message={
           query.error ||
@@ -160,58 +184,64 @@ function AgentSkills({ target }: { target: Target }) {
               : null)
         }
       />
-      {query.data?.skills.map((skill) => (
-        <div key={skill.key} className="divide-y divide-border rounded-xl border border-border">
-          <div className="flex items-start gap-3 p-3">
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-start gap-2 text-start"
-              aria-expanded={selected === skill.key}
-              onClick={() => setSelected(selected === skill.key ? null : skill.key)}
-            >
-              {selected === skill.key ? (
-                <ChevronDownIcon className="mt-0.5 size-4 shrink-0" />
-              ) : (
-                <ChevronRightIcon className="mt-0.5 size-4 shrink-0" />
-              )}
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{skill.name}</span>
-                {skill.description && (
-                  <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                    {skill.description}
-                  </span>
-                )}
-              </span>
-            </button>
-            {available ? (
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={change.busy || !!query.error}
-                onClick={() =>
-                  void change.submit({
-                    kind: "enableSkill",
-                    ...target.agent,
-                    key: skill.key,
-                    enabled: !skill.enabled,
-                  })
-                }
+      {query.data?.skills
+        .filter((skill) =>
+          (skill.name + " " + skill.description)
+            .toLowerCase()
+            .includes(search.trim().toLowerCase()),
+        )
+        .map((skill) => (
+          <div key={skill.key} className="divide-y divide-border rounded-xl border border-border">
+            <div className="flex items-start gap-3 p-3">
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-start gap-2 text-start"
+                aria-expanded={selected === skill.key}
+                onClick={() => setSelected(selected === skill.key ? null : skill.key)}
               >
-                {skill.enabled ? gt("Disable") : gt("Enable")}
-              </Button>
-            ) : (
-              <span className="text-xs text-muted-foreground">
-                {skill.enabled ? gt("Enabled") : gt("Disabled")}
-              </span>
+                {selected === skill.key ? (
+                  <ChevronDownIcon className="mt-0.5 size-4 shrink-0" />
+                ) : (
+                  <ChevronRightIcon className="mt-0.5 size-4 shrink-0" />
+                )}
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium">{skill.name}</span>
+                  {skill.description && (
+                    <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {skill.description}
+                    </span>
+                  )}
+                </span>
+              </button>
+              {available ? (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={change.busy || !!query.error}
+                  onClick={() =>
+                    void change.submit({
+                      kind: "enableSkill",
+                      ...target.agent,
+                      key: skill.key,
+                      enabled: !skill.enabled,
+                    })
+                  }
+                >
+                  {skill.enabled ? gt("Disable") : gt("Enable")}
+                </Button>
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  {skill.enabled ? gt("Enabled") : gt("Disabled")}
+                </span>
+              )}
+            </div>
+            {selected === skill.key && (
+              <div className="p-3">
+                <AgentFile target={target} file={{ kind: "skill", key: skill.key }} />
+              </div>
             )}
           </div>
-          {selected === skill.key && (
-            <div className="p-3">
-              <AgentFile target={target} file={{ kind: "skill", key: skill.key }} />
-            </div>
-          )}
-        </div>
-      ))}
+        ))}
     </section>
   );
 }

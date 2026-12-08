@@ -1,10 +1,14 @@
-import { OpenClawMediaPart } from "@t3tools/contracts";
+import { OpenClawMediaPart, PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+// OpenClaw accepts 25 MiB frames. Leave space for the room prompt and file metadata alongside base64.
+export const ROOM_UPLOAD_CONTENT_LIMIT = 25 * 1024 * 1024 - 512 * 1024;
 export const DiscussionCapability = Schema.Struct({
   version: Schema.Literal(1),
   policy: Schema.Literal("text-only"),
   agentTools: Schema.optionalKey(Schema.Literal(true)),
+  uploads: Schema.optionalKey(Schema.Literal(true)),
+  stop: Schema.optionalKey(Schema.Literal(true)),
 });
 export const DiscussionInput = Schema.Struct({
   deliveryId: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
@@ -13,6 +17,16 @@ export const DiscussionInput = Schema.Struct({
   title: Schema.String.check(Schema.isMaxLength(200)),
   text: Schema.String.check(Schema.isMaxLength(48_000)),
   workerLinked: Schema.Boolean,
+  attachments: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        type: Schema.Literals(["image", "file"]),
+        mimeType: Schema.String.check(Schema.isMaxLength(100)),
+        fileName: Schema.String.check(Schema.isMaxLength(255)),
+        content: Schema.String.check(Schema.isMaxLength(ROOM_UPLOAD_CONTENT_LIMIT)),
+      }),
+    ).check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS)),
+  ),
 });
 export type DiscussionInput = typeof DiscussionInput.Type;
 export const AgentRoomInput = Schema.Struct({
@@ -31,6 +45,7 @@ export const RoomDeliveryInput = Schema.Union([
 ]);
 export type RoomDeliveryInput = typeof RoomDeliveryInput.Type;
 export const DiscussionResult = Schema.Struct({
+  stopped: Schema.optionalKey(Schema.Boolean),
   policy: Schema.Literal("text-only"),
   agentId: Schema.String,
   sessionKey: Schema.String,
@@ -51,6 +66,8 @@ export const RoomDeliveryResult = Schema.Union([
 ]);
 export type RoomDeliveryResult = typeof RoomDeliveryResult.Type;
 export const DiscussionPeerRoster = Schema.Struct({
+  uploads: Schema.optionalKey(Schema.Boolean),
+  stop: Schema.optionalKey(Schema.Boolean),
   bindingId: Schema.String,
   agents: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
 });
@@ -69,6 +86,10 @@ export const DiscussionProgress = Schema.NullOr(
   Schema.Struct({
     ...DiscussionProgressTarget.fields,
     text: Schema.String.check(Schema.isMaxLength(32_000)),
+    startedAt: Schema.optionalKey(Schema.Number),
+    activityAt: Schema.optionalKey(Schema.Number),
+    tool: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+    canStop: Schema.optionalKey(Schema.Boolean),
   }),
 );
 export type DiscussionProgress = typeof DiscussionProgress.Type;
@@ -77,3 +98,8 @@ export const DiscussionPeerProgress = Schema.Struct({
   target: DiscussionProgressTarget,
 });
 export const DiscussionPeerProgressResult = Schema.Struct({ progress: DiscussionProgress });
+
+export const DiscussionStopReceipt = Schema.Struct({
+  stopped: Schema.Boolean,
+  text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(32000))),
+});
