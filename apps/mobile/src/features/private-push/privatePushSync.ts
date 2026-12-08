@@ -2,6 +2,7 @@ import type {
   ApnsEnvironment,
   EnvironmentId,
   PrivatePushDeviceRegisterInput,
+  PrivatePushCategories,
   PrivatePushDeviceRegisterResult,
 } from "@t3tools/contracts";
 
@@ -21,9 +22,36 @@ export interface PrivatePushTokenBundle {
 
 export interface PrivatePushPreferencesInput {
   readonly botMessagesEnabled: boolean;
+  readonly categories?: PrivatePushCategories;
+  readonly categoriesRevision?: number;
+  readonly privateAlertsEnabled?: boolean;
   readonly liveActivitiesEnabled: boolean;
   readonly widgetsEnabled: boolean;
 }
+
+function alertsEnabled(preferences: PrivatePushPreferencesInput) {
+  if (preferences.privateAlertsEnabled !== undefined) return preferences.privateAlertsEnabled;
+  return preferences.categories
+    ? Object.values(preferences.categories).some(Boolean)
+    : preferences.botMessagesEnabled;
+}
+
+export const DEFAULT_PRIVATE_PUSH_CATEGORIES: PrivatePushCategories = {
+  botMessages: true,
+  threadAttention: true,
+  threadCompletion: true,
+  collaborationRooms: true,
+  usageLimits: true,
+  agentNotifications: true,
+};
+export const DISABLED_PRIVATE_PUSH_CATEGORIES: PrivatePushCategories = {
+  botMessages: false,
+  threadAttention: false,
+  threadCompletion: false,
+  collaborationRooms: false,
+  usageLimits: false,
+  agentNotifications: false,
+};
 
 export interface PrivatePushStatusCopy {
   readonly working: string;
@@ -34,6 +62,7 @@ export interface PrivatePushStatusCopy {
 }
 
 export interface PrivatePushSyncSnapshot {
+  readonly deviceId?: string;
   readonly configuredServerCount: number;
   readonly connectedDirectCount: number;
   readonly hasWidgetPushToken: boolean;
@@ -146,7 +175,7 @@ export function createPrivatePushSyncController(deps: {
           apsEnvironment: input.apsEnvironment,
           iosMajorVersion: input.iosMajorVersion,
           appVersion: input.appVersion,
-          alertToken: input.preferences.botMessagesEnabled ? input.tokens.alertToken : null,
+          alertToken: alertsEnabled(input.preferences) ? input.tokens.alertToken : null,
           widgetPushToken: input.tokens.widgetPushToken,
           widgetKinds: [...input.tokens.widgetKinds],
           liveActivityPushToStartToken: null,
@@ -155,6 +184,10 @@ export function createPrivatePushSyncController(deps: {
           // Older servers use alertsEnabled for session alerts.
           alertsEnabled: false,
           botMessagesEnabled: input.preferences.botMessagesEnabled,
+          ...(input.preferences.categories ? { categories: input.preferences.categories } : {}),
+          ...(input.preferences.categoriesRevision !== undefined
+            ? { categoriesRevision: input.preferences.categoriesRevision }
+            : {}),
           liveActivitiesEnabled: input.preferences.liveActivitiesEnabled,
           widgetsEnabled: input.preferences.widgetsEnabled,
         };
@@ -224,11 +257,12 @@ export function createPrivatePushSyncController(deps: {
       ).length;
 
       return {
+        deviceId: input.deviceId,
         configuredServerCount,
         connectedDirectCount: input.connectedDirectEnvironments.length,
         hasWidgetPushToken: Boolean(input.tokens.widgetPushToken),
         hasLiveActivityUpdateToken: Boolean(input.tokens.liveActivityUpdateToken),
-        hasAlertToken: Boolean(input.preferences.botMessagesEnabled && input.tokens.alertToken),
+        hasAlertToken: Boolean(alertsEnabled(input.preferences) && input.tokens.alertToken),
         lastSyncedAt: syncedAny ? input.nowMs : null,
         lastError,
       };

@@ -117,6 +117,9 @@ import {
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
+import * as PrivatePushService from "../privatePush/PrivatePushService.ts";
+import { NotificationToolkit } from "./toolkits/message/notificationTools.ts";
+import * as NotificationHandlers from "./toolkits/message/notificationHandlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
@@ -1451,6 +1454,10 @@ const layerBotToolkit = toolkitRegistration(BotToolkit, BotHandlers.layer).pipe(
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
+export const layerNotificationToolkit = toolkitRegistration(
+  NotificationToolkit,
+  NotificationHandlers.layer,
+).pipe(Layer.provide(PrivatePushService.agentNotificationSenderLayer));
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
@@ -1559,6 +1566,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerNotificationToolkit,
 );
 
 const layerToolExposure = Layer.effect(

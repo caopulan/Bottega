@@ -1,6 +1,13 @@
 import {
   PrivatePushRpcError,
+  privatePushBotKey,
+  type PrivatePushBotIdentity,
+  type PrivatePushSetMutedBotInput,
+  type PrivatePushSetDeviceCategoriesInput,
   type AuthSessionId,
+  type PrivatePushCategory,
+  type PrivateAlertNotificationData,
+  type ThreadId,
   type PrivatePushApnsConfigInput,
   type PrivatePushDeviceRegisterInput,
   type PrivatePushDeviceRegisterResult,
@@ -10,6 +17,8 @@ import {
   type PrivateWidgetSnapshotResponse,
   type PrivateWidgetTokenUpdateInput,
 } from "@t3tools/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- APNs collapse identifiers must fit in 64 bytes.
+import * as NodeCrypto from "node:crypto";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -48,11 +57,32 @@ const HEX_TOKEN_PATTERN = /^[0-9a-fA-F]{32,512}$/;
 const WIDGET_PUSH_MIN_INTERVAL_MS = 60_000;
 // Avoid hammering ActivityKit on rapid streaming edits when attention list hasn't changed.
 const LIVE_ACTIVITY_UPDATE_MIN_INTERVAL_MS = 15_000;
-const BOT_PUSH_LIFETIME_MS = 24 * 60 * 60 * 1000;
-const botPayloadJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
-const decodeBotPayload = Schema.decodeUnknownOption(botPayloadJson);
-const encodeBotPayload = Schema.encodeEffect(botPayloadJson);
+const ALERT_PUSH_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const alertPayloadJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
+const decodeAlertPayload = Schema.decodeUnknownOption(alertPayloadJson);
+const encodeAlertPayload = Schema.encodeEffect(alertPayloadJson);
 const encodeLivePropsJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+export interface PrivateAlert {
+  readonly key: string;
+  readonly category: Exclude<PrivatePushCategory, "botMessages">;
+  readonly title: string;
+  readonly body: string;
+  readonly data: PrivateAlertNotificationData;
+  readonly bot?: PrivatePushBotIdentity;
+  readonly dedupe?: { readonly key: string; readonly expiresAt: number };
+}
+
+export interface AgentNotificationResult {
+  readonly queued: number;
+  readonly status:
+    | "queued"
+    | "disabled"
+    | "not_configured"
+    | "no_devices"
+    | "rate_limited"
+    | "thread_not_found";
+}
 
 interface DeviceDispatchState {
   widgetFingerprint: string | null;
@@ -67,6 +97,12 @@ interface DeviceDispatchState {
 export class PrivatePushService extends Context.Service<
   PrivatePushService,
   {
+    readonly setMutedBot: (
+      input: PrivatePushSetMutedBotInput,
+    ) => Effect.Effect<PrivatePushStatusResult, PrivatePushRpcError>;
+    readonly setDeviceCategories: (
+      input: PrivatePushSetDeviceCategoriesInput,
+    ) => Effect.Effect<PrivatePushStatusResult, PrivatePushRpcError>;
     readonly getStatus: Effect.Effect<PrivatePushStatusResult, PrivatePushRpcError>;
     readonly saveConfig: (
       input: PrivatePushApnsConfigInput,
@@ -99,10 +135,34 @@ export class PrivatePushService extends Context.Service<
     readonly enqueueBotMessage: (
       message: BotMainMessage,
     ) => Effect.Effect<void, PrivatePushRpcError>;
-    readonly deliverPendingBotMessages: Effect.Effect<number | null, PrivatePushRpcError>;
-    readonly waitForBotMessage: Effect.Effect<void>;
+    readonly deliverPendingAlerts: Effect.Effect<number | null, PrivatePushRpcError>;
+    readonly enqueueAlert: (input: PrivateAlert) => Effect.Effect<number, PrivatePushRpcError>;
+    readonly sendNotification: (input: {
+      readonly callerThreadId: ThreadId;
+      readonly threadId?: ThreadId;
+      readonly title: string;
+      readonly body: string;
+    }) => Effect.Effect<AgentNotificationResult, PrivatePushRpcError>;
+    readonly waitForAlert: Effect.Effect<void>;
   }
 >()("t3/privatePush/PrivatePushService") {}
+
+export class AgentNotificationSender extends Context.Service<
+  AgentNotificationSender,
+  Pick<PrivatePushService["Service"], "sendNotification">
+>()("t3/privatePush/PrivatePushService/AgentNotificationSender") {}
+
+export const agentNotificationSenderLayer = Layer.effect(
+  AgentNotificationSender,
+  Effect.gen(function* () {
+    const push = yield* Effect.serviceOption(PrivatePushService);
+    return {
+      sendNotification: Option.isSome(push)
+        ? push.value.sendNotification
+        : () => Effect.succeed({ status: "not_configured", queued: 0 }),
+    };
+  }),
+);
 
 function normalizeOptionalToken(
   incoming: string | null | undefined,
@@ -135,15 +195,15 @@ const make = Effect.gen(function* () {
   const environmentAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
 
   const syncLock = yield* Semaphore.make(1);
-  const botDeliveryLock = yield* Semaphore.make(1);
+  const alertDeliveryLock = yield* Semaphore.make(1);
   const enrollment = yield* SubscriptionRef.make(0);
-  const botWake = yield* Queue.dropping<void>(1);
+  const deliveryWake = yield* Queue.dropping<void>(1);
   const enrollmentChanged = SubscriptionRef.update(enrollment, (n) => n + 1).pipe(
-    Effect.andThen(Queue.offer(botWake, undefined)),
+    Effect.andThen(Queue.offer(deliveryWake, undefined)),
   );
   const botMessageSubscriptions = SubscriptionRef.changes(enrollment).pipe(
     Stream.mapEffect(() =>
-      Clock.currentTimeMillis.pipe(Effect.flatMap(store.botPush.hasRecipients)),
+      Clock.currentTimeMillis.pipe(Effect.flatMap(store.alertOutbox.hasRecipients)),
     ),
     Stream.mapError(storeFailure("Could not read Bot notification subscriptions.")),
     Stream.changes,
@@ -191,17 +251,38 @@ const make = Effect.gen(function* () {
   });
 
   const getStatus: PrivatePushService["Service"]["getStatus"] = Effect.gen(function* () {
-    const [config, keyOpt, devices] = yield* Effect.all([
+    const [config, keyOpt, devices, mutedBots] = yield* Effect.all([
       store.getConfig,
       store.getPrivateKeyPem,
       store.listDevices,
+      store.listMutedBots,
     ]).pipe(Effect.mapError(storeFailure("Failed to load private APNs status.")));
 
     return {
       config: PrivatePushStore.toPrivatePushApnsStatus(config, Option.isSome(keyOpt)),
       devices: devices.map(PrivatePushStore.toPrivatePushDeviceSummary),
+      mutedBots,
     } satisfies PrivatePushStatusResult;
   }).pipe(Effect.withSpan("PrivatePushService.getStatus"));
+
+  const setMutedBot = Effect.fn("PrivatePushService.setMutedBot")(function* (
+    input: PrivatePushSetMutedBotInput,
+  ) {
+    yield* store
+      .setMutedBot(input)
+      .pipe(Effect.mapError(storeFailure("Failed to save Bot notification preference.")));
+    yield* enrollmentChanged;
+    return yield* getStatus;
+  });
+  const setDeviceCategories = Effect.fn("PrivatePushService.setDeviceCategories")(function* (
+    input: PrivatePushSetDeviceCategoriesInput,
+  ) {
+    yield* store
+      .setDeviceCategories(input)
+      .pipe(Effect.mapError(storeFailure("Could not save categories.")));
+    yield* enrollmentChanged;
+    return yield* getStatus;
+  });
 
   const saveConfig: PrivatePushService["Service"]["saveConfig"] = Effect.fn(
     "PrivatePushService.saveConfig",
@@ -334,6 +415,15 @@ const make = Effect.gen(function* () {
         ? (existing?.snapshotTokenVersion ?? 0) + 1
         : (existing?.snapshotTokenVersion ?? 1);
 
+    // A token refresh resends the last app preferences. Only a new preference
+    // revision overrides category changes made on the Mac in the meantime.
+    const categories =
+      input.categoriesRevision !== undefined &&
+      input.categoriesRevision === existing?.categoriesRevision
+        ? (existing.categories ?? input.categories)
+        : (input.categories ?? existing?.categories);
+    const categoriesRevision = input.categoriesRevision ?? existing?.categoriesRevision;
+
     const nextDevice: PrivatePushStore.StoredPrivatePushDevice = {
       deviceId: input.deviceId,
       sessionId: sessionId ?? existing?.sessionId ?? null,
@@ -352,7 +442,9 @@ const make = Effect.gen(function* () {
           ? input.activeActivityId
           : (existing?.activeActivityId ?? null),
       alertsEnabled: input.alertsEnabled ?? existing?.alertsEnabled ?? true,
-      botMessagesEnabled: input.botMessagesEnabled === true,
+      botMessagesEnabled: categories?.botMessages ?? input.botMessagesEnabled === true,
+      ...(categories ? { categories } : {}),
+      ...(categoriesRevision !== undefined ? { categoriesRevision } : {}),
       liveActivitiesEnabled: input.liveActivitiesEnabled ?? existing?.liveActivitiesEnabled ?? true,
       widgetsEnabled: input.widgetsEnabled ?? existing?.widgetsEnabled ?? true,
       snapshotTokenVersion: nextTokenVersion,
@@ -518,7 +610,7 @@ const make = Effect.gen(function* () {
     readonly device: PrivatePushStore.StoredPrivatePushDevice;
     readonly tokenColumn: PrivatePushStore.DeviceTokenColumn;
     readonly request: ApnsClient.ApnsRequest;
-    readonly botDelivery?: { readonly messageKey: string; readonly attempt: number };
+    readonly alertDelivery?: { readonly messageKey: string; readonly attempt: number };
   }) {
     const state = getOrCreateDeviceState(input.device.deviceId);
     const startedAt = yield* Clock.currentTimeMillis;
@@ -528,7 +620,7 @@ const make = Effect.gen(function* () {
     );
     const respondedAt = yield* Clock.currentTimeMillis;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(respondedAt));
-    if (input.botDelivery) {
+    if (input.alertDelivery) {
       const attributes =
         result._tag === "delivered"
           ? {
@@ -537,9 +629,9 @@ const make = Effect.gen(function* () {
               apnsId: result.delivery.apnsId,
             }
           : { reason: result.error.reason, apnsId: input.request.apnsId };
-      yield* Effect.logInfo("Bot push attempt").pipe(
+      yield* Effect.logInfo("Private alert attempt").pipe(
         Effect.annotateLogs({
-          ...input.botDelivery,
+          ...input.alertDelivery,
           startedAt,
           respondedAt,
           elapsedMs: respondedAt - startedAt,
@@ -598,21 +690,111 @@ const make = Effect.gen(function* () {
     return { ok: false, error: errorMessage, retryable: delivery.retryable };
   });
 
+  const enqueueAlert = Effect.fn("PrivatePushService.enqueueAlert")(
+    function* (input: PrivateAlert) {
+      const now = yield* Clock.currentTimeMillis;
+      const key = NodeCrypto.createHash("sha256")
+        .update(input.category + ":" + input.key)
+        .digest("base64url");
+      const payload = {
+        aps: {
+          alert: {
+            title: Array.from(input.title).slice(0, 80).join(""),
+            body: Array.from(input.body).slice(0, 300).join(""),
+          },
+          sound: "default",
+        },
+        body: input.data,
+      };
+      const encoded = yield* encodeAlertPayload(payload);
+      if (Buffer.byteLength(encoded) > 4096) return 0;
+      const count = yield* store.alertOutbox.enqueue(
+        key,
+        encoded,
+        now + ALERT_PUSH_LIFETIME_MS,
+        now,
+        input.category,
+        input.bot ? privatePushBotKey(input.bot) : null,
+        input.dedupe
+          ? {
+              ...input.dedupe,
+              key: NodeCrypto.createHash("sha256")
+                .update(input.category + ":" + input.dedupe.key)
+                .digest("base64url"),
+            }
+          : undefined,
+      );
+      if (count > 0) yield* Queue.offer(deliveryWake, undefined);
+      return count;
+    },
+    Effect.mapError(storeFailure("Could not queue the notification.")),
+  );
+
+  const notificationLock = yield* Semaphore.make(1);
+  const lastAgentNotification = new Map<ThreadId, number>();
+  const AGENT_NOTIFICATION_COOLDOWN_MS = 60_000;
+  const sendNotification = Effect.fn("PrivatePushService.sendNotification")(function* (
+    input: Parameters<PrivatePushService["Service"]["sendNotification"]>[0],
+  ) {
+    return yield* notificationLock.withPermit(
+      Effect.gen(function* (): Effect.fn.Return<AgentNotificationResult, PrivatePushRpcError> {
+        const loaded = yield* loadApnsCredentials().pipe(
+          Effect.mapError(storeFailure("Could not read APNs configuration.")),
+        );
+        if (
+          loaded.config.teamId === null ||
+          loaded.config.keyId === null ||
+          loaded.config.keyFingerprint === null
+        )
+          return { status: "not_configured", queued: 0 };
+        if (!loaded.config.enabled || !loaded.config.alertsEnabled)
+          return { status: "disabled", queued: 0 };
+        if (!loaded.credentials) return { status: "not_configured", queued: 0 };
+        const target = input.threadId ?? input.callerThreadId;
+        const thread = yield* projections
+          .getThreadShell(target)
+          .pipe(Effect.mapError(storeFailure("Could not read notification thread.")));
+        if (!thread) return { status: "thread_not_found", queued: 0 };
+        const now = yield* Clock.currentTimeMillis;
+        for (const [key, time] of lastAgentNotification) {
+          if (now - time >= AGENT_NOTIFICATION_COOLDOWN_MS) lastAgentNotification.delete(key);
+        }
+        if (lastAgentNotification.has(input.callerThreadId))
+          return { status: "rate_limited", queued: 0 };
+        const queued = yield* enqueueAlert({
+          key: input.callerThreadId + ":" + now,
+          category: "agentNotifications",
+          title: input.title,
+          body: input.body,
+          data: {
+            kind: "agent.notification",
+            environmentId: yield* serverEnvironment.getEnvironmentId,
+            threadId: target,
+          },
+        });
+        if (queued > 0) lastAgentNotification.set(input.callerThreadId, now);
+        return { status: queued > 0 ? "queued" : "no_devices", queued };
+      }),
+    );
+  });
+
   const enqueueBotMessage = Effect.fn("PrivatePushService.enqueueBotMessage")(
     function* (message: BotMainMessage) {
       const now = yield* Clock.currentTimeMillis;
-      const expiresAt = Math.min(message.createdAt, now) + BOT_PUSH_LIFETIME_MS;
+      const expiresAt = Math.min(message.createdAt, now) + ALERT_PUSH_LIFETIME_MS;
       if (!Number.isFinite(expiresAt) || expiresAt <= now) return;
       const notification = botMessageNotification(
         yield* serverEnvironment.getEnvironmentId,
         message,
       );
       if (!notification) return;
-      const recipients = yield* store.botPush.enqueue(
+      const recipients = yield* store.alertOutbox.enqueue(
         notification.key,
-        yield* encodeBotPayload(notification.payload),
+        yield* encodeAlertPayload(notification.payload),
         expiresAt,
         now,
+        "botMessages",
+        privatePushBotKey(message.target),
       );
       if (!recipients) return;
       const enqueuedAt = yield* Clock.currentTimeMillis;
@@ -624,43 +806,43 @@ const make = Effect.gen(function* () {
           recipients,
         }),
       );
-      yield* Queue.offer(botWake, undefined);
+      yield* Queue.offer(deliveryWake, undefined);
     },
     Effect.mapError(storeFailure("Could not queue the Bot notification.")),
   );
 
-  const deliverPendingBotMessages = botDeliveryLock
+  const deliverPendingAlerts = alertDeliveryLock
     .withPermit(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        yield* store.botPush.prune(now);
-        const rows = yield* store.botPush.due(now);
-        if (rows.length === 0) return yield* store.botPush.nextWake;
+        yield* store.alertOutbox.prune(now);
+        const rows = yield* store.alertOutbox.due(now);
+        if (rows.length === 0) return yield* store.alertOutbox.nextWake;
         const { credentials } = yield* loadApnsCredentials();
         for (const row of rows) {
           const attemptAt = yield* Clock.currentTimeMillis;
           const device = yield* store.getDevice(row.device_id);
-          const payload = decodeBotPayload(row.payload);
+          const payload = decodeAlertPayload(row.payload);
           if (
             row.expires_at <= attemptAt ||
             !credentials ||
             !device?.alertToken ||
             Option.isNone(payload) ||
-            !(yield* store.botPush.authorized(row, yield* Clock.currentTimeMillis))
+            !(yield* store.alertOutbox.authorized(row, yield* Clock.currentTimeMillis))
           ) {
-            yield* store.botPush.finish(row);
+            yield* store.alertOutbox.finish(row);
             continue;
           }
           const state = getOrCreateDeviceState(device.deviceId);
           if (state.backoffUntilMs > attemptAt) {
-            yield* store.botPush.reschedule(row, state.backoffUntilMs, "backoff");
+            yield* store.alertOutbox.reschedule(row, state.backoffUntilMs, "backoff");
             continue;
           }
           const result = yield* deliverToDevice({
             credentials,
             device,
             tokenColumn: "alert_token",
-            botDelivery: { messageKey: row.message_key, attempt: row.attempts + 1 },
+            alertDelivery: { messageKey: row.message_key, attempt: row.attempts + 1 },
             request: {
               environment: device.apsEnvironment,
               deviceToken: device.alertToken,
@@ -675,19 +857,19 @@ const make = Effect.gen(function* () {
           });
           if (result.retryable) {
             const delay = Math.min(300_000, 5_000 * 2 ** Math.min(row.attempts, 6));
-            yield* store.botPush.reschedule(
+            yield* store.alertOutbox.reschedule(
               row,
               Math.max(attemptAt + delay, state.backoffUntilMs),
               "retry",
             );
           } else {
-            yield* store.botPush.finish(row);
+            yield* store.alertOutbox.finish(row);
           }
         }
-        return yield* store.botPush.nextWake;
+        return yield* store.alertOutbox.nextWake;
       }),
     )
-    .pipe(Effect.mapError(storeFailure("Could not deliver pending Bot notifications.")));
+    .pipe(Effect.mapError(storeFailure("Could not deliver pending notifications.")));
 
   const sendTestPush: PrivatePushService["Service"]["sendTestPush"] = Effect.fn(
     "PrivatePushService.sendTestPush",
@@ -741,7 +923,9 @@ const make = Effect.gen(function* () {
       if (
         input.includeAlert === true &&
         config.alertsEnabled &&
-        device.botMessagesEnabled &&
+        (device.categories
+          ? Object.values(device.categories).some(Boolean)
+          : device.botMessagesEnabled) &&
         device.alertToken
       ) {
         attempted += 1;
@@ -904,6 +1088,8 @@ const make = Effect.gen(function* () {
 
   return PrivatePushService.of({
     getStatus,
+    setMutedBot,
+    setDeviceCategories,
     saveConfig,
     registerDevice,
     unregisterDevice,
@@ -915,8 +1101,10 @@ const make = Effect.gen(function* () {
     syncNow,
     botMessageSubscriptions,
     enqueueBotMessage,
-    deliverPendingBotMessages,
-    waitForBotMessage: Queue.take(botWake),
+    deliverPendingAlerts,
+    enqueueAlert,
+    sendNotification,
+    waitForAlert: Queue.take(deliveryWake),
   });
 });
 

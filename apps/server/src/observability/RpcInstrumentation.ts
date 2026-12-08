@@ -341,6 +341,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.deviceDetail]: "device",
   [WS_METHODS.deviceAction]: "device",
   [WS_METHODS.subscribeDeviceState]: "device",
+  [WS_METHODS.privatePushSetMutedBot]: "privatePush",
+  [WS_METHODS.privatePushSetDeviceCategories]: "privatePush",
   [WS_METHODS.privatePushGetStatus]: "privatePush",
   [WS_METHODS.privatePushSaveConfig]: "privatePush",
   [WS_METHODS.privatePushRegisterDevice]: "privatePush",

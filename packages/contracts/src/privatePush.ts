@@ -41,6 +41,27 @@ export const PrivateBotNotificationData = Schema.Struct({
 });
 export type PrivateBotNotificationData = typeof PrivateBotNotificationData.Type;
 
+export const PrivateAlertNotificationData = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literals(["thread.notification", "agent.notification"]),
+    environmentId: EnvironmentId,
+    threadId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("openclaw.attention"),
+    environmentId: EnvironmentId,
+    ...OpenClawSessionRef.fields,
+    mainConversation: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("collaboration.room"),
+    environmentId: EnvironmentId,
+    roomId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({ kind: Schema.Literal("usage.limit"), environmentId: EnvironmentId }),
+]);
+export type PrivateAlertNotificationData = typeof PrivateAlertNotificationData.Type;
+
 export const ApnsEnvironment = Schema.Literals(["sandbox", "production"]);
 export type ApnsEnvironment = typeof ApnsEnvironment.Type;
 
@@ -81,6 +102,18 @@ export const PrivatePushApnsConfigInput = Schema.Struct({
 });
 export type PrivatePushApnsConfigInput = typeof PrivatePushApnsConfigInput.Type;
 
+export const PrivatePushCategory = Schema.Literals([
+  "botMessages",
+  "threadAttention",
+  "threadCompletion",
+  "collaborationRooms",
+  "usageLimits",
+  "agentNotifications",
+]);
+export type PrivatePushCategory = typeof PrivatePushCategory.Type;
+export const PrivatePushCategories = Schema.Record(PrivatePushCategory, Schema.Boolean);
+export type PrivatePushCategories = typeof PrivatePushCategories.Type;
+
 export const PrivatePushDeviceSummary = Schema.Struct({
   deviceId: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
@@ -90,6 +123,8 @@ export const PrivatePushDeviceSummary = Schema.Struct({
   appVersion: Schema.NullOr(Schema.String),
   hasAlertToken: Schema.Boolean,
   botMessagesEnabled: Schema.optionalKey(Schema.Boolean),
+  categories: Schema.optionalKey(PrivatePushCategories),
+  categoriesRevision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   hasWidgetPushToken: Schema.Boolean,
   hasLiveActivityPushToStartToken: Schema.Boolean,
   hasLiveActivityUpdateToken: Schema.Boolean,
@@ -114,6 +149,8 @@ export const PrivatePushDeviceRegisterInput = Schema.Struct({
   appVersion: Schema.optionalKey(Schema.String),
   alertToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
   botMessagesEnabled: Schema.optionalKey(Schema.Boolean),
+  categories: Schema.optionalKey(PrivatePushCategories),
+  categoriesRevision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   widgetPushToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
   widgetKinds: Schema.optionalKey(Schema.Array(Schema.String)),
   liveActivityPushToStartToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -139,9 +176,42 @@ export const PrivatePushDeviceUnregisterInput = Schema.Struct({
 });
 export type PrivatePushDeviceUnregisterInput = typeof PrivatePushDeviceUnregisterInput.Type;
 
+export const PrivatePushBotIdentity = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("bot"), botId: TrimmedNonEmptyString }),
+  Schema.Struct({
+    kind: Schema.Literal("openclaw"),
+    bindingId: TrimmedNonEmptyString,
+    agentId: TrimmedNonEmptyString,
+  }),
+]);
+export type PrivatePushBotIdentity = typeof PrivatePushBotIdentity.Type;
+
+export function privatePushBotKey(bot: PrivatePushBotIdentity): string {
+  return JSON.stringify(
+    bot.kind === "bot" ? [bot.kind, bot.botId] : [bot.kind, bot.bindingId, bot.agentId],
+  );
+}
+
+export const PrivatePushMutedBot = Schema.Struct({
+  target: PrivatePushBotIdentity,
+  label: TrimmedNonEmptyString,
+});
+export type PrivatePushMutedBot = typeof PrivatePushMutedBot.Type;
+export const PrivatePushSetMutedBotInput = Schema.Struct({
+  ...PrivatePushMutedBot.fields,
+  muted: Schema.Boolean,
+});
+export type PrivatePushSetMutedBotInput = typeof PrivatePushSetMutedBotInput.Type;
+export const PrivatePushSetDeviceCategoriesInput = Schema.Struct({
+  deviceId: TrimmedNonEmptyString,
+  categories: PrivatePushCategories,
+});
+export type PrivatePushSetDeviceCategoriesInput = typeof PrivatePushSetDeviceCategoriesInput.Type;
+
 export const PrivatePushStatusResult = Schema.Struct({
   config: PrivatePushApnsStatus,
   devices: Schema.Array(PrivatePushDeviceSummary),
+  mutedBots: Schema.optionalKey(Schema.Array(PrivatePushMutedBot)),
 });
 export type PrivatePushStatusResult = typeof PrivatePushStatusResult.Type;
 

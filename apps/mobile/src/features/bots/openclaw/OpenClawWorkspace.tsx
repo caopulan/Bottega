@@ -1,3 +1,7 @@
+import { privatePushBotKey } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { useAtomCommand } from "../../../state/use-atom-command";
+import { privatePushStatusQuery, privatePushSetMutedBotCommand } from "../../private-push/state";
 import { hasSavedOpenClawCredential } from "@t3tools/client-runtime/openClawChat";
 import { Pressable } from "react-native";
 import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
@@ -11,7 +15,7 @@ import {
   OPENCLAW_TOOL_SECTIONS,
   type OpenClawToolSection,
 } from "@t3tools/client-runtime/openClawChat";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   CommonActions,
   type StaticScreenProps,
@@ -450,6 +454,21 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   );
   const directory = q.data;
   const agent = isAgentChat ? directory?.agents.find((a) => a.id === p.agentId) : null;
+  const pushQuery = privatePushStatusQuery({ environmentId: env, input: {} });
+  const pushStatus = useAtomValue(pushQuery);
+  const refreshPush = useAtomRefresh(pushQuery);
+  const setMuted = useAtomCommand(privatePushSetMutedBotCommand);
+  const canMute = useAtomValue(privatePushSetMutedBotCommand.permissionAtom(env));
+  const pushTarget = isAgentChat
+    ? { kind: "openclaw" as const, bindingId: p.bindingId, agentId: p.agentId }
+    : null;
+  const muted =
+    pushTarget &&
+    AsyncResult.isSuccess(pushStatus) &&
+    pushStatus.value.mutedBots?.some(
+      (bot) => privatePushBotKey(bot.target) === privatePushBotKey(pushTarget),
+    );
+
   const bound = isAgentChat && p.bindingId === directory?.bindingId;
   const names = useGatewayLabels();
   let notice: string | null = null;
@@ -573,6 +592,29 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
           }
           subtitle={projectName}
           actions={[
+            ...(pushTarget && AsyncResult.isSuccess(pushStatus)
+              ? [
+                  {
+                    icon: "bell.badge" as const,
+                    accessibilityLabel: muted
+                      ? gt("Unmute notifications")
+                      : gt("Mute notifications"),
+                    selected: Boolean(muted),
+                    disabled: !canMute,
+                    onPress: async () => {
+                      await setMuted({
+                        environmentId: env,
+                        input: {
+                          target: pushTarget,
+                          label: agent ? openClawProjectName(agent) : pushTarget.agentId,
+                          muted: !muted,
+                        },
+                      });
+                      refreshPush();
+                    },
+                  },
+                ]
+              : []),
             {
               icon: "sidebar.right",
               accessibilityLabel: gt("OpenClaw tools"),

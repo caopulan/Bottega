@@ -3,6 +3,14 @@ import type {
   AuthSessionId,
   PrivatePushApnsStatus,
   PrivatePushDeviceSummary,
+  PrivatePushCategories,
+  PrivatePushSetMutedBotInput,
+  PrivatePushSetDeviceCategoriesInput,
+} from "@t3tools/contracts";
+import {
+  PrivatePushCategories as CategoriesSchema,
+  PrivatePushMutedBot,
+  privatePushBotKey,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -14,7 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as BotPushOutbox from "./BotPushOutbox.ts";
+import * as PrivateAlertOutbox from "./PrivateAlertOutbox.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 
 export const APNS_PRIVATE_KEY_SECRET_NAME = "private-push-apns-p8";
@@ -57,6 +65,8 @@ export interface StoredPrivatePushDevice {
   readonly activeActivityId: string | null;
   readonly alertsEnabled: boolean;
   readonly botMessagesEnabled: boolean;
+  readonly categories?: PrivatePushCategories;
+  readonly categoriesRevision?: number;
   readonly liveActivitiesEnabled: boolean;
   readonly widgetsEnabled: boolean;
   readonly snapshotTokenVersion: number;
@@ -88,7 +98,14 @@ export class PrivatePushStoreError extends Schema.TaggedError<PrivatePushStoreEr
 export class PrivatePushStore extends Context.Service<
   PrivatePushStore,
   {
-    readonly botPush: Effect.Success<typeof BotPushOutbox.make>;
+    readonly listMutedBots: Effect.Effect<readonly PrivatePushMutedBot[], PrivatePushStoreError>;
+    readonly setDeviceCategories: (
+      input: PrivatePushSetDeviceCategoriesInput,
+    ) => Effect.Effect<void, PrivatePushStoreError>;
+    readonly setMutedBot: (
+      input: PrivatePushSetMutedBotInput,
+    ) => Effect.Effect<void, PrivatePushStoreError>;
+    readonly alertOutbox: Effect.Success<typeof PrivateAlertOutbox.make>;
     readonly getConfig: Effect.Effect<StoredPrivatePushConfig, PrivatePushStoreError>;
     readonly upsertConfig: (
       config: StoredPrivatePushConfig,
@@ -167,6 +184,8 @@ interface DeviceRow {
   readonly active_activity_id: string | null;
   readonly alerts_enabled: number;
   readonly bot_messages_enabled: number;
+  readonly alert_categories_json: string | null;
+  readonly alert_categories_revision: number | null;
   readonly live_activities_enabled: number;
   readonly widgets_enabled: number;
   readonly snapshot_token_version: number;
@@ -212,7 +231,10 @@ function parseWidgetKinds(raw: string): readonly string[] {
   }
 }
 
+const decodeCategories = Schema.decodeUnknownOption(Schema.fromJsonString(CategoriesSchema));
+
 function mapDeviceRow(row: DeviceRow): StoredPrivatePushDevice {
+  const categories = decodeCategories(row.alert_categories_json);
   return {
     deviceId: row.device_id,
     sessionId: row.session_id as AuthSessionId | null,
@@ -229,6 +251,10 @@ function mapDeviceRow(row: DeviceRow): StoredPrivatePushDevice {
     activeActivityId: row.active_activity_id,
     alertsEnabled: row.alerts_enabled !== 0,
     botMessagesEnabled: row.bot_messages_enabled !== 0,
+    ...(Option.isSome(categories) ? { categories: categories.value } : {}),
+    ...(row.alert_categories_revision !== null
+      ? { categoriesRevision: row.alert_categories_revision }
+      : {}),
     liveActivitiesEnabled: row.live_activities_enabled !== 0,
     widgetsEnabled: row.widgets_enabled !== 0,
     snapshotTokenVersion: row.snapshot_token_version,
@@ -275,6 +301,10 @@ export function toPrivatePushDeviceSummary(
     appVersion: device.appVersion,
     hasAlertToken: Boolean(device.alertToken),
     botMessagesEnabled: device.botMessagesEnabled,
+    ...(device.categories ? { categories: device.categories } : {}),
+    ...(device.categoriesRevision !== undefined
+      ? { categoriesRevision: device.categoriesRevision }
+      : {}),
     hasWidgetPushToken: Boolean(device.widgetPushToken),
     hasLiveActivityPushToStartToken: Boolean(device.liveActivityPushToStartToken),
     hasLiveActivityUpdateToken: Boolean(device.liveActivityUpdateToken),
@@ -405,12 +435,13 @@ const make = Effect.gen(function* () {
   const upsertDevice = Effect.fn("PrivatePushStore.upsertDevice")(
     function* (device: StoredPrivatePushDevice) {
       const widgetKindsJson = yield* encodeJsonString(device.widgetKinds);
+      const categoriesJson = device.categories ? yield* encodeJsonString(device.categories) : null;
       yield* sql`
       INSERT INTO private_push_devices (
         device_id, session_id, label, bundle_id, aps_environment, ios_major_version, app_version,
         alert_token, widget_push_token, widget_kinds_json,
         live_activity_push_to_start_token, live_activity_update_token, active_activity_id,
-        alerts_enabled, bot_messages_enabled, live_activities_enabled, widgets_enabled, snapshot_token_version,
+        alerts_enabled, bot_messages_enabled, alert_categories_json, alert_categories_revision, live_activities_enabled, widgets_enabled, snapshot_token_version,
         last_registered_at, last_push_at, last_push_error, last_widget_refresh_at
       ) VALUES (
         ${device.deviceId},
@@ -428,6 +459,8 @@ const make = Effect.gen(function* () {
         ${device.activeActivityId},
         ${device.alertsEnabled ? 1 : 0},
         ${device.botMessagesEnabled ? 1 : 0},
+        ${categoriesJson},
+        ${device.categoriesRevision ?? null},
         ${device.liveActivitiesEnabled ? 1 : 0},
         ${device.widgetsEnabled ? 1 : 0},
         ${device.snapshotTokenVersion},
@@ -451,6 +484,8 @@ const make = Effect.gen(function* () {
         active_activity_id = excluded.active_activity_id,
         alerts_enabled = excluded.alerts_enabled,
         bot_messages_enabled = excluded.bot_messages_enabled,
+        alert_categories_json = excluded.alert_categories_json,
+        alert_categories_revision = excluded.alert_categories_revision,
         live_activities_enabled = excluded.live_activities_enabled,
         widgets_enabled = excluded.widgets_enabled,
         snapshot_token_version = excluded.snapshot_token_version,
@@ -582,8 +617,42 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const setDeviceCategories = Effect.fn("PrivatePushStore.setDeviceCategories")(
+    function* (input: PrivatePushSetDeviceCategoriesInput) {
+      const categories = yield* encodeJsonString(input.categories);
+      yield* sql`UPDATE private_push_devices SET alert_categories_json = ${categories}, bot_messages_enabled = ${Number(input.categories.botMessages)} WHERE device_id = ${input.deviceId}`;
+    },
+    Effect.mapError(mapError("setDeviceCategories")),
+  );
+
+  const mutedBotJson = Schema.fromJsonString(PrivatePushMutedBot);
+  const listMutedBots = Effect.gen(function* () {
+    const rows = yield* sql<{
+      payload: string;
+    }>`SELECT payload FROM private_push_muted_bots ORDER BY bot_key`;
+    return yield* Effect.forEach(rows, (row) => Schema.decodeEffect(mutedBotJson)(row.payload));
+  }).pipe(Effect.mapError(mapError("listMutedBots")));
+  const setMutedBot = Effect.fn("PrivatePushStore.setMutedBot")(
+    function* (input: PrivatePushSetMutedBotInput) {
+      const key = privatePushBotKey(input.target);
+      if (!input.muted) {
+        yield* sql`DELETE FROM private_push_muted_bots WHERE bot_key = ${key}`;
+        return;
+      }
+      const payload = yield* Schema.encodeEffect(mutedBotJson)({
+        target: input.target,
+        label: input.label,
+      });
+      yield* sql`INSERT INTO private_push_muted_bots (bot_key, payload) VALUES (${key}, ${payload}) ON CONFLICT(bot_key) DO UPDATE SET payload = excluded.payload`;
+    },
+    Effect.mapError(mapError("setMutedBot")),
+  );
+
   return PrivatePushStore.of({
-    botPush: yield* BotPushOutbox.make,
+    listMutedBots,
+    setMutedBot,
+    setDeviceCategories,
+    alertOutbox: yield* PrivateAlertOutbox.make,
     getConfig: getConfig(),
     upsertConfig,
     recordConfigDelivery,

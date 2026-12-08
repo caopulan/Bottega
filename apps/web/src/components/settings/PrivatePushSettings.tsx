@@ -4,6 +4,7 @@ import {
   type ApnsEnvironment,
   type EnvironmentId,
   type PrivatePushDeviceSummary,
+  privatePushBotKey,
   type PrivatePushStatusResult,
 } from "@t3tools/contracts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -18,6 +19,8 @@ import {
   privatePushSaveConfigCommand,
   privatePushSendTestCommand,
   privatePushStatusQuery,
+  privatePushSetMutedBotCommand,
+  privatePushSetDeviceCategoriesCommand,
 } from "../../state/privatePush";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
@@ -83,6 +86,12 @@ function ConnectedPrivatePushSettings({
   const saveConfig = useAtomCommand(privatePushSaveConfigCommand, { reportFailure: false });
   const removeDevice = useAtomCommand(privatePushRemoveDeviceCommand, { reportFailure: false });
   const sendTest = useAtomCommand(privatePushSendTestCommand, { reportFailure: false });
+  const setMuted = useAtomCommand(privatePushSetMutedBotCommand);
+  const setCategories = useAtomCommand(privatePushSetDeviceCategoriesCommand);
+  const canMute = useAtomValue(privatePushSetMutedBotCommand.permissionAtom(environmentId));
+  const canSetCategories = useAtomValue(
+    privatePushSetDeviceCategoriesCommand.permissionAtom(environmentId),
+  );
   const loadedStatus: PrivatePushStatusResult | null = AsyncResult.isSuccess(statusResult)
     ? statusResult.value
     : null;
@@ -233,9 +242,9 @@ function ConnectedPrivatePushSettings({
       />
 
       <SettingsRow
-        title={gt("Bot message notifications")}
+        title={gt("Private notifications")}
         description={
-          <T>Send each Bot’s replies to its main conversation as iPhone notifications.</T>
+          <T>Send alerts to paired iPhones according to their notification categories.</T>
         }
         control={
           <Switch
@@ -245,11 +254,11 @@ function ConnectedPrivatePushSettings({
               void applyConfigUpdate(
                 { alertsEnabled },
                 alertsEnabled
-                  ? gt("Bot message notifications enabled")
-                  : gt("Bot message notifications paused"),
+                  ? gt("Private notifications enabled")
+                  : gt("Private notifications paused"),
               );
             }}
-            aria-label={gt("Bot message notifications")}
+            aria-label={gt("Private notifications")}
           />
         }
       />
@@ -452,6 +461,31 @@ function ConnectedPrivatePushSettings({
       </div>
 
       <div className="space-y-2 rounded-lg border border-border/70 p-4">
+        <div className="text-sm font-medium">{gt("Muted bots")}</div>
+        {(status?.mutedBots ?? []).map((bot) => (
+          <SettingsRow
+            key={privatePushBotKey(bot.target)}
+            title={bot.label}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canMute}
+                onClick={async () => {
+                  const result = await setMuted({ environmentId, input: { ...bot, muted: false } });
+                  if (AsyncResult.isSuccess(result)) setOverrideStatus(result.value);
+                }}
+              >
+                {gt("Unmute")}
+              </Button>
+            }
+          />
+        ))}
+        {!status?.mutedBots?.length && (
+          <div className="text-sm text-muted-foreground">{gt("No muted bots")}</div>
+        )}
+      </div>
+      <div className="space-y-2 rounded-lg border border-border/70 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="text-sm font-medium">
             <T>
@@ -488,6 +522,51 @@ function ConnectedPrivatePushSettings({
                       <div className="text-xs text-destructive">{device.lastPushError}</div>
                     ) : null}
                     <DeviceTokenBadges device={device} />
+                    <div className="space-y-1 pt-2">
+                      {(
+                        [
+                          ["botMessages", gt("Bot messages")],
+                          ["threadAttention", gt("Approvals and questions")],
+                          ["threadCompletion", gt("Task completion and failures")],
+                          ["collaborationRooms", gt("Bot collaboration rooms")],
+                          ["usageLimits", gt("Account usage limits")],
+                          ["agentNotifications", gt("Agent notifications")],
+                        ] as const
+                      ).map(([category, label]) => {
+                        const categories = device.categories ?? {
+                          botMessages: device.botMessagesEnabled === true,
+                          threadAttention: false,
+                          threadCompletion: false,
+                          collaborationRooms: false,
+                          usageLimits: false,
+                          agentNotifications: false,
+                        };
+                        return (
+                          <SettingsRow
+                            key={category}
+                            title={label}
+                            control={
+                              <Switch
+                                aria-label={label}
+                                checked={categories[category]}
+                                disabled={!canSetCategories}
+                                onCheckedChange={async (enabled) => {
+                                  const result = await setCategories({
+                                    environmentId,
+                                    input: {
+                                      deviceId: device.deviceId,
+                                      categories: { ...categories, [category]: enabled },
+                                    },
+                                  });
+                                  if (AsyncResult.isSuccess(result))
+                                    setOverrideStatus(result.value);
+                                }}
+                              />
+                            }
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
                   <Button
                     type="button"

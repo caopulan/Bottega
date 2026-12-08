@@ -4,6 +4,8 @@ import {
   AuthSessionId,
   EnvironmentId,
   ProjectId,
+  RunId,
+  RuntimeRequestId,
   ProviderInstanceId,
   ThreadId,
   type ExecutionEnvironmentDescriptor,
@@ -35,6 +37,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as ApnsClient from "./ApnsClient.ts";
 import * as PrivatePushService from "./PrivatePushService.ts";
+import { makeThreadAlerts } from "./ThreadAlerts.ts";
 import * as PrivatePushStore from "./PrivatePushStore.ts";
 
 function makeP256Pem(): string {
@@ -142,6 +145,8 @@ function makeHarness(options?: {
       });
 
       const projectionLayer = Layer.succeed(ProjectionStoreV2.ProjectionStoreV2, {
+        getThreadShell: (threadId: ThreadId) =>
+          Effect.succeed(state.threads.find((thread) => thread.id === threadId) ?? null),
         getAgentAwarenessSnapshot: () =>
           Effect.succeed({ snapshotSequence: 1, threads: state.threads }),
       } as unknown as ProjectionStoreV2.ProjectionStoreV2["Service"]);
@@ -188,7 +193,273 @@ function makeHarness(options?: {
   return { state, layer };
 }
 
+it("deduplicates new parent and child requests; ignores historical requests and auth refresh", () => {
+  const env = EnvironmentId.make("mac");
+  const parentId = ThreadId.make("parent");
+  const childId = ThreadId.make("child");
+  const observe = makeThreadAlerts(100);
+  const parent = makeThread({ id: parentId, title: "Parent", status: "running" });
+  const request = (id: string, at: number) => ({
+    id: RuntimeRequestId.make(id),
+    kind: "user_input" as const,
+    createdAt: DateTime.makeUnsafe(at),
+    userOnly: true,
+  });
+  const child = makeThread({
+    id: childId,
+    title: "Child",
+    activityRunStatus: "waiting",
+    lineage: { parentThreadId: parentId, rootThreadId: parentId, relationshipToParent: "subagent" },
+    pendingRuntimeRequest: request("old", 80),
+  });
+  expect(observe([parent, child], env, 110).alerts).toEqual([]);
+  const waiting = { ...child, pendingRuntimeRequest: request("new", 120) };
+  expect(observe([parent, waiting], env, 120).alerts).toMatchObject([
+    { category: "threadAttention", data: { threadId: parentId } },
+  ]);
+  expect(observe([parent, waiting], env, 130).alerts).toEqual([]);
+  expect(
+    observe([parent, { ...waiting, pendingRuntimeRequest: request("newer", 140) }], env, 140)
+      .alerts,
+  ).toHaveLength(1);
+  expect(
+    observe(
+      [{ ...parent, pendingRuntimeRequest: { ...request("auth", 150), kind: "auth_refresh" } }],
+      env,
+      150,
+    ).alerts,
+  ).toEqual([]);
+});
+
+it("confirms long completion after five seconds, ignores short/stopped and snoozed tasks, and immediately alerts on failure", () => {
+  const env = EnvironmentId.make("mac");
+  const observe = makeThreadAlerts(1_000);
+  const base = makeThread({
+    id: ThreadId.make("thread"),
+    title: "Build",
+    latestRunId: RunId.make("run"),
+    latestRunStartedAt: DateTime.makeUnsafe(2_000),
+    latestRunCompletedAt: DateTime.makeUnsafe(32_000),
+    status: "completed",
+  });
+  expect(observe([base], env, 32_000)).toEqual({ alerts: [], next: 37_000 });
+  expect(observe([base], env, 36_999).alerts).toEqual([]);
+  expect(observe([base], env, 37_000).alerts).toMatchObject([{ category: "threadCompletion" }]);
+  expect(observe([base], env, 38_000).alerts).toEqual([]);
+  const next = { ...base, latestRunId: RunId.make("next") };
+  expect(observe([next], env, 40_000).alerts).toEqual([]);
+  expect(observe([{ ...next, settledOverride: "settled" }], env, 44_000).alerts).toEqual([]);
+  expect(observe([next], env, 47_000).alerts).toEqual([]);
+  const held: AgentAwarenessThread = {
+    ...base,
+    latestRunId: RunId.make("held"),
+    pendingBackgroundTasks: [{ taskId: "watch", kind: "monitor" as const, awaited: true }],
+  };
+  expect(observe([held], env, 47_001)).toEqual({ alerts: [], next: Infinity });
+  expect(observe([{ ...held, pendingBackgroundTasks: [] }], env, 47_002)).toEqual({
+    alerts: [],
+    next: 52_002,
+  });
+  expect(
+    observe([{ ...held, status: "running", pendingBackgroundTasks: [] }], env, 48_000),
+  ).toEqual({ alerts: [], next: Infinity });
+  const short = {
+    ...base,
+    latestRunId: RunId.make("short"),
+    latestRunStartedAt: DateTime.makeUnsafe(31_999),
+  };
+  expect(observe([short], env, 48_000).alerts).toEqual([]);
+  expect(observe([{ ...short, status: "failed" }], env, 48_000).alerts).toMatchObject([
+    { category: "threadCompletion", title: "Agent failed" },
+  ]);
+  expect(
+    observe(
+      [
+        {
+          ...short,
+          latestRunId: RunId.make("stopped"),
+          status: "failed",
+          latestRunStopRequested: true,
+        },
+      ],
+      env,
+      48_000,
+    ).alerts,
+  ).toEqual([]);
+  expect(
+    observe(
+      [
+        {
+          ...short,
+          latestRunId: RunId.make("snoozed"),
+          status: "failed",
+          snoozedUntil: DateTime.makeUnsafe(60_000),
+        },
+      ],
+      env,
+      48_000,
+    ).alerts,
+  ).toEqual([]);
+});
+
 describe("PrivatePushService", () => {
+  it.effect(
+    "queues explicit alerts by category, rate limits per caller, and applies mute at delivery",
+    () =>
+      Effect.gen(function* () {
+        const thread = makeThread({ id: ThreadId.make("caller"), title: "Build" });
+        const harness = makeHarness({ initialThreads: [thread] });
+        yield* Effect.gen(function* () {
+          const service = yield* PrivatePushService.PrivatePushService;
+          const sessions = yield* AuthSessions.make;
+          const sessionId = AuthSessionId.make("paired");
+          const at = Date.parse("2026-12-08T01:00:00Z");
+          yield* TestClock.setTime(at);
+          const input = {
+            callerThreadId: thread.id,
+            title: "Build complete",
+            body: "Finished compiling",
+          };
+          expect(yield* service.sendNotification(input)).toEqual({
+            status: "not_configured",
+            queued: 0,
+          });
+          yield* service.saveConfig({
+            enabled: true,
+            keyId: "XYZ1234567",
+            teamId: "ABC1234567",
+            bundleId: "app.showai.t3.mobile",
+            privateKeyPem: makeP256Pem(),
+          });
+          expect(yield* service.sendNotification(input)).toEqual({
+            status: "no_devices",
+            queued: 0,
+          });
+          yield* sessions.create({
+            sessionId,
+            subject: "iphone",
+            scopes: ["orchestration:read"],
+            method: "bearer-access-token",
+            client: {
+              label: null,
+              ipAddress: null,
+              userAgent: null,
+              deviceType: "unknown",
+              os: null,
+              browser: null,
+            },
+            issuedAt: DateTime.makeUnsafe(at),
+            expiresAt: DateTime.makeUnsafe(at + 86_400_000),
+          });
+          const device = {
+            deviceId: "iphone",
+            label: "Phone",
+            bundleId: "app.showai.t3.mobile",
+            apsEnvironment: "sandbox" as const,
+            alertToken: "ab".repeat(32),
+          };
+          const categories = {
+            botMessages: true,
+            threadAttention: false,
+            threadCompletion: true,
+            collaborationRooms: true,
+            usageLimits: true,
+            agentNotifications: true,
+          };
+          yield* service.registerDevice(
+            { ...device, categories, categoriesRevision: 1 },
+            sessionId,
+          );
+          yield* service.setDeviceCategories({
+            deviceId: device.deviceId,
+            categories: { ...categories, agentNotifications: false },
+          });
+          expect(
+            (yield* service.registerDevice(
+              { ...device, categories, categoriesRevision: 1 },
+              sessionId,
+            )).device.categories?.agentNotifications,
+          ).toBe(false);
+          expect(yield* service.sendNotification(input)).toEqual({
+            status: "no_devices",
+            queued: 0,
+          });
+          expect(
+            (yield* service.registerDevice(
+              { ...device, categories, categoriesRevision: 2 },
+              sessionId,
+            )).device.categories?.agentNotifications,
+          ).toBe(true);
+          expect(
+            yield* service.enqueueAlert({
+              category: "threadAttention",
+              key: "approval",
+              title: "Approval",
+              body: "Needs you",
+              data: {
+                kind: "thread.notification",
+                environmentId: EnvironmentId.make("env-mac-1"),
+                threadId: thread.id,
+              },
+            }),
+          ).toBe(0);
+          expect(yield* service.sendNotification(input)).toEqual({ status: "queued", queued: 1 });
+          expect(yield* service.sendNotification(input)).toEqual({
+            status: "rate_limited",
+            queued: 0,
+          });
+          const target = {
+            kind: "openclaw" as const,
+            bindingId: "gateway",
+            agentId: "atlas",
+            sessionKey: "agent:atlas:main",
+          };
+          yield* service.enqueueBotMessage({
+            target,
+            messageId: "m",
+            title: "Atlas",
+            text: "Done",
+            createdAt: at,
+          });
+          const status = yield* service.setMutedBot({ target, label: "Atlas", muted: true });
+          expect(status.mutedBots).toHaveLength(1);
+          yield* service.deliverPendingAlerts;
+          expect(harness.state.sentRequests).toHaveLength(1);
+          expect(
+            JSON.parse(new TextDecoder().decode(harness.state.sentRequests[0]!.body)),
+          ).toMatchObject({ body: { kind: "agent.notification", threadId: thread.id } });
+          yield* service.setMutedBot({ target, label: "Atlas", muted: false });
+          yield* service.enqueueBotMessage({
+            target,
+            messageId: "new",
+            title: "Atlas",
+            text: "Done again",
+            createdAt: at,
+          });
+          yield* service.deliverPendingAlerts;
+          expect(harness.state.sentRequests).toHaveLength(2);
+          const usageAlert = {
+            category: "usageLimits" as const,
+            title: "Quota reached",
+            body: "Account",
+            data: { kind: "usage.limit" as const, environmentId: EnvironmentId.make("env-mac-1") },
+            dedupe: { key: "account", expiresAt: at + 30 * 60_000 },
+          };
+          expect(yield* service.enqueueAlert({ ...usageAlert, key: "first-window" })).toBe(1);
+          expect(yield* service.enqueueAlert({ ...usageAlert, key: "another-window" })).toBe(0);
+          yield* TestClock.adjust("31 minutes");
+          expect(
+            yield* service.enqueueAlert({
+              ...usageAlert,
+              key: "after-cooldown",
+              dedupe: { key: "account", expiresAt: at + 61 * 60_000 },
+            }),
+          ).toBe(1);
+          yield* service.saveConfig({ alertsEnabled: false });
+          expect(yield* service.sendNotification(input)).toEqual({ status: "disabled", queued: 0 });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
   it.effect("delivers each Bot reply once per opted-in phone, retries and respects unpairing", () =>
     Effect.gen(function* () {
       let unavailable = true;
@@ -259,7 +530,7 @@ describe("PrivatePushService", () => {
         yield* service.enqueueBotMessage(message);
         yield* service.enqueueBotMessage(message);
         yield* service.enqueueBotMessage({ ...message, messageId: "m2" });
-        const nextRetry = yield* service.deliverPendingBotMessages;
+        const nextRetry = yield* service.deliverPendingAlerts;
         expect(harness.state.sentRequests).toHaveLength(1);
         expect(nextRetry).toBe(at + 10_300);
         const sql = yield* SqlClient.SqlClient;
@@ -269,7 +540,7 @@ describe("PrivatePushService", () => {
         expect(attempts.map((row) => row.attempts)).toEqual([0, 1]);
         unavailable = false;
         yield* TestClock.setTime(at + 10_300);
-        yield* service.deliverPendingBotMessages;
+        yield* service.deliverPendingAlerts;
         expect(harness.state.sentRequests).toHaveLength(3);
         const delivered = harness.state.sentRequests.slice(1);
         expect(new Set(delivered.map((r) => r.headers["apns-collapse-id"])).size).toBe(2);
@@ -293,11 +564,11 @@ describe("PrivatePushService", () => {
         expect(bodies[0].aps["thread-id"]).toBe(bodies[1].aps["thread-id"]);
         expect(delivered[0]?.authority).toContain("sandbox");
         yield* service.enqueueBotMessage(message);
-        yield* service.deliverPendingBotMessages;
+        yield* service.deliverPendingAlerts;
         expect(harness.state.sentRequests).toHaveLength(3);
         yield* service.enqueueBotMessage({ ...message, messageId: "m3" });
         yield* sessions.revoke({ sessionId, revokedAt: yield* DateTime.now });
-        yield* service.deliverPendingBotMessages;
+        yield* service.deliverPendingAlerts;
         expect(harness.state.sentRequests).toHaveLength(3);
       }).pipe(Effect.provide(harness.layer));
     }),

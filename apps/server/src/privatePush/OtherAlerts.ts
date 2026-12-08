@@ -1,0 +1,245 @@
+import type {
+  CollaborationRoomSnapshot,
+  EnvironmentId,
+  OpenClawDirectory,
+  ServerProvider,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts";
+import { collectLimitAccounts } from "@t3tools/shared/usageLimits";
+
+import type { PrivateAlert } from "./PrivatePushService.ts";
+
+export function makeOpenClawAlerts(environmentId: EnvironmentId) {
+  let previous: Set<string> | null = null;
+  return (directory: typeof OpenClawDirectory.Type, now: number): PrivateAlert[] => {
+    if (directory.state !== "ready") return [];
+    const waiting = new Set<string>();
+    const alerts: PrivateAlert[] = [];
+    for (const session of directory.projectSessions ?? []) {
+      if (session.status !== "needs_you") continue;
+      const id = JSON.stringify([session.bindingId, session.agentId, session.sessionKey]);
+      waiting.add(id);
+      if (previous !== null && !previous.has(id)) {
+        alerts.push({
+          category: "threadAttention",
+          key: id + ":" + session.runId + ":" + now,
+          title: "OpenClaw needs your input",
+          body: session.title,
+          data: {
+            kind: "openclaw.attention",
+            environmentId,
+            bindingId: session.bindingId,
+            agentId: session.agentId,
+            sessionKey: session.sessionKey,
+          },
+        });
+      }
+    }
+    if (directory.bindingId) {
+      for (const agent of directory.agents) {
+        if (agent.mainStatus !== "needs_you") continue;
+        const sessionKey = agent.mainSessionKey ?? `agent:${agent.id}:main`;
+        const id = JSON.stringify([directory.bindingId, agent.id, sessionKey]);
+        if (waiting.has(id)) continue;
+        waiting.add(id);
+        if (previous !== null && !previous.has(id)) {
+          alerts.push({
+            category: "threadAttention",
+            key: id + ":" + now,
+            title: "OpenClaw needs your input",
+            body: agent.name ?? agent.id,
+            data: {
+              kind: "openclaw.attention",
+              environmentId,
+              bindingId: directory.bindingId,
+              agentId: agent.id,
+              sessionKey,
+              mainConversation: true,
+            },
+          });
+        }
+      }
+    }
+    previous = waiting;
+    return alerts;
+  };
+}
+
+const UNKNOWN_RESET_COOLDOWN_MS = 30 * 60_000;
+
+function usageAccountKey(
+  driver: string,
+  email: string | undefined,
+  fingerprint: string | undefined,
+  fallback: string,
+) {
+  return JSON.stringify([driver, email?.trim().toLowerCase() ?? fingerprint ?? fallback]);
+}
+
+export function makeUsageAlerts(environmentId: EnvironmentId) {
+  const lastAlert = new Map<string, number>();
+  let previous: Set<string> | null = null;
+  const alert = (input: {
+    account: string;
+    resetAt?: string | undefined;
+    label: string;
+    now: number;
+    threadId?: string | undefined;
+  }): PrivateAlert | null => {
+    const reset = input.resetAt && Date.parse(input.resetAt);
+    const knownReset = reset && reset > input.now ? reset : undefined;
+    const key = JSON.stringify([input.account, knownReset ?? null]);
+    const last = lastAlert.get(key);
+    if (last !== undefined && (knownReset || input.now - last < UNKNOWN_RESET_COOLDOWN_MS))
+      return null;
+    lastAlert.set(key, input.now);
+    return {
+      category: "usageLimits",
+      key: knownReset ? key : key + ":" + Math.floor(input.now / UNKNOWN_RESET_COOLDOWN_MS),
+      dedupe: { key, expiresAt: knownReset ?? input.now + UNKNOWN_RESET_COOLDOWN_MS },
+      title: "Account usage limit reached",
+      body: input.label + (knownReset && input.resetAt ? " · Resets " + input.resetAt : ""),
+      data: input.threadId
+        ? { kind: "thread.notification", environmentId, threadId: input.threadId }
+        : { kind: "usage.limit", environmentId },
+    };
+  };
+  const observe = (
+    providers: readonly ServerProvider[],
+    sources: UsageLimitSourceSnapshots,
+    now: number,
+  ): PrivateAlert[] => {
+    const active = providers.filter((provider) => provider.enabled && provider.installed);
+    const drivers = new Set(active.map((provider) => provider.driver));
+    const accounts = collectLimitAccounts(
+      new Map([
+        [
+          environmentId,
+          {
+            entry: { target: { label: "" } },
+            serverConfig: { providers: active, usageLimitSources: sources },
+          },
+        ],
+      ]),
+    );
+    const current = new Set<string>();
+    const alerts: PrivateAlert[] = [];
+    for (const account of accounts) {
+      if (!drivers.has(account.driver) || account.limits.unavailable) continue;
+      const accountKey = usageAccountKey(
+        account.driver,
+        account.email,
+        account.limits.credentialFingerprint,
+        account.key,
+      );
+      const windows = account.limits.zeroSpendCap
+        ? [{ id: "spend", label: "Spend cap", usedPercent: 100, resetsAt: undefined }]
+        : account.limits.windows;
+      for (const window of windows) {
+        if (window.usedPercent < 100) continue;
+        const reset = window.resetsAt && Date.parse(window.resetsAt);
+        if (reset && reset <= now) continue;
+        const key = JSON.stringify([accountKey, window.resetsAt ?? null]);
+        current.add(key);
+        if (previous === null || previous.has(key)) continue;
+        const next = alert({
+          account: accountKey,
+          resetAt: window.resetsAt,
+          label: (account.displayName ?? account.driver) + " · " + window.label,
+          now,
+        });
+        if (next) alerts.push(next);
+      }
+    }
+    previous = current;
+    return alerts;
+  };
+  const blocked = (
+    provider: ServerProvider,
+    resetAt: string | null | undefined,
+    threadId: string,
+    now: number,
+  ) => {
+    if (!provider.enabled) return null;
+    const knownWindow = provider.usageLimits?.windows.find(
+      (window) =>
+        window.usedPercent === 100 && window.resetsAt && Date.parse(window.resetsAt) > now,
+    );
+    return alert({
+      account: usageAccountKey(
+        provider.driver,
+        provider.auth.email,
+        provider.usageLimits?.credentialFingerprint,
+        environmentId + ":" + provider.instanceId,
+      ),
+      resetAt: resetAt ?? knownWindow?.resetsAt,
+      label: provider.displayName ?? provider.driver,
+      now,
+      threadId,
+    });
+  };
+  return { observe, blocked };
+}
+
+export function makeCollaborationAlerts(environmentId: EnvironmentId, startedAt: number) {
+  const alertedProposals = new Set<string>();
+  const alertedRounds = new Set<string>();
+  return (
+    snapshot: CollaborationRoomSnapshot,
+    manualProposalIds: ReadonlySet<string>,
+  ): PrivateAlert[] => {
+    const { room, messages, proposals } = snapshot;
+    if (room.archived) return [];
+    const alerts: PrivateAlert[] = [];
+    const root = messages.findLast(
+      (message) => message.author.kind === "user" || message.author.kind === "worker",
+    );
+    const last = messages.findLast(
+      (message) => message.author.kind === "bot" && message.kind === "chat",
+    );
+    const round = room.id + ":" + (root?.id ?? last?.id ?? "");
+    const data = { kind: "collaboration.room" as const, environmentId, roomId: room.id };
+    for (const proposal of proposals) {
+      if (
+        proposal.state !== "pending" ||
+        (!manualProposalIds.has(proposal.id) && room.settings?.autoDispatch !== false) ||
+        alertedProposals.has(proposal.id)
+      )
+        continue;
+      alertedProposals.add(proposal.id);
+      if (!root || proposal.createdAt >= root.at) alertedRounds.add(round);
+      if (proposal.createdAt < startedAt) continue;
+      alerts.push({
+        category: "collaborationRooms",
+        key: "proposal:" + proposal.id,
+        title: room.title,
+        body: proposal.memberName + " needs approval: " + proposal.instruction,
+        data,
+      });
+    }
+    if (
+      !last ||
+      last.at < startedAt ||
+      (root && root.ordinal > last.ordinal) ||
+      alertedRounds.has(round) ||
+      room.members.some((member) => member.state === "running")
+    )
+      return alerts;
+    alertedRounds.add(round);
+    if (last.author.kind === "bot") {
+      alerts.push({
+        category: "collaborationRooms",
+        key: "summary:" + last.id,
+        title: room.title,
+        body: last.text || last.author.name,
+        bot: {
+          kind: "openclaw",
+          bindingId: last.author.agent.bindingId,
+          agentId: last.author.agent.agentId,
+        },
+        data,
+      });
+    }
+    return alerts;
+  };
+}
