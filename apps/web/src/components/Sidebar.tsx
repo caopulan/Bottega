@@ -1,3 +1,4 @@
+import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { buildSubtaskTree, subtaskThreadKey } from "../sidebarSubtasks";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -350,8 +351,8 @@ import {
   useDraftTerminalLabels,
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
+import { SidebarSessionHistoryActions } from "./sidebar/SidebarSessionHistoryActions";
 import {
-  SidebarProjectFolderActions,
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
@@ -374,7 +375,6 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
-const PROJECT_HISTORY_PAGE_COUNT = 10;
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -842,7 +842,7 @@ function useSidebarThreads(input: {
     showMoreProjectThreads: (projectKey: string) => {
       setProjectHistoryLimits((current) => {
         const next = new Map(current);
-        next.set(projectKey, (current.get(projectKey) ?? 0) + PROJECT_HISTORY_PAGE_COUNT);
+        next.set(projectKey, nextSidebarHistoryLimit(current.get(projectKey)));
         return next;
       });
     },
@@ -4667,22 +4667,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             if (folder.canShowMore || folder.canCollapseHistory) {
                               items.push(
-                                <SidebarProjectFolderActions
-                                  key={`${folderRow}:history-actions`}
-                                  projectKey={folder.group.projectKey}
-                                  canShowMore={folder.canShowMore}
-                                  canCollapse={folder.canCollapseHistory}
-                                  onShowMore={showMoreProjectThreads}
-                                  onCollapse={collapseProjectHistory}
-                                  loading={
-                                    folder.pendingHistoryCount > 0 && projectHistoryShelf.loading
-                                  }
-                                  retry={
-                                    folder.pendingHistoryCount > 0 && projectHistoryShelf.failed
-                                      ? projectHistoryShelf.retry
-                                      : undefined
-                                  }
-                                />,
+                                <li key={`${folderRow}:history-actions`} className="list-none">
+                                  <SidebarSessionHistoryActions
+                                    onShowMore={
+                                      folder.canShowMore
+                                        ? () => showMoreProjectThreads(folder.group.projectKey)
+                                        : undefined
+                                    }
+                                    onCollapse={
+                                      folder.canCollapseHistory
+                                        ? () => collapseProjectHistory(folder.group.projectKey)
+                                        : undefined
+                                    }
+                                    loading={
+                                      folder.pendingHistoryCount > 0 && projectHistoryShelf.loading
+                                    }
+                                    retry={
+                                      folder.pendingHistoryCount > 0 && projectHistoryShelf.failed
+                                        ? projectHistoryShelf.retry
+                                        : undefined
+                                    }
+                                  />
+                                </li>,
                               );
                             }
                           }

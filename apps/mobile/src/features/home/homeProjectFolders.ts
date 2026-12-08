@@ -47,8 +47,6 @@ export interface HomeProjectFolderListItem {
   readonly status: HomeProjectFolderStatus | null;
 }
 
-export const PROJECT_HISTORY_PAGE_COUNT = 10;
-
 export interface HomeProjectHistoryListItem {
   readonly type: "v2-project-history";
   readonly key: string;

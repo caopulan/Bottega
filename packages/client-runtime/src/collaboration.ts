@@ -19,7 +19,7 @@ import type {
   OpenClawDirectory,
 } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "./state/models.ts";
-import type { SidebarThreadStatus } from "./state/sidebarPresentation.ts";
+import { isRecentSidebarActivity, type SidebarThreadStatus } from "./state/sidebarPresentation.ts";
 import { sortActiveThreadsByOrderKey, sortSettledThreads } from "./state/threadSort.ts";
 import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./state/threadInbox.ts";
 
@@ -251,8 +251,10 @@ export function sidebarBotSessionActive(row: SidebarBotSession, nowMs: number): 
     row.status === "input" ||
     row.status === "failed" ||
     row.unread ||
-    Math.max(Date.parse(row.updatedAt), Date.parse(row.unsettledAt ?? row.updatedAt)) >=
-      nowMs - 60 * 60_000
+    isRecentSidebarActivity(
+      Math.max(Date.parse(row.updatedAt), Date.parse(row.unsettledAt ?? row.updatedAt)),
+      nowMs,
+    )
   );
 }
 

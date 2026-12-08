@@ -23,9 +23,11 @@ import {
   openClawDirectoryRows,
   openClawMainSessionKey,
   openClawSessionRows,
+  selectOpenClawSessionPage,
   prepareOpenClawDraft,
   reduceOpenClawChat,
 } from "./openClawChat.ts";
+import { nextSidebarHistoryLimit } from "./state/sidebarPresentation.ts";
 
 it("retries the same Bot draft with its original admission id and prevents duplicate in-flight sends", () => {
   const requests = makeOpenClawComposerRequests();
@@ -370,6 +372,73 @@ it("pins the same main conversation even when a page omits it or another chat is
     key,
   ]);
   expect(organized.find((row) => row.key === newer.key)?.settled).toBe(true);
+});
+
+it("reveals older OpenClaw chats in session history order and keeps the open chat on collapse", () => {
+  const nowMs = Date.parse("2026-12-08T12:00:00Z");
+  const mainKey = "agent:research:main";
+  const chat = (title: string, order: number) => ({
+    key: `agent:research:t3-chat-${order.toString(16).padStart(64, "0")}`,
+    title,
+    sessionId: null,
+    updatedAt: nowMs - 86_400_000 - order,
+    active: false,
+  });
+  const older = Array.from({ length: 12 }, (_, index) => chat(`History ${index}`, index));
+  const pinned = chat("Pinned", 12);
+  const selected = chat("Open", 13);
+  const settled = chat("Settled", 14);
+  const rows = openClawSessionRows(
+    mainKey,
+    [
+      ...older,
+      pinned,
+      selected,
+      settled,
+      { ...chat("Running", 15), active: true },
+      { ...chat("Unread", 16), unread: true },
+      { ...chat("Recent", 17), updatedAt: nowMs - 3_600_000 },
+      { ...chat("Metadata edit", 18), updatedAt: nowMs, lastActivityAt: nowMs - 3_600_001 },
+    ],
+    undefined,
+    [
+      { key: pinned.key, pinned: true, settled: false },
+      { key: settled.key, pinned: null, settled: true },
+    ],
+  );
+  const page = (historyLimit: number) =>
+    selectOpenClawSessionPage({
+      rows,
+      selected: selected.key,
+      nowMs,
+      historyLimit,
+    });
+  const collapsed = page(0);
+  expect(collapsed.threads.map((row) => row.title)).toEqual([
+    "main",
+    "Pinned",
+    "Recent",
+    "Open",
+    "Running",
+    "Unread",
+  ]);
+  expect(collapsed.settled.map((row) => row.title)).toEqual(["Settled"]);
+  const limit = nextSidebarHistoryLimit();
+  const expanded = page(limit);
+  expect(expanded.hiddenHistoryCount).toBe(collapsed.hiddenHistoryCount - 10);
+  expect(
+    expanded.threads.filter((row) => !collapsed.threads.includes(row)).map((row) => row.title),
+  ).toEqual(["Metadata edit", ...older.slice(0, 9).map((row) => row.title)]);
+  const all = page(nextSidebarHistoryLimit(limit));
+  expect(all.hiddenHistoryCount).toBe(0);
+  expect(all.threads).toHaveLength(rows.length - 1);
+  expect(
+    selectOpenClawSessionPage({
+      rows: openClawSessionRows(mainKey, []),
+      nowMs,
+      historyLimit: 0,
+    }).hiddenHistoryCount,
+  ).toBe(0);
 });
 
 it("sends the original mention to the agent's main conversation with its T3 source", () => {

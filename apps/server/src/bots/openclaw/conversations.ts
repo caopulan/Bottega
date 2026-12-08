@@ -29,6 +29,8 @@ const Session = Schema.Struct({
   lastMessagePreview: text,
   title: text,
   updatedAt: integer,
+  lastActivityAt: integer,
+  lastInteractionAt: integer,
   hasActiveRun: flag,
   activeRunIds: Schema.optional(strings),
   unread: flag,
@@ -242,22 +244,26 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
             (!s.agentId || s.agentId === input.agentId) &&
             (!s.key.startsWith("agent:") || s.key.startsWith(`agent:${input.agentId}:`)),
         )
-        .map((s) => ({
-          key: s.key,
-          sessionId: s.sessionId ?? null,
-          title:
-            [
-              s.label,
-              s.title,
-              s.displayName,
-              s.derivedTitle,
-              s.lastMessagePreview?.trim().slice(0, 120),
-            ].find((title) => title?.trim() && title !== s.key) ??
-            (/^agent:[^:]+:t3-(?:chat|project)-[a-f0-9]{64}$/.test(s.key) ? "" : s.key),
-          updatedAt: s.updatedAt ?? 0,
-          active: Boolean(s.hasActiveRun || s.activeRunIds?.length),
-          unread: s.unread === true,
-        }));
+        .map((s) => {
+          const lastActivityAt = Math.max(s.lastActivityAt ?? 0, s.lastInteractionAt ?? 0);
+          return {
+            key: s.key,
+            sessionId: s.sessionId ?? null,
+            title:
+              [
+                s.label,
+                s.title,
+                s.displayName,
+                s.derivedTitle,
+                s.lastMessagePreview?.trim().slice(0, 120),
+              ].find((title) => title?.trim() && title !== s.key) ??
+              (/^agent:[^:]+:t3-(?:chat|project)-[a-f0-9]{64}$/.test(s.key) ? "" : s.key),
+            updatedAt: s.updatedAt ?? 0,
+            ...(lastActivityAt > 0 ? { lastActivityAt } : {}),
+            active: Boolean(s.hasActiveRun || s.activeRunIds?.length),
+            unread: s.unread === true,
+          };
+        });
     const mainKey = input.conversationMainKey;
     if (mainKey === undefined) {
       const page = await pageAt(input.offset ?? 0, input.limit ?? 50);

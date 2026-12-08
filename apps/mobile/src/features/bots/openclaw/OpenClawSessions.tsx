@@ -1,5 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
-import { openClawSessionRows } from "@t3tools/client-runtime/openClawChat";
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import {
+  openClawHistoryLimit,
+  openClawSessionRows,
+  selectOpenClawSessionPage,
+} from "@t3tools/client-runtime/openClawChat";
+import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
 import {
   openClawAllows,
   type EnvironmentId,
@@ -15,11 +20,13 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Menu } from "../../../components/ui/Menu";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
+import { useNowMinuteMs } from "../../../lib/clock";
 import { relativeTime } from "../../../lib/time";
 import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { ThreadSwipeable } from "../../home/thread-swipe-actions";
+import { SessionHistoryActions } from "../../home/SessionHistoryActions";
 import { selectedThreadRowColors } from "../../threads/thread-list-v2-row-appearance";
 import { useThreadListV2RowAppearance } from "../../threads/useThreadListV2RowAppearance";
 import {
@@ -209,6 +216,8 @@ export function OpenClawSessionList({
   const gt = useGT();
   const go = useOpenClawNavigation(env);
   const [showSettled, setShowSettled] = useState(false);
+  const [historyLimit, setHistoryLimit] = useAtom(openClawHistoryLimit(env, target));
+  const nowMs = useNowMinuteMs();
   const q = useEnvironmentQuery(
     serverEnvironment.openClawSessions({
       environmentId: env,
@@ -219,7 +228,8 @@ export function OpenClawSessionList({
   const allowed = useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env));
   if (!q.data) return <Loading error={q.error} retry={q.refresh} />;
   const rows = openClawSessionRows(mainKey, q.data.sessions, mainStatus, q.data.sidebar);
-  const settled = rows.filter((row) => row.settled);
+  const page = selectOpenClawSessionPage({ rows, selected, historyLimit, nowMs });
+  const { settled } = page;
   const canOrganize = allowed && organize.online && q.data.sidebar !== undefined;
   const renderRow = (row: SessionRow) => {
     const main = row.key === mainKey;
@@ -253,7 +263,14 @@ export function OpenClawSessionList({
   };
   return (
     <View>
-      {rows.filter((row) => !row.settled).map(renderRow)}
+      {page.threads.map(renderRow)}
+      <SessionHistoryActions
+        sidebar={drawer}
+        onShowMore={
+          page.hiddenHistoryCount > 0 ? () => setHistoryLimit(nextSidebarHistoryLimit) : undefined
+        }
+        onCollapse={page.visibleHistoryCount > 0 ? () => setHistoryLimit(0) : undefined}
+      />
       {settled.length > 0 && (
         <>
           <RowPressable

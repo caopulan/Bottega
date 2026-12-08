@@ -73,6 +73,10 @@ export function hasUnseenCompletion(
   return completedAt > lastVisitedAt;
 }
 
+export function isRecentSidebarActivity(activityMs: number, nowMs: number): boolean {
+  return activityMs >= nowMs - 60 * 60_000;
+}
+
 export function isSidebarThreadActive(
   thread: Pick<
     EnvironmentThreadShell,
@@ -87,7 +91,7 @@ export function isSidebarThreadActive(
     thread.remoteWorking === true ||
     threadRuntimeIsWorking(thread) ||
     hasUnseenCompletion({ latestRun: thread.latestRun, lastVisitedAt }) ||
-    (activityAt !== null && Date.parse(activityAt) >= nowMs - 60 * 60_000)
+    (activityAt !== null && isRecentSidebarActivity(Date.parse(activityAt), nowMs))
   );
 }
 
@@ -220,6 +224,10 @@ export function groupSidebarThreadsByProject<
       ...visibleFolders.filter((folder) => folder.group.isScratch),
     ],
   };
+}
+
+export function nextSidebarHistoryLimit(limit = 0): number {
+  return limit + 10;
 }
 
 export function selectSidebarProjectThreadPage<T>(input: {

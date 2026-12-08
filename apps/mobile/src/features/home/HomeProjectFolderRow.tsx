@@ -2,6 +2,7 @@ import { msg, useGT, useMessages } from "gt-react-native";
 import { memo } from "react";
 import { Pressable, View } from "react-native";
 
+import { SessionHistoryActions } from "./SessionHistoryActions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { ProjectEnvironmentAvatarOverlay } from "../../components/EnvironmentAvatar";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -143,29 +144,12 @@ export function HomeProjectHistoryRow(props: {
   readonly onCollapse: (key: string) => void;
   readonly sidebar?: boolean;
 }) {
-  const gt = useGT();
   const { item } = props;
-  const textClass = props.sidebar ? "text-drawer-foreground-muted" : "text-foreground-muted";
   return (
-    <View className="ml-10 flex-row items-center gap-3 py-1">
-      {item.hiddenCount > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          className="min-h-9 justify-center"
-          onPress={() => props.onShowMore(item.projectKey)}
-        >
-          <Text className={cn("text-xs", textClass)}>{gt("Show more")}</Text>
-        </Pressable>
-      ) : null}
-      {item.expanded ? (
-        <Pressable
-          accessibilityRole="button"
-          className="min-h-9 justify-center"
-          onPress={() => props.onCollapse(item.projectKey)}
-        >
-          <Text className={cn("text-xs", textClass)}>{gt("Show less")}</Text>
-        </Pressable>
-      ) : null}
-    </View>
+    <SessionHistoryActions
+      sidebar={props.sidebar}
+      onShowMore={item.hiddenCount > 0 ? () => props.onShowMore(item.projectKey) : undefined}
+      onCollapse={item.expanded ? () => props.onCollapse(item.projectKey) : undefined}
+    />
   );
 }

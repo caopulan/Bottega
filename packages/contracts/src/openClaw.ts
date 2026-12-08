@@ -215,6 +215,7 @@ export const OpenClawSessions = Schema.Struct({
       title: Schema.String,
       sessionId: NullableString,
       updatedAt: Schema.Number,
+      lastActivityAt: Optional(Schema.Number),
       active: Schema.Boolean,
       unread: Optional(Schema.Boolean),
     }),

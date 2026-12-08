@@ -1,5 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { openClawSessionRows } from "@t3tools/client-runtime/openClawChat";
+import { useAtom } from "@effect/atom-react";
+import {
+  openClawHistoryLimit,
+  openClawSessionRows,
+  selectOpenClawSessionPage,
+} from "@t3tools/client-runtime/openClawChat";
+import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import {
   openClawAllows,
@@ -19,6 +25,7 @@ import {
 import { useState, type MouseEvent } from "react";
 
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn, randomUUID } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { useEnvironmentQuery } from "~/state/query";
@@ -29,6 +36,7 @@ import {
   sidebarSessionSurfaceClassName,
   sidebarSessionTitleClassName,
 } from "../../sidebar/SidebarSessionRowVisuals";
+import { SidebarSessionHistoryActions } from "../../sidebar/SidebarSessionHistoryActions";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import {
@@ -95,6 +103,8 @@ export function OpenClawSessionList({
 }) {
   const gt = useGT();
   const [showSettled, setShowSettled] = useState(false);
+  const [historyLimit, setHistoryLimit] = useAtom(openClawHistoryLimit(target.env, target.agent));
+  const minute = useNowMinute();
   const sessions = useEnvironmentQuery(
     serverEnvironment.openClawSessions({
       environmentId: target.env,
@@ -112,7 +122,13 @@ export function OpenClawSessionList({
     sessions.data.sidebar,
   );
   const canOrganize = organize.allowed && sessions.data.sidebar !== undefined;
-  const settled = rows.filter((row) => row.settled);
+  const page = selectOpenClawSessionPage({
+    rows,
+    selected,
+    historyLimit,
+    nowMs: Date.parse(`${minute}:00Z`),
+  });
+  const { settled } = page;
   const renderRow = (row: (typeof rows)[number]) => {
     const isMain = row.key === mainKey;
     const title = isMain
@@ -227,7 +243,13 @@ export function OpenClawSessionList({
   };
   return (
     <nav aria-label={gt("Conversations")} className="grid min-w-0">
-      {rows.filter((row) => !row.settled).map(renderRow)}
+      {page.threads.map(renderRow)}
+      <SidebarSessionHistoryActions
+        onShowMore={
+          page.hiddenHistoryCount > 0 ? () => setHistoryLimit(nextSidebarHistoryLimit) : undefined
+        }
+        onCollapse={page.visibleHistoryCount > 0 ? () => setHistoryLimit(0) : undefined}
+      />
       {settled.length > 0 && (
         <>
           <button

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { PROJECT_HISTORY_PAGE_COUNT } from "./homeProjectFolders";
+import { nextSidebarHistoryLimit } from "@t3tools/client-runtime/state/sidebar-presentation";
 
 export function useHomeProjectFolderPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -33,7 +33,7 @@ export function useHomeProjectFolderPreferences() {
   const showMoreProjectThreads = (projectKey: string) =>
     setHistoryLimits((current) => {
       const next = new Map(current);
-      next.set(projectKey, (next.get(projectKey) ?? 0) + PROJECT_HISTORY_PAGE_COUNT);
+      next.set(projectKey, nextSidebarHistoryLimit(current.get(projectKey)));
       return next;
     });
   const collapseProjectHistory = (projectKey: string) =>

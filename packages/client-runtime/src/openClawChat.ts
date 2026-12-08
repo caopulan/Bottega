@@ -2,6 +2,7 @@ import { Atom } from "effect/reactivity";
 import { isOpenClawIndependentChatKey, openClawSourceMessage } from "@t3tools/contracts";
 import type {
   OpenClawAgent,
+  OpenClawAgentRef,
   OpenClawDirectoryAgent,
   OpenClawChat,
   OpenClawChatUpdate,
@@ -10,6 +11,10 @@ import type {
   ThreadId,
   OpenClawSessionRef,
 } from "@t3tools/contracts";
+import {
+  isRecentSidebarActivity,
+  selectSidebarProjectThreadPage,
+} from "./state/sidebarPresentation.ts";
 
 export const OPENCLAW_TOOL_SECTIONS = [
   "files",
@@ -99,6 +104,7 @@ export function openClawSessionRows(
       active: main?.active ?? mainStatus === "running",
       unread: main?.unread ?? mainStatus === "unread",
       updatedAt: main?.updatedAt ?? 0,
+      lastActivityAt: main?.lastActivityAt,
     },
     ...sessions.filter(
       (session) => session.key !== mainKey && isOpenClawIndependentChatKey(session.key),
@@ -120,6 +126,36 @@ export function openClawSessionRows(
         right.updatedAt - left.updatedAt ||
         left.key.localeCompare(right.key),
     );
+}
+
+const historyLimitByAgent = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
+export function openClawHistoryLimit(
+  environmentId: EnvironmentId,
+  agent: typeof OpenClawAgentRef.Type,
+) {
+  return historyLimitByAgent(JSON.stringify([environmentId, agent.bindingId, agent.agentId]));
+}
+
+export function selectOpenClawSessionPage(input: {
+  rows: ReturnType<typeof openClawSessionRows>;
+  selected?: string | undefined;
+  nowMs: number;
+  historyLimit: number;
+}) {
+  const { rows, selected, nowMs, historyLimit } = input;
+  const isOpen = (row: (typeof rows)[number]) => row.key === selected;
+  const page = selectSidebarProjectThreadPage({
+    threads: rows.filter((row) => !row.settled),
+    isDefaultVisible: (row) =>
+      row.pinned ||
+      isOpen(row) ||
+      row.active ||
+      row.unread === true ||
+      isRecentSidebarActivity(row.lastActivityAt ?? row.updatedAt, nowMs),
+    isOpenThread: isOpen,
+    historyLimit,
+  });
+  return { ...page, settled: rows.filter((row) => row.settled) };
 }
 
 export interface OpenClawMessageDraft {
