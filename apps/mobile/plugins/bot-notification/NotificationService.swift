@@ -1,3 +1,4 @@
+import Intents
 import UIKit
 import UserNotifications
 
@@ -25,6 +26,25 @@ final class NotificationService: UNNotificationServiceExtension {
       return
     }
 
+    let identity = content.threadIdentifier
+    let sender = INPerson(personHandle: INPersonHandle(value: identity, type: .unknown),
+                          nameComponents: nil, displayName: content.title, image: INImage(imageData: thumbnail),
+                          contactIdentifier: nil, customIdentifier: identity)
+    let intent = INSendMessageIntent(recipients: nil, outgoingMessageType: .outgoingMessageText,
+                                     content: nil, speakableGroupName: nil, conversationIdentifier: identity,
+                                     serviceName: nil, sender: sender, attachments: nil)
+    let interaction = INInteraction(intent: intent, response: nil)
+    interaction.direction = .incoming
+    interaction.donate { error in
+      if error == nil, let communication = try? content.updating(from: intent) {
+        self.finish(communication)
+      } else {
+        self.finishWithAttachment(content, thumbnail)
+      }
+    }
+  }
+
+  private func finishWithAttachment(_ content: UNMutableNotificationContent, _ thumbnail: Data) {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       .appendingPathExtension("png")
     do {

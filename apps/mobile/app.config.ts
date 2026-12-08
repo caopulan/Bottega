@@ -252,10 +252,14 @@ const config: ExpoConfig = {
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
       ...(iosWorkspaceWidgetsEnabled
-        ? { "aps-environment": APP_VARIANT === "development" ? "development" : "production" }
+        ? {
+            "aps-environment": APP_VARIANT === "development" ? "development" : "production",
+            "com.apple.developer.usernotifications.communication": true,
+          }
         : {}),
     },
     infoPlist: {
+      ...(iosWorkspaceWidgetsEnabled ? { NSUserActivityTypes: ["INSendMessageIntent"] } : {}),
       UISupportedInterfaceOrientations: [
         "UIInterfaceOrientationPortrait",
         "UIInterfaceOrientationLandscapeLeft",

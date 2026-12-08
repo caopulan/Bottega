@@ -36,6 +36,10 @@ it("enables the paid-team widget extension without enabling T3 Connect or changi
   const config = await loadConfig("production", "0");
   expect(config.ios?.bundleIdentifier).toBe("app.chunqiu.t3.mobile");
   expect(config.ios?.entitlements?.["aps-environment"]).toBe("production");
+  expect(config.ios?.entitlements?.["com.apple.developer.usernotifications.communication"]).toBe(
+    true,
+  );
+  expect(config.ios?.infoPlist?.NSUserActivityTypes).toContain("INSendMessageIntent");
   expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(true);
   expect(config.extra?.relay.url).toBeNull();
   expect(config.extra?.iosSharingEnabled).toBe(false);
