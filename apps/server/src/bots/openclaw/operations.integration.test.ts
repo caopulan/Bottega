@@ -346,6 +346,32 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     }
   });
 
+  it("lists the independent conversations beyond the first page and excludes project sessions", async () => {
+    const keys = [];
+    for (let i = 0; i < 14; i++) {
+      const created = await operations.ensureSession({
+        agentId: "second",
+        requestId: "sidebar-" + i,
+      });
+      keys.push(created.sessionKey);
+    }
+    const project = await operations.ensureSession({
+      agentId: "second",
+      requestId: "sidebar-project",
+      prefix: "project",
+    });
+    const conversationMainKey = "agent:second:main";
+    const list = await operations.sessions({
+      ...target,
+      agentId: "second",
+      conversationMainKey,
+      limit: 4,
+    });
+    expect(list.hasMore).toBe(false);
+    expect(list.sessions.map((row) => row.key)).toEqual(expect.arrayContaining(keys));
+    expect(list.sessions.some((row) => row.key === project.sessionKey)).toBe(false);
+  });
+
   it("reads the effective agent avatar and updates it when the identity changes", async () => {
     const images = [
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4piEPAAMlAS7XHNW1AAAAAElFTkSuQmCC",
@@ -590,6 +616,8 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       (s) => s.key === first.sessionKey,
     );
     expect(session?.unread).toBe(true);
+    const conversations = await operations.sessions({ ...target, conversationMainKey: mainKey });
+    expect(conversations.sessions.find((row) => row.key === mainKey)?.unread).toBe(true);
     const chat = await operations.chat(input);
     expect(chat.readMarker?.markedUnreadAt).toEqual(expect.any(Number));
     if (!chat.readMarker || !chat.sessionId) throw new Error("Missing Gateway read marker");

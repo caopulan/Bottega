@@ -1,5 +1,5 @@
 import { Atom } from "effect/reactivity";
-import { openClawSourceMessage } from "@t3tools/contracts";
+import { isOpenClawIndependentChatKey, openClawSourceMessage } from "@t3tools/contracts";
 import type {
   OpenClawAgent,
   OpenClawDirectoryAgent,
@@ -87,8 +87,10 @@ export function openClawSessionRows(
   mainKey: string,
   sessions: typeof OpenClawSessions.Type.sessions,
   mainStatus?: OpenClawDirectoryAgent["mainStatus"],
+  sidebar: typeof OpenClawSessions.Type.sidebar = [],
 ) {
   const main = sessions.find((session) => session.key === mainKey);
+  const preferences = new Map(sidebar.map((item) => [item.key, item]));
   return [
     {
       key: mainKey,
@@ -99,10 +101,25 @@ export function openClawSessionRows(
       updatedAt: main?.updatedAt ?? 0,
     },
     ...sessions.filter(
-      (session) =>
-        session.key !== mainKey && /^agent:[^:]+:t3-chat-[a-f0-9]{64}$/.test(session.key),
+      (session) => session.key !== mainKey && isOpenClawIndependentChatKey(session.key),
     ),
-  ];
+  ]
+    .map((session) => {
+      const preference = preferences.get(session.key);
+      return {
+        ...session,
+        pinned: preference?.pinned ?? session.key === mainKey,
+        settled: preference?.settled ?? false,
+      };
+    })
+    .sort(
+      (left, right) =>
+        Number(right.pinned) - Number(left.pinned) ||
+        Number(right.pinned && right.key === mainKey) -
+          Number(left.pinned && left.key === mainKey) ||
+        right.updatedAt - left.updatedAt ||
+        left.key.localeCompare(right.key),
+    );
 }
 
 export interface OpenClawMessageDraft {

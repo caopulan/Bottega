@@ -9,7 +9,9 @@ import {
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
+  isOpenClawIndependentChatKey,
   type OpenClawChat,
+  OpenClawError,
   type ProviderInstanceId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -1766,10 +1768,44 @@ export function createServerEnvironmentAtoms<R, E>(
         ),
       idleTtlMs: 0,
     }),
-    openClawSessions: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    openClawSessions: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:openClaw.sessions",
-      tag: WS_METHODS.openClawSessions,
       idleTtlMs: 0,
+      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.openClawSessions>) => {
+        const method = WS_METHODS.openClawSessions;
+        const mainKey = input.conversationMainKey;
+        if (mainKey === undefined) return subscribe(method, input);
+        const limit = 200;
+        return subscribe(method, { ...input, limit }).pipe(
+          Stream.mapEffect(
+            Effect.fnUntraced(function* (first) {
+              if (!first.hasMore) return first;
+              // Older hosts page the full agent roster and ignore conversationMainKey.
+              const conversations = new Map<string, (typeof first.sessions)[number]>();
+              let page = first;
+              for (let offset = limit; ; offset += limit) {
+                for (const row of page.sessions) {
+                  if (row.key === mainKey || isOpenClawIndependentChatKey(row.key))
+                    conversations.set(row.key, row);
+                }
+                if (!page.hasMore)
+                  return { ...first, sessions: [...conversations.values()], hasMore: false };
+                const next = yield* Stream.runHead(
+                  subscribe(method, {
+                    bindingId: input.bindingId,
+                    agentId: input.agentId,
+                    limit,
+                    offset,
+                  }),
+                );
+                if (Option.isNone(next))
+                  return yield* new OpenClawError({ reason: "disconnected" });
+                page = next.value;
+              }
+            }),
+          ),
+        );
+      },
     }),
     openClawChat: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:openClaw.chat",

@@ -183,14 +183,30 @@ export const OpenClawPanelUpdate = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("event"), event: Schema.String, payload: Schema.Json }),
 ]);
 export const OpenClawSessionRef = Schema.Struct({ ...OpenClawAgentRef.fields, sessionKey: Key });
+export const isOpenClawIndependentChatKey = (key: string) =>
+  /^agent:[^:]+:t3-chat-[a-f0-9]{64}$/.test(key);
+const ConversationPreference = Schema.Struct({
+  key: Key,
+  pinned: Schema.NullOr(Schema.Boolean),
+  settled: Schema.Boolean,
+});
+export const OpenClawOrganizeConversation = Schema.Struct({
+  kind: Schema.Literal("organize"),
+  ...OpenClawSessionRef.fields,
+  action: Schema.Literals(["pin", "unpin", "settle", "unsettle"]),
+});
 export const OpenClawProjectSessionSettle = Schema.Struct({
   ...OpenClawSessionRef.fields,
   settled: Schema.Boolean,
 });
-export const OpenClawSessionsInput = Schema.Struct({
+const agentPage = {
   ...OpenClawAgentRef.fields,
   limit: Optional(Length),
   offset: Optional(Offset),
+};
+export const OpenClawSessionsInput = Schema.Struct({
+  ...agentPage,
+  conversationMainKey: Optional(Key),
 });
 export const OpenClawSessions = Schema.Struct({
   sessions: Schema.Array(
@@ -204,6 +220,7 @@ export const OpenClawSessions = Schema.Struct({
     }),
   ),
   hasMore: Schema.Boolean,
+  sidebar: Optional(Schema.Array(ConversationPreference)),
 });
 export const OpenClawChatInput = Schema.Struct({
   ...OpenClawSessionRef.fields,
@@ -353,6 +370,7 @@ export const OpenClawChatUpdate = Schema.Union([
 ]);
 const activeTarget = { ...OpenClawSessionRef.fields, sessionId: Optional(Id) };
 export const OpenClawOperate = Schema.Union([
+  OpenClawOrganizeConversation,
   Schema.Struct({ kind: Schema.Literal("create"), ...OpenClawAgentRef.fields, requestId: Id }),
   Schema.Struct({
     kind: Schema.Literal("read"),
@@ -408,7 +426,7 @@ export const OpenClawJobs = Schema.Struct({
   jobs: Schema.Array(OpenClawJob),
   hasMore: Schema.Boolean,
 });
-export const OpenClawJobsInput = OpenClawSessionsInput;
+export const OpenClawJobsInput = Schema.Struct(agentPage);
 export const OpenClawRunsInput = Schema.Struct({
   ...OpenClawAgentRef.fields,
   jobId: Id,

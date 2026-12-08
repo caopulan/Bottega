@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import { recoverTerminalReply } from "@openclaw/gateway-client";
 import {
+  isOpenClawIndependentChatKey,
   OpenClawError,
   type OpenClawChat,
   type OpenClawChatInput,
@@ -32,7 +33,11 @@ const Session = Schema.Struct({
   activeRunIds: Schema.optional(strings),
   unread: flag,
 });
-const SessionPage = Schema.Struct({ sessions: Schema.Array(Session), hasMore: flag });
+const SessionPage = Schema.Struct({
+  sessions: Schema.Array(Session),
+  hasMore: flag,
+  nextOffset: integer,
+});
 const History = Schema.Struct({
   sessionKey: Schema.String,
   sessionId: text,
@@ -216,20 +221,22 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
   async function sessions(
     input: typeof OpenClawSessionsInput.Type,
   ): Promise<typeof OpenClawSessions.Type> {
-    const page = read(
-      SessionPage,
-      await request("sessions.list", {
-        source: "agent-roster",
-        agentId: input.agentId,
-        includeGlobal: true,
-        offset: input.offset ?? 0,
-        limit: input.limit ?? 50,
-        includeDerivedTitles: true,
-        includeLastMessage: true,
-      }),
-    );
-    return {
-      sessions: page.sessions
+    const pageAt = async (offset: number, limit: number, search?: string) =>
+      read(
+        SessionPage,
+        await request("sessions.list", {
+          source: "agent-roster",
+          agentId: input.agentId,
+          includeGlobal: true,
+          offset,
+          limit,
+          ...(search ? { search } : {}),
+          includeDerivedTitles: true,
+          includeLastMessage: true,
+        }),
+      );
+    const present = (rows: ReadonlyArray<typeof Session.Type>) =>
+      rows
         .filter(
           (s) =>
             (!s.agentId || s.agentId === input.agentId) &&
@@ -250,8 +257,38 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
           updatedAt: s.updatedAt ?? 0,
           active: Boolean(s.hasActiveRun || s.activeRunIds?.length),
           unread: s.unread === true,
-        })),
-      hasMore: page.hasMore === true,
+        }));
+    const mainKey = input.conversationMainKey;
+    if (mainKey === undefined) {
+      const page = await pageAt(input.offset ?? 0, input.limit ?? 50);
+      return { sessions: present(page.sessions), hasMore: page.hasMore === true };
+    }
+    scopedKey(input.agentId, mainKey);
+    if (mainKey !== "global" && !mainKey.startsWith(`agent:${input.agentId}:`))
+      throw invalid("invalid");
+    const children = async () => {
+      const rows = new Map<string, typeof Session.Type>();
+      let offset = 0;
+      for (;;) {
+        const page = await pageAt(offset, input.limit ?? 200, `agent:${input.agentId}:t3-chat-`);
+        for (const session of page.sessions) {
+          if (session.key !== mainKey && isOpenClawIndependentChatKey(session.key))
+            rows.set(session.key, session);
+        }
+        if (!page.hasMore) return [...rows.values()];
+        const next = page.nextOffset ?? offset + page.sessions.length;
+        if (next <= offset) throw invalid("unsupported");
+        offset = next;
+      }
+    };
+    const [described, independent] = await Promise.all([
+      request("sessions.describe", { key: mainKey, agentId: input.agentId }),
+      children(),
+    ]);
+    const { session } = read(Describe, described);
+    return {
+      sessions: present(session?.key === mainKey ? [session, ...independent] : independent),
+      hasMore: false,
     };
   }
   async function observe(target: Target, limit: number, offset = 0) {
@@ -445,7 +482,9 @@ export function makeConversations(request: GatewayRequest, scopes: () => readonl
     sending.set(input.requestId, { signature, receipt });
     return receipt;
   }
-  async function operate(input: typeof OpenClawOperate.Type): Promise<typeof OpenClawReceipt.Type> {
+  async function operate(
+    input: Exclude<typeof OpenClawOperate.Type, { kind: "organize" }>,
+  ): Promise<typeof OpenClawReceipt.Type> {
     if (input.kind === "create") return ensureSession(input);
     scopedKey(input.agentId, input.sessionKey);
     const target = {

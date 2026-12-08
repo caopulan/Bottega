@@ -51,7 +51,7 @@ import {
   CollaborationRoomChatView,
 } from "../collaboration/CollaborationRoomScreen";
 import { OpenClawSkillsView, OpenClawFileView } from "./OpenClawFiles";
-import { OpenClawSessionList } from "./OpenClawSessions";
+import { OpenClawSessionList, useNewOpenClawConversation } from "./OpenClawSessions";
 import { OpenClawDashboard } from "./OpenClawDashboard";
 import {
   Field,
@@ -280,10 +280,12 @@ function OpenClawToolsPane({
     skills: gt("Skills"),
     sessions: gt("Sessions"),
   };
+  const create = useNewOpenClawConversation(env, target, directory.scopes, onOpenSession);
   return (
     <View className="flex-1 bg-screen">
       <AppBar
         title={labels[section]}
+        actions={section === "sessions" && create ? [create] : []}
         menus={[
           {
             title: gt("Views", { $context: "workspace inspector pages" }),
@@ -329,8 +331,6 @@ function OpenClawToolsPane({
                   directory.agents.find((agent) => agent.id === target.agentId)?.mainStatus
                 }
                 selected={sessionKey}
-                compact
-                scopes={directory.scopes}
                 onOpen={onOpenSession}
               />
             ) : section === "skills" ? (
@@ -393,7 +393,9 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const sessionKey = p.view === "chat" ? p.sessionKey : mainKey;
   const projectName = agent ? openClawProjectName(agent) : "OpenClaw";
   const chatTitle =
-    p.view === "chat" ? p.title || (p.sessionKey === mainKey ? "main" : gt("Chat")) : "main";
+    p.view !== "chat" || p.sessionKey === mainKey
+      ? gt("Main", { $context: "main OpenClaw conversation" })
+      : p.title || gt("Chat");
   const requestedPanel = isAgentChat
     ? (p.panel ?? (p.view === "sessions" ? "sessions" : undefined))
     : undefined;

@@ -352,6 +352,24 @@ it("pins the same main conversation even when a page omits it or another chat is
     ]).map((s) => s.key),
   ).toEqual([key]);
   expect(openClawSessionRows(key, [child], "unread")[0]).toMatchObject({ key, unread: true });
+  const newer = { ...child, key: `agent:research:t3-chat-${"c".repeat(64)}`, updatedAt: 12 };
+  const oldest = { ...child, key: `agent:research:t3-chat-${"d".repeat(64)}`, updatedAt: 1 };
+  const rows = [child, oldest, newer];
+  expect(
+    openClawSessionRows(key, rows, undefined, [
+      { key: oldest.key, pinned: true, settled: false },
+    ]).map((row) => row.key),
+  ).toEqual([key, oldest.key, newer.key, child.key]);
+  const organized = openClawSessionRows(key, rows, undefined, [
+    { key, pinned: false, settled: false },
+    { key: newer.key, pinned: null, settled: true },
+  ]);
+  expect(organized.filter((row) => !row.settled).map((row) => row.key)).toEqual([
+    child.key,
+    oldest.key,
+    key,
+  ]);
+  expect(organized.find((row) => row.key === newer.key)?.settled).toBe(true);
 });
 
 it("sends the original mention to the agent's main conversation with its T3 source", () => {

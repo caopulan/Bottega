@@ -15,7 +15,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "../../ui/button";
 import openClawLogo from "../../mcp/logos/openclaw.png";
 import { OpenClawConnection } from "./OpenClawConnection";
-import { OpenClawSessionList } from "./OpenClawSessionList";
+import { NewOpenClawConversationButton, OpenClawSessionList } from "./OpenClawSessionList";
 import { agentSearch, ClawActivity, ClawNotice, useClawDirectory } from "./shared";
 
 type Directory = typeof OpenClawDirectory.Type;
@@ -97,6 +97,11 @@ function OpenClawProjectRow({
   const navigate = useNavigate();
   const [manualExpanded, setManualExpanded] = useState<boolean | undefined>(undefined);
   const expanded = manualExpanded ?? active;
+  const target = { env, agent: { bindingId, agentId: agent.agentId } };
+  const openSession = (key: string) => {
+    void navigate({ to: "/bots", search: agentSearch(target, key) });
+    if (isMobile) setOpenMobile(false);
+  };
   const row = (
     <Link
       ref={hasFrameFlow ? observeVisibleAnimation : undefined}
@@ -123,6 +128,14 @@ function OpenClawProjectRow({
     <div>
       <div className="flex min-w-0 items-center">
         {row}
+        <NewOpenClawConversationButton
+          target={target}
+          scopes={scopes}
+          onOpen={(key) => {
+            setManualExpanded(true);
+            openSession(key);
+          }}
+        />
         <Button
           size="icon-xs"
           variant="ghost"
@@ -136,19 +149,10 @@ function OpenClawProjectRow({
       {expanded && (
         <div className="ml-5 border-l border-sidebar-border pl-1.5">
           <OpenClawSessionList
-            target={{ env, agent: { bindingId, agentId: agent.agentId } }}
+            target={target}
             mainKey={agent.sessionKey}
-            scopes={scopes}
-            selected={search?.conversation}
-            onOpen={(sessionKey) =>
-              void navigate({
-                to: "/bots",
-                search: agentSearch(
-                  { env, agent: { bindingId, agentId: agent.agentId } },
-                  sessionKey,
-                ),
-              })
-            }
+            selected={active ? (search?.conversation ?? agent.sessionKey) : undefined}
+            onOpen={openSession}
           />
         </div>
       )}

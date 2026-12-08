@@ -14,7 +14,7 @@ import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { Notice, useOpenClawNavigation } from "./controls";
 import { SidebarSessionFrame } from "../../threads/SidebarSessionFrame";
-import { OpenClawSessionList } from "./OpenClawSessions";
+import { OpenClawSessionList, useNewOpenClawConversation } from "./OpenClawSessions";
 
 export function useGatewayLabels() {
   const gt = useGT();
@@ -52,6 +52,11 @@ function CompactAgentRow({
   const go = useOpenClawNavigation(env);
   const [manualExpanded, setManualExpanded] = useState<boolean | undefined>(undefined);
   const expanded = manualExpanded ?? selected;
+  const target = { bindingId, agentId: agent.agentId };
+  const create = useNewOpenClawConversation(env, target, scopes, (sessionKey, title) => {
+    setManualExpanded(true);
+    go({ ...target, view: "chat", sessionKey, title });
+  });
   const selectedSession = useNavigationState((state) => {
     const route = state.routes[state.index];
     if (
@@ -103,12 +108,23 @@ function CompactAgentRow({
             <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
           )}
         </RowPressable>
+        {create && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={create.accessibilityLabel}
+            disabled={create.disabled}
+            onPress={create.onPress}
+            className="min-h-[44px] min-w-[44px] items-center justify-center"
+          >
+            <SymbolView name={create.icon} size={16} tintColorClassName="accent-foreground-muted" />
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Bot chats") + " · " + agent.label}
           accessibilityState={{ expanded }}
           onPress={() => setManualExpanded(!expanded)}
-          className="size-9 items-center justify-center"
+          className="min-h-[44px] min-w-[44px] items-center justify-center"
         >
           <SymbolView
             name={expanded ? "chevron.down" : "chevron.right"}
@@ -121,11 +137,9 @@ function CompactAgentRow({
         <View className="pl-6">
           <OpenClawSessionList
             env={env}
-            target={{ bindingId, agentId: agent.agentId }}
+            target={target}
             mainKey={agent.sessionKey}
-            scopes={scopes}
-            selected={selected ? selectedSession : undefined}
-            compact
+            selected={selected ? (selectedSession ?? agent.sessionKey) : undefined}
             drawer={drawer}
           />
         </View>

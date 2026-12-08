@@ -4,36 +4,197 @@ import {
   openClawAllows,
   type EnvironmentId,
   type OpenClawDirectoryAgent,
+  type OpenClawOrganizeConversation,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
+import type { AppBarAction } from "../../../components/ui/AppBar.types";
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
-import { Button } from "../../../components/ui/Button";
-import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { Menu } from "../../../components/ui/Menu";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
+import { relativeTime } from "../../../lib/time";
 import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
+import { ThreadSwipeable } from "../../home/thread-swipe-actions";
+import { selectedThreadRowColors } from "../../threads/thread-list-v2-row-appearance";
+import { useThreadListV2RowAppearance } from "../../threads/useThreadListV2RowAppearance";
 import {
   Loading,
   Notice,
-  Pages,
   type AgentRef,
   useOpenClawCommand,
   useOpenClawNavigation,
 } from "./controls";
+
+type Action = typeof OpenClawOrganizeConversation.Type.action;
+type SessionRow = ReturnType<typeof openClawSessionRows>[number];
+
+export function useNewOpenClawConversation(
+  env: EnvironmentId,
+  target: AgentRef,
+  scopes: readonly string[],
+  open: (key: string, title: string) => void,
+): AppBarAction | undefined {
+  const gt = useGT();
+  const [requestId, setRequestId] = useState(uuidv4);
+  const create = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const allowed = useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env));
+  if (!allowed || !openClawAllows(scopes, "chat")) return undefined;
+  return {
+    icon: "plus",
+    accessibilityLabel: gt("New conversation"),
+    disabled: !create.online || create.busy,
+    loading: create.busy,
+    onPress: () =>
+      void create.run({ ...target, kind: "create", requestId }, (receipt) => {
+        setRequestId(uuidv4());
+        open(receipt.sessionKey, gt("Untitled thread"));
+      }),
+  };
+}
+
+function ConversationRow({
+  row,
+  title,
+  main,
+  selected,
+  drawer,
+  onOpen,
+  onAction,
+}: {
+  row: SessionRow;
+  title: string;
+  main: boolean;
+  selected: boolean;
+  drawer: boolean;
+  onOpen: () => void;
+  onAction?: ((action: Action) => void) | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { width } = useWindowDimensions();
+  const { rowAppearance } = useThreadListV2RowAppearance(drawer, selected);
+  const status = row.active ? gt("Running") : row.unread ? gt("New message") : null;
+  const pin = row.pinned
+    ? gt("Unpin", { $context: "verb, thread action" })
+    : gt("Pin", { $context: "verb, thread action" });
+  const settle = row.settled
+    ? gt("Un-settle", { $context: "verb, thread action" })
+    : gt("Settle", { $context: "verb, thread action" });
+  const togglePin = () => onAction?.(row.pinned ? "unpin" : "pin");
+  const toggleSettled = () => onAction?.(row.settled ? "unsettle" : "settle");
+  const tint = selected
+    ? selectedThreadRowColors.mutedIconTintClassName
+    : rowAppearance.mutedIconTintClassName;
+  const content = (close?: () => void) => (
+    <RowPressable
+      accessibilityRole="button"
+      accessibilityLabel={[title, status].filter(Boolean).join(", ")}
+      accessibilityState={{ selected }}
+      accessibilityActions={
+        onAction
+          ? [
+              { name: "pin", label: pin },
+              { name: "settle", label: settle },
+            ]
+          : undefined
+      }
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "pin") togglePin();
+        if (event.nativeEvent.actionName === "settle") toggleSettled();
+      }}
+      onPress={() => {
+        close?.();
+        onOpen();
+      }}
+      className={cn(
+        "min-h-[44px] android:min-h-[48px] min-w-0 flex-row items-center gap-2 rounded-lg px-2",
+        rowAppearance.className,
+        selected && "bg-thread-selected",
+      )}
+      interactionClassName={rowAppearance.interactionClassName}
+      interactionOpacity={rowAppearance.interactionOpacity}
+    >
+      <SymbolView name={main ? "house" : "text.bubble"} size={14} tintColorClassName={tint} />
+      <AppText
+        numberOfLines={1}
+        className={cn(
+          "min-w-0 flex-1 text-sm font-t3-medium",
+          selected
+            ? selectedThreadRowColors.foregroundClassName
+            : rowAppearance.foregroundClassName,
+        )}
+      >
+        {title}
+      </AppText>
+      {row.pinned && <SymbolView name="pin" size={12} tintColorClassName={tint} />}
+      {(status || row.updatedAt > 0) && (
+        <AppText
+          className={cn(
+            "text-xs",
+            selected
+              ? selectedThreadRowColors.mutedForegroundClassName
+              : rowAppearance.mutedForegroundClassName,
+          )}
+        >
+          {status ?? relativeTime(new Date(row.updatedAt).toJSON(), undefined, m)}
+        </AppText>
+      )}
+    </RowPressable>
+  );
+  if (!onAction) return content();
+  return (
+    <ThreadSwipeable
+      threadKey={row.key}
+      threadTitle={title}
+      resetKey={row.key + String(row.settled)}
+      backgroundColor={rowAppearance.swipeBackgroundColor}
+      fullSwipeWidth={width - 32}
+      containerStyle={rowAppearance.swipeContainerStyle}
+      enableTrackpadSwipe
+      primaryAction={{
+        label: settle,
+        accessibilityLabel: settle,
+        icon: row.settled ? "arrow.uturn.backward" : "checkmark",
+        onPress: toggleSettled,
+      }}
+      secondaryAction={null}
+      onDelete={() => undefined}
+    >
+      {(close) => (
+        <Menu
+          accessibilityLabel={title}
+          shouldOpenOnLongPress
+          actions={[
+            { id: "pin", title: pin, image: row.pinned ? "pin.slash" : "pin" },
+            {
+              id: "settle",
+              title: settle,
+              image: row.settled ? "arrow.uturn.backward" : "checkmark",
+            },
+          ]}
+          onPressAction={({ nativeEvent }) => {
+            if (nativeEvent.event === "pin") togglePin();
+            if (nativeEvent.event === "settle") toggleSettled();
+          }}
+        >
+          {content(close)}
+        </Menu>
+      )}
+    </ThreadSwipeable>
+  );
+}
 
 export function OpenClawSessionList({
   env,
   target,
   mainKey,
   mainStatus,
-  scopes,
   selected,
-  compact = false,
   drawer = false,
   onOpen,
 }: {
@@ -41,95 +202,79 @@ export function OpenClawSessionList({
   target: AgentRef;
   mainKey: string;
   mainStatus?: OpenClawDirectoryAgent["mainStatus"];
-  scopes: readonly string[];
   selected?: string | undefined;
-  onOpen?: (key: string, title: string) => void;
-  compact?: boolean;
   drawer?: boolean;
+  onOpen?: (key: string, title: string) => void;
 }) {
   const gt = useGT();
   const go = useOpenClawNavigation(env);
-  const [offset, setOffset] = useState(0);
-  const [requestId, setRequestId] = useState(uuidv4);
-  const openSession =
-    onOpen ??
-    ((sessionKey: string, title: string) => go({ ...target, view: "chat", sessionKey, title }));
-  const size = 12;
+  const [showSettled, setShowSettled] = useState(false);
   const q = useEnvironmentQuery(
     serverEnvironment.openClawSessions({
       environmentId: env,
-      input: { ...target, offset, limit: size },
+      input: { ...target, conversationMainKey: mainKey },
     }),
   );
-  const command = useOpenClawCommand(env, serverEnvironment.openClawOperate);
-  const canCreate =
-    useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env)) &&
-    openClawAllows(scopes, "chat");
-  const tint = drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
+  const organize = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const allowed = useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env));
+  if (!q.data) return <Loading error={q.error} retry={q.refresh} />;
+  const rows = openClawSessionRows(mainKey, q.data.sessions, mainStatus, q.data.sidebar);
+  const settled = rows.filter((row) => row.settled);
+  const canOrganize = allowed && organize.online && q.data.sidebar !== undefined;
+  const renderRow = (row: SessionRow) => {
+    const main = row.key === mainKey;
+    const title = main
+      ? gt("Main", { $context: "main OpenClaw conversation" })
+      : row.title || gt("Untitled thread");
+    return (
+      <ConversationRow
+        key={row.key}
+        row={row}
+        title={title}
+        main={main}
+        selected={row.key === selected}
+        drawer={drawer}
+        onOpen={() =>
+          onOpen
+            ? onOpen(row.key, title)
+            : go({ ...target, view: "chat", sessionKey: row.key, title })
+        }
+        onAction={
+          canOrganize
+            ? (action) =>
+                void organize.run(
+                  { ...target, kind: "organize", sessionKey: row.key, action },
+                  action === "settle" ? () => setShowSettled(false) : undefined,
+                )
+            : undefined
+        }
+      />
+    );
+  };
   return (
-    <View className="gap-0.5">
-      {openClawSessionRows(mainKey, q.data?.sessions ?? [], mainStatus).map((session) => {
-        const title = session.title || gt("New conversation");
-        const status = session.active ? gt("Running") : session.unread ? gt("New message") : null;
-        const icon = session.key === mainKey ? "house" : "text.bubble";
-        const open = () => openSession(session.key, title);
-        return compact ? (
+    <View>
+      {rows.filter((row) => !row.settled).map(renderRow)}
+      {settled.length > 0 && (
+        <>
           <RowPressable
-            key={session.key}
             accessibilityRole="button"
-            accessibilityLabel={[title, status].filter(Boolean).join(", ")}
-            accessibilityState={{ selected: session.key === selected }}
-            className={cn(
-              "min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2",
-              session.key === selected && "bg-thread-selected",
-            )}
-            interactionClassName={drawer ? "bg-thread-hover" : "bg-row-hover"}
-            onPress={open}
+            accessibilityState={{ expanded: showSettled }}
+            onPress={() => setShowSettled(!showSettled)}
+            className="min-h-[44px] flex-row items-center gap-1.5 rounded-lg px-2"
           >
-            <SymbolView name={icon} size={14} tintColorClassName={tint} />
-            <AppText
-              className={cn("flex-1 text-sm", drawer && "text-drawer-foreground")}
-              numberOfLines={1}
-            >
-              {title}
+            <SymbolView
+              name={showSettled ? "chevron.down" : "chevron.right"}
+              size={12}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <AppText className="text-xs text-foreground-muted">
+              {gt("Settled", { $context: "thread state" })}
             </AppText>
-            {status && (
-              <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
-            )}
           </RowPressable>
-        ) : (
-          <ListActionRow
-            key={session.key}
-            icon={icon}
-            label={title}
-            description={[
-              status,
-              session.updatedAt ? new Date(session.updatedAt).toLocaleString() : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-            onPress={open}
-          />
-        );
-      })}
-      {!q.data && <Loading error={q.error} retry={q.refresh} />}
-      <Pages offset={offset} size={size} hasMore={q.data?.hasMore ?? false} change={setOffset} />
-      {canCreate && (
-        <Button
-          label={gt("New chat")}
-          icon="plus"
-          tone={compact ? "text" : "primary"}
-          loading={command.busy}
-          disabled={!command.online}
-          onPress={() =>
-            void command.run({ ...target, kind: "create", requestId }, (r) => {
-              setRequestId(uuidv4());
-              openSession(r.sessionKey, gt("New conversation"));
-            })
-          }
-        />
+          {showSettled && settled.map(renderRow)}
+        </>
       )}
-      <Notice text={command.error} />
+      <Notice text={q.error || organize.error} />
     </View>
   );
 }

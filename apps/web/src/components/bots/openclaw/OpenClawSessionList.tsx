@@ -1,22 +1,34 @@
 import { Link } from "@tanstack/react-router";
 import { openClawSessionRows } from "@t3tools/client-runtime/openClawChat";
-import { openClawAllows, type OpenClawDirectoryAgent } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import {
-  CheckIcon,
-  ChevronLeftIcon,
+  openClawAllows,
+  type OpenClawDirectoryAgent,
+  type OpenClawOrganizeConversation,
+} from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import {
+  ChevronDownIcon,
   ChevronRightIcon,
+  EllipsisIcon,
   HouseIcon,
   MessageSquareIcon,
+  PinIcon,
   PlusIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
-import { useClientSettings } from "~/hooks/useSettings";
-import { randomUUID } from "~/lib/utils";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
+import { cn, randomUUID } from "~/lib/utils";
+import { readLocalApi } from "~/localApi";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
-import { formatDayAwareTimestamp } from "~/timestampFormat";
+import {
+  SidebarRelativeTimeLabel,
+  sidebarSessionCompactClassName,
+  sidebarSessionSurfaceClassName,
+  sidebarSessionTitleClassName,
+} from "../../sidebar/SidebarSessionRowVisuals";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import {
@@ -27,16 +39,42 @@ import {
   useClawMutation,
 } from "./shared";
 
-function SessionTime({ at }: { at: number }) {
-  const resolve = useMessages();
-  const format = useClientSettings((settings) => settings.timestampFormat);
-  const date = new Date(at);
-  if (at <= 0 || !Number.isFinite(date.getTime())) return null;
-  const iso = date.toJSON();
+export function NewOpenClawConversationButton({
+  target,
+  scopes,
+  onOpen,
+}: {
+  target: AgentTarget;
+  scopes: readonly string[];
+  onOpen: (key: string) => void;
+}) {
+  const gt = useGT();
+  const [requestId, setRequestId] = useState(randomUUID);
+  const create = useClawMutation(
+    target.env,
+    serverEnvironment.openClawOperate,
+    { kind: "create" },
+    true,
+  );
+  if (!create.allowed || !openClawAllows(scopes, "chat")) return null;
+  const label = gt("New conversation");
   return (
-    <time dateTime={iso} className="ml-auto shrink-0 tabular-nums">
-      {formatDayAwareTimestamp(iso, format, undefined, undefined, resolve)}
-    </time>
+    <Button
+      size="icon-xs"
+      variant="ghost"
+      aria-label={label}
+      title={label}
+      disabled={!create.online || create.busy}
+      aria-busy={create.busy || undefined}
+      onClick={() =>
+        void create.submit({ kind: "create", ...target.agent, requestId }, (receipt) => {
+          setRequestId(randomUUID());
+          onOpen(receipt.sessionKey);
+        })
+      }
+    >
+      {create.busy ? <Spinner size="sm" /> : <PlusIcon />}
+    </Button>
   );
 }
 
@@ -44,7 +82,6 @@ export function OpenClawSessionList({
   target,
   mainKey,
   mainStatus,
-  scopes,
   selected,
   panel,
   onOpen,
@@ -52,132 +89,164 @@ export function OpenClawSessionList({
   target: AgentTarget;
   mainKey: string;
   mainStatus?: OpenClawDirectoryAgent["mainStatus"];
-  scopes: readonly string[];
   selected?: string | undefined;
   panel?: AgentView | undefined;
   onOpen: (session: string) => void;
 }) {
   const gt = useGT();
-
-  const [offset, setOffset] = useState(0);
-  const [requestId, setRequestId] = useState(randomUUID);
-  const size = 12;
+  const [showSettled, setShowSettled] = useState(false);
   const sessions = useEnvironmentQuery(
     serverEnvironment.openClawSessions({
       environmentId: target.env,
-      input: { ...target.agent, offset, limit: size },
+      input: { ...target.agent, conversationMainKey: mainKey },
     }),
   );
-  const create = useClawMutation(target.env, serverEnvironment.openClawOperate);
-  const canCreate = create.allowed && openClawAllows(scopes, "chat");
-  const hasMore = sessions.data?.hasMore ?? false;
-  return (
-    <div className="grid min-w-0 gap-3">
-      {canCreate && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="w-full"
-          disabled={!create.online || create.busy}
-          aria-busy={create.busy || undefined}
-          onClick={() =>
-            void create.submit({ kind: "create", ...target.agent, requestId }, (receipt) => {
-              setRequestId(randomUUID());
-              setOffset(0);
-              onOpen(receipt.sessionKey);
-            })
-          }
+  const organize = useClawMutation(target.env, serverEnvironment.openClawOperate, {
+    kind: "organize",
+  });
+  if (!sessions.data) return <ClawNotice message={sessions.error || gt("Loading…")} />;
+  const rows = openClawSessionRows(
+    mainKey,
+    sessions.data.sessions,
+    mainStatus,
+    sessions.data.sidebar,
+  );
+  const canOrganize = organize.allowed && sessions.data.sidebar !== undefined;
+  const settled = rows.filter((row) => row.settled);
+  const renderRow = (row: (typeof rows)[number]) => {
+    const isMain = row.key === mainKey;
+    const title = isMain
+      ? gt("Main", { $context: "main OpenClaw conversation" })
+      : row.title || gt("Untitled thread");
+    const status = row.active ? gt("Running") : row.unread ? gt("New message") : null;
+    const showActions = (event: MouseEvent<HTMLElement>) => {
+      const api = readLocalApi();
+      if (!api || !canOrganize) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const source = contextMenuSourceOf(event);
+      const position =
+        event.type === "contextmenu" && source === "mouse"
+          ? { x: event.clientX, y: event.clientY }
+          : { x: rect.right, y: rect.bottom };
+      void settlePromise(() =>
+        api.contextMenu.show<typeof OpenClawOrganizeConversation.Type.action>(
+          [
+            {
+              id: row.pinned ? "unpin" : "pin",
+              label: row.pinned ? gt("Unpin thread") : gt("Pin thread"),
+              icon: row.pinned ? "pin-off" : "pin",
+            },
+            {
+              id: row.settled ? "unsettle" : "settle",
+              label: row.settled ? gt("Un-settle thread") : gt("Settle thread"),
+              icon: row.settled ? "undo" : "check",
+            },
+          ],
+          position,
+          source,
+        ),
+      ).then((result) => {
+        if (result._tag !== "Success" || !result.value) return;
+        const action = result.value;
+        void organize.submit(
+          { kind: "organize", ...target.agent, sessionKey: row.key, action },
+          action === "settle" ? () => setShowSettled(false) : undefined,
+        );
+      });
+    };
+    return (
+      <div
+        key={row.key}
+        className={cn(
+          sidebarSessionSurfaceClassName({ active: selected === row.key }),
+          "flex items-center",
+        )}
+        onContextMenu={showActions}
+      >
+        <Link
+          to="/bots"
+          search={agentSearch(target, row.key, panel)}
+          title={title}
+          onKeyDown={canOrganize ? openContextMenuFromKeyboard : undefined}
+          aria-current={selected === row.key ? "page" : undefined}
+          className={cn(
+            sidebarSessionCompactClassName("compact"),
+            "min-w-0 flex-1 rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          )}
+          onClick={(event) => {
+            if (!event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+              event.preventDefault();
+              onOpen(row.key);
+            }
+          }}
         >
-          {create.busy ? <Spinner size="sm" /> : <PlusIcon />}
-          {gt("New conversation")}
-        </Button>
-      )}
-      <ClawNotice message={create.error} />
-      <nav aria-label={gt("Conversations")} className="grid gap-1">
-        {openClawSessionRows(mainKey, sessions.data?.sessions ?? [], mainStatus).map((s) => {
-          const Icon = s.key === mainKey ? HouseIcon : MessageSquareIcon;
-          const current = s.key === selected;
-          const title =
-            s.key === mainKey
-              ? gt("Main", { $context: "main OpenClaw conversation" })
-              : s.title || gt("New conversation");
-          return (
-            <Link
-              key={s.key}
-              to="/bots"
-              search={agentSearch(target, s.key, panel)}
-              title={title}
-              aria-current={current ? "page" : undefined}
-              onClick={(e) => {
-                if (!e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey) {
-                  e.preventDefault();
-                  onOpen(s.key);
-                }
-              }}
-              className="group flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none transition-colors hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-accent"
-            >
-              <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground group-aria-[current=page]:bg-background/70 group-aria-[current=page]:text-foreground">
-                <Icon className="size-3.5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-                  {current && (
-                    <CheckIcon
-                      aria-hidden="true"
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                    />
-                  )}
-                </span>
-                <span className="mt-0.5 flex min-h-4 items-center gap-2 text-xs text-muted-foreground">
-                  {s.active ? (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-info-foreground">
-                      <span className="size-1.5 rounded-full bg-current" />
-                      {gt("Running")}
-                    </span>
-                  ) : (
-                    s.unread && (
-                      <span className="inline-flex items-center gap-1.5 font-medium text-success-foreground">
-                        <span className="size-1.5 rounded-full bg-current" />
-                        {gt("New message")}
-                      </span>
-                    )
-                  )}
-                  <SessionTime at={s.updatedAt} />
-                </span>
-              </span>
-            </Link>
-          );
-        })}
-      </nav>
-      <ClawNotice
-        message={sessions.error || (!sessions.data && sessions.isPending ? gt("Loading…") : null)}
-      />
-      {(offset > 0 || hasMore) && (
-        <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={!offset}
-            onClick={() => setOffset(Math.max(0, offset - size))}
+          {isMain ? (
+            <HouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <MessageSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          <span className={sidebarSessionTitleClassName}>{title}</span>
+          {row.pinned && (
+            <PinIcon aria-label={gt("Pinned")} className="size-3 shrink-0 text-muted-foreground" />
+          )}
+          <span
+            className={cn(
+              "shrink-0 text-xs tabular-nums",
+              row.active
+                ? "text-info-foreground"
+                : row.unread
+                  ? "text-success-foreground"
+                  : "text-secondary-label",
+            )}
           >
-            <ChevronLeftIcon />
-            {gt("Previous")}
-          </Button>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {gt("Page {page}", { page: offset / size + 1 })}
+            {status ?? (
+              <SidebarRelativeTimeLabel
+                timestamp={row.updatedAt > 0 ? new Date(row.updatedAt).toJSON() : null}
+              />
+            )}
           </span>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={!hasMore}
-            onClick={() => setOffset(offset + size)}
+        </Link>
+        {canOrganize && (
+          <span className="mr-1 shrink-0 opacity-0 group-any-hover/sidebar-row:opacity-100 group-focus-within/sidebar-row:opacity-100 [@media(any-hover:none)]:opacity-100">
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt("More actions for {label}", { label: title })}
+              aria-haspopup="menu"
+              disabled={!organize.online || organize.busy}
+              onClick={showActions}
+            >
+              <EllipsisIcon />
+            </Button>
+          </span>
+        )}
+      </div>
+    );
+  };
+  return (
+    <nav aria-label={gt("Conversations")} className="grid min-w-0">
+      {rows.filter((row) => !row.settled).map(renderRow)}
+      {settled.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={showSettled}
+            onClick={() => setShowSettled(!showSettled)}
+            className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-sidebar-row-hover"
           >
-            {gt("Next")}
-            <ChevronRightIcon />
-          </Button>
-        </div>
+            {showSettled ? (
+              <ChevronDownIcon className="size-3" />
+            ) : (
+              <ChevronRightIcon className="size-3" />
+            )}
+            {gt("Settled", { $context: "sidebar section" })}
+          </button>
+          {showSettled && settled.map(renderRow)}
+        </>
       )}
-    </div>
+      <ClawNotice message={sessions.error || organize.error} />
+    </nav>
   );
 }

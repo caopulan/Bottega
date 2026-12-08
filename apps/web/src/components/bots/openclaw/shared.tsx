@@ -45,11 +45,12 @@ export function useClawMutation<I, A, E>(
     readonly permissionAtom: (env: EnvironmentId, input?: unknown) => Atom.Atom<boolean>;
   },
   operation?: { readonly kind: string },
+  reportFailure = false,
 ) {
   const gt = useGT();
   const online = useEnvironment(env)?.connection.phase === "connected";
   const allowed = useAtomValue(command.permissionAtom(env, operation));
-  const execute = useAtomCommand(command, { reportFailure: false });
+  const execute = useAtomCommand(command, { reportFailure });
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [error, setError] = useState("");

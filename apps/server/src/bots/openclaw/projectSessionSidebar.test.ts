@@ -4,9 +4,43 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { runMigrations } from "../../persistence/Migrations.ts";
+import { makeConversationSidebar } from "./conversationSidebar.ts";
 import { makeProjectSessionSidebar } from "./projectSessionSidebar.ts";
 
-describe("OpenClaw project session sidebar", () => {
+describe("OpenClaw session sidebars", () => {
+  it.effect(
+    "keeps independent pin and visibility choices for each bound agent, including an empty main chat",
+    () =>
+      Effect.gen(function* () {
+        yield* runMigrations();
+        const ref = {
+          kind: "organize" as const,
+          bindingId: "gateway",
+          agentId: "main",
+          sessionKey: "global",
+        };
+        const sidebar = yield* makeConversationSidebar;
+        assert.deepStrictEqual(yield* sidebar.list(ref), []);
+        yield* sidebar.organize({ ...ref, action: "settle" });
+        assert.deepStrictEqual(yield* sidebar.list(ref), [
+          { key: "global", pinned: null, settled: true },
+        ]);
+        yield* sidebar.organize({ ...ref, action: "unpin" });
+        yield* sidebar.organize({ ...ref, action: "unsettle" });
+        yield* sidebar.organize({ ...ref, action: "unsettle" });
+        const restored = yield* makeConversationSidebar;
+        assert.deepStrictEqual(yield* restored.list(ref), [
+          { key: "global", pinned: false, settled: false },
+        ]);
+        yield* restored.organize({ ...ref, action: "pin" });
+        yield* restored.organize({ ...ref, action: "settle" });
+        assert.deepStrictEqual(yield* sidebar.list(ref), [
+          { key: "global", pinned: true, settled: true },
+        ]);
+        assert.deepStrictEqual(yield* sidebar.list({ ...ref, agentId: "other" }), []);
+        assert.deepStrictEqual(yield* sidebar.list({ ...ref, bindingId: "other" }), []);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
   it.effect("settles existing sessions, restores them and only reopens for new sends", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

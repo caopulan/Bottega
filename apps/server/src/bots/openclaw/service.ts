@@ -1,4 +1,5 @@
 import {
+  isOpenClawIndependentChatKey,
   OpenClawError,
   type OpenClawPanelRequest,
   type OpenClawPanelUpdate,
@@ -38,6 +39,7 @@ import * as Secrets from "../../auth/ServerSecretStore.ts";
 import * as BotStore from "../BotStore.ts";
 import { makeAssignments, type ActiveGateway } from "./assignments.ts";
 import { makeOpenClawActivity } from "./activity.ts";
+import { makeConversationSidebar } from "./conversationSidebar.ts";
 import {
   Binding,
   DeviceToken,
@@ -113,6 +115,11 @@ const emptyDirectory: typeof OpenClawDirectory.Type = {
   agents: [],
 };
 const syncEvent: GatewayEvent = { event: "t3.resync" };
+const matchesSessionAgent = (event: GatewayEvent, agentId: string) =>
+  typeof event.payload === "object" &&
+  event.payload !== null &&
+  "agentId" in event.payload &&
+  event.payload.agentId === agentId;
 const matchesSession = (e: GatewayEvent, agentId: string, key: string) => {
   const p = e.payload;
   if (typeof p !== "object" || p === null) return false;
@@ -132,6 +139,7 @@ const make = Effect.gen(function* () {
   const runSecret = Effect.runPromiseWith(yield* Effect.context<never>());
   const store = yield* BotStore.BotStore;
   const work = yield* makeAssignments;
+  const conversationSidebar = yield* makeConversationSidebar;
   const digest = yield* Digest.Digest;
   const jobLocks = yield* KeyedLock.make<string>();
   const sql = store.sql;
@@ -404,12 +412,20 @@ const make = Effect.gen(function* () {
       Stream.filter(Option.isSome),
       Stream.map((x) => x.value),
     );
-  const sessions = (input: typeof OpenClawSessionsInput.Type) =>
-    watch(
+  const sessions = (input: typeof OpenClawSessionsInput.Type) => {
+    const pages = watch(
       input.bindingId,
       (e) => e.event === "sessions.changed" || e.event === "t3.session.changed",
       (o) => o.sessions(input),
     );
+    if (input.conversationMainKey === undefined) return pages;
+    const preferences = events(
+      (e) =>
+        serverUpdate(e) ||
+        (e.event === "t3.conversation.sidebar" && matchesSessionAgent(e, input.agentId)),
+    ).pipe(Stream.mapEffect(() => conversationSidebar.list(input).pipe(Effect.mapError(toError))));
+    return Stream.zipLatestWith(pages, preferences, (page, sidebar) => ({ ...page, sidebar }));
+  };
   const jobUpdate = (e: GatewayEvent) =>
     e.event === "cron" || e.event.startsWith("cron.") || e.event === "t3.managed";
   const jobs = (input: typeof OpenClawJobsInput.Type) =>
@@ -493,6 +509,21 @@ const make = Effect.gen(function* () {
     });
   const operate = Effect.fn("OpenClawBots.operate")(function* (input: typeof OpenClawOperate.Type) {
     const a = yield* selected(input.bindingId);
+    if (input.kind === "organize") {
+      yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
+      if (!isOpenClawIndependentChatKey(input.sessionKey)) {
+        const agents = yield* remote(() => a.operations.agents());
+        if (
+          !agents.some(
+            (agent) => agent.id === input.agentId && agent.mainSessionKey === input.sessionKey,
+          )
+        )
+          return yield* new OpenClawError({ reason: "missing" });
+      }
+      yield* conversationSidebar.organize(input).pipe(Effect.mapError(toError));
+      publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
+      return { sessionKey: input.sessionKey, sessionId: null, runId: null };
+    }
     const sentAt = yield* Clock.currentTimeMillis;
     const result = yield* remote(() => a.operations.operate(input));
     if (input.kind === "send")

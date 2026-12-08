@@ -6,6 +6,7 @@ import {
   openClawProjectName,
   type OpenClawToolSection,
 } from "@t3tools/client-runtime/openClawChat";
+import { isOpenClawIndependentChatKey } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { MessagesSquare, SettingsIcon } from "lucide-react";
@@ -34,7 +35,7 @@ import { OpenClawDashboard } from "./OpenClawDashboard";
 import { ClawAvatar } from "./OpenClawDirectory";
 import { OpenClawFiles } from "./OpenClawManagement";
 import { OpenClawPanelTabs, openClawPanelShortcutContext } from "./OpenClawPanelTabs";
-import { OpenClawSessionList } from "./OpenClawSessionList";
+import { NewOpenClawConversationButton, OpenClawSessionList } from "./OpenClawSessionList";
 import {
   agentSearch,
   ClawNotice,
@@ -68,7 +69,10 @@ export function OpenClawWorkspace(
     connected
       ? serverEnvironment.openClawSessions({
           environmentId: env,
-          input: { ...agent, offset: 0, limit: 12 },
+          input:
+            conversation === mainKey || isOpenClawIndependentChatKey(conversation)
+              ? { ...agent, conversationMainKey: mainKey }
+              : { ...agent, offset: 0, limit: 12 },
         })
       : null,
   );
@@ -77,7 +81,7 @@ export function OpenClawWorkspace(
     conversation === mainKey
       ? gt("Main", { $context: "main OpenClaw conversation" })
       : currentSession
-        ? currentSession.title || gt("New conversation")
+        ? currentSession.title || gt("Untitled thread")
         : conversation;
   const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId, conversation]);
   const [saved, save] = useLocalStorage(
@@ -155,6 +159,9 @@ export function OpenClawWorkspace(
   );
   const controls = (
     <div className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+      {section === "sessions" && (
+        <NewOpenClawConversationButton target={props} scopes={scopes} onOpen={pickSession} />
+      )}
       {!sheet && open && (
         <RightPanelMaximizeControl
           maximized={maximized}
@@ -297,7 +304,6 @@ export function OpenClawWorkspace(
                         target={props}
                         mainKey={mainKey}
                         mainStatus={currentAgent?.mainStatus}
-                        scopes={scopes}
                         selected={conversation}
                         panel={sheet ? "chats" : section}
                         onOpen={pickSession}
