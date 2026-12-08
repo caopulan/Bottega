@@ -91,8 +91,7 @@ function WorkspaceRootTitle(props: {
           !settingsOpen && state.selectedTab === "threads" ? (
             <WorkspaceEnvironmentFilter
               onOpenEnvironments={props.onOpenEnvironments}
-              compact={maxWidth < 155}
-              maxWidth={Math.max(30, maxWidth - 86)}
+              titleWidth={maxWidth}
             />
           ) : undefined
         }

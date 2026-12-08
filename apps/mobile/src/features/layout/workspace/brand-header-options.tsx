@@ -40,8 +40,7 @@ export function getConnectionAwareBrandHeaderOptions(opts: {
         trailing={
           <WorkspaceEnvironmentFilter
             onOpenEnvironments={opts.onOpenEnvironments}
-            compact={maxWidth < 155}
-            maxWidth={Math.max(30, maxWidth - 86)}
+            titleWidth={maxWidth}
           />
         }
         maxWidth={maxWidth}
