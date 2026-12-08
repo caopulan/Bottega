@@ -87,8 +87,12 @@ function makeWebHandler() {
     syncNow: Effect.void,
     botMessageSubscriptions: Stream.empty,
     enqueueBotMessage: () => Effect.die("unused"),
-    deliverPendingBotMessages: Effect.die("unused"),
-    waitForBotMessage: Effect.never,
+    setMutedBot: () => Effect.die("unused"),
+    setDeviceCategories: () => Effect.die("unused"),
+    enqueueAlert: () => Effect.die("unused"),
+    sendNotification: () => Effect.die("unused"),
+    deliverPendingAlerts: Effect.die("unused"),
+    waitForAlert: Effect.never,
   });
 
   const authLayer = Layer.succeed(EnvironmentAuth.EnvironmentAuth, {

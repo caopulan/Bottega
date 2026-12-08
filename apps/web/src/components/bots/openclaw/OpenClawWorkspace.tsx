@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   OPENCLAW_TOOL_SECTIONS,
@@ -6,16 +6,19 @@ import {
   openClawProjectName,
   type OpenClawToolSection,
 } from "@renaissancemind/client-runtime/openClawChat";
-import { isOpenClawIndependentChatKey } from "@renaissancemind/contracts";
+import { isOpenClawIndependentChatKey, privatePushBotKey } from "@renaissancemind/contracts";
+import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { MessagesSquare, SettingsIcon } from "lucide-react";
+import { BellIcon, BellOffIcon, MessagesSquare, SettingsIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
+import { privatePushStatusQuery, privatePushSetMutedBotCommand } from "~/state/privatePush";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { ChatHeaderBar, ConversationTitleButton } from "../../chat/ChatHeaderBar";
@@ -63,6 +66,22 @@ export function OpenClawWorkspace(
   const [configure, setConfigure] = useState(false);
   const state = directory.data;
   const currentAgent = state?.agents.find((a) => a.id === agent.agentId);
+  const pushQuery = privatePushStatusQuery({ environmentId: env, input: {} });
+  const pushStatus = useAtomValue(pushQuery);
+  const refreshPush = useAtomRefresh(pushQuery);
+  const setMuted = useAtomCommand(privatePushSetMutedBotCommand);
+  const canMute = useAtomValue(privatePushSetMutedBotCommand.permissionAtom(env));
+  const pushTarget = {
+    kind: "openclaw" as const,
+    bindingId: agent.bindingId,
+    agentId: agent.agentId,
+  };
+  const muted =
+    AsyncResult.isSuccess(pushStatus) &&
+    pushStatus.value.mutedBots?.some(
+      (bot) => privatePushBotKey(bot.target) === privatePushBotKey(pushTarget),
+    );
+
   const mainKey = openClawMainSessionKey(currentAgent ?? { id: agent.agentId });
   const conversation = props.conversation ?? mainKey;
   const connected = state?.bindingId === agent.bindingId && state.state === "ready";
@@ -226,6 +245,25 @@ export function OpenClawWorkspace(
                   }
                 />
                 <MenuPopup align="start">
+                  {AsyncResult.isSuccess(pushStatus) && (
+                    <MenuItem
+                      disabled={!canMute}
+                      onClick={async () => {
+                        await setMuted({
+                          environmentId: env,
+                          input: {
+                            target: pushTarget,
+                            label: currentAgent ? openClawProjectName(currentAgent) : agent.agentId,
+                            muted: !muted,
+                          },
+                        });
+                        refreshPush();
+                      }}
+                    >
+                      {muted ? <BellIcon /> : <BellOffIcon />}
+                      {muted ? gt("Unmute notifications") : gt("Mute notifications")}
+                    </MenuItem>
+                  )}
                   <MenuItem disabled={!connected} onClick={() => activate("sessions")}>
                     <MessagesSquare />
                     {gt("Sessions")}

@@ -786,6 +786,8 @@ const SPLIT_WS_RPC_PREFIXES = [
   "provider",
   "orchestration",
   "collaboration",
+  "openClaw",
+  "privatePush",
 ] as const;
 type SplitWsRpc = Extract<
   ServerWsRpc,
@@ -3873,6 +3875,10 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+        [WS_METHODS.privatePushSetMutedBot]: (input) =>
+          withPrivatePush((service) => service.setMutedBot(input)),
+        [WS_METHODS.privatePushSetDeviceCategories]: (input) =>
+          withPrivatePush((service) => service.setDeviceCategories(input)),
         [WS_METHODS.privatePushGetStatus]: () => withPrivatePush((service) => service.getStatus),
         [WS_METHODS.privatePushSaveConfig]: (input) =>
           withPrivatePush((service) => service.saveConfig(input)),

@@ -9,6 +9,7 @@ import { OpenClawConversationLocation } from "../lib/openClawLocation";
 import { SavedViewIdentity } from "@renaissancemind/client-runtime/saved-views";
 import {
   EnvironmentAvatars,
+  PrivatePushCategories,
   EnvironmentId,
   IssueInvolvement,
   IssueListSort,
@@ -155,6 +156,8 @@ export interface Preferences {
   readonly pullRequestMergeMethod?: PullRequestMergeMethod;
   readonly liveActivitiesEnabled?: boolean;
   readonly privatePushAlertsEnabled?: boolean;
+  readonly privatePushCategories?: PrivatePushCategories;
+  readonly privatePushCategoriesRevision?: number;
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
@@ -243,6 +246,8 @@ const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 const isEnvironmentAvatars = Schema.is(EnvironmentAvatars);
 
+const decodePrivatePushCategories = Schema.decodeUnknownOption(PrivatePushCategories);
+
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
     environmentAvatars?: EnvironmentAvatars;
@@ -254,6 +259,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestMergeMethod?: PullRequestMergeMethod;
     liveActivitiesEnabled?: boolean;
     privatePushAlertsEnabled?: boolean;
+    privatePushCategories?: PrivatePushCategories;
+    privatePushCategoriesRevision?: number;
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
@@ -328,6 +335,14 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
     preferences.liveActivitiesEnabled = parsed.liveActivitiesEnabled;
   }
+  const pushCategories = decodePrivatePushCategories(parsed.privatePushCategories);
+  if (Option.isSome(pushCategories)) preferences.privatePushCategories = pushCategories.value;
+  if (
+    typeof parsed.privatePushCategoriesRevision === "number" &&
+    Number.isSafeInteger(parsed.privatePushCategoriesRevision) &&
+    parsed.privatePushCategoriesRevision >= 0
+  )
+    preferences.privatePushCategoriesRevision = parsed.privatePushCategoriesRevision;
   if (typeof parsed.privatePushAlertsEnabled === "boolean") {
     preferences.privatePushAlertsEnabled = parsed.privatePushAlertsEnabled;
   }

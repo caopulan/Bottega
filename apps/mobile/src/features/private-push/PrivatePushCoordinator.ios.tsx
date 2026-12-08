@@ -1,3 +1,4 @@
+import { privatePushStatusQuery } from "./state";
 import { WS_METHODS, type ApnsEnvironment, type EnvironmentId } from "@renaissancemind/contracts";
 import { createEnvironmentRpcCommand } from "@renaissancemind/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
@@ -29,6 +30,8 @@ import {
 } from "./nativeBridge";
 import {
   createPrivatePushSyncController,
+  DEFAULT_PRIVATE_PUSH_CATEGORIES,
+  DISABLED_PRIVATE_PUSH_CATEGORIES,
   extractDirectEnvironmentCandidates,
   publishPrivatePushSyncStatus,
 } from "./privatePushSync";
@@ -79,10 +82,13 @@ function EnabledPrivatePushCoordinator() {
   const controllerRef = useRef<ReturnType<typeof createPrivatePushSyncController> | null>(null);
   if (controllerRef.current === null) {
     controllerRef.current = createPrivatePushSyncController({
-      register: (environmentId, input) =>
-        runtime.runPromise(
+      register: async (environmentId, input) => {
+        const result = await runtime.runPromise(
           registerPrivatePushDevice.run(appAtomRegistry, { environmentId, input }),
-        ),
+        );
+        appAtomRegistry.refresh(privatePushStatusQuery({ environmentId, input: {} }));
+        return result;
+      },
       syncNativeCredentials: syncNativeWidgetCredentials,
       clearNativeCredentials: clearNativeWidgetCredentials,
     });
@@ -90,7 +96,12 @@ function EnabledPrivatePushCoordinator() {
 
   const loadedPrefs = AsyncResult.isSuccess(preferencesResult) ? preferencesResult.value : null;
   const liveActivitiesEnabled = loadedPrefs?.liveActivitiesEnabled !== false;
-  const botMessagesEnabled = loadedPrefs?.privatePushAlertsEnabled === true;
+  const categories =
+    loadedPrefs?.privatePushAlertsEnabled === true
+      ? (loadedPrefs.privatePushCategories ?? DEFAULT_PRIVATE_PUSH_CATEGORIES)
+      : DISABLED_PRIVATE_PUSH_CATEGORIES;
+  const botMessagesEnabled = categories.botMessages;
+  const privateAlertsEnabled = loadedPrefs?.privatePushAlertsEnabled === true;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the stable installation ID and signed APNs environment from the device
   useEffect(() => {
@@ -163,7 +174,7 @@ function EnabledPrivatePushCoordinator() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- iOS can revoke notification permission or rotate its APNs token while the app is in the background.
   useEffect(() => {
-    if (!appActive || !botMessagesEnabled) return;
+    if (!appActive || !privateAlertsEnabled) return;
     let cancelled = false;
     let rotated = false;
     let subscription: ReturnType<typeof Notifications.addPushTokenListener> | undefined;
@@ -190,9 +201,9 @@ function EnabledPrivatePushCoordinator() {
       cancelled = true;
       subscription?.remove();
     };
-  }, [botMessagesEnabled, appActive]);
+  }, [privateAlertsEnabled, appActive]);
 
-  const effectiveAlertToken = botMessagesEnabled ? alertToken : null;
+  const effectiveAlertToken = privateAlertsEnabled ? alertToken : null;
 
   const directEnvironments = useMemo(() => {
     const extraRoutesByEnv = new Map<EnvironmentId, string[]>();
@@ -246,7 +257,11 @@ function EnabledPrivatePushCoordinator() {
             saveMobilePreferences.run(appAtomRegistry, {
               transform: (current) =>
                 current.privatePushAlertsEnabled === undefined
-                  ? { privatePushAlertsEnabled: result.type === "granted" }
+                  ? {
+                      privatePushAlertsEnabled: result.type === "granted",
+                      privatePushCategoriesRevision:
+                        (current.privatePushCategoriesRevision ?? 0) + 1,
+                    }
                   : {},
             }),
           ),
@@ -299,6 +314,9 @@ function EnabledPrivatePushCoordinator() {
         },
         preferences: {
           botMessagesEnabled,
+          categories,
+          categoriesRevision: loadedPrefs.privatePushCategoriesRevision ?? 0,
+          privateAlertsEnabled,
           liveActivitiesEnabled,
           widgetsEnabled: true,
         },
@@ -320,6 +338,8 @@ function EnabledPrivatePushCoordinator() {
     liveActivityUpdateToken,
     activeActivityId,
     botMessagesEnabled,
+    categories,
+    privateAlertsEnabled,
     liveActivitiesEnabled,
     statusCopy,
   ]);

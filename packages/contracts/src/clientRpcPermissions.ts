@@ -33,6 +33,8 @@ const OPENCLAW_PANEL_SCOPES = [
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.privatePushSetMutedBot]: AuthOrchestrationOperateScope,
+  [WS_METHODS.privatePushSetDeviceCategories]: AuthSettingsWriteScope,
   [WS_METHODS.openClawPanel]: AuthAccessWriteScope,
   [WS_METHODS.openClawPanelRequest]: AuthAccessWriteScope,
   [WS_METHODS.openClawConfigure]: AuthSettingsWriteScope,

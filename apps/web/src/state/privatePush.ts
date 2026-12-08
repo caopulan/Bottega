@@ -27,3 +27,16 @@ export const privatePushSendTestCommand = createEnvironmentRpcCommand(connection
   label: "environment-data:private-push:send-test",
   tag: WS_METHODS.privatePushSendTest,
 });
+
+export const privatePushSetMutedBotCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:private-push:mute-bot",
+  tag: WS_METHODS.privatePushSetMutedBot,
+});
+
+export const privatePushSetDeviceCategoriesCommand = createEnvironmentRpcCommand(
+  connectionAtomRuntime,
+  {
+    label: "environment-data:private-push:device-categories",
+    tag: WS_METHODS.privatePushSetDeviceCategories,
+  },
+);

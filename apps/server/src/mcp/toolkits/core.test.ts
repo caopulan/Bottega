@@ -494,6 +494,33 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
   ),
 );
 
+it.effect("send_notification returns a non-fatal status when private APNs is unavailable", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (title: string, body: string) =>
+      server
+        .callTool({ name: "send_notification", arguments: { title, body } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const result = yield* call("Done", "Build finished");
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ status: "not_configured", queued: 0 });
+    expect(yield* call("", "Build finished").pipe(Effect.flip)).toMatchObject({
+      _tag: "InvalidParams",
+    });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerNotificationToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      ),
+    ),
+  ),
+);
+
 it.effect("records only failed calls of tools that hand off no work", () => {
   // Recording runs detached from the tool response, so the first event is awaited.
   const recorded = Deferred.makeUnsafe<{ event: string; properties: object }>();

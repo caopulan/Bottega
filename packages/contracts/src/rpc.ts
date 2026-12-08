@@ -437,6 +437,8 @@ import {
   PrivatePushDeviceUnregisterInput,
   PrivatePushRpcError,
   PrivatePushStatusResult,
+  PrivatePushSetMutedBotInput,
+  PrivatePushSetDeviceCategoriesInput,
   PrivatePushTestInput,
   PrivatePushTestResult,
 } from "./privatePush.ts";
@@ -728,6 +730,8 @@ export const WS_METHODS = {
   deviceClose: "device.close",
   deviceShutdown: "device.shutdown",
 
+  privatePushSetMutedBot: "privatePush.setMutedBot",
+  privatePushSetDeviceCategories: "privatePush.setDeviceCategories",
   privatePushGetStatus: "privatePush.getStatus",
   privatePushSaveConfig: "privatePush.saveConfig",
   privatePushRegisterDevice: "privatePush.registerDevice",
@@ -3103,6 +3107,16 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
+const WsPrivatePushSetMutedBotRpc = Rpc.make(WS_METHODS.privatePushSetMutedBot, {
+  payload: PrivatePushSetMutedBotInput,
+  success: PrivatePushStatusResult,
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
+const WsPrivatePushSetDeviceCategoriesRpc = Rpc.make(WS_METHODS.privatePushSetDeviceCategories, {
+  payload: PrivatePushSetDeviceCategoriesInput,
+  success: PrivatePushStatusResult,
+  error: Schema.Union([PrivatePushRpcError, EnvironmentAuthorizationError]),
+});
 const WsPrivatePushGetStatusRpc = Rpc.make(WS_METHODS.privatePushGetStatus, {
   payload: Schema.Struct({}),
   success: PrivatePushStatusResult,
@@ -3449,6 +3463,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
   WsPrivatePushGetStatusRpc,
+  WsPrivatePushSetMutedBotRpc,
+  WsPrivatePushSetDeviceCategoriesRpc,
   WsPrivatePushSaveConfigRpc,
   WsPrivatePushRegisterDeviceRpc,
   WsPrivatePushUnregisterDeviceRpc,

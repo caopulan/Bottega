@@ -1,7 +1,11 @@
-import { PrivateBotNotificationData } from "@renaissancemind/contracts";
+import {
+  PrivateBotNotificationData,
+  PrivateAlertNotificationData,
+} from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 
 const isBotNotification = Schema.is(PrivateBotNotificationData);
+const isPrivateAlert = Schema.is(PrivateAlertNotificationData);
 
 function dataFromNotificationResponse(response: unknown): Record<string, unknown> | null {
   if (typeof response !== "object" || response === null) {
@@ -43,9 +47,12 @@ function encodeThreadDeepLink(input: {
   readonly environmentId: string;
   readonly threadId: string;
 }): string | null {
-  if (input.environmentId.length === 0 || input.threadId.length === 0) {
+  if (
+    [input.environmentId, input.threadId].some(
+      (segment) => !segment.trim() || segment === "." || segment === "..",
+    )
+  )
     return null;
-  }
   try {
     return `/threads/${encodeURIComponent(input.environmentId)}/${encodeURIComponent(input.threadId)}`;
   } catch {
@@ -120,16 +127,47 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
 export function notificationTargetsScreen(response: unknown, pathname: string | null): boolean {
   if (!pathname) return false;
   const data = dataFromNotificationResponse(response);
-  if (isBotNotification(data) && data.target.kind === "openclaw") {
+  if (isPrivateAlert(data) && data.kind === "collaboration.room") {
+    const match = /^\/openclaw\/([^/?#]+)\/room\/?(?:\?([^#]*))?$/.exec(pathname);
+    if (!match?.[1]) return false;
+    try {
+      return (
+        decodeURIComponent(match[1]) === data.environmentId &&
+        new URLSearchParams(match[2] ?? "").get("roomId") === data.roomId
+      );
+    } catch {
+      return false;
+    }
+  }
+  if (isPrivateAlert(data) && data.kind === "usage.limit") return pathname === "/settings/usage";
+  const openClawData =
+    isPrivateAlert(data) && data.kind === "openclaw.attention"
+      ? {
+          kind: "bot.message",
+          environmentId: data.environmentId,
+          target: {
+            kind: "openclaw",
+            bindingId: data.bindingId,
+            agentId: data.agentId,
+            sessionKey: data.sessionKey,
+          },
+        }
+      : data;
+  if (isBotNotification(openClawData) && openClawData.target.kind === "openclaw") {
     const match = /^\/openclaw\/([^/?#]+)\/(agent|sessions|chat)\/?(?:\?([^#]*))?$/.exec(pathname);
     if (!match?.[1]) return false;
     const query = new URLSearchParams(match[3] ?? "");
     try {
       return (
-        decodeURIComponent(match[1]) === data.environmentId &&
-        query.get("bindingId") === data.target.bindingId &&
-        query.get("agentId") === data.target.agentId &&
-        (match[2] !== "chat" || query.get("sessionKey") === data.target.sessionKey)
+        decodeURIComponent(match[1]) === openClawData.environmentId &&
+        query.get("bindingId") === openClawData.target.bindingId &&
+        query.get("agentId") === openClawData.target.agentId &&
+        (match[2] === "chat"
+          ? query.get("sessionKey") === openClawData.target.sessionKey
+          : data?.kind === "bot.message" ||
+            (isPrivateAlert(data) &&
+              data.kind === "openclaw.attention" &&
+              data.mainConversation === true))
       );
     } catch {
       return false;
@@ -142,6 +180,46 @@ export function notificationTargetsScreen(response: unknown, pathname: string | 
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
+  if (isPrivateAlert(data)) {
+    switch (data.kind) {
+      case "collaboration.room":
+        if (
+          [data.environmentId, data.roomId].some(
+            (segment) =>
+              !segment.trim() || segment === "." || segment === ".." || /[/\\?#]/.test(segment),
+          )
+        )
+          return null;
+        return `/openclaw/${encodeURIComponent(data.environmentId)}/room?roomId=${encodeURIComponent(data.roomId)}`;
+      case "openclaw.attention":
+        return botMessageDeepLink({
+          kind: "bot.message",
+          environmentId: data.environmentId,
+          target: {
+            kind: "openclaw",
+            bindingId: data.bindingId,
+            agentId: data.agentId,
+            sessionKey: data.sessionKey,
+          },
+        });
+      case "usage.limit":
+        return "/settings/usage";
+      case "agent.notification":
+      case "thread.notification":
+        return encodeThreadDeepLink(data);
+    }
+  }
+  if (
+    typeof data?.kind === "string" &&
+    [
+      "collaboration.room",
+      "openclaw.attention",
+      "usage.limit",
+      "agent.notification",
+      "thread.notification",
+    ].includes(data.kind)
+  )
+    return null;
   if (data?.kind === "bot.message")
     return isBotNotification(data) ? botMessageDeepLink(data) : null;
   const deepLink = data?.deepLink;

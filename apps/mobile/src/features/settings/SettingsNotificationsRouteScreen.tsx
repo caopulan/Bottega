@@ -4,6 +4,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { managedCapabilityDenial } from "@renaissancemind/client-runtime/contract-labels";
 import {
   AuthRelayConfigureScope,
+  privatePushBotKey,
   AuthRelayWriteScope,
   type EnvironmentId,
 } from "@renaissancemind/contracts";
@@ -12,7 +13,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "@clerk/expo";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Notifications from "expo-notifications";
 import { useNavigation } from "@react-navigation/native";
 import * as Cause from "effect/Cause";
@@ -47,6 +48,7 @@ import {
 } from "../agent-awareness/liveActivityPreferences";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import {
+  DEFAULT_PRIVATE_PUSH_CATEGORIES,
   getPrivatePushSyncStatus,
   subscribePrivatePushSyncStatus,
 } from "../private-push/privatePushSync";
@@ -56,6 +58,9 @@ import {
   refreshAgentAwarenessRegistration,
   subscribeAgentAwarenessRegistrationStatus,
 } from "../agent-awareness/remoteRegistration";
+import { useEnvironmentQuery } from "../../state/query";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { privatePushStatusQuery, privatePushSetMutedBotCommand } from "../private-push/state";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import {
   CloudEnvironmentLinkError,
@@ -216,6 +221,29 @@ export function SettingsNotificationsRouteScreen() {
   return <ConfiguredSettingsNotificationsRouteScreen />;
 }
 
+function MutedBotRows({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const query = privatePushStatusQuery({ environmentId, input: {} });
+  const status = useAtomValue(query);
+  const refresh = useAtomRefresh(query);
+  const setMuted = useAtomCommand(privatePushSetMutedBotCommand);
+  const allowed = useAtomValue(privatePushSetMutedBotCommand.permissionAtom(environmentId));
+  if (!AsyncResult.isSuccess(status)) return null;
+  return (status.value.mutedBots ?? []).map((bot) => (
+    <SettingsRow
+      key={privatePushBotKey(bot.target)}
+      icon="bell.badge"
+      label={bot.label}
+      value={gt("Unmute")}
+      disabled={!allowed}
+      onPress={async () => {
+        await setMuted({ environmentId, input: { ...bot, muted: false } });
+        refresh();
+      }}
+    />
+  ));
+}
+
 function LocalWorkspaceActivitySettings() {
   const gt = useGT();
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -226,13 +254,35 @@ function LocalWorkspaceActivitySettings() {
     getPrivatePushSyncStatus,
     getPrivatePushSyncStatus,
   );
+  const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
   const permission = useAtomValue(notificationStatusAtom);
   const setPermission = useAtomSet(notificationStatusAtom);
   const alertsEnabled = ready && preferences.value.privatePushAlertsEnabled === true;
+  const revision = ready ? (preferences.value.privatePushCategoriesRevision ?? 0) : 0;
+  const firstEnvironment = connectedIds.length === 1 ? connectedIds[0] : undefined;
+  const deviceStatus = useEnvironmentQuery(
+    firstEnvironment
+      ? privatePushStatusQuery({ environmentId: firstEnvironment, input: {} })
+      : null,
+  );
+  const serverDevice = deviceStatus.data?.devices.find(
+    (device) => device.deviceId === pushSyncStatus.deviceId,
+  );
+  const localCategories = ready
+    ? (preferences.value.privatePushCategories ?? DEFAULT_PRIVATE_PUSH_CATEGORIES)
+    : DEFAULT_PRIVATE_PUSH_CATEGORIES;
+  const categories =
+    alertsEnabled && serverDevice?.categoriesRevision === revision
+      ? (serverDevice.categories ?? localCategories)
+      : localCategories;
 
   const handleToggleAlerts = async (enabled: boolean) => {
     if (!enabled) {
-      await save({ privatePushAlertsEnabled: false });
+      await save({
+        privatePushAlertsEnabled: false,
+        privatePushCategories: categories,
+        privatePushCategoriesRevision: revision + 1,
+      });
       return;
     }
     const result = await settleAsyncResult(() =>
@@ -245,19 +295,22 @@ function LocalWorkspaceActivitySettings() {
     }
     if (result.value.type === "granted") {
       setPermission("enabled");
-      await save({ privatePushAlertsEnabled: true });
+      await save({ privatePushAlertsEnabled: true, privatePushCategoriesRevision: revision + 1 });
       return;
     }
     setPermission("disabled");
     Dialog.alert(
       gt("Notification permission needed"),
-      gt("Allow notifications for Bottega in iOS Settings to receive bot messages."),
+      gt("Allow notifications for Bottega in iOS Settings to receive notifications."),
       [
         { text: gt("Cancel"), style: "cancel" },
         {
           text: gt("Open Settings"),
           onPress: () => {
-            void save({ privatePushAlertsEnabled: true });
+            void save({
+              privatePushAlertsEnabled: true,
+              privatePushCategoriesRevision: revision + 1,
+            });
             void Linking.openSettings();
           },
         },
@@ -274,16 +327,49 @@ function LocalWorkspaceActivitySettings() {
         <SettingsSection>
           <SettingsSwitchRow
             icon="bell.badge"
-            label={gt("Bot messages")}
+            label={gt("Private notifications")}
             disabled={!ready || permission === "checking"}
             value={alertsEnabled && permission === "enabled"}
             onValueChange={(enabled) => {
               void handleToggleAlerts(enabled);
             }}
-            subtitle={gt("Notify me when a bot replies in its main conversation.")}
           />
         </SettingsSection>
 
+        <SettingsSection title={gt("Notification categories")}>
+          {(
+            [
+              ["botMessages", gt("Bot messages")],
+              ["threadAttention", gt("Approvals and questions")],
+              ["threadCompletion", gt("Task completion and failures")],
+              ["collaborationRooms", gt("Bot collaboration rooms")],
+              ["usageLimits", gt("Account usage limits")],
+              ["agentNotifications", gt("Agent notifications")],
+            ] as const
+          ).map(([category, label]) => {
+            return (
+              <SettingsSwitchRow
+                key={category}
+                icon="bell.badge"
+                label={label}
+                disabled={!alertsEnabled}
+                value={alertsEnabled && categories[category]}
+                onValueChange={(enabled) => {
+                  void save({
+                    privatePushCategories: { ...categories, [category]: enabled },
+                    privatePushCategoriesRevision: revision + 1,
+                  });
+                }}
+              />
+            );
+          })}
+        </SettingsSection>
+
+        <SettingsSection title={gt("Muted bots")}>
+          {connectedIds.map((environmentId) => (
+            <MutedBotRows key={environmentId} environmentId={environmentId} />
+          ))}
+        </SettingsSection>
         <SettingsSection title={gt("Live Activity Updates")}>
           <SettingsSwitchRow
             icon="bolt.circle"

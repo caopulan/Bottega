@@ -53,6 +53,34 @@ describe("consumeLastAgentNotificationResponse", () => {
   });
 });
 
+it("opens and suppresses new alert targets only on their matching screens", () => {
+  const cases = [
+    [{ kind: "agent.notification", environmentId: "Mac A", threadId: "t" }, "/threads/Mac%20A/t"],
+    [{ kind: "thread.notification", environmentId: "Mac A", threadId: "t" }, "/threads/Mac%20A/t"],
+    [
+      { kind: "collaboration.room", environmentId: "Mac A", roomId: "r" },
+      "/openclaw/Mac%20A/room?roomId=r",
+    ],
+    [
+      {
+        kind: "openclaw.attention",
+        environmentId: "Mac A",
+        bindingId: "gateway",
+        agentId: "agent",
+        sessionKey: "agent:main",
+      },
+      "/openclaw/Mac%20A/chat?bindingId=gateway&agentId=agent&sessionKey=agent%3Amain",
+    ],
+    [{ kind: "usage.limit", environmentId: "Mac A" }, "/settings/usage"],
+  ] as const;
+  for (const [data, link] of cases) {
+    const response = responseWithData(data);
+    expect(extractAgentNotificationDeepLink(response)).toBe(link);
+    expect(notificationTargetsScreen(response, link)).toBe(true);
+    expect(notificationTargetsScreen(response, "/threads/another/other")).toBe(false);
+  }
+});
+
 describe("extractAgentNotificationDeepLink", () => {
   it("opens the exact bot item from a notification on both warm and cold navigation", () => {
     const link = "/bots/build%20host/review/item-42";
