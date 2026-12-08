@@ -1,5 +1,4 @@
 import { managedCapabilityDenial, type ServerConfig } from "@renaissancemind/contracts";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 
 export function canShareWithGuest(
   permitted: boolean,
@@ -9,7 +8,7 @@ export function canShareWithGuest(
         readonly managedPolicy?: ServerConfig["managedPolicy"];
       }
     | undefined,
-  cloudConfigured = hasCloudPublicConfig(),
+  cloudConfigured: boolean,
 ) {
   return (
     cloudConfigured &&

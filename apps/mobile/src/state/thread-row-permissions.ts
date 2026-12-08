@@ -47,6 +47,7 @@ function sessionHasOperateScope(result: AsyncResult.AsyncResult<AuthSessionState
 }
 
 export function createThreadRowPermissionsAtom(input: {
+  readonly cloudConfigured: boolean;
   readonly environmentIdsAtom: Atom.Atom<Iterable<EnvironmentId>>;
   readonly configsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, ServerConfig>>;
   readonly sessionStateAtom: (
@@ -74,6 +75,7 @@ export function createThreadRowPermissionsAtom(input: {
         canShareWithGuest: canShareWithGuest(
           get(input.guestSharePermissionAtom(environmentId)),
           config,
+          input.cloudConfigured,
         ),
         canMoveWorkspace:
           config?.environment.capabilities.threadWorkspaceMoves === true &&

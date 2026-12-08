@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@renaissancemind/contracts";
 
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { canShareWithGuest } from "./guestShareAvailability";
 
 /**
@@ -12,6 +13,10 @@ import { canShareWithGuest } from "./guestShareAvailability";
 export function useCanShareWithGuest(environmentId: EnvironmentId | null): boolean {
   const permitted = useAtomValue(serverEnvironment.createGuestShare.permissionAtom(environmentId));
   return useAtomValue(environmentServerConfigsAtom, (configs) =>
-    canShareWithGuest(permitted, environmentId === null ? undefined : configs.get(environmentId)),
+    canShareWithGuest(
+      permitted,
+      environmentId === null ? undefined : configs.get(environmentId),
+      hasCloudPublicConfig(),
+    ),
   );
 }

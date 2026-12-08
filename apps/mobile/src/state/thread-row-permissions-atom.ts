@@ -1,3 +1,4 @@
+import { hasCloudPublicConfig } from "../features/cloud/publicConfig";
 import { enabledEnvironmentIds } from "@renaissancemind/client-runtime/state/connections";
 import { Atom } from "effect/reactivity";
 
@@ -13,6 +14,7 @@ const enabledEnvironmentIdsAtom = Atom.make((get) =>
 ).pipe(Atom.withLabel("thread-row-permissions:environment-ids"));
 
 export const threadRowPermissionsAtom = createThreadRowPermissionsAtom({
+  cloudConfigured: hasCloudPublicConfig(),
   environmentIdsAtom: enabledEnvironmentIdsAtom,
   configsAtom: environmentServerConfigsAtom,
   sessionStateAtom: environmentSession.sessionStateAtom,

@@ -60,6 +60,7 @@ describe("createThreadRowPermissionsAtom", () => {
     const moveB = Atom.make(false);
 
     const permissionsAtom = createThreadRowPermissionsAtom({
+      cloudConfigured: true,
       environmentIdsAtom: environmentIds,
       configsAtom: configs,
       sessionStateAtom: (id) => (id === ENV_A ? sessionA : sessionB),
