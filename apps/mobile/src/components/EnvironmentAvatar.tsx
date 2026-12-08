@@ -53,7 +53,6 @@ export function EnvironmentAvatarIcon(props: {
 
 export function EnvironmentAvatarOverlay(props: {
   readonly avatars: readonly { environmentId: EnvironmentId; avatar: EnvironmentAvatar }[];
-  readonly iconSize?: number;
   readonly children: ReactNode;
 }) {
   if (props.avatars.length === 0) return props.children;
@@ -73,7 +72,7 @@ export function EnvironmentAvatarOverlay(props: {
             className="items-center justify-center rounded-[3px] border border-screen bg-white"
             style={{ width: 12, height: 12, marginLeft: index === 0 ? 0 : -4 }}
           >
-            <EnvironmentAvatarIcon avatar={avatar} size={props.iconSize ?? 8} />
+            <EnvironmentAvatarIcon avatar={avatar} size={8} />
           </View>
         ))}
       </View>
@@ -87,10 +86,7 @@ export function ProjectEnvironmentAvatarOverlay(props: {
 }) {
   const avatars = useAtomValue(environmentAvatarsAtom);
   return (
-    <EnvironmentAvatarOverlay
-      avatars={configuredEnvironmentAvatars(avatars, props.environmentIds)}
-      iconSize={10}
-    >
+    <EnvironmentAvatarOverlay avatars={configuredEnvironmentAvatars(avatars, props.environmentIds)}>
       {props.children}
     </EnvironmentAvatarOverlay>
   );

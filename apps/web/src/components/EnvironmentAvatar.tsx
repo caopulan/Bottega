@@ -34,6 +34,7 @@ export function EnvironmentAvatarOverlay(props: {
   avatars: readonly { environmentId: EnvironmentId; avatar: EnvironmentAvatar }[];
   children: ReactNode;
   className?: string;
+  badgePaddingClassName?: string;
 }) {
   if (props.avatars.length === 0) return props.children;
   return (
@@ -47,7 +48,10 @@ export function EnvironmentAvatarOverlay(props: {
           <span
             key={environmentId}
             data-environment-avatar={environmentId}
-            className="relative flex size-2.5 shrink-0 items-center justify-center rounded-xs bg-white p-px ring-1 ring-card"
+            className={cn(
+              "relative flex size-2.5 shrink-0 items-center justify-center rounded-xs bg-white ring-1 ring-card",
+              props.badgePaddingClassName ?? "p-px",
+            )}
           >
             <EnvironmentAvatarIcon avatar={avatar} className="size-full" />
           </span>
@@ -71,7 +75,11 @@ export function SidebarProjectFavicon(props: {
     return <ProjectFavicon project={props.project} className={props.className} />;
   }
   return (
-    <EnvironmentAvatarOverlay avatars={entries} className={cn("size-3.5", props.className)}>
+    <EnvironmentAvatarOverlay
+      avatars={entries}
+      className={cn("size-3.5", props.className)}
+      badgePaddingClassName="p-project-avatar-inset"
+    >
       <ProjectFavicon project={props.project} className="size-full" />
     </EnvironmentAvatarOverlay>
   );
