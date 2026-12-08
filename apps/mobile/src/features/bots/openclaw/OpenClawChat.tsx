@@ -1,17 +1,16 @@
-import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
-import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   editOpenClawDraft,
+  openClawChatDraft,
   openClawChatViewOptions,
   openClawComposerCommandMatches,
   openClawComposerSubmission,
   openClawTurnControls,
-  type OpenClawComposerCommand,
   prepareOpenClawDraft,
-  openClawChatDraft,
+  type OpenClawComposerCommand,
 } from "@renaissancemind/client-runtime/openClawChat";
+import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import { type ActiveTurnComposerAction } from "@renaissancemind/client-runtime/state/composer-dispatch";
-import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   openClawAllows,
   type EnvironmentId,
@@ -25,39 +24,59 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, type ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
-  ComposerSurface,
-  useComposerChrome,
-  useComposerBottomInset,
   COMPOSER_BOTTOM_GUTTER,
+  ComposerSurface,
+  useComposerBottomInset,
+  useComposerChrome,
 } from "../../../components/ComposerSurface";
-import { ComposerActionButton } from "../../../components/ComposerToolbar";
-import * as Dialog from "../../../components/ui/Dialog";
+import {
+  ComposerActionButton,
+  ComposerInlineControl,
+  ComposerToolbarRow,
+} from "../../../components/ComposerToolbar";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
+import { Menu } from "../../../components/ui/Menu";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
-import { uuidv4 } from "../../../lib/uuid";
+import { useAppActive } from "../../../lib/appState";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../../../lib/followUpBehavior";
 import { useStableCallback } from "../../../lib/useStableCallback";
-import { ComposerSendAction } from "../../threads/ComposerSendAction";
-import { resolveComposerSendPresentation } from "../../threads/composerSendPresentation";
-import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
-import { OpenClawTranscript } from "./OpenClawTranscript";
-import { useBotTranscriptViewport } from "./useBotTranscriptViewport";
-import { OpenClawSessionControls } from "./OpenClawSessionControls";
-import { OpenClawQueue } from "./OpenClawQueue";
-import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
-import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
-import { useOpenClawNavigation } from "./controls";
-import { Menu } from "../../../components/ui/Menu";
+import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { useEnvironmentQuery } from "../../../state/query";
-import { useAppActive } from "../../../lib/appState";
-import { useAtomCommand } from "../../../state/use-atom-command";
 import { serverEnvironment } from "../../../state/server";
-import { Field, Loading, Notice, useOpenClawCommand } from "./controls";
+import { useAtomCommand } from "../../../state/use-atom-command";
+import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
+import {
+  ComposerCommandPopover,
+  type ComposerCommandItem,
+} from "../../threads/ComposerCommandPopover";
+import { ComposerPopoverAnchor } from "../../threads/ComposerPopoverAnchor";
+import { ComposerSendAction } from "../../threads/ComposerSendAction";
+import { resolveComposerSendPresentation } from "../../threads/composerSendPresentation";
+import {
+  ComposerDictationCancelAction,
+  ComposerDictationError,
+  ComposerDictationPrimaryAction,
+  ComposerDictationStartAction,
+  ComposerDictationStatus,
+  ComposerDictationToolbar,
+  useDictationAccessibilityFocus,
+} from "../../voice-input/ComposerDictationControl";
+import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
+import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
+import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
+import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
+import { OpenClawQueue } from "./OpenClawQueue";
+import { OpenClawSessionControls } from "./OpenClawSessionControls";
+import { OpenClawTranscript } from "./OpenClawTranscript";
+import { Field, Loading, Notice, useOpenClawCommand, useOpenClawNavigation } from "./controls";
+import { useBotTranscriptViewport } from "./useBotTranscriptViewport";
 
 type Session = typeof OpenClawSessionRef.Type;
 type Question = typeof OpenClawQuestion.Type;
@@ -82,36 +101,41 @@ export function QuestionForm({
     }),
   );
   return (
-    <View className="gap-2 rounded-xl border border-border p-3">
+    <View className="gap-3 rounded-2xl border border-border-subtle bg-grouped-card p-3.5">
       {question.prompts.map((p) => (
         <View key={p.id} className="gap-2">
-          {p.header && <AppText className="font-t3-semibold">{p.header}</AppText>}
-          <AppText>{p.text}</AppText>
-          <View className="flex-row flex-wrap gap-2">
-            {p.options.map((option) => {
-              const selected = choices[p.id] ?? [];
-              return (
-                <Button
-                  key={option}
-                  label={option}
-                  disabled={disabled}
-                  tone={selected.includes(option) ? "primary" : "secondary"}
-                  onPress={() => {
-                    setChoices({
-                      ...choices,
-                      [p.id]: selected.includes(option)
-                        ? selected.filter((v) => v !== option)
-                        : p.multiple
-                          ? [...selected, option]
-                          : [option],
-                    });
-                    if (!p.multiple) setFields({ ...fields, [p.id]: "" });
-                    setRequestId(uuidv4());
-                  }}
-                />
-              );
-            })}
-          </View>
+          {p.header ? (
+            <AppText className="font-t3-semibold text-sm text-foreground">{p.header}</AppText>
+          ) : null}
+          <AppText className="text-sm text-foreground">{p.text}</AppText>
+          {p.options.length > 0 && (
+            <View className="flex-row flex-wrap gap-1.5">
+              {p.options.map((option) => {
+                const selected = choices[p.id] ?? [];
+                return (
+                  <Button
+                    key={option}
+                    size="compact"
+                    label={option}
+                    disabled={disabled}
+                    tone={selected.includes(option) ? "primary" : "secondary"}
+                    onPress={() => {
+                      setChoices({
+                        ...choices,
+                        [p.id]: selected.includes(option)
+                          ? selected.filter((v) => v !== option)
+                          : p.multiple
+                            ? [...selected, option]
+                            : [option],
+                      });
+                      if (!p.multiple) setFields({ ...fields, [p.id]: "" });
+                      setRequestId(uuidv4());
+                    }}
+                  />
+                );
+              })}
+            </View>
+          )}
           {(p.allowText || !p.options.length) && (
             <Field
               label={gt("Your answer")}
@@ -177,8 +201,8 @@ export function OpenClawChatView({
   const bottom = useComposerBottomInset();
   const chrome = useComposerChrome();
   const headerOverlap = useBarOverlap();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null),
-    atEnd = useRef(true);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const atEnd = useRef(true);
   const viewport = useBotTranscriptViewport(scroll);
   const [before, setBefore] = useState<string | undefined>();
   const [atLatest, setAtLatest] = useState(true);
@@ -190,8 +214,8 @@ export function OpenClawChatView({
         })
       : null,
   );
-  const c = q.data,
-    cmd = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const c = q.data;
+  const cmd = useOpenClawCommand(env, serverEnvironment.openClawOperate);
 
   const [replyLookup] = useState(createBotReplyLookup);
   const [replyFocus, setReplyFocus] = useState<string | null>(null);
@@ -229,7 +253,7 @@ export function OpenClawChatView({
       return;
     }
     setReplyStatus(null);
-    setBefore(found.at(-1));
+    setBefore(found[found.length - 1]);
     atEnd.current = false;
     setReplyFocus(id);
   };
@@ -304,10 +328,40 @@ export function OpenClawChatView({
     onChangeDraftMessage: editText,
     onChangeSelection: setSelection,
   });
+  const {
+    startRef: dictationStartRef,
+    finishRef: dictationFinishRef,
+    focusStart,
+    focusFinish,
+  } = useDictationAccessibilityFocus();
+  const voicePresentation = resolveVoiceComposerPresentation(
+    voice.state,
+    voice.elapsedSeconds,
+    messages,
+  );
+  const isVoicePresented =
+    voice.state.phase === "preparing" ||
+    voice.state.phase === "recording" ||
+    voice.state.phase === "transcribing";
+
   const commands =
     media.attachments.length || media.busy
       ? []
       : openClawComposerCommandMatches(draft?.text ?? "", controlsAvailable);
+  const commandItems: ComposerCommandItem[] = commands.map((command) => ({
+    id: `openclaw:${command}`,
+    type: "slash-command",
+    command,
+    label: `/${command}`,
+    description:
+      command === "new"
+        ? gt("New conversation")
+        : command === "model"
+          ? gt("Model")
+          : command === "effort"
+            ? gt("Thinking effort")
+            : gt("Compact context"),
+  }));
   const runCommand = (command: OpenClawComposerCommand) => {
     if (!chat || cmd.busy) return;
     if (command === "new") {
@@ -400,6 +454,9 @@ export function OpenClawChatView({
     viewport.refresh();
     if (atEnd.current && !before) scroll.current?.scrollToEnd({ animated: false });
   };
+
+  const controlSize = chrome.usesLargeControls ? "large" : "regular";
+
   return (
     <KeyboardAvoidingView
       className="flex-1"
@@ -524,35 +581,14 @@ export function OpenClawChatView({
           </>
         )}
       </ScreenScrollView>
+
       <View
         className="gap-2 px-3 pt-1.5"
         style={{ paddingBottom: bottom + COMPOSER_BOTTOM_GUTTER }}
       >
         <Notice text={replyStatus} />
-        <Notice text={cmd.online ? cmd.error : gt("Environment offline")} />
-        {commands.length > 0 && (
-          <View className="flex-row flex-wrap gap-1">
-            {commands.map((command) => (
-              <Button
-                key={command}
-                size="compact"
-                label={
-                  "/" +
-                  command +
-                  " · " +
-                  (command === "new"
-                    ? gt("New conversation")
-                    : command === "model"
-                      ? gt("Model")
-                      : command === "effort"
-                        ? gt("Thinking effort")
-                        : gt("Compact context"))
-                }
-                onPress={() => runCommand(command)}
-              />
-            ))}
-          </View>
-        )}
+        <Notice text={cmd.online ? cmd.error || media.error : gt("Environment offline")} />
+
         {c && sessionId && !before && (
           <OpenClawQueue
             chat={c}
@@ -576,31 +612,48 @@ export function OpenClawChatView({
             }
           />
         )}
+
         {draft?.reply && (
-          <View className="flex-row items-center gap-2 rounded-md bg-secondary px-2">
-            <AppText numberOfLines={1} className="flex-1">
+          <View className="flex-row items-center gap-2 rounded-2xl border border-border-subtle bg-grouped-card px-3.5 py-2">
+            <SymbolView
+              name="arrow.uturn.backward"
+              size={13}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+            <AppText numberOfLines={1} className="min-w-0 flex-1 text-xs text-foreground-muted">
               {gt("Replying to {message}", { message: draft.reply.preview })}
             </AppText>
-            <Button
-              label={gt("Cancel reply")}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Cancel reply")}
+              hitSlop={8}
+              className="size-7 items-center justify-center active:opacity-70"
               onPress={() =>
                 changeDraft({
                   draft: { text: draft.text, sessionId: draft.sessionId, requestId: uuidv4() },
                 })
               }
-            />
+            >
+              <SymbolView
+                name="xmark"
+                size={12}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </Pressable>
           </View>
         )}
+
         {delivery?.kind === "review" && draft && c && (
-          <View className="gap-1">
-            <Notice
-              text={
-                draft.sessionId === null
-                  ? gt("Confirm the session for your offline draft.")
-                  : gt("OpenClaw started a new session. Review your draft before sending.")
-              }
-            />
+          <View className="gap-2 rounded-2xl border border-warning/30 bg-grouped-card px-3.5 py-2.5">
+            <AppText className="text-xs text-foreground">
+              {draft.sessionId === null
+                ? gt("Confirm the session for your offline draft.")
+                : gt("OpenClaw started a new session. Review your draft before sending.")}
+            </AppText>
             <Button
+              size="compact"
               label={gt("Use this session")}
               onPress={() =>
                 changeDraft({ draft: { ...draft, sessionId: c.sessionId, requestId: uuidv4() } })
@@ -608,115 +661,206 @@ export function OpenClawChatView({
             />
           </View>
         )}
-        <ComposerSurface
-          animateLayout={false}
-          style={{
-            borderRadius: chrome.borderRadius,
-            borderCurve: "circular",
-            overflow: "hidden",
-            paddingVertical: chrome.paddingVertical,
-          }}
-        >
-          <View className="flex-row flex-wrap items-center gap-1 px-2">
-            {c?.inputCapabilities?.attachments && media.controls}
-            {voice.state.phase === "idle" && voice.isAvailable && (
-              <Button
-                size="compact"
-                icon="mic"
-                label={gt("Dictate")}
-                disabled={!chat || cmd.busy}
-                onPress={voice.start}
+
+        <View className="relative">
+          {commandItems.length > 0 && !cmd.busy && (
+            <ComposerPopoverAnchor>
+              <ComposerCommandPopover
+                items={commandItems}
+                triggerKind="slash-command"
+                isLoading={false}
+                onSelect={(item) => {
+                  if (item.type === "slash-command") {
+                    runCommand(item.command as OpenClawComposerCommand);
+                  }
+                }}
               />
-            )}
-            {voice.state.phase === "recording" && (
-              <Button size="compact" label={gt("Finish dictation")} onPress={voice.stop} />
-            )}
-            {voice.isBusy && (
-              <Button size="compact" label={gt("Cancel dictation")} onPress={voice.cancel} />
-            )}
-            {voice.state.error && <Notice text={voice.state.error} />}
-            <OpenClawSessionControls
-              openPicker={picker}
-              onPickerChange={setPicker}
-              env={env}
-              agent={target}
-              sessionKey={target.sessionKey}
-              sessionId={c?.sessionId ?? null}
-              scopes={scopes}
+            </ComposerPopoverAnchor>
+          )}
+
+          <ComposerSurface
+            animateLayout={false}
+            style={{
+              borderRadius: chrome.borderRadius,
+              borderCurve: "circular",
+              overflow: "hidden",
+              paddingVertical: chrome.paddingVertical,
+            }}
+          >
+            <ComposerDictationError
+              error={voice.state.phase === "error" ? voice.state.error : null}
+              onDismiss={voice.cancel}
             />
-            <Menu
-              actions={[
-                {
-                  id: "layout",
-                  title: view.layout === "bubbles" ? gt("Document layout") : gt("Chat bubbles"),
-                },
-                { id: "compact", title: gt("Fold tool activity") },
-                { id: "expanded", title: gt("Expand tool activity") },
-                { id: "hidden", title: gt("Hide tool activity") },
-              ]}
-              onPressAction={(e) => {
-                const id = e.nativeEvent.event;
-                if (id === "layout")
-                  setView({ ...view, layout: view.layout === "bubbles" ? "document" : "bubbles" });
-                if (id === "compact" || id === "expanded" || id === "hidden")
-                  setView({ ...view, activityMode: id });
-              }}
+            {media.strip}
+            <View className="px-4 pt-1">
+              <AppTextInput
+                appearance="plain"
+                className="min-h-10 max-h-32 py-1.5"
+                multiline
+                maxLength={32_000}
+                value={draft?.text ?? ""}
+                accessibilityLabel={gt("Message")}
+                placeholder={gt("Message")}
+                onChangeText={editText}
+                onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
+                editable={!cmd.busy && !voice.freezesEditor}
+              />
+            </View>
+
+            <ComposerDictationToolbar
+              showsDictation={isVoicePresented}
+              onShown={focusFinish}
+              onHidden={focusStart}
             >
-              <Pressable accessibilityRole="button" className="min-h-10 justify-center px-1">
-                <AppText className="text-xs">{gt("View")}</AppText>
-              </Pressable>
-            </Menu>
-          </View>
-          <View className="flex-row items-center gap-1 pl-4 pr-1">
-            <AppTextInput
-              appearance="plain"
-              className="min-h-11 max-h-28 min-w-0 flex-1 py-2"
-              multiline
-              maxLength={32_000}
-              value={draft?.text ?? ""}
-              accessibilityLabel={gt("Message")}
-              placeholder={gt("Message")}
-              onChangeText={editText}
-              onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
-              editable={!cmd.busy && !voice.freezesEditor}
-            />
-            {showStop ? (
-              <ComposerActionButton
-                accessibilityLabel={gt("Stop agent")}
-                size={chrome.usesLargeControls ? "large" : "regular"}
-                icon="stop.fill"
-                variant="danger"
-                disabled={!writable || cmd.busy}
-                onPress={requestStop}
-              />
-            ) : showResume ? (
-              <ComposerActionButton
-                accessibilityLabel={gt("Resume thread")}
-                size={chrome.usesLargeControls ? "large" : "regular"}
-                icon="play"
-                disabled={!writable || cmd.busy}
-                onPress={resume}
-              />
-            ) : cmd.busy ? (
-              <View className="size-11 items-center justify-center">
-                <AppActivityIndicator
-                  accessibilityLabel={gt("Sending…")}
-                  colorClassName="accent-foreground-muted"
-                />
-              </View>
-            ) : (
-              <ComposerSendAction
-                accessibilityLabel={sendPresentation.label}
-                size={chrome.usesLargeControls ? "large" : "regular"}
-                presentation={sendPresentation}
-                disabled={
-                  !writable || media.busy || voice.blocksSubmission || delivery?.kind !== "send"
-                }
-                onSend={send}
-              />
-            )}
-          </View>
-        </ComposerSurface>
+              {isVoicePresented ? (
+                <ComposerToolbarRow
+                  paddingBottom={0}
+                  paddingHorizontal={4}
+                  paddingTop={0}
+                  style={{ gap: 0 }}
+                >
+                  <ComposerDictationCancelAction
+                    size={controlSize}
+                    presentation={voicePresentation}
+                    onCancel={voice.cancel}
+                  />
+                  <ComposerDictationStatus
+                    audioLevels={voice.audioLevels}
+                    elapsedSeconds={voice.elapsedSeconds}
+                    phase={voice.state.phase}
+                    presentation={voicePresentation}
+                  />
+                  <ComposerDictationPrimaryAction
+                    ref={dictationFinishRef}
+                    size={controlSize}
+                    state={voice.state}
+                    presentation={voicePresentation}
+                    isAvailable={voice.isAvailable}
+                    onStart={voice.start}
+                    onConfirm={voice.stop}
+                    onCancel={voice.cancel}
+                  />
+                </ComposerToolbarRow>
+              ) : (
+                <ComposerToolbarRow
+                  paddingBottom={0}
+                  paddingHorizontal={4}
+                  paddingTop={0}
+                  style={{ gap: 2 }}
+                >
+                  <View className="min-w-0 flex-1 flex-row items-center">
+                    {c?.inputCapabilities?.attachments ? media.attachButton : null}
+                    <OpenClawSessionControls
+                      size={controlSize}
+                      openPicker={picker}
+                      onPickerChange={setPicker}
+                      env={env}
+                      agent={target}
+                      sessionKey={target.sessionKey}
+                      sessionId={c?.sessionId ?? null}
+                      scopes={scopes}
+                    />
+                    <Menu
+                      accessible
+                      accessibilityRole="button"
+                      accessibilityLabel={gt("View")}
+                      actions={[
+                        {
+                          id: "bubbles",
+                          title: gt("Chat bubbles"),
+                          state: view.layout === "bubbles" ? "on" : "off",
+                        },
+                        {
+                          id: "document",
+                          title: gt("Document layout"),
+                          state: view.layout === "document" ? "on" : "off",
+                        },
+                        {
+                          id: "compact",
+                          title: gt("Fold tool activity"),
+                          state: view.activityMode === "compact" ? "on" : "off",
+                        },
+                        {
+                          id: "expanded",
+                          title: gt("Expand tool activity"),
+                          state: view.activityMode === "expanded" ? "on" : "off",
+                        },
+                        {
+                          id: "hidden",
+                          title: gt("Hide tool activity"),
+                          state: view.activityMode === "hidden" ? "on" : "off",
+                        },
+                      ]}
+                      onPressAction={(e) => {
+                        const id = e.nativeEvent.event;
+                        if (id === "bubbles" || id === "document") setView({ ...view, layout: id });
+                        if (id === "compact" || id === "expanded" || id === "hidden")
+                          setView({ ...view, activityMode: id });
+                      }}
+                    >
+                      <ComposerInlineControl
+                        size={controlSize}
+                        icon="slider.horizontal.3"
+                        label={gt("View")}
+                        showChevron={false}
+                      />
+                    </Menu>
+                  </View>
+
+                  <View className="shrink-0 flex-row items-center">
+                    <ComposerDictationStartAction
+                      ref={dictationStartRef}
+                      size={controlSize}
+                      state={voice.state}
+                      isAvailable={voice.isAvailable}
+                      disabled={!chat || cmd.busy}
+                      onStart={voice.start}
+                      onCancel={voice.cancel}
+                    />
+                    {showStop ? (
+                      <ComposerActionButton
+                        accessibilityLabel={gt("Stop agent")}
+                        size={controlSize}
+                        icon="stop.fill"
+                        variant="danger"
+                        disabled={!writable || cmd.busy}
+                        onPress={requestStop}
+                      />
+                    ) : showResume ? (
+                      <ComposerActionButton
+                        accessibilityLabel={gt("Resume thread")}
+                        size={controlSize}
+                        icon="play"
+                        disabled={!writable || cmd.busy}
+                        onPress={resume}
+                      />
+                    ) : cmd.busy ? (
+                      <View className="size-[44px] items-center justify-center">
+                        <AppActivityIndicator
+                          accessibilityLabel={gt("Sending…")}
+                          colorClassName="accent-foreground-muted"
+                        />
+                      </View>
+                    ) : (
+                      <ComposerSendAction
+                        accessibilityLabel={sendPresentation.label}
+                        size={controlSize}
+                        presentation={sendPresentation}
+                        disabled={
+                          !writable ||
+                          media.busy ||
+                          voice.blocksSubmission ||
+                          delivery?.kind !== "send"
+                        }
+                        onSend={send}
+                      />
+                    )}
+                  </View>
+                </ComposerToolbarRow>
+              )}
+            </ComposerDictationToolbar>
+          </ComposerSurface>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );

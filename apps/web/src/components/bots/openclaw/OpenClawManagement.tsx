@@ -22,7 +22,14 @@ import { randomUUID } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../../ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { Textarea } from "../../ui/textarea";
 import { BotSelect } from "../BotSelect";
@@ -320,9 +327,11 @@ function NewOrEditJob({
       }}
     >
       <DialogPopup>
-        <DialogTitle>{job ? gt("Edit automation") : gt("New automation")}</DialogTitle>
+        <DialogHeader>
+          <DialogTitle>{job ? gt("Edit automation") : gt("New automation")}</DialogTitle>
+        </DialogHeader>
         <form
-          className="grid gap-3"
+          className="flex min-h-0 flex-col"
           onChange={() => setRequestId(randomUUID())}
           onSubmit={(e) => {
             e.preventDefault();
@@ -336,93 +345,100 @@ function NewOrEditJob({
             );
           }}
         >
-          <fieldset disabled={action.busy} className="grid gap-3">
-            <label className="grid gap-1 text-sm">
-              {gt("Name")}
-              <Input
-                required
-                maxLength={180}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <label className="grid gap-1 text-sm">
-              {gt("Prompt")}
-              <Textarea
-                required
-                maxLength={32000}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-              />
-            </label>
-            <label className="grid gap-1 text-sm">
-              {gt("Schedule")}
-              <BotSelect
-                label={gt("Schedule")}
-                value={kind}
-                options={[
-                  { value: "cron", label: gt("Cron expression") },
-                  { value: "every", label: gt("Fixed interval") },
-                  { value: "at", label: gt("Once") },
-                ]}
-                onChange={(v) => {
-                  if (v === "cron" || v === "every" || v === "at") {
-                    setKind(v);
-                    setRequestId(randomUUID());
-                  }
-                }}
-              />
-            </label>
-            {kind === "cron" ? (
-              <div className="grid gap-2 sm:grid-cols-2">
+          <DialogPanel>
+            <div className="grid gap-3">
+              <fieldset disabled={action.busy} className="grid gap-3">
                 <label className="grid gap-1 text-sm">
-                  {gt("Cron expression")}
+                  {gt("Name")}
                   <Input
                     required
-                    font="mono"
-                    maxLength={256}
-                    placeholder="0 9 * * *"
-                    value={expr}
-                    onChange={(e) => setExpr(e.target.value)}
+                    maxLength={180}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
                   />
                 </label>
                 <label className="grid gap-1 text-sm">
-                  {gt("Time zone")}
-                  <Input
-                    maxLength={128}
-                    placeholder={new Intl.DateTimeFormat().resolvedOptions().timeZone}
-                    value={zone}
-                    onChange={(e) => setZone(e.target.value)}
+                  {gt("Prompt")}
+                  <Textarea
+                    required
+                    maxLength={32000}
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
                   />
                 </label>
-              </div>
-            ) : kind === "every" ? (
-              <label className="grid gap-1 text-sm">
-                {gt("Interval in minutes")}
-                <Input
-                  type="number"
-                  step="any"
-                  min="0.000017"
-                  required
-                  value={minutes}
-                  onChange={(e) => setMinutes(e.target.value)}
-                />
-              </label>
-            ) : (
-              <label className="grid gap-1 text-sm">
-                {gt("Local date and time")}
-                <Input
-                  type="datetime-local"
-                  step="1"
-                  required
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </label>
-            )}
-          </fieldset>
-          <ClawNotice message={action.error} />
-          <div className="flex gap-2">
+                <label className="grid gap-1 text-sm">
+                  {gt("Schedule")}
+                  <BotSelect
+                    label={gt("Schedule")}
+                    value={kind}
+                    options={[
+                      { value: "cron", label: gt("Cron expression") },
+                      { value: "every", label: gt("Fixed interval") },
+                      { value: "at", label: gt("Once") },
+                    ]}
+                    onChange={(v) => {
+                      if (v === "cron" || v === "every" || v === "at") {
+                        setKind(v);
+                        setRequestId(randomUUID());
+                      }
+                    }}
+                  />
+                </label>
+                {kind === "cron" ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="grid gap-1 text-sm">
+                      {gt("Cron expression")}
+                      <Input
+                        required
+                        font="mono"
+                        maxLength={256}
+                        placeholder="0 9 * * *"
+                        value={expr}
+                        onChange={(e) => setExpr(e.target.value)}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      {gt("Time zone")}
+                      <Input
+                        maxLength={128}
+                        placeholder={new Intl.DateTimeFormat().resolvedOptions().timeZone}
+                        value={zone}
+                        onChange={(e) => setZone(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                ) : kind === "every" ? (
+                  <label className="grid gap-1 text-sm">
+                    {gt("Interval in minutes")}
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0.000017"
+                      required
+                      value={minutes}
+                      onChange={(e) => setMinutes(e.target.value)}
+                    />
+                  </label>
+                ) : (
+                  <label className="grid gap-1 text-sm">
+                    {gt("Local date and time")}
+                    <Input
+                      type="datetime-local"
+                      step="1"
+                      required
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                    />
+                  </label>
+                )}
+              </fieldset>
+              <ClawNotice message={action.error} />
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={action.busy} onClick={close}>
+              {gt("Cancel")}
+            </Button>
             <Button
               type="submit"
               disabled={
@@ -431,10 +447,7 @@ function NewOrEditJob({
             >
               {gt("Save")}
             </Button>
-            <Button variant="ghost" disabled={action.busy} onClick={close}>
-              {gt("Cancel")}
-            </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogPopup>
     </Dialog>
@@ -685,9 +698,18 @@ export function OpenClawJobsView(target: Target) {
           }}
         >
           <DialogPopup>
-            <DialogTitle>{gt("Delete {name}?", { name: remove.name })}</DialogTitle>
-            <ClawNotice message={action.error} />
-            <div className="flex gap-2">
+            <DialogHeader>
+              <DialogTitle>{gt("Delete {name}?", { name: remove.name })}</DialogTitle>
+            </DialogHeader>
+            {action.error ? (
+              <DialogPanel>
+                <ClawNotice message={action.error} />
+              </DialogPanel>
+            ) : null}
+            <DialogFooter>
+              <Button variant="ghost" disabled={action.busy} onClick={() => setRemove(null)}>
+                {gt("Cancel")}
+              </Button>
               <Button
                 variant="destructive"
                 disabled={action.busy}
@@ -705,10 +727,7 @@ export function OpenClawJobsView(target: Target) {
               >
                 {gt("Delete")}
               </Button>
-              <Button variant="ghost" disabled={action.busy} onClick={() => setRemove(null)}>
-                {gt("Cancel")}
-              </Button>
-            </div>
+            </DialogFooter>
           </DialogPopup>
         </Dialog>
       )}

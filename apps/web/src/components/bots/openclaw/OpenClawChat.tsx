@@ -1,53 +1,79 @@
-import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { composerRequiresModifier, composerSubmissionIntentForKey } from "~/composer-logic";
-import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
-import { useClientSettings } from "~/hooks/useSettings";
-import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import {
   editOpenClawDraft,
+  openClawChatDraft,
   openClawChatViewOptions,
   openClawComposerCommandMatches,
   openClawComposerSubmission,
   openClawTurnControls,
-  type OpenClawComposerCommand,
   prepareOpenClawDraft,
-  openClawChatDraft,
+  type OpenClawComposerCommand,
 } from "@renaissancemind/client-runtime/openClawChat";
+import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import { resolveComposerDispatchMode } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import type {
+  OpenClawAgentAvatar,
   OpenClawChat,
   OpenClawQuestion,
-  OpenClawAgentAvatar,
 } from "@renaissancemind/contracts";
 import { openClawAllows } from "@renaissancemind/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowDownIcon, ChevronLeftIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  ArrowDownIcon,
+  ChevronLeftIcon,
+  CircleAlertIcon,
+  CornerUpLeftIcon,
+  MessageCircleQuestionIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { observeResize } from "~/lib/observeResize";
+import { composerRequiresModifier, composerSubmissionIntentForKey } from "~/composer-logic";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
+import { useTheme } from "~/hooks/useTheme";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { observeResize } from "~/lib/observeResize";
 import { isMacPlatform, randomUUID } from "~/lib/utils";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
-import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
-import { OpenClawTranscript } from "./OpenClawTranscript";
-import { ComposerSurface } from "../../chat/ComposerSurface";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { ComposerBanner } from "../../chat/ComposerBanner";
+import {
+  ComposerCommandMenu,
+  composerSuggestionOptionId,
+  type ComposerCommandItem,
+} from "../../chat/ComposerCommandMenu";
+import { DeferredComposerCommandMenuLayer } from "../../chat/ComposerCommandMenuLayer";
+import { ComposerControl } from "../../chat/ComposerControl";
 import { ComposerPrimaryActions } from "../../chat/ComposerPrimaryActions";
+import { ComposerSurface } from "../../chat/ComposerSurface";
+import { useComposerMenuProps } from "../../chat/composerEventScope";
 import { Button } from "../../ui/button";
-import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../../ui/menu";
-import { OpenClawSessionControls } from "./OpenClawSessionControls";
+import { Input } from "../../ui/input";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuSeparator,
+  MenuTrigger,
+} from "../../ui/menu";
+import { Textarea } from "../../ui/textarea";
+import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
 import { OpenClawQueue } from "./OpenClawQueue";
-import { useNavigate } from "@tanstack/react-router";
-import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
-import { agentSearch } from "./shared";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { Input } from "../../ui/input";
-import { Textarea } from "../../ui/textarea";
-import { ClawNotice, useClawMutation, type AgentTarget } from "./shared";
+import { OpenClawSessionControls } from "./OpenClawSessionControls";
+import { OpenClawTranscript } from "./OpenClawTranscript";
+import { agentSearch, ClawNotice, useClawMutation, type AgentTarget } from "./shared";
 
 type Target = AgentTarget & { sessionKey: string; scopes: readonly string[] };
 type Live = typeof OpenClawChat.Type;
@@ -57,13 +83,16 @@ function ClawQuestionForm({
   target,
   question,
   sessionId,
+  attached = false,
 }: {
   target: Target;
   question: Question;
   sessionId: string | null;
+  attached?: boolean;
 }) {
   const gt = useGT();
   const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
+  const [expanded, setExpanded] = useState(true);
   const [choices, setChoices] = useState<Record<string, string[]>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [requestId, setRequestId] = useState(randomUUID);
@@ -73,9 +102,12 @@ function ClawQuestionForm({
       [...(choices[p.id] ?? []), ...(texts[p.id]?.trim() ? [texts[p.id]!.trim()] : [])],
     ]),
   );
-  return (
+  const firstPrompt = question.prompts[0];
+  const headerTitle = firstPrompt?.header || firstPrompt?.text || gt("Send answers");
+
+  const body = (
     <form
-      className="grid gap-3 rounded-xl border border-border p-3"
+      className="grid gap-3 pt-2 pb-1 text-sm"
       onSubmit={(e) => {
         e.preventDefault();
         void action.submit({
@@ -91,17 +123,19 @@ function ClawQuestionForm({
     >
       {question.prompts.map((p) => (
         <fieldset key={p.id} className="grid gap-2" disabled={action.busy}>
-          <legend className="mb-1 text-sm font-medium">{p.header || p.text}</legend>
-          {p.header && <p className="text-sm">{p.text}</p>}
+          <legend className="mb-0.5 font-medium text-foreground text-xs">
+            {p.header || p.text}
+          </legend>
+          {p.header && <p className="text-muted-foreground text-xs">{p.text}</p>}
           {p.options.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {p.options.map((option) => {
+            <div className="flex flex-wrap gap-1.5">
+              {p.options.map((option, optionIndex) => {
                 const selected = choices[p.id] ?? [];
                 const checked = selected.includes(option);
                 return (
                   <Button
                     key={option}
-                    size="sm"
+                    size="xs"
                     type="button"
                     aria-pressed={checked}
                     variant={checked ? "secondary" : "outline"}
@@ -118,6 +152,11 @@ function ClawQuestionForm({
                       setRequestId(randomUUID());
                     }}
                   >
+                    {optionIndex < 9 ? (
+                      <span className="font-mono text-2xs text-muted-foreground">
+                        {optionIndex + 1}
+                      </span>
+                    ) : null}
                     {option}
                   </Button>
                 );
@@ -129,6 +168,7 @@ function ClawQuestionForm({
               type={p.secret ? "password" : "text"}
               autoComplete="off"
               aria-label={p.text}
+              size="sm"
               maxLength={8192}
               value={texts[p.id] ?? ""}
               onChange={(e) => {
@@ -141,10 +181,10 @@ function ClawQuestionForm({
         </fieldset>
       ))}
       <ClawNotice message={action.error} />
-      <div>
+      <div className="flex justify-end">
         <Button
           type="submit"
-          size="sm"
+          size="xs"
           disabled={
             !action.allowed ||
             !openClawAllows(target.scopes, "question") ||
@@ -157,9 +197,47 @@ function ClawQuestionForm({
       </div>
     </form>
   );
+
+  if (!attached) {
+    return (
+      <ComposerBanner.Root detached density="spacious">
+        {body}
+      </ComposerBanner.Root>
+    );
+  }
+
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root density="comfortable">
+        <ComposerBanner.Row
+          render={<button type="button" aria-expanded={expanded} />}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ComposerBanner.Icon>
+            <MessageCircleQuestionIcon />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content>
+            <span className="truncate font-medium text-foreground">{headerTitle}</span>
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <ComposerBanner.ToggleIcon expanded={expanded} />
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+        {expanded ? <ComposerBanner.Body className="pe-3 pb-1">{body}</ComposerBanner.Body> : null}
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
+  );
 }
 
-export function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
+export function ClawAttention({
+  target,
+  chat,
+  includeQuestions = true,
+}: {
+  target: Target;
+  chat: Live;
+  includeQuestions?: boolean;
+}) {
   const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
   const session = {
     ...target.agent,
@@ -190,9 +268,10 @@ export function ClawAttention({ target, chat }: { target: Target; chat: Live }) 
           }
         />
       ))}
-      {chat.questions.map((q) => (
-        <ClawQuestionForm key={q.id} target={target} question={q} sessionId={chat.sessionId} />
-      ))}
+      {includeQuestions &&
+        chat.questions.map((q) => (
+          <ClawQuestionForm key={q.id} target={target} question={q} sessionId={chat.sessionId} />
+        ))}
     </>
   );
 }
@@ -205,6 +284,9 @@ export function OpenClawChatView(
   },
 ) {
   const gt = useGT();
+  const { resolvedTheme } = useTheme();
+  const composerFloatingLayerProps = useComposerMenuProps();
+  const commandListId = useId();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const followUpBehavior = useClientSettings((settings) => settings.followUpBehavior);
@@ -280,6 +362,9 @@ export function OpenClawChatView(
   const controlsAvailable =
     useAtomValue(serverEnvironment.configValueAtom(env))?.openClawConversationControls === true;
   const [picker, setPicker] = useState<"model" | "effort" | "context" | null>(null);
+  const [composerAnchor, setComposerAnchor] = useState<HTMLDivElement | null>(null);
+  const [highlightedCommandId, setHighlightedCommandId] = useState<string | null>(null);
+  const [dismissedCommandQuery, setDismissedCommandQuery] = useState<string | null>(null);
   const textField = useRef<HTMLTextAreaElement>(null);
   const scopeKey = JSON.stringify([env, agent.bindingId, agent.agentId, sessionKey]);
   const [view, setView] = useAtom(openClawChatViewOptions(scopeKey));
@@ -333,8 +418,30 @@ export function OpenClawChatView(
     media.attachments.length || media.busy
       ? []
       : openClawComposerCommandMatches(text, controlsAvailable);
+  const commandItems: ComposerCommandItem[] = commands.map((command) => ({
+    id: `openclaw-command:${command}`,
+    type: "openclaw-command",
+    command,
+    label: `/${command}`,
+    description:
+      command === "new"
+        ? gt("New conversation")
+        : command === "model"
+          ? gt("Model")
+          : command === "effort"
+            ? gt("Thinking effort")
+            : gt("Compact context"),
+  }));
+  const commandMenuOpen = commandItems.length > 0 && dismissedCommandQuery !== text;
+  const activeCommandId =
+    highlightedCommandId && commandItems.some((item) => item.id === highlightedCommandId)
+      ? highlightedCommandId
+      : (commandItems[0]?.id ?? null);
+
   const runCommand = (command: OpenClawComposerCommand) => {
     if (action.busy || !action.allowed || !action.online) return;
+    setDismissedCommandQuery(null);
+    setHighlightedCommandId(null);
     if (command === "new") {
       void action.submit(
         { kind: "create", ...agent, requestId: draft?.requestId ?? randomUUID() },
@@ -455,6 +562,8 @@ export function OpenClawChatView(
     composerEmpty: !hasContent,
     composerRequiresModifier: composerRequiresModifier(sendShortcut, text),
   };
+  const composerError = action.error || media.error;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col" onDragOver={media.dragOver} onDrop={media.drop}>
       <div
@@ -542,43 +651,24 @@ export function OpenClawChatView(
               }}
             />
           )}
-          {!before && chat && <ClawAttention target={target} chat={chat} />}
+          {!before && chat && (
+            <ClawAttention target={target} chat={chat} includeQuestions={false} />
+          )}
           {shown && !shown.messages.length && !streaming?.length && !before && !chat?.active && (
             <ClawNotice message={gt("No messages yet.")} />
           )}
         </div>
       </div>
+
       <form
         onPaste={media.paste}
+        data-chat-composer-form="true"
         className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5"
         onSubmit={(e) => {
           e.preventDefault();
           send();
         }}
       >
-        <ClawNotice message={action.error} />
-        {commands.length > 0 && (
-          <div className="flex flex-wrap gap-1" aria-label={gt("Commands")}>
-            {commands.map((command) => (
-              <Button
-                key={command}
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => runCommand(command)}
-              >
-                /{command} ·{" "}
-                {command === "new"
-                  ? gt("New conversation")
-                  : command === "model"
-                    ? gt("Model")
-                    : command === "effort"
-                      ? gt("Thinking effort")
-                      : gt("Compact context")}
-              </Button>
-            ))}
-          </div>
-        )}
         {chat && sessionId && (
           <OpenClawQueue
             chat={chat}
@@ -604,165 +694,326 @@ export function OpenClawChatView(
             }
           />
         )}
-        {draft?.reply && (
-          <div className="flex items-center gap-1 rounded-md bg-secondary px-2 text-xs">
-            <span className="flex-1 truncate">
-              {gt("Replying to {message}", { message: draft.reply.preview })}
-            </span>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              onClick={() =>
-                changeDraft({
-                  draft: { text, sessionId: draft.sessionId, requestId: randomUUID() },
-                })
-              }
-            >
-              {gt("Cancel reply")}
-            </Button>
-          </div>
-        )}
-        {sessionChanged && draft && chat && (
-          <div className="flex flex-wrap items-center gap-2">
-            <ClawNotice
-              message={
-                draft.sessionId === null
-                  ? gt("Confirm the session for your offline draft.")
-                  : gt("OpenClaw started a new session. Review your draft before sending.")
-              }
-            />
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                changeDraft({
-                  draft: { ...draft, sessionId: chat.sessionId, requestId: randomUUID() },
-                })
-              }
-            >
-              {gt("Use this session")}
-            </Button>
-          </div>
-        )}
-        <ComposerSurface.Shell>
-          <ComposerSurface.Host>
-            <ComposerSurface.Main>
-              <div data-chat-composer-surface className="px-2 py-2 text-sm">
-                <Textarea
-                  ref={textField}
-                  unstyled
-                  className="block w-full [&_textarea]:field-sizing-content [&_textarea]:max-h-36 [&_textarea]:resize-none"
-                  aria-label={gt("Message")}
-                  maxLength={32000}
-                  rows={2}
-                  placeholder={gt("Message this assistant…")}
-                  value={text}
-                  disabled={action.busy || !canCompose || speech.freezesEditor}
-                  onChange={(e) => editText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    if (
-                      writable &&
-                      runId &&
-                      resolveShortcutCommand(e.nativeEvent, keybindings, {
-                        context: shortcutContext,
-                      }) === "thread.stop"
-                    ) {
-                      e.preventDefault();
-                      if (!e.repeat) stop();
-                      return;
-                    }
-                    const intent = composerSubmissionIntentForKey({
-                      event: e.nativeEvent,
-                      keybindings,
-                      context: shortcutContext,
-                      isSoftwareKeyboardOpen: softwareKeyboard,
-                      isDraftThread: false,
-                      isRunning: running,
-                      sendShortcut,
-                      prompt: text,
-                    });
-                    if (intent === "foreground" || intent === "alternate") {
-                      e.preventDefault();
-                      if (canResume && !hasContent) resume();
-                      else send(intent === "alternate");
-                    }
-                  }}
-                />
-                <div className="flex flex-wrap items-center justify-end gap-2 px-1">
-                  <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1">
-                    {chat?.inputCapabilities?.attachments && media.controls}
-                    <TextFieldSpeechControls speech={speech} disabled={!writable || action.busy} />
-                    <OpenClawSessionControls
-                      openPicker={picker}
-                      onPickerChange={setPicker}
-                      env={env}
-                      agent={agent}
-                      sessionKey={sessionKey}
-                      sessionId={chat?.sessionId ?? null}
-                      scopes={target.scopes}
+
+        <div className="flex min-w-0 flex-col">
+          {composerError ? (
+            <ComposerBanner.Attachment>
+              <ComposerBanner.Root variant="error">
+                <ComposerBanner.Row>
+                  <ComposerBanner.Icon>
+                    <CircleAlertIcon className="text-error" />
+                  </ComposerBanner.Icon>
+                  <ComposerBanner.Content>
+                    <span role="alert" className="truncate text-error-foreground">
+                      {composerError}
+                    </span>
+                  </ComposerBanner.Content>
+                  {media.error && !action.error ? (
+                    <ComposerBanner.Actions>
+                      <ComposerBanner.Dismiss
+                        type="button"
+                        aria-label={gt("Dismiss")}
+                        onClick={media.clearError}
+                      />
+                    </ComposerBanner.Actions>
+                  ) : null}
+                </ComposerBanner.Row>
+              </ComposerBanner.Root>
+            </ComposerBanner.Attachment>
+          ) : null}
+
+          {sessionChanged && draft && chat ? (
+            <ComposerBanner.Attachment>
+              <ComposerBanner.Root variant="warning">
+                <ComposerBanner.Row layout="wrap-actions">
+                  <ComposerBanner.Icon>
+                    <CircleAlertIcon className="text-warning" />
+                  </ComposerBanner.Icon>
+                  <ComposerBanner.Content>
+                    <span className="min-w-0 truncate text-foreground">
+                      {draft.sessionId === null
+                        ? gt("Confirm the session for your offline draft.")
+                        : gt("OpenClaw started a new session. Review your draft before sending.")}
+                    </span>
+                  </ComposerBanner.Content>
+                  <ComposerBanner.Actions>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        changeDraft({
+                          draft: { ...draft, sessionId: chat.sessionId, requestId: randomUUID() },
+                        })
+                      }
+                    >
+                      {gt("Use this session")}
+                    </Button>
+                  </ComposerBanner.Actions>
+                </ComposerBanner.Row>
+              </ComposerBanner.Root>
+            </ComposerBanner.Attachment>
+          ) : null}
+
+          {!before &&
+            chat?.questions.map((q) => (
+              <ClawQuestionForm
+                key={q.id}
+                target={target}
+                question={q}
+                sessionId={chat.sessionId}
+                attached
+              />
+            ))}
+
+          {draft?.reply ? (
+            <ComposerBanner.Attachment>
+              <ComposerBanner.Root>
+                <ComposerBanner.Row>
+                  <ComposerBanner.Icon>
+                    <CornerUpLeftIcon />
+                  </ComposerBanner.Icon>
+                  <ComposerBanner.Content>
+                    <span className="truncate text-muted-foreground">
+                      {gt("Replying to {message}", { message: draft.reply.preview })}
+                    </span>
+                  </ComposerBanner.Content>
+                  <ComposerBanner.Actions>
+                    <ComposerBanner.Dismiss
+                      type="button"
+                      aria-label={gt("Cancel reply")}
+                      onClick={() =>
+                        changeDraft({
+                          draft: { text, sessionId: draft.sessionId, requestId: randomUUID() },
+                        })
+                      }
                     />
-                    <Menu>
-                      <MenuTrigger render={<Button type="button" size="xs" variant="ghost" />}>
-                        {gt("View")}
-                      </MenuTrigger>
-                      <MenuPopup>
-                        <MenuItem
-                          onClick={() =>
-                            setView({
-                              ...view,
-                              layout: view.layout === "bubbles" ? "document" : "bubbles",
-                            })
+                  </ComposerBanner.Actions>
+                </ComposerBanner.Row>
+              </ComposerBanner.Root>
+            </ComposerBanner.Attachment>
+          ) : null}
+
+          <ComposerSurface.Shell>
+            <ComposerSurface.Host>
+              <ComposerSurface.Main>
+                <div
+                  ref={setComposerAnchor}
+                  data-chat-composer-surface
+                  className="px-2 py-2 text-sm"
+                >
+                  <DeferredComposerCommandMenuLayer open={commandMenuOpen} anchor={composerAnchor}>
+                    <ComposerCommandMenu
+                      listId={commandListId}
+                      items={commandItems}
+                      resolvedTheme={resolvedTheme}
+                      isLoading={false}
+                      triggerKind="slash-command"
+                      listboxLabel={gt("Commands")}
+                      activeItemId={activeCommandId}
+                      onHighlightedItemChange={setHighlightedCommandId}
+                      onSelect={(item) => {
+                        if (item.type === "openclaw-command") {
+                          runCommand(item.command as OpenClawComposerCommand);
+                        }
+                      }}
+                    />
+                  </DeferredComposerCommandMenuLayer>
+                  {media.strip}
+                  <div className="px-1 pb-1.5">
+                    <Textarea
+                      ref={textField}
+                      unstyled
+                      className="block w-full [&_textarea]:field-sizing-content [&_textarea]:max-h-36 [&_textarea]:resize-none"
+                      aria-label={gt("Message")}
+                      aria-controls={commandMenuOpen ? commandListId : undefined}
+                      aria-activedescendant={
+                        commandMenuOpen && activeCommandId
+                          ? composerSuggestionOptionId(commandListId, activeCommandId)
+                          : undefined
+                      }
+                      maxLength={32000}
+                      rows={2}
+                      placeholder={gt("Message this assistant…")}
+                      value={text}
+                      disabled={action.busy || !canCompose || speech.freezesEditor}
+                      onChange={(e) => editText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                        if (commandMenuOpen && commandItems.length > 0) {
+                          const activeIndex = Math.max(
+                            0,
+                            commandItems.findIndex((item) => item.id === activeCommandId),
+                          );
+                          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                            e.preventDefault();
+                            const step = e.key === "ArrowDown" ? 1 : -1;
+                            const next =
+                              commandItems[
+                                (activeIndex + step + commandItems.length) % commandItems.length
+                              ];
+                            if (next) setHighlightedCommandId(next.id);
+                            return;
                           }
-                        >
-                          {view.layout === "bubbles" ? gt("Document layout") : gt("Chat bubbles")}
-                        </MenuItem>
-                        <MenuItem onClick={() => setView({ ...view, activityMode: "compact" })}>
-                          {gt("Fold tool activity")}
-                        </MenuItem>
-                        <MenuItem onClick={() => setView({ ...view, activityMode: "expanded" })}>
-                          {gt("Expand tool activity")}
-                        </MenuItem>
-                        <MenuItem onClick={() => setView({ ...view, activityMode: "hidden" })}>
-                          {gt("Hide tool activity")}
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
+                          if (
+                            (e.key === "Tab" || e.key === "Enter") &&
+                            !e.shiftKey &&
+                            !e.altKey &&
+                            !e.ctrlKey &&
+                            !e.metaKey
+                          ) {
+                            const chosen = commandItems[activeIndex];
+                            if (chosen?.type === "openclaw-command") {
+                              e.preventDefault();
+                              runCommand(chosen.command as OpenClawComposerCommand);
+                              return;
+                            }
+                          }
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            setDismissedCommandQuery(text);
+                            return;
+                          }
+                        }
+                        if (
+                          writable &&
+                          runId &&
+                          resolveShortcutCommand(e.nativeEvent, keybindings, {
+                            context: shortcutContext,
+                          }) === "thread.stop"
+                        ) {
+                          e.preventDefault();
+                          if (!e.repeat) stop();
+                          return;
+                        }
+                        const intent = composerSubmissionIntentForKey({
+                          event: e.nativeEvent,
+                          keybindings,
+                          context: shortcutContext,
+                          isSoftwareKeyboardOpen: softwareKeyboard,
+                          isDraftThread: false,
+                          isRunning: running,
+                          sendShortcut,
+                          prompt: text,
+                        });
+                        if (intent === "foreground" || intent === "alternate") {
+                          e.preventDefault();
+                          if (canResume && !hasContent) resume();
+                          else send(intent === "alternate");
+                        }
+                      }}
+                    />
                   </div>
-                  <ComposerPrimaryActions
-                    key={sessionId ?? scopeKey}
-                    compact={false}
-                    canOperateThread={writable}
-                    isRunning={running}
-                    canInterrupt={runId !== null}
-                    runId={runId}
-                    followUpBehavior={followUpBehavior}
-                    canSteer={canSteer}
-                    alternateShortcutLabel={shortcutLabelForCommand(
-                      keybindings,
-                      "composer.sendAlternate",
-                      { context: shortcutContext },
-                    )}
-                    isSendBusy={action.busy || media.busy || speech.blocksSubmission}
-                    sendDisabledReason={null}
-                    isEnvironmentUnavailable={!action.online}
-                    isPreparingWorktree={false}
-                    hasSendableContent={delivery?.kind === "send"}
-                    canResume={canResume && !hasContent}
-                    preserveComposerFocusOnPointerDown={softwareKeyboard}
-                    onSubmitMessage={(event) => {
-                      event.preventDefault();
-                      send(isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey);
-                    }}
-                    onResume={resume}
-                    onInterrupt={stop}
-                  />
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 px-0.5">
+                    <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1">
+                      {chat?.inputCapabilities?.attachments ? media.attachButton : null}
+                      <OpenClawSessionControls
+                        openPicker={picker}
+                        onPickerChange={setPicker}
+                        env={env}
+                        agent={agent}
+                        sessionKey={sessionKey}
+                        sessionId={chat?.sessionId ?? null}
+                        scopes={target.scopes}
+                      />
+                      <Menu>
+                        <MenuTrigger render={<ComposerControl size="xs" />}>
+                          <SlidersHorizontalIcon data-composer-control-icon className="size-3.5" />
+                          <span data-composer-control-label>{gt("View")}</span>
+                        </MenuTrigger>
+                        <MenuPopup align="start" side="top" {...composerFloatingLayerProps}>
+                          <MenuGroup>
+                            <MenuGroupLabel>{gt("Layout")}</MenuGroupLabel>
+                            <MenuRadioGroup
+                              value={view.layout}
+                              onValueChange={(nextLayout) => {
+                                if (nextLayout === "bubbles" || nextLayout === "document") {
+                                  setView({ ...view, layout: nextLayout });
+                                }
+                              }}
+                            >
+                              <MenuRadioItem value="bubbles">
+                                {gt("Chat bubbles")}
+                                <MenuRadioItemIndicator />
+                              </MenuRadioItem>
+                              <MenuRadioItem value="document">
+                                {gt("Document layout")}
+                                <MenuRadioItemIndicator />
+                              </MenuRadioItem>
+                            </MenuRadioGroup>
+                          </MenuGroup>
+                          <MenuSeparator />
+                          <MenuGroup>
+                            <MenuGroupLabel>{gt("Tool activity")}</MenuGroupLabel>
+                            <MenuRadioGroup
+                              value={view.activityMode}
+                              onValueChange={(nextMode) => {
+                                if (
+                                  nextMode === "compact" ||
+                                  nextMode === "expanded" ||
+                                  nextMode === "hidden"
+                                ) {
+                                  setView({ ...view, activityMode: nextMode });
+                                }
+                              }}
+                            >
+                              <MenuRadioItem value="compact">
+                                {gt("Fold tool activity")}
+                                <MenuRadioItemIndicator />
+                              </MenuRadioItem>
+                              <MenuRadioItem value="expanded">
+                                {gt("Expand tool activity")}
+                                <MenuRadioItemIndicator />
+                              </MenuRadioItem>
+                              <MenuRadioItem value="hidden">
+                                {gt("Hide tool activity")}
+                                <MenuRadioItemIndicator />
+                              </MenuRadioItem>
+                            </MenuRadioGroup>
+                          </MenuGroup>
+                        </MenuPopup>
+                      </Menu>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <TextFieldSpeechControls
+                        speech={speech}
+                        disabled={!writable || action.busy}
+                      />
+                      <ComposerPrimaryActions
+                        key={sessionId ?? scopeKey}
+                        compact={false}
+                        canOperateThread={writable}
+                        isRunning={running}
+                        canInterrupt={runId !== null}
+                        runId={runId}
+                        followUpBehavior={followUpBehavior}
+                        canSteer={canSteer}
+                        alternateShortcutLabel={shortcutLabelForCommand(
+                          keybindings,
+                          "composer.sendAlternate",
+                          { context: shortcutContext },
+                        )}
+                        isSendBusy={action.busy || media.busy || speech.blocksSubmission}
+                        sendDisabledReason={null}
+                        isEnvironmentUnavailable={!action.online}
+                        isPreparingWorktree={false}
+                        hasSendableContent={delivery?.kind === "send"}
+                        canResume={canResume && !hasContent}
+                        preserveComposerFocusOnPointerDown={softwareKeyboard}
+                        onSubmitMessage={(event) => {
+                          event.preventDefault();
+                          send(isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey);
+                        }}
+                        onResume={resume}
+                        onInterrupt={stop}
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </ComposerSurface.Main>
-          </ComposerSurface.Host>
-        </ComposerSurface.Shell>
+              </ComposerSurface.Main>
+            </ComposerSurface.Host>
+          </ComposerSurface.Shell>
+        </div>
       </form>
     </div>
   );

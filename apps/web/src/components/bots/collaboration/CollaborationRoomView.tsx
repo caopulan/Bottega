@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { useEffect, useEffectEvent } from "react";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
 import { RoomActivity, RoomMemberModel } from "./RoomActivity";
@@ -29,7 +30,6 @@ import {
   FolderIcon,
   FolderTreeIcon,
   MessagesSquareIcon,
-  PanelRightOpenIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -40,21 +40,27 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
-import { useResizableWidth } from "~/hooks/useResizableWidth";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { observeResize } from "~/lib/observeResize";
 import { randomUUID } from "~/lib/utils";
+import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
+import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { ChatHeaderBar } from "../../chat/ChatHeaderBar";
-import { RightPanelResizeHandle } from "../../preview/RightPanelResizeHandle";
+import { WorkspaceRightPanel } from "../../chat/ChatRightPanel";
+import { RightPanelMaximizeControl, WorkspacePanelToggle } from "../../chat/PanelLayoutControls";
+import { PreviewPanelShell } from "../../preview/PreviewPanelShell";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -233,49 +239,61 @@ function CollaborationMembersManager(props: {
               <div className="flex justify-end gap-1.5">
                 {command.allowed && !room.archived && (
                   <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={
-                        isPaused
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={
+                              isPaused
+                                ? gt("Resume {bot}", { bot: member.name })
+                                : gt("Pause {bot}", { bot: member.name })
+                            }
+                            disabled={command.busy || !command.online}
+                            onClick={() =>
+                              void command.submit({
+                                kind: "mode",
+                                roomId: room.id,
+                                memberId: member.id,
+                                mode: isPaused ? "mention" : "paused",
+                              })
+                            }
+                          />
+                        }
+                      >
+                        {isPaused ? <PlayIcon /> : <PauseIcon />}
+                      </TooltipTrigger>
+                      <TooltipPopup>
+                        {isPaused
                           ? gt("Resume {bot}", { bot: member.name })
-                          : gt("Pause {bot}", { bot: member.name })
-                      }
-                      title={
-                        isPaused
-                          ? gt("Resume {bot}", { bot: member.name })
-                          : gt("Pause {bot}", { bot: member.name })
-                      }
-                      disabled={command.busy || !command.online}
-                      onClick={() =>
-                        void command.submit({
-                          kind: "mode",
-                          roomId: room.id,
-                          memberId: member.id,
-                          mode: isPaused ? "mention" : "paused",
-                        })
-                      }
-                    >
-                      {isPaused ? <PlayIcon /> : <PauseIcon />}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={gt("Remove {bot}", { bot: member.name })}
-                      title={gt("Remove {bot}", { bot: member.name })}
-                      disabled={command.busy || !command.online}
-                      onClick={() =>
-                        void command.submit({
-                          kind: "remove",
-                          roomId: room.id,
-                          memberId: member.id,
-                        })
-                      }
-                    >
-                      <Trash2Icon />
-                    </Button>
+                          : gt("Pause {bot}", { bot: member.name })}
+                      </TooltipPopup>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={gt("Remove {bot}", { bot: member.name })}
+                            disabled={command.busy || !command.online}
+                            onClick={() =>
+                              void command.submit({
+                                kind: "remove",
+                                roomId: room.id,
+                                memberId: member.id,
+                              })
+                            }
+                          />
+                        }
+                      >
+                        <Trash2Icon />
+                      </TooltipTrigger>
+                      <TooltipPopup>{gt("Remove {bot}", { bot: member.name })}</TooltipPopup>
+                    </Tooltip>
                   </div>
                 )}
               </div>
@@ -422,36 +440,50 @@ function CollaborationRoomConversation(props: {
           </div>
           <div className="flex items-center gap-1">
             {room.workerThreadId && command.allowed && !room.archived && (
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Move to top level")}
-                title={gt("Move to top level")}
-                disabled={command.busy || !command.online}
-                onClick={() =>
-                  void command.submit({ kind: "promote", roomId: room.id }, () => {
-                    if (threadRef)
-                      useRightPanelStore.getState().closeSurface(threadRef, "collaboration");
-                    void navigate({ to: "/bots", search: { env, room: room.id } });
-                  })
-                }
-              >
-                <FolderTreeIcon />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={gt("Move to top level")}
+                      disabled={command.busy || !command.online}
+                      onClick={() =>
+                        void command.submit({ kind: "promote", roomId: room.id }, () => {
+                          if (threadRef)
+                            useRightPanelStore.getState().closeSurface(threadRef, "collaboration");
+                          void navigate({ to: "/bots", search: { env, room: room.id } });
+                        })
+                      }
+                    />
+                  }
+                >
+                  <FolderTreeIcon />
+                </TooltipTrigger>
+                <TooltipPopup>{gt("Move to top level")}</TooltipPopup>
+              </Tooltip>
             )}
             {command.allowed && !room.archived && (
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Regenerate title")}
-                title={gt("Regenerate title")}
-                disabled={command.busy || !command.online}
-                onClick={() => void command.submit({ kind: "regenerateTitle", roomId: room.id })}
-              >
-                <RefreshCwIcon />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={gt("Regenerate title")}
+                      disabled={command.busy || !command.online}
+                      onClick={() =>
+                        void command.submit({ kind: "regenerateTitle", roomId: room.id })
+                      }
+                    />
+                  }
+                >
+                  <RefreshCwIcon />
+                </TooltipTrigger>
+                <TooltipPopup>{gt("Regenerate title")}</TooltipPopup>
+              </Tooltip>
             )}
             <Link
               to="/bots"
@@ -462,23 +494,31 @@ function CollaborationRoomConversation(props: {
               <ArrowUpRightIcon className="size-3" />
             </Link>
             {command.allowed && (
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={room.archived ? gt("Restore room") : gt("Archive room")}
-                title={room.archived ? gt("Restore room") : gt("Archive room")}
-                disabled={command.busy || !command.online}
-                onClick={() =>
-                  void command.submit({
-                    kind: "archive",
-                    roomId: room.id,
-                    archived: !room.archived,
-                  })
-                }
-              >
-                {room.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={room.archived ? gt("Restore room") : gt("Archive room")}
+                      disabled={command.busy || !command.online}
+                      onClick={() =>
+                        void command.submit({
+                          kind: "archive",
+                          roomId: room.id,
+                          archived: !room.archived,
+                        })
+                      }
+                    />
+                  }
+                >
+                  {room.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                </TooltipTrigger>
+                <TooltipPopup>
+                  {room.archived ? gt("Restore room") : gt("Archive room")}
+                </TooltipPopup>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -704,21 +744,85 @@ export function CollaborationRoomWorkspace(props: {
     room?.workerThreadId ? { environmentId: env, threadId: room.workerThreadId } : null,
   );
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
-  const [showInspector, setShowInspector] = useState(true);
+  const narrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const [inspectorRequested, setInspectorRequested] = useState<boolean | null>(null);
+  const [maximized, setMaximized] = useState(false);
+  const [container, setContainer] = useState<HTMLElement | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
-  const resize = useResizableWidth({
-    storageKey: "t3.collaborationRoom.width",
-    defaultWidth: 320,
-    minWidth: 260,
-    maxWidth: 520,
-    edge: "left",
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const showInspector = Boolean(room) && (inspectorRequested ?? !narrow);
+  const sheet = narrow && !maximized;
+  const { active: animated, durationMs } = usePanelAnimationSettings();
+  const storageKey = JSON.stringify([env, roomId]);
+  const presence = usePanelPresence(showInspector, "members", animated, storageKey, durationMs);
+  const closePanel = () => {
+    setMaximized(false);
+    setInspectorRequested(false);
+  };
+  const togglePanel = () => {
+    if (showInspector) closePanel();
+    else setInspectorRequested(true);
+  };
+  const runPanelCommand = useEffectEvent((action: string | null) => {
+    if (!room) return false;
+    if (action === "rightPanel.toggle") togglePanel();
+    else if (action === "rightPanel.toggleMaximized" && showInspector && !sheet)
+      setMaximized(!maximized);
+    else if (action === "rightPanel.close" && showInspector) closePanel();
+    else return false;
+    return true;
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispatch workspace right-panel keyboard and menu shortcuts while this collaboration room is mounted
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      const action = resolveShortcutCommand(event, keybindings, {
+        context: {
+          editableFocus: false,
+          composerFocus: false,
+          terminalOpen: false,
+          terminalFocus: false,
+          rightPanelOpen: showInspector,
+        },
+      });
+      if (runPanelCommand(action)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", keydown);
+    const stop = window.desktopBridge?.onMenuAction(runPanelCommand);
+    return () => {
+      window.removeEventListener("keydown", keydown);
+      stop?.();
+    };
+  }, [showInspector, keybindings]);
+
+  const panelToggle = (
+    <WorkspacePanelToggle
+      open={showInspector}
+      available={Boolean(room)}
+      shortcut={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
+      onToggle={togglePanel}
+    />
+  );
 
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <ChatHeaderBar reserveNativeControls={!showInspector}>
+    <main
+      ref={setContainer}
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+    >
+      <div
+        data-chat-column
+        className={
+          showInspector && maximized
+            ? "flex w-0 flex-none flex-col overflow-hidden"
+            : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        }
+        inert={showInspector && maximized}
+      >
+        <ChatHeaderBar reserveNativeControls={!showInspector || sheet}>
           <WorkspaceBreadcrumb ariaLabel={gt("Bot room breadcrumb")} className="min-w-0 flex-1">
             <WorkspaceBreadcrumbItem className="shrink">
               <Link
@@ -734,7 +838,7 @@ export function CollaborationRoomWorkspace(props: {
             <WorkspaceBreadcrumbItem current className="min-w-0 flex-1">
               {renaming && room ? (
                 <form
-                  className="flex min-w-0 flex-1 items-center gap-1"
+                  className="flex min-w-0 flex-1 items-center gap-1 [-webkit-app-region:no-drag]"
                   onSubmit={(event) => {
                     event.preventDefault();
                     const trimmed = renameDraft.trim();
@@ -765,7 +869,7 @@ export function CollaborationRoomWorkspace(props: {
                   </Button>
                 </form>
               ) : (
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
                   {room && (
                     <BotSessionAvatars
                       avatars={collaborationRoomAvatars(room, agentAvatars)}
@@ -775,32 +879,44 @@ export function CollaborationRoomWorkspace(props: {
                   <WorkspaceBreadcrumbText>{room?.title ?? gt("Bot room")}</WorkspaceBreadcrumbText>
                   {room && command.allowed && !room.archived && (
                     <>
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label={gt("Rename room")}
-                        title={gt("Rename room")}
-                        onClick={() => {
-                          setRenameDraft(room.title);
-                          setRenaming(true);
-                        }}
-                      >
-                        <PencilIcon />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label={gt("Regenerate title")}
-                        title={gt("Regenerate title")}
-                        disabled={command.busy || !command.online}
-                        onClick={() =>
-                          void command.submit({ kind: "regenerateTitle", roomId: room.id })
-                        }
-                      >
-                        <RefreshCwIcon />
-                      </Button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              aria-label={gt("Rename room")}
+                              onClick={() => {
+                                setRenameDraft(room.title);
+                                setRenaming(true);
+                              }}
+                            />
+                          }
+                        >
+                          <PencilIcon />
+                        </TooltipTrigger>
+                        <TooltipPopup>{gt("Rename room")}</TooltipPopup>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              aria-label={gt("Regenerate title")}
+                              disabled={command.busy || !command.online}
+                              onClick={() =>
+                                void command.submit({ kind: "regenerateTitle", roomId: room.id })
+                              }
+                            />
+                          }
+                        >
+                          <RefreshCwIcon />
+                        </TooltipTrigger>
+                        <TooltipPopup>{gt("Regenerate title")}</TooltipPopup>
+                      </Tooltip>
                     </>
                   )}
                   {project && (
@@ -833,50 +949,54 @@ export function CollaborationRoomWorkspace(props: {
                   </span>
                 </Button>
                 {command.allowed && !room.archived && (
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={gt("Move to top level")}
-                    title={gt("Move to top level")}
-                    disabled={command.busy || !command.online}
-                    onClick={() => void command.submit({ kind: "promote", roomId: room.id })}
-                  >
-                    <FolderTreeIcon />
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={gt("Move to top level")}
+                          disabled={command.busy || !command.online}
+                          onClick={() => void command.submit({ kind: "promote", roomId: room.id })}
+                        />
+                      }
+                    >
+                      <FolderTreeIcon />
+                    </TooltipTrigger>
+                    <TooltipPopup>{gt("Move to top level")}</TooltipPopup>
+                  </Tooltip>
                 )}
               </>
             )}
             {room && command.allowed && (
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={room.archived ? gt("Restore room") : gt("Archive room")}
-                title={room.archived ? gt("Restore room") : gt("Archive room")}
-                disabled={command.busy || !command.online}
-                onClick={() =>
-                  void command.submit({
-                    kind: "archive",
-                    roomId: room.id,
-                    archived: !room.archived,
-                  })
-                }
-              >
-                {room.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={room.archived ? gt("Restore room") : gt("Archive room")}
+                      disabled={command.busy || !command.online}
+                      onClick={() =>
+                        void command.submit({
+                          kind: "archive",
+                          roomId: room.id,
+                          archived: !room.archived,
+                        })
+                      }
+                    />
+                  }
+                >
+                  {room.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                </TooltipTrigger>
+                <TooltipPopup>
+                  {room.archived ? gt("Restore room") : gt("Archive room")}
+                </TooltipPopup>
+              </Tooltip>
             )}
-            <Button
-              type="button"
-              size="icon-xs"
-              variant={showInspector ? "secondary" : "ghost"}
-              aria-label={gt("Room members and settings")}
-              title={gt("Room members and settings")}
-              aria-pressed={showInspector}
-              onClick={() => setShowInspector(!showInspector)}
-            >
-              <PanelRightOpenIcon />
-            </Button>
+            {(!showInspector || sheet) && panelToggle}
           </div>
         </ChatHeaderBar>
 
@@ -894,30 +1014,48 @@ export function CollaborationRoomWorkspace(props: {
         )}
       </div>
 
-      {showInspector && room && (
-        <aside
-          aria-label={gt("Room members")}
-          className="relative hidden min-h-0 shrink-0 flex-col border-l border-border bg-sidebar/40 lg:flex lg:w-[min(var(--resizable-width),44%)]"
-          style={{ "--resizable-width": `${resize.width}px` } as CSSProperties}
+      {presence.present && room && (
+        <WorkspaceRightPanel
+          sheet={sheet}
+          workspaceLayoutElement={container}
+          open={showInspector}
+          widthStorageKey="t3.collaborationRoom.width"
+          sheetAnimationDurationMs={durationMs}
+          onCloseSheet={closePanel}
         >
-          <RightPanelResizeHandle
-            handlers={resize.handlers}
-            label={gt("Resize room members panel")}
-            tabIndex={0}
-            aria-valuenow={resize.width}
-            aria-valuemin={260}
-            aria-valuemax={520}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                event.preventDefault();
-                resize.setWidth(resize.width + (event.key === "ArrowLeft" ? 16 : -16));
-              }
-            }}
-          />
-          <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
-            <CollaborationMembersManager env={env} room={room} />
-          </div>
-        </aside>
+          {(mode, size) => (
+            <PreviewPanelShell
+              mode={mode}
+              inlineSize={size}
+              maximized={maximized}
+              open={showInspector}
+              workspaceArea
+              workspaceFocusKey={`${storageKey}:members`}
+              workspaceLabel={gt("Room members")}
+            >
+              <div className="flex h-(--chat-header-height) shrink-0 items-center justify-between gap-2 border-border border-b px-3 [-webkit-app-region:drag]">
+                <span className="truncate font-medium text-foreground text-xs">
+                  {gt("Room members")}
+                </span>
+                <div className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+                  {!sheet && showInspector && (
+                    <RightPanelMaximizeControl
+                      maximized={maximized}
+                      onToggle={() => setMaximized(!maximized)}
+                    />
+                  )}
+                  {panelToggle}
+                </div>
+              </div>
+              <div
+                className="min-h-0 flex-1 overflow-y-auto p-3.5"
+                data-right-panel-surface-content
+              >
+                <CollaborationMembersManager env={env} room={room} />
+              </div>
+            </PreviewPanelShell>
+          )}
+        </WorkspaceRightPanel>
       )}
     </main>
   );

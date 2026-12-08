@@ -1,6 +1,3 @@
-import { useState } from "react";
-import { useGT } from "gt-react";
-import { SlidersHorizontalIcon, SquareIcon } from "lucide-react";
 import { roomReplyOptions, roomReplyValue } from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
@@ -9,13 +6,24 @@ import type {
   CollaborationSettings,
   EnvironmentId,
 } from "@renaissancemind/contracts";
-import { serverEnvironment } from "~/state/server";
+import { useGT } from "gt-react";
+import { SlidersHorizontalIcon, SquareIcon } from "lucide-react";
+import { useState } from "react";
 import { randomUUID } from "~/lib/utils";
+import { serverEnvironment } from "~/state/server";
 import { Button } from "../../ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../ui/dialog";
 import { Input } from "../../ui/input";
-import { Textarea } from "../../ui/textarea";
-import { Dialog, DialogTitle, DialogPopup } from "../../ui/dialog";
 import { Switch } from "../../ui/switch";
+import { Textarea } from "../../ui/textarea";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { BotSelect } from "../BotSelect";
 import { ClawNotice, useClawMutation } from "../openclaw/shared";
 
@@ -122,16 +130,22 @@ export function RoomControls({
             value={current.replies}
             onChange={(replies) => save({ ...current, replies }, room.settingsVersion!)}
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={gt("Room settings")}
-            title={gt("Room settings")}
-            onClick={() => setEdit({ value: current, version: room.settingsVersion! })}
-          >
-            <SlidersHorizontalIcon />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt("Room settings")}
+                  onClick={() => setEdit({ value: current, version: room.settingsVersion! })}
+                />
+              }
+            >
+              <SlidersHorizontalIcon />
+            </TooltipTrigger>
+            <TooltipPopup>{gt("Room settings")}</TooltipPopup>
+          </Tooltip>
         </fieldset>
       ) : null}
       {room.workerThreadId && (
@@ -168,14 +182,20 @@ export function RoomControls({
           }}
         >
           <DialogPopup>
-            <DialogTitle>{gt("Room settings")}</DialogTitle>
-            <RoomSettingsFields
-              members={room.members}
-              settings={edit.value}
-              onChange={(value) => setEdit({ ...edit, value })}
-            />
-            <ClawNotice message={action.error} />
-            <div className="flex justify-end gap-2">
+            <DialogHeader>
+              <DialogTitle>{gt("Room settings")}</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <div className="grid gap-3">
+                <RoomSettingsFields
+                  members={room.members}
+                  settings={edit.value}
+                  onChange={(value) => setEdit({ ...edit, value })}
+                />
+                <ClawNotice message={action.error} />
+              </div>
+            </DialogPanel>
+            <DialogFooter>
               <Button variant="ghost" onClick={() => setEdit(null)}>
                 {gt("Cancel")}
               </Button>
@@ -185,7 +205,7 @@ export function RoomControls({
               >
                 {gt("Save")}
               </Button>
-            </div>
+            </DialogFooter>
           </DialogPopup>
         </Dialog>
       )}

@@ -21,6 +21,7 @@ import type {
   EnvironmentId,
 } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
+import { CircleAlertIcon, CornerUpLeftIcon } from "lucide-react";
 import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import {
@@ -40,6 +41,7 @@ import {
   type ComposerPromptEditorHandle,
 } from "../../ComposerPromptEditorTiptap";
 import type { ComposerDraftContextRecords } from "../../composerContextPresentation";
+import { ComposerBanner } from "../../chat/ComposerBanner";
 import { ComposerSendButton } from "../../chat/ComposerSendButton";
 import { ComposerSurface } from "../../chat/ComposerSurface";
 import { DeferredComposerCommandMenuLayer } from "../../chat/ComposerCommandMenuLayer";
@@ -270,16 +272,6 @@ export function CollaborationMentionComposer({
 
   return (
     <div className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
-      {reply && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate">
-            {gt("Replying to {text}", { text: reply.text.slice(0, 160) })}
-          </span>
-          <Button size="xs" variant="ghost" onClick={cancelReply}>
-            {gt("Cancel reply")}
-          </Button>
-        </div>
-      )}
       {available && command.allowed && (
         <div
           className="flex min-w-0 items-center gap-1 overflow-x-auto pb-1"
@@ -338,16 +330,64 @@ export function CollaborationMentionComposer({
         collaborationRecipients(room, mentions).length === 0 && (
           <ClawNotice message={gt("No bot selected. This message will be saved as a room note.")} />
         )}
-      <ClawNotice message={command.error} />
       <form
         onDragOver={media.dragOver}
         onDrop={media.drop}
         data-chat-composer-form="true"
+        className="flex min-w-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           send();
         }}
       >
+        {command.error || media.error ? (
+          <ComposerBanner.Attachment>
+            <ComposerBanner.Root variant="error">
+              <ComposerBanner.Row>
+                <ComposerBanner.Icon>
+                  <CircleAlertIcon className="text-error" />
+                </ComposerBanner.Icon>
+                <ComposerBanner.Content>
+                  <span role="alert" className="truncate text-error-foreground">
+                    {command.error || media.error}
+                  </span>
+                </ComposerBanner.Content>
+                {media.error && !command.error ? (
+                  <ComposerBanner.Actions>
+                    <ComposerBanner.Dismiss
+                      type="button"
+                      aria-label={gt("Dismiss")}
+                      onClick={media.clearError}
+                    />
+                  </ComposerBanner.Actions>
+                ) : null}
+              </ComposerBanner.Row>
+            </ComposerBanner.Root>
+          </ComposerBanner.Attachment>
+        ) : null}
+        {reply ? (
+          <ComposerBanner.Attachment>
+            <ComposerBanner.Root>
+              <ComposerBanner.Row>
+                <ComposerBanner.Icon>
+                  <CornerUpLeftIcon />
+                </ComposerBanner.Icon>
+                <ComposerBanner.Content>
+                  <span className="truncate text-muted-foreground">
+                    {gt("Replying to {text}", { text: reply.text.slice(0, 160) })}
+                  </span>
+                </ComposerBanner.Content>
+                <ComposerBanner.Actions>
+                  <ComposerBanner.Dismiss
+                    type="button"
+                    aria-label={gt("Cancel reply")}
+                    onClick={cancelReply}
+                  />
+                </ComposerBanner.Actions>
+              </ComposerBanner.Row>
+            </ComposerBanner.Root>
+          </ComposerBanner.Attachment>
+        ) : null}
         <ComposerSurface.Shell>
           <ComposerSurface.Host>
             <ComposerSurface.Main>
@@ -370,6 +410,7 @@ export function CollaborationMentionComposer({
                     }}
                   />
                 </DeferredComposerCommandMenuLayer>
+                {room.settings ? media.strip : null}
                 <ComposerPromptEditor
                   value={text}
                   cursor={selection.collapsed}
@@ -443,11 +484,10 @@ export function CollaborationMentionComposer({
                   editorRef={editorRef}
                 />
                 <div className="flex items-end justify-between gap-2 px-1 pt-1">
-                  {room.settings && media.controls}
+                  <div>{room.settings ? media.attachButton : null}</div>
                   <ComposerSendButton
                     type="submit"
                     aria-label={gt("Send")}
-                    title={gt("Send")}
                     disabled={
                       !available ||
                       !command.allowed ||

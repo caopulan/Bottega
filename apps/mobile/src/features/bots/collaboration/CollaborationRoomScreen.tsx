@@ -1110,7 +1110,9 @@ export function CollaborationRoomChatView(props: {
           collaborationRecipients(room, mentions).length === 0 ? (
             <Notice text={gt("No bot selected. This message will be saved as a room note.")} />
           ) : null}
-          <Notice text={command.online ? command.error : gt("Environment offline")} />
+          <Notice
+            text={command.online ? command.error || media.error : gt("Environment offline")}
+          />
           {trigger?.kind === "path" && mentionItems.length > 0 && (
             <ComposerPopoverAnchor>
               <ComposerCommandPopover
@@ -1145,10 +1147,9 @@ export function CollaborationRoomChatView(props: {
               paddingVertical: chrome.paddingVertical,
             }}
           >
-            {room?.settings && (
-              <View className="flex-row flex-wrap items-center px-2">{media.controls}</View>
-            )}
-            <View className="flex-row items-center gap-1 pl-4 pr-1">
+            {room?.settings ? media.strip : null}
+            <View className="flex-row items-center gap-1 pl-1 pr-1">
+              {room?.settings ? media.attachButton : null}
               <ComposerEditor
                 style={{ minHeight: 44, maxHeight: 112, flex: 1 }}
                 contentInsetVertical={8}

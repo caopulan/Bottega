@@ -10,20 +10,21 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@renaissancemind/contracts";
-import { useGT } from "gt-react";
-import { PaperclipIcon, XIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { CircleAlertIcon, FileIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, useRef, useState } from "react";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import {
   awaitAttachmentUploads,
   getUploadedAttachments,
+  readAttachmentUpload,
   releaseAttachmentUpload,
   startAttachmentUpload,
-  readAttachmentUpload,
 } from "~/lib/attachmentUploadQueue";
-import { prepareImageForAttachment, isHeicImageFile } from "~/lib/imageCompression";
-import { randomUUID } from "~/lib/utils";
+import { isHeicImageFile, prepareImageForAttachment } from "~/lib/imageCompression";
+import { cn, randomUUID } from "~/lib/utils";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { ComposerAttachInput } from "../../chat/ComposerAttachmentStrip";
 import {
   composerFileAttachmentMimeType,
   normalizeComposerImageFileMimeType,
@@ -31,6 +32,7 @@ import {
 import { Button } from "../../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { Spinner } from "../../ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 
 export function useOpenClawAttachments(
   env: EnvironmentId,
@@ -71,52 +73,54 @@ export function useOpenClawAttachments(
     const image = isProviderSendTurnSupportedImageMimeType(raw.type) || isHeicImageFile(raw);
     const choice = { id, name: raw.name, ...(image ? { preview: URL.createObjectURL(raw) } : {}) };
     change({ kind: "add", row: { ...choice, state: "uploading" } });
-    const fail = (error: string) =>
-      change({ kind: "replace", row: { ...choice, state: "failed", error } });
-    try {
-      if (!raw.size || raw.size > (image ? PROVIDER_SEND_TURN_MAX_FILE_BYTES : maximum))
-        return fail(gt("Unsupported attachment size"));
-      const prepared = image
-        ? await prepareImageForAttachment(
-            raw,
-            Math.min(limits?.maxImageBytes ?? maximum, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES),
-          )
-        : null;
-      if (prepared && !prepared.ok) return fail(gt("Could not prepare image"));
-      if (!appAtomRegistry.get(atom).some((row) => row.id === id)) return;
-      const file = prepared?.ok ? prepared.file : raw;
-      const common = {
-        id,
-        name: file.name,
-        mimeType: composerFileAttachmentMimeType(file),
-        sizeBytes: file.size,
-        file,
-      };
-      const staged: ComposerFileAttachment | ComposerImageAttachment = image
-        ? { ...common, type: "image", previewUrl: choice.preview ?? "" }
-        : { ...common, type: "file" };
-      startAttachmentUpload({ environmentId: env, image: staged });
-      await awaitAttachmentUploads([id]);
-      if (!appAtomRegistry.get(atom).some((row) => row.id === id)) return;
-      const [attachment] = getUploadedAttachments({ environmentId: env, images: [staged] }) ?? [];
-      if (!attachment) {
-        const upload = readAttachmentUpload(id);
-        return fail(upload?.status === "failed" ? upload.reason : gt("Upload failed"));
-      }
-      const finalPreview = image && file !== raw ? URL.createObjectURL(file) : choice.preview;
-      if (choice.preview && finalPreview !== choice.preview) URL.revokeObjectURL(choice.preview);
-      change({
-        kind: "replace",
-        row: {
-          ...choice,
-          ...(finalPreview ? { preview: finalPreview } : {}),
-          state: "ready",
-          attachment,
-        },
-      });
-    } catch (cause) {
-      fail(cause instanceof Error ? cause.message : gt("Upload failed"));
+    const fail = (reason: string) =>
+      change({ kind: "replace", row: { ...choice, state: "failed", error: reason } });
+    if (!raw.size || raw.size > (image ? PROVIDER_SEND_TURN_MAX_FILE_BYTES : maximum)) {
+      fail(gt("Unsupported attachment size"));
+      return;
     }
+    const prepared = image
+      ? await prepareImageForAttachment(
+          raw,
+          Math.min(limits?.maxImageBytes ?? maximum, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES),
+        ).catch(() => ({ ok: false as const }))
+      : null;
+    if (prepared && !prepared.ok) {
+      fail(gt("Could not prepare image"));
+      return;
+    }
+    if (!appAtomRegistry.get(atom).some((row) => row.id === id)) return;
+    const file = prepared?.ok ? prepared.file : raw;
+    const common = {
+      id,
+      name: file.name,
+      mimeType: composerFileAttachmentMimeType(file),
+      sizeBytes: file.size,
+      file,
+    };
+    const staged: ComposerFileAttachment | ComposerImageAttachment = image
+      ? { ...common, type: "image", previewUrl: choice.preview ?? "" }
+      : { ...common, type: "file" };
+    startAttachmentUpload({ environmentId: env, image: staged });
+    await awaitAttachmentUploads([id]);
+    if (!appAtomRegistry.get(atom).some((row) => row.id === id)) return;
+    const [attachment] = getUploadedAttachments({ environmentId: env, images: [staged] }) ?? [];
+    if (!attachment) {
+      const upload = readAttachmentUpload(id);
+      fail(upload?.status === "failed" ? upload.reason : gt("Upload failed"));
+      return;
+    }
+    const finalPreview = image && file !== raw ? URL.createObjectURL(file) : choice.preview;
+    if (choice.preview && finalPreview !== choice.preview) URL.revokeObjectURL(choice.preview);
+    change({
+      kind: "replace",
+      row: {
+        ...choice,
+        ...(finalPreview ? { preview: finalPreview } : {}),
+        state: "ready",
+        attachment,
+      },
+    });
   };
   const paste = (event: ClipboardEvent<HTMLElement>) => {
     if (!enabled || !event.clipboardData.files.length) return;
@@ -131,78 +135,151 @@ export function useOpenClawAttachments(
     event.preventDefault();
     for (const file of Array.from(event.dataTransfer.files)) void add(file);
   };
+
+  const imageRows = rows.filter((row) => Boolean(row.preview));
+  const fileRows = rows.filter((row) => !row.preview);
+
   return {
     attachments: rows.flatMap((row) => (row.state === "ready" ? [row.attachment] : [])),
+    hasRows: rows.length > 0,
     busy: rows.some((row) => row.state !== "ready"),
+    error,
+    clearError: () => setError(""),
     clear: () => rows.forEach(remove),
     paste,
     dragOver,
     drop,
-    controls: (
+    strip:
+      rows.length > 0 ? (
+        <div className="flex flex-col gap-2 px-1 pb-2">
+          {imageRows.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {imageRows.map((row) => (
+                <div
+                  key={row.id}
+                  className={cn(
+                    "group/attachment relative size-16 shrink-0 overflow-hidden rounded-lg border bg-background",
+                    row.state === "failed" ? "border-destructive/70" : "border-border/80",
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="size-full cursor-zoom-in"
+                    aria-label={gt("Preview {name}", { name: row.name })}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => setPreview(row)}
+                  >
+                    <img className="size-full object-cover" alt={row.name} src={row.preview} />
+                  </button>
+                  {row.state === "uploading" ? (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/60">
+                      <Spinner size="sm" />
+                    </div>
+                  ) : null}
+                  {row.state === "failed" ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span
+                            role="alert"
+                            className="absolute bottom-1 left-1 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground"
+                          />
+                        }
+                      >
+                        <CircleAlertIcon className="size-3.5" />
+                      </TooltipTrigger>
+                      <TooltipPopup>{row.error}</TooltipPopup>
+                    </Tooltip>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="media-close"
+                    size="icon-xs"
+                    disabled={!enabled}
+                    className="absolute top-1 right-1"
+                    aria-label={gt("Remove {name}", { name: row.name })}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      onChange?.();
+                      remove(row);
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {fileRows.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {fileRows.map((row) => (
+                <div
+                  key={row.id}
+                  className={cn(
+                    "inline-flex h-8 max-w-64 min-w-0 items-center gap-1.5 rounded-lg border bg-muted/40 ps-2.5 pe-1 text-xs",
+                    row.state === "failed" ? "border-destructive/60" : "border-border/80",
+                  )}
+                >
+                  <FileIcon
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
+                  {row.state === "uploading" ? <Spinner size="sm" /> : null}
+                  {row.state === "failed" ? (
+                    <span role="alert" className="truncate text-destructive">
+                      {row.error}
+                    </span>
+                  ) : null}
+                  <Button
+                    type="button"
+                    disabled={!enabled}
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt("Remove {name}", { name: row.name })}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      onChange?.();
+                      remove(row);
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null,
+    attachButton: (
       <>
-        <input
-          type="file"
-          multiple
+        <ComposerAttachInput
           ref={input}
-          hidden
-          onChange={(event) => {
-            for (const file of Array.from(event.currentTarget.files ?? [])) void add(file);
-            event.currentTarget.value = "";
+          onPickFiles={(files) => {
+            for (const file of files) void add(file);
           }}
         />
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          disabled={!enabled}
-          aria-label={gt("Attach files")}
-          title={gt("Attach files")}
-          onClick={() => input.current?.click()}
-        >
-          <PaperclipIcon />
-        </Button>
-        {rows.map((row) => (
-          <div
-            key={row.id}
-            className="inline-flex min-w-0 max-w-64 items-center gap-1 rounded-md bg-secondary px-1 text-xs"
-          >
-            {row.preview && (
-              <button
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
                 type="button"
-                aria-label={gt("Preview {name}", { name: row.name })}
-                onClick={() => setPreview(row)}
-              >
-                <img className="size-9 rounded object-cover" alt={row.name} src={row.preview} />
-              </button>
-            )}
-            <span className="truncate">{row.name}</span>
-            {row.state === "uploading" && <Spinner size="sm" />}
-            {row.state === "failed" && (
-              <span role="alert" className="text-destructive">
-                {row.error}
-              </span>
-            )}
-            <Button
-              type="button"
-              disabled={!enabled}
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Remove {name}", { name: row.name })}
-              onClick={() => {
-                onChange?.();
-                remove(row);
-              }}
-            >
-              <XIcon />
-            </Button>
-          </div>
-        ))}
-        {error && (
-          <span role="alert" className="text-xs text-destructive">
-            {error}
-          </span>
-        )}
-        {preview?.preview && (
+                size="icon-sm"
+                variant="ghost"
+                disabled={!enabled}
+                aria-label={gt("Attach files")}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => input.current?.click()}
+              />
+            }
+          >
+            <PaperclipIcon className="translate-y-px" />
+          </TooltipTrigger>
+          <TooltipPopup>
+            <T>Attach files</T>
+          </TooltipPopup>
+        </Tooltip>
+        {preview?.preview ? (
           <Dialog
             open
             onOpenChange={(open) => {
@@ -210,7 +287,7 @@ export function useOpenClawAttachments(
             }}
           >
             <DialogPopup variant="media">
-              <DialogTitle>{preview.name}</DialogTitle>
+              <DialogTitle className="sr-only">{preview.name}</DialogTitle>
               <img
                 src={preview.preview}
                 alt={preview.name}
@@ -218,7 +295,7 @@ export function useOpenClawAttachments(
               />
             </DialogPopup>
           </Dialog>
-        )}
+        ) : null}
       </>
     ),
   };

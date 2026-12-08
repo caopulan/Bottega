@@ -52,6 +52,13 @@ export type ComposerCommandItem =
     }
   | {
       id: string;
+      type: "openclaw-command";
+      command: string;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
       type: "path";
       path: string;
       pathKind: ProjectEntry["kind"];

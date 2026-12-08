@@ -1,56 +1,98 @@
-import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
-import { type StaticScreenProps } from "@react-navigation/native";
+import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
 import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contracts";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
+import { AppBar } from "../../components/ui/AppBar";
 import { AppTextInput } from "../../components/ui/AppText";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { Button } from "../../components/ui/Button";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { useServerConfigs } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
+import { OpenClawBotMenu } from "./OpenClawBotMenu";
 import { CollaborationDirectoryRows } from "./collaboration/CollaborationDirectoryRows";
 import { OpenClawDirectoryRows } from "./openclaw/OpenClawDirectoryRows";
-import { OpenClawBotMenu } from "./OpenClawBotMenu";
 import { Notice } from "./openclaw/controls";
+
 type Params = {
   environmentId: string;
 };
 
-export function BotsScreen({ preferredEnvironment }: { preferredEnvironment?: string } = {}) {
+export function BotsScreen({
+  preferredEnvironment,
+  workspace = true,
+}: {
+  preferredEnvironment?: string;
+  workspace?: boolean;
+} = {}) {
   const gt = useGT();
+  const nav = useNavigation();
+  const topInset = useContentTopInset() + 16;
+  const bottomInset = useContentBottomInset() + 24;
   const configs = useServerConfigs();
   const { environments } = useEnvironments();
   const options = environments.filter((e) => offersOpenClawBots(configs.get(e.environmentId)));
   const [selected, setSelected] = useState<string | undefined>(preferredEnvironment);
   const env =
     options.find((e) => e.environmentId === selected)?.environmentId ?? options[0]?.environmentId;
-  return (
+
+  const content = (
     <ScreenScrollView
+      automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       keyboardShouldPersistTaps="handled"
+      contentInsetAdjustmentBehavior={workspace ? "automatic" : "never"}
       contentContainerClassName="gap-3 px-4 py-4"
+      contentContainerStyle={
+        workspace ? undefined : { paddingTop: topInset, paddingBottom: bottomInset }
+      }
     >
-      {options.length > 1 && (
-        <View className="flex-row flex-wrap gap-2">
-          {options.map((e) => (
-            <Button
-              key={e.environmentId}
-              size="compact"
-              tone={env === e.environmentId ? "primary" : "secondary"}
-              label={openClawEnvironmentLabel(e, options)}
-              onPress={() => setSelected(e.environmentId)}
-            />
-          ))}
-        </View>
-      )}
+      {options.length > 1 && env ? (
+        options.length <= 4 ? (
+          <SegmentedControl
+            variant="card"
+            size="compact"
+            options={options.map((e) => ({
+              value: String(e.environmentId),
+              label: openClawEnvironmentLabel(e, options),
+            }))}
+            selected={String(env)}
+            onSelect={setSelected}
+          />
+        ) : (
+          <View className="flex-row flex-wrap gap-2">
+            {options.map((e) => (
+              <Button
+                key={e.environmentId}
+                size="compact"
+                tone={env === e.environmentId ? "primary" : "secondary"}
+                label={openClawEnvironmentLabel(e, options)}
+                onPress={() => setSelected(e.environmentId)}
+              />
+            ))}
+          </View>
+        )
+      ) : null}
       {env ? (
         <Directory key={env} env={env} />
       ) : (
         <Notice text={gt("Connect to an environment that supports bots.")} />
       )}
     </ScreenScrollView>
+  );
+
+  if (workspace) return content;
+
+  return (
+    <View className="flex-1 bg-screen">
+      <AppBar title={gt("Bots")} onBack={() => nav.goBack()} />
+      {content}
+    </View>
   );
 }
 
@@ -67,7 +109,7 @@ function Directory({ env }: { env: EnvironmentId }) {
           placeholder={gt("Search bots")}
           value={query}
           onChangeText={setQuery}
-          className="min-w-0 flex-1 rounded-lg border border-border p-3 text-foreground"
+          className="min-w-0 flex-1 rounded-xl border border-border-subtle bg-grouped-card px-3.5 py-2.5 text-base text-foreground"
         />
         <OpenClawBotMenu env={env} />
       </View>
@@ -87,5 +129,5 @@ function Directory({ env }: { env: EnvironmentId }) {
 }
 
 export function BotWorkspaceScreen({ route }: StaticScreenProps<Params>) {
-  return <BotsScreen preferredEnvironment={route.params.environmentId} />;
+  return <BotsScreen preferredEnvironment={route.params.environmentId} workspace={false} />;
 }

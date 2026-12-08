@@ -1,8 +1,6 @@
-import { openClawRoleTemplates } from "@renaissancemind/client-runtime/openClawRoleTemplates";
-import { Menu } from "../../../components/ui/Menu";
-import { AppText } from "../../../components/ui/AppText";
 import { useAtomValue } from "@effect/atom-react";
 import { suggestedOpenClawId } from "@renaissancemind/client-runtime/openClawChat";
+import { openClawRoleTemplates } from "@renaissancemind/client-runtime/openClawRoleTemplates";
 import {
   isOpenClawNewAgentId,
   openClawAllows,
@@ -11,13 +9,18 @@ import {
 } from "@renaissancemind/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { Menu } from "../../../components/ui/Menu";
+import { Sheet } from "../../../components/ui/Sheet";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
-import { OpenClawSkillsView } from "./OpenClawFiles";
 import { uuidv4 } from "../../../lib/uuid";
-import { serverEnvironment } from "../../../state/server";
 import { useEnvironmentQuery } from "../../../state/query";
+import { serverEnvironment } from "../../../state/server";
+import { ChoiceRow } from "../../threads/ThreadSettingsRows";
+import { OpenClawSkillsView } from "./OpenClawFiles";
 import { Field, Notice, useOpenClawCommand, useOpenClawNavigation } from "./controls";
 
 export function OpenClawAddAgent({
@@ -43,6 +46,8 @@ export function OpenClawAddAgent({
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("");
   const [model, setModel] = useState("");
+  const [modelSearch, setModelSearch] = useState("");
+  const [visibleModels, setVisibleModels] = useState(40);
   const [role, setRole] = useState("");
   const [editingId, setEditingId] = useState(false);
   const [editedId, setEditedId] = useState<string | null>(null);
@@ -57,7 +62,7 @@ export function OpenClawAddAgent({
   const agentId = created ?? editedId ?? suggestedOpenClawId(name, fallback, directory.agents);
   const source = directory.agents[0]?.id;
   const catalog = useEnvironmentQuery(
-    mayReadCatalog && enhanced && choosing && bindingId && source
+    mayReadCatalog && enhanced && bindingId && source
       ? serverEnvironment.openClawControls({
           environmentId: env,
           input: { bindingId, agentId: source, includeModels: true },
@@ -99,6 +104,21 @@ export function OpenClawAddAgent({
         <Button label={gt("Open bot")} tone="primary" onPress={open} />
       </View>
     );
+
+  const catalogModels = catalog.data?.models ?? [];
+  const selectedEntry = catalogModels.find((entry) => entry.id === model);
+  const selectedLabel = selectedEntry?.name || model || gt("Use Gateway default");
+  const trimmedSearch = modelSearch.trim();
+  const normalizedSearch = trimmedSearch.toLowerCase();
+  const filteredModels = catalogModels.filter((entry) =>
+    `${entry.name} ${entry.id}`.toLowerCase().includes(normalizedSearch),
+  );
+  const visibleCatalog = filteredModels.slice(0, visibleModels);
+  const showDefaultRow =
+    !trimmedSearch || gt("Use Gateway default").toLowerCase().includes(normalizedSearch);
+  const showCustomModelRow =
+    Boolean(trimmedSearch) && !catalogModels.some((entry) => entry.id === trimmedSearch);
+
   return (
     <View className="gap-3">
       <Field
@@ -117,6 +137,127 @@ export function OpenClawAddAgent({
             maxLength={16}
             editable={!created && !busy}
           />
+
+          <View className="gap-1.5">
+            <AppText className="text-xs text-foreground-muted">{gt("Default model")}</AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={[gt("Default model"), selectedLabel].join(" · ")}
+              disabled={Boolean(created) || busy}
+              className="min-h-[44px] flex-row items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-grouped-card px-4 py-3 active:opacity-75 disabled:opacity-50"
+              onPress={() => {
+                setModelSearch("");
+                setVisibleModels(40);
+                setChoosing(true);
+              }}
+            >
+              <View className="min-w-0 flex-1">
+                <AppText
+                  numberOfLines={1}
+                  className={
+                    model
+                      ? "font-t3-medium text-base text-foreground"
+                      : "text-base text-foreground-muted"
+                  }
+                >
+                  {selectedLabel}
+                </AppText>
+                {selectedEntry ? (
+                  <AppText numberOfLines={1} className="text-xs text-foreground-muted">
+                    {selectedEntry.id}
+                  </AppText>
+                ) : null}
+              </View>
+              <SymbolView
+                name="chevron.down"
+                size={14}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </Pressable>
+          </View>
+
+          {choosing && !created && (
+            <Sheet title={gt("Default model")} onClose={() => setChoosing(false)}>
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentInsetAdjustmentBehavior="automatic"
+                contentContainerClassName="gap-3 pb-6"
+              >
+                <View className="px-4">
+                  <AppTextInput
+                    value={modelSearch}
+                    onChangeText={(value) => {
+                      setModelSearch(value);
+                      setVisibleModels(40);
+                    }}
+                    accessibilityLabel={gt("Search models")}
+                    placeholder={gt("Search models")}
+                    maxLength={256}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    className="rounded-xl border border-border-subtle bg-grouped-card px-3.5 py-2.5 text-base text-foreground"
+                  />
+                </View>
+
+                {(showDefaultRow || visibleCatalog.length > 0 || showCustomModelRow) && (
+                  <View className="mx-4 overflow-hidden rounded-2xl">
+                    {showDefaultRow && (
+                      <ChoiceRow
+                        label={gt("Use Gateway default")}
+                        selected={!model}
+                        isLast={visibleCatalog.length === 0 && !showCustomModelRow}
+                        onPress={() => {
+                          setModel("");
+                          setChoosing(false);
+                        }}
+                      />
+                    )}
+                    {visibleCatalog.map((entry, index) => (
+                      <ChoiceRow
+                        key={entry.id}
+                        label={entry.name}
+                        description={entry.id}
+                        selected={entry.id === model}
+                        isLast={index === visibleCatalog.length - 1 && !showCustomModelRow}
+                        onPress={() => {
+                          setModel(entry.id);
+                          setChoosing(false);
+                        }}
+                      />
+                    ))}
+                    {showCustomModelRow && (
+                      <ChoiceRow
+                        label={gt("Use {model}", { model: trimmedSearch })}
+                        selected={false}
+                        isLast
+                        onPress={() => {
+                          setModel(trimmedSearch);
+                          setChoosing(false);
+                        }}
+                      />
+                    )}
+                  </View>
+                )}
+
+                {filteredModels.length > visibleModels && (
+                  <View className="px-4">
+                    <Button
+                      size="compact"
+                      label={gt("Show more")}
+                      onPress={() => setVisibleModels(visibleModels + 40)}
+                    />
+                  </View>
+                )}
+                {catalog.isPending && (
+                  <View className="px-4">
+                    <Notice text={gt("Loading…")} />
+                  </View>
+                )}
+              </ScrollView>
+            </Sheet>
+          )}
+
           {(canRole || canChooseSkills) && !created && (
             <Button label={gt("Advanced")} onPress={() => setAdvanced(!advanced)} size="compact" />
           )}
@@ -158,36 +299,6 @@ export function OpenClawAddAgent({
               multiline
               editable={!busy}
             />
-          )}
-          <Field
-            label={gt("Default model")}
-            value={model}
-            onChangeText={setModel}
-            onFocus={() => setChoosing(true)}
-            maxLength={256}
-            placeholder={gt("Use Gateway default")}
-            editable={!created && !busy}
-          />
-          {choosing && !created && (
-            <View className="gap-1">
-              {catalog.data?.models
-                .filter(
-                  (m) =>
-                    !model || (m.id + " " + m.name).toLowerCase().includes(model.toLowerCase()),
-                )
-                .slice(0, 8)
-                .map((m) => (
-                  <Button
-                    key={m.id}
-                    size="compact"
-                    label={m.id}
-                    onPress={() => {
-                      setModel(m.id);
-                      setChoosing(false);
-                    }}
-                  />
-                ))}
-            </View>
           )}
         </>
       )}

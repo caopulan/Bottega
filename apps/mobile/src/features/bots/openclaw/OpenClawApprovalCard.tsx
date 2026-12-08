@@ -2,9 +2,10 @@ import type { OpenClawApproval } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
-import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { cn } from "../../../lib/cn";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 
 type Approval = typeof OpenClawApproval.Type;
@@ -30,35 +31,80 @@ export function OpenClawApprovalCard({
     approval.title && approval.title !== approval.command
       ? approval.title
       : gt("Approval required");
+
   return (
-    <View className="min-w-0 gap-2 rounded-xl border border-border bg-subtle p-3">
-      <View className="flex-row items-center gap-2">
-        <SymbolView name="exclamationmark.shield" size={16} tintColorClassName="accent-primary" />
-        <AppText className="min-w-0 flex-1 font-t3-semibold text-sm">{title}</AppText>
+    <View className="min-w-0 gap-2.5 rounded-2xl border border-warning/30 bg-grouped-card p-3.5">
+      <View className="flex-row items-center gap-2.5">
+        <View className="size-7 shrink-0 items-center justify-center rounded-lg bg-warning/15">
+          <SymbolView
+            name={approval.command ? "terminal" : "exclamationmark.shield"}
+            size={15}
+            tintColorClassName="accent-warning-foreground"
+            type="monochrome"
+          />
+        </View>
+        <AppText className="min-w-0 flex-1 font-t3-semibold text-sm text-foreground">
+          {title}
+        </AppText>
         {remaining !== null && (
-          <AppText className="text-xs tabular-nums text-foreground-muted">
-            {remaining ? gt("Expires in {seconds}s", { seconds: remaining }) : gt("Expired")}
-          </AppText>
+          <View
+            className={cn(
+              "rounded-full px-2 py-0.5",
+              remaining <= 15 ? "bg-warning/20" : "bg-subtle-strong",
+            )}
+          >
+            <AppText
+              className={cn(
+                "font-t3-medium text-2xs tabular-nums",
+                remaining <= 15 ? "text-warning-foreground" : "text-foreground-muted",
+              )}
+            >
+              {remaining ? gt("Expires in {seconds}s", { seconds: remaining }) : gt("Expired")}
+            </AppText>
+          </View>
         )}
       </View>
-      {description ? <AppText selectable>{description}</AppText> : null}
-      {approval.command ? (
-        <AppText selectable className="rounded-md bg-screen p-2 font-mono text-xs">
-          {approval.command}
+      {description ? (
+        <AppText selectable className="text-xs leading-relaxed text-foreground-muted">
+          {description}
         </AppText>
+      ) : null}
+      {approval.command ? (
+        <View className="rounded-xl border border-border-subtle bg-subtle px-3 py-2.5">
+          <AppText selectable className="font-mono text-xs text-foreground">
+            {approval.command}
+          </AppText>
+        </View>
       ) : null}
       {approval.cwd ? (
-        <AppText selectable className="text-xs text-foreground-muted">
-          {gt("Working directory")} · {approval.cwd}
-        </AppText>
+        <View className="flex-row items-center gap-1.5">
+          <SymbolView
+            name="folder"
+            size={13}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+          <AppText
+            selectable
+            numberOfLines={1}
+            className="min-w-0 flex-1 font-mono text-xs text-foreground-muted"
+          >
+            {approval.cwd}
+          </AppText>
+        </View>
       ) : null}
       {approval.warning ? (
-        <AppText className="font-t3-medium text-warning-foreground">{approval.warning}</AppText>
+        <View className="rounded-xl bg-warning/15 px-3 py-2">
+          <AppText className="font-t3-medium text-xs text-warning-foreground">
+            {approval.warning}
+          </AppText>
+        </View>
       ) : null}
-      <View className="flex-row flex-wrap gap-2">
+      <View className="flex-row flex-wrap justify-end gap-2 pt-0.5">
         {(approval.allowedDecisions ?? (["allow-once", "deny"] as const)).map((decision) => (
           <Button
             key={decision}
+            size="compact"
             label={
               decision === "allow-once"
                 ? gt("Allow once")
