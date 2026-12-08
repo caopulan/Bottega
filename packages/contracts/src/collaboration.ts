@@ -197,6 +197,7 @@ export const CollaborationCommand = Schema.Union([
     kind: Schema.Literal("create"),
     ...Request,
     title: Title,
+    autoTitle: Optional(Schema.Boolean),
     projectId: Schema.NullOr(ProjectId),
     agents: Members,
     settings: Optional(CollaborationSettings),
@@ -227,6 +228,8 @@ export const CollaborationCommand = Schema.Union([
     mode: CollaborationMemberMode,
   }),
   Schema.Struct({ kind: Schema.Literal("rename"), ...RoomTarget, title: Title }),
+  Schema.Struct({ kind: Schema.Literal("regenerateTitle"), ...RoomTarget }),
+  Schema.Struct({ kind: Schema.Literal("promote"), ...RoomTarget }),
   Schema.Struct({
     kind: Schema.Literal("configure"),
     ...RoomTarget,

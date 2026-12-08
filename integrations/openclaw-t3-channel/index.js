@@ -36,9 +36,9 @@ const channel = createChatChannelPlugin({
   base: createChannelPluginBase({
     id: channelId,
     meta: {
-      label: "T3 Collaboration",
-      selectionLabel: "T3 Collaboration",
-      blurb: "Native Bot sessions and Worker discussions",
+      label: "Bottega Collaboration",
+      selectionLabel: "Bottega Collaboration",
+      blurb: "OpenClaw chat sessions and Worker discussions",
     },
     capabilities: {
       chatTypes: ["group"],
@@ -107,10 +107,9 @@ function validate(params, policy) {
     params.title.length > 200 ||
     typeof params.text !== "string" ||
     params.text.length > maxText ||
-    typeof params.workerLinked !== "boolean" ||
-    (policy === "agent-tools" && params.workerLinked)
+    typeof params.workerLinked !== "boolean"
   ) {
-    throw new Error("Invalid T3 discussion request.");
+    throw new Error("Invalid Bottega discussion request.");
   }
   return {
     deliveryId: params.deliveryId,
@@ -149,14 +148,14 @@ function parseText(text, workerLinked) {
 
 function ensureAvailable() {
   if (!runtime || runtime.version !== supportedVersion)
-    throw new Error(`T3 discussion channel requires verified OpenClaw ${supportedVersion}.`);
+    throw new Error(`Bottega discussion channel requires verified OpenClaw ${supportedVersion}.`);
   const cfg = runtime.config.current();
   if (
     !enabled(cfg) ||
     typeof runtime.channel.inbound.dispatch !== "function" ||
     typeof runtime.channel.inbound.buildContext !== "function"
   ) {
-    throw new Error("Enable the T3 collaboration channel in OpenClaw.");
+    throw new Error("Enable the Bottega collaboration channel in OpenClaw.");
   }
   return cfg;
 }
@@ -164,7 +163,7 @@ function ensureAvailable() {
 async function assertRoomRuntime(cfg, agentId, sessionKey, policy) {
   const entry = await runtime.agent.session.getSessionEntryAsync({ agentId, sessionKey });
   if (entry?.status === "running" || entry?.status === "queued") {
-    throw new Error("The T3 Bot session is busy.");
+    throw new Error("The Bottega Bot session is busy.");
   }
   if (policy === "agent-tools") return;
   if (
@@ -173,10 +172,10 @@ async function assertRoomRuntime(cfg, agentId, sessionKey, policy) {
     Object.keys(entry?.cliSessionBindings ?? {}).length > 0 ||
     entry?.pluginOwnerId
   ) {
-    throw new Error("External harness sessions cannot receive automated T3 discussion input.");
+    throw new Error("External harness sessions cannot receive automated Bottega discussion input.");
   }
   if (entry?.goal) {
-    throw new Error("The T3 discussion session has an independent Goal.");
+    throw new Error("The Bottega discussion session has an independent Goal.");
   }
   const selected = runtime.modelConfig.resolveDefaultModelForAgent({ cfg, agentId });
   const provider = entry?.providerOverride ?? selected?.provider;
@@ -193,7 +192,7 @@ async function assertRoomRuntime(cfg, agentId, sessionKey, policy) {
     }).policy?.id;
   if (effective !== "openclaw" && effective !== "codex") {
     throw new Error(
-      "Select an explicit supported OpenClaw or Codex runtime for tool-disabled T3 discussions.",
+      "Select an explicit supported OpenClaw or Codex runtime for tool-disabled Bottega discussions.",
     );
   }
   // An automatic fallback to a different, unverified harness is not allowed.
@@ -208,7 +207,7 @@ async function assertRoomRuntime(cfg, agentId, sessionKey, policy) {
     )
   ) {
     throw new Error(
-      "T3 discussion requires a model route without automatic fallback to an unverified runtime.",
+      "Bottega discussion requires a model route without automatic fallback to an unverified runtime.",
     );
   }
 }
@@ -218,7 +217,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
   if (!accountIds(cfg).includes(input.agentId))
     throw new Error("The selected native agent is unavailable.");
   if (cfg.broadcast?.[`t3:${input.roomId}`])
-    throw new Error("T3 collaboration rooms cannot use Gateway broadcast rounds.");
+    throw new Error("Bottega collaboration rooms cannot use Gateway broadcast rounds.");
   const sessionKey = buildAgentSessionKey({
     agentId: input.agentId,
     channel: channelId,
@@ -261,14 +260,14 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
   });
   assertCurrent?.();
   if (access.ingress.admission !== "dispatch")
-    throw new Error("OpenClaw rejected the T3 discussion input.");
+    throw new Error("OpenClaw rejected the Bottega discussion input.");
   const instruction = input.workerLinked
     ? "\nFor a linked Worker, return a JSON object with reply (string for the room) and proposal (a suggested next instruction for the Worker, or null). Do not attempt to run or dispatch anything yourself."
     : "\nReply with discussion text only.";
   const body =
     policy === "agent-tools"
-      ? `T3 Bot session. Use the Agent's configured tools and normal permission policy.\n\n${input.text}`
-      : `T3 discussion (no tools, no execution authority).${instruction}\n\n${input.text}`;
+      ? `Bottega Bot session. Use the Agent's configured tools and normal permission policy.\n\n${input.text}`
+      : `Bottega discussion (no tools, no execution authority).${instruction}\n\n${input.text}`;
   const media = [];
   for (const file of input.attachments ?? []) {
     abortSignal.throwIfAborted();
@@ -296,7 +295,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     messageIdFull: input.deliveryId,
     timestamp: Date.now(),
     from: `t3:${input.roomId}`,
-    sender: { id: senderId, name: "T3 collaboration" },
+    sender: { id: senderId, name: "Bottega collaboration" },
     conversation: {
       kind: "group",
       id: input.roomId,
@@ -379,7 +378,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     ...(completed && attachments.size && { attachments: [...attachments.values()] }),
     error: completed
       ? null
-      : "The Agent could not complete the T3 turn. Check model authentication and session state in OpenClaw.",
+      : "The Agent could not complete the Bottega turn. Check model authentication and session state in OpenClaw.",
   };
 }
 
@@ -389,7 +388,7 @@ async function deliverRoom(raw, policy, assertCurrent) {
   const signature = NodeCrypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
   const pending = inFlight.get(input.deliveryId);
   if (pending) {
-    if (pending.signature !== signature) throw new Error("Conflicting T3 delivery id.");
+    if (pending.signature !== signature) throw new Error("Conflicting Bottega delivery id.");
     return pending.result;
   }
   if (
@@ -397,7 +396,7 @@ async function deliverRoom(raw, policy, assertCurrent) {
       ({ progress }) => progress.roomId === input.roomId && progress.agentId === input.agentId,
     )
   ) {
-    throw new Error("The T3 Bot session is busy.");
+    throw new Error("The Bottega Bot session is busy.");
   }
   const controller = new AbortController();
   const progress = {
@@ -423,10 +422,10 @@ async function deliverRoom(raw, policy, assertCurrent) {
       if (saved.cancelled?.roomId === input.roomId && saved.cancelled.agentId === input.agentId)
         throw new Error("The room run was stopped.", { cause: error });
       if (saved.signature !== signature)
-        throw new Error("Conflicting T3 delivery id.", { cause: error });
+        throw new Error("Conflicting Bottega delivery id.", { cause: error });
       if (saved.result) return saved.result;
       throw new Error(
-        "The previous T3 delivery outcome is unknown; send a new message intentionally.",
+        "The previous Bottega delivery outcome is unknown; send a new message intentionally.",
         { cause: error },
       );
     }
@@ -494,11 +493,11 @@ async function stopRoom(params, assertCurrent) {
     !hex.test(params.roomId ?? "") ||
     !agentPattern.test(params.agentId ?? "")
   )
-    throw new Error("Invalid T3 stop target.");
+    throw new Error("Invalid Bottega stop target.");
   const item = inFlight.get(params.deliveryId);
   if (item) {
     if (item.progress.roomId !== params.roomId || item.progress.agentId !== params.agentId)
-      throw new Error("The T3 room run belongs to another participant.");
+      throw new Error("The Bottega room run belongs to another participant.");
     assertCurrent?.();
     item.controller.abort();
     return { stopped: true, text: item.progress.text };
@@ -542,8 +541,8 @@ async function stopRoom(params, assertCurrent) {
 
 export default defineChannelPluginEntry({
   id: "t3",
-  name: "T3 Collaboration",
-  description: "Native Bot sessions and tool-disabled Worker/peer discussions",
+  name: "Bottega Collaboration",
+  description: "OpenClaw chat sessions and tool-disabled Worker/peer discussions",
   plugin: channel,
   setRuntime(value) {
     runtime = value;
@@ -567,7 +566,7 @@ export default defineChannelPluginEntry({
           !hex.test(params.roomId ?? "") ||
           !agentPattern.test(params.agentId ?? "")
         )
-          throw new Error("Invalid T3 progress target.");
+          throw new Error("Invalid Bottega progress target.");
         const value = inFlight.get(params.deliveryId)?.progress;
         return value?.roomId === params.roomId && value?.agentId === params.agentId ? value : null;
       },

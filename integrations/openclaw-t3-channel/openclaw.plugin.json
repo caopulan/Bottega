@@ -1,13 +1,13 @@
 {
   "id": "t3",
-  "name": "T3 Collaboration",
-  "description": "Native T3 Bot sessions and Worker discussions for existing OpenClaw agents.",
+  "name": "Bottega Collaboration",
+  "description": "OpenClaw chat sessions and Worker discussions for existing OpenClaw agents.",
   "activation": { "onStartup": true },
   "channels": ["t3"],
   "configSchema": { "type": "object", "additionalProperties": false, "properties": {} },
   "channelConfigs": {
     "t3": {
-      "label": "T3 Collaboration",
+      "label": "Bottega Collaboration",
       "schema": {
         "type": "object",
         "additionalProperties": false,

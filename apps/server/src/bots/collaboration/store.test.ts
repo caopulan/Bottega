@@ -468,3 +468,54 @@ it.effect("stop captures only the deliveries pending at the time of the request"
     assert.equal((yield* store.nextDelivery())?.messageId, "after-stop");
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("promotes an attached room to a top-level project room and protects manual titles", () =>
+  Effect.gen(function* () {
+    const store = yield* CollaborationStore;
+    const { created } = yield* store.createRoom({
+      id: "worker-room",
+      title: "Initial placeholder",
+      projectId,
+      workerThreadId,
+      titleSource: null,
+    });
+    assert.isTrue(created);
+    assert.equal(yield* store.findWorkerRoomId(workerThreadId), "worker-room");
+    assert.isTrue(yield* store.titleEligible("worker-room"));
+
+    // Auto-title succeeds while title_source is NULL, then locks against second auto overwrite.
+    assert.isTrue(yield* store.renameRoom("worker-room", "Generated title", "auto", true));
+    assert.equal((yield* store.readRoom("worker-room")).title, "Generated title");
+    assert.isFalse(yield* store.titleEligible("worker-room"));
+    assert.isFalse(yield* store.renameRoom("worker-room", "Stale auto", "auto", true));
+    assert.equal((yield* store.readRoom("worker-room")).title, "Generated title");
+
+    // Manual rename always wins.
+    assert.isTrue(yield* store.renameRoom("worker-room", "My custom title", "manual"));
+    assert.equal((yield* store.readRoom("worker-room")).title, "My custom title");
+
+    // Promoting detaches worker_thread_id, cancels pending proposals, and exposes top-level sidebar metadata.
+    const memberId = yield* store.upsertMember(
+      "worker-room",
+      agent("planner"),
+      "Planner",
+      "mention",
+    );
+    yield* store.addProposal({
+      id: "prop-1",
+      roomId: "worker-room",
+      workerThreadId,
+      memberId,
+      memberName: "Planner",
+      instruction: "Do work",
+    });
+    yield* store.promoteRoom("worker-room");
+    const promoted = yield* store.readRoom("worker-room");
+    assert.isNull(promoted.workerThreadId);
+    assert.equal(promoted.projectId, projectId);
+    assert.isDefined(promoted.sidebar);
+    assert.isNull(yield* store.findWorkerRoomId(workerThreadId));
+    assert.isTrue(yield* store.roomExists("worker-room"));
+    assert.equal((yield* store.getProposal("worker-room", "prop-1"))?.state, "cancelled");
+  }).pipe(Effect.provide(layer)),
+);

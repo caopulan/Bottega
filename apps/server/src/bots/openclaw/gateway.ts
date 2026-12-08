@@ -124,7 +124,7 @@ export function mapGatewayError(error: unknown): OpenClawError {
           ? "conflict"
           : /not.found|unknown session|unknown agent|chat for this run is unavailable/.test(text)
             ? "missing"
-            : /unknown.method|not.supported|method.not.found|enable the t3 collaboration channel|t3 discussion channel requires verified openclaw/.test(
+            : /unknown.method|not.supported|method.not.found|enable the (?:bottega|t3) collaboration channel|(?:bottega|t3) discussion channel requires verified openclaw/.test(
                   text,
                 )
               ? "unsupported"

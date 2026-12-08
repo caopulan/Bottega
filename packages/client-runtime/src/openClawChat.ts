@@ -123,6 +123,7 @@ export function openClawSessionRows(
       const preference = preferences.get(session.key);
       return {
         ...session,
+        title: session.key === mainKey ? session.title : preference?.title || session.title,
         pinned: preference?.pinned ?? session.key === mainKey,
         settled: preference?.settled ?? false,
       };

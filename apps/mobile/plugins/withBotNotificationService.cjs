@@ -23,13 +23,6 @@ function configureBotNotificationService(project, config, platformRoot, appRoot)
     path.join(appRoot, "modules/t3-private-push/ios", cacheFile),
     path.join(targetRoot, cacheFile),
   );
-  const mascots = path.resolve(appRoot, "../../assets/bots/orca");
-  const resources = fs
-    .readdirSync(mascots)
-    .filter((name) => /^[A-Z]\d\.webp$/.test(name))
-    .sort();
-  for (const name of resources)
-    fs.copyFileSync(path.join(mascots, name), path.join(targetRoot, name));
   const entitlementsFile = `${targetName}.entitlements`;
   fs.writeFileSync(
     path.join(targetRoot, entitlementsFile),
@@ -66,10 +59,8 @@ function configureBotNotificationService(project, config, platformRoot, appRoot)
     const added = project.addTarget(targetName, "app_extension", targetName, extensionId);
     target = added.pbxNativeTarget;
     const sources = [serviceFile, cacheFile].map((file) => `${targetName}/${file}`);
-    const assets = resources.map((file) => `${targetName}/${file}`);
     project.addBuildPhase(sources, "PBXSourcesBuildPhase", "Sources", added.uuid);
-    project.addBuildPhase(assets, "PBXResourcesBuildPhase", "Resources", added.uuid);
-    const group = project.addPbxGroup([...sources, ...assets], targetName, '""');
+    const group = project.addPbxGroup(sources, targetName, '""');
     project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
   }
 

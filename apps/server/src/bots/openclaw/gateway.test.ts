@@ -47,5 +47,8 @@ describe("OpenClaw Gateway bindings", () => {
     expect(
       mapGatewayError(new Error("Enable the T3 collaboration channel in OpenClaw.")).reason,
     ).toBe("unsupported");
+    expect(
+      mapGatewayError(new Error("Enable the Bottega Collaboration channel in OpenClaw.")).reason,
+    ).toBe("unsupported");
   });
 });

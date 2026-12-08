@@ -1,4 +1,3 @@
-import { offersBots } from "@renaissancemind/contracts";
 import { thrownErrorMessage } from "@renaissancemind/client-runtime/errors";
 import { managedCapabilityDenial } from "@renaissancemind/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
@@ -1534,7 +1533,6 @@ function ScheduledTaskEditorForm({
     ? (tasksQuery.data.tasks.find((entry) => entry.id === draft.editingId) ?? null)
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
-  const supportsBots = offersBots(environment?.serverConfig);
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
   const automaticBaseRef = draft.workspaceMode === "worktree" && !draft.baseRef.trim();
   const automaticBaseRefs = usePaginatedBranches({
@@ -1680,7 +1678,6 @@ function ScheduledTaskEditorForm({
       projectId: selectedProjectId as ProjectId,
       threadId: draft.threadId ? (draft.threadId as ThreadId) : null,
       ...(draft.threadId === "" && draft.savedThreadId !== "" ? { unbindThread: true } : {}),
-      ...(supportsBots ? { botId: draft.botId ?? null } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy,
       modelSelection: selection,
@@ -1808,46 +1805,29 @@ function ScheduledTaskEditorForm({
             />
           </Field>
 
-          {supportsBots && draft.botId && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                setDraft((current) => ({
-                  ...unbindDraftFromThread(current),
-                  threadMode: "new_thread",
-                  botId: null,
-                }))
-              }
-            >
-              {gt("Use thread destination")}
-            </Button>
-          )}
-          {!draft.botId && (
-            <ScheduledTaskDestination
-              environmentId={environmentId}
-              projectId={selectedProjectId}
-              threadId={draft.threadId ? (draft.threadId as ThreadId) : null}
-              threadMode={draft.threadMode}
-              disabled={saving || !connected}
-              onSelect={(thread) =>
-                setDraft((current) =>
-                  thread === null
-                    ? { ...unbindDraftFromThread(current), threadMode: "new_thread" }
-                    : moveDraftToThread(current, thread),
-                )
-              }
-              onThreadModeChange={
-                offersThreadModes
-                  ? (threadMode) =>
-                      setDraft((current) => ({
-                        ...(threadMode === "new_thread" ? unbindDraftFromThread(current) : current),
-                        threadMode,
-                      }))
-                  : undefined
-              }
-            />
-          )}
+          <ScheduledTaskDestination
+            environmentId={environmentId}
+            projectId={selectedProjectId}
+            threadId={draft.threadId ? (draft.threadId as ThreadId) : null}
+            threadMode={draft.threadMode}
+            disabled={saving || !connected}
+            onSelect={(thread) =>
+              setDraft((current) =>
+                thread === null
+                  ? { ...unbindDraftFromThread(current), threadMode: "new_thread" }
+                  : moveDraftToThread(current, thread),
+              )
+            }
+            onThreadModeChange={
+              offersThreadModes
+                ? (threadMode) =>
+                    setDraft((current) => ({
+                      ...(threadMode === "new_thread" ? unbindDraftFromThread(current) : current),
+                      threadMode,
+                    }))
+                : undefined
+            }
+          />
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={gt("Project")} htmlFor="scheduled-task-project">

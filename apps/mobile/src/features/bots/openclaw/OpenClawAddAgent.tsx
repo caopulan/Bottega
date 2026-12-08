@@ -1,4 +1,4 @@
-import { botIdentityTemplates } from "@renaissancemind/client-runtime/botCreation";
+import { openClawRoleTemplates } from "@renaissancemind/client-runtime/openClawRoleTemplates";
 import { Menu } from "../../../components/ui/Menu";
 import { AppText } from "../../../components/ui/AppText";
 import { useAtomValue } from "@effect/atom-react";
@@ -135,9 +135,9 @@ export function OpenClawAddAgent({
               title={gt("Role template")}
               accessibilityRole="button"
               accessibilityLabel={gt("Role template")}
-              actions={botIdentityTemplates.map((t) => ({ id: t.id, title: translate(t.name) }))}
+              actions={openClawRoleTemplates.map((t) => ({ id: t.id, title: translate(t.name) }))}
               onPressAction={({ nativeEvent: { event } }) => {
-                const t = botIdentityTemplates.find((t) => t.id === event);
+                const t = openClawRoleTemplates.find((t) => t.id === event);
                 if (t) {
                   setRole(translate(t.does));
                   if (!name.trim()) setName(translate(t.name));

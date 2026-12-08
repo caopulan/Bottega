@@ -395,13 +395,9 @@
       "types": "./src/state/usageProgress.ts",
       "default": "./src/state/usageProgress.ts"
     },
-    "./grokBotImport": {
-      "types": "./src/grokBotImport.ts",
-      "default": "./src/grokBotImport.ts"
-    },
-    "./botCreation": {
-      "types": "./src/botCreation.ts",
-      "default": "./src/botCreation.ts"
+    "./openClawRoleTemplates": {
+      "types": "./src/openClawRoleTemplates.ts",
+      "default": "./src/openClawRoleTemplates.ts"
     },
     "./openClawTranscript": "./src/openClawTranscript.ts",
     "./openClawSource": "./src/openClawSource.ts",

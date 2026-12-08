@@ -52,12 +52,8 @@ function fitAlertText(text: string, bytes: number) {
 
 export function botMessageNotification(environmentId: EnvironmentId, message: BotMainMessage) {
   const { target } = message;
-  const sender =
-    target.kind === "bot"
-      ? [environmentId, target.kind, target.botId]
-      : [environmentId, target.kind, target.bindingId, target.agentId];
-  const conversation = target.kind === "bot" ? target.threadId : target.sessionKey;
-  const key = digest([...sender, conversation, message.messageId]);
+  const sender = [environmentId, target.kind, target.bindingId, target.agentId];
+  const key = digest([...sender, target.sessionKey, message.messageId]);
   const title = clip(message.title.trim().replace(/\s+/gu, " "), 64, 192);
   const plain = message.text
     .slice(0, 8000)

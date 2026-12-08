@@ -137,10 +137,8 @@ export function projectBotDispatchBlock(
   if (context.resolving) return "loading";
   if (route.kind === "unavailable") return "unavailable";
   if (!context.canSend) return "readOnly";
-  const room = route.targets.length > 1;
-  if (room && (!context.canCreateRoom || context.roomState !== "ready")) return "room";
-  if (context.attachmentCount && !(room ? context.roomUploads : context.directUploads))
-    return "attachments";
+  if (!context.canCreateRoom || context.roomState !== "ready") return "room";
+  if (context.attachmentCount && !context.roomUploads) return "attachments";
   return null;
 }
 

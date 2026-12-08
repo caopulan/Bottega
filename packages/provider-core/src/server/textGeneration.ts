@@ -1,6 +1,5 @@
 import type {
   BranchNamingOptions,
-  BotMemoryOperations,
   ChatAttachment,
   ModelSelection,
   ProjectId,
@@ -120,10 +119,6 @@ export interface TranscriptionPostProcessingResult {
 }
 
 export interface ProviderTextGeneration {
-  readonly generateBotMemory?: (
-    input: TranscriptionPostProcessingInput,
-  ) => Effect.Effect<typeof BotMemoryOperations.Type, TextGenerationError>;
-
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

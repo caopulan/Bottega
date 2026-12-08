@@ -2,7 +2,6 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
-  BotMemoryOperations,
   type ChatAttachment,
   type ModelSelection,
   TextGenerationError,
@@ -207,14 +206,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
   });
 
   return {
-    generateBotMemory: (input) =>
-      run({
-        operation: "generateBotMemory",
-        cwd: input.cwd,
-        modelSelection: input.modelSelection,
-        prompt: input.prompt,
-        outputSchema: BotMemoryOperations,
-      }),
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

@@ -51,7 +51,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
-  offersBots,
+  offersOpenClawBots,
   type DesktopWslState,
   type EnvironmentId,
   type FilesystemBrowseResult,
@@ -1985,7 +1985,7 @@ function OpenCommandPaletteDialog(props: {
   }
   if (
     activeThread &&
-    offersBots(activeThreadServerConfig) &&
+    offersOpenClawBots(activeThreadServerConfig) &&
     activeThreadServerConfig?.openClawCollaboration === true
   ) {
     actionItems.push({

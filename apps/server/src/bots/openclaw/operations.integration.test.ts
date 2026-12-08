@@ -591,7 +591,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
           expect.arrayContaining([
             expect.objectContaining({
               role: "user",
-              text: `${instruction}\n\nT3 project: ${projectName}\nT3 thread ID: ${sourceThreadId}\nT3 environment ID: ${environmentId}`,
+              text: `${instruction}\n\nBottega project: ${projectName}\nBottega thread ID: ${sourceThreadId}\nBottega environment ID: ${environmentId}`,
             }),
           ]),
         );

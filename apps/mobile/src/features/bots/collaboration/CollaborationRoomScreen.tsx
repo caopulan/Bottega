@@ -569,6 +569,7 @@ export function CollaborationCreateView(props: {
               kind: "create",
               requestId,
               title: effectiveTitle,
+              autoTitle: title.trim().length === 0,
               projectId,
               agents: selectedAgents,
               ...(directory.data?.roomControls && { settings }),
@@ -873,6 +874,22 @@ export function CollaborationRoomChatView(props: {
               setTab("members");
             }}
           />
+          {room.workerThreadId && canCommand && !room.archived && (
+            <Button
+              tone="secondary"
+              label={gt("Move to top level")}
+              disabled={command.busy || !command.online}
+              onPress={() => void command.run({ kind: "promote", roomId: room.id })}
+            />
+          )}
+          {canCommand && !room.archived && (
+            <Button
+              tone="secondary"
+              label={gt("Regenerate title")}
+              disabled={command.busy || !command.online}
+              onPress={() => void command.run({ kind: "regenerateTitle", roomId: room.id })}
+            />
+          )}
         </View>
       )}
       {room && (

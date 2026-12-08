@@ -38,14 +38,6 @@ export type ComposerCommandItem =
       readonly description: string;
     }
   | {
-      id: string;
-      type: "bot";
-      botId: string;
-      label: string;
-      description: string;
-      mentionOnly?: boolean;
-    }
-  | {
       readonly id: string;
       readonly type: "pull-request";
       readonly pullRequest: PullRequestContextMetadata;
@@ -153,7 +145,6 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
       return null;
     case "openclaw":
       return "robot";
-    case "bot":
     case "thread":
       return "text.bubble";
     case "environment":

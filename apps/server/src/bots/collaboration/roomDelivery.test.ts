@@ -49,7 +49,7 @@ const source: CollaborationMessage = {
   at: 0,
   author: { kind: "user", name: "You" },
   kind: "chat",
-  text: "Start a T3 coding session in this project.",
+  text: "Start a Bottega coding session in this project.",
   mentions: [member.id],
 };
 const base = {
@@ -65,7 +65,7 @@ const base = {
 it("lets a project Bot act using its actual tools and the project's authoritative identifiers", () => {
   const delivery = prepareRoomDelivery(base);
   expect(delivery.policy).toBe("agent-tools");
-  expect(delivery.text).toContain("Use your configured OpenClaw tools");
+  expect(delivery.text).toContain("configured OpenClaw tools");
   expect(delivery.text).toContain("Bottega project: Example project");
   expect(delivery.text).toContain("Bottega project ID: project");
   expect(delivery.text).toContain("Bottega environment ID: local-environment");
@@ -76,12 +76,12 @@ it("lets a project Bot act using its actual tools and the project's authoritativ
   );
 });
 
-it("keeps Worker and linked-environment discussions tool-disabled", () => {
+it("gives local Bots unrestricted native tools even in Worker-linked and mixed rooms, while remote peers stay text-only", () => {
   const workerThreadId = ThreadId.make("worker");
   const worker = prepareRoomDelivery({ ...base, room: { ...room, workerThreadId } });
-  expect(worker).toMatchObject({ workerLinked: true, policy: "text-only" });
+  expect(worker).toMatchObject({ workerLinked: false, policy: "agent-tools" });
   expect(worker.text).toContain("Bottega thread ID: worker");
-  expect(worker.text).toContain("T3 dispatches the proposal to the Worker automatically");
+  expect(worker.text).not.toContain("without tools");
   const mixed = { ...room, members: [member, remoteMember] };
   expect(prepareRoomDelivery({ ...base, room: mixed, recipient: remoteMember }).policy).toBe(
     "text-only",
@@ -101,7 +101,7 @@ it("keeps Worker and linked-environment discussions tool-disabled", () => {
         },
       },
     }).policy,
-  ).toBe("text-only");
+  ).toBe("agent-tools");
 });
 
 it("keeps local Bot handoffs actionable in an ordinary local room", () => {
@@ -153,7 +153,7 @@ it("preserves admitted delivery policies on retry and never exposes the native m
     roomId,
     agentId: "main",
     title: room.title,
-    text: "Read-only T3 collaboration.",
+    text: "Read-only Bottega collaboration.",
     workerLinked: false,
   };
   expect(decode(JSON.stringify(legacy))).toEqual(legacy);
@@ -176,25 +176,34 @@ it("preserves admitted delivery policies on retry and never exposes the native m
   ).toBe(false);
 });
 
-it("delivers shared context, the quoted message and the current dispatch choice", () => {
-  const delivery = prepareRoomDelivery({
-    ...base,
-    room: {
-      ...room,
-      workerThreadId: ThreadId.make("worker"),
-      settings: {
-        purpose: "Review the release",
-        context: "Target Android",
-        replies: { kind: "mentions" },
-        autoDispatch: false,
-      },
+it("delivers shared context and the quoted message to both local and remote participants", () => {
+  const workerRoom: CollaborationRoom = {
+    ...room,
+    workerThreadId: ThreadId.make("worker"),
+    members: [member, remoteMember],
+    settings: {
+      purpose: "Review the release",
+      context: "Target Android",
+      replies: { kind: "mentions" },
+      autoDispatch: false,
     },
+  };
+  const localDelivery = prepareRoomDelivery({
+    ...base,
+    room: workerRoom,
     quote: { ...source, text: "Earlier design decision" },
   });
-  expect(delivery.text).toContain("Review the release");
-  expect(delivery.text).toContain("Target Android");
-  expect(delivery.text).toContain("Quoted message from");
-  expect(delivery.text).toContain("Earlier design decision");
-  expect(delivery.text).toContain("reviews Worker instructions before dispatch");
-  expect(delivery.text).not.toContain("dispatches the proposal to the Worker automatically");
+  expect(localDelivery.policy).toBe("agent-tools");
+  expect(localDelivery.text).toContain("Review the release");
+  expect(localDelivery.text).toContain("Target Android");
+  expect(localDelivery.text).toContain("Quoted message from");
+  expect(localDelivery.text).toContain("Earlier design decision");
+  const remoteDelivery = prepareRoomDelivery({
+    ...base,
+    room: workerRoom,
+    recipient: remoteMember,
+    quote: { ...source, text: "Earlier design decision" },
+  });
+  expect(remoteDelivery.policy).toBe("text-only");
+  expect(remoteDelivery.text).toContain("reviews Worker instructions before dispatch");
 });

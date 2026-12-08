@@ -649,7 +649,10 @@ export function makeConversations(
     return receipt;
   }
   async function operate(
-    input: Exclude<typeof OpenClawOperate.Type, { kind: "organize" | "outbox" }>,
+    input: Exclude<
+      typeof OpenClawOperate.Type,
+      { kind: "organize" | "outbox" | "rename" | "regenerateTitle" }
+    >,
     ownedBy?: string,
   ): Promise<typeof OpenClawReceipt.Type> {
     if (input.kind === "create") return ensureSession(input);

@@ -25,7 +25,7 @@ import {
 } from "@react-navigation/native";
 import {
   EnvironmentId,
-  offersBots,
+  offersOpenClawBots,
   ProjectId,
   type OpenClawConfigure,
   type OpenClawDirectory,
@@ -444,8 +444,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
   const roomPage = p.view === "room" || p.view === "new-room";
   const supported =
-    offersBots(config) &&
-    (roomPage ? config?.openClawCollaboration : config?.openClawBots) === true;
+    offersOpenClawBots(config) && (!roomPage || config?.openClawCollaboration === true);
   const isAgentChat = p.view === "agent" || p.view === "sessions" || p.view === "chat";
   const q = useEnvironmentQuery(
     supported && (isAgentChat || p.view === "new-agent" || p.view === "gateway")

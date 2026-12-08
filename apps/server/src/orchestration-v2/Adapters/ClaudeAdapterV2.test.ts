@@ -7950,7 +7950,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           }),
           appContext: [
             { key: "mcp_app_item-1", text: note },
-            { key: "bot_memory", text: memory },
+            { key: "mcp_app_format", text: memory },
           ],
         });
         return lastOffered();
@@ -7984,7 +7984,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           },
           appContext: [
             { key: "mcp_app_item-1", text: note },
-            { key: "bot_memory", text: memory },
+            { key: "mcp_app_format", text: memory },
           ],
         });
         return lastOffered();
@@ -8033,9 +8033,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.include(restored, "PROJ-43");
       assert.include(restored, "Stable line.");
       const change = yield* steer(5, "Created Jira issue PROJ-43", "Stable line.\nUse JSON.");
-      assert.include(change, "-Use CSV.");
-      assert.include(change, "+Use JSON.");
-      assert.notInclude(change, "Stable line.");
+      assert.include(change, "Stable line.\nUse JSON.");
+      assert.notInclude(change, "Use CSV.");
       assert.notInclude(
         yield* steer(5, "Created Jira issue PROJ-43", "Stable line.\nUse JSON."),
         "Use JSON.",

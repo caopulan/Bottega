@@ -235,19 +235,22 @@ effectIt.effect("reads monograms stored in the pre-v2 fallback shape", () =>
 
 effectIt.effect("an icon kind from a newer server shows the default icon", () =>
   Effect.gen(function* () {
-    assert.isNull(yield* decodeReceivedIcon({ kind: "image", url: "https://example.com/a.png" }));
+    const futureIcon = { kind: "remote-image", url: "https://example.com/a.png" };
+    assert.isNull(yield* decodeReceivedIcon(futureIcon));
     const shell = yield* decodeProjectShell({
       id: "project-1",
       title: "Project",
       workspaceRoot: "/tmp/project",
       defaultModelSelection: null,
       scripts: [],
-      projectIcon: { kind: "image", url: "https://example.com/a.png" },
+      projectIcon: futureIcon,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
     assert.isNull(shell.projectIcon);
-    const broken = yield* Effect.exit(decodeReceivedIcon({ kind: "emoji" }));
-    assert.strictEqual(broken._tag, "Failure");
+    for (const kind of ["emoji", "image"]) {
+      const broken = yield* Effect.exit(decodeReceivedIcon({ kind }));
+      assert.strictEqual(broken._tag, "Failure");
+    }
   }),
 );

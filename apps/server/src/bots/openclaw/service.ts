@@ -1,6 +1,8 @@
 import { FetchHttpClient, HttpClient } from "effect/http";
 import {
+  type ChatAttachment,
   type PrivateBotPushAvatar,
+  type ProjectId,
   isOpenClawIndependentChatKey,
   OpenClawError,
   type OpenClawPanelRequest,
@@ -42,7 +44,8 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Secrets from "../../auth/ServerSecretStore.ts";
-import * as BotStore from "../BotStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Settings from "../../serverSettings.ts";
 import { makeAssignments, type ActiveGateway } from "./assignments.ts";
 import { makeChatOutbox, outboxTargetKey, type OutboxTarget } from "./chatOutbox.ts";
 import { ServerConfig } from "../../config.ts";
@@ -80,6 +83,7 @@ import {
 } from "./mainMessages.ts";
 import { openClawDownload } from "./fileDownload.ts";
 import { scopedKey } from "./wire.ts";
+import { formatBotTitleContext, makeBotTitleGenerator } from "../botTitleGeneration.ts";
 
 export const toError = mapGatewayError;
 const isDiscussionCapability = Schema.is(DiscussionCapability);
@@ -157,14 +161,18 @@ const serverUpdate = (e: GatewayEvent) => e.event === "t3.connection" || e.event
 const make = Effect.gen(function* () {
   const secrets = yield* Secrets.ServerSecretStore;
   const runSecret = Effect.runPromiseWith(yield* Effect.context<never>());
-  const store = yield* BotStore.BotStore;
+  const settings = yield* Settings.ServerSettingsService;
+  const enabled = settings.getSettings.pipe(Effect.map((s) => s.botsEnabled));
   const work = yield* makeAssignments;
   const outbox = yield* makeChatOutbox;
   const { attachmentsDir } = yield* ServerConfig;
   const conversationSidebar = yield* makeConversationSidebar;
+  const serviceScope = yield* Effect.scope;
+  const titleGenerator = yield* makeBotTitleGenerator;
+  const titlingSessions = new Set<string>();
   const digest = yield* Digest.Digest;
   const jobLocks = yield* KeyedLock.make<string>();
-  const sql = store.sql;
+  const sql = yield* SqlClient.SqlClient;
   const lock = yield* Semaphore.make(1);
   let active: (ActiveGateway & { readonly eventSource: symbol }) | null = null;
   let loaded = false;
@@ -172,8 +180,11 @@ const make = Effect.gen(function* () {
   const publish = (event: BoundEvent) => {
     for (const visit of listeners) visit(event);
   };
-  const gate = store.requireEnabled.pipe(
+  const gate = enabled.pipe(
     Effect.mapError(() => new OpenClawError({ reason: "forbidden" })),
+    Effect.flatMap((on) =>
+      on ? Effect.void : Effect.fail(new OpenClawError({ reason: "forbidden" })),
+    ),
   );
   const open = Effect.fn("OpenClawBots.connect")(function* (binding: Binding) {
     const eventSource = Symbol(binding.id);
@@ -372,7 +383,7 @@ const make = Effect.gen(function* () {
         Stream.mapEffect(
           Effect.fnUntraced(
             function* (event) {
-              const gateway = (yield* store.enabled) ? yield* get : null;
+              const gateway = (yield* enabled) ? yield* get : null;
               if (gateway !== owner) release();
               owner = gateway;
               if (
@@ -642,15 +653,32 @@ const make = Effect.gen(function* () {
   const sessions = (input: typeof OpenClawSessionsInput.Type) => {
     const pages = watch(
       input.bindingId,
-      (e) => e.event === "sessions.changed" || e.event === "t3.session.changed",
+      (e) =>
+        e.event === "sessions.changed" ||
+        e.event === "t3.session.changed" ||
+        e.event === "t3.projectSession.changed",
       (o) => o.sessions(input),
     );
-    if (input.conversationMainKey === undefined) return pages;
     const preferences = events(
       (e) =>
         serverUpdate(e) ||
         (e.event === "t3.conversation.sidebar" && matchesSessionAgent(e, input.agentId)),
     ).pipe(Stream.mapEffect(() => conversationSidebar.list(input).pipe(Effect.mapError(toError))));
+    if (input.conversationMainKey === undefined) {
+      return Stream.zipLatestWith(pages, preferences, (page, sidebar) => {
+        const titles = new Map(
+          sidebar.flatMap((item) => (item.title ? [[item.key, item.title]] : [])),
+        );
+        if (titles.size === 0) return page;
+        return {
+          ...page,
+          sessions: page.sessions.map((session) => ({
+            ...session,
+            title: titles.get(session.key) ?? session.title,
+          })),
+        };
+      });
+    }
     return Stream.zipLatestWith(pages, preferences, (page, sidebar) => ({ ...page, sidebar }));
   };
   const jobUpdate = (e: GatewayEvent) =>
@@ -810,6 +838,71 @@ const make = Effect.gen(function* () {
         Stream.ensuring(Effect.sync(() => release?.())),
       );
     });
+  const scheduleSessionAutoTitle = (input: {
+    readonly bindingId: string;
+    readonly agentId: string;
+    readonly sessionKey: string;
+    readonly message: string;
+    readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+    readonly projectId?: ProjectId | null | undefined;
+    readonly isIndependent: boolean;
+    readonly isProject: boolean;
+  }) => {
+    const lockKey = `${input.bindingId}:${input.agentId}:${input.sessionKey}`;
+    if (!titleGenerator.available || titlingSessions.has(lockKey)) return Effect.void;
+    titlingSessions.add(lockKey);
+    const ref = {
+      bindingId: input.bindingId,
+      agentId: input.agentId,
+      sessionKey: input.sessionKey,
+    };
+    return titleGenerator
+      .generate({
+        message: input.message,
+        ...(input.attachments ? { attachments: input.attachments } : {}),
+        ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+        retry: true,
+      })
+      .pipe(
+        Effect.flatMap((title) => {
+          if (!title) return Effect.void;
+          return Effect.gen(function* () {
+            let updated = false;
+            if (input.isIndependent) {
+              if (yield* conversationSidebar.setTitle(ref, title, "auto", true)) {
+                updated = true;
+                publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
+              }
+            }
+            if (input.isProject) {
+              if (yield* work.sidebar.setTitle(ref, title, "auto", true)) {
+                updated = true;
+                publish({
+                  event: "t3.projectSession.changed",
+                  payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+                });
+              }
+            }
+            if (updated) {
+              publish({
+                event: "t3.session.changed",
+                payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+              });
+            }
+          });
+        }),
+        Effect.catchCause((cause) =>
+          Effect.logDebug("OpenClaw session title generation skipped", cause),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            titlingSessions.delete(lockKey);
+          }),
+        ),
+        Effect.forkIn(serviceScope),
+        Effect.asVoid,
+      );
+  };
   const operate = Effect.fn("OpenClawBots.operate")(function* (input: typeof OpenClawOperate.Type) {
     const a = yield* selected(input.bindingId);
     if (input.kind === "outbox") {
@@ -837,6 +930,80 @@ const make = Effect.gen(function* () {
       publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
       return { sessionKey: input.sessionKey, sessionId: null, runId: null };
     }
+    if (input.kind === "rename") {
+      yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
+      yield* conversationSidebar
+        .setTitle(input, input.title, "manual")
+        .pipe(Effect.mapError(toError));
+      yield* work.sidebar.setTitle(input, input.title, "manual").pipe(Effect.mapError(toError));
+      publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
+      publish({
+        event: "t3.projectSession.changed",
+        payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+      });
+      publish({
+        event: "t3.session.changed",
+        payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+      });
+      return { sessionKey: input.sessionKey, sessionId: null, runId: null };
+    }
+    if (input.kind === "regenerateTitle") {
+      yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
+      const native = yield* remote(() =>
+        a.operations.chat(
+          {
+            bindingId: input.bindingId,
+            agentId: input.agentId,
+            sessionKey: input.sessionKey,
+            limit: 30,
+          },
+          false,
+        ),
+      );
+      const snapshot = yield* work
+        .presentChat(
+          { bindingId: input.bindingId, agentId: input.agentId, sessionKey: input.sessionKey },
+          native,
+        )
+        .pipe(Effect.mapError(toError));
+      const context = formatBotTitleContext(
+        snapshot.messages.flatMap((entry) =>
+          entry.role === "user" || entry.role === "assistant"
+            ? [{ role: entry.role, text: entry.text }]
+            : [],
+        ),
+      );
+      if (!context) return yield* new OpenClawError({ reason: "invalid" });
+      const projectInfo = yield* work.sidebar.projectInfo(input).pipe(Effect.mapError(toError));
+      const storedTitle = yield* conversationSidebar.getTitle(input).pipe(Effect.mapError(toError));
+      const nextTitle = yield* titleGenerator
+        .generate({
+          message: context,
+          projectId: projectInfo?.project_id ?? null,
+          ...(storedTitle || projectInfo?.title
+            ? { previousTitle: (storedTitle ?? projectInfo?.title)! }
+            : {}),
+        })
+        .pipe(Effect.mapError(() => new OpenClawError({ reason: "unavailable" })));
+      if (nextTitle) {
+        yield* conversationSidebar
+          .setTitle(input, nextTitle, "auto")
+          .pipe(Effect.mapError(toError));
+        if (projectInfo) {
+          yield* work.sidebar.setTitle(input, nextTitle, "auto").pipe(Effect.mapError(toError));
+          publish({
+            event: "t3.projectSession.changed",
+            payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+          });
+        }
+        publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
+        publish({
+          event: "t3.session.changed",
+          payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+        });
+      }
+      return { sessionKey: input.sessionKey, sessionId: null, runId: null };
+    }
     const sentAt = yield* Clock.currentTimeMillis;
     if (input.kind === "stopAll") {
       yield* Effect.try({ try: () => scopedKey(input.agentId, input.sessionKey), catch: toError });
@@ -845,10 +1012,31 @@ const make = Effect.gen(function* () {
       yield* outbox.pause(input).pipe(Effect.mapError(toError));
     }
     const result = yield* remote(() => a.operations.operate(input));
-    if (input.kind === "send")
+    if (input.kind === "send") {
       yield* work.sidebar
         .recordSend(input, `send:${input.requestId}`, sentAt)
         .pipe(Effect.mapError(toError));
+      const isIndependent = isOpenClawIndependentChatKey(input.sessionKey);
+      const independentEligible =
+        isIndependent &&
+        (yield* conversationSidebar.titleEligible(input).pipe(Effect.orElseSucceed(() => false)));
+      const projectInfo = yield* work.sidebar
+        .projectInfo(input)
+        .pipe(Effect.orElseSucceed(() => null));
+      const projectEligible = projectInfo !== null && projectInfo.title_source === null;
+      if (independentEligible || projectEligible) {
+        yield* scheduleSessionAutoTitle({
+          bindingId: input.bindingId,
+          agentId: input.agentId,
+          sessionKey: input.sessionKey,
+          message: input.text,
+          attachments: input.attachments,
+          projectId: projectInfo?.project_id ?? null,
+          isIndependent: independentEligible,
+          isProject: projectEligible,
+        });
+      }
+    }
     publish({
       event: "t3.session.changed",
       payload: { agentId: input.agentId, sessionKey: result.sessionKey },
@@ -890,7 +1078,7 @@ const make = Effect.gen(function* () {
           state: error.reason === "unsupported" ? ("missing" as const) : ("offline" as const),
           detail:
             error.reason === "unsupported"
-              ? "Install and enable the T3 Collaboration channel plugin on this OpenClaw Gateway."
+              ? "Install and enable the Bottega Collaboration channel plugin on this OpenClaw Gateway."
               : error.message,
         }),
       ),
@@ -1293,12 +1481,31 @@ const make = Effect.gen(function* () {
     const a = yield* selected(input.bindingId);
     return yield* work.assign(a, input, origin).pipe(
       Effect.tap((receipt) =>
-        Effect.sync(() =>
+        Effect.gen(function* () {
+          const projectInfo = yield* work.sidebar
+            .projectInfo({
+              bindingId: input.bindingId,
+              agentId: input.agentId,
+              sessionKey: receipt.sessionKey,
+            })
+            .pipe(Effect.orElseSucceed(() => null));
+          if (projectInfo && projectInfo.title_source === null) {
+            yield* scheduleSessionAutoTitle({
+              bindingId: input.bindingId,
+              agentId: input.agentId,
+              sessionKey: receipt.sessionKey,
+              message: input.instruction,
+              attachments: input.attachments,
+              projectId: input.projectId,
+              isIndependent: false,
+              isProject: true,
+            });
+          }
           publish({
             event: "t3.session.changed",
             payload: { agentId: input.agentId, sessionKey: receipt.sessionKey },
-          }),
-        ),
+          });
+        }),
       ),
       Effect.ensuring(
         Effect.sync(() =>
@@ -1409,7 +1616,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const a = active;
         if (serverUpdate(e)) clearOutboxWatches();
-        if (!a || a.gateway.status().state !== "ready" || !(yield* store.enabled)) return;
+        if (!a || a.gateway.status().state !== "ready" || !(yield* enabled)) return;
         const items = yield* outbox.targets(a.gateway.binding.id);
         const current = new Set(items.map(outboxTargetKey));
         for (const [key, w] of outboxWatches)
@@ -1438,7 +1645,7 @@ const make = Effect.gen(function* () {
     Stream.drop(1),
     Stream.runForEach(() =>
       Effect.gen(function* () {
-        if (active?.gateway.status().state === "ready" && (yield* store.enabled)) {
+        if (active?.gateway.status().state === "ready" && (yield* enabled)) {
           yield* work.recover(active);
           publish({ event: "t3.source" });
         }
@@ -1446,7 +1653,7 @@ const make = Effect.gen(function* () {
     ),
     Effect.forkScoped,
   );
-  yield* store.enabled.pipe(
+  yield* enabled.pipe(
     Effect.flatMap((enabled) => (enabled ? get : Effect.succeed(null))),
     Effect.ignore,
     Effect.forkScoped,

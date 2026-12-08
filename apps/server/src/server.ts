@@ -128,7 +128,6 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
-import * as BotActivityStore from "./bots/BotStore.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ApnsClient from "./privatePush/ApnsClient.ts";
 import * as PrivatePushHttp from "./privatePush/http.ts";
@@ -136,7 +135,6 @@ import * as CollaborationStore from "./bots/collaboration/store.ts";
 import * as PrivatePushService from "./privatePush/PrivatePushService.ts";
 import * as PrivatePushStore from "./privatePush/PrivatePushStore.ts";
 import * as PrivatePushWorker from "./privatePush/PrivatePushWorker.ts";
-import * as BotMainMessageSource from "./privatePush/BotMainMessageSource.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
@@ -754,10 +752,9 @@ const layerServerRestart = Layer.effect(
 );
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-  AgentAwarenessRelay.layer.pipe(Layer.provide(BotActivityStore.layer)),
+  AgentAwarenessRelay.layer,
   PrivatePushWorker.layer.pipe(
     Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, CollaborationStore.layer)),
-    Layer.provide(BotMainMessageSource.layer.pipe(Layer.provide(BotActivityStore.layer))),
     Layer.provideMerge(
       PrivatePushService.layer.pipe(
         Layer.provide(

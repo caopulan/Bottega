@@ -2,6 +2,7 @@ import {
   OpenClawError,
   type OpenClawProjectSessionSettle,
   type OpenClawSessionRef,
+  type ProjectId,
 } from "@renaissancemind/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -52,5 +53,49 @@ export const makeProjectSessionSidebar = Effect.gen(function* () {
     if (rows.length === 0) return yield* new OpenClawError({ reason: "missing" });
   });
 
-  return { recordSend, setSettled };
+  const projectInfo = Effect.fn("OpenClawProjectSessionSidebar.projectInfo")(function* (
+    ref: SessionRef,
+  ) {
+    const [row] = yield* sql<{
+      project_id: ProjectId;
+      title: string | null;
+      title_source: string | null;
+    }>`SELECT a.project_id, s.title, s.title_source
+      FROM openclaw_project_assignments a
+      LEFT JOIN openclaw_project_session_sidebar s USING (binding_id, agent_id, session_key)
+      WHERE a.binding_id=${ref.bindingId} AND a.agent_id=${ref.agentId} AND a.session_key=${ref.sessionKey}
+      LIMIT 1`;
+    return row ?? null;
+  });
+
+  const setTitle = Effect.fn("OpenClawProjectSessionSidebar.setTitle")(function* (
+    ref: SessionRef,
+    title: string,
+    source: "auto" | "manual",
+    onlyIfAutoEligible = false,
+  ) {
+    if (onlyIfAutoEligible) {
+      const rows = yield* sql<{ title_source: string | null }>`
+        INSERT INTO openclaw_project_session_sidebar (binding_id, agent_id, session_key, title, title_source)
+        SELECT ${ref.bindingId}, ${ref.agentId}, ${ref.sessionKey}, ${title}, ${source}
+        WHERE EXISTS (SELECT 1 FROM openclaw_project_assignments
+          WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey})
+        ON CONFLICT(binding_id, agent_id, session_key) DO UPDATE SET
+          title=CASE WHEN title_source IS NULL THEN excluded.title ELSE title END,
+          title_source=CASE WHEN title_source IS NULL THEN excluded.title_source ELSE title_source END
+        RETURNING title_source`;
+      return rows[0]?.title_source === source;
+    }
+    const rows = yield* sql`
+      INSERT INTO openclaw_project_session_sidebar (binding_id, agent_id, session_key, title, title_source)
+      SELECT ${ref.bindingId}, ${ref.agentId}, ${ref.sessionKey}, ${title}, ${source}
+      WHERE EXISTS (SELECT 1 FROM openclaw_project_assignments
+        WHERE binding_id=${ref.bindingId} AND agent_id=${ref.agentId} AND session_key=${ref.sessionKey})
+      ON CONFLICT(binding_id, agent_id, session_key) DO UPDATE SET
+        title=excluded.title, title_source=excluded.title_source
+      RETURNING session_key`;
+    return rows.length > 0;
+  });
+
+  return { recordSend, setSettled, projectInfo, setTitle };
 });

@@ -203,7 +203,6 @@
   "dependencies": {
     "@renaissancemind/contracts": "workspace:*",
     "@renaissancemind/shared": "workspace:*",
-    "diff": "8.0.3",
     "effect": "catalog:"
   },
   "devDependencies": {

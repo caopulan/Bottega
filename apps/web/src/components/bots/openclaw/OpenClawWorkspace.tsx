@@ -10,7 +10,15 @@ import { isOpenClawIndependentChatKey, privatePushBotKey } from "@renaissancemin
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { BellIcon, BellOffIcon, MessagesSquare, SettingsIcon } from "lucide-react";
+import {
+  BellIcon,
+  BellOffIcon,
+  MessagesSquare,
+  PencilIcon,
+  RefreshCwIcon,
+  SettingsIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -31,6 +39,8 @@ import {
   WorkspaceBreadcrumbSeparator,
   WorkspaceBreadcrumbText,
 } from "../../WorkspaceBreadcrumb";
+import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { OpenClawChatView } from "./OpenClawChat";
 import { ClawState, OpenClawConnection } from "./OpenClawConnection";
@@ -47,6 +57,7 @@ import {
   type AgentTarget,
   type AgentView,
   useClawDirectory,
+  useClawMutation,
 } from "./shared";
 
 const Section = Schema.Literals(OPENCLAW_TOOL_SECTIONS);
@@ -98,12 +109,22 @@ export function OpenClawWorkspace(
       : null,
   );
   const currentSession = sessions.data?.sessions.find((s) => s.key === conversation);
-  const conversationTitle =
-    conversation === mainKey
-      ? gt("Main", { $context: "main OpenClaw conversation" })
-      : currentSession
-        ? currentSession.title || gt("Untitled thread")
-        : conversation;
+  const sidebarTitle = sessions.data?.sidebar?.find((s) => s.key === conversation)?.title;
+  const projectSessionTitle = state?.projectSessions?.find(
+    (s) =>
+      s.bindingId === agent.bindingId &&
+      s.agentId === agent.agentId &&
+      s.sessionKey === conversation,
+  )?.title;
+  const isMainConversation = conversation === mainKey;
+  const conversationTitle = isMainConversation
+    ? gt("Main", { $context: "main OpenClaw conversation" })
+    : sidebarTitle ||
+      projectSessionTitle ||
+      (currentSession ? currentSession.title || gt("Untitled thread") : conversation);
+  const operateSession = useClawMutation(env, serverEnvironment.openClawOperate);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
   const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId]);
   const sidebarVisible = useSidebarVisibility();
   const sectionExpanded = useAtomValue(botSectionExpanded);
@@ -235,45 +256,118 @@ export function OpenClawWorkspace(
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
             <WorkspaceBreadcrumbItem current className="min-w-0">
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <ConversationTitleButton
-                      title={conversationTitle}
-                      aria-label={gt("Thread actions for {title}", { title: conversationTitle })}
-                    />
-                  }
-                />
-                <MenuPopup align="start">
-                  {AsyncResult.isSuccess(pushStatus) && (
-                    <MenuItem
-                      disabled={!canMute}
-                      onClick={async () => {
-                        await setMuted({
-                          environmentId: env,
-                          input: {
-                            target: pushTarget,
-                            label: currentAgent ? openClawProjectName(currentAgent) : agent.agentId,
-                            muted: !muted,
-                          },
-                        });
-                        refreshPush();
-                      }}
-                    >
-                      {muted ? <BellIcon /> : <BellOffIcon />}
-                      {muted ? gt("Unmute notifications") : gt("Mute notifications")}
+              {renaming && !isMainConversation ? (
+                <form
+                  className="flex min-w-0 items-center gap-1 [-webkit-app-region:no-drag]"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const trimmed = renameDraft.trim();
+                    if (!trimmed) return;
+                    void operateSession.submit(
+                      {
+                        kind: "rename",
+                        ...agent,
+                        sessionKey: conversation,
+                        title: trimmed,
+                      },
+                      () => setRenaming(false),
+                    );
+                  }}
+                >
+                  <Input
+                    autoFocus
+                    aria-label={gt("Rename thread")}
+                    value={renameDraft}
+                    maxLength={200}
+                    onChange={(event) => setRenameDraft(event.target.value)}
+                  />
+                  <Button
+                    type="submit"
+                    size="xs"
+                    disabled={operateSession.busy || !renameDraft.trim()}
+                  >
+                    {gt("Save")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt("Cancel")}
+                    onClick={() => setRenaming(false)}
+                  >
+                    <XIcon />
+                  </Button>
+                </form>
+              ) : (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <ConversationTitleButton
+                        title={conversationTitle}
+                        aria-label={gt("Thread actions for {title}", { title: conversationTitle })}
+                      />
+                    }
+                  />
+                  <MenuPopup align="start">
+                    {!isMainConversation && operateSession.allowed && (
+                      <>
+                        <MenuItem
+                          disabled={!connected || operateSession.busy}
+                          onClick={() => {
+                            setRenameDraft(conversationTitle);
+                            setRenaming(true);
+                          }}
+                        >
+                          <PencilIcon />
+                          {gt("Rename thread")}
+                        </MenuItem>
+                        <MenuItem
+                          disabled={!connected || operateSession.busy}
+                          onClick={() =>
+                            void operateSession.submit({
+                              kind: "regenerateTitle",
+                              ...agent,
+                              sessionKey: conversation,
+                            })
+                          }
+                        >
+                          <RefreshCwIcon />
+                          {gt("Regenerate title")}
+                        </MenuItem>
+                      </>
+                    )}
+                    {AsyncResult.isSuccess(pushStatus) && (
+                      <MenuItem
+                        disabled={!canMute}
+                        onClick={async () => {
+                          await setMuted({
+                            environmentId: env,
+                            input: {
+                              target: pushTarget,
+                              label: currentAgent
+                                ? openClawProjectName(currentAgent)
+                                : agent.agentId,
+                              muted: !muted,
+                            },
+                          });
+                          refreshPush();
+                        }}
+                      >
+                        {muted ? <BellIcon /> : <BellOffIcon />}
+                        {muted ? gt("Unmute notifications") : gt("Mute notifications")}
+                      </MenuItem>
+                    )}
+                    <MenuItem disabled={!connected} onClick={() => activate("sessions")}>
+                      <MessagesSquare />
+                      {gt("Sessions")}
                     </MenuItem>
-                  )}
-                  <MenuItem disabled={!connected} onClick={() => activate("sessions")}>
-                    <MessagesSquare />
-                    {gt("Sessions")}
-                  </MenuItem>
-                  <MenuItem disabled={!state} onClick={() => setConfigure(true)}>
-                    <SettingsIcon />
-                    {gt("OpenClaw connection")}
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
+                    <MenuItem disabled={!state} onClick={() => setConfigure(true)}>
+                      <SettingsIcon />
+                      {gt("OpenClaw connection")}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              )}
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           {!connected && state && <ClawState env={env} directory={state} compact />}

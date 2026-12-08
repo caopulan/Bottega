@@ -28,6 +28,27 @@ for metadata in [["kind": "none"], ["kind": "image", "jpegBase64": "bad"], ["kin
 }
 guard case .legacyCache = OpenClawPushArtwork(metadata: nil) else { fatalError("Legacy push") }
 
+let projectJpeg = jpeg(.systemGreen)
+guard case let .jpeg(decodedProjectJpeg) = ProjectPushArtwork(
+  metadata: ["kind": "image", "jpegBase64": projectJpeg.base64EncodedString()]
+) else {
+  fatalError("Project image metadata must decode to JPEG artwork")
+}
+verify(decodedProjectJpeg == projectJpeg, "Project JPEG bytes must match")
+
+guard case let .text(monogram, color) = ProjectPushArtwork(
+  metadata: ["kind": "text", "text": "BT", "color": "#3b82f6"]
+) else {
+  fatalError("Project monogram metadata must decode to text artwork")
+}
+verify(monogram == "BT" && color == "#3b82f6", "Project monogram and color must be preserved")
+
+for metadata in [nil, ["kind": "none"], ["kind": "image", "jpegBase64": "bad"], ["kind": "text", "text": ""]] {
+  guard case .none = ProjectPushArtwork(metadata: metadata) else {
+    fatalError("Missing or invalid project artwork must fall back to default app icon")
+  }
+}
+
 let original = UNMutableNotificationContent()
 let decorated = UNMutableNotificationContent()
 decorated.title = "Bot"

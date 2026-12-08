@@ -18,11 +18,11 @@ The model and thinking controls apply to the current conversation. **Use agent d
 
 ## Work together in a room
 
-Choose **+ → New bot room**, select assistants and set the room's goal and shared background. Rooms can stand alone, belong to a project, or discuss an existing coding thread. Hosts need the **T3 Collaboration** channel. Remote members and newer room actions depend on the capabilities of each participating host.
+Choose **+ → New bot room**, select assistants and set the room's goal and shared background. Rooms can stand alone, belong to a project, or discuss an existing coding thread. Hosts need the **Bottega Collaboration** channel. Remote members and newer room actions depend on the capabilities of each participating host.
 
 Set the room to receive replies from all available members, mentioned members, or a lead. Tap a member or **Mention all bots** above the composer to address them. A message with no recipients in mentions-only mode becomes a room note. A paused member does not receive new work. Use the room activity and approval controls to inspect current work, answer questions or stop a delivery.
 
-From an existing project thread, mention one assistant to continue a conversation associated with that thread. The receipt takes you back to the assistant's conversation. Mention several assistants to open an attached room alongside the code on desktop or in a sheet on mobile. Results appear in the room discussion. A room attached to a coding thread can send proposed instructions automatically or hold them for your decision using **Auto-send to worker**.
+From an existing project thread, mention one or more assistants to open the thread's attached bot room alongside the code on desktop or in a sheet on mobile. The room appears as a subsession under that thread in the sidebar and can be moved to the top level of the project at any time. Bot conversations and rooms automatically generate titles from their messages and support renaming or regenerating titles from the sidebar or header menu.
 
 ## Manage files, skills and scheduled jobs
 

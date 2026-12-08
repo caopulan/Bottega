@@ -13,8 +13,6 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as Metrics from "../observability/Metrics.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { isGitHubHook } from "../bots/BotWebhook.ts";
-import * as BotGitHub from "../bots/BotGitHub.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
@@ -43,7 +41,6 @@ export const layer = HttpApiBuilder.group(
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const relayDeliveryProof = yield* RelayDeliveryProof.RelayDeliveryProof;
     const workflows = yield* Workflows.Workflows;
-    const botGitHub = yield* Effect.serviceOption(BotGitHub.BotGitHub);
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     /**
      * The endpoint is raw so the signature is checked over the exact body
@@ -106,28 +103,6 @@ export const layer = HttpApiBuilder.group(
       const relayParent = Option.isSome(relay)
         ? HttpTraceContext.fromHeaders(request.headers)
         : Option.none<Tracer.ExternalSpan>();
-      if (isGitHubHook(params.hookId)) {
-        if (Option.isNone(botGitHub)) return json(404, { error: "not_found" }, "not_found");
-        if (request.method !== "POST")
-          return json(405, { error: "method_not_allowed" }, "method_not_allowed");
-        if (ManagedPolicy.deniedBy(managedPolicy, "webhookTasks") !== undefined)
-          return json(403, { error: "blocked_by_policy" }, "blocked_by_policy");
-        const result = yield* botGitHub.value
-          .webhook(params.hookId, params.token, body.value, headers)
-          .pipe(Effect.result);
-        if (Result.isSuccess(result))
-          return json(
-            result.success === "accepted" ? 202 : 200,
-            { outcome: result.success },
-            result.success,
-          );
-        const e = BotGitHub.toGitHubError(result.failure);
-        if (e.reason === "invalid_payload")
-          return json(400, { error: "invalid_payload" }, "invalid_request");
-        return e.reason === "denied"
-          ? json(403, { error: "rejected" }, "rejected_signature")
-          : json(503, { error: "unavailable" }, "dispatch_failed");
-      }
       if (params.hookId.startsWith(Workflows.HOOK_PREFIX)) {
         if (ManagedPolicy.deniedBy(managedPolicy, "webhookTasks") !== undefined) {
           return json(403, { error: "blocked_by_policy" }, "blocked_by_policy");

@@ -18,16 +18,10 @@ export function prepareRoomDelivery(input: {
 }): RoomDeliveryInput {
   const { room, recipient, source, history, environmentId, projectTitle } = input;
   const workerLinked = room.workerThreadId !== null;
-  const agentTools =
-    !workerLinked &&
-    recipient.agent.environmentId === environmentId &&
-    (source.author.kind === "user" ||
-      (source.author.kind === "bot" &&
-        source.author.agent.environmentId === environmentId &&
-        room.members.every((member) => member.agent.environmentId === environmentId)));
+  const agentTools = recipient.agent.environmentId === environmentId;
 
   const policy = agentTools
-    ? "Use your configured OpenClaw tools when the current request calls for action. For Bottega project work, use the t3code MCP with the project and environment identifiers below if available. Earlier read-only discussion messages do not describe this turn's tool policy."
+    ? "You are participating in a Bottega group chat with the same capabilities and configured OpenClaw tools as your normal session. Use your tools whenever helpful. For Bottega project work, use the Bottega MCP server with the project, thread, and environment identifiers below if available."
     : "Discuss the visible information without tools. Do not claim to execute work.";
   const roster = room.members
     .map(
@@ -50,8 +44,8 @@ export function prepareRoomDelivery(input: {
   const dispatch =
     room.settings?.autoDispatch === false
       ? "The room owner reviews Worker instructions before dispatch."
-      : "T3 dispatches the proposal to the Worker automatically.";
-  const prefix = `${policy} To hand the discussion to another participant, include the participant's exact @handle in your visible reply. You cannot invoke yourself.${workerLinked ? ` If a new Worker instruction is useful, propose it. ${dispatch}` : ""}\n\n${context}\n\nParticipants:\n${roster}\n\nRecent shared room messages:\n`;
+      : "Bottega dispatches the proposal to the Worker automatically.";
+  const prefix = `${policy} To hand the discussion to another participant, include the participant's exact @handle in your visible reply. You cannot invoke yourself.${!agentTools && workerLinked ? ` If a new Worker instruction is useful, propose it. ${dispatch}` : ""}\n\n${context}\n\nParticipants:\n${roster}\n\nRecent shared room messages:\n`;
   const quote = input.quote
     ? `\n\nQuoted message from ${input.quote.author.name.slice(0, 200)}:\n${input.quote.text.slice(0, 2000)}`
     : "";

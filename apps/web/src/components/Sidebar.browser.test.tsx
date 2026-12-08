@@ -188,7 +188,6 @@ describe("sidebar project folder new thread", () => {
         [
           dev1,
           {
-            bots: true,
             openClawBots: true,
             openClawCollaboration: true,
             settings: { botsEnabled: true },

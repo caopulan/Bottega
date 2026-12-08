@@ -110,6 +110,12 @@ function makeHarness(options?: {
     updatedAt: DateTime.makeUnsafe("2026-11-29T00:00:00.000Z"),
     scripts: [],
   } as unknown as Project;
+  const projectWithIcon: Project = {
+    ...project,
+    id: ProjectId.make("proj-icon"),
+    title: "PayAPI",
+    projectIcon: { kind: "monogram", text: "PA", color: "emerald" },
+  };
 
   const layer = Layer.unwrap(
     Effect.gen(function* () {
@@ -152,7 +158,15 @@ function makeHarness(options?: {
       } as unknown as ProjectionStoreV2.ProjectionStoreV2["Service"]);
 
       const projectLayer = Layer.succeed(ProjectService.ProjectService, {
-        snapshot: Effect.succeed({ projects: [project], revision: 1 }),
+        snapshot: Effect.succeed({ projects: [project, projectWithIcon], revision: 1 }),
+        getById: (id: ProjectId) =>
+          Effect.succeed(
+            id === project.id
+              ? Option.some(project)
+              : id === projectWithIcon.id
+                ? Option.some(projectWithIcon)
+                : Option.none(),
+          ),
       } as unknown as ProjectService.ProjectService["Service"]);
 
       const providerLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
@@ -856,5 +870,150 @@ describe("PrivatePushService", () => {
         expect(JSON.stringify(snapshot)).not.toContain("alice@example.com");
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect(
+    "attaches project icon metadata and thread grouping to non-Bot thread alerts only",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeHarness();
+        yield* Effect.gen(function* () {
+          const service = yield* PrivatePushService.PrivatePushService;
+          const sessions = yield* AuthSessions.make;
+          const at = Date.parse("2026-11-29T10:00:00.000Z");
+          yield* TestClock.setTime(at);
+          const sessionId = AuthSessionId.make("session-project-icon");
+          yield* sessions.create({
+            sessionId,
+            subject: "iphone",
+            scopes: ["orchestration:read"],
+            method: "bearer-access-token",
+            client: {
+              label: "iPhone",
+              os: "iOS",
+              deviceType: "mobile",
+              ipAddress: null,
+              userAgent: null,
+              browser: null,
+            },
+            issuedAt: DateTime.makeUnsafe(at),
+            expiresAt: DateTime.makeUnsafe(at + 86_400_000),
+          });
+          yield* service.saveConfig({
+            enabled: true,
+            teamId: "A1B2C3D4E5",
+            keyId: "9X8Y7Z6W5V",
+            bundleId: "ai.renaissancemind.bottega",
+            apsEnvironment: "production",
+            alertsEnabled: true,
+            privateKeyPem: makeP256Pem(),
+          });
+          yield* service.registerDevice(
+            {
+              deviceId: "iphone-icon",
+              label: "iPhone 16 Pro",
+              bundleId: "ai.renaissancemind.bottega",
+              apsEnvironment: "production",
+              alertToken: "66".repeat(32),
+              botMessagesEnabled: true,
+              categories: {
+                botMessages: true,
+                threadAttention: true,
+                threadCompletion: true,
+                collaborationRooms: true,
+                usageLimits: true,
+                agentNotifications: true,
+              },
+              categoriesRevision: 1,
+            },
+            sessionId,
+          );
+          harness.state.threads = [
+            makeThread({
+              id: ThreadId.make("thread-icon-1"),
+              projectId: ProjectId.make("proj-icon"),
+              title: "Ship icon support",
+            }),
+            makeThread({
+              id: ThreadId.make("thread-fallback-1"),
+              projectId: ProjectId.make("proj-1"),
+              title: "No icon project thread",
+            }),
+          ];
+          expect(
+            yield* service.enqueueAlert({
+              category: "threadAttention",
+              key: "icon-approval",
+              title: "Approval needed",
+              body: "Ship icon support",
+              data: {
+                kind: "thread.notification",
+                environmentId: EnvironmentId.make("env-mac-1"),
+                threadId: ThreadId.make("thread-icon-1"),
+              },
+            }),
+          ).toBe(1);
+          expect(
+            yield* service.enqueueAlert({
+              category: "threadAttention",
+              key: "fallback-approval",
+              title: "Approval needed",
+              body: "No icon project thread",
+              data: {
+                kind: "thread.notification",
+                environmentId: EnvironmentId.make("env-mac-1"),
+                threadId: ThreadId.make("thread-fallback-1"),
+              },
+            }),
+          ).toBe(1);
+          expect(
+            yield* service.enqueueAlert({
+              category: "usageLimits",
+              key: "icon-limit",
+              title: "Account usage limit reached",
+              body: "Claude",
+              data: {
+                kind: "usage.limit",
+                environmentId: EnvironmentId.make("env-mac-1"),
+              },
+            }),
+          ).toBe(1);
+
+          yield* service.deliverPendingAlerts;
+          expect(harness.state.sentRequests).toHaveLength(3);
+          const threadPayload = JSON.parse(
+            new TextDecoder().decode(harness.state.sentRequests[0]!.body),
+          ) as {
+            aps: Record<string, unknown>;
+            botAvatar?: { kind: string; text?: string; color?: string };
+          };
+          expect(threadPayload.aps["mutable-content"]).toBe(1);
+          expect(typeof threadPayload.aps["thread-id"]).toBe("string");
+          expect(threadPayload.botAvatar).toEqual({
+            kind: "text",
+            text: "PA",
+            color: "#10b981",
+          });
+
+          const fallbackPayload = JSON.parse(
+            new TextDecoder().decode(harness.state.sentRequests[1]!.body),
+          ) as {
+            aps: Record<string, unknown>;
+            botAvatar?: unknown;
+          };
+          expect(typeof fallbackPayload.aps["thread-id"]).toBe("string");
+          expect(fallbackPayload.aps["mutable-content"]).toBeUndefined();
+          expect(fallbackPayload.botAvatar).toBeUndefined();
+
+          const usagePayload = JSON.parse(
+            new TextDecoder().decode(harness.state.sentRequests[2]!.body),
+          ) as {
+            aps: Record<string, unknown>;
+            botAvatar?: unknown;
+          };
+          expect(usagePayload.aps["mutable-content"]).toBeUndefined();
+          expect(usagePayload.botAvatar).toBeUndefined();
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 });

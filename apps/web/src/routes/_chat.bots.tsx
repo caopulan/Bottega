@@ -2,7 +2,7 @@ import {
   isOpenClawToolsPanel,
   type OpenClawToolsPanel,
 } from "@renaissancemind/client-runtime/openClawChat";
-import { ProjectId, ThreadId } from "@renaissancemind/contracts";
+import { ProjectId } from "@renaissancemind/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { BotsPage } from "../components/bots/BotsPage";
 
@@ -11,29 +11,13 @@ export const Route = createFileRoute("/_chat/bots")({
     raw: Record<string, unknown>,
   ): {
     env?: string;
-    bot?: string;
     room?: string;
     project?: ProjectId;
     claw?: string;
     agent?: string;
     conversation?: string;
     panel?: "chats" | OpenClawToolsPanel;
-    item?: string;
-    session?: ThreadId;
-    view?:
-      | "import"
-      | "overview"
-      | "create"
-      | "new-room"
-      | "new-agent"
-      | "gateway"
-      | "settings"
-      | "memory"
-      | "automation"
-      | "files"
-      | "items"
-      | "connectors"
-      | "chat";
+    view?: "new-room" | "new-agent" | "gateway" | "settings";
   } => ({
     ...(typeof raw.room === "string" && raw.room.trim() && raw.room.length <= 256
       ? { room: raw.room.trim() }
@@ -48,24 +32,10 @@ export const Route = createFileRoute("/_chat/bots")({
       : {}),
     ...(raw.panel === "chats" || isOpenClawToolsPanel(raw.panel) ? { panel: raw.panel } : {}),
     ...(typeof raw.env === "string" ? { env: raw.env } : {}),
-    ...(typeof raw.session === "string" && raw.session.trim()
-      ? { session: ThreadId.make(raw.session) }
-      : {}),
-    ...(typeof raw.bot === "string" ? { bot: raw.bot } : {}),
-    ...(typeof raw.item === "string" ? { item: raw.item } : {}),
-    ...(raw.view === "import" ||
-    raw.view === "overview" ||
-    raw.view === "create" ||
-    raw.view === "new-room" ||
+    ...(raw.view === "new-room" ||
     raw.view === "new-agent" ||
     raw.view === "gateway" ||
-    raw.view === "settings" ||
-    raw.view === "memory" ||
-    raw.view === "files" ||
-    raw.view === "items" ||
-    raw.view === "connectors" ||
-    raw.view === "chat" ||
-    raw.view === "automation"
+    raw.view === "settings"
       ? { view: raw.view }
       : {}),
   }),

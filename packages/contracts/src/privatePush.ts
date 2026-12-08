@@ -1,17 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { BotAppearance } from "./bots.ts";
+import { EnvironmentId, ForwardCompatibleArray, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { OpenClawSessionRef } from "./openClaw.ts";
 
-export const PrivateBotPushTarget = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("bot"),
-    botId: TrimmedNonEmptyString,
-    threadId: TrimmedNonEmptyString,
-  }),
-  Schema.Struct({ kind: Schema.Literal("openclaw"), ...OpenClawSessionRef.fields }),
-]);
+export const PrivateBotPushTarget = Schema.Struct({
+  kind: Schema.Literal("openclaw"),
+  ...OpenClawSessionRef.fields,
+});
 export type PrivateBotPushTarget = typeof PrivateBotPushTarget.Type;
 
 export const PRIVATE_BOT_AVATAR_JPEG_MAX_BYTES = 1800;
@@ -26,11 +21,10 @@ export const PrivateBotPushAvatar = Schema.Union([
     ),
   }),
   Schema.Struct({
-    kind: Schema.Literal("mascot"),
-    mascot: BotAppearance.fields.mascot,
-    color: Schema.String,
+    kind: Schema.Literal("text"),
+    text: Schema.String,
+    color: Schema.optionalKey(Schema.String),
   }),
-  Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String }),
 ]);
 export type PrivateBotPushAvatar = typeof PrivateBotPushAvatar.Type;
 
@@ -176,20 +170,15 @@ export const PrivatePushDeviceUnregisterInput = Schema.Struct({
 });
 export type PrivatePushDeviceUnregisterInput = typeof PrivatePushDeviceUnregisterInput.Type;
 
-export const PrivatePushBotIdentity = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("bot"), botId: TrimmedNonEmptyString }),
-  Schema.Struct({
-    kind: Schema.Literal("openclaw"),
-    bindingId: TrimmedNonEmptyString,
-    agentId: TrimmedNonEmptyString,
-  }),
-]);
+export const PrivatePushBotIdentity = Schema.Struct({
+  kind: Schema.Literal("openclaw"),
+  bindingId: TrimmedNonEmptyString,
+  agentId: TrimmedNonEmptyString,
+});
 export type PrivatePushBotIdentity = typeof PrivatePushBotIdentity.Type;
 
 export function privatePushBotKey(bot: PrivatePushBotIdentity): string {
-  return JSON.stringify(
-    bot.kind === "bot" ? [bot.kind, bot.botId] : [bot.kind, bot.bindingId, bot.agentId],
-  );
+  return JSON.stringify([bot.kind, bot.bindingId, bot.agentId]);
 }
 
 export const PrivatePushMutedBot = Schema.Struct({
@@ -211,7 +200,7 @@ export type PrivatePushSetDeviceCategoriesInput = typeof PrivatePushSetDeviceCat
 export const PrivatePushStatusResult = Schema.Struct({
   config: PrivatePushApnsStatus,
   devices: Schema.Array(PrivatePushDeviceSummary),
-  mutedBots: Schema.optionalKey(Schema.Array(PrivatePushMutedBot)),
+  mutedBots: Schema.optionalKey(ForwardCompatibleArray(PrivatePushMutedBot)),
 });
 export type PrivatePushStatusResult = typeof PrivatePushStatusResult.Type;
 

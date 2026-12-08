@@ -18,7 +18,7 @@ import type {
   EnvironmentId,
   ScopedThreadRef,
 } from "@renaissancemind/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   ArchiveIcon,
@@ -27,11 +27,13 @@ import {
   ArrowUpRightIcon,
   ChevronLeftIcon,
   FolderIcon,
+  FolderTreeIcon,
   MessagesSquareIcon,
   PanelRightOpenIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
+  RefreshCwIcon,
   TerminalIcon,
   Trash2Icon,
   UserPlusIcon,
@@ -47,6 +49,7 @@ import { useProjects, useQuietThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { ChatHeaderBar } from "../../chat/ChatHeaderBar";
 import { RightPanelResizeHandle } from "../../preview/RightPanelResizeHandle";
 import { Badge } from "../../ui/badge";
@@ -290,8 +293,10 @@ function CollaborationRoomConversation(props: {
   readonly channelNotice: string | null;
   readonly hideWorkerLink?: boolean | undefined;
   readonly embedded?: boolean | undefined;
+  readonly threadRef?: ScopedThreadRef | undefined;
 }) {
-  const { env, roomId, channelNotice, hideWorkerLink, embedded } = props;
+  const { env, roomId, channelNotice, hideWorkerLink, embedded, threadRef } = props;
+  const navigate = useNavigate();
   const directory = useCollaborationDirectory(env);
   const gt = useGT();
   const [pages, setPages] = useState<number[]>([]);
@@ -416,6 +421,38 @@ function CollaborationRoomConversation(props: {
             </Button>
           </div>
           <div className="flex items-center gap-1">
+            {room.workerThreadId && command.allowed && !room.archived && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Move to top level")}
+                title={gt("Move to top level")}
+                disabled={command.busy || !command.online}
+                onClick={() =>
+                  void command.submit({ kind: "promote", roomId: room.id }, () => {
+                    if (threadRef)
+                      useRightPanelStore.getState().closeSurface(threadRef, "collaboration");
+                    void navigate({ to: "/bots", search: { env, room: room.id } });
+                  })
+                }
+              >
+                <FolderTreeIcon />
+              </Button>
+            )}
+            {command.allowed && !room.archived && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Regenerate title")}
+                title={gt("Regenerate title")}
+                disabled={command.busy || !command.online}
+                onClick={() => void command.submit({ kind: "regenerateTitle", roomId: room.id })}
+              >
+                <RefreshCwIcon />
+              </Button>
+            )}
             <Link
               to="/bots"
               search={{ env, room: room.id }}
@@ -736,19 +773,34 @@ export function CollaborationRoomWorkspace(props: {
                   )}
                   <WorkspaceBreadcrumbText>{room?.title ?? gt("Bot room")}</WorkspaceBreadcrumbText>
                   {room && command.allowed && !room.archived && (
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={gt("Rename room")}
-                      title={gt("Rename room")}
-                      onClick={() => {
-                        setRenameDraft(room.title);
-                        setRenaming(true);
-                      }}
-                    >
-                      <PencilIcon />
-                    </Button>
+                    <>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={gt("Rename room")}
+                        title={gt("Rename room")}
+                        onClick={() => {
+                          setRenameDraft(room.title);
+                          setRenaming(true);
+                        }}
+                      >
+                        <PencilIcon />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={gt("Regenerate title")}
+                        title={gt("Regenerate title")}
+                        disabled={command.busy || !command.online}
+                        onClick={() =>
+                          void command.submit({ kind: "regenerateTitle", roomId: room.id })
+                        }
+                      >
+                        <RefreshCwIcon />
+                      </Button>
+                    </>
                   )}
                   {project && (
                     <Badge variant="outline" size="sm">
@@ -763,19 +815,36 @@ export function CollaborationRoomWorkspace(props: {
 
           <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
             {room?.workerThreadId && (
-              <Button
-                size="xs"
-                variant="outline"
-                render={
-                  <Link
-                    to="/$environmentId/$threadId"
-                    params={{ environmentId: env, threadId: room.workerThreadId }}
-                  />
-                }
-              >
-                <TerminalIcon />
-                <span className="max-w-36 truncate">{workerShell?.title || gt("Open worker")}</span>
-              </Button>
+              <>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  render={
+                    <Link
+                      to="/$environmentId/$threadId"
+                      params={{ environmentId: env, threadId: room.workerThreadId }}
+                    />
+                  }
+                >
+                  <TerminalIcon />
+                  <span className="max-w-36 truncate">
+                    {workerShell?.title || gt("Open worker")}
+                  </span>
+                </Button>
+                {command.allowed && !room.archived && (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt("Move to top level")}
+                    title={gt("Move to top level")}
+                    disabled={command.busy || !command.online}
+                    onClick={() => void command.submit({ kind: "promote", roomId: room.id })}
+                  >
+                    <FolderTreeIcon />
+                  </Button>
+                )}
+              </>
             )}
             {room && command.allowed && (
               <Button
@@ -887,6 +956,7 @@ export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThre
           channelNotice={channelNotice}
           hideWorkerLink
           embedded
+          threadRef={props.threadRef}
         />
       </section>
     );

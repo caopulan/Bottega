@@ -306,11 +306,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         env,
         launchArgs: codexMcpListLaunchArgs(launchArgs),
       });
-      if (operation === "generateBotMemory" && listedServers === null)
-        return yield* new TextGenerationError({
-          operation,
-          detail: "Codex could not read the MCP configuration for text-only memory maintenance.",
-        });
       const enabledMcpServers = listedServers ?? [];
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
@@ -328,16 +323,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ...(mcpServersOff && launchArgsSetMcpTable ? ["--config", mcpServersOff] : []),
           // After launch args, so a launch arg's enabled=true cannot turn a server back on.
           ...codexMcpServerOffFlags(enabledMcpServers),
-          ...(operation === "generateBotMemory"
-            ? [
-                "--disable",
-                "shell_tool",
-                "--disable",
-                "unified_exec",
-                "--config",
-                'web_search="disabled"',
-              ]
-            : []),
           "--ephemeral",
           "--skip-git-repo-check",
           "-s",

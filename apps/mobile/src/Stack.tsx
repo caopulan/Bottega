@@ -803,7 +803,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     BotWorkspace: createNativeStackScreen({
       screen: BotWorkspaceScreen,
-      linking: { path: "bots/:environmentId/:botId?/:itemId?" },
+      linking: { path: "bots/:environmentId" },
       options: pageRoute(),
     }),
     WorkflowRun: createNativeStackScreen({

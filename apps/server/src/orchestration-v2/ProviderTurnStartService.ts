@@ -1,7 +1,4 @@
 import { workspaceDirectoryMissing } from "../workspace/WorkspacePaths.ts";
-import * as BotStore from "../bots/BotStore.ts";
-import * as BotTurnContext from "../bots/BotTurnContext.ts";
-import * as BotMentionContext from "../bots/BotMentionContext.ts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@renaissancemind/shared/model";
 import { projectComposerContextForProvider } from "@renaissancemind/shared/composerContextReferences";
@@ -380,7 +377,6 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
-    const botStore = yield* Effect.serviceOption(BotStore.BotStore);
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -1166,7 +1162,7 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const session = BotTurnContext.withBotContext(botStore, sessionResult.success);
+      const session = sessionResult.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const cutTurn = unsettledStoppedProviderTurn(projection, run, providerThread);
       // A cut turn the provider did not keep may itself have carried an earlier stopped request,
@@ -1265,18 +1261,11 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
-      const mentionRecords = yield* BotMentionContext.resolveRecords(
-        botStore,
-        projection.thread.id,
-        projection.thread.projectId,
-        providerMessage.text,
-        providerMessage.context?.records ?? [],
-      );
       const messageText = withMessageSenderNote(
         providerMessage,
         projectComposerContextForProvider({
           text: providerMessage.text,
-          records: mentionRecords,
+          records: providerMessage.context?.records ?? [],
         }),
       );
       const slashCommand = isSlashCommandMessage(providerMessage);

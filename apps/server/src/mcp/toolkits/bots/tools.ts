@@ -1,23 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import {
-  BotReportInput,
-  BotEditMemoryInput,
-  BotSearchMemoryInput,
-  BotSearchMemoryResult,
-  BotReadTopicInput,
-  BotReadTopicResult,
-  BotSuggestMemoryInput,
-  BotDirectoryInput,
-  BotDirectory,
-  BotSubmitInput,
-  BotWorkSummary,
-  BotWorkList,
-  BotAppList,
-  BotAppCall,
-  BotAppCallResult,
-  BotAppId,
-  ChatFileAttachment,
   OpenClawAgent,
   OpenClawAgentRef,
   OpenClawAssign,
@@ -40,13 +23,8 @@ import {
   DiscussionPeerRoster,
   DiscussionResult,
 } from "../../../bots/collaboration/gatewayProtocol.ts";
-import type { BotService } from "../../../bots/BotService.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-export class BotRuntime extends Context.Reference<BotService["Service"] | null>(
-  "bottega/mcp/BotRuntime",
-  { defaultValue: () => null },
-) {}
 export type ProjectOpenClaw = Pick<OpenClawBots["Service"], "directory" | "assign" | "source">;
 export class OpenClawRuntime extends Context.Reference<ProjectOpenClaw | null>(
   "bottega/mcp/OpenClawRuntime",
@@ -145,7 +123,9 @@ const openClawSourceFields = OpenClawAssignments.fields.items.value.fields;
 const OpenClawAssistantsTool = Tool.make("t3_openclaw_assistants", {
   description:
     "List the assistants on this project's connected OpenClaw Gateway before an explicit assignment. Filter by name or id with query.",
-  parameters: Schema.Struct({ query: BotDirectoryInput.fields.query }),
+  parameters: Schema.Struct({
+    query: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  }),
   success: Schema.Struct({
     bindingId: OpenClawAgentRef.fields.bindingId,
     agents: Schema.Array(OpenClawAgent),
@@ -196,171 +176,7 @@ const OpenClawResultsTool = Tool.make("t3_openclaw_results", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const dependencies = [
-  McpInvocationContext.McpInvocationContext,
-  Threads.ThreadManagementService,
-  BotRuntime,
-];
-const BotListTool = Tool.make("t3_bot_list", {
-  description: "List bots available for this project. Use a returned id to assign work.",
-  parameters: BotDirectoryInput,
-  success: BotDirectory,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-}).annotate(Tool.Readonly, true);
-const BotSubmitTool = Tool.make("t3_bot_submit", {
-  description:
-    "Assign work to a bot in this project. From its home chat, choose one of that bot's bound projects. Reuse requestId on retry. Only the instruction and selected attachments reach the bot.",
-  parameters: Schema.Struct({
-    botId: BotSubmitInput.fields.botId,
-    projectId: BotSubmitInput.fields.projectId,
-    requestId: BotSubmitInput.fields.requestId,
-    instruction: BotSubmitInput.fields.instruction,
-    completion: BotSubmitInput.fields.completion,
-    isolated: BotSubmitInput.fields.isolated,
-    attachments: Schema.optional(
-      Schema.Array(
-        Schema.Struct({
-          type: Schema.Literals(["image", "file"]),
-          id: ChatFileAttachment.fields.id,
-          name: ChatFileAttachment.fields.name,
-          mimeType: ChatFileAttachment.fields.mimeType,
-          sizeBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-        }),
-      ).check(Schema.isMaxLength(30)),
-    ),
-  }),
-  success: Schema.Struct({
-    id: BotWorkSummary.fields.id,
-    botId: BotWorkSummary.fields.botId,
-    projectId: BotWorkSummary.fields.projectId,
-    state: BotWorkSummary.fields.state,
-    threadId: BotWorkSummary.fields.threadId,
-  }),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const Handoff = Tool.make("t3_bot_handoff", {
-  description:
-    "Explicitly hand a task from this bot to a different bot bound to the same project. Pass only the task and context needed for it. Use a stable requestId. Mentioning a bot does not hand off work.",
-  parameters: Schema.Struct({
-    botId: BotSubmitInput.fields.botId,
-    projectId: BotSubmitInput.fields.projectId,
-    requestId: BotSubmitInput.fields.requestId,
-    instruction: BotSubmitInput.fields.instruction,
-    completion: BotSubmitInput.fields.completion,
-    isolated: BotSubmitInput.fields.isolated,
-  }),
-  success: BotWorkSummary,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const HandoffStatus = Tool.make("t3_bot_handoff_status", {
-  description:
-    "Read the current thread's outgoing work receipts, progress and result previews. No new run is started.",
-  parameters: Schema.Struct({ itemId: Schema.optionalKey(BotWorkSummary.fields.id) }),
-  success: BotWorkList,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const Report = Tool.make("t3_bot_report", {
-  description:
-    "Record the result or waiting reason for your current bot work item. Supply a stable requestId. The service checks which item owns your thread.",
-  parameters: BotReportInput,
-  success: Schema.Void,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const SuggestMemory = Tool.make("t3_bot_suggest_memory", {
-  description:
-    "Save replacement Markdown directly to the current project notes or shared notes in Home chat. Reuse requestId on retry.",
-  parameters: BotSuggestMemoryInput,
-  success: Schema.String,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const EditMemory = Tool.make("t3_bot_edit_memory", {
-  description:
-    "Save a durable fact directly. Use user for owner preferences in Home, memory for current-scope facts, or topic with a Markdown filename. Add one line, or use a line ID from read_memory entries to patch, remove or forget it.",
-  parameters: BotEditMemoryInput,
-  success: Schema.Int,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-}).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const SearchMemory = Tool.make("t3_bot_search_memory", {
-  description:
-    "Search this bot’s shared memory and current project for past facts, topics, journal entries, archives, work items and thread summaries. Results include sources. Use a short literal query or continue with offset.",
-  parameters: BotSearchMemoryInput,
-  success: BotSearchMemoryResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const ReadMemory = Tool.make("t3_bot_read_memory", {
-  description:
-    "Read shared or current-project bot memory. Select user, memory, journal (optionally month), archive, history, identity, soul or recent_activity. Set entries to browse lines with IDs for editing. Omit document and topic to list topics, or pass topic to read one.",
-  parameters: BotReadTopicInput,
-  success: BotReadTopicResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const AppTools = Tool.make("t3_bot_app_tools", {
-  description:
-    "List the current bot's bound external apps and their discovered tools. Read-only scope denies changes.",
-  parameters: Schema.Struct({ appId: Schema.optionalKey(BotAppId) }),
-  success: BotAppList,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const AppCall = Tool.make("t3_bot_app_call", {
-  description:
-    "Call a discovered tool of this bot's bound app. Use a stable requestId. Non-read-only tools require a write binding and explicit user approval in the bot's Connectors panel. A pending result has not performed the action; check its status instead of retrying with a new ID.",
-  parameters: BotAppCall,
-  success: BotAppCallResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const AppStatus = Tool.make("t3_bot_app_status", {
-  description: "Read the status and result of this thread's prior external app request by ID.",
-  parameters: Schema.Struct({ id: Schema.String }),
-  success: BotAppCallResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 export const BotToolkit = Toolkit.make(
-  BotListTool,
   OpenClawAssistantsTool,
   OpenClawAssignTool,
   OpenClawResultsTool,
@@ -370,15 +186,4 @@ export const BotToolkit = Toolkit.make(
   CollaborationPeerDiscussTool,
   CollaborationPeerProgressTool,
   CollaborationPeerStopTool,
-  BotSubmitTool,
-  Handoff,
-  HandoffStatus,
-  AppTools,
-  AppCall,
-  AppStatus,
-  Report,
-  SuggestMemory,
-  EditMemory,
-  SearchMemory,
-  ReadMemory,
 );

@@ -4,7 +4,11 @@ import {
   squashAtomCommandFailure,
   type AtomCommand,
 } from "@renaissancemind/client-runtime/state/runtime";
-import { offersBots, type EnvironmentId, type OpenClawAgentRef } from "@renaissancemind/contracts";
+import {
+  offersOpenClawBots,
+  type EnvironmentId,
+  type OpenClawAgentRef,
+} from "@renaissancemind/contracts";
 import type { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
@@ -33,7 +37,7 @@ export const agentSearch = (
 
 export function useClawDirectory(env: EnvironmentId, active = true) {
   const config = useAtomValue(serverEnvironment.configValueAtom(env));
-  const supported = config?.openClawBots === true && offersBots(config);
+  const supported = offersOpenClawBots(config);
   const query = useEnvironmentQuery(
     active && supported
       ? serverEnvironment.openClawDirectory({ environmentId: env, input: {} })

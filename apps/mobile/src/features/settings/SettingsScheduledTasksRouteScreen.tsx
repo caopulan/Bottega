@@ -1,4 +1,3 @@
-import { offersBots } from "@renaissancemind/contracts";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { managedCapabilityDenial } from "@renaissancemind/client-runtime/contract-labels";
 import * as Dialog from "../../components/ui/Dialog";
@@ -886,7 +885,6 @@ function TaskForm({
       enabled: draft.enabled,
       threadId: draft.threadId,
       ...(draft.threadId === null && draft.task?.threadId != null ? { unbindThread: true } : {}),
-      ...(offersBots(config) ? { botId: draft.botId ?? null } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy:
         draft.workspace === "root"
@@ -1051,19 +1049,7 @@ function TaskForm({
                     )
           }
         >
-          {offersBots(config) && draft.botId && (
-            <Button
-              label={gt("Use thread destination")}
-              onPress={() =>
-                setDraft((current) => ({
-                  ...unbindDraftFromThread(current),
-                  threadMode: "new_thread",
-                  botId: null,
-                }))
-              }
-            />
-          )}
-          {offersThreadModes && !draft.botId ? (
+          {offersThreadModes ? (
             <SelectRow
               label={gt("Runs go to")}
               value={m(THREAD_MODE_LABELS[draft.threadMode])}
@@ -1082,7 +1068,7 @@ function TaskForm({
               }}
             />
           ) : null}
-          {!draft.botId && (!offersThreadModes || draft.threadMode !== "new_thread") ? (
+          {!offersThreadModes || draft.threadMode !== "new_thread" ? (
             <PickerRow
               label={gt("Thread")}
               borderTop={offersThreadModes}

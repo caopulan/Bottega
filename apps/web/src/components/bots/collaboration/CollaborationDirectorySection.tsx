@@ -18,6 +18,9 @@ import { MessagesSquareIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { randomUUID } from "~/lib/utils";
+import { readLocalApi } from "~/localApi";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import { useProjects } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { Badge } from "../../ui/badge";
@@ -101,6 +104,7 @@ export function CollaborationCreateDialog(props: {
                 kind: "create",
                 requestId,
                 title: effectiveTitle,
+                autoTitle: title.trim().length === 0,
                 projectId:
                   projectId ??
                   (projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId)),
@@ -264,6 +268,7 @@ export function CollaborationSidebarRows(props: {
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const directory = useCollaborationDirectory(env);
+  const command = useClawMutation(env, serverEnvironment.collaborationCommand);
   const agentAvatars = new Map(useAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   const selected = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
   if (!directory.supported || !directory.data) return null;
@@ -286,6 +291,30 @@ export function CollaborationSidebarRows(props: {
             to="/bots"
             search={{ env, room: room.id }}
             onClick={isMobile ? () => setOpenMobile(false) : undefined}
+            onContextMenu={(event) => {
+              const api = readLocalApi();
+              if (!api || !command.allowed) return;
+              event.preventDefault();
+              event.stopPropagation();
+              void settlePromise(() =>
+                api.contextMenu.show<"regenerateTitle">(
+                  [
+                    {
+                      id: "regenerateTitle",
+                      label: gt("Regenerate title"),
+                      icon: "refresh-cw",
+                      disabled: command.busy,
+                    },
+                  ],
+                  { x: event.clientX, y: event.clientY },
+                  contextMenuSourceOf(event),
+                ),
+              ).then((result) => {
+                if (result._tag === "Success" && result.value === "regenerateTitle") {
+                  void command.submit({ kind: "regenerateTitle", roomId: room.id });
+                }
+              });
+            }}
             aria-current={active ? "page" : undefined}
             className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent aria-[current=page]:bg-accent"
           >
