@@ -53,8 +53,8 @@ describe("runMigrations", () => {
         [{ title: "Writing", settings_version: 0, settings_json: null }],
       );
       assert.deepStrictEqual(
-        yield* sql`SELECT text,reply_to_id,uploads_json FROM collaboration_messages WHERE id='note'`,
-        [{ text: "Original note", reply_to_id: null, uploads_json: null }],
+        yield* sql`SELECT text,reply_to_id,uploads_json,activity_json FROM collaboration_messages WHERE id='note'`,
+        [{ text: "Original note", reply_to_id: null, uploads_json: null, activity_json: null }],
       );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

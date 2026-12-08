@@ -1,4 +1,8 @@
-import { OpenClawMediaPart, PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@renaissancemind/contracts";
+import {
+  CollaborationWorkStep,
+  OpenClawMediaPart,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 
 // OpenClaw accepts 25 MiB frames. Leave space for the room prompt and file metadata alongside base64.
@@ -62,6 +66,9 @@ export const RoomDeliveryResult = Schema.Union([
     ...DiscussionResult.fields,
     policy: Schema.Literal("agent-tools"),
     proposal: Schema.Null,
+    activity: Schema.optionalKey(
+      Schema.Array(CollaborationWorkStep).check(Schema.isMaxLength(128)),
+    ),
   }),
 ]);
 export type RoomDeliveryResult = typeof RoomDeliveryResult.Type;
@@ -89,6 +96,11 @@ export const DiscussionProgress = Schema.NullOr(
     startedAt: Schema.optionalKey(Schema.Number),
     activityAt: Schema.optionalKey(Schema.Number),
     tool: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+    thinking: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+    thinkingEndedAt: Schema.optionalKey(Schema.Number),
+    activity: Schema.optionalKey(
+      Schema.Array(CollaborationWorkStep).check(Schema.isMaxLength(128)),
+    ),
     canStop: Schema.optionalKey(Schema.Boolean),
   }),
 );

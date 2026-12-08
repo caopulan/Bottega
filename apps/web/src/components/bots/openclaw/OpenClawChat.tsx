@@ -9,7 +9,11 @@ import {
   prepareOpenClawDraft,
   type OpenClawComposerCommand,
 } from "@renaissancemind/client-runtime/openClawChat";
-import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
+import {
+  botMessageAuthorName,
+  createBotReplyLookup,
+  summarizeBotQuoteText,
+} from "@renaissancemind/client-runtime/openClawTranscript";
 import { resolveComposerDispatchMode } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import type {
   OpenClawAgentAvatar,
@@ -23,7 +27,6 @@ import {
   ArrowDownIcon,
   ChevronLeftIcon,
   CircleAlertIcon,
-  CornerUpLeftIcon,
   MessageCircleQuestionIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
@@ -68,10 +71,10 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuRadioItemIndicator,
-  MenuSeparator,
   MenuTrigger,
 } from "../../ui/menu";
 import { Textarea } from "../../ui/textarea";
+import { BotComposerReplyBanner } from "./BotComposerReplyBanner";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
 import { OpenClawQueue } from "./OpenClawQueue";
@@ -643,15 +646,21 @@ export function OpenClawChatView(
               onReply={(message) => {
                 if (!message.sourceMessageId) return;
                 if (before !== undefined) setPages([]);
+                const userLabel = gt("You", { $context: "author of the user's own message" });
                 changeDraft({
                   draft: {
                     text,
                     sessionId: chat?.sessionId ?? null,
                     ...draft,
                     requestId: randomUUID(),
-                    reply: { id: message.sourceMessageId, preview: message.text.slice(0, 120) },
+                    reply: {
+                      id: message.sourceMessageId,
+                      author: botMessageAuthorName(message, userLabel, target.botLabel),
+                      preview: summarizeBotQuoteText(message, gt("Earlier message")),
+                    },
                   },
                 });
+                window.requestAnimationFrame(() => textField.current?.focus());
               }}
             />
           )}
@@ -667,7 +676,7 @@ export function OpenClawChatView(
       <form
         onPaste={media.paste}
         data-chat-composer-form="true"
-        className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5"
+        className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5"
         onSubmit={(e) => {
           e.preventDefault();
           send();
@@ -700,106 +709,108 @@ export function OpenClawChatView(
         )}
 
         <div className="flex min-w-0 flex-col">
-          {composerError ? (
-            <ComposerBanner.Attachment>
-              <ComposerBanner.Root variant="error">
-                <ComposerBanner.Row>
-                  <ComposerBanner.Icon>
-                    <CircleAlertIcon className="text-error" />
-                  </ComposerBanner.Icon>
-                  <ComposerBanner.Content>
-                    <span role="alert" className="truncate text-error-foreground">
-                      {composerError}
-                    </span>
-                  </ComposerBanner.Content>
-                  {media.error && !action.error ? (
-                    <ComposerBanner.Actions>
-                      <ComposerBanner.Dismiss
-                        type="button"
-                        aria-label={gt("Dismiss")}
-                        onClick={media.clearError}
-                      />
-                    </ComposerBanner.Actions>
-                  ) : null}
-                </ComposerBanner.Row>
-              </ComposerBanner.Root>
-            </ComposerBanner.Attachment>
-          ) : null}
-
-          {sessionChanged && draft && chat ? (
-            <ComposerBanner.Attachment>
-              <ComposerBanner.Root variant="warning">
-                <ComposerBanner.Row layout="wrap-actions">
-                  <ComposerBanner.Icon>
-                    <CircleAlertIcon className="text-warning" />
-                  </ComposerBanner.Icon>
-                  <ComposerBanner.Content>
-                    <span className="min-w-0 truncate text-foreground">
-                      {draft.sessionId === null
-                        ? gt("Confirm the session for your offline draft.")
-                        : gt("OpenClaw started a new session. Review your draft before sending.")}
-                    </span>
-                  </ComposerBanner.Content>
-                  <ComposerBanner.Actions>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        changeDraft({
-                          draft: { ...draft, sessionId: chat.sessionId, requestId: randomUUID() },
-                        })
-                      }
-                    >
-                      {gt("Use this session")}
-                    </Button>
-                  </ComposerBanner.Actions>
-                </ComposerBanner.Row>
-              </ComposerBanner.Root>
-            </ComposerBanner.Attachment>
-          ) : null}
-
-          {!before &&
-            chat?.questions.map((q) => (
-              <ClawQuestionForm
-                key={q.id}
-                target={target}
-                question={q}
-                sessionId={chat.sessionId}
-                attached
-              />
-            ))}
-
-          {draft?.reply ? (
-            <ComposerBanner.Attachment>
-              <ComposerBanner.Root>
-                <ComposerBanner.Row>
-                  <ComposerBanner.Icon>
-                    <CornerUpLeftIcon />
-                  </ComposerBanner.Icon>
-                  <ComposerBanner.Content>
-                    <span className="truncate text-muted-foreground">
-                      {gt("Replying to {message}", { message: draft.reply.preview })}
-                    </span>
-                  </ComposerBanner.Content>
-                  <ComposerBanner.Actions>
-                    <ComposerBanner.Dismiss
-                      type="button"
-                      aria-label={gt("Cancel reply")}
-                      onClick={() =>
-                        changeDraft({
-                          draft: { text, sessionId: draft.sessionId, requestId: randomUUID() },
-                        })
-                      }
-                    />
-                  </ComposerBanner.Actions>
-                </ComposerBanner.Row>
-              </ComposerBanner.Root>
-            </ComposerBanner.Attachment>
-          ) : null}
-
           <ComposerSurface.Shell>
             <ComposerSurface.Host>
+              {composerError ? (
+                <ComposerBanner.Attachment>
+                  <ComposerBanner.Root variant="error">
+                    <ComposerBanner.Row>
+                      <ComposerBanner.Icon>
+                        <CircleAlertIcon className="text-error" />
+                      </ComposerBanner.Icon>
+                      <ComposerBanner.Content>
+                        <span role="alert" className="truncate text-error-foreground">
+                          {composerError}
+                        </span>
+                      </ComposerBanner.Content>
+                      {media.error && !action.error ? (
+                        <ComposerBanner.Actions>
+                          <ComposerBanner.Dismiss
+                            type="button"
+                            aria-label={gt("Dismiss")}
+                            onClick={media.clearError}
+                          />
+                        </ComposerBanner.Actions>
+                      ) : null}
+                    </ComposerBanner.Row>
+                  </ComposerBanner.Root>
+                </ComposerBanner.Attachment>
+              ) : null}
+
+              {sessionChanged && draft && chat ? (
+                <ComposerBanner.Attachment>
+                  <ComposerBanner.Root variant="warning">
+                    <ComposerBanner.Row layout="wrap-actions">
+                      <ComposerBanner.Icon>
+                        <CircleAlertIcon className="text-warning" />
+                      </ComposerBanner.Icon>
+                      <ComposerBanner.Content>
+                        <span className="min-w-0 truncate text-foreground">
+                          {draft.sessionId === null
+                            ? gt("Confirm the session for your offline draft.")
+                            : gt(
+                                "OpenClaw started a new session. Review your draft before sending.",
+                              )}
+                        </span>
+                      </ComposerBanner.Content>
+                      <ComposerBanner.Actions>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() =>
+                            changeDraft({
+                              draft: {
+                                ...draft,
+                                sessionId: chat.sessionId,
+                                requestId: randomUUID(),
+                              },
+                            })
+                          }
+                        >
+                          {gt("Use this session")}
+                        </Button>
+                      </ComposerBanner.Actions>
+                    </ComposerBanner.Row>
+                  </ComposerBanner.Root>
+                </ComposerBanner.Attachment>
+              ) : null}
+
+              {!before &&
+                chat?.questions.map((q) => (
+                  <ClawQuestionForm
+                    key={q.id}
+                    target={target}
+                    question={q}
+                    sessionId={chat.sessionId}
+                    attached
+                  />
+                ))}
+
+              {draft?.reply ? (
+                <BotComposerReplyBanner
+                  author={draft.reply.author}
+                  preview={draft.reply.preview}
+                  onReveal={() =>
+                    void revealReply(draft.reply!.id).catch(() =>
+                      setReplyStatus(gt("Original message is unavailable.")),
+                    )
+                  }
+                  onCancel={() => {
+                    const cleared = {
+                      text,
+                      sessionId: draft.sessionId,
+                      requestId: randomUUID(),
+                    };
+                    changeDraft({
+                      draft:
+                        editOpenClawDraft(draft, cleared) ??
+                        (media.busy || media.attachments.length ? cleared : null),
+                    });
+                  }}
+                />
+              ) : null}
+
               <ComposerSurface.Main>
                 <div
                   ref={setComposerAnchor}
@@ -932,27 +943,6 @@ export function OpenClawChatView(
                           </span>
                         </MenuTrigger>
                         <MenuPopup align="start" side="top" {...composerFloatingLayerProps}>
-                          <MenuGroup>
-                            <MenuGroupLabel>{gt("Layout")}</MenuGroupLabel>
-                            <MenuRadioGroup
-                              value={view.layout}
-                              onValueChange={(nextLayout) => {
-                                if (nextLayout === "bubbles" || nextLayout === "document") {
-                                  setView({ ...view, layout: nextLayout });
-                                }
-                              }}
-                            >
-                              <MenuRadioItem value="bubbles">
-                                {gt("Chat bubbles")}
-                                <MenuRadioItemIndicator />
-                              </MenuRadioItem>
-                              <MenuRadioItem value="document">
-                                {gt("Document layout")}
-                                <MenuRadioItemIndicator />
-                              </MenuRadioItem>
-                            </MenuRadioGroup>
-                          </MenuGroup>
-                          <MenuSeparator />
                           <MenuGroup>
                             <MenuGroupLabel>{gt("Tool activity")}</MenuGroupLabel>
                             <MenuRadioGroup

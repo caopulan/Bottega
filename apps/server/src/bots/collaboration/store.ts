@@ -3,6 +3,7 @@ import {
   CollaborationSettings,
   defaultCollaborationSettings,
   CollaborationAuthor,
+  CollaborationWorkStep,
   OpenClawMediaPart,
   type CollaborationLiveReply,
   type CollaborationRoomUpdate,
@@ -49,13 +50,14 @@ type RoomRow = Omit<CollaborationRoom, "members" | "archived" | "sidebar" | "set
 type MemberRow = Omit<CollaborationMember, "agent"> & CollaborationAgentRef & { roomId: string };
 type MessageRow = Omit<
   CollaborationMessage,
-  "author" | "mentions" | "attachments" | "uploads" | "replyToId"
+  "author" | "mentions" | "attachments" | "uploads" | "replyToId" | "activity"
 > & {
   author: string;
   mentions: string;
   attachments: string | null;
   uploads: string | null;
   replyToId: string | null;
+  activity: string | null;
 };
 export type DeliveryRow = {
   id: string;
@@ -78,6 +80,9 @@ const encodeSettings = Schema.encodeSync(settingsJson);
 const uploadsJson = Schema.fromJsonString(Schema.Array(ChatAttachment));
 const decodeUploads = Schema.decodeUnknownSync(uploadsJson);
 const encodeUploads = Schema.encodeSync(uploadsJson);
+const activityJson = Schema.fromJsonString(Schema.Array(CollaborationWorkStep));
+const decodeActivity = Schema.decodeUnknownSync(activityJson);
+const encodeActivity = Schema.encodeSync(activityJson);
 const encodeDiscussion = Schema.encodeSync(Schema.fromJsonString(RoomDeliveryInput));
 const member = ({
   roomId: _,
@@ -93,6 +98,7 @@ const message = ({
   attachments,
   uploads,
   replyToId,
+  activity,
   ...value
 }: MessageRow): CollaborationMessage => ({
   ...value,
@@ -101,6 +107,7 @@ const message = ({
   ...(attachments && { attachments: decodeAttachments(attachments) }),
   ...(uploads && { uploads: decodeUploads(uploads) }),
   ...(replyToId && { replyToId }),
+  ...(activity && { activity: decodeActivity(activity) }),
 });
 const roomWithMembers = (
   { settledAt, unsettledAt, latestUserMessageAt, settingsJson: settings, ...row }: RoomRow,
@@ -145,6 +152,33 @@ const make = Effect.gen(function* () {
               ),
           )
           .map((item) => item.reply);
+  const sameWorkActivity = (
+    left: ReadonlyArray<CollaborationWorkStep> | undefined,
+    right: ReadonlyArray<CollaborationWorkStep> | undefined,
+  ): boolean => {
+    const a = left ?? [];
+    const b = right ?? [];
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i]!;
+      const y = b[i]!;
+      if (
+        x.id !== y.id ||
+        x.at !== y.at ||
+        x.kind !== y.kind ||
+        x.text !== y.text ||
+        x.title !== y.title ||
+        x.status !== y.status ||
+        x.command !== y.command ||
+        x.filePath !== y.filePath ||
+        x.exitCode !== y.exitCode ||
+        x.childSessionKey !== y.childSessionKey
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
   const setProgress = Effect.fn("CollaborationStore.setProgress")(function* (
     deliveryId: string,
     roomId: string,
@@ -156,7 +190,10 @@ const make = Effect.gen(function* () {
       previous.text === reply.text &&
       previous.startedAt === reply.startedAt &&
       previous.activityAt === reply.activityAt &&
-      previous.tool === reply.tool
+      previous.tool === reply.tool &&
+      previous.thinking === reply.thinking &&
+      previous.thinkingEndedAt === reply.thinkingEndedAt &&
+      sameWorkActivity(previous.activity, reply.activity)
     )
       return;
     if (!(yield* deliveryIsSending(deliveryId))) return;
@@ -219,7 +256,7 @@ const make = Effect.gen(function* () {
     const room = yield* readRoom(input.roomId);
     const limit = input.limit ?? 100;
     const rows =
-      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments,uploads_json AS uploads,reply_to_id AS replyToId
+      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments,uploads_json AS uploads,reply_to_id AS replyToId,activity_json AS activity
       FROM collaboration_messages WHERE room_id=${room.id} AND ${input.before === undefined ? sql`1` : sql`ordinal<${input.before}`}
       ORDER BY ordinal DESC LIMIT ${limit + 1}`;
     const page = rows.slice(0, limit).reverse().map(message);
@@ -402,8 +439,8 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const added = yield* sql<{
       id: string;
-    }>`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json,attachments_json,uploads_json,reply_to_id)
-        VALUES(${input.id},${input.roomId},${now},${encodeAuthor(input.author)},${input.kind},${input.text},${encodeMentions(input.mentions)},${input.attachments?.length ? encodeAttachments(input.attachments) : null},${input.uploads?.length ? encodeUploads(input.uploads) : null},${input.replyToId ?? null})
+    }>`INSERT INTO collaboration_messages(id,room_id,created_at,author_json,kind,text,mentions_json,attachments_json,uploads_json,reply_to_id,activity_json)
+        VALUES(${input.id},${input.roomId},${now},${encodeAuthor(input.author)},${input.kind},${input.text},${encodeMentions(input.mentions)},${input.attachments?.length ? encodeAttachments(input.attachments) : null},${input.uploads?.length ? encodeUploads(input.uploads) : null},${input.replyToId ?? null},${input.activity?.length ? encodeActivity(input.activity) : null})
         ON CONFLICT(id) DO NOTHING RETURNING id`;
     if (added.length) {
       if (input.author.kind === "user") {
@@ -444,6 +481,7 @@ const make = Effect.gen(function* () {
   const nextDelivery = Effect.fn("CollaborationStore.nextDelivery")(function* (
     skipEnvironment?: EnvironmentId,
     busyRooms: readonly string[] = [],
+    busyMembers: readonly string[] = [],
   ) {
     const [row] =
       yield* sql<DeliveryRow>`SELECT d.id,d.message_id AS messageId,d.member_id AS memberId,m.room_id AS roomId,d.state,d.input_json AS inputJson
@@ -451,12 +489,13 @@ const make = Effect.gen(function* () {
       WHERE d.state IN ('pending','sending') AND m.removed_at IS NULL AND m.mode!='paused' AND r.archived=0
       AND ${skipEnvironment === undefined ? sql`1` : sql`m.environment_id!=${skipEnvironment}`}
       AND ${busyRooms.length === 0 ? sql`1` : sql`r.id NOT IN ${sql.in(busyRooms)}`}
+      AND ${busyMembers.length === 0 ? sql`1` : sql`m.id NOT IN ${sql.in(busyMembers)}`}
       ORDER BY d.created_at,d.rowid LIMIT 1`;
     return row ?? null;
   });
   const getMessage = Effect.fn("CollaborationStore.getMessage")(function* (id: string) {
     const [row] =
-      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments,uploads_json AS uploads,reply_to_id AS replyToId
+      yield* sql<MessageRow>`SELECT id,room_id AS roomId,ordinal,created_at AS at,author_json AS author,kind,text,mentions_json AS mentions,attachments_json AS attachments,uploads_json AS uploads,reply_to_id AS replyToId,activity_json AS activity
       FROM collaboration_messages WHERE id=${id}`;
     if (!row) return yield* collaborationFailure("missing", "Message no longer exists.");
     return message(row);
@@ -520,17 +559,19 @@ const make = Effect.gen(function* () {
     name: string;
     agent: CollaborationAgentRef;
     text?: string | undefined;
+    activity?: ReadonlyArray<CollaborationWorkStep> | undefined;
   }) {
     yield* setDelivery(entry.id, "cancelled");
     yield* resetInactiveMembers(entry.roomId);
-    if (entry.text?.trim())
+    if (entry.text?.trim() || entry.activity?.length)
       yield* addMessage({
         id: yield* collaborationId("bot-reply", entry.id),
         roomId: entry.roomId,
         author: { kind: "bot", memberId: entry.memberId, name: entry.name, agent: entry.agent },
         kind: "chat",
-        text: entry.text,
+        text: entry.text ?? "",
         mentions: [],
+        ...(entry.activity?.length && { activity: [...entry.activity] }),
       });
     yield* addMessage({
       id: yield* collaborationId("stopped", entry.id),

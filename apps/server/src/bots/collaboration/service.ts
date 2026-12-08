@@ -114,7 +114,7 @@ const make = Effect.gen(function* () {
   const titlingRooms = new Set<string>();
   const lock = yield* Semaphore.make(1);
   const wake = yield* Queue.dropping<void>(1);
-  const busyRooms = new Set<string>();
+  const busyMembers = new Set<string>();
   const gate = settings.getSettings.pipe(
     Effect.mapError(() => collaborationFailure("forbidden", "Enable Bots to use collaboration.")),
     Effect.flatMap((s) =>
@@ -1046,6 +1046,15 @@ const make = Effect.gen(function* () {
       agent: recipient.agent,
       name: recipient.name,
     };
+    const startedAt = yield* Clock.currentTimeMillis;
+    yield* store.setProgress(row.id, current.id, {
+      id: messageId,
+      author,
+      text: "",
+      startedAt,
+      activityAt: startedAt,
+      ...(local && "stop" in channel && channel.stop === true && { canStop: true }),
+    });
     const target = { deliveryId: row.id, roomId: current.id, agentId: recipient.agent.agentId };
     const progress: Effect.Effect<DiscussionProgress, CollaborationError> = local
       ? openClaw
@@ -1073,9 +1082,14 @@ const make = Effect.gen(function* () {
               id: messageId,
               author,
               text: value.text,
-              ...(value.startedAt !== undefined && { startedAt: value.startedAt }),
+              ...(value.startedAt !== undefined ? { startedAt: value.startedAt } : { startedAt }),
               ...(value.activityAt !== undefined && { activityAt: value.activityAt }),
               ...(value.tool && { tool: value.tool }),
+              ...(value.thinking && { thinking: value.thinking }),
+              ...(value.thinkingEndedAt !== undefined && {
+                thinkingEndedAt: value.thinkingEndedAt,
+              }),
+              ...(value.activity?.length && { activity: value.activity }),
               ...(value.canStop === true && { canStop: true }),
             })
           : Effect.void,
@@ -1166,6 +1180,7 @@ const make = Effect.gen(function* () {
             return null;
           }
           yield* store.recordSession(recipient.id, value.sessionKey, value.sessionId);
+          const runActivity = "activity" in value ? value.activity : undefined;
           if (value.stopped) {
             yield* store.finishStopped({
               id: row.id,
@@ -1174,6 +1189,7 @@ const make = Effect.gen(function* () {
               name: recipient.name,
               agent: recipient.agent,
               text: value.text,
+              ...(runActivity?.length && { activity: runActivity }),
             });
             return null;
           }
@@ -1190,7 +1206,7 @@ const make = Effect.gen(function* () {
             });
             return null;
           }
-          if (value.text.trim() || value.attachments?.length) {
+          if (value.text.trim() || value.attachments?.length || runActivity?.length) {
             const text = value.text.trim();
             const mentions = resolveCollaborationMentions(text, updated.members);
             const added = yield* store.addMessage({
@@ -1201,6 +1217,7 @@ const make = Effect.gen(function* () {
               text,
               mentions,
               ...(value.attachments?.length && { attachments: value.attachments }),
+              ...(runActivity?.length && { activity: [...runActivity] }),
             });
             const recipients = discussionRecipients(updated, mentions, recipient.id);
             if (added && recipients.length > 0) {
@@ -1250,18 +1267,20 @@ const make = Effect.gen(function* () {
   const drain = Effect.gen(function* () {
     yield* gate;
     if (channel.state !== "ready") yield* updateChannel;
-    // Preserve one ordered stream per chat without making unrelated rooms wait for a model turn.
-    while (busyRooms.size < 4) {
-      const row = yield* store.nextDelivery(channel.state === "ready" ? undefined : environmentId, [
-        ...busyRooms,
-      ]);
+    // Allow distinct Bot members (including multiple Bots in the same room) to reason concurrently while serializing each member's own native session.
+    while (busyMembers.size < 6) {
+      const row = yield* store.nextDelivery(
+        channel.state === "ready" ? undefined : environmentId,
+        [],
+        [...busyMembers],
+      );
       if (!row) return;
-      busyRooms.add(row.roomId);
+      busyMembers.add(row.memberId);
       yield* processDelivery(row).pipe(
         Effect.ensuring(store.clearProgress(row.id).pipe(Effect.andThen(store.changed))),
         Effect.ensuring(
           Effect.sync(() => {
-            busyRooms.delete(row.roomId);
+            busyMembers.delete(row.memberId);
           }),
         ),
         Effect.tap(() => Queue.offer(wake, undefined)),

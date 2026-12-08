@@ -172,7 +172,11 @@ export interface OpenClawMessageDraft {
   readonly text: string;
   readonly requestId: string;
   readonly sessionId: string | null;
-  readonly reply?: { readonly id: string; readonly preview: string };
+  readonly reply?: {
+    readonly id: string;
+    readonly preview: string;
+    readonly author?: string | undefined;
+  };
 }
 
 type AttachmentChoice = { id: string; name: string; preview?: string } & (
@@ -196,7 +200,7 @@ export function openClawComposerCommandMatches(value: string, controls: boolean)
     : [];
 }
 export const openClawChatViewOptions = Atom.family((_key: string) =>
-  Atom.make<OpenClawChatViewOptions>({ layout: "document", activityMode: "compact" }).pipe(
+  Atom.make<OpenClawChatViewOptions>({ layout: "bubbles", activityMode: "compact" }).pipe(
     Atom.keepAlive,
   ),
 );

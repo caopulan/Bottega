@@ -16,7 +16,7 @@ Send text, attach a file, paste or drop an image on desktop, or choose a photo o
 
 While the assistant is working, the composer uses your preference to queue a follow-up or steer the current turn when supported. **Stop** interrupts that turn and pauses messages still waiting in Bottega. Send a new message or choose **Resume thread** to continue the queue. You can edit, reorder or remove messages while Bottega holds them.
 
-The model and thinking controls apply to the current conversation. **Use agent default** clears an override. Setting a new default for the assistant is a separate administrator action. Supported thinking levels, context usage and compaction come from the Gateway. The conversation view controls the message layout and how much tool activity is visible. When a bot asks for approval, review the action and choose one of the decisions the Gateway offered for that request.
+The model and thinking controls apply to the current conversation. **Use agent default** clears an override. Setting a new default for the assistant is a separate administrator action. Supported thinking levels, context usage and compaction come from the Gateway. The conversation view controls how much tool activity is visible. When a bot asks for approval, review the action and choose one of the decisions the Gateway offered for that request.
 
 ## Work together in a room
 

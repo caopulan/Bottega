@@ -49,6 +49,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             text={messageText}
             renderInsights
             previewMarkdownFences
+            previewHtmlFences
             cwd={ctx.markdownCwd}
             agentDirectories={() =>
               ctx.threadRef && row.projectedItem

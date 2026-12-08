@@ -10,7 +10,15 @@ import {
 } from "@renaissancemind/client-runtime/openClawTranscript";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { AudioLinesIcon, FileIcon, FileWarningIcon, ImageIcon, VideoIcon } from "lucide-react";
+import {
+  AudioLinesIcon,
+  FileIcon,
+  FileWarningIcon,
+  GlobeIcon,
+  ImageIcon,
+  Maximize2Icon,
+  VideoIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import { assetEnvironment } from "~/state/assets";
@@ -26,6 +34,7 @@ import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { ExpandedImageDialog } from "../../chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "../../chat/ExpandedImagePreview";
 import { AttachmentFilePreview } from "../../files/AttachmentFilePreview";
+import { HtmlRenderDocument } from "../../files/BrowserDocumentFrame";
 
 const mediaIcons = {
   image: ImageIcon,
@@ -53,6 +62,14 @@ function FileLabel({ part }: { part: BotMediaPart }) {
 
 type Load = (part: BotMediaPart) => Promise<BotMediaSource | null>;
 
+function isInlineHtmlPart(part: BotMediaPart): boolean {
+  return (
+    part.type === "file" &&
+    part.reference?.kind !== "external" &&
+    (part.mimeType?.toLowerCase().includes("text/html") === true || /\.html?$/iu.test(part.name))
+  );
+}
+
 function MediaTile({
   part,
   load,
@@ -71,8 +88,10 @@ function MediaTile({
   const [source, setSource] = useState<BotMediaSource | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [htmlHeight, setHtmlHeight] = useState(280);
   const element = useRef<HTMLDivElement>(null);
-  const media = part.type === "image" || part.type === "video" || part.type === "audio";
+  const htmlDoc = isInlineHtmlPart(part);
+  const media = part.type === "image" || part.type === "video" || part.type === "audio" || htmlDoc;
   const getSource = useStableCallback(() => load(part));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sign media when it approaches the scroll viewport
   useEffect(() => {
@@ -164,6 +183,33 @@ function MediaTile({
           onError={error}
           className="max-h-80 w-full rounded-lg bg-black"
         />
+      ) : inline && htmlDoc && !source.external ? (
+        <div className="overflow-hidden rounded-xl border border-border/75 bg-card">
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-3 py-1.5 text-xs">
+            <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground/90">
+              <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{part.name}</span>
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={gt("Open {name}", { name: part.name })}
+              onClick={() => void show()}
+            >
+              <Maximize2Icon className="size-3" />
+            </Button>
+          </div>
+          <div style={{ height: Math.max(140, Math.min(480, htmlHeight)) }}>
+            <HtmlRenderDocument
+              src={source.url}
+              title={part.name}
+              className="block size-full"
+              containScroll
+              onContentHeight={(measured) => setHtmlHeight(measured)}
+            />
+          </div>
+        </div>
       ) : (
         <Button
           variant="outline"

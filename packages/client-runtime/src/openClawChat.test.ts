@@ -12,10 +12,12 @@ import { AtomRegistry } from "effect/reactivity";
 import { mFallback } from "gt-i18n";
 import {
   collaborationTranscriptMessages,
+  openClawConversationTurns,
   openClawHistoryRows,
   openClawTimelineBlocks,
   openClawAttachmentDownload,
   openClawAttachmentRequest,
+  summarizeBotQuoteText,
   timelineWithLiveReplies,
 } from "./openClawTranscript.ts";
 import {
@@ -817,4 +819,130 @@ it("applies T3-managed sidebar titles to independent OpenClaw conversations with
   );
   expect(rows.find((row) => row.key === mainKey)?.title).toBe("main");
   expect(rows.find((row) => row.key === chatKey)?.title).toBe("Generated short title");
+});
+
+it("groups a Bot run's intermediate reasoning, tools, and live stream inside one turn below its header", () => {
+  const messages = timelineWithLiveReplies(
+    [
+      { id: "u1", role: "user", at: 1000, text: "Check my flights and hotels" },
+      {
+        id: "r1",
+        role: "assistant",
+        runId: "run-1",
+        at: 2000,
+        text: "Checking mailbox accounts first",
+        presentation: { kind: "reasoning" },
+      },
+      {
+        id: "t1",
+        role: "tool",
+        runId: "run-1",
+        at: 5000,
+        text: "5 accounts",
+        presentation: { kind: "tool", title: "Mailbridge Mail List Accounts", status: "completed" },
+      },
+    ],
+    [
+      {
+        runId: "run-1",
+        text: "",
+        startedAt: 1500,
+        activity: [{ kind: "tool", id: "tool-live", name: "mailbridge__mail_list_messages" }],
+      },
+    ],
+    ["run-1"],
+  );
+  const items = openClawConversationTurns(messages, "showAll", mFallback);
+  expect(items.map((item) => item.kind)).toEqual(["user", "bot-turn"]);
+  const turn = items[1]?.kind === "bot-turn" ? items[1].turn : null;
+  expect(turn).not.toBeNull();
+  expect(turn?.streamingMessage?.liveTool).toBe("mailbridge__mail_list_messages");
+  const workEntries = turn?.segments.flatMap((s) => (s.kind === "work" ? s.entries : []));
+  expect(workEntries?.map((entry) => entry.message.id)).toEqual(["r1", "t1"]);
+});
+
+it("projects concurrent collaboration room Bots with live intermediate activity and keeps user messages distinct", () => {
+  const environmentId = EnvironmentId.make("local");
+  const plannerAgent = { environmentId, bindingId: "gateway", agentId: "planner" };
+  const reviewerAgent = { environmentId, bindingId: "gateway", agentId: "reviewer" };
+  const projected = collaborationTranscriptMessages(
+    [
+      {
+        id: "m-user",
+        roomId: "room-1",
+        ordinal: 1,
+        at: 1000,
+        author: { kind: "user", name: "You" },
+        kind: "chat",
+        text: "@all analyze the release",
+        mentions: ["planner", "reviewer"],
+      },
+    ],
+    environmentId,
+    [
+      {
+        id: "live-planner",
+        author: { kind: "bot", memberId: "planner", agent: plannerAgent, name: "Planner" },
+        text: "",
+        startedAt: 1200,
+        thinking: "Inspecting release milestones",
+        tool: "read_file",
+        canStop: true,
+        activity: [
+          {
+            id: "step-1",
+            at: 1300,
+            kind: "tool",
+            title: "List Milestones",
+            status: "completed",
+            text: "Found 3 milestones",
+          },
+        ],
+      },
+      {
+        id: "live-reviewer",
+        author: { kind: "bot", memberId: "reviewer", agent: reviewerAgent, name: "Reviewer" },
+        text: "Preliminary diff check looks clean.",
+        startedAt: 1250,
+        canStop: true,
+      },
+    ],
+  );
+  const items = openClawConversationTurns(projected, "showAll", mFallback);
+  expect(items.map((item) => item.kind)).toEqual(["user", "bot-turn", "bot-turn"]);
+  const plannerTurn = items[1]?.kind === "bot-turn" ? items[1].turn : null;
+  const reviewerTurn = items[2]?.kind === "bot-turn" ? items[2].turn : null;
+  expect(plannerTurn?.senderLabel).toBe("Planner");
+  expect(plannerTurn?.canStop).toBe(true);
+  const plannerWork = plannerTurn?.segments.flatMap((s) => (s.kind === "work" ? s.entries : []));
+  expect(plannerWork?.map((w) => w.view.title)).toEqual(["List Milestones"]);
+  expect(plannerTurn?.streamingMessage?.liveTool).toBe("read_file");
+  expect(reviewerTurn?.senderLabel).toBe("Reviewer");
+  const reviewerMessages = reviewerTurn?.segments.flatMap((s) =>
+    s.kind === "message" ? [s.message.text] : [],
+  );
+  expect(reviewerMessages).toEqual(["Preliminary diff check looks clean."]);
+});
+
+it("cleans Markdown, code fences, and links into concise single-line quote summaries", () => {
+  expect(
+    summarizeBotQuoteText(
+      {
+        text: "# **Flight Summary**\n\nCheck [Itinerary](https://example.com) and:\n```html\n<div>Chart</div>\n```\nConfirmed.",
+      },
+      "Earlier message",
+    ),
+  ).toBe("Flight Summary Check Itinerary and: [html] Confirmed.");
+  expect(
+    summarizeBotQuoteText(
+      {
+        text: "",
+        presentation: {
+          kind: "content",
+          parts: [{ type: "file", name: "dashboard.html", mimeType: "text/html" }],
+        },
+      },
+      "Earlier message",
+    ),
+  ).toBe("dashboard.html");
 });

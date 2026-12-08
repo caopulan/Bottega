@@ -1,6 +1,8 @@
 import { FetchHttpClient, HttpClient } from "effect/http";
 import {
   type ChatAttachment,
+  type CollaborationWorkStep,
+  type OpenClawChat,
   type PrivateBotPushAvatar,
   type ProjectId,
   isOpenClawIndependentChatKey,
@@ -157,6 +159,51 @@ const inputUpdate = (e: GatewayEvent) =>
   e.event.startsWith("plugin.approval.") ||
   e.event.startsWith("openclaw.approval.");
 const serverUpdate = (e: GatewayEvent) => e.event === "t3.connection" || e.event === "t3.resync";
+
+function extractRoomRunActivity(chat: typeof OpenClawChat.Type, runId: string) {
+  const activity = chat.messages
+    .flatMap((m): CollaborationWorkStep[] => {
+      if (m.runId !== runId || !m.id.trim()) return [];
+      if (m.presentation?.kind === "tool" || m.role === "tool") {
+        const tool = m.presentation?.kind === "tool" ? m.presentation : undefined;
+        return [
+          {
+            id: m.id.slice(0, 256),
+            ...(m.at > 0 && { at: m.at }),
+            kind: "tool",
+            text: m.text.slice(0, 8192),
+            ...(tool?.title && { title: tool.title.slice(0, 512) }),
+            ...(tool?.status && { status: tool.status }),
+            ...(tool?.command && { command: tool.command.slice(0, 4096) }),
+            ...(tool?.filePath && { filePath: tool.filePath.slice(0, 1024) }),
+            ...(tool?.exitCode !== undefined && { exitCode: tool.exitCode }),
+            ...(tool?.childSessionKey && { childSessionKey: tool.childSessionKey.slice(0, 1024) }),
+          },
+        ];
+      }
+      if (m.presentation?.kind === "reasoning" || m.presentation?.kind === "commentary") {
+        return [
+          {
+            id: m.id.slice(0, 256),
+            ...(m.at > 0 && { at: m.at }),
+            kind: m.presentation.kind,
+            text: m.text.slice(0, 8192),
+          },
+        ];
+      }
+      return [];
+    })
+    .slice(-128);
+  const live = chat.liveReplies.find((reply) => reply.runId === runId);
+  const thinking = live?.activity?.findLast((entry) => entry.kind === "thinking")?.text;
+  const liveTool = live?.activity?.findLast((entry) => entry.kind === "tool")?.name;
+  return {
+    activity,
+    ...(thinking && { thinking: thinking.slice(0, 4096) }),
+    ...(live?.thinkingEndedAt !== undefined && { thinkingEndedAt: live.thinkingEndedAt }),
+    ...(liveTool && { liveTool: liveTool.slice(0, 128) }),
+  };
+}
 
 const make = Effect.gen(function* () {
   const secrets = yield* Secrets.ServerSecretStore;
@@ -1132,7 +1179,21 @@ const make = Effect.gen(function* () {
         return null;
     }
     const a = yield* selected(bindingId);
-    const raw = yield* remote(() => a.gateway.request("t3.collaboration.progress", target));
+    const sessionKey = `agent:${target.agentId}:t3:group:${target.roomId}`;
+    const [raw, nativeChat] = yield* Effect.all(
+      [
+        remote(() => a.gateway.request("t3.collaboration.progress", target)),
+        owner === undefined
+          ? remote(() =>
+              a.operations.chat(
+                { bindingId, agentId: target.agentId, sessionKey, limit: 40 },
+                false,
+              ),
+            ).pipe(Effect.orElseSucceed(() => null))
+          : Effect.succeed(null),
+      ],
+      { concurrency: 2 },
+    );
     const value = yield* decodeDiscussionProgress(raw).pipe(
       Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
     );
@@ -1143,7 +1204,16 @@ const make = Effect.gen(function* () {
         value.agentId !== target.agentId)
     )
       return yield* new OpenClawError({ reason: "conflict" });
-    return value;
+    if (!value || !nativeChat) return value;
+    const liveRun = extractRoomRunActivity(nativeChat, target.deliveryId);
+    const activeTool = value.tool ?? liveRun.liveTool;
+    return {
+      ...value,
+      ...(activeTool && { tool: activeTool }),
+      ...(liveRun.thinking && { thinking: liveRun.thinking }),
+      ...(liveRun.thinkingEndedAt !== undefined && { thinkingEndedAt: liveRun.thinkingEndedAt }),
+      ...(liveRun.activity.length > 0 && { activity: liveRun.activity }),
+    };
   });
   const stopDiscussion = Effect.fn("OpenClawBots.stopDiscussion")(function* (
     bindingId: string,
@@ -1206,6 +1276,10 @@ const make = Effect.gen(function* () {
         });
     }
     // The native write is still admitted once and returns its terminal receipt.
+    const watchRelease =
+      owner === undefined
+        ? a.gateway.watchSession(input.agentId, `agent:${input.agentId}:t3:group:${input.roomId}`)
+        : undefined;
     const result = yield* remote(() =>
       a.gateway.request(
         policy === "agent-tools" ? "t3.collaboration.chat" : "t3.collaboration.discuss",
@@ -1215,6 +1289,7 @@ const make = Effect.gen(function* () {
     ).pipe(
       Effect.ensuring(
         Effect.sync(() => {
+          watchRelease?.();
           const entry = peerDiscussions.get(input.deliveryId);
           if (owner !== undefined && entry?.owner === owner && --entry.count === 0)
             peerDiscussions.delete(input.deliveryId);
@@ -1271,33 +1346,41 @@ const make = Effect.gen(function* () {
       ),
       Effect.orElseSucceed((): OpenClawMediaPart[] => []),
     );
-    const nativeParts = yield* remote(() =>
+    const nativeRun = yield* remote(() =>
       a.operations.chat(
         {
           bindingId,
           agentId: decoded.agentId,
           sessionKey: decoded.sessionKey,
-          limit: 16,
+          limit: 40,
         },
         false,
       ),
     ).pipe(
-      Effect.map((chat) =>
-        (chat.sessionId === decoded.sessionId ? chat.messages : []).flatMap(
-          (message): OpenClawMediaPart[] =>
-            message.runId === input.deliveryId &&
-            message.role === "assistant" &&
-            message.presentation?.kind === "content"
-              ? message.presentation.parts.filter(
-                  (part): part is OpenClawMediaPart => part.type !== "text",
-                )
-              : [],
-        ),
-      ),
-      Effect.orElseSucceed((): OpenClawMediaPart[] => []),
+      Effect.map((chat) => {
+        const scoped = chat.sessionId === decoded.sessionId ? chat : null;
+        const parts = (scoped?.messages ?? []).flatMap((message): OpenClawMediaPart[] =>
+          message.runId === input.deliveryId &&
+          message.role === "assistant" &&
+          message.presentation?.kind === "content"
+            ? message.presentation.parts.filter(
+                (part): part is OpenClawMediaPart => part.type !== "text",
+              )
+            : [],
+        );
+        const activity =
+          scoped && policy === "agent-tools" && owner === undefined
+            ? extractRoomRunActivity(scoped, input.deliveryId).activity
+            : [];
+        return { parts, activity };
+      }),
+      Effect.orElseSucceed(() => ({
+        parts: [] as OpenClawMediaPart[],
+        activity: [] as CollaborationWorkStep[],
+      })),
     );
     const byReference = new Map<string, OpenClawMediaPart>();
-    for (const part of [...nativeParts, ...files, ...(decoded.attachments ?? [])]) {
+    for (const part of [...nativeRun.parts, ...files, ...(decoded.attachments ?? [])]) {
       const ref = part.reference;
       const key =
         ref?.kind === "artifact"
@@ -1310,7 +1393,10 @@ const make = Effect.gen(function* () {
       if (!byReference.has(key)) byReference.set(key, part);
     }
     const attachments = [...byReference.values()].slice(0, 32);
-    return attachments.length ? { ...decoded, attachments } : decoded;
+    const withAttachments = attachments.length ? { ...decoded, attachments } : decoded;
+    return withAttachments.policy === "agent-tools" && nativeRun.activity.length > 0
+      ? { ...withAttachments, activity: nativeRun.activity }
+      : withAttachments;
   });
   const discuss = Effect.fn("OpenClawBots.discuss")(function* (
     bindingId: string,

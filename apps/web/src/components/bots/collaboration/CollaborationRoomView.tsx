@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent } from "react";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
-import { RoomActivity, RoomMemberModel } from "./RoomActivity";
+import { RoomMemberModel, RoomTurnAttention } from "./RoomActivity";
 import {
   collaborationAgentKey,
   collaborationRoomAvatars,
@@ -650,9 +650,30 @@ function CollaborationRoomConversation(props: {
                         ? (message) => {
                             setPages([]);
                             setReply(message);
+                            const member = message.participantId
+                              ? room?.members.find((m) => m.id === message.participantId)
+                              : undefined;
+                            mentionComposer.current?.focusReply(member);
                           }
                         : undefined
                     }
+                    onStopMember={
+                      !room?.archived && command.allowed && command.online && !command.busy
+                        ? (memberId) =>
+                            void command.submit({
+                              kind: "stop",
+                              roomId,
+                              memberId,
+                              requestId: randomUUID(),
+                            })
+                        : undefined
+                    }
+                    renderTurnAttention={(turn) => {
+                      if (!turn.streamingMessage || !turn.participantId) return null;
+                      const member = room?.members.find((m) => m.id === turn.participantId);
+                      if (!member) return null;
+                      return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
+                    }}
                     onInspect={() => {
                       following.current = false;
                     }}
@@ -685,22 +706,17 @@ function CollaborationRoomConversation(props: {
             </div>
           </div>
 
-          {before === undefined &&
-            snapshot?.liveReplies?.map((reply) => (
-              <RoomActivity
-                key={reply.id}
-                env={env}
-                roomId={roomId}
-                reply={reply}
-                canStop={reply.canStop === true}
-              />
-            ))}
           {room && (
             <CollaborationMentionComposer
               ref={mentionComposer}
               participantAvatars={avatars}
               reply={reply}
               cancelReply={() => setReply(null)}
+              onRevealReply={(id) =>
+                void revealReply(id).catch(() =>
+                  setReplyStatus(gt("Original message is unavailable.")),
+                )
+              }
               env={env}
               room={room}
               available={!live.error}

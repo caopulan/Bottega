@@ -416,3 +416,134 @@ it("displays image attachments inline and opens their gallery", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Open Second diagram" }));
   await expect.element(page.getByRole("dialog")).toBeVisible();
 });
+
+it("renders the Bot author header above its run activity and folds completed and live steps into one turn card", async () => {
+  await using screen = await render(
+    <OpenClawTranscript
+      botLabel="OpenClaw"
+      activeRunIds={["run-mail"]}
+      messages={[
+        {
+          id: "u1",
+          role: "user",
+          at: 1000,
+          text: "Check my flight and hotel bookings",
+        },
+        {
+          id: "r1",
+          role: "assistant",
+          runId: "run-mail",
+          at: 2000,
+          text: "Scanning connected mailboxes",
+          presentation: { kind: "reasoning" },
+        },
+        {
+          id: "t1",
+          role: "tool",
+          runId: "run-mail",
+          at: 4000,
+          text: "5 accounts",
+          presentation: {
+            kind: "tool",
+            title: "Mailbridge Mail List Accounts",
+            status: "completed",
+          },
+        },
+      ]}
+      liveReplies={[
+        {
+          runId: "run-mail",
+          text: "",
+          startedAt: 1500,
+          activity: [{ kind: "tool", id: "tool-live", name: "mailbridge__mail_list_messages" }],
+        },
+      ]}
+    />,
+  );
+  const authorHeading = [...screen.container.querySelectorAll("span.font-semibold")].find(
+    (el) => el.textContent === "OpenClaw",
+  )!;
+  expect(authorHeading).toBeDefined();
+  const activityButton = screen.getByRole("button", { name: /Run activity/i }).element();
+  expect(
+    authorHeading.compareDocumentPosition(activityButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await expect.element(screen.getByText("Mailbridge Mail List Accounts")).toBeVisible();
+  await expect.element(screen.getByText(/mailbridge__mail_list_messages/)).toBeVisible();
+});
+
+it("renders concurrent room Bots with live intermediate activity and per-Bot stop controls alongside sandboxed HTML previews", async () => {
+  const environmentId = EnvironmentId.make("room-test");
+  const stopped: string[] = [];
+  const plannerAgent = { environmentId, bindingId: "gateway", agentId: "planner" };
+  const reviewerAgent = { environmentId, bindingId: "gateway", agentId: "reviewer" };
+  await using screen = await render(
+    <OpenClawTranscript
+      layout="room"
+      onStopMember={(memberId) => stopped.push(memberId)}
+      messages={collaborationTranscriptMessages(
+        [
+          {
+            id: "u-room",
+            roomId: "room",
+            ordinal: 1,
+            at: 1000,
+            author: { kind: "user", name: "You" },
+            kind: "chat",
+            text: "Build an interactive summary",
+            mentions: ["planner", "reviewer"],
+          },
+          {
+            id: "bot-chart",
+            roomId: "room",
+            ordinal: 2,
+            at: 2000,
+            author: { kind: "bot", memberId: "planner", agent: plannerAgent, name: "Planner" },
+            kind: "chat",
+            text: 'Here is the chart:\n```html\n<!doctype html>\n<style>body{font-family:sans-serif}</style>\n<div id="viz">Flight Timeline</div>\n```',
+            mentions: [],
+          },
+        ],
+        environmentId,
+        [
+          {
+            id: "live-1",
+            author: { kind: "bot", memberId: "planner", agent: plannerAgent, name: "Planner" },
+            text: "",
+            startedAt: 3000,
+            tool: "query_calendar",
+            canStop: true,
+            activity: [
+              {
+                id: "step-a",
+                at: 3100,
+                kind: "tool",
+                title: "Fetch Flights",
+                status: "completed",
+                text: "done",
+              },
+            ],
+          },
+          {
+            id: "live-2",
+            author: { kind: "bot", memberId: "reviewer", agent: reviewerAgent, name: "Reviewer" },
+            text: "",
+            startedAt: 3050,
+            thinking: "Verifying timezone offsets",
+            canStop: true,
+          },
+        ],
+      )}
+    />,
+  );
+  const iframe = screen.container.querySelector("iframe");
+  expect(iframe).not.toBeNull();
+  expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts");
+  await userEvent.click(screen.getByRole("button", { name: "Show HTML source" }));
+  await expect.element(screen.getByRole("button", { name: "Preview HTML" })).toBeVisible();
+
+  await expect.element(screen.getByText("Fetch Flights")).toBeVisible();
+  await expect.element(screen.getByText("Verifying timezone offsets")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Stop Reviewer" }));
+  expect(stopped).toEqual(["reviewer"]);
+});

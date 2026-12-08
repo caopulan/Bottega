@@ -519,3 +519,68 @@ it.effect("promotes an attached room to a top-level project room and protects ma
     assert.equal((yield* store.getProposal("worker-room", "prop-1"))?.state, "cancelled");
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "allows multiple Bots in the same room to claim deliveries concurrently and persists run activity",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* CollaborationStore;
+      yield* store.createRoom({
+        id: "multi",
+        title: "Parallel room",
+        projectId,
+        workerThreadId: null,
+      });
+      const planner = yield* store.upsertMember("multi", agent("planner"), "Planner", "mention");
+      const reviewer = yield* store.upsertMember("multi", agent("reviewer"), "Reviewer", "mention");
+      yield* store.addMessage({
+        id: "prompt",
+        roomId: "multi",
+        author: { kind: "user", name: "You" },
+        kind: "chat",
+        text: "@Planner @Reviewer collaborate",
+        mentions: [planner, reviewer],
+      });
+      yield* store.enqueue("prompt", [planner, reviewer]);
+      const first = yield* store.nextDelivery(undefined, [], []);
+      assert.isNotNull(first);
+      if (!first) return;
+      const second = yield* store.nextDelivery(undefined, [], [first.memberId]);
+      assert.isNotNull(second);
+      if (!second) return;
+      assert.equal(first.roomId, "multi");
+      assert.equal(second.roomId, "multi");
+      assert.notEqual(first.memberId, second.memberId);
+      assert.isNull(yield* store.nextDelivery(undefined, [], [first.memberId, second.memberId]));
+
+      const activity = [
+        {
+          id: "step-reasoning",
+          at: 100,
+          kind: "reasoning" as const,
+          text: "Analyzing architecture",
+        },
+        {
+          id: "step-tool",
+          at: 200,
+          kind: "tool" as const,
+          title: "Read File",
+          status: "completed" as const,
+          text: "ok",
+        },
+      ];
+      yield* store.addMessage({
+        id: "planner-reply",
+        roomId: "multi",
+        author: { kind: "bot", memberId: planner, agent: agent("planner"), name: "Planner" },
+        kind: "chat",
+        text: "Here is the plan.",
+        mentions: [],
+        activity,
+      });
+      const saved = (yield* store.snapshot({ roomId: "multi" })).messages.find(
+        (entry) => entry.id === "planner-reply",
+      );
+      assert.deepEqual(saved?.activity, activity);
+    }).pipe(Effect.provide(layer)),
+);

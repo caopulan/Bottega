@@ -108,6 +108,20 @@ export const CollaborationAuthor = Schema.Union([
     severity: Optional(Schema.Literal("error")),
   }),
 ]);
+export const CollaborationWorkStep = Schema.Struct({
+  id: Id,
+  at: Optional(At),
+  kind: Schema.Literals(["reasoning", "commentary", "tool"]),
+  text: Schema.String.check(Schema.isMaxLength(8192)),
+  title: Optional(Schema.String.check(Schema.isMaxLength(512))),
+  status: Optional(Schema.Literals(["running", "completed", "failed", "blocked", "skipped"])),
+  command: Optional(Schema.String.check(Schema.isMaxLength(4096))),
+  filePath: Optional(Schema.String.check(Schema.isMaxLength(1024))),
+  exitCode: Optional(Schema.Int),
+  childSessionKey: Optional(Schema.String.check(Schema.isMaxLength(1024))),
+});
+export type CollaborationWorkStep = typeof CollaborationWorkStep.Type;
+
 export const CollaborationMessage = Schema.Struct({
   id: Id,
   roomId: Id,
@@ -120,6 +134,7 @@ export const CollaborationMessage = Schema.Struct({
   attachments: Optional(Schema.Array(OpenClawMediaPart)),
   uploads: Optional(Schema.Array(ChatAttachment)),
   replyToId: Optional(Id),
+  activity: Optional(Schema.Array(CollaborationWorkStep).check(Schema.isMaxLength(128))),
 });
 export type CollaborationMessage = typeof CollaborationMessage.Type;
 
@@ -165,6 +180,9 @@ export const CollaborationLiveReply = Schema.Struct({
   startedAt: Optional(Schema.Number),
   activityAt: Optional(Schema.Number),
   tool: Optional(Schema.String),
+  thinking: Optional(Schema.String.check(Schema.isMaxLength(4096))),
+  thinkingEndedAt: Optional(Schema.Number),
+  activity: Optional(Schema.Array(CollaborationWorkStep).check(Schema.isMaxLength(128))),
   canStop: Optional(Schema.Boolean),
 });
 export type CollaborationLiveReply = typeof CollaborationLiveReply.Type;

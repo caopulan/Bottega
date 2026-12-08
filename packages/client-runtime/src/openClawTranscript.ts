@@ -3,6 +3,7 @@ import type {
   CollaborationMember,
   CollaborationMessage,
   CollaborationLiveReply,
+  CollaborationWorkStep,
   ChatAttachment,
   OpenClawAgentAvatar,
   OpenClawAgentRef,
@@ -47,6 +48,7 @@ export interface BotTranscriptOptions {
   readonly activityMode?: BotTranscriptMode | undefined;
   readonly onRevealMessage?: ((id: string) => void) | undefined;
   readonly onReply?: ((message: BotTimelineMessage) => void) | undefined;
+  readonly onStopMember?: ((memberId: string) => void) | undefined;
 }
 
 export function createBotReplyLookup() {
@@ -250,9 +252,63 @@ export type BotTimelineMessage = OpenClawChatMessage & {
   readonly remoteEnvironmentId?: EnvironmentId;
   readonly thinking?: string;
   readonly thinkingEndedAt?: number;
+  readonly canStop?: boolean;
   readonly attachmentTarget?: BotAttachmentTarget;
   readonly uploads?: { environmentId: EnvironmentId; files: readonly ChatAttachment[] };
 };
+
+export function summarizeBotQuoteText(
+  message: Pick<BotTimelineMessage, "text" | "presentation" | "uploads"> | null | undefined,
+  fallback = "",
+): string {
+  if (!message) return fallback;
+  const cleaned = message.text
+    .replace(/```([a-z0-9_-]*)[ \t]*\r?\n([\s\S]*?)```/giu, (_m, lang: string, inner: string) => {
+      const normalized = lang.toLowerCase();
+      if (
+        normalized === "html" ||
+        normalized === "htm" ||
+        normalized === "svg" ||
+        normalized === "mermaid"
+      ) {
+        return `[${normalized}]`;
+      }
+      const firstLine = inner
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .find(Boolean);
+      return firstLine ?? "";
+    })
+    .replace(/`{3,}[a-z0-9_-]*/giu, "")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gmu, "")
+    .replace(/^[ \t]*>[ \t]*/gmu, "")
+    .replace(/!\[([^[\]]*)\]\((?:[^()\s]|\([^()]*\))+\)/gu, (_m, alt: string) => alt || "")
+    .replace(/\[([^[\]]+)\]\((?:[^()\s]|\([^()]*\))+\)/gu, "$1")
+    .replace(/(\x60+)(.+?)\1/gu, "$2")
+    .replace(/(\*\*|__|~~)(.+?)\1/gu, "$2")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .normalize("NFC");
+  if (cleaned) {
+    const chars = Array.from(cleaned);
+    return chars.length > 140 ? chars.slice(0, 139).join("") + "…" : cleaned;
+  }
+  const uploadName = message.uploads?.files[0]?.name;
+  if (uploadName) return uploadName;
+  if (message.presentation?.kind === "content") {
+    const media = message.presentation.parts.find((part) => part.type !== "text");
+    if (media?.name) return media.name;
+  }
+  return fallback;
+}
+
+export function botMessageAuthorName(
+  message: Pick<BotTimelineMessage, "role" | "senderLabel">,
+  userLabel: string,
+  botLabel?: string,
+): string {
+  return message.senderLabel || (message.role === "user" ? userLabel : botLabel || "OpenClaw");
+}
 
 export function timelineWithLiveReplies(
   messages: readonly BotTimelineMessage[],
@@ -542,6 +598,52 @@ export function openClawHistoryRows(
   return visible;
 }
 
+function collaborationWorkStepMessage(
+  step: CollaborationWorkStep,
+  index: number,
+  parent: {
+    readonly id: string;
+    readonly at: number;
+    readonly senderLabel: string;
+    readonly participantId: string;
+    readonly authorAgentId: string;
+    readonly remoteEnvironmentId?: EnvironmentId | undefined;
+    readonly attachmentTarget: BotAttachmentTarget;
+  },
+): BotTimelineMessage {
+  const base = {
+    id: `${parent.id}:work:${index}:${step.id}`,
+    runId: parent.id,
+    at: step.at ?? parent.at,
+    text: step.text,
+    senderLabel: parent.senderLabel,
+    participantId: parent.participantId,
+    authorAgentId: parent.authorAgentId,
+    ...(parent.remoteEnvironmentId && { remoteEnvironmentId: parent.remoteEnvironmentId }),
+    attachmentTarget: parent.attachmentTarget,
+  };
+  if (step.kind === "tool") {
+    return {
+      ...base,
+      role: "tool",
+      presentation: {
+        kind: "tool",
+        title: step.title ?? "",
+        ...(step.status && { status: step.status }),
+        ...(step.command && { command: step.command }),
+        ...(step.filePath && { filePath: step.filePath }),
+        ...(step.exitCode !== undefined && { exitCode: step.exitCode }),
+        ...(step.childSessionKey && { childSessionKey: step.childSessionKey }),
+      },
+    };
+  }
+  return {
+    ...base,
+    role: "assistant",
+    presentation: { kind: step.kind },
+  };
+}
+
 export function collaborationTranscriptMessages(
   messages: readonly CollaborationMessage[],
   environmentId: EnvironmentId,
@@ -549,8 +651,10 @@ export function collaborationTranscriptMessages(
   members: readonly CollaborationMember[] = [],
 ): BotTimelineMessage[] {
   const formatMentions = makeCollaborationMentionFormatter(members);
-  const recorded = messages.map((message): BotTimelineMessage => {
+  const seen = new Set<string>();
+  const recorded = messages.flatMap((message): BotTimelineMessage[] => {
     const { author, id, at } = message;
+    seen.add(id);
     const text = formatMentions(message.text);
     const base = {
       id,
@@ -561,83 +665,135 @@ export function collaborationTranscriptMessages(
       ...(message.uploads?.length && { uploads: { environmentId, files: message.uploads } }),
     };
     if (author.kind === "system" || message.kind === "notice") {
-      return {
-        ...base,
-        role: "system",
-        ...(author.kind === "system" && author.severity === "error"
-          ? { presentation: { kind: "error" as const } }
-          : {}),
-      };
+      return [
+        {
+          ...base,
+          role: "system",
+          ...(author.kind === "system" && author.severity === "error"
+            ? { presentation: { kind: "error" as const } }
+            : {}),
+        },
+      ];
     }
     if (author.kind === "worker") {
       const thread = { environmentId, threadId: author.threadId, title: author.name };
-      return {
-        ...base,
-        role: "system",
-        senderLabel: author.name,
-        origin:
-          message.kind === "worker-result"
-            ? { kind: "worker-result", thread }
-            : { kind: "t3-session", via: "mcp", thread },
-      };
+      return [
+        {
+          ...base,
+          role: "system",
+          senderLabel: author.name,
+          origin:
+            message.kind === "worker-result"
+              ? { kind: "worker-result", thread }
+              : { kind: "t3-session", via: "mcp", thread },
+        },
+      ];
     }
     if (author.kind === "bot") {
-      return {
-        ...base,
-        role: "assistant",
-        senderLabel: openClawProjectName({ id: author.agent.agentId, name: author.name }),
-        participantId: author.memberId,
-        authorAgentId: author.agent.agentId,
-        ...(author.agent.environmentId !== environmentId && {
-          remoteEnvironmentId: author.agent.environmentId,
-        }),
-        runId: message.id,
-        attachmentTarget: {
-          ...author.agent,
-          sessionKey: `agent:${author.agent.agentId}:t3:group:${message.roomId}`,
-        },
-        ...(message.attachments?.length && {
-          presentation: {
-            kind: "content",
-            parts: [...(text ? [{ type: "text" as const, text }] : []), ...message.attachments],
-          },
-        }),
+      const senderLabel = openClawProjectName({ id: author.agent.agentId, name: author.name });
+      const remoteEnvironmentId =
+        author.agent.environmentId !== environmentId ? author.agent.environmentId : undefined;
+      const attachmentTarget: BotAttachmentTarget = {
+        ...author.agent,
+        sessionKey: `agent:${author.agent.agentId}:t3:group:${message.roomId}`,
       };
+      const workRows = (message.activity ?? []).map((step, index) =>
+        collaborationWorkStepMessage(step, index, {
+          id: message.id,
+          at,
+          senderLabel,
+          participantId: author.memberId,
+          authorAgentId: author.agent.agentId,
+          remoteEnvironmentId,
+          attachmentTarget,
+        }),
+      );
+      const hasBody = Boolean(text.trim() || message.attachments?.length || !workRows.length);
+      return [
+        ...workRows,
+        ...(hasBody
+          ? [
+              {
+                ...base,
+                role: "assistant" as const,
+                senderLabel,
+                participantId: author.memberId,
+                authorAgentId: author.agent.agentId,
+                ...(remoteEnvironmentId && { remoteEnvironmentId }),
+                runId: message.id,
+                attachmentTarget,
+                ...(message.attachments?.length && {
+                  presentation: {
+                    kind: "content" as const,
+                    parts: [
+                      ...(text ? [{ type: "text" as const, text }] : []),
+                      ...message.attachments,
+                    ],
+                  },
+                }),
+              },
+            ]
+          : []),
+      ];
     }
-    return {
-      ...base,
-      role: "user",
-      ...(author.name !== "You" ? { senderLabel: author.name } : {}),
-    };
+    return [
+      {
+        ...base,
+        role: "user",
+        ...(author.name !== "You" ? { senderLabel: author.name } : {}),
+      },
+    ];
   });
-  const seen = new Set(recorded.map((message) => message.id));
+  const roomId = messages[0]?.roomId ?? "";
   return [
     ...recorded,
-    ...liveReplies.flatMap((reply): BotTimelineMessage[] =>
-      !seen.has(reply.id)
-        ? [
-            {
-              id: reply.id,
-              runId: reply.id,
-              at: 0,
-              role: "assistant",
-              text: formatMentions(reply.text),
-              ...(reply.startedAt != null && { startedAt: reply.startedAt }),
-              ...(reply.tool && { liveTool: reply.tool }),
-              senderLabel: openClawProjectName({
-                id: reply.author.agent.agentId,
-                name: reply.author.name,
-              }),
-              participantId: reply.author.memberId,
-              authorAgentId: reply.author.agent.agentId,
-              ...(reply.author.agent.environmentId !== environmentId && {
-                remoteEnvironmentId: reply.author.agent.environmentId,
-              }),
-              streaming: true,
-            },
-          ]
-        : [],
-    ),
+    ...liveReplies.flatMap((reply): BotTimelineMessage[] => {
+      if (seen.has(reply.id)) return [];
+      const senderLabel = openClawProjectName({
+        id: reply.author.agent.agentId,
+        name: reply.author.name,
+      });
+      const remoteEnvironmentId =
+        reply.author.agent.environmentId !== environmentId
+          ? reply.author.agent.environmentId
+          : undefined;
+      const attachmentTarget: BotAttachmentTarget = {
+        ...reply.author.agent,
+        sessionKey: `agent:${reply.author.agent.agentId}:t3:group:${roomId}`,
+      };
+      const workRows = (reply.activity ?? []).map((step, index) =>
+        collaborationWorkStepMessage(step, index, {
+          id: reply.id,
+          at: step.at ?? 0,
+          senderLabel,
+          participantId: reply.author.memberId,
+          authorAgentId: reply.author.agent.agentId,
+          remoteEnvironmentId,
+          attachmentTarget,
+        }),
+      );
+      return [
+        ...workRows,
+        {
+          id: reply.id,
+          runId: reply.id,
+          at: 0,
+          role: "assistant",
+          text: formatMentions(reply.text),
+          ...(reply.startedAt != null && { startedAt: reply.startedAt }),
+          ...(reply.tool && { liveTool: reply.tool }),
+          ...(reply.thinking && { thinking: reply.thinking }),
+          ...(reply.thinkingEndedAt != null && { thinkingEndedAt: reply.thinkingEndedAt }),
+          ...(reply.canStop === true && { canStop: true }),
+          senderLabel,
+          participantId: reply.author.memberId,
+          authorAgentId: reply.author.agent.agentId,
+          ...(remoteEnvironmentId && { remoteEnvironmentId }),
+          ...(roomId && { attachmentTarget }),
+          streaming: true,
+        },
+      ];
+    }),
   ];
 }
 
@@ -685,6 +841,219 @@ export function openClawTimelineBlocks(
   }
   flush();
   return blocks;
+}
+
+export type OpenClawWorkEntry = WorkRow;
+
+export type OpenClawBotTurnSegment =
+  | {
+      readonly kind: "work";
+      readonly id: string;
+      readonly entries: readonly OpenClawWorkEntry[];
+    }
+  | {
+      readonly kind: "message";
+      readonly message: BotTimelineMessage;
+      readonly view: Extract<OpenClawMessageView, { kind: "message" }>;
+      readonly showMeta: boolean;
+    };
+
+export interface OpenClawBotTurn {
+  readonly id: string;
+  readonly runId: string | undefined;
+  readonly participantId: string | undefined;
+  readonly authorAgentId: string | undefined;
+  readonly senderLabel: string | undefined;
+  readonly remoteEnvironmentId: EnvironmentId | undefined;
+  readonly attachmentTarget: BotAttachmentTarget | undefined;
+  readonly sourceMessageIds: readonly string[];
+  readonly primaryMessage: BotTimelineMessage;
+  readonly replyToId: string | undefined;
+  readonly replyPreview: string | undefined;
+  readonly streamingMessage: BotTimelineMessage | undefined;
+  readonly stopped: boolean;
+  readonly canStop: boolean;
+  readonly segments: readonly OpenClawBotTurnSegment[];
+}
+
+export type OpenClawConversationItem =
+  | {
+      readonly kind: "divider";
+      readonly message: BotTimelineMessage;
+      readonly view: Extract<OpenClawMessageView, { kind: "divider" }>;
+    }
+  | {
+      readonly kind: "event";
+      readonly message: BotTimelineMessage;
+      readonly view: Extract<OpenClawMessageView, { kind: "event" }>;
+    }
+  | {
+      readonly kind: "user";
+      readonly message: BotTimelineMessage;
+      readonly view: Extract<OpenClawMessageView, { kind: "message" }>;
+    }
+  | {
+      readonly kind: "bot-turn";
+      readonly turn: OpenClawBotTurn;
+    };
+
+export function openClawConversationTurns(
+  messages: readonly BotTimelineMessage[],
+  visibility: ToolCallVisibility,
+  resolve: MFunctionType,
+  mode?: BotTranscriptMode,
+): OpenClawConversationItem[] {
+  const items: OpenClawConversationItem[] = [];
+  const usedTurnIds = new Map<string, number>();
+  let active: {
+    id: string;
+    runId: string | undefined;
+    participantId: string | undefined;
+    authorAgentId: string | undefined;
+    senderLabel: string | undefined;
+    remoteEnvironmentId: EnvironmentId | undefined;
+    attachmentTarget: BotAttachmentTarget | undefined;
+    sourceMessageIds: string[];
+    primaryMessage: BotTimelineMessage;
+    replyToId: string | undefined;
+    replyPreview: string | undefined;
+    streamingMessage: BotTimelineMessage | undefined;
+    stopped: boolean;
+    canStop: boolean;
+    segments: OpenClawBotTurnSegment[];
+  } | null = null;
+
+  const flush = () => {
+    if (!active) return;
+    if (active.segments.length > 0 || active.streamingMessage || active.stopped) {
+      items.push({ kind: "bot-turn", turn: active });
+    }
+    active = null;
+  };
+
+  const canJoinTurn = (
+    current: NonNullable<typeof active>,
+    candidate: BotTimelineMessage,
+  ): boolean => {
+    if ((current.participantId ?? "") !== (candidate.participantId ?? "")) return false;
+    if (
+      current.authorAgentId &&
+      candidate.authorAgentId &&
+      current.authorAgentId !== candidate.authorAgentId
+    )
+      return false;
+    if (
+      current.senderLabel &&
+      candidate.senderLabel &&
+      current.senderLabel !== candidate.senderLabel
+    )
+      return false;
+    return (current.runId ?? "") === (candidate.runId ?? "");
+  };
+
+  for (const row of openClawHistoryRows(messages, mode ? "showAll" : visibility, resolve)) {
+    const { message, view } = row;
+    if (view.kind === "divider") {
+      flush();
+      items.push({ kind: "divider", message, view });
+      continue;
+    }
+    if (view.kind === "event") {
+      flush();
+      items.push({ kind: "event", message, view });
+      continue;
+    }
+    if (view.kind === "message" && view.user) {
+      flush();
+      items.push({ kind: "user", message, view });
+      continue;
+    }
+    if (view.kind === "work" && mode === "hidden") continue;
+
+    if (active && !canJoinTurn(active, message)) {
+      flush();
+    }
+    if (!active) {
+      const baseId = message.runId
+        ? `${message.participantId ?? "bot"}:run:${message.runId}`
+        : message.id;
+      const seenCount = usedTurnIds.get(baseId) ?? 0;
+      usedTurnIds.set(baseId, seenCount + 1);
+      active = {
+        id: seenCount === 0 ? baseId : `${baseId}:${seenCount}`,
+        runId: message.runId,
+        participantId: message.participantId,
+        authorAgentId: message.authorAgentId,
+        senderLabel: message.senderLabel,
+        remoteEnvironmentId: message.remoteEnvironmentId,
+        attachmentTarget: message.attachmentTarget,
+        sourceMessageIds: [],
+        primaryMessage: message,
+        replyToId: message.replyToId,
+        replyPreview: message.replyPreview,
+        streamingMessage: undefined,
+        stopped: Boolean(message.stopped),
+        canStop: Boolean(message.canStop),
+        segments: [],
+      };
+    } else {
+      active.authorAgentId ??= message.authorAgentId;
+      active.senderLabel ??= message.senderLabel;
+      active.remoteEnvironmentId ??= message.remoteEnvironmentId;
+      active.attachmentTarget ??= message.attachmentTarget;
+      if (message.stopped) active.stopped = true;
+      if (message.canStop) active.canStop = true;
+    }
+
+    if (message.sourceMessageId && !active.sourceMessageIds.includes(message.sourceMessageId)) {
+      active.sourceMessageIds.push(message.sourceMessageId);
+    }
+
+    if (view.kind === "work") {
+      const last = active.segments.at(-1);
+      if (last?.kind === "work") {
+        active.segments[active.segments.length - 1] = {
+          ...last,
+          entries: [...last.entries, { message, view }],
+        };
+      } else {
+        active.segments.push({
+          kind: "work",
+          id: message.id,
+          entries: [{ message, view }],
+        });
+      }
+      continue;
+    }
+
+    active.primaryMessage = message;
+    if (message.replyToId) {
+      active.replyToId = message.replyToId;
+      active.replyPreview = message.replyPreview;
+    }
+    const hasVisibleContent =
+      Boolean(message.text.trim()) || view.parts.some((part) => part.type !== "text");
+    if (message.streaming) {
+      active.streamingMessage = message;
+      if (hasVisibleContent) {
+        active.segments.push({
+          kind: "message",
+          message,
+          view,
+          showMeta: false,
+        });
+      }
+    } else if (hasVisibleContent || active.segments.length === 0) {
+      active.segments.push({
+        kind: "message",
+        message,
+        view,
+        showMeta: row.showMeta,
+      });
+    }
+  }
+  flush();
+  return items;
 }
 
 export function openClawToolFile(path: string): BotDisplayMedia | null {

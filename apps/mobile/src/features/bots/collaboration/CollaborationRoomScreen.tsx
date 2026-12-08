@@ -1,25 +1,30 @@
 import { useEffect } from "react";
 import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
-import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
+import {
+  botMessageAuthorName,
+  collaborationTranscriptMessages,
+  createBotReplyLookup,
+  summarizeBotQuoteText,
+  type BotTimelineMessage,
+} from "@renaissancemind/client-runtime/openClawTranscript";
 import {
   canStopCollaborationRoom,
   roomSendIdentity,
   acknowledgeRoomSend,
 } from "@renaissancemind/client-runtime/collaboration";
-import { RoomActivity, RoomMemberModel } from "./RoomActivity";
+import { RoomMemberModel, RoomTurnAttention } from "./RoomActivity";
 import { collaborationRecipients, type CollaborationSettings } from "@renaissancemind/contracts";
 import {
   roomDiscussionTimeline,
   newCollaborationSettings,
 } from "@renaissancemind/client-runtime/collaboration";
-import type { BotTimelineMessage } from "@renaissancemind/client-runtime/openClawTranscript";
 import { RoomControls, RoomSettingsFields, WorkerProposal } from "./RoomControls";
 import { BotSessionAvatars } from "../BotSessionAvatars";
+import { BotComposerReplyBar } from "../openclaw/BotComposerReplyBar";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
 import { useBotTranscriptViewport } from "../openclaw/useBotTranscriptViewport";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
-import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   collaborationAgentKey,
@@ -1014,9 +1019,37 @@ export function CollaborationRoomChatView(props: {
                         ? (message) => {
                             setBefore(undefined);
                             setReply(message);
+                            const member = message.participantId
+                              ? room?.members.find((m) => m.id === message.participantId)
+                              : undefined;
+                            if (
+                              room &&
+                              member &&
+                              member.mode !== "paused" &&
+                              !collaborationRecipients(room, mentions).includes(member.id)
+                            ) {
+                              insertMember(member);
+                            }
                           }
                         : undefined
                     }
+                    onStopMember={
+                      canCommand && command.online && !command.busy && !room?.archived
+                        ? (memberId) =>
+                            void command.run({
+                              kind: "stop",
+                              roomId,
+                              memberId,
+                              requestId: uuidv4(),
+                            })
+                        : undefined
+                    }
+                    renderTurnAttention={(turn) => {
+                      if (!turn.streamingMessage || !turn.participantId) return null;
+                      const member = room?.members.find((m) => m.id === turn.participantId);
+                      if (!member) return null;
+                      return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
+                    }}
                     onInspect={() => {
                       atEnd.current = false;
                     }}
@@ -1047,24 +1080,6 @@ export function CollaborationRoomChatView(props: {
           className="gap-2 px-3 pt-1.5"
           style={{ paddingBottom: bottom + COMPOSER_BOTTOM_GUTTER }}
         >
-          {before === undefined &&
-            snapshot?.liveReplies?.map((item) => (
-              <RoomActivity
-                key={item.id}
-                env={env}
-                roomId={roomId}
-                reply={item}
-                canStop={item.canStop === true}
-              />
-            ))}
-          {reply && (
-            <View className="flex-row items-center gap-2">
-              <AppText numberOfLines={1} className="min-w-0 flex-1 text-xs text-foreground-muted">
-                {gt("Replying to {text}", { text: reply.text.slice(0, 160) })}
-              </AppText>
-              <Button label={gt("Cancel reply")} onPress={() => setReply(null)} />
-            </View>
-          )}
           {canCompose && room && (
             <ScrollView
               horizontal
@@ -1147,6 +1162,22 @@ export function CollaborationRoomChatView(props: {
               paddingVertical: chrome.paddingVertical,
             }}
           >
+            {reply ? (
+              <BotComposerReplyBar
+                author={botMessageAuthorName(
+                  reply,
+                  gt("You", { $context: "author of the user's own message" }),
+                  gt("Assistant"),
+                )}
+                preview={summarizeBotQuoteText(reply, gt("Earlier message"))}
+                onReveal={() =>
+                  void revealReply(reply.sourceMessageId ?? reply.id).catch(() =>
+                    setReplyStatus(gt("Original message is unavailable.")),
+                  )
+                }
+                onCancel={() => setReply(null)}
+              />
+            ) : null}
             {room?.settings ? media.strip : null}
             <View className="flex-row items-center gap-1 pl-1 pr-1">
               {room?.settings ? media.attachButton : null}

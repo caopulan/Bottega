@@ -5,7 +5,12 @@ import {
   acknowledgeRoomSend,
 } from "@renaissancemind/client-runtime/collaboration";
 import { collaborationRecipients } from "@renaissancemind/contracts";
-import type { BotTimelineMessage } from "@renaissancemind/client-runtime/openClawTranscript";
+import {
+  botMessageAuthorName,
+  summarizeBotQuoteText,
+  type BotTimelineMessage,
+} from "@renaissancemind/client-runtime/openClawTranscript";
+import { BotComposerReplyBanner } from "../openclaw/BotComposerReplyBanner";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
 import { Button } from "../../ui/button";
 import { useAtom, useAtomValue } from "@effect/atom-react";
@@ -21,7 +26,7 @@ import type {
   EnvironmentId,
 } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
-import { CircleAlertIcon, CornerUpLeftIcon } from "lucide-react";
+import { CircleAlertIcon } from "lucide-react";
 import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import {
@@ -63,6 +68,7 @@ import {
 
 export interface CollaborationMentionComposerHandle {
   mention(member: CollaborationMember): void;
+  focusReply(member?: CollaborationMember | undefined): void;
 }
 
 export function CollaborationMentionComposer({
@@ -73,6 +79,7 @@ export function CollaborationMentionComposer({
   onSent,
   reply,
   cancelReply,
+  onRevealReply,
   participantAvatars,
 }: {
   readonly env: EnvironmentId;
@@ -82,6 +89,7 @@ export function CollaborationMentionComposer({
   readonly onSent: () => void;
   readonly reply: BotTimelineMessage | null;
   readonly cancelReply: () => void;
+  readonly onRevealReply?: ((id: string) => void) | undefined;
   readonly participantAvatars: ReadonlyMap<string, OpenClawAgentAvatar>;
 }) {
   const gt = useGT();
@@ -201,6 +209,13 @@ export function CollaborationMentionComposer({
     });
   };
 
+  const mentions = collaborationMentionIdsForDraft(
+    text,
+    records,
+    room.members,
+    draft?.mentionIds ?? [],
+  );
+
   useImperativeHandle(ref, () => ({
     mention: (member) =>
       insert({
@@ -212,14 +227,29 @@ export function CollaborationMentionComposer({
         label: member.name,
         description: gt("Mention bot"),
       }),
+    focusReply: (member) => {
+      if (
+        member &&
+        member.mode !== "paused" &&
+        !collaborationRecipients(room, mentions).includes(member.id)
+      ) {
+        insert({
+          id: `openclaw:${member.id}`,
+          type: "openclaw",
+          bindingId: member.agent.bindingId,
+          agentId: member.agent.agentId,
+          memberId: member.id,
+          label: member.name,
+          description: gt("Mention bot"),
+        });
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        const snapshot = editorRef.current?.readSnapshot();
+        editorRef.current?.focusAt(snapshot ? snapshot.cursor : text.length);
+      });
+    },
   }));
-
-  const mentions = collaborationMentionIdsForDraft(
-    text,
-    records,
-    room.members,
-    draft?.mentionIds ?? [],
-  );
 
   const send = () => {
     if (
@@ -271,7 +301,7 @@ export function CollaborationMentionComposer({
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
+    <div className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
       {available && command.allowed && (
         <div
           className="flex min-w-0 items-center gap-1 overflow-x-auto pb-1"
@@ -340,56 +370,47 @@ export function CollaborationMentionComposer({
           send();
         }}
       >
-        {command.error || media.error ? (
-          <ComposerBanner.Attachment>
-            <ComposerBanner.Root variant="error">
-              <ComposerBanner.Row>
-                <ComposerBanner.Icon>
-                  <CircleAlertIcon className="text-error" />
-                </ComposerBanner.Icon>
-                <ComposerBanner.Content>
-                  <span role="alert" className="truncate text-error-foreground">
-                    {command.error || media.error}
-                  </span>
-                </ComposerBanner.Content>
-                {media.error && !command.error ? (
-                  <ComposerBanner.Actions>
-                    <ComposerBanner.Dismiss
-                      type="button"
-                      aria-label={gt("Dismiss")}
-                      onClick={media.clearError}
-                    />
-                  </ComposerBanner.Actions>
-                ) : null}
-              </ComposerBanner.Row>
-            </ComposerBanner.Root>
-          </ComposerBanner.Attachment>
-        ) : null}
-        {reply ? (
-          <ComposerBanner.Attachment>
-            <ComposerBanner.Root>
-              <ComposerBanner.Row>
-                <ComposerBanner.Icon>
-                  <CornerUpLeftIcon />
-                </ComposerBanner.Icon>
-                <ComposerBanner.Content>
-                  <span className="truncate text-muted-foreground">
-                    {gt("Replying to {text}", { text: reply.text.slice(0, 160) })}
-                  </span>
-                </ComposerBanner.Content>
-                <ComposerBanner.Actions>
-                  <ComposerBanner.Dismiss
-                    type="button"
-                    aria-label={gt("Cancel reply")}
-                    onClick={cancelReply}
-                  />
-                </ComposerBanner.Actions>
-              </ComposerBanner.Row>
-            </ComposerBanner.Root>
-          </ComposerBanner.Attachment>
-        ) : null}
         <ComposerSurface.Shell>
           <ComposerSurface.Host>
+            {command.error || media.error ? (
+              <ComposerBanner.Attachment>
+                <ComposerBanner.Root variant="error">
+                  <ComposerBanner.Row>
+                    <ComposerBanner.Icon>
+                      <CircleAlertIcon className="text-error" />
+                    </ComposerBanner.Icon>
+                    <ComposerBanner.Content>
+                      <span role="alert" className="truncate text-error-foreground">
+                        {command.error || media.error}
+                      </span>
+                    </ComposerBanner.Content>
+                    {media.error && !command.error ? (
+                      <ComposerBanner.Actions>
+                        <ComposerBanner.Dismiss
+                          type="button"
+                          aria-label={gt("Dismiss")}
+                          onClick={media.clearError}
+                        />
+                      </ComposerBanner.Actions>
+                    ) : null}
+                  </ComposerBanner.Row>
+                </ComposerBanner.Root>
+              </ComposerBanner.Attachment>
+            ) : null}
+            {reply ? (
+              <BotComposerReplyBanner
+                author={botMessageAuthorName(
+                  reply,
+                  gt("You", { $context: "author of the user's own message" }),
+                  gt("Assistant"),
+                )}
+                preview={summarizeBotQuoteText(reply, gt("Earlier message"))}
+                onReveal={
+                  onRevealReply ? () => onRevealReply(reply.sourceMessageId ?? reply.id) : undefined
+                }
+                onCancel={cancelReply}
+              />
+            ) : null}
             <ComposerSurface.Main>
               <div ref={setAnchor} data-chat-composer-surface className="px-2 py-2 text-sm">
                 <DeferredComposerCommandMenuLayer open={menuOpen} anchor={anchor}>

@@ -9,7 +9,11 @@ import {
   prepareOpenClawDraft,
   type OpenClawComposerCommand,
 } from "@renaissancemind/client-runtime/openClawChat";
-import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
+import {
+  botMessageAuthorName,
+  createBotReplyLookup,
+  summarizeBotQuoteText,
+} from "@renaissancemind/client-runtime/openClawTranscript";
 import { type ActiveTurnComposerAction } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import {
   openClawAllows,
@@ -21,7 +25,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Platform, Pressable, type ScrollView, View } from "react-native";
+import { Platform, type ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
   COMPOSER_BOTTOM_GUTTER,
@@ -35,7 +39,6 @@ import {
   ComposerToolbarRow,
 } from "../../../components/ComposerToolbar";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
-import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
@@ -70,6 +73,7 @@ import {
 } from "../../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
+import { BotComposerReplyBar } from "./BotComposerReplyBar";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
 import { OpenClawQueue } from "./OpenClawQueue";
@@ -529,13 +533,18 @@ export function OpenClawChatView({
               onReply={(message) => {
                 if (!message.sourceMessageId) return;
                 if (before !== undefined) setBefore(undefined);
+                const userLabel = gt("You", { $context: "author of the user's own message" });
                 changeDraft({
                   draft: {
                     text: "",
                     sessionId: c?.sessionId ?? null,
                     ...draft,
                     requestId: uuidv4(),
-                    reply: { id: message.sourceMessageId, preview: message.text.slice(0, 120) },
+                    reply: {
+                      id: message.sourceMessageId,
+                      author: botMessageAuthorName(message, userLabel, botLabel),
+                      preview: summarizeBotQuoteText(message, gt("Earlier message")),
+                    },
                   },
                 });
               }}
@@ -613,38 +622,6 @@ export function OpenClawChatView({
           />
         )}
 
-        {draft?.reply && (
-          <View className="flex-row items-center gap-2 rounded-2xl border border-border-subtle bg-grouped-card px-3.5 py-2">
-            <SymbolView
-              name="arrow.uturn.backward"
-              size={13}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-            <AppText numberOfLines={1} className="min-w-0 flex-1 text-xs text-foreground-muted">
-              {gt("Replying to {message}", { message: draft.reply.preview })}
-            </AppText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt("Cancel reply")}
-              hitSlop={8}
-              className="size-7 items-center justify-center active:opacity-70"
-              onPress={() =>
-                changeDraft({
-                  draft: { text: draft.text, sessionId: draft.sessionId, requestId: uuidv4() },
-                })
-              }
-            >
-              <SymbolView
-                name="xmark"
-                size={12}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
-            </Pressable>
-          </View>
-        )}
-
         {delivery?.kind === "review" && draft && c && (
           <View className="gap-2 rounded-2xl border border-warning/30 bg-grouped-card px-3.5 py-2.5">
             <AppText className="text-xs text-foreground">
@@ -691,6 +668,29 @@ export function OpenClawChatView({
               error={voice.state.phase === "error" ? voice.state.error : null}
               onDismiss={voice.cancel}
             />
+            {draft?.reply ? (
+              <BotComposerReplyBar
+                author={draft.reply.author}
+                preview={draft.reply.preview}
+                onReveal={() =>
+                  void revealReply(draft.reply!.id).catch(() =>
+                    setReplyStatus(gt("Original message is unavailable.")),
+                  )
+                }
+                onCancel={() => {
+                  const cleared = {
+                    text: draft.text,
+                    sessionId: draft.sessionId,
+                    requestId: uuidv4(),
+                  };
+                  changeDraft({
+                    draft:
+                      editOpenClawDraft(draft, cleared) ??
+                      (media.busy || media.attachments.length ? cleared : null),
+                  });
+                }}
+              />
+            ) : null}
             {media.strip}
             <View className="px-4 pt-1">
               <AppTextInput
@@ -766,16 +766,6 @@ export function OpenClawChatView({
                       accessibilityLabel={gt("View")}
                       actions={[
                         {
-                          id: "bubbles",
-                          title: gt("Chat bubbles"),
-                          state: view.layout === "bubbles" ? "on" : "off",
-                        },
-                        {
-                          id: "document",
-                          title: gt("Document layout"),
-                          state: view.layout === "document" ? "on" : "off",
-                        },
-                        {
                           id: "compact",
                           title: gt("Fold tool activity"),
                           state: view.activityMode === "compact" ? "on" : "off",
@@ -793,7 +783,6 @@ export function OpenClawChatView({
                       ]}
                       onPressAction={(e) => {
                         const id = e.nativeEvent.event;
-                        if (id === "bubbles" || id === "document") setView({ ...view, layout: id });
                         if (id === "compact" || id === "expanded" || id === "hidden")
                           setView({ ...view, activityMode: id });
                       }}

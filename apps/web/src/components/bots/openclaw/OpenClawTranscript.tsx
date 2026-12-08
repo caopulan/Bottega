@@ -1,57 +1,64 @@
 import {
+  botMessageAuthorName,
   groupBotContentParts,
-  type BotTranscriptOptions,
-  openClawTimelineBlocks,
+  openClawConversationTurns,
   openClawToolFile,
+  summarizeBotQuoteText,
   timelineWithLiveReplies,
   type BotAttachmentTarget,
-  type OpenClawTimelineBlock,
-  type OpenClawMessageView,
   type BotTimelineMessage,
+  type BotTranscriptOptions,
+  type OpenClawBotTurn,
+  type OpenClawMessageView,
+  type OpenClawWorkEntry,
 } from "@renaissancemind/client-runtime/openClawTranscript";
 import type {
+  EnvironmentId,
   OpenClawChat,
   OpenClawChatMessage,
   OpenClawMessageOrigin,
 } from "@renaissancemind/contracts";
 import type { TimestampFormat } from "@renaissancemind/contracts/settings";
-import { useGT, useMessages } from "gt-react";
+import { formatDuration } from "@renaissancemind/shared/orchestrationTiming";
 import { Link } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
 import {
-  ArrowUpRightIcon,
-  ReplyIcon,
-  CalendarClockIcon,
-  GitBranchIcon,
-  MessagesSquareIcon,
-  TerminalIcon,
   ActivityIcon,
-  TargetIcon,
-  InfoIcon,
+  AlertCircleIcon,
+  ArrowUpRightIcon,
   BrainIcon,
+  CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  FileTextIcon,
+  GitBranchIcon,
+  InfoIcon,
+  MessagesSquareIcon,
   PaperclipIcon,
+  ReplyIcon,
+  SquareIcon,
+  TargetIcon,
+  TerminalIcon,
   WebhookIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { useEnvironment } from "~/state/environments";
-import type { EnvironmentId } from "@renaissancemind/contracts";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useNowSecond } from "~/hooks/useNowSecond";
-import { formatDuration } from "@renaissancemind/shared/orchestrationTiming";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { useEnvironment } from "~/state/environments";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
 import { AssistantMessageBody, AssistantMessageFrame } from "../../chat/AssistantMessageBody";
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
 import { MessageAuthorHeading, TimelineRowTimestamp } from "../../chat/TimelineRowParts";
 import { TimelineSystemDivider } from "../../chat/TimelineSystemDivider";
 import { CollapsibleUserMessageBody, UserMessageBubble } from "../../chat/UserMessageBubble";
-import { WorkLogButton, WorkLogDetails, WorkLogRow } from "../../chat/WorkLog";
-import { ClawAvatar } from "./ClawAvatar";
+import { Button } from "../../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
+import { Spinner } from "../../ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { BotSourceHeader } from "./BotSourceHeader";
-
+import { ClawAvatar } from "./ClawAvatar";
 import { OpenClawMediaGroup } from "./OpenClawAttachment";
 
 function MessageContent({
@@ -76,7 +83,9 @@ function MessageContent({
           cwd={undefined}
           parseRawHtml={false}
           isStreaming={streaming}
-          {...(role === "event" && { lineBreaks: true })}
+          {...(role === "event"
+            ? { lineBreaks: true }
+            : { previewMarkdownFences: true, previewHtmlFences: true })}
           renderInsights
         />
       );
@@ -84,34 +93,145 @@ function MessageContent({
   });
 }
 
-function MessageMeta({
-  message,
+function MessageReplyButton({ author, onReply }: { author: string; onReply: () => void }) {
+  const gt = useGT();
+  const label = gt("Reply to {name}", { name: author });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            aria-label={label}
+            onClick={onReply}
+          />
+        }
+      >
+        <ReplyIcon className="size-3" />
+      </TooltipTrigger>
+      <TooltipPopup side="top">{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function MessageActionsBar({
+  text,
+  createdAt,
   timestampFormat,
-  hover = false,
+  author,
+  align = "start",
+  showTimestamp = true,
+  onReply,
+  trailing,
 }: {
-  message: OpenClawChatMessage;
+  text: string;
+  createdAt: string | null;
   timestampFormat: TimestampFormat;
-  hover?: boolean;
+  author: string;
+  align?: "start" | "end";
+  showTimestamp?: boolean;
+  onReply?: (() => void) | undefined;
+  trailing?: ReactNode;
 }) {
-  const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
+  if (!text && !createdAt && !onReply && !trailing) return null;
   return (
     <div
       className={cn(
-        "flex items-center gap-1 text-xs",
-        hover &&
-          "opacity-0 transition-opacity group-focus-within/timeline-row:opacity-100 group-hover/timeline-row:opacity-100 pointer-coarse:opacity-100",
+        "flex min-h-6 flex-wrap items-center gap-1 text-xs opacity-0 transition-opacity duration-150 group-focus-within/timeline-row:opacity-100 group-hover/timeline-row:opacity-100 pointer-coarse:opacity-100",
+        align === "end" ? "justify-end" : "justify-start",
       )}
     >
-      {createdAt && (
+      {showTimestamp && createdAt ? (
         <TimelineRowTimestamp
           alwaysVisible
           createdAt={createdAt}
           timestampFormat={timestampFormat}
         />
-      )}
-      {message.text && <MessageCopyButton text={message.text} variant="ghost" />}
+      ) : null}
+      {text ? <MessageCopyButton text={text} variant="ghost" /> : null}
+      {onReply ? <MessageReplyButton author={author} onReply={onReply} /> : null}
+      {trailing}
     </div>
   );
+}
+
+function EmbeddedQuoteCard({
+  replyToId,
+  replyPreview,
+  quote,
+  userBubble = false,
+  userLabel,
+  botLabel,
+  canReveal,
+  onReveal,
+}: {
+  replyToId: string;
+  replyPreview?: string | undefined;
+  quote?: BotTimelineMessage | undefined;
+  userBubble?: boolean;
+  userLabel: string;
+  botLabel?: string | undefined;
+  canReveal: boolean;
+  onReveal: (id: string) => void;
+}) {
+  const gt = useGT();
+  const previewText = summarizeBotQuoteText(
+    quote,
+    replyPreview
+      ? summarizeBotQuoteText({ text: replyPreview }, replyPreview)
+      : gt("Earlier message"),
+  );
+  const quoteAuthor = quote ? botMessageAuthorName(quote, userLabel, botLabel) : null;
+
+  return (
+    <button
+      type="button"
+      disabled={!canReveal}
+      onClick={() => onReveal(replyToId)}
+      className={cn(
+        "mb-1.5 flex w-full min-w-0 flex-col gap-0.5 overflow-hidden rounded-lg border-l-2 px-2.5 py-1.5 text-left text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 disabled:cursor-default",
+        userBubble
+          ? "border-primary/70 bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.13]"
+          : "border-primary/65 bg-muted/55 hover:bg-muted/85 dark:bg-white/[0.05] dark:hover:bg-white/[0.09]",
+      )}
+    >
+      {quoteAuthor ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex min-w-0 items-center gap-1 truncate text-2xs font-semibold",
+            userBubble ? "text-message-foreground/85" : "text-foreground/85",
+          )}
+        >
+          <ReplyIcon className="size-2.5 shrink-0 opacity-70" />
+          <span className="truncate">{quoteAuthor}</span>
+        </span>
+      ) : null}
+      <span
+        dir="auto"
+        className={cn(
+          "line-clamp-2 min-w-0 break-words leading-snug",
+          userBubble ? "text-message-foreground/75" : "text-muted-foreground",
+        )}
+      >
+        {previewText}
+      </span>
+    </button>
+  );
+}
+
+function StepIcon({ view }: { view: Extract<OpenClawMessageView, { kind: "work" }> }) {
+  const className = cn(
+    "size-3.5 shrink-0",
+    view.failed ? "text-destructive" : "text-muted-foreground",
+  );
+  if (view.activity === "reasoning") return <BrainIcon aria-hidden="true" className={className} />;
+  if (view.failed) return <AlertCircleIcon aria-hidden="true" className={className} />;
+  if (view.command) return <TerminalIcon aria-hidden="true" className={className} />;
+  if (view.filePath) return <FileTextIcon aria-hidden="true" className={className} />;
+  return <WrenchIcon aria-hidden="true" className={className} />;
 }
 
 function ActivityRow({
@@ -139,55 +259,84 @@ function ActivityRow({
   const [choice, setExpanded] = useState<boolean | null>(null);
   const expanded = choice ?? (view.failed || openAll);
   const id = useId();
-  const Icon = view.activity === "reasoning" ? BrainIcon : WrenchIcon;
-  const icon = <Icon className="size-3.5 text-muted-foreground" />;
-  const label = <span className={cn(view.failed && "text-destructive")}>{view.title}</span>;
-  const status = view.status && (
+  const iconNode = <StepIcon view={view} />;
+  const statusNode = view.status ? (
     <span
-      className={cn("shrink-0 text-xs text-muted-foreground", view.failed && "text-destructive")}
+      className={cn(
+        "shrink-0 rounded px-1 py-0.5 text-2xs font-medium",
+        view.failed ? "bg-destructive/10 text-destructive" : "text-muted-foreground",
+      )}
     >
       {view.status}
     </span>
-  );
-  if (!details) return <WorkLogRow icon={icon} label={label} trailing={status} />;
+  ) : null;
+
+  if (!details) {
+    return (
+      <div className="flex min-h-7 min-w-0 items-center gap-2 px-2 py-1 text-xs">
+        {iconNode}
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            view.failed ? "font-medium text-destructive" : "text-foreground/85",
+          )}
+        >
+          {view.title}
+        </span>
+        {statusNode}
+      </div>
+    );
+  }
+
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   return (
     <div className="min-w-0">
-      <WorkLogButton
-        icon={icon}
-        label={label}
-        trailing={
-          <>
-            {status}
-            <Chevron className="size-3 text-muted-foreground" />
-          </>
-        }
+      <button
+        type="button"
         aria-expanded={expanded}
         aria-controls={id}
         onClick={() => {
           onInspect?.();
           setExpanded(!expanded);
         }}
-      />
+        className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors hover:bg-foreground/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+      >
+        {iconNode}
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            view.failed ? "font-medium text-destructive" : "text-foreground/85",
+          )}
+        >
+          {view.title}
+        </span>
+        {statusNode}
+        <Chevron aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+      </button>
       <div id={id}>
-        {expanded && (
-          <WorkLogDetails>
+        {expanded ? (
+          <div className="ml-4 border-l border-border/70 py-1.5 pl-3 pr-1">
             {view.activity === "reasoning" ? (
-              <AssistantMessageBody text={text} cwd={undefined} parseRawHtml={false} />
+              <div className="max-h-72 overflow-y-auto text-xs text-muted-foreground">
+                <AssistantMessageBody text={text} cwd={undefined} parseRawHtml={false} />
+              </div>
             ) : (
-              <div className="grid gap-1.5">
-                {view.command && (
-                  <code className="whitespace-pre-wrap break-all rounded bg-muted px-2 py-1 text-xs">
+              <div className="grid min-w-0 gap-1.5">
+                {view.command ? (
+                  <code className="whitespace-pre-wrap break-all rounded-md bg-muted/80 px-2 py-1 font-mono text-2xs text-foreground/90">
                     {view.command}
                   </code>
-                )}
-                {view.filePath &&
-                  (file && target ? (
+                ) : null}
+                {view.filePath ? (
+                  file && target ? (
                     <OpenClawMediaGroup target={target} parts={[file]} />
                   ) : (
-                    <code className="break-all text-xs">{view.filePath}</code>
-                  ))}
-                {view.childSessionKey && target && (
+                    <code className="break-all font-mono text-2xs text-muted-foreground">
+                      {view.filePath}
+                    </code>
+                  )
+                ) : null}
+                {view.childSessionKey && target ? (
                   <Link
                     to="/bots"
                     search={{
@@ -196,71 +345,211 @@ function ActivityRow({
                       agent: view.childSessionKey.split(":")[1]!,
                       conversation: view.childSessionKey,
                     }}
-                    className="text-xs text-info-foreground underline"
+                    className="text-xs text-info-foreground underline underline-offset-2"
                   >
                     {gt("Open subagent session")}
                   </Link>
-                )}
-                {view.exitCode !== undefined && (
-                  <span className="text-xs text-muted-foreground">
+                ) : null}
+                {view.exitCode !== undefined ? (
+                  <span className="text-2xs text-muted-foreground">
                     {gt("Exit code {code}", { code: view.exitCode })}
                   </span>
-                )}
-                {resultText && (
-                  <pre className="whitespace-pre-wrap break-words font-mono text-xs">
+                ) : null}
+                {resultText ? (
+                  <pre className="max-h-60 overflow-auto rounded-md bg-muted/50 p-2 whitespace-pre-wrap break-words font-mono text-2xs text-muted-foreground">
                     {resultText}
                   </pre>
-                )}
+                ) : null}
               </div>
             )}
-          </WorkLogDetails>
-        )}
+          </div>
+        ) : null}
       </div>
     </div>
   );
 }
 
-function ActivityGroup({
+function RunningStatus({
+  message,
+  hideActivity,
+}: {
+  message: BotTimelineMessage;
+  hideActivity: boolean;
+}) {
+  const gt = useGT();
+  const now = useNowSecond();
+  const [observed] = useState(() => Date.now());
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const start = message.startedAt ?? observed;
+  const thinking = hideActivity ? undefined : message.thinking;
+  const expanded = choice ?? !message.text;
+  const end = message.text ? message.thinkingEndedAt : now;
+  const duration =
+    end !== undefined ? (end - start < 1000 ? "0s" : formatDuration(end - start)) : null;
+  const label =
+    (!hideActivity && message.liveTool) || (thinking ? gt("Reasoning") : gt("Working…"));
+  const heading = (
+    <span role="status" className="inline-flex min-w-0 items-center gap-1.5">
+      <Spinner size="sm" aria-hidden="true" />
+      <span className="truncate font-medium text-foreground/85">{label}</span>
+      {duration ? (
+        <span className="shrink-0 text-muted-foreground tabular-nums">· {duration}</span>
+      ) : null}
+    </span>
+  );
+  if (!thinking) {
+    return (
+      <div className="flex min-h-7 items-center gap-1.5 rounded-lg bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground">
+        {heading}
+      </div>
+    );
+  }
+  return (
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-muted/35 text-xs text-muted-foreground">
+      <button
+        type="button"
+        aria-label={[label, duration].filter(Boolean).join(" · ")}
+        className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+        aria-expanded={expanded}
+        onClick={() => setChoice(!expanded)}
+      >
+        {heading}
+        {expanded ? (
+          <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        ) : (
+          <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        )}
+      </button>
+      {expanded ? (
+        <div className="max-h-32 overflow-y-auto border-t border-border/50 px-3 py-2 whitespace-pre-wrap break-words leading-relaxed">
+          {thinking}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TurnProcessCard({
   entries,
-  onInspect,
+  streamingMessage,
+  hasReplyContent,
+  hideActivity,
   openAll = false,
   target,
+  onInspect,
 }: {
+  entries: readonly OpenClawWorkEntry[];
+  streamingMessage?: BotTimelineMessage | undefined;
+  hasReplyContent: boolean;
+  hideActivity: boolean;
   openAll?: boolean | undefined;
   target?: BotAttachmentTarget | undefined;
-  entries: Extract<OpenClawTimelineBlock, { kind: "work-group" }>["entries"];
   onInspect?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const now = useNowSecond();
+  const [observed] = useState(() => Date.now());
   const [choice, setExpanded] = useState<boolean | null>(null);
   const failed = entries.some((entry) => entry.view.failed);
-  const expanded = choice ?? (failed || openAll);
-  const elapsed = (entries.at(-1)?.message.at ?? 0) - (entries[0]?.message.at ?? 0);
+  const isLive = Boolean(streamingMessage);
+
+  if (entries.length === 1 && !isLive) {
+    const single = entries[0]!;
+    return (
+      <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-muted/35 p-0.5">
+        <ActivityRow
+          target={single.message.attachmentTarget ?? target}
+          view={single.view}
+          text={single.message.text}
+          openAll={openAll}
+          onInspect={onInspect}
+        />
+      </div>
+    );
+  }
+
+  const expanded = choice ?? (failed || openAll || (isLive && !hasReplyContent));
+  const firstAt = streamingMessage?.startedAt ?? entries[0]?.message.at ?? 0;
+  const lastAt = isLive
+    ? streamingMessage?.text
+      ? (streamingMessage.thinkingEndedAt ?? now)
+      : now
+    : (entries.at(-1)?.message.at ?? 0);
+  const start = isLive && firstAt <= 0 ? observed : firstAt;
+  const elapsed = start > 0 && lastAt >= start ? lastAt - start : 0;
+  const durationLabel = elapsed > 0 ? (elapsed < 1000 ? "0s" : formatDuration(elapsed)) : null;
+  const liveThinking = !hideActivity ? streamingMessage?.thinking : undefined;
+  const liveLabel = isLive
+    ? (!hideActivity && streamingMessage?.liveTool) ||
+      (liveThinking ? gt("Reasoning") : gt("Working…"))
+    : null;
+  const hasInlineLiveStep = Boolean(isLive && (streamingMessage?.liveTool || liveThinking));
+  const headerLiveLabel = expanded && hasInlineLiveStep ? null : liveLabel;
+  const runActivityLabel = gt("Run activity ({count})", { count: entries.length });
+  const triggerLabel = [headerLiveLabel, runActivityLabel, durationLabel]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="min-w-0">
-      <WorkLogButton
-        icon={<ActivityIcon className="size-3.5 text-muted-foreground" />}
-        label={
-          <span className={cn(failed && "text-destructive")}>
-            {gt("Run activity ({count})", { count: entries.length })}
-            {elapsed > 0 && " · " + formatDuration(elapsed)}
-          </span>
-        }
+    <div
+      className={cn(
+        "min-w-0 overflow-hidden rounded-xl border text-xs",
+        failed ? "border-destructive/35 bg-destructive/[0.04]" : "border-border/60 bg-muted/35",
+      )}
+    >
+      <button
+        type="button"
+        aria-label={triggerLabel}
         aria-expanded={expanded}
-        trailing={
-          expanded ? (
-            <ChevronDownIcon className="size-3 text-muted-foreground" />
-          ) : (
-            <ChevronRightIcon className="size-3 text-muted-foreground" />
-          )
-        }
         onClick={() => {
           onInspect?.();
           setExpanded(!expanded);
         }}
-      />
-      {expanded && (
-        <div className="ml-3 border-l border-border pl-2">
+        className="flex min-h-8 w-full min-w-0 cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-foreground/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          {isLive ? (
+            <Spinner size="sm" aria-hidden="true" />
+          ) : failed ? (
+            <AlertCircleIcon aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+          ) : (
+            <ActivityIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          {headerLiveLabel ? (
+            <span role="status" className="flex min-w-0 items-center gap-1.5 truncate">
+              <span className="truncate font-medium text-foreground/90">{headerLiveLabel}</span>
+              <span className="shrink-0 text-muted-foreground">· {runActivityLabel}</span>
+            </span>
+          ) : (
+            <span
+              className={cn(
+                "truncate font-medium",
+                failed ? "text-destructive" : "text-foreground/85",
+              )}
+            >
+              {runActivityLabel}
+            </span>
+          )}
+          {durationLabel ? (
+            <span className="shrink-0 text-muted-foreground tabular-nums">· {durationLabel}</span>
+          ) : null}
+        </span>
+        {expanded ? (
+          <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+        )}
+      </button>
+      {!expanded && isLive && liveThinking && !hasReplyContent ? (
+        <div className="max-h-24 overflow-y-auto border-t border-border/50 px-3 py-1.5 whitespace-pre-wrap break-words text-muted-foreground leading-relaxed">
+          {liveThinking}
+        </div>
+      ) : null}
+      {expanded ? (
+        <div className="grid min-w-0 gap-0.5 border-t border-border/50 p-1">
           {entries.map(({ message, view }) => (
             <ActivityRow
               key={message.id}
@@ -271,8 +560,21 @@ function ActivityGroup({
               onInspect={onInspect}
             />
           ))}
+          {hasInlineLiveStep ? (
+            <div role="status" className="px-2 py-1 text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <Spinner size="sm" aria-hidden="true" />
+                <span className="truncate font-medium text-foreground/85">{liveLabel}</span>
+              </div>
+              {liveThinking ? (
+                <div className="mt-1 ml-5 max-h-32 overflow-y-auto border-l border-border/70 pl-2.5 whitespace-pre-wrap break-words leading-relaxed">
+                  {liveThinking}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -298,7 +600,7 @@ function SourceSessionLink({ thread }: { thread: SourceThread }) {
     <Link
       to="/$environmentId/$threadId"
       params={{ environmentId: thread.environmentId, threadId: thread.threadId }}
-      className="inline-flex items-center gap-1 text-xs font-medium text-info-foreground hover:underline underline-offset-2"
+      className="inline-flex items-center gap-1 text-xs font-medium text-info-foreground underline-offset-2 hover:underline"
       title={thread.title}
     >
       {gt("Open source session")}
@@ -418,7 +720,7 @@ function EventNotice({
     </span>
   );
   return (
-    <article className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-card">
+    <article className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/75 bg-card/90 shadow-2xs">
       <MessageAuthorHeading>
         {[showType ? view.label : null, view.sender].filter(Boolean).join(" · ")}
       </MessageAuthorHeading>
@@ -441,14 +743,14 @@ function EventNotice({
             aria-label={accessibleName}
             aria-description={fullTime}
             className={cn(
-              "block w-full rounded-xl text-start transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+              "block w-full rounded-xl text-start transition-colors hover:bg-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60",
               expanded && "rounded-b-none",
             )}
           >
             {header}
           </CollapsibleTrigger>
           <CollapsiblePanel>
-            <div dir="auto" className="min-w-0 border-t border-border/70 px-3 pt-3 pb-2">
+            <div dir="auto" className="min-w-0 border-t border-border/65 px-3 pt-3 pb-2">
               {view.parts.length > 0 && (
                 <div className="flex max-h-96 min-w-0 flex-col gap-2 overflow-y-auto [overflow-wrap:anywhere]">
                   <MessageContent
@@ -476,245 +778,305 @@ function EventNotice({
 function RemoteHost({ env }: { env: EnvironmentId }) {
   const host = useEnvironment(env);
   return host?.label ? (
-    <span className="truncate text-xs font-normal text-muted-foreground">{host.label}</span>
+    <span className="truncate rounded bg-muted px-1.5 py-0.5 text-2xs font-normal text-muted-foreground">
+      {host.label}
+    </span>
   ) : null;
 }
-function RunningStatus({
-  message,
-  hideActivity,
-}: {
-  message: BotTimelineMessage;
-  hideActivity: boolean;
-}) {
-  const gt = useGT();
-  const now = useNowSecond();
-  const [observed] = useState(() => Date.now());
-  const [choice, setChoice] = useState<boolean | null>(null);
-  const start = message.startedAt ?? observed;
-  const thinking = hideActivity ? undefined : message.thinking;
-  const expanded = choice ?? !message.text;
-  const end = message.text ? message.thinkingEndedAt : now;
-  const duration =
-    end !== undefined ? (end - start < 1000 ? "0s" : formatDuration(end - start)) : null;
-  const label =
-    (!hideActivity && message.liveTool) || (thinking ? gt("Reasoning") : gt("Working…"));
-  const heading = (
-    <>
-      <ActivityIcon aria-hidden className="size-3.5 shrink-0" />
-      <span>{label}</span>
-      {duration && <span className="tabular-nums"> · {duration}</span>}
-    </>
-  );
-  if (!thinking)
-    return (
-      <div role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {heading}
-      </div>
-    );
-  return (
-    <div className="min-w-0 text-xs text-muted-foreground">
-      <button
-        type="button"
-        className="flex min-h-7 items-center gap-1.5 rounded focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-expanded={expanded}
-        onClick={() => setChoice(!expanded)}
-      >
-        {heading}
-        {expanded ? (
-          <ChevronDownIcon className="size-3" />
-        ) : (
-          <ChevronRightIcon className="size-3" />
-        )}
-      </button>
-      {expanded && (
-        <div className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words border-l border-border pl-3">
-          {thinking}
-        </div>
-      )}
-    </div>
-  );
-}
 
-function MessageRow({
+function UserMessageRow({
   view,
   message,
   attachmentTarget,
-  showMeta,
-  showAuthor,
   timestampFormat,
   botLabel,
-  onMention,
   hideSourceLinks,
   options,
   quote,
+  highlighted,
   reveal,
 }: {
   view: Extract<OpenClawMessageView, { kind: "message" }>;
   message: BotTimelineMessage;
   attachmentTarget?: BotAttachmentTarget | undefined;
-  showMeta: boolean;
-  showAuthor: boolean;
   timestampFormat: TimestampFormat;
   botLabel?: string | undefined;
-  onMention?: ((participantId: string) => void) | undefined;
   hideSourceLinks: boolean;
   options: BotTranscriptOptions;
   quote?: BotTimelineMessage | undefined;
+  highlighted: boolean;
   reveal: (id: string) => void;
 }) {
   const gt = useGT();
-  const author =
-    message.senderLabel ||
-    (view.user
-      ? gt("You", { $context: "author of the user's own message" })
-      : botLabel || "OpenClaw");
-  const room = options.layout === "room";
-  const senderId =
-    message.authorAgentId ||
-    message.attachmentTarget?.agentId ||
-    attachmentTarget?.agentId ||
-    author;
-  const avatar = message.participantId
-    ? options.participantAvatars?.get(message.participantId)
-    : options.botAvatar;
-  const participant = message.participantId;
-  const triggerMention =
-    !view.user && participant && onMention ? () => onMention(participant) : undefined;
-  const face = (
-    <ClawAvatar small avatar={view.user ? undefined : avatar} name={author} identity={senderId} />
-  );
+  const userLabel = gt("You", { $context: "author of the user's own message" });
+  const author = botMessageAuthorName(message, userLabel, botLabel);
+  const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
   const source =
     message.origin?.kind === "t3-session" && !hideSourceLinks ? message.origin.thread : null;
-  const content = (
-    <MessageContent
-      parts={view.parts}
-      role={view.user ? "user" : "assistant"}
-      streaming={message.streaming ?? false}
-      attachmentTarget={attachmentTarget}
-    />
-  );
-  const meta = !message.streaming && (
-    <div className="mt-1 flex flex-wrap items-center gap-2">
-      {showMeta && (
-        <MessageMeta message={message} timestampFormat={timestampFormat} hover={!room} />
-      )}
-      {options.onReply && message.sourceMessageId && (
-        <button
-          type="button"
-          aria-label={gt("Reply to {name}", { name: author })}
-          className="rounded text-muted-foreground opacity-0 group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          onClick={() => options.onReply?.(message)}
-        >
-          <ReplyIcon className="size-3.5" />
-        </button>
-      )}
-    </div>
-  );
-  const quoteText =
-    quote?.text.trim().slice(0, 160) || message.replyPreview || gt("Earlier message");
-  const quoteLine = message.replyToId && (
-    <button
-      type="button"
-      disabled={!quote && !options.onRevealMessage}
-      onClick={() => reveal(message.replyToId!)}
-      className="mb-1 block max-w-full truncate border-l-2 border-info/50 px-2 text-left text-xs text-muted-foreground"
-    >
-      {quoteText}
-    </button>
-  );
-  const heading = (!view.user || room) && (showAuthor || room) && (
-    <div className="flex min-w-0 items-center gap-1.5 pb-0.5 text-xs font-medium text-muted-foreground">
-      {triggerMention ? (
-        <button
-          type="button"
-          aria-label={gt("Mention {name}", { name: author })}
-          onClick={triggerMention}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            triggerMention();
-          }}
-          className="shrink-0 rounded focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          {face}
-        </button>
-      ) : (
-        face
-      )}
-      <span className="min-w-0 truncate">{author}</span>
-    </div>
-  );
-  if (room || !view.user)
-    return (
-      <div
-        data-bot-source={message.sourceMessageId}
-        className={cn(
-          "group/timeline-row min-w-0",
-          room && "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-1.5",
-        )}
-      >
-        {room && (
-          <div className="pt-2">
-            {triggerMention ? (
-              <button
-                type="button"
-                aria-label={gt("Mention {name}", { name: author })}
-                onClick={triggerMention}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  triggerMention();
-                }}
-              >
-                {face}
-              </button>
-            ) : (
-              face
-            )}
-          </div>
-        )}
-        <AssistantMessageFrame
-          author={author}
-          className={cn(
-            "flex min-w-0 flex-col gap-1",
-            (room || options.layout === "bubbles") &&
-              "rounded-xl border border-border/70 bg-muted/35 px-3 py-2",
-          )}
-        >
-          {room ? (
-            <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-muted-foreground">
-              <span className="truncate">{author}</span>
-              {message.remoteEnvironmentId && <RemoteHost env={message.remoteEnvironmentId} />}
-            </div>
-          ) : (
-            heading
-          )}
-          {quoteLine}
-          {message.streaming &&
-            (!message.text ||
-              (options.activityMode !== "hidden" && (message.thinking || message.liveTool))) && (
-              <RunningStatus message={message} hideActivity={options.activityMode === "hidden"} />
-            )}
-          {(!message.streaming || !!message.text) && content}
-          {source && <SourceSessionLink thread={source} />}
-          {message.stopped && (
-            <span className="text-xs text-muted-foreground">{gt("Stopped")}</span>
-          )}
-          {meta}
-        </AssistantMessageFrame>
-      </div>
-    );
+
   return (
     <div
       data-bot-source={message.sourceMessageId}
-      className="group/timeline-row flex min-w-0 flex-col items-end gap-1"
+      className={cn(
+        "group/timeline-row flex min-w-0 flex-col items-end gap-1 rounded-2xl transition-colors",
+        highlighted && "bg-primary/[0.05] ring-2 ring-primary/40 p-1.5 -m-1.5",
+      )}
     >
-      {message.senderLabel && <span className="text-xs text-muted-foreground">{author}</span>}
-      <UserMessageBubble>
+      {message.senderLabel ? (
+        <span className="px-1 text-2xs font-medium text-muted-foreground">{author}</span>
+      ) : null}
+      <UserMessageBubble className="rounded-tr-md shadow-2xs">
         <MessageAuthorHeading>{author}</MessageAuthorHeading>
-        {quoteLine}
-        {content}
+        {message.replyToId ? (
+          <EmbeddedQuoteCard
+            replyToId={message.replyToId}
+            replyPreview={message.replyPreview}
+            quote={quote}
+            userBubble
+            userLabel={userLabel}
+            botLabel={botLabel}
+            canReveal={Boolean(quote || options.onRevealMessage)}
+            onReveal={reveal}
+          />
+        ) : null}
+        <MessageContent
+          parts={view.parts}
+          role="user"
+          streaming={message.streaming ?? false}
+          attachmentTarget={attachmentTarget}
+        />
       </UserMessageBubble>
-      {source && <SourceSessionLink thread={source} />}
-      {meta}
+      <MessageActionsBar
+        text={message.text}
+        createdAt={createdAt}
+        timestampFormat={timestampFormat}
+        author={author}
+        align="end"
+        onReply={
+          options.onReply && message.sourceMessageId ? () => options.onReply?.(message) : undefined
+        }
+        trailing={source ? <SourceSessionLink thread={source} /> : undefined}
+      />
+    </div>
+  );
+}
+
+function BotTurnRow({
+  turn,
+  attachmentTarget,
+  timestampFormat,
+  botLabel,
+  onMention,
+  onInspect,
+  hideSourceLinks,
+  options,
+  quote,
+  highlightedId,
+  reveal,
+  renderTurnAttention,
+}: {
+  turn: OpenClawBotTurn;
+  attachmentTarget?: BotAttachmentTarget | undefined;
+  timestampFormat: TimestampFormat;
+  botLabel?: string | undefined;
+  onMention?: ((participantId: string) => void) | undefined;
+  onInspect?: (() => void) | undefined;
+  hideSourceLinks: boolean;
+  options: BotTranscriptOptions;
+  quote?: BotTimelineMessage | undefined;
+  highlightedId: string | null;
+  reveal: (id: string) => void;
+  renderTurnAttention?: ((turn: OpenClawBotTurn) => ReactNode) | undefined;
+}) {
+  const gt = useGT();
+  const userLabel = gt("You", { $context: "author of the user's own message" });
+  const author = turn.senderLabel || botLabel || "OpenClaw";
+  const effectiveTarget = turn.attachmentTarget ?? attachmentTarget;
+  const senderId = turn.authorAgentId || effectiveTarget?.agentId || author;
+  const avatar = turn.participantId
+    ? options.participantAvatars?.get(turn.participantId)
+    : options.botAvatar;
+  const triggerMention =
+    turn.participantId && onMention ? () => onMention(turn.participantId!) : undefined;
+  const isStreaming = Boolean(turn.streamingMessage);
+  const face = (
+    <span className="relative inline-flex shrink-0">
+      <ClawAvatar
+        avatar={avatar}
+        name={author}
+        identity={senderId}
+        className="size-7 rounded-lg text-2xs shadow-2xs"
+      />
+      {isStreaming ? (
+        <span
+          aria-hidden="true"
+          className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-primary ring-2 ring-background"
+        />
+      ) : null}
+    </span>
+  );
+
+  const primary = turn.primaryMessage;
+  const createdAt = !isStreaming && primary.at > 0 ? new Date(primary.at).toJSON() : null;
+  const source =
+    primary.origin?.kind === "t3-session" && !hideSourceLinks ? primary.origin.thread : null;
+  const lastWorkIndex = turn.segments.findLastIndex((segment) => segment.kind === "work");
+  const hasMessageSegments = turn.segments.some((segment) => segment.kind === "message");
+  const copyableText = turn.segments
+    .flatMap((segment) =>
+      segment.kind === "message" && segment.message.text.trim() ? [segment.message.text] : [],
+    )
+    .join("\n\n");
+  const highlighted = highlightedId !== null && turn.sourceMessageIds.includes(highlightedId);
+
+  return (
+    <div
+      data-bot-source={primary.sourceMessageId ?? turn.sourceMessageIds[0]}
+      className={cn(
+        "group/timeline-row grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-2.5 rounded-2xl transition-colors",
+        highlighted && "bg-primary/[0.05] ring-2 ring-primary/40 p-1.5 -m-1.5",
+      )}
+    >
+      <div className="pt-0.5">
+        {triggerMention ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={gt("Mention {name}", { name: author })}
+                  onClick={triggerMention}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    triggerMention();
+                  }}
+                  className="cursor-pointer rounded-lg transition-opacity hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                />
+              }
+            >
+              {face}
+            </TooltipTrigger>
+            <TooltipPopup>{gt("Mention {name}", { name: author })}</TooltipPopup>
+          </Tooltip>
+        ) : (
+          face
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-h-5 min-w-0 items-center gap-2 px-0.5">
+          <span className="truncate text-xs font-semibold text-foreground/90">{author}</span>
+          {turn.remoteEnvironmentId ? <RemoteHost env={turn.remoteEnvironmentId} /> : null}
+          {createdAt ? (
+            <TimelineRowTimestamp
+              alwaysVisible
+              createdAt={createdAt}
+              timestampFormat={timestampFormat}
+              className="text-2xs text-muted-foreground/75"
+            />
+          ) : null}
+          {isStreaming && turn.canStop && turn.participantId && options.onStopMember ? (
+            <div className="ml-auto">
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                aria-label={gt("Stop {name}", { name: author })}
+                onClick={() => options.onStopMember?.(turn.participantId!)}
+              >
+                <SquareIcon className="size-2.5 fill-current" />
+                {gt("Stop")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+
+        <AssistantMessageFrame
+          author={author}
+          className="flex min-w-0 flex-col gap-2 rounded-2xl rounded-tl-md border border-border/65 bg-card/90 px-3.5 py-2.5 shadow-2xs dark:border-border/50 dark:bg-card/75"
+        >
+          {turn.replyToId ? (
+            <EmbeddedQuoteCard
+              replyToId={turn.replyToId}
+              replyPreview={turn.replyPreview}
+              quote={quote}
+              userLabel={userLabel}
+              botLabel={botLabel}
+              canReveal={Boolean(quote || options.onRevealMessage)}
+              onReveal={reveal}
+            />
+          ) : null}
+
+          {turn.segments.map((segment, index) => {
+            if (segment.kind === "work") {
+              const attachLive = isStreaming && index === lastWorkIndex;
+              return (
+                <TurnProcessCard
+                  key={segment.id + ":" + (options.activityMode ?? "")}
+                  entries={segment.entries}
+                  streamingMessage={attachLive ? turn.streamingMessage : undefined}
+                  hasReplyContent={hasMessageSegments}
+                  hideActivity={options.activityMode === "hidden"}
+                  openAll={options.activityMode === "expanded"}
+                  target={effectiveTarget}
+                  onInspect={onInspect}
+                />
+              );
+            }
+            const distinctSourceId =
+              segment.message.sourceMessageId &&
+              segment.message.sourceMessageId !== primary.sourceMessageId
+                ? segment.message.sourceMessageId
+                : undefined;
+            return (
+              <div key={segment.message.id} data-bot-source={distinctSourceId} className="min-w-0">
+                <MessageContent
+                  parts={segment.view.parts}
+                  role="assistant"
+                  streaming={segment.message.streaming ?? false}
+                  attachmentTarget={segment.message.attachmentTarget ?? effectiveTarget}
+                />
+              </div>
+            );
+          })}
+
+          {isStreaming &&
+          lastWorkIndex < 0 &&
+          (!hasMessageSegments ||
+            (options.activityMode !== "hidden" &&
+              Boolean(turn.streamingMessage?.thinking || turn.streamingMessage?.liveTool))) &&
+          turn.streamingMessage ? (
+            <RunningStatus
+              message={turn.streamingMessage}
+              hideActivity={options.activityMode === "hidden"}
+            />
+          ) : null}
+
+          {renderTurnAttention?.(turn)}
+
+          {turn.stopped ? (
+            <span className="inline-flex w-fit items-center rounded-md bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">
+              {gt("Stopped")}
+            </span>
+          ) : null}
+        </AssistantMessageFrame>
+
+        {!isStreaming ? (
+          <MessageActionsBar
+            text={copyableText}
+            createdAt={null}
+            timestampFormat={timestampFormat}
+            author={author}
+            showTimestamp={false}
+            onReply={
+              options.onReply && primary.sourceMessageId
+                ? () => options.onReply?.(primary)
+                : undefined
+            }
+            trailing={source ? <SourceSessionLink thread={source} /> : undefined}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -728,6 +1090,7 @@ export function OpenClawTranscript({
   onMention,
   hideSourceLinks = false,
   onInspect,
+  renderTurnAttention,
   ...options
 }: BotTranscriptOptions & {
   environmentId?: EnvironmentId | undefined;
@@ -738,15 +1101,28 @@ export function OpenClawTranscript({
   onMention?: ((participantId: string) => void) | undefined;
   hideSourceLinks?: boolean | undefined;
   onInspect?: (() => void) | undefined;
+  renderTurnAttention?: ((turn: OpenClawBotTurn) => ReactNode) | undefined;
 }) {
   const resolve = useMessages();
   const visibility = useClientSettings((s) => s.toolCallVisibility);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const root = useRef<HTMLDivElement>(null);
+  const highlightTimer = useRef<number | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
   const sources = new Map(
-    messages.filter((row) => row.sourceMessageId).map((row) => [row.sourceMessageId, row]),
+    messages.filter((row) => row.sourceMessageId).map((row) => [row.sourceMessageId!, row]),
   );
   const focused = useRef<string | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel pending highlight timeout when the transcript unmounts
+  useEffect(
+    () => () => {
+      if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
+    },
+    [],
+  );
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal a requested quote after its history page mounts
   useLayoutEffect(() => {
     const id = options.focusMessageId;
@@ -763,35 +1139,42 @@ export function OpenClawTranscript({
       row.scrollIntoView({ block: "center", behavior: "instant" });
     }
   }, [options.focusMessageId, messages]);
+
+  const flashHighlight = (id: string) => {
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
+    setHighlightedId(id);
+    highlightTimer.current = window.setTimeout(() => {
+      setHighlightedId((current) => (current === id ? null : current));
+    }, 2200);
+  };
+
   const reveal = (id: string) => {
     const node = root.current?.querySelector<HTMLElement>(
       '[data-bot-source="' + CSS.escape(id) + '"]',
     );
     if (node) {
       onInspect?.();
-      node.scrollIntoView({ block: "center", behavior: "instant" });
-    } else options.onRevealMessage?.(id);
+      node.scrollIntoView({ block: "center", behavior: "smooth" });
+      flashHighlight(id);
+    } else {
+      flashHighlight(id);
+      options.onRevealMessage?.(id);
+    }
   };
+
+  const activeHighlight = highlightedId ?? options.focusMessageId ?? null;
+  const items = openClawConversationTurns(
+    timelineWithLiveReplies(messages, liveReplies, options.activeRunIds),
+    visibility,
+    resolve,
+    options.activityMode,
+  );
+
   return (
-    <div ref={root} className="grid min-w-0 gap-3">
-      {openClawTimelineBlocks(
-        timelineWithLiveReplies(messages, liveReplies, options.activeRunIds),
-        visibility,
-        resolve,
-        options.activityMode,
-      ).map((block) => {
-        if (block.kind === "work-group")
-          return (
-            <ActivityGroup
-              key={block.id + ":" + (options.activityMode ?? "")}
-              target={attachmentTarget}
-              entries={block.entries}
-              openAll={options.activityMode === "expanded"}
-              onInspect={onInspect}
-            />
-          );
-        const { message, view, showMeta, showAuthor } = block.row;
-        if (view.kind === "divider") {
+    <div ref={root} className="grid min-w-0 gap-3.5">
+      {items.map((item) => {
+        if (item.kind === "divider") {
+          const { message, view } = item;
           const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
           return (
             <TimelineSystemDivider
@@ -817,45 +1200,54 @@ export function OpenClawTranscript({
             />
           );
         }
-        if (view.kind === "event")
+        if (item.kind === "event") {
           return (
             <EventNotice
-              key={message.id}
-              view={view}
-              message={message}
+              key={item.message.id}
+              view={item.view}
+              message={item.message}
               environmentId={environmentId ?? attachmentTarget?.environmentId ?? null}
-              attachmentTarget={message.attachmentTarget ?? attachmentTarget}
+              attachmentTarget={item.message.attachmentTarget ?? attachmentTarget}
               timestampFormat={timestampFormat}
               hideSourceLinks={hideSourceLinks}
               onInspect={onInspect}
             />
           );
-        if (view.kind === "work")
+        }
+        if (item.kind === "user") {
           return (
-            <ActivityRow
-              key={message.id + ":" + (options.activityMode ?? "")}
-              target={message.attachmentTarget ?? attachmentTarget}
-              view={view}
-              text={message.text}
-              openAll={options.activityMode === "expanded"}
-              onInspect={onInspect}
+            <UserMessageRow
+              key={item.message.id}
+              view={item.view}
+              message={item.message}
+              attachmentTarget={item.message.attachmentTarget ?? attachmentTarget}
+              timestampFormat={timestampFormat}
+              botLabel={botLabel}
+              hideSourceLinks={hideSourceLinks}
+              options={options}
+              quote={item.message.replyToId ? sources.get(item.message.replyToId) : undefined}
+              highlighted={
+                activeHighlight !== null && item.message.sourceMessageId === activeHighlight
+              }
+              reveal={reveal}
             />
           );
+        }
         return (
-          <MessageRow
-            key={message.id}
-            view={view}
-            message={message}
-            attachmentTarget={message.attachmentTarget ?? attachmentTarget}
-            options={options}
-            quote={message.replyToId ? sources.get(message.replyToId) : undefined}
-            reveal={reveal}
-            showMeta={showMeta}
-            showAuthor={showAuthor}
+          <BotTurnRow
+            key={item.turn.id}
+            turn={item.turn}
+            attachmentTarget={attachmentTarget}
             timestampFormat={timestampFormat}
             botLabel={botLabel}
             onMention={onMention}
+            onInspect={onInspect}
             hideSourceLinks={hideSourceLinks}
+            options={options}
+            quote={item.turn.replyToId ? sources.get(item.turn.replyToId) : undefined}
+            highlightedId={activeHighlight}
+            reveal={reveal}
+            renderTurnAttention={renderTurnAttention}
           />
         );
       })}

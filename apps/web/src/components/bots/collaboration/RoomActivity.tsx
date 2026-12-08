@@ -1,34 +1,18 @@
-import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthOrchestrationReadScope,
-  type CollaborationLiveReply,
-  type CollaborationAgentRef,
-  type EnvironmentId,
-} from "@renaissancemind/contracts";
+import { AuthOrchestrationReadScope, type CollaborationAgentRef } from "@renaissancemind/contracts";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
-import { useNowSecond } from "~/hooks/useNowSecond";
-import { randomUUID } from "~/lib/utils";
-import { Button } from "../../ui/button";
 import { ClawAttention } from "../openclaw/OpenClawChat";
-import { ClawNotice, useClawDirectory, useClawMutation } from "../openclaw/shared";
+import { useClawDirectory } from "../openclaw/shared";
 
-export function RoomActivity({
-  env,
+export function RoomTurnAttention({
   roomId,
-  reply,
-  canStop,
+  agent,
 }: {
-  env: EnvironmentId;
   roomId: string;
-  reply: CollaborationLiveReply;
-  canStop: boolean;
+  agent: CollaborationAgentRef;
 }) {
-  const gt = useGT();
-  const { agent, memberId, name } = reply.author;
-  const now = useNowSecond();
   const canRead = useEnvironmentScope(agent.environmentId, AuthOrchestrationReadScope);
   const directory = useClawDirectory(agent.environmentId, canRead);
   const sessionKey = `agent:${agent.agentId}:t3:group:${roomId}`;
@@ -42,44 +26,23 @@ export function RoomActivity({
         })
       : null,
   );
-  const cmd = useClawMutation(env, serverEnvironment.collaborationCommand);
   const canAnswer = useAtomValue(
     serverEnvironment.openClawOperate.permissionAtom(agent.environmentId),
   );
-  const quiet = !!reply.activityAt && now - reply.activityAt > 90_000;
+  if (
+    !canAnswer ||
+    !connected ||
+    !query.data ||
+    (query.data.approvals.length === 0 && query.data.questions.length === 0)
+  ) {
+    return null;
+  }
   return (
-    <div className="grid min-w-0 gap-1 rounded-lg border border-border p-2 text-xs">
-      <div className="flex min-w-0 items-center gap-2">
-        <strong className="truncate">{name}</strong>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {reply.tool ?? gt("Working…")}
-          {reply.startedAt
-            ? " · " +
-              gt("{seconds}s", { seconds: Math.max(0, Math.floor((now - reply.startedAt) / 1000)) })
-            : ""}
-          {quiet ? " · " + gt("No recent update") : ""}
-        </span>
-        {canStop && cmd.allowed && (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={!cmd.online || cmd.busy}
-            onClick={() =>
-              void cmd.submit({ kind: "stop", roomId, memberId, requestId: randomUUID() })
-            }
-          >
-            {gt("Stop")}
-          </Button>
-        )}
-      </div>
-      {canAnswer && connected && query.data && (
-        <ClawAttention
-          chat={query.data}
-          target={{ env: agent.environmentId, agent, sessionKey, scopes: directory.data!.scopes }}
-        />
-      )}
-      <ClawNotice message={cmd.error} />
+    <div className="grid min-w-0 gap-2 pt-1">
+      <ClawAttention
+        chat={query.data}
+        target={{ env: agent.environmentId, agent, sessionKey, scopes: directory.data!.scopes }}
+      />
     </div>
   );
 }
