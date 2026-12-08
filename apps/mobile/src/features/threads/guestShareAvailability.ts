@@ -1,4 +1,5 @@
 import { managedCapabilityDenial, type ServerConfig } from "@t3tools/contracts";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
 
 export function canShareWithGuest(
   permitted: boolean,
@@ -8,8 +9,10 @@ export function canShareWithGuest(
         readonly managedPolicy?: ServerConfig["managedPolicy"];
       }
     | undefined,
+  cloudConfigured = hasCloudPublicConfig(),
 ) {
   return (
+    cloudConfigured &&
     permitted &&
     config?.settings.guestSharingEnabled === true &&
     managedCapabilityDenial(config.managedPolicy, "connect") === undefined

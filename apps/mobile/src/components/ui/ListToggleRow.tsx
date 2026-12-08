@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText } from "./AppText";
 import { ListRowLayout, type ListRowContentProps } from "./ListRowLayout";
@@ -48,14 +48,24 @@ export function ListToggleRow(
             </AppText>
           </Pressable>
         ) : (
-          <ThemedSwitch
+          <Pressable
             accessibilityLabel={props.label}
             accessibilityHint={props.description}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: props.value, disabled: Boolean(props.disabled) }}
             disabled={props.disabled}
-            style={{ alignSelf: "center" }}
-            onValueChange={pick}
-            value={props.value}
-          />
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+            onPress={() => pick(!props.value)}
+          >
+            <View accessible={false} importantForAccessibility="no" pointerEvents="none">
+              <ThemedSwitch
+                disabled={props.disabled}
+                style={{ alignSelf: "center" }}
+                onValueChange={pick}
+                value={props.value}
+              />
+            </View>
+          </Pressable>
         )
       }
     />
