@@ -13,7 +13,6 @@ import {
   THREAD_LIST_V2_ROW_DIVIDERS,
   selectedThreadRowColors,
   getThreadListV2NewBranchMenuTitle,
-  getThreadListV2RowAppearance,
 } from "./thread-list-v2-row-appearance";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
@@ -58,7 +57,7 @@ import { useNowAfter } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { copyThreadReference } from "../../lib/copyThreadReference";
-import { useUniwindTheme } from "../../lib/useUniwindTheme";
+import { useThreadListV2RowAppearance } from "./useThreadListV2RowAppearance";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import {
   pendingDraftBranchNeedsRefs,
@@ -461,10 +460,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   const titleLineHeight =
     Platform.OS === "android" ? androidTitleLineHeight : titleTypography.lineHeight * fontScale;
   const dormant = useSwipeRowDormant(props.activationKey);
-  const theme = useUniwindTheme();
   const sidebarPane = props.pane === "sidebar";
   const selected = props.selected ?? false;
-  const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
+  const { rowAppearance } = useThreadListV2RowAppearance(sidebarPane, selected);
   const gt = useGT();
   const m = useMessages();
   const isDraft = pendingTask.kind === "draft";
@@ -848,10 +846,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     if (pr) onOpenThreadPullRequests(thread, pr);
   }, [onOpenThreadPullRequests, pr, thread]);
 
-  const theme = useUniwindTheme();
   const sidebarPane = props.pane === "sidebar";
   const selected = props.selected === true;
-  const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
+  const { theme, rowAppearance } = useThreadListV2RowAppearance(sidebarPane, selected);
 
   const status = resolveThreadListV2RowStatus({
     ...thread,

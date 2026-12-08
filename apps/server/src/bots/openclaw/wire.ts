@@ -26,7 +26,9 @@ export const Roster = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       name: text,
-      identity: Schema.optional(Schema.Struct({ name: text })),
+      identity: Schema.optional(
+        Schema.Struct({ name: text, avatar: text, avatarUrl: text, emoji: text }),
+      ),
     }),
   ),
 });

@@ -71,6 +71,9 @@ describe("RPC authorization scopes", () => {
     expect(clientRpcRequiredScopes(WS_METHODS.openClawAssign, {})).toEqual([
       AuthOrchestrationOperateScope,
     ]);
+    expect(clientRpcRequiredScopes(WS_METHODS.openClawProjectSessionSettle, {})).toEqual([
+      AuthOrchestrationOperateScope,
+    ]);
     expect(clientRpcRequiredScopes(WS_METHODS.openClawManage, { kind: "saveFile" })).toContain(
       AuthFilesystemWriteScope,
     );

@@ -23,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import { makeProjectSessionSidebar } from "./projectSessionSidebar.ts";
 import {
   isLoopbackGateway,
   isOpenClawError,
@@ -74,6 +75,7 @@ export const makeAssignments = Effect.gen(function* () {
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
   const locks = yield* KeyedLock.make<string>();
+  const sidebar = yield* makeProjectSessionSidebar;
   const dispatch = Effect.fn("OpenClawAssignments.dispatch")(function* (
     active: ActiveGateway,
     row: Row,
@@ -183,6 +185,11 @@ export const makeAssignments = Effect.gen(function* () {
           (row.origin !== "unknown" && row.origin !== origin)
         )
           return yield* new OpenClawError({ reason: "conflict" });
+        yield* sidebar.recordSend(
+          { ...input, sessionKey: row.session_key },
+          `assignment:${row.id}`,
+          row.created_at,
+        );
         return yield* deliver(a, row);
       }),
     );
@@ -293,11 +300,22 @@ export const makeAssignments = Effect.gen(function* () {
   const linkedSessions = Effect.fn("OpenClawAssignments.linkedSessions")(function* (
     onlineBindingId: string | null,
     sessionActivity: (agentId: string, sessionKey: string) => OpenClawDirectoryAgent["mainStatus"],
+    sessionTimes?: (
+      agentId: string,
+      sessionKey: string,
+    ) => { readonly updatedAt: number; readonly lastInteractionAt: number } | undefined,
   ) {
     const rows = yield* sql<
-      Row & { first_id: string; first_instruction: string; first_created_at: number }
+      Row & {
+        first_id: string;
+        first_instruction: string;
+        first_created_at: number;
+        settled_at: number | null;
+        unsettled_at: number | null;
+        latest_user_message_at: number | null;
+      }
     >`
-      SELECT * FROM (
+      SELECT assignments.*, sidebar.settled_at, sidebar.unsettled_at, sidebar.latest_user_message_at FROM (
         SELECT *, ROW_NUMBER() OVER latest AS position,
           FIRST_VALUE(id) OVER oldest AS first_id,
           FIRST_VALUE(instruction) OVER oldest AS first_instruction,
@@ -305,10 +323,17 @@ export const makeAssignments = Effect.gen(function* () {
         FROM openclaw_project_assignments
         WINDOW latest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at DESC,rowid DESC),
           oldest AS (PARTITION BY binding_id,agent_id,session_key ORDER BY created_at,rowid)
-      ) WHERE position=1 ORDER BY created_at DESC`;
+      ) assignments LEFT JOIN openclaw_project_session_sidebar sidebar USING (binding_id, agent_id, session_key)
+      WHERE position=1 ORDER BY assignments.created_at DESC`;
     return rows.map((row): OpenClawProjectSession => {
       const online = row.binding_id === onlineBindingId;
       const activity = online ? sessionActivity(row.agent_id, row.session_key) : undefined;
+      const times = online ? sessionTimes?.(row.agent_id, row.session_key) : undefined;
+      const latestUserMessageAt = Math.max(
+        row.created_at,
+        row.latest_user_message_at ?? 0,
+        times?.lastInteractionAt ?? 0,
+      );
       const status = !online
         ? "unavailable"
         : activity === "running" || activity === "needs_you" || activity === "failed"
@@ -332,6 +357,12 @@ export const makeAssignments = Effect.gen(function* () {
         preview: "",
         runId: row.run_id,
         createdAt: row.first_created_at,
+        sidebar: {
+          updatedAt: Math.max(latestUserMessageAt, times?.updatedAt ?? 0),
+          latestUserMessageAt,
+          settledAt: row.settled_at,
+          unsettledAt: row.unsettled_at,
+        },
       };
     });
   });
@@ -354,5 +385,5 @@ export const makeAssignments = Effect.gen(function* () {
       { concurrency: 2, discard: true },
     );
   });
-  return { assign, source, linkedSessions, presentChat, recover };
+  return { assign, source, linkedSessions, presentChat, recover, sidebar };
 });

@@ -5,16 +5,26 @@ import {
   selectSidebarProjectThreadPage,
 } from "@t3tools/client-runtime/state/sidebar-presentation";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type {
   CollaborationRoom,
   EnvironmentId,
-  OpenClawProjectSession,
+  ScopedProjectRef,
   ProjectId,
 } from "@t3tools/contracts";
 import {
   collaborationRoomRunning,
   openClawProjectSessionRunning,
+  isSidebarBotSession,
+  mergeSidebarActiveConversations,
+  mergeSidebarSettledConversations,
+  mergeSidebarWorkingConversations,
+  sidebarBotSession,
+  sidebarBotSessionActive,
+  isSidebarThreadSession,
+  mergeSidebarFolderDot,
+  sidebarConversationKey,
+  type SidebarBotSession,
+  type SidebarConversation,
   type ProjectBotConversationData,
 } from "@t3tools/client-runtime/collaboration";
 
@@ -22,6 +32,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "./homeThreadList";
 import {
   threadListV2ListItemsAreEqual,
+  threadListInboxReturns,
   type ThreadListV2ListItem,
   type ThreadListV2ThreadListItem,
 } from "../threads/threadListV2";
@@ -53,7 +64,11 @@ export type HomeBotConversationListItem =
       readonly key: string;
       readonly environmentId: EnvironmentId;
       readonly projectId: ProjectId;
-      readonly session: OpenClawProjectSession;
+      readonly row: SidebarBotSession;
+      readonly section: "active" | "working" | "settled";
+      readonly selected: boolean;
+      readonly projectFolderKey?: string;
+      readonly project: HomeProjectScope | undefined;
     }
   | {
       readonly type: "v2-bot-room";
@@ -86,15 +101,51 @@ export function buildHomeProjectFolderItems(input: {
   readonly botConversations?: ProjectBotConversationData;
   readonly flat?: boolean;
   readonly collapsedRoomParents?: ReadonlySet<string>;
+  readonly selectedBotKey?: string | null;
+  readonly projectRefs?: readonly ScopedProjectRef[] | null;
+  readonly searchQuery?: string;
+  readonly settledLimit?: number;
+  readonly settledShelfExpanded?: boolean;
+  readonly workingShelfExpanded?: boolean;
+  readonly shelfPreferencesLoading?: boolean;
 }): HomeSidebarListItem[] {
-  const sessions = input.botConversations?.sessions ?? [];
+  const projectByRef = new Map<string, HomeProjectScope>(
+    input.projects.flatMap((project) =>
+      project.projectRefs.map((ref) => [`${ref.environmentId}:${ref.projectId}`, project] as const),
+    ),
+  );
+  const scopedRefs =
+    input.projectRefs &&
+    new Set<string>(input.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`));
+  const sessions = (input.botConversations?.sessions ?? [])
+    .filter((session) => {
+      const key = `${session.environmentId}:${session.projectId}`;
+      return projectByRef.has(key) && (!scopedRefs || scopedRefs.has(key));
+    })
+    .map(sidebarBotSession);
+  const settledBots = sessions.filter((row) => row.settledAt !== null);
+  const workingBots = sessions.filter(
+    (row) => row.settledAt === null && input.flat && openClawProjectSessionRunning(row.session),
+  );
+  const activeBots = sessions.filter((row) => row.settledAt === null && !workingBots.includes(row));
   const rooms = (input.botConversations?.rooms ?? []).filter((room) => !room.archived);
-  const directRow = (session: (typeof sessions)[number]): HomeBotConversationListItem => ({
+  const isOpen = (row: SidebarConversation) =>
+    sidebarConversationKey(row) ===
+    (isSidebarBotSession(row) ? input.selectedBotKey : input.selectedThreadKey);
+  const directRow = (
+    row: SidebarBotSession,
+    section: "active" | "working" | "settled",
+    folderKey?: string,
+  ): HomeBotConversationListItem => ({
     type: "v2-bot-direct",
-    key: `v2-bot-direct:${session.environmentId}:${session.id}`,
-    environmentId: session.environmentId,
-    projectId: session.projectId,
-    session,
+    key: sidebarConversationKey(row),
+    environmentId: row.environmentId,
+    projectId: row.projectId,
+    row,
+    section,
+    selected: isOpen(row),
+    project: projectByRef.get(`${row.environmentId}:${row.projectId}`),
+    ...(folderKey ? { projectFolderKey: folderKey } : {}),
   });
   const roomRow = (
     room: (typeof rooms)[number],
@@ -108,10 +159,7 @@ export function buildHomeProjectFolderItems(input: {
     ...(parentThreadKey ? { parentThreadKey } : {}),
     room,
   });
-  const rowsAfterThread = (
-    row: ThreadListV2ListItem,
-    includeDirect: boolean,
-  ): HomeSidebarListItem[] => {
+  const rowsAfterThread = (row: ThreadListV2ListItem): HomeSidebarListItem[] => {
     if (row.type !== "v2-thread") return [row];
     const thread = row.item.thread;
     const key = scopedThreadKey(thread.environmentId, thread.id);
@@ -123,45 +171,22 @@ export function buildHomeProjectFolderItems(input: {
       ...(room && !input.collapsedRoomParents?.has(key)
         ? [roomRow(room, room.projectId ?? thread.projectId, key)]
         : []),
-      ...(includeDirect
-        ? sessions
-            .filter(
-              (session) =>
-                session.environmentId === thread.environmentId &&
-                session.sourceThreadId === thread.id,
-            )
-            .map(directRow)
-        : []),
     ];
   };
-  if (input.searching || input.flat || input.projects.length === 0) {
-    const rows = input.items.flatMap((row) => rowsAfterThread(row, true));
-    if (!input.searching) {
-      const visibleProjects = new Set(
-        input.projects.flatMap((project) =>
-          project.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
-        ),
-      );
-      for (const room of rooms) {
-        if (
-          room.workerThreadId === null &&
-          room.projectId &&
-          visibleProjects.has(`${room.environmentId}:${room.projectId}`)
-        ) {
-          rows.push(roomRow(room, room.projectId));
-        }
-      }
-      const listed = new Set(rows.map((row) => row.key));
-      for (const session of sessions) {
-        const row = directRow(session);
-        if (
-          !listed.has(row.key) &&
-          visibleProjects.has(`${session.environmentId}:${session.projectId}`)
+  if (input.searching) {
+    const term = (input.searchQuery ?? "").trim().toLowerCase();
+    return [
+      ...input.items.flatMap(rowsAfterThread),
+      ...sessions
+        .filter(
+          (row) =>
+            term &&
+            `${row.title} ${row.session.agentName ?? row.session.agentId}`
+              .toLowerCase()
+              .includes(term),
         )
-          rows.push(row);
-      }
-    }
-    return rows;
+        .map((row) => directRow(row, row.settledAt !== null ? "settled" : "active")),
+    ];
   }
 
   const firstShelfIndex = input.items.findIndex(
@@ -176,136 +201,202 @@ export function buildHomeProjectFolderItems(input: {
   const rows = activeItems.filter(
     (item): item is ThreadListV2ThreadListItem => item.type === "v2-thread",
   );
-  const rowByThread = new Map(rows.map((row) => [row.item.thread, row]));
-  const projectGroups = [
-    ...pickableProjectGroups(input.projects),
-    ...input.projects.filter((project) => project.archived),
-  ].map((project) => ({
-    project,
-    isScratch: project.representative.isScratch,
-    memberProjectRefs: project.projectRefs,
-  }));
-  const isOpen = (thread: EnvironmentThreadShell) =>
-    scopedThreadKey(thread.environmentId, thread.id) === input.selectedThreadKey;
-  const isActive = (thread: EnvironmentThreadShell) =>
-    isSidebarThreadActive(thread, thread.lastVisitedAt ?? undefined, Date.parse(input.now));
-  const grouped = groupSidebarThreadsByProject({
-    groups: projectGroups,
-    pinnedThreads: rows.filter((row) => row.item.pinned).map((row) => row.item.thread),
-    activeThreads: rows.filter((row) => !row.item.pinned).map((row) => row.item.thread),
-    isActive,
-    keepEmpty: ({ project }) =>
-      input.selectedProjectKey === project.key ||
-      (project.pinned && !project.archived) ||
-      project.projectRefs.some(
-        (ref) =>
-          sessions.some(
-            (session) =>
-              session.environmentId === ref.environmentId && session.projectId === ref.projectId,
-          ) ||
+  const rowByThread = new Map(
+    [...rows, ...(input.parkedHistoryRows ?? [])].map((row) => [row.item.thread, row]),
+  );
+  const pinnedThreads = rows.filter((row) => row.item.pinned).map((row) => row.item.thread);
+  const activeThreads = mergeSidebarActiveConversations(
+    rows.filter((row) => !row.item.pinned).map((row) => row.item.thread),
+    activeBots,
+    input.flat === true,
+    threadListInboxReturns.returnedAt,
+  );
+  const isActive = (row: SidebarConversation) =>
+    isSidebarBotSession(row)
+      ? sidebarBotSessionActive(row, Date.parse(input.now))
+      : isSidebarThreadActive(row, row.lastVisitedAt ?? undefined, Date.parse(input.now));
+  const appendConversation = (
+    row: SidebarConversation,
+    folderKey?: string,
+  ): HomeSidebarListItem[] => {
+    if (isSidebarBotSession(row)) return [directRow(row, "active", folderKey)];
+    const item = rowByThread.get(row)!;
+    return rowsAfterThread(
+      folderKey ? { ...item, projectFolderKey: folderKey, showTrailingDivider: false } : item,
+    );
+  };
+  const result: HomeSidebarListItem[] = activeItems.filter((item) => item.type !== "v2-thread");
+  if (input.flat || input.projects.length === 0) {
+    for (const row of [...pinnedThreads, ...activeThreads]) result.push(...appendConversation(row));
+    for (const room of rooms) {
+      if (
+        room.workerThreadId === null &&
+        room.projectId &&
+        projectByRef.has(`${room.environmentId}:${room.projectId}`)
+      )
+        result.push(roomRow(room, room.projectId));
+    }
+  } else {
+    const projectGroups = [
+      ...pickableProjectGroups(input.projects),
+      ...input.projects.filter((project) => project.archived),
+    ].map((project) => ({
+      project,
+      isScratch: project.representative.isScratch,
+      memberProjectRefs: project.projectRefs,
+    }));
+    const grouped = groupSidebarThreadsByProject({
+      groups: projectGroups,
+      pinnedThreads,
+      activeThreads,
+      isActive,
+      keepEmpty: ({ project }) =>
+        input.selectedProjectKey === project.key ||
+        (project.pinned && !project.archived) ||
+        project.projectRefs.some((ref) =>
           rooms.some(
             (room) => room.environmentId === ref.environmentId && room.projectId === ref.projectId,
           ),
-      ),
-  });
-  const result: HomeSidebarListItem[] = [
-    ...activeItems.filter((item) => item.type !== "v2-thread"),
-    ...grouped.rootPinnedThreads.flatMap((thread) =>
-      rowsAfterThread(rowByThread.get(thread)!, false),
-    ),
-    ...grouped.rootActiveThreads.flatMap((thread) =>
-      rowsAfterThread(rowByThread.get(thread)!, false),
-    ),
-  ];
-  for (const {
-    group: { project },
-    threads,
-  } of grouped.folders) {
-    const collapsed = input.collapsedProjectKeys.has(project.key);
-    const historyLimit = input.historyLimits?.get(project.key) ?? 0;
-    const pinned = project.pinned && !project.representative.isScratch;
-    const members = new Set(
-      project.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
-    );
-    const parked = (input.parkedHistoryRows ?? []).filter((row) =>
-      members.has(`${row.item.thread.environmentId}:${row.item.thread.projectId}`),
-    );
-    const folderRows = [...threads.map((thread) => rowByThread.get(thread)!), ...parked];
-    const page =
-      pinned && !collapsed
-        ? selectSidebarProjectThreadPage({
-            threads: folderRows,
-            isDefaultVisible: (row) =>
-              row.item.variant === "card" &&
-              (row.item.pinned || isOpen(row.item.thread) || isActive(row.item.thread)),
-            isOpenThread: (row) => isOpen(row.item.thread),
-            historyLimit,
-          })
-        : null;
-    const visible = collapsed
-      ? folderRows.filter((row) => isOpen(row.item.thread))
-      : (page?.threads ?? folderRows);
-    const visibleKeys = new Set(visible.map((row) => row.key));
-    const hidden = collapsed ? folderRows.filter((row) => !visibleKeys.has(row.key)) : [];
-    const projectSessions = sessions.filter((session) =>
-      members.has(`${session.environmentId}:${session.projectId}`),
-    );
-    const standaloneRooms = rooms.filter(
-      (room) =>
-        room.projectId !== null &&
-        room.workerThreadId === null &&
-        members.has(`${room.environmentId}:${room.projectId}`),
-    );
-    const linkedRoomRunning = rooms.some(
-      (room) =>
-        room.projectId !== null &&
-        members.has(`${room.environmentId}:${room.projectId}`) &&
-        collaborationRoomRunning(room),
-    );
-    result.push({
-      type: "v2-project-folder",
-      key: `v2-project-folder:${project.key}`,
-      project,
-      collapsed,
-      hiddenCount:
-        hidden.length + (collapsed ? projectSessions.length + standaloneRooms.length : 0),
-      status:
-        resolveSidebarFolderDot(hidden.map((row) => row.item.thread)) ??
-        (collapsed && (projectSessions.some(openClawProjectSessionRunning) || linkedRoomRunning)
-          ? "working"
-          : null),
-    });
-    for (const row of visible) {
-      result.push(
-        ...rowsAfterThread(
-          {
-            ...row,
-            projectFolderKey: project.key,
-            showTrailingDivider: false,
-          },
-          false,
         ),
+    });
+    for (const row of [...grouped.rootPinnedThreads, ...grouped.rootActiveThreads])
+      result.push(...appendConversation(row));
+    for (const {
+      group: { project },
+      threads,
+    } of grouped.folders) {
+      const collapsed = input.collapsedProjectKeys.has(project.key);
+      const historyLimit = input.historyLimits?.get(project.key) ?? 0;
+      const pinned = project.pinned && !project.representative.isScratch;
+      const members = new Set(
+        project.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
       );
-    }
-    if (!collapsed) {
-      result.push(...projectSessions.map(directRow));
-      for (const room of standaloneRooms) {
-        if (room.projectId) result.push(roomRow(room, room.projectId));
-      }
-    }
-    const hiddenCount =
-      (page?.hiddenHistoryCount ?? 0) + (input.unloadedHistoryCounts?.get(project.key) ?? 0);
-    if (page !== null && (hiddenCount > 0 || historyLimit > 0)) {
+      const parked = (input.parkedHistoryRows ?? []).filter((row) =>
+        members.has(`${row.item.thread.environmentId}:${row.item.thread.projectId}`),
+      );
+      const folderRows = [...threads, ...parked.map((row) => row.item.thread)];
+      const page =
+        pinned && !collapsed
+          ? selectSidebarProjectThreadPage({
+              threads: folderRows,
+              isDefaultVisible: (row) =>
+                isSidebarBotSession(row)
+                  ? isOpen(row) || isActive(row)
+                  : rowByThread.get(row)!.item.variant === "card" &&
+                    (rowByThread.get(row)!.item.pinned || isOpen(row) || isActive(row)),
+              isOpenThread: isOpen,
+              historyLimit,
+            })
+          : null;
+      const visible = collapsed ? folderRows.filter(isOpen) : (page?.threads ?? folderRows);
+      const hidden = collapsed ? folderRows.filter((row) => !visible.includes(row)) : [];
+      const standaloneRooms = rooms.filter(
+        (room) =>
+          room.projectId !== null &&
+          room.workerThreadId === null &&
+          members.has(`${room.environmentId}:${room.projectId}`),
+      );
+      const linkedRoomRunning = rooms.some(
+        (room) =>
+          room.projectId !== null &&
+          members.has(`${room.environmentId}:${room.projectId}`) &&
+          collaborationRoomRunning(room),
+      );
+      const hiddenBots = hidden.filter(isSidebarBotSession);
+      const hiddenThreads = hidden.filter(isSidebarThreadSession);
+
       result.push({
-        type: "v2-project-history",
-        key: `v2-project-history:${project.key}`,
-        projectKey: project.key,
-        hiddenCount,
-        expanded: historyLimit > 0,
+        type: "v2-project-folder",
+        key: `v2-project-folder:${project.key}`,
+        project,
+        collapsed,
+        hiddenCount: hidden.length + (collapsed ? standaloneRooms.length : 0),
+        status:
+          mergeSidebarFolderDot(resolveSidebarFolderDot(hiddenThreads), hiddenBots) ??
+          (collapsed && linkedRoomRunning ? "working" : null),
       });
+      for (const row of visible) result.push(...appendConversation(row, project.key));
+      if (!collapsed)
+        for (const room of standaloneRooms)
+          if (room.projectId) result.push(roomRow(room, room.projectId));
+      const hiddenCount =
+        (page?.hiddenHistoryCount ?? 0) + (input.unloadedHistoryCounts?.get(project.key) ?? 0);
+      if (page !== null && (hiddenCount > 0 || historyLimit > 0))
+        result.push({
+          type: "v2-project-history",
+          key: `v2-project-history:${project.key}`,
+          projectKey: project.key,
+          hiddenCount,
+          expanded: historyLimit > 0,
+        });
     }
   }
-  result.push(...shelves.flatMap((row) => rowsAfterThread(row, false)));
+  const rowsForShelf = (kind: "v2-working-shelf" | "v2-snoozed-shelf" | "v2-settled-shelf") => {
+    const start = shelves.findIndex((item) => item.type === kind);
+    if (start < 0) return [];
+    const rows: ThreadListV2ThreadListItem[] = [];
+    for (const row of shelves.slice(start + 1)) {
+      if (row.type !== "v2-thread") break;
+      rows.push(row);
+    }
+    return rows;
+  };
+  const workingHeader = shelves.find((item) => item.type === "v2-working-shelf");
+  const workingRows = rowsForShelf("v2-working-shelf");
+  const workingExpanded = input.workingShelfExpanded ?? workingHeader?.expanded ?? false;
+  const workingCount = (workingHeader?.count ?? 0) + workingBots.length;
+  if (workingCount > 0) {
+    result.push({
+      type: "v2-working-shelf",
+      key: "v2-working-shelf",
+      count: workingCount,
+      expanded: workingExpanded,
+      disabled: workingHeader?.disabled ?? input.shelfPreferencesLoading === true,
+    });
+    const visibleBots = workingExpanded ? workingBots : workingBots.filter(isOpen);
+    const workingByThread = new Map(workingRows.map((row) => [row.item.thread, row]));
+    for (const row of mergeSidebarWorkingConversations(
+      workingRows.map((item) => item.item.thread),
+      visibleBots,
+    ))
+      result.push(
+        ...(isSidebarBotSession(row)
+          ? [directRow(row, "working")]
+          : rowsAfterThread(workingByThread.get(row)!)),
+      );
+  }
+  const snoozedHeader = shelves.find((item) => item.type === "v2-snoozed-shelf");
+  if (snoozedHeader)
+    result.push(snoozedHeader, ...rowsForShelf("v2-snoozed-shelf").flatMap(rowsAfterThread));
+  const settledHeader = shelves.find((item) => item.type === "v2-settled-shelf");
+  const settledRows = rowsForShelf("v2-settled-shelf");
+  const settledExpanded = input.settledShelfExpanded ?? settledHeader?.expanded ?? false;
+  const settledCount = (settledHeader?.count ?? 0) + settledBots.length;
+  if (settledCount > 0) {
+    result.push({
+      type: "v2-settled-shelf",
+      key: "v2-settled-shelf",
+      count: settledCount,
+      expanded: settledExpanded,
+      disabled: settledHeader?.disabled ?? input.shelfPreferencesLoading === true,
+    });
+    const settledByThread = new Map(settledRows.map((row) => [row.item.thread, row]));
+    const merged = mergeSidebarSettledConversations(
+      settledRows.map((item) => item.item.thread),
+      settledBots,
+    );
+    const selected = merged.find(isOpen);
+    const visible = settledExpanded
+      ? merged.slice(0, input.settledLimit ?? Infinity)
+      : merged.filter(isOpen);
+    if (selected && !visible.includes(selected)) visible.push(selected);
+    for (const row of visible)
+      result.push(
+        ...(isSidebarBotSession(row)
+          ? [directRow(row, "settled")]
+          : rowsAfterThread(settledByThread.get(row)!)),
+      );
+  }
   const rowsBySection = new Map<string, ThreadListV2ThreadListItem[]>();
   for (const item of result) {
     if (item.type !== "v2-thread" || item.item.variant !== "card") continue;
@@ -329,6 +420,20 @@ export function buildHomeProjectFolderItems(input: {
     }
   }
   return result.map((item) => rowsWithMoves.get(item.key) ?? item);
+}
+
+export function homeSidebarHiddenSettledCount(items: readonly HomeSidebarListItem[]): number {
+  const index = items.findIndex((item) => item.type === "v2-settled-shelf");
+  const header = items[index];
+  return header?.type === "v2-settled-shelf"
+    ? Math.max(
+        0,
+        header.count -
+          items
+            .slice(index + 1)
+            .filter((item) => item.type === "v2-thread" || item.type === "v2-bot-direct").length,
+      )
+    : 0;
 }
 
 export function homeSidebarItemsAreEqual(
@@ -357,7 +462,11 @@ export function homeSidebarItemsAreEqual(
     return (
       previous.type === "v2-bot-direct" &&
       previous.key === item.key &&
-      previous.session === item.session
+      previous.row.session === item.row.session &&
+      previous.section === item.section &&
+      previous.projectFolderKey === item.projectFolderKey &&
+      previous.selected === item.selected &&
+      previous.project === item.project
     );
   }
   if (item.type === "v2-bot-room") {

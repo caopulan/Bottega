@@ -80,13 +80,17 @@ import { CustomProjectGroupFilter } from "../home/CustomProjectGroupFilter";
 import { ScrolledProjectLogos } from "../home/ScrolledProjectLogos";
 import { BotSidebar } from "../bots/BotSidebar";
 import { ProjectBotConversationRow } from "../bots/ProjectBotConversationRow";
-import { useProjectBotConversations } from "../bots/useProjectBotConversations";
+import {
+  useProjectBotConversations,
+  useSelectedProjectBotKey,
+} from "../bots/useProjectBotConversations";
 import { offersBots } from "@t3tools/contracts";
 import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "../home/HomeProjectFolderRow";
 import {
   buildHomeProjectFolderItems,
   homeSidebarItemsAreEqual,
+  homeSidebarHiddenSettledCount,
   type HomeSidebarListItem,
 } from "../home/homeProjectFolders";
 import { useHomeProjectFolderPreferences } from "../home/useHomeProjectFolderPreferences";
@@ -148,6 +152,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         .map((project) => project.environmentId),
     ),
   ]);
+  const selectedBotKey = useSelectedProjectBotKey(botConversations.sessions);
   const linkedBotRunning = linkedBotRunningThreadKeys(botConversations);
   const [collapsedRoomParents, setCollapsedRoomParents] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -325,7 +330,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const searching = props.searchQuery.trim().length > 0;
   const folderProjects = orderedProjectScopes;
   const {
-    layout: threadListV2Layout,
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
@@ -376,6 +380,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         flat: workingShelfEnabled,
         botConversations,
         collapsedRoomParents,
+        selectedBotKey,
+        searchQuery: props.searchQuery,
+        settledLimit: settledVisibleCount,
+        settledShelfExpanded,
+        workingShelfExpanded,
+        shelfPreferencesLoading: !shelfPreferencesLoaded,
+        projectRefs: selectedProjectRefs,
       }),
     [
       threadListV2Items,
@@ -390,16 +401,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       workingShelfEnabled,
       botConversations,
       collapsedRoomParents,
+      selectedBotKey,
+      props.searchQuery,
+      settledVisibleCount,
+      settledShelfExpanded,
+      workingShelfExpanded,
+      shelfPreferencesLoaded,
+      selectedProjectRefs,
     ],
   );
   const listItems: readonly SidebarListItem[] =
-    settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
+    settledShelfExpanded && homeSidebarHiddenSettledCount(homeListItems) > 0
       ? [
           ...homeListItems,
           {
             type: "v2-show-more",
             key: "v2-show-more",
-            hiddenCount: threadListV2Layout.hiddenSettledCount,
+            hiddenCount: homeSidebarHiddenSettledCount(homeListItems),
             ...(olderSettledShelf.loading
               ? { state: "loading" as const }
               : olderSettledShelf.failed
@@ -504,7 +522,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
       case "v2-bot-direct":
       case "v2-bot-room":
-        return <ProjectBotConversationRow item={item} />;
+        return (
+          <ProjectBotConversationRow
+            item={item}
+            pane="sidebar"
+            fullSwipeWidth={props.width - 20}
+            onSwipeableWillOpen={handleSwipeableWillOpen}
+            onSwipeableClose={handleSwipeableClose}
+            simultaneousSwipeGesture={sidebarScrollGesture}
+          />
+        );
       case "v2-pending": {
         const pendingScopeKey = scopedProjectKey(
           item.pendingTask.environmentId,

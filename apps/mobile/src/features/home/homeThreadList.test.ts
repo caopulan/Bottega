@@ -9,7 +9,11 @@ import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
 import { buildThreadListV2Items, buildThreadListV2ListItems } from "../threads/threadListV2";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
-import { buildHomeProjectFolderItems, resolveHomeProjectFolderStatus } from "./homeProjectFolders";
+import {
+  buildHomeProjectFolderItems,
+  homeSidebarHiddenSettledCount,
+  resolveHomeProjectFolderStatus,
+} from "./homeProjectFolders";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -315,7 +319,7 @@ describe("home project folders", () => {
             status: "running" as const,
             preview: "",
             runId: "run",
-            createdAt: 1,
+            createdAt: Date.parse("2026-06-01T01:00:00.000Z"),
           },
         ],
       },
@@ -326,6 +330,7 @@ describe("home project folders", () => {
     );
     expect(rows[sourceIndex + 1]).toMatchObject({ type: "v2-bot-room", room: { id: "room" } });
     expect(rows.filter((row) => row.type === "v2-bot-direct")).toHaveLength(1);
+    expect(rows.findIndex((row) => row.type === "v2-bot-direct")).toBeLessThan(sourceIndex);
     const collapsed = buildHomeProjectFolderItems({
       ...input,
       collapsedRoomParents: new Set([`${environmentId}:${threadId}`]),
@@ -338,6 +343,97 @@ describe("home project folders", () => {
         (row) => row.type === "v2-bot-room",
       ),
     ).toHaveLength(1);
+  });
+  it("sorts settled Bot sessions and ordinary threads together and restores the Bot to the active list", () => {
+    const environmentId = EnvironmentId.make("local");
+    const projectId = ProjectId.make("project");
+    const threadId = ThreadId.make("worker");
+    const projects = buildHomeProjectScopes({
+      projects: [makeProject({ environmentId, id: projectId, title: "Project" })],
+      environmentId: null,
+      projectGroupingMode: "separate",
+    });
+    const now = "2026-06-01T04:00:00.000Z";
+    const at = (hour: number) => Date.parse(`2026-06-01T0${hour}:00:00.000Z`);
+    const thread = makeThread({
+      environmentId,
+      id: threadId,
+      projectId,
+      title: "Worker",
+      settledOverride: "settled",
+      settledAt: "2026-06-01T02:00:00.000Z",
+    });
+    const layout = buildThreadListV2Items({
+      threads: [thread],
+      environmentId: null,
+      searchQuery: "",
+      now,
+      settledShelfExpanded: true,
+    });
+    const session = {
+      id: "direct",
+      environmentId,
+      projectId,
+      sourceThreadId: threadId,
+      bindingId: "gateway",
+      agentId: "main",
+      sessionKey: "agent:main:t3-project-direct",
+      sessionId: "native",
+      title: "Direct",
+      status: "done" as const,
+      preview: "",
+      runId: null,
+      createdAt: at(1),
+      sidebar: {
+        updatedAt: at(1),
+        latestUserMessageAt: at(1),
+        settledAt: at(3),
+        unsettledAt: null,
+      },
+    };
+    const older = {
+      ...session,
+      id: "older",
+      title: "Older",
+      sessionKey: "agent:main:t3-project-older",
+      sidebar: { ...session.sidebar, settledAt: at(1) },
+    };
+    const input = {
+      now,
+      items: buildThreadListV2ListItems({
+        items: layout.items,
+        pendingTasks: [],
+        settledCount: layout.settledCount,
+        settledShelfExpanded: true,
+        settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+      }),
+      projects,
+      collapsedProjectKeys: new Set<string>(),
+      selectedProjectKey: null,
+      selectedThreadKey: null,
+      searching: false,
+      settledLimit: 2,
+      settledShelfExpanded: true,
+      botConversations: { rooms: [], sessions: [older, session] },
+    };
+    const rows = buildHomeProjectFolderItems(input);
+    expect(rows.map((row) => row.type)).toEqual(["v2-settled-shelf", "v2-bot-direct", "v2-thread"]);
+    expect(rows[1]).toMatchObject({ row: { id: "direct" }, section: "settled" });
+    expect(homeSidebarHiddenSettledCount(rows)).toBe(1);
+    const reopened = {
+      ...session,
+      sidebar: { ...session.sidebar, settledAt: null, unsettledAt: at(4) },
+    };
+    const restored = buildHomeProjectFolderItems({
+      ...input,
+      projects: projects.map((project) => ({ ...project, pinned: true })),
+      botConversations: { rooms: [], sessions: [older, reopened] },
+    });
+    const bot = restored.find((row) => row.type === "v2-bot-direct" && row.row.id === "direct");
+    expect(bot).toMatchObject({ section: "active" });
+    expect(restored.findIndex((row) => row === bot)).toBeLessThan(
+      restored.findIndex((row) => row.type === "v2-settled-shelf"),
+    );
   });
   it("collapses a project without hiding the selected thread, and leaves search results flat", () => {
     const environmentId = EnvironmentId.make("environment-folders");

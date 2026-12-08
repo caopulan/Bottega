@@ -113,13 +113,17 @@ import { deriveHomeEmptyState } from "./home-empty-state";
 import {
   buildHomeProjectFolderItems,
   homeSidebarItemsAreEqual,
+  homeSidebarHiddenSettledCount,
   type HomeSidebarListItem,
 } from "./homeProjectFolders";
 import { HomeProjectFolderRow, HomeProjectHistoryRow } from "./HomeProjectFolderRow";
 import { useHomeProjectFolderPreferences } from "./useHomeProjectFolderPreferences";
 import { BotSidebar } from "../bots/BotSidebar";
 import { ProjectBotConversationRow } from "../bots/ProjectBotConversationRow";
-import { useProjectBotConversations } from "../bots/useProjectBotConversations";
+import {
+  useProjectBotConversations,
+  useSelectedProjectBotKey,
+} from "../bots/useProjectBotConversations";
 import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
@@ -219,6 +223,7 @@ export function HomeScreen(props: HomeScreenProps) {
         .map((project) => project.environmentId),
     ),
   ]);
+  const selectedBotKey = useSelectedProjectBotKey(botConversations.sessions);
   const linkedBotRunning = linkedBotRunningThreadKeys(botConversations);
   const [collapsedRoomParents, setCollapsedRoomParents] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -502,6 +507,12 @@ export function HomeScreen(props: HomeScreenProps) {
         flat: workingShelfEnabled,
         botConversations,
         collapsedRoomParents,
+        selectedBotKey,
+        searchQuery: props.searchQuery,
+        settledLimit: settledVisibleCount,
+        settledShelfExpanded,
+        workingShelfExpanded,
+        shelfPreferencesLoading: !shelfPreferencesLoaded,
       }),
     [
       threadListV2Items,
@@ -516,6 +527,12 @@ export function HomeScreen(props: HomeScreenProps) {
       workingShelfEnabled,
       botConversations,
       collapsedRoomParents,
+      selectedBotKey,
+      props.searchQuery,
+      settledVisibleCount,
+      settledShelfExpanded,
+      workingShelfExpanded,
+      shelfPreferencesLoaded,
     ],
   );
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
@@ -559,7 +576,16 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     if (item.type === "v2-bot-direct" || item.type === "v2-bot-room") {
-      return <ProjectBotConversationRow item={item} />;
+      return (
+        <ProjectBotConversationRow
+          item={item}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          fullSwipeWidth={fullSwipeWidth}
+          onSwipeableWillOpen={handleSwipeableWillOpen}
+          onSwipeableClose={handleSwipeableClose}
+          simultaneousSwipeGesture={homeScrollGesture}
+        />
+      );
     }
     if (item.type === "v2-pending") {
       const pendingScopeKey = scopedProjectKey(
@@ -783,6 +809,12 @@ export function HomeScreen(props: HomeScreenProps) {
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListV2Layout.settledCount > 0 ||
+    homeListItems.some(
+      (item) =>
+        item.type === "v2-bot-direct" ||
+        item.type === "v2-settled-shelf" ||
+        item.type === "v2-working-shelf",
+    ) ||
     homeListItems.some((item) => item.type === "v2-project-folder");
   // A hidden list gets no layout, so it never reports its rows as laid out.
   const hasRowsToLayOut = props.visible && hasAnyThreads && homeListItems.length > 0;
@@ -936,9 +968,9 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                  settledShelfExpanded && homeSidebarHiddenSettledCount(homeListItems) > 0 ? (
                     <ThreadListV2ShowMoreRow
-                      hiddenCount={threadListV2Layout.hiddenSettledCount}
+                      hiddenCount={homeSidebarHiddenSettledCount(homeListItems)}
                       {...(olderSettledShelf.loading
                         ? { state: "loading" as const }
                         : olderSettledShelf.failed

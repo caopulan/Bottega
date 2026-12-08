@@ -46,6 +46,11 @@ const OpenClawActivity = Schema.Struct({
   sessionKey: Key,
 });
 export const OpenClawAgentRef = Schema.Struct({ bindingId: Id, agentId: Id });
+export const OpenClawAgentAvatar = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("image"), url: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String }),
+]);
+export type OpenClawAgentAvatar = typeof OpenClawAgentAvatar.Type;
 export const OpenClawProjectSession = Schema.Struct({
   id: Id,
   ...OpenClawAgentRef.fields,
@@ -59,6 +64,14 @@ export const OpenClawProjectSession = Schema.Struct({
   preview: Schema.String,
   runId: NullableString,
   createdAt: Schema.Number,
+  sidebar: Optional(
+    Schema.Struct({
+      updatedAt: Schema.Number,
+      latestUserMessageAt: Schema.Number,
+      settledAt: Schema.NullOr(Schema.Number),
+      unsettledAt: Schema.NullOr(Schema.Number),
+    }),
+  ),
 });
 export type OpenClawProjectSession = typeof OpenClawProjectSession.Type;
 export const OpenClawDirectory = Schema.Struct({
@@ -75,6 +88,7 @@ export const OpenClawDirectory = Schema.Struct({
   agents: Schema.Array(
     Schema.Struct({
       ...OpenClawAgent.fields,
+      avatar: Optional(OpenClawAgentAvatar),
       mainSessionKey: Optional(Key),
       activity: Optional(OpenClawActivity),
       mainStatus: Optional(OpenClawActivity.fields.kind),
@@ -170,6 +184,10 @@ export const OpenClawPanelUpdate = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("event"), event: Schema.String, payload: Schema.Json }),
 ]);
 export const OpenClawSessionRef = Schema.Struct({ ...OpenClawAgentRef.fields, sessionKey: Key });
+export const OpenClawProjectSessionSettle = Schema.Struct({
+  ...OpenClawSessionRef.fields,
+  settled: Schema.Boolean,
+});
 export const OpenClawSessionsInput = Schema.Struct({
   ...OpenClawAgentRef.fields,
   limit: Optional(Length),

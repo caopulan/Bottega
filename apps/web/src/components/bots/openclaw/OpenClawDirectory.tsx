@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
 import { sidebarStatusHasFlow } from "@t3tools/client-runtime/state/sidebar-presentation";
-import type { EnvironmentId, OpenClawDirectory } from "@t3tools/contracts";
+import type { EnvironmentId, OpenClawAgentAvatar, OpenClawDirectory } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { useEnvironment } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { cn } from "~/lib/utils";
 import { Button } from "../../ui/button";
 import openClawLogo from "../../mcp/logos/openclaw.png";
 import { OpenClawConnection } from "./OpenClawConnection";
@@ -19,13 +20,38 @@ import { agentSearch, ClawActivity, ClawNotice, useClawDirectory } from "./share
 
 type Directory = typeof OpenClawDirectory.Type;
 
-export function ClawAvatar({ small }: { small?: boolean }) {
+export function ClawAvatar({
+  small,
+  avatar,
+  className,
+}: {
+  small?: boolean;
+  avatar?: OpenClawAgentAvatar | undefined;
+  className?: string;
+}) {
+  const size = className ?? (small ? "size-5 rounded" : "size-8 rounded-lg");
+  if (avatar?.kind === "text")
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center overflow-hidden leading-none",
+          size,
+        )}
+      >
+        {avatar.text}
+      </span>
+    );
   return (
     <img
       alt=""
-      src={openClawLogo}
+      src={avatar?.kind === "image" ? avatar.url : openClawLogo}
+      onError={(event) => {
+        if (event.currentTarget.getAttribute("src") !== openClawLogo)
+          event.currentTarget.src = openClawLogo;
+      }}
       draggable={false}
-      className={small ? "size-5 shrink-0 rounded" : "size-8 shrink-0 rounded-lg"}
+      className={cn("shrink-0 object-contain", size)}
     />
   );
 }
@@ -86,7 +112,7 @@ function OpenClawProjectRow({
       data-session-flow={hasFrameFlow ? "" : undefined}
       className={`relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
     >
-      <ClawAvatar small={compact} />
+      <ClawAvatar small={compact} avatar={agent.avatar} />
       <span className="min-w-0 truncate font-medium">{agent.label}</span>
       {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
       {agent.status === "running" && <ClawActivity status="running" />}

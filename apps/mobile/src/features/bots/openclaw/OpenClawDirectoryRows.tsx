@@ -4,6 +4,7 @@ import { openClawDirectoryRows } from "@t3tools/client-runtime/openClawChat";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
+import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
 import { Pressable, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -82,13 +83,7 @@ function CompactAgentRow({
           }
         >
           {frame && <SidebarSessionFrame kind={frame} active={false} />}
-          <SymbolView
-            name="robot"
-            size={16}
-            tintColorClassName={
-              drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-            }
-          />
+          <OpenClawAgentAvatar avatar={agent.avatar} size={18} />
           <AppText
             numberOfLines={1}
             className={

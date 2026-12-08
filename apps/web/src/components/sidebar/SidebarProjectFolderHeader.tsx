@@ -1,4 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  mergeSidebarFolderDot,
+  type SidebarBotSession,
+} from "@t3tools/client-runtime/collaboration";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import {
@@ -83,6 +87,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  hiddenBotSessions?: readonly SidebarBotSession[];
   selected: boolean;
   selectionMode: boolean;
   isFirst?: boolean;
@@ -102,17 +107,21 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const { group, collapsed, hiddenThreads, selected, selectionMode, isFirst = false } = props;
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const hiddenCount = hiddenThreads.length + (props.hiddenBotSessions?.length ?? 0);
   const dot = collapsed
-    ? resolveSidebarFolderDot(
-        hiddenThreads.map((thread) => ({
-          ...thread,
-          lastVisitedAt: resolveThreadLastVisitedAt(
-            thread.lastVisitedAt,
-            localLastVisitedAtById[
-              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))
-            ],
-          ),
-        })),
+    ? mergeSidebarFolderDot(
+        resolveSidebarFolderDot(
+          hiddenThreads.map((thread) => ({
+            ...thread,
+            lastVisitedAt: resolveThreadLastVisitedAt(
+              thread.lastVisitedAt,
+              localLastVisitedAtById[
+                scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))
+              ],
+            ),
+          })),
+        ),
+        props.hiddenBotSessions ?? [],
       )
     : null;
   return (
@@ -191,7 +200,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         ) : null}
         <span className="w-5 shrink-0 text-end text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
-          {collapsed && hiddenThreads.length > 0 ? hiddenThreads.length : null}
+          {collapsed && hiddenCount > 0 ? hiddenCount : null}
         </span>
         <ChevronDownIcon
           aria-hidden

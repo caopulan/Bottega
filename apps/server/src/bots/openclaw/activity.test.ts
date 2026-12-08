@@ -52,3 +52,14 @@ it("keeps running ahead of failure and does not report suppressed or stopped run
   activity.apply({ session: { ...main, status: "killed" } });
   expect(activity.sessionStatus("main", main.key)).toBeUndefined();
 });
+
+it("keeps activity timestamps for completed project sessions", () => {
+  const activity = makeOpenClawActivity();
+  const key = "agent:main:t3-project-existing";
+  activity.apply({
+    session: { ...main, key, lastInteractionAt: 25, lastActivityAt: 35, updatedAt: 40 },
+  });
+  expect(activity.sessionTimes("main", key)).toEqual({ updatedAt: 35, lastInteractionAt: 25 });
+  activity.apply({ session: { ...main, key, unread: false } });
+  expect(activity.sessionTimes("main", key)).toEqual({ updatedAt: 35, lastInteractionAt: 25 });
+});

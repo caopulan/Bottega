@@ -585,6 +585,7 @@ export const WS_METHODS = {
   openClawOperate: "openClaw.operate",
   openClawManage: "openClaw.manage",
   openClawAssign: "openClaw.assign",
+  openClawProjectSessionSettle: "openClaw.projectSessionSettle",
   collaborationDirectory: "collaboration.directory",
   collaborationRoom: "collaboration.room",
   collaborationCommand: "collaboration.command",
@@ -2701,6 +2702,10 @@ const WsOpenClawAssignRpc = Rpc.make(WS_METHODS.openClawAssign, {
   success: OpenClaw.OpenClawReceipt,
   error: openClawRpcError,
 });
+const WsOpenClawProjectSessionSettleRpc = Rpc.make(WS_METHODS.openClawProjectSessionSettle, {
+  payload: OpenClaw.OpenClawProjectSessionSettle,
+  error: openClawRpcError,
+});
 
 const collaborationRpcError = Schema.Union([
   Collaboration.CollaborationError,
@@ -3231,6 +3236,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOpenClawOperateRpc,
   WsOpenClawManageRpc,
   WsOpenClawAssignRpc,
+  WsOpenClawProjectSessionSettleRpc,
   WsCollaborationDirectoryRpc,
   WsCollaborationRoomRpc,
   WsCollaborationCommandRpc,

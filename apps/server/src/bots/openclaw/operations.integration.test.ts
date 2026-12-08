@@ -222,6 +222,26 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       });
     }
   });
+
+  it("reads the effective agent avatar and updates it when the identity changes", async () => {
+    const images = [
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4piEPAAMlAS7XHNW1AAAAAElFTkSuQmCC",
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQSHkGAAIqAXOPNTkbAAAAAElFTkSuQmCC",
+    ];
+    for (const [index, image] of images.entries()) {
+      const name = `avatar-${index}.png`;
+      await NodeFSP.writeFile(NodePath.join(root, "second", name), Buffer.from(image, "base64"));
+      await gateway.request("agents.files.set", {
+        agentId: "second",
+        name: "IDENTITY.md",
+        content: `# Identity\n- Name: Second\n- Avatar: ${name}\n`,
+      });
+      const agent = (await operations.agents({ avatars: true })).find(
+        (agent) => agent.id === "second",
+      );
+      expect(agent?.avatar).toEqual({ kind: "image", url: `data:image/png;base64,${image}` });
+    }
+  });
   it.live(
     "delivers the original assignment with the source T3 project, thread and environment",
     () =>
@@ -342,8 +362,32 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
           activity.sessionStatus,
         );
         expect(sessions).toMatchObject([
-          { sessionKey: receipt.sessionKey, sessionId: receipt.sessionId, sourceThreadId },
+          {
+            sessionKey: receipt.sessionKey,
+            sessionId: receipt.sessionId,
+            sourceThreadId,
+            sidebar: { settledAt: null, latestUserMessageAt: expect.any(Number) },
+          },
         ]);
+        const ref = {
+          bindingId: gateway.binding.id,
+          agentId: "main",
+          sessionKey: receipt.sessionKey,
+        };
+        yield* assignments.sidebar.setSettled({ ...ref, settled: true });
+        expect(
+          (yield* assignments.linkedSessions(null, () => undefined))[0]?.sidebar?.settledAt,
+        ).toEqual(expect.any(Number));
+        // A repeated assignment has the same receipt and cannot reopen a settled session.
+        yield* assignments.assign({ gateway, operations }, followUp, "mcp");
+        expect(
+          (yield* assignments.linkedSessions(gateway.binding.id, activity.sessionStatus))[0]
+            ?.sidebar?.settledAt,
+        ).toEqual(expect.any(Number));
+        yield* assignments.sidebar.setSettled({ ...ref, settled: false });
+        expect(
+          (yield* assignments.linkedSessions(null, () => undefined))[0]?.sidebar,
+        ).toMatchObject({ settledAt: null, unsettledAt: expect.any(Number) });
         expect((yield* assignments.linkedSessions(null, () => undefined))[0]?.status).toBe(
           "unavailable",
         );

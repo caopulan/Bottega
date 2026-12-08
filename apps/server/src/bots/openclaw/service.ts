@@ -20,12 +20,14 @@ import {
   type OpenClawRunsInput,
   type OpenClawSessionsInput,
   type OpenClawSource,
+  type OpenClawProjectSessionSettle,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Clock from "effect/Clock";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -276,7 +278,11 @@ const make = Effect.gen(function* () {
       coalesce ? { bufferSize: 1, strategy: "sliding" } : { bufferSize: 256 },
     );
   const rosterChanged = (e: GatewayEvent) =>
-    serverUpdate(e) || e.event === "agents.changed" || e.event === "config.changed";
+    serverUpdate(e) ||
+    e.event === "agents.changed" ||
+    e.event === "agent.identity.changed" ||
+    e.event === "config.changed" ||
+    e.event === "t3.managed";
   const directory = yield* Stream.suspend(() => {
     const activity = makeOpenClawActivity();
     const pendingInput = new Set<string>();
@@ -290,6 +296,7 @@ const make = Effect.gen(function* () {
         e.event === "sessions.changed" ||
         e.event === "session.message" ||
         e.event === "t3.source" ||
+        e.event === "t3.projectSession.changed" ||
         e.event === "t3.session.changed",
       false,
     ).pipe(
@@ -308,10 +315,13 @@ const make = Effect.gen(function* () {
           }
           const readLinked = (onlineBindingId: string | null) =>
             work
-              .linkedSessions(onlineBindingId, (agentId, sessionKey) =>
-                pendingInput.has(sessionKey)
-                  ? "needs_you"
-                  : activity.sessionStatus(agentId, sessionKey),
+              .linkedSessions(
+                onlineBindingId,
+                (agentId, sessionKey) =>
+                  pendingInput.has(sessionKey)
+                    ? "needs_you"
+                    : activity.sessionStatus(agentId, sessionKey),
+                activity.sessionTimes,
               )
               .pipe(Effect.mapError(toError));
           if (!a) {
@@ -324,8 +334,12 @@ const make = Effect.gen(function* () {
           }
           const directory = yield* remote(async () => {
             const reload = rosterChanged(event) || !roster;
-            if (reload) roster = await a.operations.agents();
-            if (reload || needsSnapshot || !activity.apply(event.payload)) {
+            if (reload) roster = await a.operations.agents({ avatars: true });
+            if (
+              reload ||
+              needsSnapshot ||
+              (event.event !== "t3.projectSession.changed" && !activity.apply(event.payload))
+            ) {
               needsSnapshot = true;
               await activity.load(a.gateway.request);
               needsSnapshot = false;
@@ -478,12 +492,27 @@ const make = Effect.gen(function* () {
     });
   const operate = Effect.fn("OpenClawBots.operate")(function* (input: typeof OpenClawOperate.Type) {
     const a = yield* selected(input.bindingId);
+    const sentAt = yield* Clock.currentTimeMillis;
     const result = yield* remote(() => a.operations.operate(input));
+    if (input.kind === "send")
+      yield* work.sidebar
+        .recordSend(input, `send:${input.requestId}`, sentAt)
+        .pipe(Effect.mapError(toError));
     publish({
       event: "t3.session.changed",
       payload: { agentId: input.agentId, sessionKey: result.sessionKey },
     });
     return result;
+  });
+  const settleProjectSession = Effect.fn("OpenClawBots.settleProjectSession")(function* (
+    input: typeof OpenClawProjectSessionSettle.Type,
+  ) {
+    yield* gate;
+    yield* work.sidebar.setSettled(input).pipe(Effect.mapError(toError));
+    publish({
+      event: "t3.projectSession.changed",
+      payload: { agentId: input.agentId, sessionKey: input.sessionKey },
+    });
   });
   const collaborationStatus = Effect.fn("OpenClawBots.collaborationStatus")(function* () {
     yield* gate;
@@ -988,6 +1017,7 @@ const make = Effect.gen(function* () {
     source,
     configure,
     operate,
+    settleProjectSession,
     collaborationStatus,
     collaborationChanges: () =>
       events(

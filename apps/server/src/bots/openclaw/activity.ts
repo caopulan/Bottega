@@ -13,6 +13,8 @@ const Session = Schema.Struct({
   status: text,
   lastReadAt: integer,
   updatedAt: integer,
+  lastActivityAt: integer,
+  lastInteractionAt: integer,
   endedAt: integer,
   suppressErrorNotice: flag,
 });
@@ -36,9 +38,25 @@ export function hasOpenClawFailureNotice(row: {
 
 export function makeOpenClawActivity() {
   const sessions = new Map<string, Map<string, Status>>();
+  const projectTimes = new Map<string, { updatedAt: number; lastInteractionAt: number }>();
   function update(row: typeof Session.Type) {
     const agent = row.agentId ?? /^agent:([^:]+):/.exec(row.key)?.[1];
     if (!agent) return;
+    if (row.key.includes(":t3-project-")) {
+      const previous = projectTimes.get(row.key);
+      const lastInteractionAt = Math.max(
+        row.lastInteractionAt ?? 0,
+        previous?.lastInteractionAt ?? 0,
+      );
+      projectTimes.set(row.key, {
+        updatedAt: Math.max(
+          row.lastActivityAt ?? row.updatedAt ?? 0,
+          previous?.updatedAt ?? 0,
+          lastInteractionAt,
+        ),
+        lastInteractionAt,
+      });
+    }
     const entries = sessions.get(agent);
     const active = row.hasActiveRun || row.activeRunIds?.length;
     const failed = hasOpenClawFailureNotice(row);
@@ -55,6 +73,7 @@ export function makeOpenClawActivity() {
   return {
     async load(request: GatewayRequest) {
       sessions.clear();
+      projectTimes.clear();
       let offset = 0;
       for (;;) {
         const page = read(
@@ -82,6 +101,9 @@ export function makeOpenClawActivity() {
     },
     sessionStatus(agentId: string, sessionKey: string) {
       return sessions.get(agentId)?.get(sessionKey);
+    },
+    sessionTimes(_agentId: string, sessionKey: string) {
+      return projectTimes.get(sessionKey);
     },
     agentRunning(agentId: string) {
       return [...(sessions.get(agentId)?.values() ?? [])].some((status) => status === "running");

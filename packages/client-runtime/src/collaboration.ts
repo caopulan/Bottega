@@ -1,4 +1,5 @@
 import { Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
 import { openClawComposerTargets } from "@t3tools/shared/openClawComposer";
 import { scopedThreadKey } from "./environment/scoped.ts";
 import type {
@@ -13,7 +14,13 @@ import type {
   ProjectId,
   ThreadId,
   OpenClawProjectSession,
+  OpenClawAgentAvatar,
+  OpenClawDirectory,
 } from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "./state/models.ts";
+import type { SidebarThreadStatus } from "./state/sidebarPresentation.ts";
+import { sortActiveThreadsByOrderKey, sortSettledThreads } from "./state/threadSort.ts";
+import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./state/threadInbox.ts";
 
 export { resolveCollaborationMentions } from "@t3tools/shared/collaborationMentions";
 
@@ -48,11 +55,161 @@ export function collaborationRoomRunning(room: CollaborationRoom): boolean {
   return !room.archived && room.members.some((member) => member.state === "running");
 }
 
+export type ScopedOpenClawProjectSession = OpenClawProjectSession & {
+  readonly environmentId: EnvironmentId;
+  readonly avatar?: OpenClawAgentAvatar;
+  readonly agentName?: string;
+};
+
 export interface ProjectBotConversationData {
-  readonly sessions: ReadonlyArray<
-    OpenClawProjectSession & { readonly environmentId: EnvironmentId }
-  >;
+  readonly sessions: ReadonlyArray<ScopedOpenClawProjectSession>;
   readonly rooms: ReadonlyArray<CollaborationRoom & { readonly environmentId: EnvironmentId }>;
+}
+
+export function projectBotSessionsFromDirectory(
+  environmentId: EnvironmentId,
+  directory: typeof OpenClawDirectory.Type | undefined,
+): ScopedOpenClawProjectSession[] {
+  const agents = new Map(directory?.agents.map((agent) => [agent.id, agent]));
+  return (directory?.projectSessions ?? []).map((session) => {
+    const agent =
+      session.bindingId === directory?.bindingId ? agents.get(session.agentId) : undefined;
+    return {
+      ...session,
+      environmentId,
+      ...(agent ? { agentName: agent.name } : {}),
+      ...(agent?.avatar ? { avatar: agent.avatar } : {}),
+    };
+  });
+}
+
+export function projectBotSessionKey(session: ScopedOpenClawProjectSession): string {
+  return `openclaw:${session.environmentId}:${session.id}`;
+}
+
+const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
+
+export interface SidebarBotSession {
+  readonly kind: "openclaw";
+  readonly id: string;
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly latestUserMessageAt: string;
+  readonly latestUserAuthoredMessageAt: string;
+  readonly settledAt: string | null;
+  readonly unsettledAt: string | null;
+  readonly session: ScopedOpenClawProjectSession;
+}
+
+export type SidebarConversation = EnvironmentThreadShell | SidebarBotSession;
+
+export function isSidebarBotSession(row: SidebarConversation): row is SidebarBotSession {
+  return "kind" in row && row.kind === "openclaw";
+}
+
+export function isSidebarThreadSession(row: SidebarConversation): row is EnvironmentThreadShell {
+  return !isSidebarBotSession(row);
+}
+
+export function sidebarBotSession(session: ScopedOpenClawProjectSession): SidebarBotSession {
+  const latestUserMessageAt = iso(session.sidebar?.latestUserMessageAt ?? session.createdAt);
+  return {
+    kind: "openclaw",
+    id: session.id,
+    environmentId: session.environmentId,
+    projectId: session.projectId,
+    title: session.title,
+    createdAt: iso(session.createdAt),
+    updatedAt: iso(session.sidebar?.updatedAt ?? session.createdAt),
+    latestUserMessageAt,
+    latestUserAuthoredMessageAt: latestUserMessageAt,
+    settledAt: session.sidebar?.settledAt == null ? null : iso(session.sidebar.settledAt),
+    unsettledAt: session.sidebar?.unsettledAt == null ? null : iso(session.sidebar.unsettledAt),
+    session,
+  };
+}
+
+export function sidebarConversationKey(row: SidebarConversation): string {
+  return isSidebarBotSession(row)
+    ? projectBotSessionKey(row.session)
+    : scopedThreadKey({ environmentId: row.environmentId, threadId: row.id });
+}
+
+export function sidebarBotSessionActive(row: SidebarBotSession, nowMs: number): boolean {
+  return (
+    openClawProjectSessionRunning(row.session) ||
+    row.session.status === "needs_you" ||
+    row.session.activity === "unread" ||
+    row.session.activity === "failed" ||
+    Math.max(Date.parse(row.updatedAt), Date.parse(row.unsettledAt ?? row.updatedAt)) >=
+      nowMs - 60 * 60_000
+  );
+}
+
+export function sidebarBotSessionStatus(
+  session: ScopedOpenClawProjectSession,
+): SidebarThreadStatus {
+  if (session.status === "needs_you") return "input";
+  if (session.status === "failed") return "failed";
+  if (openClawProjectSessionRunning(session)) return "working";
+  return "ready";
+}
+
+type FolderDot = "attention" | "failed" | "unread" | "working";
+
+export function mergeSidebarFolderDot(
+  normal: FolderDot | null,
+  bots: readonly SidebarBotSession[],
+): FolderDot | null {
+  const dots = new Set<FolderDot | null>([normal]);
+  for (const { session } of bots) {
+    const status = sidebarBotSessionStatus(session);
+    if (status === "input") dots.add("attention");
+    else if (status === "failed") dots.add("failed");
+    else if (session.activity === "unread") dots.add("unread");
+    else if (status === "working") dots.add("working");
+  }
+  const priority: FolderDot[] = ["attention", "failed", "unread", "working"];
+  return priority.find((dot) => dots.has(dot)) ?? null;
+}
+
+export function mergeSidebarActiveConversations(
+  threads: readonly EnvironmentThreadShell[],
+  bots: readonly SidebarBotSession[],
+  workingShelf: boolean,
+  observedReturnAt?: (thread: EnvironmentThreadShell) => number | undefined,
+): SidebarConversation[] {
+  if (bots.length === 0) return [...threads];
+  const rows: SidebarConversation[] = [...threads, ...bots];
+  const ordered = workingShelf
+    ? sortInboxThreadsByReturn(rows, (row) =>
+        isSidebarBotSession(row) ? Date.parse(row.updatedAt) : observedReturnAt?.(row),
+      )
+    : sortActiveThreadsByOrderKey(rows);
+  // The thread list may have a pending drag order that has not reached its server yet.
+  let threadIndex = 0;
+  return ordered.map((row) => (isSidebarBotSession(row) ? row : threads[threadIndex++]!));
+}
+
+export function mergeSidebarWorkingConversations(
+  threads: readonly EnvironmentThreadShell[],
+  bots: readonly SidebarBotSession[],
+): SidebarConversation[] {
+  return bots.length === 0
+    ? [...threads]
+    : sortWorkingThreadsBySend<SidebarConversation>([...threads, ...bots]);
+}
+
+export function mergeSidebarSettledConversations(
+  threads: readonly EnvironmentThreadShell[],
+  bots: readonly SidebarBotSession[],
+): SidebarConversation[] {
+  return bots.length === 0
+    ? [...threads]
+    : sortSettledThreads<SidebarConversation>([...threads, ...bots]);
 }
 
 export function openClawProjectSessionRunning(session: OpenClawProjectSession): boolean {

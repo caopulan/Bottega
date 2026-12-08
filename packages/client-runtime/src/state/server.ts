@@ -1827,6 +1827,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:openClaw.assign",
       tag: WS_METHODS.openClawAssign,
     }),
+    openClawProjectSessionSettle: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:openClaw.projectSessionSettle",
+      tag: WS_METHODS.openClawProjectSessionSettle,
+    }),
     collaborationDirectory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:collaboration.directory",
       tag: WS_METHODS.collaborationDirectory,

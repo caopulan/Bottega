@@ -83,7 +83,6 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import type { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
-import { useNowMinute } from "../../hooks/useNowMinute";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useSidebarLinkedIssueState } from "../../state/issues";
@@ -94,7 +93,14 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
-import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
+import { parseTimestampDate } from "../../timestampFormat";
+import {
+  SidebarRelativeTimeLabel as RelativeTimeLabel,
+  sidebarSessionSurfaceClassName,
+  sidebarSessionCompactClassName,
+  sidebarSessionTitleClassName,
+  type SidebarSessionRowVariant,
+} from "./SidebarSessionRowVisuals";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -169,12 +175,6 @@ export type SidebarProviderEntry = Pick<
   | "acpRegistryIconUrl"
   | "models"
 >;
-function compactSidebarTimeLabel(timestamp: string, nowMs: number, resolve: MessageResolver) {
-  const parts = formatRelativeTime(timestamp, nowMs, resolve);
-  if (parts === null) return "";
-  return parts.suffix === null ? resolve(msg("now", { $context: "relative time" })) : parts.value;
-}
-
 function PendingSyncLabel() {
   return (
     <Tooltip>
@@ -190,14 +190,6 @@ function PendingSyncLabel() {
 
 // Subscribes to the minute tick itself, so only the label re-renders each
 // minute. The minute is passed as the clock so it is the formatter's input.
-function RelativeTimeLabel(props: { timestamp: string | null }) {
-  const nowMinute = useNowMinute();
-  const m = useMessages();
-  return props.timestamp === null
-    ? null
-    : compactSidebarTimeLabel(props.timestamp, Date.parse(`${nowMinute}:00.000Z`), m);
-}
-
 export function JumpHintBadge(props: { label: string }) {
   return (
     <Kbd aria-hidden data-jump-hint>
@@ -638,7 +630,7 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's environment and PR line under it;
   // "compact" is a root-level one-line row (agent logo, title, status) without folder indentation.
-  variant: "card" | "slim" | "compact" | "folder" | "folder-multiline";
+  variant: SidebarSessionRowVariant;
   navigationParent?: string | undefined;
   subagents?: SidebarThreadSubagents | undefined;
   botActivityRunning?: boolean | undefined;
@@ -1126,14 +1118,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   };
 
   const rowSurfaceClassName = cn(
-    "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-    props.isActive
-      ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-      : isSelected || props.sweepAction !== null
-        ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-        : hasUnsentDraft
-          ? cn(draftSurfaceClassName, "text-sidebar-foreground")
-          : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
+    sidebarSessionSurfaceClassName({
+      active: props.isActive,
+      selected: isSelected || props.sweepAction !== null,
+      draftClass: hasUnsentDraft ? draftSurfaceClassName : undefined,
+    }),
     isFileDragOver && "ring-1 ring-inset ring-primary/70",
     isFileDragOver && !props.isActive && !isSelected && "bg-sidebar-row-hover",
     props.sortable?.isDragging &&
@@ -1191,7 +1180,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     <span
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
-        "min-w-0 flex-1 truncate text-start text-sm font-medium text-sidebar-foreground",
+        sidebarSessionTitleClassName,
         isRegeneratingTitle && "relative text-muted-foreground",
       )}
       dir={textDirection(thread.title)}
@@ -1468,14 +1457,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       : "sidebar-row-slim"
                 }
                 aria-busy={isRegeneratingTitle || undefined}
-                className={cn(
-                  rowSurfaceClassName,
-                  multiline
-                    ? "flex flex-col justify-center px-2.5 py-1.5"
-                    : "flex h-9 items-center gap-2.5 px-2.5",
-                  // Lines titles up with the folder name, past its chevron and icon.
-                  inFolder && "ps-9",
-                )}
+                className={cn(rowSurfaceClassName, sidebarSessionCompactClassName(variant))}
                 onClick={handleClick}
                 onPointerEnter={intentPrefetch.onPointerEnter}
                 onPointerLeave={intentPrefetch.onPointerLeave}

@@ -2607,6 +2607,8 @@ export const layerWsRpc = (
         [WS_METHODS.openClawOperate]: (input) => openClaw.command((s) => s.operate(input)),
         [WS_METHODS.openClawManage]: (input) => openClaw.command((s) => s.manage(input)),
         [WS_METHODS.openClawAssign]: (input) => openClaw.command((s) => s.assign(input)),
+        [WS_METHODS.openClawProjectSessionSettle]: (input) =>
+          openClaw.command((s) => s.settleProjectSession(input)),
         [WS_METHODS.collaborationDirectory]: () => collaboration.stream((s) => s.directory()),
         [WS_METHODS.collaborationRoom]: (input) => collaboration.stream((s) => s.room(input)),
         [WS_METHODS.collaborationCommand]: (input) =>

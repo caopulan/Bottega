@@ -96,7 +96,13 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
+import {
+  type AnyRouter,
+  type HistoryState,
+  useMatch,
+  useMatches,
+  useRouter,
+} from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -295,12 +301,26 @@ import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
 import { isBotExecutionThread, offersBots } from "@t3tools/contracts";
 import { BotSidebar, BotSidebarUsage } from "./bots/BotSidebar";
 import {
-  ProjectBotConversationRows,
+  ProjectBotRoomRows,
   ProjectBotDirectConversationRow,
   CollaborationRoomSubsession,
   useProjectBotConversations,
 } from "./bots/ProjectBotConversations";
-import { linkedBotRunningThreadKeys } from "@t3tools/client-runtime/collaboration";
+import {
+  isSidebarBotSession,
+  isSidebarThreadSession,
+  linkedBotRunningThreadKeys,
+  mergeSidebarActiveConversations,
+  mergeSidebarSettledConversations,
+  mergeSidebarWorkingConversations,
+  openClawProjectSessionRunning,
+  projectBotSessionKey,
+  sidebarBotSession,
+  sidebarBotSessionActive,
+  sidebarConversationKey,
+  type SidebarBotSession,
+  type SidebarConversation,
+} from "@t3tools/client-runtime/collaboration";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -449,6 +469,8 @@ function useSidebarThreads(input: {
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
+  readonly botSessions: readonly SidebarBotSession[];
+  readonly selectedBotKey: string | null;
   // Set in grouped mode: the folders in sidebar order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
@@ -464,6 +486,8 @@ function useSidebarThreads(input: {
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    botSessions,
+    selectedBotKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
   } = input;
@@ -525,6 +549,27 @@ function useSidebarThreads(input: {
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
+  const scopedBots = botSessions.filter(
+    (row) =>
+      scopedProjectKeys === null || scopedProjectKeys.has(`${row.environmentId}:${row.projectId}`),
+  );
+  const settledBots = scopedBots.filter((row) => row.settledAt !== null);
+  const workingBots = scopedBots.filter(
+    (row) =>
+      row.settledAt === null && workingShelfEnabled && openClawProjectSessionRunning(row.session),
+  );
+  const activeBots = scopedBots.filter(
+    (row) => row.settledAt === null && !workingBots.includes(row),
+  );
+  const activeConversations = mergeSidebarActiveConversations(
+    activeThreads,
+    activeBots,
+    workingShelfEnabled,
+    inboxReturns.returnedAt,
+  );
+  const workingConversations = mergeSidebarWorkingConversations(workingThreads, workingBots);
+  const isOpenConversation = (row: SidebarConversation) =>
+    sidebarConversationKey(row) === (isSidebarBotSession(row) ? selectedBotKey : routeRowThreadKey);
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
@@ -535,7 +580,8 @@ function useSidebarThreads(input: {
   ] as const) {
     for (const thread of list) sectionByThreadKey.set(threadShellKey(thread), section);
   }
-  const isParkedThread = (thread: EnvironmentThreadShell) => {
+  const isParkedThread = (thread: SidebarConversation) => {
+    if (isSidebarBotSession(thread)) return thread.settledAt !== null;
     const section = sectionByThreadKey.get(threadShellKey(thread));
     return section === "settled" || section === "snoozed";
   };
@@ -578,40 +624,48 @@ function useSidebarThreads(input: {
   });
   const listedSettledThreads = settledShelfThreads.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads.length);
+  const listedSettledConversations = mergeSidebarSettledConversations(
+    listedSettledThreads,
+    settledBots,
+  );
+  const allSettledConversations = mergeSidebarSettledConversations(
+    settledShelfThreads,
+    settledBots,
+  );
   const settledCount =
-    settledShelfThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
-  const visibleSettledThreads = (() => {
-    const visible = listedSettledThreads.slice(0, settledVisibleCount);
-    if (
-      shelfRouteThreadKey !== null &&
-      !visible.some((thread) => threadShellKey(thread) === shelfRouteThreadKey)
-    ) {
-      const routeThread = settledShelfThreads.find(
-        (thread) => threadShellKey(thread) === shelfRouteThreadKey,
-      );
-      if (routeThread !== undefined) visible.push(routeThread);
-    }
-    return visible.length === settledShelfThreads.length ? settledShelfThreads : visible;
+    allSettledConversations.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
+  const isOpenSettled = (row: SidebarConversation) =>
+    sidebarConversationKey(row) ===
+    (isSidebarBotSession(row) ? selectedBotKey : shelfRouteThreadKey);
+  const visibleSettledConversations = (() => {
+    const visible = listedSettledConversations.slice(0, settledVisibleCount);
+    const open = allSettledConversations.find(isOpenSettled);
+    if (open && !visible.includes(open)) visible.push(open);
+    return visible;
   })();
-  const renderedSettledThreads = settledShelfExpanded
-    ? visibleSettledThreads
-    : routeThreadOnly(visibleSettledThreads, shelfRouteThreadKey);
+  const renderedSettledConversations = settledShelfExpanded
+    ? visibleSettledConversations
+    : visibleSettledConversations.filter(isOpenSettled);
+  const renderedSettledThreads = renderedSettledConversations.filter(isSidebarThreadSession);
   const visibleSnoozedThreads = snoozedShelfExpanded
     ? snoozedShelfThreads
     : routeThreadOnly(snoozedShelfThreads, shelfRouteThreadKey);
-  const visibleWorkingThreads = workingShelfExpanded
-    ? workingThreads
-    : routeThreadOnly(workingThreads, routeRowThreadKey);
+  const visibleWorkingConversations = workingShelfExpanded
+    ? workingConversations
+    : workingConversations.filter(isOpenConversation);
+  const visibleWorkingThreads = visibleWorkingConversations.filter(isSidebarThreadSession);
   const nowMs = Date.parse(`${nowMinute}Z`);
-  const isActive = (thread: EnvironmentThreadShell) =>
-    isSidebarThreadActive(
-      thread,
-      resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        localLastVisitedAtById?.[threadShellKey(thread)],
-      ),
-      nowMs,
-    );
+  const isActive = (thread: SidebarConversation) =>
+    isSidebarBotSession(thread)
+      ? sidebarBotSessionActive(thread, nowMs)
+      : isSidebarThreadActive(
+          thread,
+          resolveThreadLastVisitedAt(
+            thread.lastVisitedAt,
+            localLastVisitedAtById?.[threadShellKey(thread)],
+          ),
+          nowMs,
+        );
   const groupedThreads =
     folderGroups === null
       ? null
@@ -625,14 +679,17 @@ function useSidebarThreads(input: {
                   ...projectHistory.filter((thread) => thread.pinnedAt !== null),
                 ]),
           activeThreads: [
-            ...activeThreads,
+            ...activeConversations,
             ...projectHistory.filter((thread) => thread.pinnedAt === null),
           ],
           isActive,
           keepEmpty,
         });
-  const rootPinnedThreads = groupedThreads?.rootPinnedThreads ?? pinnedThreads;
-  const rootActiveThreads = groupedThreads?.rootActiveThreads ?? activeThreads;
+  const rootPinnedThreads = (groupedThreads?.rootPinnedThreads ?? pinnedThreads).filter(
+    isSidebarThreadSession,
+  );
+  const rootActiveConversations = groupedThreads?.rootActiveThreads ?? activeConversations;
+  const rootActiveThreads = rootActiveConversations.filter(isSidebarThreadSession);
   const parkedCountByProject = new Map<string, number>();
   for (const thread of snoozedThreads) {
     const key = `${thread.environmentId}:${thread.projectId}`;
@@ -644,15 +701,16 @@ function useSidebarThreads(input: {
       const pinned = folder.group.pinned && !folder.group.isScratch;
       const historyLimit =
         pinned && !collapsed ? (projectHistoryLimits.get(folder.group.projectKey) ?? 0) : 0;
-      const isOpenThread = (thread: EnvironmentThreadShell) =>
-        threadShellKey(thread) === routeRowThreadKey;
+      const isOpenThread = isOpenConversation;
       const page =
         pinned && !collapsed
           ? selectSidebarProjectThreadPage({
               threads: folder.threads,
               isDefaultVisible: (thread) =>
                 !isParkedThread(thread) &&
-                (thread.pinnedAt != null || isOpenThread(thread) || isActive(thread)),
+                ((!isSidebarBotSession(thread) && thread.pinnedAt != null) ||
+                  isOpenThread(thread) ||
+                  isActive(thread)),
               isOpenThread,
               historyLimit,
             })
@@ -671,6 +729,12 @@ function useSidebarThreads(input: {
           parkedCount - folder.threads.filter(isParkedThread).length,
         );
       }
+      const conversations = collapsed
+        ? folder.threads.filter(isOpenThread)
+        : (page?.threads ?? folder.threads);
+      const hiddenConversations = collapsed
+        ? folder.threads.filter((thread) => !isOpenThread(thread))
+        : [];
       return {
         group: folder.group,
         collapsed,
@@ -681,12 +745,10 @@ function useSidebarThreads(input: {
           Math.max(0, historyLimit - (page?.visibleHistoryCount ?? 0)),
         ),
         // Keep the open thread in view under either kind of collapse.
-        threads: collapsed
-          ? routeThreadOnly(folder.threads, routeRowThreadKey)
-          : (page?.threads ?? folder.threads),
-        hiddenThreads: collapsed
-          ? folder.threads.filter((thread) => threadShellKey(thread) !== routeRowThreadKey)
-          : EMPTY_THREADS,
+        conversations,
+        threads: conversations.filter(isSidebarThreadSession),
+        hiddenThreads: hiddenConversations.filter(isSidebarThreadSession),
+        hiddenBotSessions: hiddenConversations.filter(isSidebarBotSession),
       };
     }) ?? null;
   // Rows from one project cannot fill another project's requested history page.
@@ -717,7 +779,7 @@ function useSidebarThreads(input: {
     settledCount,
     olderSettledShelf,
     projectHistoryShelf,
-    hiddenSettledCount: Math.max(0, settledCount - visibleSettledThreads.length),
+    hiddenSettledCount: Math.max(0, settledCount - visibleSettledConversations.length),
     showMoreSettled: () =>
       setSettledTail((current) => ({
         scopeKey: current.scopeKey,
@@ -731,6 +793,11 @@ function useSidebarThreads(input: {
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     rootPinnedThreads,
     rootActiveThreads,
+    rootActiveConversations,
+    activeConversationCount: activeConversations.length,
+    workingConversationCount: workingConversations.length,
+    visibleWorkingConversations,
+    renderedSettledConversations,
     projectFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -1030,13 +1097,6 @@ function useSidebarLookups() {
     ),
   );
   const linkedBotRunningByThread = linkedBotRunningThreadKeys(botConversations);
-  const directBotSessionsByThread = new Map<string, typeof botConversations.sessions>();
-  for (const session of botConversations.sessions) {
-    const key = scopedThreadKey(scopeThreadRef(session.environmentId, session.sourceThreadId));
-    const existing = directBotSessionsByThread.get(key);
-    if (existing) directBotSessionsByThread.set(key, [...existing, session]);
-    else directBotSessionsByThread.set(key, [session]);
-  }
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
@@ -1075,7 +1135,6 @@ function useSidebarLookups() {
     projectScopeItems,
     botConversations,
     collaborationRoomByThread,
-    directBotSessionsByThread,
     linkedBotRunningByThread,
   };
 }
@@ -1154,7 +1213,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectScopeItems: lookupProjectScopeItems,
     botConversations,
     collaborationRoomByThread,
-    directBotSessionsByThread,
     linkedBotRunningByThread,
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
@@ -1792,13 +1850,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const botRoute = useMatch({ from: "/_chat/bots", shouldThrow: false })?.search;
+  const selectedBot = botConversations.sessions.find(
+    (session) =>
+      botRoute?.env === session.environmentId &&
+      botRoute.claw === session.bindingId &&
+      botRoute.agent === session.agentId &&
+      botRoute.conversation === session.sessionKey,
+  );
+  const selectedBotKey = selectedBot ? projectBotSessionKey(selectedBot) : null;
+  const botSidebarSessions = botConversations.sessions
+    .filter((session) => projectByKey.has(`${session.environmentId}:${session.projectId}`))
+    .map(sidebarBotSession);
   const {
     workingShelfEnabled,
     pinnedThreads,
     draggableThreadKeys,
     activeReorderableThreadKeys,
     activeThreads,
-    workingThreads,
     snoozedThreads,
     settledThreads,
     snoozeNow,
@@ -1816,7 +1885,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfExpanded,
     toggleWorkingShelf,
     rootPinnedThreads,
-    rootActiveThreads,
+    rootActiveConversations,
+    activeConversationCount,
+    workingConversationCount,
+    visibleWorkingConversations,
+    renderedSettledConversations,
     projectFolders,
     toggleProjectFolder,
     expandForThread,
@@ -1824,7 +1897,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     collapseProjectHistory,
     renderedSettledThreads,
     visibleSnoozedThreads,
-    visibleWorkingThreads,
     orderedThreadKeys,
     threadByKey,
     settledThreadKeys,
@@ -1844,6 +1916,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    botSessions: botSidebarSessions,
+    selectedBotKey,
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
@@ -1853,18 +1927,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 ||
       (group.pinned && !group.archived) ||
-      group.memberProjects.some(
-        (project) =>
-          botConversations.sessions.some(
-            (session) =>
-              session.environmentId === project.environmentId && session.projectId === project.id,
-          ) ||
-          botConversations.rooms.some(
-            (room) =>
-              !room.archived &&
-              room.environmentId === project.environmentId &&
-              room.projectId === project.id,
-          ),
+      group.memberProjects.some((project) =>
+        botConversations.rooms.some(
+          (room) =>
+            !room.archived &&
+            room.environmentId === project.environmentId &&
+            room.projectId === project.id,
+        ),
       ),
   });
 
@@ -1908,7 +1977,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   if (messageOrder !== shownMessageOrder) setShownMessageOrder(messageOrder);
   const { titleMatches: threadTitleResults, contentMatches: threadContentResults } =
     searchSidebarThreads(searchableThreads, threadSearchQuery, new Set(messageOrder.keys));
-  const threadSearchResults = [...threadTitleResults, ...threadContentResults];
+  const botSearchResults = botSidebarSessions.filter(
+    (row) =>
+      (scopedProjectKeys === null ||
+        scopedProjectKeys.has(`${row.environmentId}:${row.projectId}`)) &&
+      `${row.title} ${row.session.agentName ?? row.session.agentId}`
+        .toLocaleLowerCase()
+        .includes(threadSearchQuery.trim().toLocaleLowerCase()),
+  );
+  const threadSearchResults: SidebarConversation[] = [
+    ...threadTitleResults,
+    ...botSearchResults,
+    ...threadContentResults,
+  ];
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -1920,9 +2001,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return match ? [[key, match] as const] : [];
     }),
   );
-  const threadSearchResultKeys = threadSearchResults.map((thread) =>
-    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-  );
+  const threadSearchResultKeys = threadSearchResults.map(sidebarConversationKey);
 
   // The highlight follows its thread, so rows that arrive late do not move
   // it under Enter; a new query starts at the top.
@@ -1965,8 +2044,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const toggleSubtasks = useStableCallback((threadKey: string, expanded: boolean) => {
     setSubtaskDisclosure((previous) => {
       const byParent = new Map(previous.byParent);
-      if (collaborationRoomByThread.has(threadKey) || directBotSessionsByThread.has(threadKey))
-        byParent.set(threadKey, expanded);
+      if (collaborationRoomByThread.has(threadKey)) byParent.set(threadKey, expanded);
       else if (expanded === selectedSubtaskParents.has(threadKey)) byParent.delete(threadKey);
       else byParent.set(threadKey, expanded);
       return { ...previous, byParent };
@@ -2095,7 +2173,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       void navigateToThread(threadRef);
     },
   );
-  const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
+  const navigateToBotConversation = (row: SidebarBotSession) => {
+    const { session } = row;
+    void router.navigate({
+      to: "/bots",
+      search: {
+        env: session.environmentId,
+        claw: session.bindingId,
+        agent: session.agentId,
+        conversation: session.sessionKey,
+      },
+    });
+  };
+  const selectThreadSearchResult = (thread: SidebarConversation) => {
+    if (isSidebarBotSession(thread)) {
+      clearThreadSearch();
+      navigateToBotConversation(thread);
+      return;
+    }
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     // A row listed for a message match opens find on it, as the palette does.
     const match = threadSearchMatchByKey.get(
@@ -2216,6 +2311,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : () => void router.navigate({ to: "/" });
   };
 
+  const navigateAfterBotSettle = (row: SidebarBotSession) => {
+    const activeRows: SidebarConversation[] = [
+      ...rootPinnedThreads,
+      ...rootActiveConversations,
+      ...(projectFolders?.flatMap((folder) => folder.conversations) ?? []),
+      ...visibleWorkingConversations,
+    ];
+    const index = activeRows.findIndex(
+      (candidate) => sidebarConversationKey(candidate) === sidebarConversationKey(row),
+    );
+    const next = [...activeRows.slice(index + 1), ...activeRows.slice(0, Math.max(0, index))].find(
+      (candidate) =>
+        sidebarConversationKey(candidate) !== sidebarConversationKey(row) &&
+        candidate.settledAt === null &&
+        (isSidebarBotSession(candidate) ||
+          sectionByThreadKey.get(threadShellKey(candidate)) !== "snoozed"),
+    );
+    if (next) {
+      if (isSidebarBotSession(next)) navigateToBotConversation(next);
+      else navigateToThread(scopeThreadRef(next.environmentId, next.id));
+    } else void router.navigate({ to: "/" });
+  };
   const attemptSettle = (
     threadRef: ScopedThreadRef,
     opts: { coSettlingKeys?: ReadonlySet<string> } = {},
@@ -2550,31 +2667,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
-  const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
+  type SidebarDisplayItem =
+    | SidebarListItem
+    | { readonly kind: "bot"; readonly row: SidebarBotSession; readonly section: SidebarSection };
+  const sidebarDisplayItems = ((): readonly SidebarDisplayItem[] => {
     const rowsOf = (
-      list: readonly EnvironmentThreadShell[],
+      list: readonly SidebarConversation[],
       section: SidebarSection,
-    ): SidebarListItem[] =>
-      list.map((thread) => {
-        const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-        return { kind: "thread", key, section };
-      });
-    // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
+    ): SidebarDisplayItem[] =>
+      list.map((row) =>
+        isSidebarBotSession(row)
+          ? { kind: "bot", row, section }
+          : { kind: "thread", key: threadShellKey(row), section },
+      );
     if (
       !hasProjectFolders &&
       pinnedThreads.length +
-        activeThreads.length +
-        workingThreads.length +
+        activeConversationCount +
+        workingConversationCount +
         snoozedThreads.length +
         settledCount ===
         0
-    ) {
+    )
       return [];
-    }
-    const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
+    const items: SidebarDisplayItem[] = [{ kind: "marker", marker: "pinned-header" }];
     items.push(...rowsOf(rootPinnedThreads, "pinned"));
     items.push({ kind: "marker", marker: "pinned-divider" });
-    const activeRows = rowsOf(rootActiveThreads, "active");
+    const activeRows = rowsOf(rootActiveConversations, "active");
     if (projectFolders === null) {
       items.push({ kind: "marker", marker: "active-placeholder" }, ...activeRows);
     } else {
@@ -2587,20 +2706,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       }
     }
-    if (workingThreads.length > 0) {
+    if (workingConversationCount > 0) {
       items.push({ kind: "marker", marker: "working-header" });
-      items.push(...rowsOf(visibleWorkingThreads, "working"));
+      items.push(...rowsOf(visibleWorkingConversations, "working"));
     }
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
     }
     items.push({ kind: "marker", marker: "settled-header" });
-    const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
-    items.push(...settledRows);
+    items.push(...rowsOf(renderedSettledConversations, "settled"));
     return items;
   })();
+  const sidebarListItemsFresh = sidebarDisplayItems.filter((item) => item.kind !== "bot");
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
   const sidebarListItemsKey = sidebarListItemsFresh
     .map((item) =>
@@ -4015,6 +4134,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     className="flex flex-col gap-px"
                   >
                     {threadSearchResults.map((thread, index) => {
+                      if (isSidebarBotSession(thread))
+                        return (
+                          <ProjectBotDirectConversationRow
+                            key={sidebarConversationKey(thread)}
+                            row={thread}
+                            variant="slim"
+                            project={
+                              projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ??
+                              null
+                            }
+                            projectDisplayName={
+                              projectDisplayNameByKey.get(
+                                `${thread.environmentId}:${thread.projectId}`,
+                              ) ?? null
+                            }
+                            environmentLabel={
+                              environmentLabelById.get(thread.environmentId) ?? null
+                            }
+                            onSettled={() => navigateAfterBotSettle(thread)}
+                            searchResult={{
+                              id: threadSearchResultId(index),
+                              highlighted: activeSearchResultIndex === index,
+                              onHighlight: () => setActiveSearchResultIndex(index),
+                              onSelect: () => selectThreadSearchResult(thread),
+                            }}
+                          />
+                        );
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
@@ -4087,8 +4233,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !hasProjectFolders &&
           visibleDraftSessionCount === 0 &&
           pinnedThreads.length +
-            activeThreads.length +
-            workingThreads.length +
+            activeConversationCount +
+            workingConversationCount +
             snoozedThreads.length ===
             0 &&
           (settledCount === 0 || scopedProjectGroups.length > 0) ? (
@@ -4159,7 +4305,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     role="presentation"
                     className={cn(
                       "relative flex flex-col gap-px",
-                      sidebarListItems.length > 0 && "flex-1",
+                      sidebarDisplayItems.length > 0 && "flex-1",
                       actionSweep !== null && "**:pointer-events-none",
                       // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                       // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
@@ -4308,37 +4454,74 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           />
                         );
                       };
+                      const renderBotRow = (
+                        row: SidebarBotSession,
+                        section: SidebarSection,
+                        folderRow?: string,
+                      ) => {
+                        const project =
+                          projectByKey.get(`${row.environmentId}:${row.projectId}`) ?? null;
+                        const isProjectless =
+                          project === null ||
+                          isScratchProject(
+                            project,
+                            serverConfigs.get(row.environmentId)?.scratchWorkspaceRoot,
+                          );
+                        return (
+                          <ProjectBotDirectConversationRow
+                            key={sidebarConversationKey(row)}
+                            row={row}
+                            variant={
+                              folderRow
+                                ? folderRowsMultiline
+                                  ? "folder-multiline"
+                                  : "folder"
+                                : section === "settled"
+                                  ? "slim"
+                                  : isProjectless
+                                    ? "compact"
+                                    : "card"
+                            }
+                            navigationParent={
+                              folderRow ??
+                              (section === "working" || section === "settled"
+                                ? `shelf:${section}`
+                                : undefined)
+                            }
+                            project={project}
+                            projectDisplayName={
+                              projectDisplayNameByKey.get(
+                                `${row.environmentId}:${row.projectId}`,
+                              ) ?? null
+                            }
+                            environmentLabel={environmentLabelById.get(row.environmentId) ?? null}
+                            onSettled={() => navigateAfterBotSettle(row)}
+                          />
+                        );
+                      };
                       const subtaskBranch = (threadKey: string) => {
                         const children = (subtaskTree.children.get(threadKey) ?? []).filter(
                           (child) => !child.archivedAt,
                         );
                         const room = collaborationRoomByThread.get(threadKey);
-                        const directSessions =
-                          projectFolders === null
-                            ? (directBotSessionsByThread.get(threadKey) ?? [])
-                            : [];
-                        if (children.length === 0 && !room && directSessions.length === 0) {
+                        if (children.length === 0 && !room) {
                           return null;
                         }
-                        const count = children.length + (room ? 1 : 0) + directSessions.length;
+                        const count = children.length + (room ? 1 : 0);
                         return {
                           children,
                           room,
-                          directSessions,
                           disclosure: {
                             count,
                             expanded:
                               subtaskDisclosure.byParent.get(threadKey) ??
-                              (room !== undefined ||
-                                directSessions.length > 0 ||
-                                selectedSubtaskParents.has(threadKey)),
-                            label:
-                              room || directSessions.length > 0
-                                ? gt(
-                                    "{count, plural, one {{count} linked session} other {{count} linked sessions}}",
-                                    { count },
-                                  )
-                                : undefined,
+                              (room !== undefined || selectedSubtaskParents.has(threadKey)),
+                            label: room
+                              ? gt(
+                                  "{count, plural, one {{count} linked session} other {{count} linked sessions}}",
+                                  { count },
+                                )
+                              : undefined,
                             listId: `sidebar-subagents-${encodeURIComponent(threadKey)}`,
                             onToggle: toggleSubtasks,
                           },
@@ -4347,7 +4530,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const renderSubtasks = ({
                         children,
                         room,
-                        directSessions,
                         disclosure,
                       }: NonNullable<ReturnType<typeof subtaskBranch>>): ReactNode => (
                         <ul
@@ -4363,12 +4545,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               />
                             </li>
                           )}
-                          {disclosure.expanded &&
-                            directSessions.map((session) => (
-                              <li key={`bot-direct:${session.environmentId}:${session.id}`}>
-                                <ProjectBotDirectConversationRow session={session} />
-                              </li>
-                            ))}
                           {disclosure.expanded &&
                             children.map((child) => {
                               const childKey = subtaskThreadKey(child);
@@ -4461,7 +4637,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onDraftContextMenu={handleDraftContextMenu}
                         />,
                       ];
-                      for (const item of sidebarListItems) {
+                      for (const item of sidebarDisplayItems) {
+                        if (item.kind === "bot") {
+                          items.push(renderBotRow(item.row, item.section));
+                          continue;
+                        }
                         if (item.kind === "thread") {
                           // Folder headers and their rows are emitted together below.
                           if (item.folderRow !== undefined) continue;
@@ -4472,7 +4652,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           const hasRowsAboveFolders =
                             draftIds.length > 0 ||
                             rootPinnedThreads.length > 0 ||
-                            rootActiveThreads.length > 0;
+                            rootActiveConversations.length > 0;
                           for (const [folderIndex, folder] of projectFolders.entries()) {
                             const folderRow = sidebarFolderRowId(folder.group.projectKey);
                             items.push(
@@ -4481,6 +4661,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 group={folder.group}
                                 collapsed={folder.collapsed}
                                 hiddenThreads={folder.hiddenThreads}
+                                hiddenBotSessions={folder.hiddenBotSessions}
                                 selected={selectedProjectKeys.has(folder.group.projectKey)}
                                 selectionMode={selectedProjectKeys.size > 0}
                                 isFirst={folderIndex === 0 && !hasRowsAboveFolders}
@@ -4492,18 +4673,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 onContextMenu={handleProjectFolderContextMenu}
                               />,
                             );
-                            for (const thread of folder.threads) {
-                              appendThread(
-                                items,
-                                thread,
-                                sectionByThreadKey.get(threadShellKey(thread))!,
-                                folderRow,
-                              );
+                            for (const row of folder.conversations) {
+                              if (isSidebarBotSession(row))
+                                items.push(renderBotRow(row, "active", folderRow));
+                              else
+                                appendThread(
+                                  items,
+                                  row,
+                                  sectionByThreadKey.get(threadShellKey(row))!,
+                                  folderRow,
+                                );
                             }
                             if (!folder.collapsed) {
                               for (const project of folder.group.memberProjects) {
                                 items.push(
-                                  <ProjectBotConversationRows
+                                  <ProjectBotRoomRows
                                     key={`bot-conversations:${project.environmentId}:${project.id}`}
                                     environmentId={project.environmentId}
                                     projectId={project.id}
@@ -4583,7 +4767,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 marker="working-header"
                                 className="mt-auto"
                                 label={gt("Working", { $context: "sidebar section" })}
-                                count={workingThreads.length}
+                                count={workingConversationCount}
                                 toggle={{
                                   expanded: workingShelfExpanded,
                                   onToggle: toggleWorkingShelf,
@@ -4596,7 +4780,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <SidebarSectionHeader
                                 key="snoozed-shelf-header"
                                 marker="snoozed-header"
-                                className={cn(workingThreads.length === 0 && "mt-auto")}
+                                className={cn(workingConversationCount === 0 && "mt-auto")}
                                 label={gt("Snoozed", { $context: "sidebar section" })}
                                 count={snoozedThreads.length}
                                 toggle={{
@@ -4612,7 +4796,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 key="settled-shelf-header"
                                 marker="settled-header"
                                 className={cn(
-                                  workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                  workingConversationCount + snoozedThreads.length === 0 &&
+                                    "mt-auto",
                                 )}
                                 label={gt("Settled", { $context: "sidebar section" })}
                                 count={settledCount}

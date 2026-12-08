@@ -71,6 +71,7 @@ export function openClawDirectoryRows(agents: readonly OpenClawDirectoryAgent[],
       return {
         agentId: agent.id,
         label: duplicates.has(name) ? `${name} (${agent.id})` : name,
+        ...(agent.avatar ? { avatar: agent.avatar } : {}),
         status:
           agent.running === true
             ? "running"

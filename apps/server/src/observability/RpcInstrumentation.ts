@@ -130,6 +130,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.openClawOperate]: "bots",
   [WS_METHODS.openClawManage]: "bots",
   [WS_METHODS.openClawAssign]: "bots",
+  [WS_METHODS.openClawProjectSessionSettle]: "bots",
   [WS_METHODS.collaborationDirectory]: "bots",
   [WS_METHODS.collaborationRoom]: "bots",
   [WS_METHODS.collaborationCommand]: "bots",

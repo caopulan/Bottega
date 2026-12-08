@@ -53,8 +53,14 @@ export function asLaunchingThread<T extends EnvironmentThreadShell>(thread: T): 
 
 type InboxThreadInput = Pick<
   EnvironmentThreadShell,
-  "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
->;
+  "environmentId" | "createdAt" | "unsettledAt"
+> & {
+  readonly id: string;
+  readonly latestRun?: Pick<
+    NonNullable<EnvironmentThreadShell["latestRun"]>,
+    "requestedAt" | "completedAt"
+  > | null;
+};
 
 export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
   threads: readonly T[],
@@ -75,10 +81,8 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
   return sortNewestFirst(threads, timestamps);
 }
 
-type WorkingSortInput = Pick<
-  EnvironmentThreadShell,
-  "id" | "environmentId" | "createdAt" | "latestRun" | "latestUserAuthoredMessageAt"
->;
+type WorkingSortInput = Pick<InboxThreadInput, "id" | "environmentId" | "createdAt" | "latestRun"> &
+  Pick<EnvironmentThreadShell, "latestUserAuthoredMessageAt">;
 
 export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: readonly T[]): T[] {
   const timestamps = new Map(
@@ -97,7 +101,7 @@ export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: re
   return sortNewestFirst(threads, timestamps);
 }
 
-function sortNewestFirst<T extends Pick<EnvironmentThreadShell, "id" | "environmentId">>(
+function sortNewestFirst<T extends Pick<InboxThreadInput, "id" | "environmentId">>(
   threads: readonly T[],
   timestamps: ReadonlyMap<T, number>,
 ): T[] {
@@ -111,6 +115,7 @@ function sortNewestFirst<T extends Pick<EnvironmentThreadShell, "id" | "environm
 
 type TrackedInboxThread = WorkingThreadInput &
   InboxThreadInput &
+  Pick<EnvironmentThreadShell, "id"> &
   Partial<
     Pick<
       EnvironmentThreadShell,

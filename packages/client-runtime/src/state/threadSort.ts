@@ -26,10 +26,11 @@ export function toSortableTimestamp(iso: string | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-export type SettledThreadTimestampInput = Pick<
-  EnvironmentThreadShell,
-  "settledAt" | "latestUserMessageAt" | "latestRun" | "updatedAt"
->;
+type ActivityTimestampInput = Pick<EnvironmentThreadShell, "latestUserMessageAt" | "updatedAt"> & {
+  readonly latestRun?: EnvironmentThreadShell["latestRun"];
+};
+export type SettledThreadTimestampInput = ActivityTimestampInput &
+  Pick<EnvironmentThreadShell, "settledAt">;
 
 export function resolveSettledThreadTimestamp(thread: SettledThreadTimestampInput): string | null {
   if (thread.settledAt != null && toSortableTimestamp(thread.settledAt) !== null) {
@@ -38,9 +39,7 @@ export function resolveSettledThreadTimestamp(thread: SettledThreadTimestampInpu
   return resolveThreadActivityTimestamp(thread);
 }
 
-export function resolveThreadActivityTimestamp(
-  thread: Pick<EnvironmentThreadShell, "latestUserMessageAt" | "latestRun" | "updatedAt">,
-): string | null {
+export function resolveThreadActivityTimestamp(thread: ActivityTimestampInput): string | null {
   let latest: string | null = null;
   let latestMs = Number.NEGATIVE_INFINITY;
   for (const candidate of [
