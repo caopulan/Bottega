@@ -3,10 +3,13 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   OPENCLAW_TOOL_SECTIONS,
   openClawMainSessionKey,
-  openClawProjectName,
   type OpenClawToolSection,
 } from "@renaissancemind/client-runtime/openClawChat";
-import { isOpenClawIndependentChatKey, privatePushBotKey } from "@renaissancemind/contracts";
+import {
+  isOpenClawIndependentChatKey,
+  openClawAgentDisplayName,
+  privatePushBotKey,
+} from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -77,6 +80,7 @@ export function OpenClawWorkspace(
   const [configure, setConfigure] = useState(false);
   const state = directory.data;
   const currentAgent = state?.agents.find((a) => a.id === agent.agentId);
+  const agentName = openClawAgentDisplayName(currentAgent ?? { id: agent.agentId });
   const pushQuery = privatePushStatusQuery({ environmentId: env, input: {} });
   const pushStatus = useAtomValue(pushQuery);
   const refreshPush = useAtomRefresh(pushQuery);
@@ -246,12 +250,10 @@ export function OpenClawWorkspace(
                 <ClawAvatar
                   small
                   avatar={currentAgent?.avatar}
-                  name={currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
+                  name={agentName}
                   identity={agent.agentId}
                 />
-                <WorkspaceBreadcrumbText>
-                  {currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
-                </WorkspaceBreadcrumbText>
+                <WorkspaceBreadcrumbText>{agentName}</WorkspaceBreadcrumbText>
               </Link>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
@@ -344,9 +346,7 @@ export function OpenClawWorkspace(
                             environmentId: env,
                             input: {
                               target: pushTarget,
-                              label: currentAgent
-                                ? openClawProjectName(currentAgent)
-                                : agent.agentId,
+                              label: agentName,
                               muted: !muted,
                             },
                           });
@@ -399,7 +399,7 @@ export function OpenClawWorkspace(
             agent={agent}
             sessionKey={conversation}
             botAvatar={currentAgent?.avatar}
-            botLabel={currentAgent ? openClawProjectName(currentAgent) : agent.agentId}
+            botLabel={agentName}
             viewing={!configure && !(presence.present && (sheet || maximized))}
             scopes={scopes}
           />
@@ -451,7 +451,7 @@ export function OpenClawWorkspace(
                       <OpenClawSessionList
                         key={JSON.stringify([env, agent.bindingId, agent.agentId])}
                         target={props}
-                        botName={openClawProjectName(currentAgent)}
+                        botName={agentName}
                         botAvatar={currentAgent.avatar}
                         mainKey={mainKey}
                         mainStatus={currentAgent?.mainStatus}

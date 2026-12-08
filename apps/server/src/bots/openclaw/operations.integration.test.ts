@@ -113,7 +113,10 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
             models: { [model]: { agentRuntime: { id: "openclaw" } } },
             systemAgent: { agentId: "main" },
           },
-          entries: { main: { workspace }, second: { workspace: NodePath.join(root, "second") } },
+          entries: {
+            main: { workspace },
+            second: { workspace: NodePath.join(root, "second"), name: "Second" },
+          },
         },
         tools: { profile: "full" },
         channels: { t3: { enabled: true } },
@@ -443,6 +446,12 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
 
   it("opens each assistant's main chat before any other conversation exists", async () => {
     const agents = await operations.agents();
+    expect(agents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "main", name: "OpenClaw" }),
+        expect.objectContaining({ id: "second", name: "Second" }),
+      ]),
+    );
     for (const agentId of ["main", "second"]) {
       const sessionKey = `agent:${agentId}:main`;
       expect(agents.find((a) => a.id === agentId)?.mainSessionKey).toBe(sessionKey);

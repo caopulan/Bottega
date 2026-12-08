@@ -11,7 +11,6 @@ import { useGatewayLabels } from "./OpenClawDirectoryRows";
 import {
   isOpenClawToolsPanel,
   openClawMainSessionKey,
-  openClawProjectName,
   OPENCLAW_TOOL_SECTIONS,
   type OpenClawToolSection,
 } from "@renaissancemind/client-runtime/openClawChat";
@@ -26,6 +25,7 @@ import {
 import {
   EnvironmentId,
   offersOpenClawBots,
+  openClawAgentDisplayName,
   ProjectId,
   type OpenClawConfigure,
   type OpenClawDirectory,
@@ -304,11 +304,11 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
         directory.agents.map((agent) => (
           <ListActionRow
             key={agent.id}
-            label={openClawProjectName(agent)}
+            label={openClawAgentDisplayName(agent)}
             leading={
               <OpenClawAgentAvatar
                 avatar={agent.avatar}
-                name={openClawProjectName(agent)}
+                name={openClawAgentDisplayName(agent)}
                 identity={agent.id}
                 size={22}
               />
@@ -406,7 +406,7 @@ function OpenClawToolsPane({
                 key={target.agentId}
                 env={env}
                 target={target}
-                botName={agent ? openClawProjectName(agent) : target.agentId}
+                botName={openClawAgentDisplayName(agent ?? { id: target.agentId })}
                 botAvatar={agent?.avatar}
                 mainKey={mainKey}
                 mainStatus={agent?.mainStatus}
@@ -485,7 +485,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const chat = isAgentChat;
   const go = useOpenClawNavigation(env);
   const sessionKey = p.view === "chat" ? p.sessionKey : mainKey;
-  const projectName = agent ? openClawProjectName(agent) : "OpenClaw";
+  const projectName = agent ? openClawAgentDisplayName(agent) : "OpenClaw";
   const chatTitle =
     p.view !== "chat" || p.sessionKey === mainKey
       ? gt("Main", { $context: "main OpenClaw conversation" })
@@ -605,7 +605,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
                         environmentId: env,
                         input: {
                           target: pushTarget,
-                          label: agent ? openClawProjectName(agent) : pushTarget.agentId,
+                          label: openClawAgentDisplayName(agent ?? { id: pushTarget.agentId }),
                           muted: !muted,
                         },
                       });
@@ -641,7 +641,7 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
             target={{ bindingId: p.bindingId, agentId: p.agentId, sessionKey }}
             scopes={directory?.scopes ?? []}
             botAvatar={agent?.avatar}
-            botLabel={agent ? openClawProjectName(agent) : p.agentId}
+            botLabel={openClawAgentDisplayName(agent ?? { id: p.agentId })}
             available={notice === null}
             viewing={tabActive && routeActive && !inspectorSheetOpen}
             connectionNotice={notice}

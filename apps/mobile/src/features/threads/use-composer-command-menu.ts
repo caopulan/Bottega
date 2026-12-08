@@ -23,7 +23,11 @@ const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
-import { openClawAllows, COMPOSER_CONTEXT_MAX_RECORDS } from "@renaissancemind/contracts";
+import {
+  openClawAgentDisplayName,
+  openClawAllows,
+  COMPOSER_CONTEXT_MAX_RECORDS,
+} from "@renaissancemind/contracts";
 import {
   formatComposerContextReference,
   threadContextRecord,
@@ -606,7 +610,7 @@ export function useComposerCommandMenu({
                 bindingId,
                 agentId: agent.id,
                 mainSessionKey: agent.mainSessionKey,
-                label: agent.name,
+                label: openClawAgentDisplayName(agent),
                 description: gt("Mention OpenClaw bot"),
               }))
           : []),

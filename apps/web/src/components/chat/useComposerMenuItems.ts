@@ -1,4 +1,8 @@
-import { openClawAllows, offersOpenClawBots } from "@renaissancemind/contracts";
+import {
+  openClawAgentDisplayName,
+  openClawAllows,
+  offersOpenClawBots,
+} from "@renaissancemind/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -240,7 +244,7 @@ export function useComposerMenuItems({
                 bindingId: claw.bindingId!,
                 agentId: a.id,
                 mainSessionKey: a.mainSessionKey,
-                label: a.name,
+                label: openClawAgentDisplayName(a),
                 description: gt("Mention OpenClaw bot"),
               }))
           : []),

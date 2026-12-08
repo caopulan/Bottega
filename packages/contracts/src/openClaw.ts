@@ -40,6 +40,12 @@ export const OpenClawConfigure = Schema.Union([
   }),
 ]);
 export const OpenClawAgent = Schema.Struct({ id: Id, name: Schema.String });
+
+export function openClawAgentDisplayName({ id, name }: { id: string; name?: string | undefined }) {
+  const label = name || id;
+  return id === "main" && label === "main" ? "OpenClaw" : label;
+}
+
 export const OpenClawAssignmentStatus = Schema.Literals([
   "pending",
   "running",

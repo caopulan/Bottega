@@ -1,4 +1,5 @@
 import {
+  openClawAgentDisplayName,
   openClawAllows,
   type OpenClawAgentAvatar,
   type OpenClawConfigure,
@@ -72,7 +73,10 @@ export function makeOpenClawOperations(
               : undefined;
         return {
           id: a.id,
-          name: a.identity?.name || a.name || a.id,
+          name: openClawAgentDisplayName({
+            id: a.id,
+            name: a.identity?.name || a.name || undefined,
+          }),
           mainSessionKey: scope === "global" ? "global" : `agent:${a.id}:${mainKey}`,
           ...(avatar ? { avatar } : {}),
         };

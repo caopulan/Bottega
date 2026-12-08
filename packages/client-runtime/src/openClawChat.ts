@@ -5,11 +5,11 @@ import { Atom } from "effect/reactivity";
 import {
   mergeOpenClawLiveActivity,
   isOpenClawIndependentChatKey,
+  openClawAgentDisplayName as openClawProjectName,
   openClawSourceMessage,
 } from "@renaissancemind/contracts";
 import type {
   ChatAttachment,
-  OpenClawAgent,
   OpenClawAgentRef,
   OpenClawDirectoryAgent,
   OpenClawChat,
@@ -65,9 +65,7 @@ export function openClawDirectMessage(input: {
   };
 }
 
-export function openClawProjectName(agent: typeof OpenClawAgent.Type) {
-  return agent.id === "main" && agent.name === "main" ? "OpenClaw" : agent.name;
-}
+export { openClawProjectName };
 
 export function openClawDirectoryRows(agents: readonly OpenClawDirectoryAgent[], query = "") {
   const term = query.trim().toLowerCase();

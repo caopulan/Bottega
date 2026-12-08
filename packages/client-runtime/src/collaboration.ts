@@ -2,7 +2,7 @@ import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 import { openClawComposerTargets } from "@renaissancemind/shared/openClawComposer";
 import { scopedThreadKey } from "./environment/scoped.ts";
-import { defaultCollaborationSettings } from "@renaissancemind/contracts";
+import { defaultCollaborationSettings, openClawAgentDisplayName } from "@renaissancemind/contracts";
 import type {
   CollaborationAgentRef,
   CollaborationLiveReply,
@@ -27,7 +27,6 @@ import type { EnvironmentThreadShell } from "./state/models.ts";
 import { isRecentSidebarActivity, type SidebarThreadStatus } from "./state/sidebarPresentation.ts";
 import { sortActiveThreadsByOrderKey, sortSettledThreads } from "./state/threadSort.ts";
 import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./state/threadInbox.ts";
-import { openClawProjectName } from "./openClawChat.ts";
 
 export {
   collaborationMemberLabel,
@@ -230,7 +229,7 @@ export function collaborationAgentAvatars(
     for (const agent of claw.agents) {
       avatars.set(
         collaborationAgentKey({ environmentId, bindingId: claw.bindingId, agentId: agent.id }),
-        { name: openClawProjectName(agent), avatar: agent.avatar },
+        { name: openClawAgentDisplayName(agent), avatar: agent.avatar },
       );
     }
   }
@@ -254,7 +253,7 @@ export function projectBotConversationsFromDirectories(
       sessions.push({
         ...session,
         environmentId,
-        ...(agent ? { agentName: openClawProjectName(agent) } : {}),
+        ...(agent ? { agentName: openClawAgentDisplayName(agent) } : {}),
         ...(agent?.avatar ? { avatar: agent.avatar } : {}),
       });
     }
@@ -333,35 +332,38 @@ function sidebarTimes(
 }
 
 export function projectSidebarBotSessions(data: ProjectBotConversationData): SidebarBotSession[] {
-  const sessions: SidebarBotSession[] = data.sessions.map((session) => ({
-    kind: "openclaw",
-    id: session.id,
-    key: projectBotSessionKey(session),
-    environmentId: session.environmentId,
-    projectId: session.projectId,
-    title: session.title,
-    agentLabel: session.agentName ?? session.agentId,
-    avatars: [
-      {
-        id: session.agentId,
-        agentId: session.agentId,
-        name: session.agentName ?? session.agentId,
-        avatar: session.avatar,
-      },
-    ],
-    status:
-      session.status === "needs_you"
-        ? "input"
-        : session.status === "failed"
-          ? "failed"
-          : openClawProjectSessionRunning(session)
-            ? "working"
-            : "ready",
-    unread: session.activity === "unread",
-    unavailable: session.status === "unavailable",
-    ...sidebarTimes(session.createdAt, session.createdAt, session.sidebar),
-    session,
-  }));
+  const sessions: SidebarBotSession[] = data.sessions.map((session) => {
+    const agentName = openClawAgentDisplayName({ id: session.agentId, name: session.agentName });
+    return {
+      kind: "openclaw",
+      id: session.id,
+      key: projectBotSessionKey(session),
+      environmentId: session.environmentId,
+      projectId: session.projectId,
+      title: session.title,
+      agentLabel: agentName,
+      avatars: [
+        {
+          id: session.agentId,
+          agentId: session.agentId,
+          name: agentName,
+          avatar: session.avatar,
+        },
+      ],
+      status:
+        session.status === "needs_you"
+          ? "input"
+          : session.status === "failed"
+            ? "failed"
+            : openClawProjectSessionRunning(session)
+              ? "working"
+              : "ready",
+      unread: session.activity === "unread",
+      unavailable: session.status === "unavailable",
+      ...sidebarTimes(session.createdAt, session.createdAt, session.sidebar),
+      session,
+    };
+  });
   for (const room of data.rooms) {
     if (room.archived || room.workerThreadId !== null || room.projectId === null) continue;
     sessions.push({

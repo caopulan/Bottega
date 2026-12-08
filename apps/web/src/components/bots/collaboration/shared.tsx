@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { collaborationAgentKey } from "@renaissancemind/client-runtime/collaboration";
-import { openClawProjectName } from "@renaissancemind/client-runtime/openClawChat";
 import {
   AuthOrchestrationReadScope,
   offersOpenClawBots,
+  openClawAgentDisplayName,
   type CollaborationAgentRef,
   type CollaborationDirectory,
   type CollaborationMember,
@@ -45,12 +45,12 @@ const availableAgentsByHosts = Atom.family((serializedIds: string) => {
       const seenNames = new Set<string>();
       const duplicateNames = new Set<string>();
       for (const item of directory.agents) {
-        const display = openClawProjectName(item);
+        const display = openClawAgentDisplayName(item);
         if (seenNames.has(display)) duplicateNames.add(display);
         seenNames.add(display);
       }
       return directory.agents.map((item) => {
-        const name = openClawProjectName(item);
+        const name = openClawAgentDisplayName(item);
         const agent: CollaborationAgentRef = {
           environmentId,
           bindingId,
