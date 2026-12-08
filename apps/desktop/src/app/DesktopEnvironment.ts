@@ -16,6 +16,8 @@ import * as DesktopConfig from "./DesktopConfig.ts";
 import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
 import {
   DESKTOP_PRODUCTION_PROFILE_NAME,
+  LEGACY_DESKTOP_PROFILE_NAME,
+  LEGACY_DESKTOP_STORAGE_MARKER,
   resolveDesktopBaseDir,
   resolveDesktopStateDir,
 } from "./DesktopStatePaths.ts";
@@ -51,6 +53,9 @@ export class DesktopEnvironment extends Context.Service<
     readonly resourcesPath: string;
     readonly homeDirectory: string;
     readonly appDataDirectory: string;
+    readonly productionProfileName:
+      | typeof DESKTOP_PRODUCTION_PROFILE_NAME
+      | typeof LEGACY_DESKTOP_PROFILE_NAME;
     readonly storageName: DesktopStorageName;
     readonly baseDir: string;
     readonly stateDir: string;
@@ -164,19 +169,37 @@ const make = Effect.fn("desktop.environment.make")(function* (
       : input.platform === "darwin"
         ? path.join(homeDirectory, "Library", "Application Support")
         : Option.getOrElse(config.xdgConfigHome, () => path.join(homeDirectory, ".config"));
-  const legacyRendererDatabase = path.join(
-    appDataDirectory,
-    DESKTOP_PRODUCTION_PROFILE_NAME,
-    "IndexedDB",
-    "t3code_app_0.indexeddb.leveldb",
-    "CURRENT",
-  );
+  const profileHas = (name: string, ...parts: string[]) =>
+    input.storagePathExists?.(path.join(appDataDirectory, name, ...parts)) ?? false;
+  const hasLegacyStorage = (name: string) =>
+    profileHas(name, LEGACY_DESKTOP_STORAGE_MARKER) ||
+    profileHas(name, "IndexedDB", "t3code_app_0.indexeddb.leveldb", "CURRENT");
+  const hasBottegaStorage = (name: string) =>
+    profileHas(name, "IndexedDB", "bottega_app_0.indexeddb.leveldb", "CURRENT");
+  const hasProfile = (name: string) =>
+    hasLegacyStorage(name) ||
+    hasBottegaStorage(name) ||
+    profileHas(name, "Local State") ||
+    profileHas(name, "Local Storage", "leveldb", "CURRENT");
+  const productionProfileName =
+    !isDevelopment &&
+    !hasProfile(DESKTOP_PRODUCTION_PROFILE_NAME) &&
+    hasProfile(LEGACY_DESKTOP_PROFILE_NAME)
+      ? LEGACY_DESKTOP_PROFILE_NAME
+      : DESKTOP_PRODUCTION_PROFILE_NAME;
   const storageName =
-    !isDevelopment && input.storagePathExists?.(legacyRendererDatabase) ? "t3code" : "bottega";
+    !isDevelopment &&
+    (hasLegacyStorage(productionProfileName) ||
+      (productionProfileName === LEGACY_DESKTOP_PROFILE_NAME &&
+        !hasBottegaStorage(productionProfileName)))
+      ? "t3code"
+      : "bottega";
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
     joinPath: path.join,
     t3Home: config.t3Home,
+    isDevelopment,
+    storagePathExists: input.storagePathExists,
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
@@ -213,6 +236,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     resourcesPath,
     homeDirectory,
     appDataDirectory,
+    productionProfileName,
     storageName,
     baseDir,
     stateDir,

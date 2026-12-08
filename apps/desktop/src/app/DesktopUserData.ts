@@ -4,7 +4,10 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import { DESKTOP_PRODUCTION_PROFILE_NAME } from "./DesktopStatePaths.ts";
+import {
+  DESKTOP_PRODUCTION_PROFILE_NAME,
+  LEGACY_DESKTOP_PROFILE_NAME,
+} from "./DesktopStatePaths.ts";
 
 export class DesktopUserDataInitializationError extends Schema.TaggedError<DesktopUserDataInitializationError>()(
   "DesktopUserDataInitializationError",
@@ -38,12 +41,16 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     readonly appDataDirectory: string;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
+    readonly productionProfileName?: string;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const names = input.isDevelopment
       ? { current: "bottega-dev", legacy: "T3 Chunqiu (Dev)" }
-      : { current: DESKTOP_PRODUCTION_PROFILE_NAME, legacy: "t3-chunqiu" };
+      : {
+          current: input.productionProfileName ?? DESKTOP_PRODUCTION_PROFILE_NAME,
+          legacy: LEGACY_DESKTOP_PROFILE_NAME,
+        };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>

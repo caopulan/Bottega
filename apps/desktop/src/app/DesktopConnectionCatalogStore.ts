@@ -22,8 +22,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import { decryptChromiumValue } from "../preview/BrowserImport/ChromiumCookies.ts";
+import { resolveChromiumKeys } from "../preview/BrowserImport/ChromiumKeys.ts";
+import { LinuxBrowserSecretPath } from "../preview/BrowserImport/LinuxBrowserSecret.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 
@@ -387,6 +391,8 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const linuxSecretPath = yield* LinuxBrowserSecretPath;
   const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
   const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
   const encryptionAvailable = safeStorage.isEncryptionAvailable.pipe(
@@ -400,10 +406,45 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  const recoverCatalog = Effect.fn("desktop.connectionCatalogStore.recoverCatalog")(function* (
+    ciphertext: Uint8Array,
+  ) {
+    const { platform, storageName } = environment;
+    const prefix = new TextDecoder().decode(ciphertext.subarray(0, 3));
+    if ((platform !== "darwin" || prefix !== "v10") && (platform !== "linux" || prefix !== "v11")) {
+      return Option.none<string>();
+    }
+    const previousName = storageName === "t3code" ? "bottega" : "t3code";
+    const keys = yield* resolveChromiumKeys({
+      platform,
+      keychainService: `${previousName} Safe Storage`,
+      keychainAccount: `${previousName} Key`,
+      linuxSecretApplication: previousName,
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(LinuxBrowserSecretPath, linuxSecretPath),
+      Effect.option,
+    );
+    if (Option.isNone(keys)) return Option.none<string>();
+    const recovered = decryptChromiumValue(ciphertext, keys.value, "", undefined, platform);
+    if (recovered === null) return Option.none<string>();
+    return yield* decodeRuntimeConnectionCatalogDocumentJson(recovered).pipe(
+      Effect.as(recovered),
+      Effect.option,
+    );
+  });
+
   const decryptDocument = (document: EncryptedConnectionCatalogDocument) =>
     decodeSecretBytes(catalogPath, document.encryptedCatalog).pipe(
       Effect.flatMap((encryptedCatalog) =>
         safeStorage.decryptString(encryptedCatalog).pipe(
+          Effect.catch((error) =>
+            recoverCatalog(encryptedCatalog).pipe(
+              Effect.flatMap(
+                Option.match({ onNone: () => Effect.fail(error), onSome: Effect.succeed }),
+              ),
+            ),
+          ),
           Effect.mapError(
             (cause) =>
               new DesktopConnectionCatalogStoreProtectionError({

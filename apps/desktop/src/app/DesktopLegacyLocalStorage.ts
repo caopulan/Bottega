@@ -9,6 +9,7 @@ import * as Ref from "effect/Ref";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import { readChromiumLocalStorage } from "./chromiumLocalStorage.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { LEGACY_DESKTOP_PROFILE_NAME } from "./DesktopStatePaths.ts";
 
 /** Reads another local profile without opening it in Chromium, even while the original app runs. */
 export class DesktopLegacyLocalStorage extends Context.Service<
@@ -23,6 +24,7 @@ export class DesktopLegacyLocalStorage extends Context.Service<
 const MARKER_FILE_NAME = "v1-local-storage-imported";
 const ORIGINAL_DISPLAY_MARKER = "original-t3-display-imported-v1";
 const BOTTEGA_MIGRATION_MARKER = "bottega-local-storage-migrated-v1";
+const BOTTEGA_ORIGIN_RECOVERY_MARKER = "bottega-origin-recovered-v1";
 const DISPLAY_KEYS = new Set([
   "t3code:theme",
   "t3code:theme-appearance-mode",
@@ -86,61 +88,19 @@ const make = Effect.gen(function* () {
       );
   });
 
-  const load = Effect.fn("desktop.legacyLocalStorage.load")(function* (userDataPath: string) {
-    if (environment.isDevelopment) return;
-    const chunqiuDirectory = path.join(
-      environment.appDataDirectory,
-      "t3-chunqiu",
-      "Local Storage",
-      "leveldb",
-    );
-    const importingChunqiu =
-      environment.storageName === "bottega" &&
-      (yield* fs.exists(chunqiuDirectory).pipe(Effect.orElseSucceed(() => false)));
-    if (importingChunqiu) {
-      const marker = path.join(userDataPath, BOTTEGA_MIGRATION_MARKER);
-      if (yield* fs.exists(marker).pipe(Effect.orElseSucceed(() => true))) return;
-      yield* Ref.set(markerPath, Option.some(marker));
-      const origin = ElectronProtocol.getDesktopOrigin(false, "t3code");
-      const read = yield* readChromiumLocalStorage(chunqiuDirectory, origin).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(Path.Path, path),
-        Effect.tapError((error) =>
-          Effect.logWarning(
-            "Could not read legacy renderer storage; will retry next launch",
-            error,
-          ),
-        ),
-        Effect.option,
-      );
-      if (Option.isNone(read)) return;
-      const values = Object.fromEntries(read.value);
-      yield* Effect.logInfo("Migrated legacy t3-chunqiu renderer storage ready to import", {
-        directory: chunqiuDirectory,
-        keys: Object.keys(values).length,
-      });
-      yield* Ref.set(items, Option.some(values));
-      return;
-    }
-    const originalDirectory = path.join(
-      environment.appDataDirectory,
-      "t3code-v2",
-      "Local Storage",
-      "leveldb",
-    );
-    const importingOriginal = yield* fs
-      .exists(originalDirectory)
-      .pipe(Effect.orElseSucceed(() => false));
-    const marker = path.join(
-      userDataPath,
-      importingOriginal ? ORIGINAL_DISPLAY_MARKER : MARKER_FILE_NAME,
-    );
-    if (yield* fs.exists(marker).pipe(Effect.orElseSucceed(() => true))) return;
-    yield* Ref.set(markerPath, Option.some(marker));
-    const directory = importingOriginal ? originalDirectory : yield* findV1LocalStorage;
-    if (directory === null) return yield* writeMarker;
-    const origin = ElectronProtocol.getDesktopOrigin(false, "t3code");
-    const read = yield* readChromiumLocalStorage(directory, origin).pipe(
+  const has = (resource: string) => fs.exists(resource).pipe(Effect.orElseSucceed(() => false));
+
+  const queueImport = Effect.fn("desktop.legacyLocalStorage.queueImport")(function* (input: {
+    readonly marker: string;
+    readonly directory: string | null;
+    readonly source: DesktopEnvironment.DesktopStorageName;
+    readonly displayOnly?: boolean;
+  }) {
+    if (yield* has(input.marker)) return;
+    yield* Ref.set(markerPath, Option.some(input.marker));
+    if (input.directory === null) return yield* writeMarker;
+    const origin = ElectronProtocol.getDesktopOrigin(false, input.source);
+    const read = yield* readChromiumLocalStorage(input.directory, origin).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.tapError((error) =>
@@ -149,17 +109,73 @@ const make = Effect.gen(function* () {
       Effect.option,
     );
     if (Option.isNone(read)) return;
-    const imported = importingOriginal
+    const imported = input.displayOnly
       ? [...read.value].filter(
           ([key]) => DISPLAY_KEYS.has(key) || key.startsWith("t3code:preview-panel-width:"),
         )
       : read.value;
     const values = Object.fromEntries(imported);
-    yield* Effect.logInfo("Renderer display storage ready to import", {
-      directory,
+    yield* Effect.logInfo("Renderer storage ready to import", {
+      directory: input.directory,
+      origin,
       keys: Object.keys(values).length,
     });
     yield* Ref.set(items, Option.some(values));
+  });
+
+  const load = Effect.fn("desktop.legacyLocalStorage.load")(function* (userDataPath: string) {
+    if (environment.isDevelopment) return;
+    const bottegaMigration = path.join(userDataPath, BOTTEGA_MIGRATION_MARKER);
+    const brandedIndexedDb = path.join(
+      userDataPath,
+      "IndexedDB",
+      "bottega_app_0.indexeddb.leveldb",
+      "CURRENT",
+    );
+    if (
+      environment.storageName === "t3code" &&
+      ((yield* has(bottegaMigration)) || (yield* has(brandedIndexedDb)))
+    ) {
+      yield* queueImport({
+        marker: path.join(userDataPath, BOTTEGA_ORIGIN_RECOVERY_MARKER),
+        directory: path.join(userDataPath, "Local Storage", "leveldb"),
+        source: "bottega",
+      });
+      return;
+    }
+    const chunqiuDirectory = path.join(
+      environment.appDataDirectory,
+      LEGACY_DESKTOP_PROFILE_NAME,
+      "Local Storage",
+      "leveldb",
+    );
+    if (environment.storageName === "bottega" && (yield* has(chunqiuDirectory))) {
+      yield* queueImport({
+        marker: bottegaMigration,
+        directory: chunqiuDirectory,
+        source: "t3code",
+      });
+      return;
+    }
+
+    const originalDirectory = path.join(
+      environment.appDataDirectory,
+      "t3code-v2",
+      "Local Storage",
+      "leveldb",
+    );
+    const importingOriginal = yield* has(originalDirectory);
+    const marker = path.join(
+      userDataPath,
+      importingOriginal ? ORIGINAL_DISPLAY_MARKER : MARKER_FILE_NAME,
+    );
+    if (yield* has(marker)) return;
+    yield* queueImport({
+      marker,
+      directory: importingOriginal ? originalDirectory : yield* findV1LocalStorage,
+      source: "t3code",
+      displayOnly: importingOriginal,
+    });
   });
 
   return DesktopLegacyLocalStorage.of({

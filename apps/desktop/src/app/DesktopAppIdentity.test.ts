@@ -151,29 +151,45 @@ const withIdentity = <A, E, R>(
 
 describe("DesktopAppIdentity", () => {
   it.effect.each([
-    { hasLegacy: true, isDevelopment: false, expected: "t3code" },
-    { hasLegacy: false, isDevelopment: false, expected: "bottega" },
-    { hasLegacy: true, isDevelopment: true, expected: "bottega" },
-  ])("selects $expected storage for the desktop profile ($hasLegacy, $isDevelopment)", (input) =>
+    { legacyIndex: true, marker: false, oldProfile: false, dev: false, expected: "t3code" },
+    { legacyIndex: false, marker: true, oldProfile: false, dev: false, expected: "t3code" },
+    { legacyIndex: false, marker: false, oldProfile: true, dev: false, expected: "t3code" },
+    { legacyIndex: false, marker: false, oldProfile: false, dev: false, expected: "bottega" },
+    { legacyIndex: true, marker: true, oldProfile: false, dev: true, expected: "bottega" },
+  ])("selects $expected after an upgrade ($legacyIndex, $marker, $oldProfile, $dev)", (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const homeDirectory = yield* fs.makeTempDirectoryScoped();
-      const indexedDb = `${homeDirectory}/Library/Application Support/bottega/IndexedDB`;
-      for (const name of input.hasLegacy ? ["t3code", "bottega"] : ["bottega"]) {
-        const directory = `${indexedDb}/${name}_app_0.indexeddb.leveldb`;
+      const name = input.oldProfile ? "t3-chunqiu" : "bottega";
+      const profile = `${homeDirectory}/Library/Application Support/${name}`;
+      const localStorage = `${profile}/Local Storage/leveldb`;
+      yield* fs.makeDirectory(localStorage, { recursive: true });
+      yield* fs.writeFileString(`${localStorage}/CURRENT`, "MANIFEST-000001\n");
+      if (input.legacyIndex) {
+        const directory = `${profile}/IndexedDB/t3code_app_0.indexeddb.leveldb`;
         yield* fs.makeDirectory(directory, { recursive: true });
         yield* fs.writeFileString(`${directory}/CURRENT`, "MANIFEST-000001\n");
+      }
+      if (input.marker) yield* fs.writeFileString(`${profile}/legacy-t3-storage`, "");
+      if (input.oldProfile) {
+        yield* fs.makeDirectory(`${homeDirectory}/.t3-chunqiu/userdata`, { recursive: true });
+        yield* fs.writeFileString(`${homeDirectory}/.t3-chunqiu/userdata/statev2.sqlite`, "");
       }
       const environment = yield* DesktopEnvironment.DesktopEnvironment.pipe(
         Effect.provide(
           layerEnvironment({
             homeDirectory,
-            env: input.isDevelopment ? { VITE_DEV_SERVER_URL: "http://localhost:5173" } : {},
+            env: input.dev ? { VITE_DEV_SERVER_URL: "http://localhost:5173" } : {},
             storagePathExists: NodeFS.existsSync,
           }),
         ),
       );
       assert.equal(environment.storageName, input.expected);
+      assert.equal(environment.productionProfileName, name);
+      assert.equal(
+        environment.baseDir,
+        `${homeDirectory}/${input.oldProfile ? ".t3-chunqiu" : ".bottega"}`,
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
