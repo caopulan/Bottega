@@ -21,6 +21,7 @@ export function SidebarSubagentToggle(props: {
   readonly threadKey: string;
   readonly disclosure: SidebarSubagentDisclosure;
   readonly placement: keyof typeof placements;
+  readonly sessionFrame?: boolean;
 }) {
   const gt = useGT();
   const { count, expanded, label, listId, onToggle } = props.disclosure;
@@ -33,14 +34,19 @@ export function SidebarSubagentToggle(props: {
       aria-controls={listId}
       aria-expanded={expanded}
       className={cn(
-        "absolute z-20 inline-flex h-6 cursor-pointer items-center justify-center rounded-sm text-3xs leading-none font-medium text-sidebar-muted-foreground tabular-nums outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "group/subagent absolute z-20 inline-flex h-6 cursor-pointer items-center justify-center text-3xs leading-none font-medium text-sidebar-muted-foreground tabular-nums outline-none",
         placements[props.placement],
+        props.sessionFrame && "mt-[3px]",
       )}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={() => onToggle(props.threadKey, !expanded)}
     >
-      <ChevronRightIcon aria-hidden className={cn("size-3 shrink-0", expanded && "rotate-90")} />
-      <span aria-hidden>{count}</span>
+      <span className="flex size-3 shrink-0 items-center justify-center rounded-sm transition-colors group-hover/subagent:bg-sidebar-foreground/10 group-hover/subagent:text-sidebar-foreground group-focus-visible/subagent:bg-sidebar-foreground/10 group-focus-visible/subagent:ring-2 group-focus-visible/subagent:ring-inset group-focus-visible/subagent:ring-ring">
+        <ChevronRightIcon aria-hidden className={cn("size-3", expanded && "rotate-90")} />
+      </span>
+      <span aria-hidden className="flex h-3 shrink-0 items-center justify-center">
+        {count}
+      </span>
     </button>
   );
 }

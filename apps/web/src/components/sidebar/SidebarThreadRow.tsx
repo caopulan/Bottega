@@ -1374,6 +1374,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       threadKey={threadKey}
       disclosure={props.subagents}
       placement={subagentPlacement}
+      sessionFrame={sessionStatusFrame !== null}
     />
   ) : null;
   const subagentGutter =
