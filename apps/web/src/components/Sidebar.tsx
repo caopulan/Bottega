@@ -301,6 +301,7 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { SidebarWeeklyUsage } from "./sidebar/SidebarWeeklyUsage";
 import { SidebarSubagentToggle } from "./sidebar/SidebarSubagentToggle";
 import { isBotExecutionThread, offersOpenClawBots } from "@renaissancemind/contracts";
 import { BotSidebar } from "./bots/BotSidebar";
@@ -3763,6 +3764,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      <SidebarWeeklyUsage environmentIds={connectedEnvironmentIds} />
       <BotSidebar />
       <SidebarContent
         ref={sidebarContentRef}

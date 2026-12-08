@@ -158,7 +158,7 @@ describe("DesktopAppIdentity", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const homeDirectory = yield* fs.makeTempDirectoryScoped();
-      const indexedDb = `${homeDirectory}/Library/Application Support/t3-chunqiu/IndexedDB`;
+      const indexedDb = `${homeDirectory}/Library/Application Support/bottega/IndexedDB`;
       for (const name of input.hasLegacy ? ["t3code", "bottega"] : ["bottega"]) {
         const directory = `${indexedDb}/${name}_app_0.indexeddb.leveldb`;
         yield* fs.makeDirectory(directory, { recursive: true });
@@ -183,7 +183,7 @@ describe("DesktopAppIdentity", () => {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
         const userDataPath = yield* identity.resolveUserDataPath;
 
-        assert.equal(userDataPath, "/Users/alice/Library/Application Support/t3-chunqiu");
+        assert.equal(userDataPath, "/Users/alice/Library/Application Support/bottega");
       }),
       { legacyPathExists: true },
     ),

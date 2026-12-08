@@ -22,6 +22,7 @@ export class DesktopLegacyLocalStorage extends Context.Service<
 
 const MARKER_FILE_NAME = "v1-local-storage-imported";
 const ORIGINAL_DISPLAY_MARKER = "original-t3-display-imported-v1";
+const BOTTEGA_MIGRATION_MARKER = "bottega-local-storage-migrated-v1";
 const DISPLAY_KEYS = new Set([
   "t3code:theme",
   "t3code:theme-appearance-mode",
@@ -87,6 +88,40 @@ const make = Effect.gen(function* () {
 
   const load = Effect.fn("desktop.legacyLocalStorage.load")(function* (userDataPath: string) {
     if (environment.isDevelopment) return;
+    const chunqiuDirectory = path.join(
+      environment.appDataDirectory,
+      "t3-chunqiu",
+      "Local Storage",
+      "leveldb",
+    );
+    const importingChunqiu =
+      environment.storageName === "bottega" &&
+      (yield* fs.exists(chunqiuDirectory).pipe(Effect.orElseSucceed(() => false)));
+    if (importingChunqiu) {
+      const marker = path.join(userDataPath, BOTTEGA_MIGRATION_MARKER);
+      if (yield* fs.exists(marker).pipe(Effect.orElseSucceed(() => true))) return;
+      yield* Ref.set(markerPath, Option.some(marker));
+      const origin = ElectronProtocol.getDesktopOrigin(false, "t3code");
+      const read = yield* readChromiumLocalStorage(chunqiuDirectory, origin).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.tapError((error) =>
+          Effect.logWarning(
+            "Could not read legacy renderer storage; will retry next launch",
+            error,
+          ),
+        ),
+        Effect.option,
+      );
+      if (Option.isNone(read)) return;
+      const values = Object.fromEntries(read.value);
+      yield* Effect.logInfo("Migrated legacy t3-chunqiu renderer storage ready to import", {
+        directory: chunqiuDirectory,
+        keys: Object.keys(values).length,
+      });
+      yield* Ref.set(items, Option.some(values));
+      return;
+    }
     const originalDirectory = path.join(
       environment.appDataDirectory,
       "t3code-v2",

@@ -178,7 +178,7 @@ function UsageLimitAccountDetails({
   );
 }
 
-function UsageAccountPopover({
+export function UsageAccountPopover({
   card,
   now,
   activeAccount,
@@ -248,7 +248,7 @@ function UsageAccountPopover({
   );
 }
 
-function UsageWindowTrigger({
+export function UsageWindowTrigger({
   card,
   window,
   now,

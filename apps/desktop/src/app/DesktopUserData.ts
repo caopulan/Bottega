@@ -42,8 +42,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const names = input.isDevelopment
-      ? { current: "t3-chunqiu-dev", legacy: "T3 Chunqiu (Dev)" }
-      : { current: DESKTOP_PRODUCTION_PROFILE_NAME, legacy: "T3 Chunqiu (Alpha)" };
+      ? { current: "bottega-dev", legacy: "T3 Chunqiu (Dev)" }
+      : { current: DESKTOP_PRODUCTION_PROFILE_NAME, legacy: "t3-chunqiu" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
@@ -61,11 +61,19 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     if (input.platform !== "win32") return destinationPath;
     const destinationState = path.join(destinationPath, "Local State");
     if (yield* inspect(destinationState)) return destinationPath;
-    const legacyState = path.join(legacyPath, "Local State");
-    const sourceState = (yield* inspect(legacyState))
-      ? legacyState
-      : path.join(input.appDataDirectory, "t3-chunqiu-legacy", "Local State");
-    if (!(yield* inspect(sourceState))) return destinationPath;
+    const legacyStateCandidates = [
+      path.join(legacyPath, "Local State"),
+      path.join(input.appDataDirectory, "T3 Chunqiu (Alpha)", "Local State"),
+      path.join(input.appDataDirectory, "t3-chunqiu-legacy", "Local State"),
+    ];
+    let sourceState: string | null = null;
+    for (const candidate of legacyStateCandidates) {
+      if (yield* inspect(candidate)) {
+        sourceState = candidate;
+        break;
+      }
+    }
+    if (sourceState === null) return destinationPath;
     // Windows safeStorage keys live here. Copy only these preferences, never locked databases.
     const state = yield* fs
       .readFileString(sourceState)

@@ -68,8 +68,8 @@ describe("DesktopEnvironment", () => {
       );
       const production = yield* makeEnvironment();
 
-      assert.equal(development.stateDir, "/Users/alice/.t3-chunqiu/dev");
-      assert.equal(production.stateDir, "/Users/alice/.t3-chunqiu/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.bottega/dev");
+      assert.equal(production.stateDir, "/Users/alice/.bottega/userdata");
     }),
   );
 });
