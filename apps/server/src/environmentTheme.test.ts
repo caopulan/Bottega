@@ -435,6 +435,9 @@ describe("environment theme", () => {
     () =>
       Effect.gen(function* () {
         const resumeProbes = yield* Deferred.make<void>();
+        const catalogReadStarted = yield* Deferred.make<void>();
+        const resumeCatalogRead = yield* Deferred.make<void>();
+        let holdNextCatalogRead = false;
         let linkedEntry: string | undefined;
         let holdProbes = false;
         yield* withEnvironmentThemes(
@@ -470,12 +473,21 @@ describe("environment theme", () => {
               ["Shared Light"],
             );
 
+            // Let a real edit start a catalog read before moving the tree out from under it.
+            // Holding probes earlier can also block the acquisition of the new symlink's watches.
+            holdNextCatalogRead = true;
+            yield* fs.writeFileString(
+              path.join(target, "shared-light.json"),
+              encodeThemeFile(SHARED_THEME),
+            );
+            yield* Deferred.await(catalogReadStarted);
             holdProbes = true;
             yield* fs.rename(active, previous);
             yield* fs.writeFileString(
               path.join(previous, "shared", "themes", "nightfall.json"),
               encodeThemeFile(NIGHTFALL_THEME),
             );
+            yield* Deferred.succeed(resumeCatalogRead, undefined);
             assert.deepEqual(yield* Queue.take(snapshots), []);
             yield* fs.rename(previous, active);
             yield* Deferred.succeed(resumeProbes, undefined);
@@ -485,6 +497,16 @@ describe("environment theme", () => {
             wrapFileSystem: (fs) =>
               FileSystem.FileSystem.of({
                 ...fs,
+                readDirectory: (directory, options) =>
+                  Effect.suspend(() => {
+                    const read = fs.readDirectory(directory, options);
+                    if (directory !== linkedEntry || !holdNextCatalogRead) return read;
+                    holdNextCatalogRead = false;
+                    return Deferred.succeed(catalogReadStarted, undefined).pipe(
+                      Effect.andThen(Deferred.await(resumeCatalogRead)),
+                      Effect.andThen(read),
+                    );
+                  }),
                 stat: (entry) =>
                   Effect.suspend(() =>
                     entry === linkedEntry && holdProbes
