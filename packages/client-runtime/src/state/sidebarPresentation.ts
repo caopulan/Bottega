@@ -106,6 +106,15 @@ export type SidebarThreadStatus =
   | "limited"
   | "ready";
 
+export function shouldHighlightThreadStatus(
+  thread: { readonly silent?: boolean | undefined },
+  status: SidebarThreadStatus,
+): boolean {
+  return (
+    thread.silent !== true || status === "approval" || status === "input" || status === "request"
+  );
+}
+
 type SidebarThreadStatusInput = Pick<
   EnvironmentThreadShell,
   | "hasPendingApprovals"
@@ -156,9 +165,14 @@ export function resolveSidebarRowStatus(
 }
 
 export function resolveSidebarFolderDot(
-  threads: ReadonlyArray<ThreadStatusInput & SidebarThreadStatusInput>,
+  threads: ReadonlyArray<
+    ThreadStatusInput & SidebarThreadStatusInput & { readonly silent?: boolean }
+  >,
 ): "attention" | "failed" | "unread" | "working" | null {
-  const statuses = new Set(threads.map(resolveSidebarRowStatus));
+  const highlightedThreads = threads.filter((thread) =>
+    shouldHighlightThreadStatus(thread, resolveSidebarRowStatus(thread)),
+  );
+  const statuses = new Set(highlightedThreads.map(resolveSidebarRowStatus));
   if (
     statuses.has("input") ||
     statuses.has("approval") ||
@@ -169,7 +183,7 @@ export function resolveSidebarFolderDot(
   }
   if (statuses.has("failed")) return "failed";
   // Rows show Done only for ready threads, so the dot follows the same rule.
-  const hasUnread = threads.some(
+  const hasUnread = highlightedThreads.some(
     (thread) => resolveSidebarRowStatus(thread) === "ready" && hasUnseenCompletion(thread),
   );
   if (hasUnread) return "unread";
@@ -275,7 +289,9 @@ export function resolveSidebarSessionFrame(input: {
   readonly status: SidebarThreadStatus;
   readonly woke: boolean;
   readonly unread: boolean;
+  readonly silent?: boolean;
 }): SidebarSessionFrame | undefined {
+  if (!shouldHighlightThreadStatus(input, input.status)) return undefined;
   switch (input.status) {
     case "approval":
     case "limited":

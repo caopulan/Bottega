@@ -961,6 +961,10 @@ export default function ChatView(props: ChatViewProps) {
     : undefined;
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? serverThread : localDraftThread;
+  const handleSilentChange = (silent: boolean) => {
+    setDraftThreadContext(composerDraftTarget, { silent });
+  };
+  const handleSilentChangeStable = useStableCallback(handleSilentChange);
   const serverLatestRun =
     serverProjection === null ? null : deriveLatestThreadRun(serverProjection);
   const serverActivityRun =
@@ -4236,6 +4240,13 @@ export default function ChatView(props: ChatViewProps) {
                                               providerStatuses,
                                             )}
                                             onRuntimeModeChange={handleRuntimeModeChangeStable}
+                                            {...(serverConfig?.environment.capabilities
+                                              .threadSilent === true
+                                              ? {
+                                                  silent: activeThread?.silent ?? false,
+                                                  onSilentChange: handleSilentChangeStable,
+                                                }
+                                              : {})}
                                           />
                                         ),
                                       })}

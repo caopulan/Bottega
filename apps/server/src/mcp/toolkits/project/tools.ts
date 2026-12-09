@@ -224,6 +224,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: Schema.optional(ModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    silent: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Keep ordinary status and completion/failure notices quiet. Input and approval requests still notify. Default: false.",
+      }),
+    ),
     workspaceStrategy: Schema.optional(
       OrchestrationV2ThreadLaunchWorkspaceStrategy.annotate({
         description:

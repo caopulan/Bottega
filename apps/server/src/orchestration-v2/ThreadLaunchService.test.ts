@@ -960,6 +960,20 @@ it.effect("keeps native maintenance commands out of steering and restart message
   }),
 );
 
+it.effect("persists a launch's silent preference", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launched = yield* launches.launch({
+      ...launchInput({ command: "command:silent", thread: "thread:silent" }),
+      silent: true,
+    });
+    assert.equal((yield* threads.getThreadProjection(launched.threadId)).thread.silent, true);
+    assert.equal((yield* threads.getThreadShell(launched.threadId))?.silent, true);
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("arms durable title generation after accepting the first message", () =>
   Effect.gen(function* () {
     const harness = makeHarness({

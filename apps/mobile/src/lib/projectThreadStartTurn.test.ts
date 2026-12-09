@@ -58,6 +58,7 @@ describe("project thread title", () => {
 
     expect(input.titleSeed).toBe(title);
     expect(input.bootstrap.createThread.title).toBe(input.titleSeed);
+    expect(input.bootstrap.createThread.silent).toBe(false);
     expect(input.message.attachments).toEqual(uploadedAttachments);
     expect(input.message.text).toBe(wire.text);
     const relaunched = buildProjectThreadStartTurnInput({
@@ -84,6 +85,7 @@ describe("project thread title", () => {
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
       runtimeMode: "full-access",
       interactionMode: "default",
+      silent: true,
       workspaceMode: "worktree",
       branch: null,
       worktreePath: null,
@@ -92,6 +94,7 @@ describe("project thread title", () => {
       worktreeBranchName: "t3/new",
     });
 
+    expect(input.bootstrap.createThread.silent).toBe(true);
     expect(input.bootstrap.prepareWorktree).toEqual({
       projectCwd: "/workspace",
       baseBranch: "HEAD",

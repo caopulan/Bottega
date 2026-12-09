@@ -237,12 +237,15 @@ it("returns focus to the editor when picking the default hides the chip", async 
 
 function ContextPermissions() {
   const [mode, setMode] = useState<RuntimeMode>("full-access");
+  const [silent, setSilent] = useState(false);
   return (
     <ComposerContextPermissions
       environmentId={null}
       runtimeMode={mode}
       supportedRuntimeModes={["approval-required", "full-access"]}
       onRuntimeModeChange={setMode}
+      silent={silent}
+      onSilentChange={setSilent}
     />
   );
 }
@@ -268,6 +271,15 @@ it("opens permissions directly from the context strip and applies a supported mo
     .toHaveAttribute("aria-checked", "true");
   await userEvent.keyboard("{Escape}");
   await expect.element(trigger).toHaveFocus();
+});
+
+it("turns on Silent when creating a thread", async () => {
+  await using screen = await render(<ContextPermissions />, { router: false }); // no routes involved
+  await userEvent.click(screen.getByRole("button", { name: "Permissions: Full access" }));
+  const silent = page.getByRole("menuitemcheckbox", { name: "Silent" });
+  await expect.element(silent).toHaveAttribute("aria-checked", "false");
+  await userEvent.click(silent);
+  await expect.element(silent).toHaveAttribute("aria-checked", "true");
 });
 
 it("closes the nested Permissions menu when composer.effort moves focus to effort", async () => {

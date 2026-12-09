@@ -13,6 +13,12 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "path", attrs: { d: "M10 12h4" } },
   ],
   check: [{ tag: "path", attrs: { d: "M20 6 9 17l-5-5" } }],
+  "bell-off": [
+    { tag: "path", attrs: { d: "M8.7 3.5A6 6 0 0 1 18 8c0 5 3 6 3 6" } },
+    { tag: "path", attrs: { d: "M6.3 6.3C6.1 6.8 6 7.4 6 8c0 7-3 8-3 8h14" } },
+    { tag: "path", attrs: { d: "M10 21h4" } },
+    { tag: "path", attrs: { d: "m2 2 20 20" } },
+  ],
   timer: [
     { tag: "line", attrs: { x1: "10", x2: "14", y1: "2", y2: "2" } },
     { tag: "line", attrs: { x1: "12", x2: "15", y1: "14", y2: "11" } },

@@ -44,6 +44,7 @@ import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readEnvironmentSupportsThreadPromotion,
+  readEnvironmentSupportsThreadSilent,
   readThreadShell,
   useProjects,
 } from "../state/entities";
@@ -107,6 +108,9 @@ export function useThreadActionMenu(input: {
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
+  const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -136,6 +140,7 @@ export function useThreadActionMenu(input: {
     const supports = {
       settlement: configLoaded,
       autoSettleOptOut: readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
+      silent: readEnvironmentSupportsThreadSilent(threadRef.environmentId),
       snooze: configLoaded,
       pinning: configLoaded,
       titleRegeneration: configLoaded,
@@ -153,6 +158,7 @@ export function useThreadActionMenu(input: {
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
+      isSilent: thread.silent,
       canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
       isRegeneratingTitle,
       isRunning: !threadRuntimeCanArchive(thread.runtime),
@@ -255,6 +261,14 @@ export function useThreadActionMenu(input: {
           return;
         case "unsnooze":
           await reportFailure(m(msg("Failed to wake thread")), () => unsnoozeThread(threadRef));
+          return;
+        case "silent":
+          await reportFailure(m(msg("Failed to update silent setting")), () =>
+            updateThreadMetadata({
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId, silent: !thread.silent },
+            }),
+          );
           return;
         case "pin":
           await reportFailure(m(msg("Failed to pin thread")), () => pinThread(threadRef));

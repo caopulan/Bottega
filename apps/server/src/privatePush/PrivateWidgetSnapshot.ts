@@ -358,6 +358,14 @@ export function buildPrivateWidgetSnapshot(input: {
       continue;
     }
 
+    if (
+      thread.silent === true &&
+      awareness.phase !== "waiting_for_approval" &&
+      awareness.phase !== "waiting_for_input"
+    ) {
+      continue;
+    }
+
     if (awareness.phase === "starting" || awareness.phase === "running") {
       workingCount += 1;
       continue;

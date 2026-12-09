@@ -8,6 +8,7 @@ import {
   filterSidebarV2VisibleThreads,
   hasUnseenCompletion,
   resolveSidebarRowStatus,
+  shouldHighlightThreadStatus,
   type SidebarThreadStatus,
 } from "./sidebarPresentation.ts";
 
@@ -66,6 +67,7 @@ function classifySidebarStatusSession(input: {
 }): { readonly group: SidebarStatusGroupKind; readonly subStatus: SidebarStatusSubKind } | null {
   const { thread, lastVisitedAt, now } = input;
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
+  if (!shouldHighlightThreadStatus(thread, status)) return null;
 
   if (status !== "ready") {
     return {

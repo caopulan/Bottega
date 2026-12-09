@@ -19,4 +19,10 @@ describe("ThreadMetadataMcpUpdateInput", () => {
       decodeUpdate({ action: "regenerate_title", clientRequestId: "metadata-\udc00" }),
     );
   });
+
+  it("requires silent only for set_silent", () => {
+    assert.equal(decodeUpdate({ action: "set_silent", silent: true }).silent, true);
+    assert.throws(() => decodeUpdate({ action: "set_silent" }));
+    assert.throws(() => decodeUpdate({ action: "regenerate_title", silent: true }));
+  });
 });

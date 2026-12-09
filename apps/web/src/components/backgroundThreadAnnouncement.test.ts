@@ -27,6 +27,7 @@ function thread(
     runStatus: "running",
     activeRunId: null,
     snoozed: false,
+    silent: false,
     ...state,
   };
 }
@@ -148,6 +149,17 @@ describe("nextBackgroundThreadAnnouncement", () => {
         { threads: [login({ runStatus: "completed" })] },
       ]),
     ).toEqual([]);
+  });
+
+  it("keeps silent threads quiet except for requests, without replaying an old completion", () => {
+    expect(
+      speak([
+        { threads: [login({ silent: true })] },
+        { threads: [login({ silent: true, runStatus: "completed" })] },
+        { threads: [login({ silent: true, runStatus: "running", request: "input" })] },
+        { threads: [login({ runStatus: "completed" })] },
+      ]),
+    ).toEqual(["Needs your input: Fix login redirect"]);
   });
 
   it("speaks threads that change together in one announcement", () => {

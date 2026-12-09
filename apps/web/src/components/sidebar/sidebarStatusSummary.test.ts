@@ -309,4 +309,36 @@ describe("buildSidebarStatusGroups", () => {
       ["t-woke", "woke"],
     ]);
   });
+
+  it("keeps silent sessions out of the status rings except when they need the user", () => {
+    const silentWorking = makeShell({
+      id: ThreadId.make("t-silent-working"),
+      silent: true,
+      runtime: {
+        status: "running",
+        providerName: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        activeRunId: RunId.make("r-silent-working"),
+        activityStartedAt: "2026-01-01T01:10:00.000Z",
+        updatedAt: "2026-01-01T01:10:00.000Z",
+        lastError: null,
+      },
+    });
+    const silentInput = makeShell({
+      id: ThreadId.make("t-silent-input"),
+      silent: true,
+      hasPendingUserInput: true,
+    });
+    const groups = buildSidebarStatusGroups({
+      threads: [silentWorking, silentInput],
+      delegatedUnderParent: new Set(),
+      localLastVisitedAtById: {},
+      projectByKey,
+      projectDisplayNameByKey,
+      now,
+    });
+    expect(groups.map((group) => [group.kind, group.items.map((item) => item.thread.id)])).toEqual([
+      ["attention", ["t-silent-input"]],
+    ]);
+  });
 });

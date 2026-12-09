@@ -204,7 +204,8 @@ export const layer = Layer.effectDiscard(
             !thread ||
             (!limitError && thread.lastErrorClass !== "usage_limit") ||
             thread.latestRunStopRequested ||
-            thread.archivedAt
+            thread.archivedAt ||
+            thread.silent === true
           )
             return;
           const now = yield* Clock.currentTimeMillis;

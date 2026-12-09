@@ -51,6 +51,7 @@ vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
   readEnvironmentSupportsThreadPromotion: () => false,
+  readEnvironmentSupportsThreadSilent: () => true,
   readThreadShell: () => ({
     id: "thread",
     environmentId: "secondary",
@@ -60,6 +61,7 @@ vi.mock("../state/entities", () => ({
     worktreePath: null,
     runtime: null,
     latestRun: null,
+    silent: false,
     lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread" },
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],

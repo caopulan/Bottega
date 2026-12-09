@@ -40,20 +40,33 @@ const ThreadMetadataClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLe
   )
   .annotate({ description: "Stable idempotency key to reuse when retrying this mutation." });
 
-export const ThreadMetadataMcpAction = Schema.Literals(["rename", "regenerate_title"]);
+export const ThreadMetadataMcpAction = Schema.Literals([
+  "rename",
+  "regenerate_title",
+  "set_silent",
+]);
 export type ThreadMetadataMcpAction = typeof ThreadMetadataMcpAction.Type;
 
 export const ThreadMetadataMcpUpdateInput = Schema.Struct({
   threadId: Schema.optional(ThreadId),
   action: ThreadMetadataMcpAction,
   title: Schema.optional(ThreadMetadataTitle),
+  silent: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "Required for set_silent. Input and approval requests still notify.",
+    }),
+  ),
   clientRequestId: Schema.optional(ThreadMetadataClientRequestId),
 }).check(
-  Schema.makeFilter((input) =>
-    (input.action === "rename") === (input.title !== undefined)
-      ? true
-      : "rename requires title; regenerate_title does not accept one.",
-  ),
+  Schema.makeFilter((input) => {
+    if ((input.action === "rename") !== (input.title !== undefined)) {
+      return "rename requires title; other actions do not accept one.";
+    }
+    if ((input.action === "set_silent") !== (input.silent !== undefined)) {
+      return "set_silent requires silent; other actions do not accept it.";
+    }
+    return true;
+  }),
 );
 export type ThreadMetadataMcpUpdateInput = typeof ThreadMetadataMcpUpdateInput.Type;
 

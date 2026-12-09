@@ -112,6 +112,11 @@ export function makeThreadAlerts(startedAt: number) {
         : 0;
       const key = awareness.phase + ":" + (thread.latestRunId ?? completedAt);
       if (threadSeen.has(key)) continue;
+      if (thread.silent === true) {
+        threadSeen.add(key);
+        pending.delete(thread.id);
+        continue;
+      }
       if (completedAt < startedAt || excluded || thread.latestRunStopRequested === true) {
         threadSeen.add(key);
         continue;

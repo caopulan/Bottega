@@ -285,6 +285,12 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   target: Schema.optional(OrchestratorMcpTarget),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  silent: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Keep ordinary status and completion/failure notices quiet. Input and approval requests still notify. Default: false.",
+    }),
+  ),
 });
 export type OrchestratorMcpCreateThreadRequest = typeof OrchestratorMcpCreateThreadRequest.Type;
 

@@ -3702,11 +3702,15 @@ describe("OrchestratorMcpService provider resolution", () => {
             dispatchMode: { type: "start_immediately" },
           });
           const request = {
-            threads: [{ target: { driverKind: driver, model } }],
+            threads: [{ target: { driverKind: driver, model }, silent: true }],
             clientRequestId: "create-retry",
           };
           const first = yield* service.createThreads(scope, request);
           const child = first.threads[0]!;
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(child.threadId)).thread.silent,
+            true,
+          );
           const selection = parentEnabled
             ? { instanceId: codexInstanceId, model: "gpt-5.4" }
             : { instanceId: altInstanceId, model: "gpt-5.5" };

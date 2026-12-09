@@ -477,6 +477,7 @@ export function buildLocalDraftThread(
     modelSelection: fallbackModelSelection,
     runtimeMode: draftThread.runtimeMode,
     interactionMode: draftThread.interactionMode,
+    silent: draftThread.silent ?? false,
     branch: draftThread.branch,
     worktreePath: draftThread.worktreePath,
     activeProviderThreadId: null,

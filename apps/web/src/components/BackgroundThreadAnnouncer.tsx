@@ -55,6 +55,7 @@ export function startBackgroundThreadAnnouncements(
         runStatus: resolveBackgroundThreadRunStatus(thread),
         activeRunId: thread.runtime?.activeRunId ?? null,
         snoozed: effectiveSnoozed(thread, { now }),
+        silent: thread.silent,
       });
     }
     const next = nextBackgroundThreadAnnouncement(memory, snapshots, openThreadKey);

@@ -228,7 +228,7 @@ it("deduplicates new parent and child requests; ignores historical requests and 
   });
   expect(observe([parent, child], env, 110).alerts).toEqual([]);
   const waiting = { ...child, pendingRuntimeRequest: request("new", 120) };
-  expect(observe([parent, waiting], env, 120).alerts).toMatchObject([
+  expect(observe([{ ...parent, silent: true }, waiting], env, 120).alerts).toMatchObject([
     { category: "threadAttention", data: { threadId: parentId } },
   ]);
   expect(observe([parent, waiting], env, 130).alerts).toEqual([]);
@@ -286,6 +286,14 @@ it("confirms long completion after five seconds, ignores short/stopped and snooz
   expect(observe([{ ...short, status: "failed" }], env, 48_000).alerts).toMatchObject([
     { category: "threadCompletion", title: "Agent failed" },
   ]);
+  const silentFailure = {
+    ...short,
+    latestRunId: RunId.make("silent"),
+    status: "failed" as const,
+    silent: true,
+  };
+  expect(observe([silentFailure], env, 48_000).alerts).toEqual([]);
+  expect(observe([{ ...silentFailure, silent: false }], env, 48_000).alerts).toEqual([]);
   expect(
     observe(
       [

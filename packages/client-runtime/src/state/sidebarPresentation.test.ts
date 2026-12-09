@@ -80,6 +80,21 @@ describe("shared sidebar presentation", () => {
     expect(resolveSidebarSessionFrame({ status: "ready", woke: true, unread: true })).toBe("woke");
     expect(resolveSidebarSessionFrame({ status: "ready", woke: false, unread: true })).toBe("done");
     expect(
+      statuses.map((status) =>
+        resolveSidebarSessionFrame({ status, woke: true, unread: true, silent: true }),
+      ),
+    ).toEqual([
+      "approval",
+      undefined,
+      "input",
+      "request",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(
       (
         [
           "working",

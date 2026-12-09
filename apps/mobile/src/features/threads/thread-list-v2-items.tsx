@@ -2,7 +2,10 @@ import {
   MobileCollaborationRoomAccessory,
   type MobileCollaborationRoomDisclosure,
 } from "../bots/ProjectBotConversationRow";
-import { resolveSidebarSessionFrame } from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import {
+  resolveSidebarSessionFrame,
+  shouldHighlightThreadStatus,
+} from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import { SidebarSessionFrame } from "./SidebarSessionFrame";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
@@ -856,21 +859,29 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   });
   const isUnread = threadHasUnseenCompletion(thread);
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
-  const showsWoke = status === "ready" && props.wokeAt !== null;
+  const showsWoke = !thread.silent && status === "ready" && props.wokeAt !== null;
+  const silentWorking = thread.silent && (status === "preparing" || status === "working");
   const statusEntry =
-    (status === "working" && workingLabel !== undefined && thread.goal?.status === "active"
-      ? {
-          ...workingLabel,
-          label: msg("Goal", { $context: "thread status, working toward a goal" }),
-        }
-      : workingLabel) ?? (status === "ready" && isUnread ? DONE_STATUS_LABEL : undefined);
+    !shouldHighlightThreadStatus(thread, status) && !silentWorking
+      ? undefined
+      : ((status === "working" && workingLabel !== undefined && thread.goal?.status === "active"
+          ? {
+              ...workingLabel,
+              label: msg("Goal", { $context: "thread status, working toward a goal" }),
+            }
+          : workingLabel) ?? (status === "ready" && isUnread ? DONE_STATUS_LABEL : undefined));
   const statusLabel = statusEntry && {
     ...statusEntry,
-    label: statusEntry.label === null ? null : m(statusEntry.label),
+    label: silentWorking || statusEntry.label === null ? null : m(statusEntry.label),
   };
   const frame =
     variant === "card"
-      ? resolveSidebarSessionFrame({ status, woke: props.wokeAt !== null, unread: isUnread })
+      ? resolveSidebarSessionFrame({
+          status,
+          woke: props.wokeAt !== null,
+          unread: isUnread,
+          silent: thread.silent,
+        })
       : undefined;
   const pendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),

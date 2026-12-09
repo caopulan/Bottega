@@ -111,14 +111,22 @@ export function startThreadNotifications(
     const opened = threadKey({ environmentId, threadId });
     closeToasts((key) => key === opened);
   };
-  // A notification shown before the tag filter turned on must not stay on screen. While hiding,
-  // one whose thread left the live list (archived) cannot be judged, so it closes too.
-  const closeHiddenPending = () => {
+  // Hide notices immediately when their thread becomes hidden or silent. Attention survives silent mode.
+  const closeSuppressed = () => {
     const hidden = registry.get(environmentThreadShells.hiddenThreadKeysAtom);
     const live = registry.get(environmentThreadShells.anyEnvironmentHidingAtom)
       ? new Set(registry.get(environmentThreadShells.threadRefsAtom).map(threadKey))
       : null;
-    const shouldClose = (key: string) => hidden.has(key) || (live !== null && !live.has(key));
+    const shouldClose = (key: string) => {
+      const ref = parseThreadKey(key);
+      const state = watched.get(ref.environmentId)?.previous.get(ref.threadId);
+      const silent =
+        state?.raw.silent === true &&
+        state.status !== "input" &&
+        state.status !== "request" &&
+        state.status !== "approval";
+      return hidden.has(key) || silent || (live !== null && !live.has(key));
+    };
     closeToasts(shouldClose);
     const count = pending.size;
     for (const [tag, entry] of pending) {
@@ -140,6 +148,12 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
   ) => {
     const { thread, status } = state;
+    if (
+      thread.silent &&
+      (kind === "completion" ||
+        (status !== "input" && status !== "request" && status !== "approval"))
+    )
+      return;
     if (
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -276,8 +290,7 @@ export function startThreadNotifications(
         status === "input" ||
         status === "request" ||
         status === "approval" ||
-        status === "failed" ||
-        status === "limited";
+        (rawThread.silent !== true && (status === "failed" || status === "limited"));
       const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
       // Queued messages become the latest run while a request stays pending, so a request
       // with an id is keyed by that id alone and announces once.
@@ -313,8 +326,10 @@ export function startThreadNotifications(
         archived: state.thread.archivedAt !== null,
         quiet: state.raw.latestRunStopRequested === true,
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
+        silent: state.raw.silent === true,
       });
     }
+    closeSuppressed();
   };
 
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
@@ -439,9 +454,9 @@ export function startThreadNotifications(
     },
   );
   const unsubscribeHidden = [
-    registry.subscribe(environmentThreadShells.hiddenThreadKeysAtom, closeHiddenPending),
-    registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
-    registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
+    registry.subscribe(environmentThreadShells.hiddenThreadKeysAtom, closeSuppressed),
+    registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeSuppressed),
+    registry.subscribe(environmentThreadShells.threadRefsAtom, closeSuppressed),
   ];
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadToasts);
   onSettings();

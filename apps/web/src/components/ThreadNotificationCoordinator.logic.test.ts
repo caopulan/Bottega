@@ -38,7 +38,10 @@ function harness() {
   const notify = vi.fn();
   const gate = createThreadNotificationGate<string>(notify);
   let prior: ThreadNotificationObservation | undefined;
-  const observe = (next: ThreadNotificationObservation, options = visible) => {
+  const observe = (
+    next: ThreadNotificationObservation,
+    options: Parameters<typeof gate.observe>[3] = visible,
+  ) => {
     gate.observe("thread", prior, next, options);
     prior = next;
   };
@@ -53,6 +56,16 @@ describe("createThreadNotificationGate", () => {
     observe({ ...completed(1) });
     expect(notify).not.toHaveBeenCalled();
     observe({ ...working, attention: "run-2:approval" }, snoozed);
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+  });
+
+  it("skips silent completions without replaying them after silent mode ends", () => {
+    const { notify, observe } = harness();
+    observe(working);
+    observe(completed(1), { ...visible, silent: true });
+    observe(completed(1));
+    expect(notify).not.toHaveBeenCalled();
+    observe({ ...working, attention: "run-2:input" }, { ...visible, silent: true });
     expect(notify.mock.calls).toEqual([["thread", "input"]]);
   });
 

@@ -7,7 +7,11 @@ import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@renaissancemind/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  DEFAULT_SERVER_SETTINGS,
+  ProviderInstanceId,
+} from "@renaissancemind/contracts";
 import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
@@ -102,6 +106,8 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { readEnvironmentScope } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
@@ -303,6 +309,8 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly silent?: boolean;
+  readonly onUpdateSilent?: (silent: boolean) => void;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -328,6 +336,8 @@ type ThreadSettingsSessionValue = {
   readonly runtimeMode: RuntimeMode;
   readonly runtimeModeChoices: ReadonlyArray<RuntimeModeChoice>;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly silent: boolean | undefined;
+  readonly onUpdateSilent: ((silent: boolean) => void) | undefined;
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
   readonly displayedModelSelection: ModelSelection | null;
@@ -663,6 +673,9 @@ function ThreadSettingsSessionProvider(
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
+    silent:
+      config?.environment.capabilities.threadSilent === true ? (props.silent ?? false) : undefined,
+    onUpdateSilent: props.onUpdateSilent,
     displayedDescriptors,
     promptTraits,
     displayedModelSelection,
@@ -1057,7 +1070,7 @@ function ThreadSettingsOptionsItem(props: {
         })}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <DisclosureRow
-            isLast
+            isLast={session.silent === undefined || session.onUpdateSilent === undefined}
             label={gt("Runtime", { $context: "agent permission mode setting" })}
             value={(() => {
               const label = session.runtimeModeChoices.find(
@@ -1068,6 +1081,16 @@ function ThreadSettingsOptionsItem(props: {
             onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
           />
         </Animated.View>
+        {session.silent !== undefined && session.onUpdateSilent !== undefined ? (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <SwitchRow
+              isLast
+              label={gt("Silent", { $context: "thread notification setting" })}
+              value={session.silent}
+              onValueChange={session.onUpdateSilent}
+            />
+          </Animated.View>
+        ) : null}
       </Animated.View>
 
       <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">
@@ -1530,6 +1553,7 @@ export function ExistingThreadSettingsRouteScreen({
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
   const prompt = useComposerDraft(draftKey).text;
+  const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata, "silent setting update");
 
   if (!selectedThread) {
     return <View className="flex-1 bg-sheet" />;
@@ -1591,6 +1615,17 @@ export function ExistingThreadSettingsRouteScreen({
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
+      silent={selectedThread.silent}
+      {...(readEnvironmentScope(selectedThread.environmentId, AuthOrchestrationOperateScope)
+        ? {
+            onUpdateSilent: (silent: boolean) => {
+              void updateMetadata({
+                environmentId: selectedThread.environmentId,
+                input: { threadId: selectedThread.id, silent },
+              });
+            },
+          }
+        : {})}
       onClose={() => navigation.goBack()}
     />
   );
@@ -1600,6 +1635,7 @@ export function ExistingThreadSettingsRouteScreen({
 export function NewTaskThreadSettingsRouteScreen() {
   const flow = useNewTaskFlow();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
+  const draftSettings = useComposerDraftSettings(flow.draftKey);
   const optionDescriptors = resolveProviderOptionDescriptors({
     capabilities: flow.selectedModelOption?.capabilities,
     selections: flow.selectedModel?.options,
@@ -1627,6 +1663,10 @@ export function NewTaskThreadSettingsRouteScreen() {
       onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}
       onUpdateRuntimeMode={flow.setRuntimeMode}
+      silent={draftSettings.silent === true}
+      onUpdateSilent={(silent) => {
+        if (flow.draftKey) updateComposerDraftSettings(flow.draftKey, { silent });
+      }}
       onClose={() => navigation.goBack()}
     />
   );

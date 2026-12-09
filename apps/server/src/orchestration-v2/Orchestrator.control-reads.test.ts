@@ -691,11 +691,24 @@ it.effect(
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
+        silent: true,
         branch: null,
         worktreePath: null,
         createdBy: "user",
         creationSource: "web",
       });
+      assert.equal((yield* projections.getThread(threadId)).silent, true);
+      assert.equal((yield* projections.getThreadShell(threadId))?.silent, true);
+      for (const silent of [false, true]) {
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`silent-${silent}`),
+          threadId,
+          silent,
+        });
+        assert.equal((yield* projections.getThread(threadId)).silent, silent);
+        assert.equal((yield* projections.getThreadShell(threadId))?.silent, silent);
+      }
       for (const enabled of [false, true]) {
         yield* orchestrator.dispatch({
           type: "thread.auto-settle.set",

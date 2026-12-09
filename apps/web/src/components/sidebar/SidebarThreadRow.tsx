@@ -913,7 +913,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     wokeAtDate !== null &&
     (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
     thread.settledOverride !== "settled";
-  const topStatus =
+  const resolvedTopStatus =
     status === "preparing" || status === "working"
       ? {
           label:
@@ -974,8 +974,24 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           className: "text-success-foreground",
                         }
                       : null;
+  const topStatus =
+    thread.silent &&
+    status !== "approval" &&
+    status !== "input" &&
+    status !== "request" &&
+    status !== "preparing" &&
+    status !== "working"
+      ? null
+      : resolvedTopStatus;
+  const silentWorkingIndicator =
+    thread.silent === true && (status === "preparing" || status === "working");
   const isWokeStatus = topStatus?.icon === "woke";
-  const sessionStatusFrame = resolveSidebarSessionFrame({ status, woke: isWoke, unread: isUnread });
+  const sessionStatusFrame = resolveSidebarSessionFrame({
+    status,
+    woke: isWoke,
+    unread: isUnread,
+    silent: thread.silent,
+  });
   const hasFrameFlow = sidebarStatusHasFlow(sessionStatusFrame);
   const observeFrame = hasFrameFlow ? observeVisibleAnimation : undefined;
   const rowRef = (row: HTMLElement | null) => {
@@ -1599,7 +1615,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         )}
                       >
                         <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                        {topStatus.label}
+                        {silentWorkingIndicator ? null : topStatus.label}
                       </span>
                     ) : (
                       <span className="text-xs">
@@ -1838,8 +1854,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           {/* Not a live region: a collapsed sidebar is inert, so
                             BackgroundThreadAnnouncer and the open thread's
                             timeline speak status changes instead. */}
-                          {topStatus.label}
-                          {status === "preparing" || status === "working" ? (
+                          {silentWorkingIndicator ? null : topStatus.label}
+                          {!silentWorkingIndicator &&
+                          (status === "preparing" || status === "working") ? (
                             <span aria-hidden>
                               <WorkingDuration
                                 environmentId={thread.environmentId}

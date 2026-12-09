@@ -17,7 +17,7 @@ import {
   runtimeModeConfig,
 } from "./chat/runtimeModeConfig";
 import { ComposerContextLabel } from "./ComposerContextLabel";
-import { Menu, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 export function ComposerContextPermissions(props: {
@@ -25,6 +25,8 @@ export function ComposerContextPermissions(props: {
   runtimeMode: RuntimeMode;
   supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  silent?: boolean;
+  onSilentChange?: (silent: boolean) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -72,6 +74,17 @@ export function ComposerContextPermissions(props: {
           runtimeModeOptions={options}
           onRuntimeModeChange={props.onRuntimeModeChange}
         />
+        {props.onSilentChange === undefined ? null : (
+          <div className="border-t border-border/70 p-1">
+            <MenuCheckboxItem
+              checked={props.silent ?? false}
+              onCheckedChange={props.onSilentChange}
+              variant="switch"
+            >
+              {gt("Silent", { $context: "thread notification setting" })}
+            </MenuCheckboxItem>
+          </div>
+        )}
       </MenuPopup>
     </Menu>
   );
