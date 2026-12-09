@@ -26,7 +26,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
 import { createContext, use, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { Menu } from "../../../components/ui/Menu";
@@ -221,10 +221,8 @@ function ActivityRow({
   text,
   styles,
   onInspect,
-  openAll = false,
   target,
 }: {
-  openAll?: boolean | undefined;
   target?: BotAttachmentTarget | undefined;
   view: Extract<OpenClawMessageView, { kind: "work" }>;
   text: string;
@@ -241,8 +239,7 @@ function ActivityRow({
     !!view.childSessionKey ||
     view.exitCode !== undefined;
   const viewport = use(Viewport);
-  const [choice, setExpanded] = useState<boolean | null>(null);
-  const expanded = choice ?? (view.failed || openAll);
+  const [expanded, setExpanded] = useState(false);
   const color = styles.subtleIcon;
   return (
     <WorkLogBlock>
@@ -280,7 +277,12 @@ function ActivityRow({
       {expanded && details && (
         <View className="pb-2 pl-7 pt-1">
           {view.activity === "reasoning" ? (
-            <SelectableMarkdownText markdown={text} textStyle={styles.assistant.nativeTextStyle} />
+            <ScrollView nestedScrollEnabled className="max-h-72">
+              <SelectableMarkdownText
+                markdown={text}
+                textStyle={styles.assistant.nativeTextStyle}
+              />
+            </ScrollView>
           ) : (
             <View className="gap-1.5">
               {view.command && (
@@ -305,9 +307,11 @@ function ActivityRow({
                 </AppText>
               )}
               {resultText && (
-                <AppText selectable className="font-mono text-xs">
-                  {resultText}
-                </AppText>
+                <ScrollView nestedScrollEnabled className="max-h-60 rounded-md bg-subtle/60 p-2">
+                  <AppText selectable className="font-mono text-xs">
+                    {resultText}
+                  </AppText>
+                </ScrollView>
               )}
             </View>
           )}
@@ -415,11 +419,27 @@ function TurnProcessCard({
     return liveMessage ? <RunningStatus message={liveMessage} hideActivity={false} /> : null;
   }
 
-  const failed = entries.some((entry) => entry.view.failed);
+  const failedCount = entries.filter((entry) => entry.view.failed).length;
+  const failed = failedCount > 0;
   const liveTool = liveMessage?.liveTool;
   const liveThinking = liveMessage?.thinking;
   const hasLiveStep = Boolean(liveMessage && (liveTool || liveThinking || !liveMessage.text));
-  const expanded = choice ?? (failed || openAll || activelyWorking);
+  const expanded = choice ?? openAll;
+
+  if (entries.length === 1 && !hasLiveStep) {
+    const single = entries[0]!;
+    return (
+      <View className="overflow-hidden rounded-xl border border-separator bg-background/65 px-2 py-0.5">
+        <ActivityRow
+          target={single.message.attachmentTarget ?? target}
+          view={single.view}
+          text={single.message.text}
+          styles={styles}
+          onInspect={onInspect}
+        />
+      </View>
+    );
+  }
 
   const firstAt = entries[0]?.message.at || liveMessage?.startedAt || 0;
   const start =
@@ -430,9 +450,15 @@ function TurnProcessCard({
   const end = activelyWorking ? now : Math.max(lastAt, liveMessage?.thinkingEndedAt ?? 0);
   const elapsed = end > start ? end - start : 0;
   const count = entries.length + (liveTool ? 1 : 0);
-  const title =
-    gt("Run activity ({count})", { count }) +
-    (elapsed >= 1000 ? " · " + formatDuration(elapsed) : "");
+  const failedLabel = failedCount > 0 ? gt("{count} failed", { count: failedCount }) : null;
+  const durationLabel = elapsed >= 1000 ? formatDuration(elapsed) : null;
+  const liveLabel = activelyWorking
+    ? liveTool || (liveThinking ? gt("Reasoning") : gt("Working…"))
+    : null;
+  const runActivityLabel = gt("Run activity ({count})", { count });
+  const title = [!expanded ? liveLabel : null, runActivityLabel, failedLabel, durationLabel]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <View className="overflow-hidden rounded-xl border border-separator bg-background/65 px-2 py-0.5">
@@ -452,13 +478,22 @@ function TurnProcessCard({
               name="bolt.circle"
               size={15}
               tintColor={activelyWorking ? undefined : styles.subtleIcon}
-              tintColorClassName={activelyWorking ? "accent-primary" : undefined}
+              tintColorClassName={
+                activelyWorking ? "accent-primary" : failed ? "accent-destructive" : undefined
+              }
             />
           </WorkLogIconSlot>
-          <WorkLogLabel tone={failed ? "danger" : "default"}>{title}</WorkLogLabel>
-          {!expanded && liveTool ? (
-            <AppText numberOfLines={1} className="max-w-[40%] text-xs text-foreground-muted">
-              {liveTool}
+          <WorkLogLabel tone="default">
+            {!expanded && liveLabel ? `${liveLabel} · ${runActivityLabel}` : runActivityLabel}
+          </WorkLogLabel>
+          {failedLabel ? (
+            <AppText className="font-t3-medium text-xs text-adaptive-rose-600-400">
+              {failedLabel}
+            </AppText>
+          ) : null}
+          {durationLabel ? (
+            <AppText className="text-xs tabular-nums text-foreground-muted">
+              {durationLabel}
             </AppText>
           ) : null}
           <ThreadDisclosureChevron
@@ -468,8 +503,23 @@ function TurnProcessCard({
             tintColor={styles.subtleIcon}
           />
         </WorkLogPressable>
+        {!expanded && activelyWorking && liveThinking ? (
+          <View className="pb-2 pl-7 pr-1">
+            <AppText
+              selectable
+              numberOfLines={4}
+              className="border-l border-separator pl-2 text-xs text-foreground-muted"
+            >
+              {liveThinking}
+            </AppText>
+          </View>
+        ) : null}
         {expanded && (
-          <View className="mb-1.5 ml-3 border-l border-separator pl-2">
+          <ScrollView
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            className="mb-1.5 ml-3 max-h-64 border-l border-separator pl-2"
+          >
             {entries.map(({ message, view }) => (
               <ActivityRow
                 key={message.id}
@@ -478,7 +528,6 @@ function TurnProcessCard({
                 text={message.text}
                 styles={styles}
                 onInspect={onInspect}
-                openAll={openAll}
               />
             ))}
             {hasLiveStep && liveMessage ? (
@@ -486,7 +535,7 @@ function TurnProcessCard({
                 <RunningStatus message={liveMessage} hideActivity={false} />
               </View>
             ) : null}
-          </View>
+          </ScrollView>
         )}
       </WorkLogBlock>
     </View>

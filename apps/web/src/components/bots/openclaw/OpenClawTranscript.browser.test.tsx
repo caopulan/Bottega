@@ -297,12 +297,13 @@ it("renders legacy messages, tools and streaming Markdown through the conversati
   await expect.element(screen.getByText("Session reset")).toBeVisible();
   await expect.element(screen.getByText("new", { exact: true })).toBeVisible();
   const tool = screen.getByRole("button", { name: /Read report.*Failed/ });
+  await expect.element(tool).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("Only in the result").query()).toBeNull();
+  await userEvent.click(tool);
   await expect.element(tool).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText("Only in the result")).toBeVisible();
-  await userEvent.click(tool);
-  await expect.element(tool).toHaveAttribute("aria-expanded", "false");
   await userEvent.keyboard("{Enter}");
-  await expect.element(tool).toHaveAttribute("aria-expanded", "true");
+  await expect.element(tool).toHaveAttribute("aria-expanded", "false");
 });
 
 it("keeps the Room Bot's author and visible text while replacing a partial with its final reply", async () => {
@@ -468,8 +469,66 @@ it("renders the Bot author header above its run activity and folds completed and
   expect(
     authorHeading.compareDocumentPosition(activityButton) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await expect
+    .element(screen.getByRole("button", { name: /Run activity/i }))
+    .toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText(/mailbridge__mail_list_messages/)).toBeVisible();
+  expect(screen.getByText("Mailbridge Mail List Accounts").query()).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /Run activity/i }));
+  await expect
+    .element(screen.getByRole("button", { name: /Run activity/i }))
+    .toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText("Mailbridge Mail List Accounts")).toBeVisible();
   await expect.element(screen.getByText(/mailbridge__mail_list_messages/)).toBeVisible();
+});
+
+it("keeps failed tool groups collapsed by default with a failure count and leaves row details collapsed in expanded mode", async () => {
+  const messages = [
+    {
+      id: "t1",
+      role: "tool" as const,
+      runId: "run-fail",
+      at: 1000,
+      text: "exit status 1: missing file",
+      presentation: { kind: "tool" as const, title: "Inspect config", status: "failed" as const },
+    },
+    {
+      id: "t2",
+      role: "tool" as const,
+      runId: "run-fail",
+      at: 2000,
+      text: "fallback loaded",
+      presentation: { kind: "tool" as const, title: "Read fallback", status: "completed" as const },
+    },
+    {
+      id: "a1",
+      role: "assistant" as const,
+      runId: "run-fail",
+      at: 3000,
+      text: "Used fallback config.",
+    },
+  ];
+  await using screen = await render(<OpenClawTranscript messages={messages} />);
+  const groupButton = screen.getByRole("button", { name: /Run activity.*1 failed/i });
+  await expect.element(groupButton).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("Inspect config").query()).toBeNull();
+
+  await userEvent.click(groupButton);
+  await expect.element(groupButton).toHaveAttribute("aria-expanded", "true");
+  const failedRow = screen.getByRole("button", { name: /Inspect config.*Failed/i });
+  await expect.element(failedRow).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("exit status 1: missing file").query()).toBeNull();
+
+  await userEvent.click(failedRow);
+  await expect.element(screen.getByText("exit status 1: missing file")).toBeVisible();
+
+  await screen.rerender(<OpenClawTranscript messages={messages} activityMode="expanded" />);
+  await expect
+    .element(screen.getByRole("button", { name: /Run activity.*1 failed/i }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect
+    .element(screen.getByRole("button", { name: /Inspect config.*Failed/i }))
+    .toHaveAttribute("aria-expanded", "false");
 });
 
 it("renders concurrent room Bots with live intermediate activity and per-Bot stop controls alongside sandboxed HTML previews", async () => {
@@ -541,6 +600,9 @@ it("renders concurrent room Bots with live intermediate activity and per-Bot sto
   await userEvent.click(screen.getByRole("button", { name: "Show HTML source" }));
   await expect.element(screen.getByRole("button", { name: "Preview HTML" })).toBeVisible();
 
+  await expect.element(screen.getByText(/query_calendar/)).toBeVisible();
+  expect(screen.getByText("Fetch Flights").query()).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /query_calendar.*Run activity/i }));
   await expect.element(screen.getByText("Fetch Flights")).toBeVisible();
   await expect.element(screen.getByText("Verifying timezone offsets")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Stop Reviewer" }));

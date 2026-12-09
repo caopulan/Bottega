@@ -238,10 +238,8 @@ function ActivityRow({
   view,
   text,
   onInspect,
-  openAll = false,
   target,
 }: {
-  openAll?: boolean | undefined;
   target?: BotAttachmentTarget | undefined;
   view: Extract<OpenClawMessageView, { kind: "work" }>;
   text: string;
@@ -256,8 +254,7 @@ function ActivityRow({
     !!view.filePath ||
     !!view.childSessionKey ||
     view.exitCode !== undefined;
-  const [choice, setExpanded] = useState<boolean | null>(null);
-  const expanded = choice ?? (view.failed || openAll);
+  const [expanded, setExpanded] = useState(false);
   const id = useId();
   const iconNode = <StepIcon view={view} />;
   const statusNode = view.status ? (
@@ -450,7 +447,8 @@ function TurnProcessCard({
   const now = useNowSecond();
   const [observed] = useState(() => Date.now());
   const [choice, setExpanded] = useState<boolean | null>(null);
-  const failed = entries.some((entry) => entry.view.failed);
+  const failedCount = entries.filter((entry) => entry.view.failed).length;
+  const failed = failedCount > 0;
   const isLive = Boolean(streamingMessage);
 
   if (entries.length === 1 && !isLive) {
@@ -461,14 +459,13 @@ function TurnProcessCard({
           target={single.message.attachmentTarget ?? target}
           view={single.view}
           text={single.message.text}
-          openAll={openAll}
           onInspect={onInspect}
         />
       </div>
     );
   }
 
-  const expanded = choice ?? (failed || openAll || (isLive && !hasReplyContent));
+  const expanded = choice ?? openAll;
   const firstAt = streamingMessage?.startedAt ?? entries[0]?.message.at ?? 0;
   const lastAt = isLive
     ? streamingMessage?.text
@@ -486,17 +483,13 @@ function TurnProcessCard({
   const hasInlineLiveStep = Boolean(isLive && (streamingMessage?.liveTool || liveThinking));
   const headerLiveLabel = expanded && hasInlineLiveStep ? null : liveLabel;
   const runActivityLabel = gt("Run activity ({count})", { count: entries.length });
-  const triggerLabel = [headerLiveLabel, runActivityLabel, durationLabel]
+  const failedLabel = failedCount > 0 ? gt("{count} failed", { count: failedCount }) : null;
+  const triggerLabel = [headerLiveLabel, runActivityLabel, failedLabel, durationLabel]
     .filter(Boolean)
     .join(" · ");
 
   return (
-    <div
-      className={cn(
-        "min-w-0 overflow-hidden rounded-xl border text-xs",
-        failed ? "border-destructive/35 bg-destructive/[0.04]" : "border-border/60 bg-muted/35",
-      )}
-    >
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-muted/35 text-xs">
       <button
         type="button"
         aria-label={triggerLabel}
@@ -521,15 +514,11 @@ function TurnProcessCard({
               <span className="shrink-0 text-muted-foreground">· {runActivityLabel}</span>
             </span>
           ) : (
-            <span
-              className={cn(
-                "truncate font-medium",
-                failed ? "text-destructive" : "text-foreground/85",
-              )}
-            >
-              {runActivityLabel}
-            </span>
+            <span className="truncate font-medium text-foreground/85">{runActivityLabel}</span>
           )}
+          {failedLabel ? (
+            <span className="shrink-0 font-medium text-destructive">· {failedLabel}</span>
+          ) : null}
           {durationLabel ? (
             <span className="shrink-0 text-muted-foreground tabular-nums">· {durationLabel}</span>
           ) : null}
@@ -549,14 +538,13 @@ function TurnProcessCard({
         </div>
       ) : null}
       {expanded ? (
-        <div className="grid min-w-0 gap-0.5 border-t border-border/50 p-1">
+        <div className="grid max-h-[min(18rem,50dvh)] min-w-0 gap-0.5 overflow-y-auto border-t border-border/50 p-1">
           {entries.map(({ message, view }) => (
             <ActivityRow
               key={message.id}
               target={message.attachmentTarget ?? target}
               view={view}
               text={message.text}
-              openAll={openAll}
               onInspect={onInspect}
             />
           ))}
