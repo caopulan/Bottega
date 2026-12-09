@@ -14,6 +14,7 @@ import {
 } from "@renaissancemind/client-runtime/state/runtime";
 import {
   deriveProjectGroupLabel,
+  resolveGroupVisualMetadata,
   type ProjectGroup,
 } from "@renaissancemind/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
@@ -159,9 +160,10 @@ function ProjectOverviewContent(props: {
   const allProjects = useProjects();
   const customGroups = buildCustomProjectGroups(allProjects);
   const allMembers = props.group.members.map((member) => member.project);
+  const visualMetadata = resolveGroupVisualMetadata(representative, allMembers);
   const customGroupNames = new Set(allMembers.flatMap((member) => member.customGroup?.name ?? []));
   const currentCustomGroupName =
-    customGroupNames.size === 1 ? (allMembers[0]?.customGroup?.name ?? "") : "";
+    customGroupNames.size === 1 ? (visualMetadata.customGroup?.name ?? "") : "";
   const [draftCustomGroupName, setDraftCustomGroupName] = useState(currentCustomGroupName);
   const removableEnvironments = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
   const canRemoveGroup = props.members.every((member) =>
@@ -367,7 +369,7 @@ function ProjectOverviewContent(props: {
           projectTitle={representative.title}
           workspaceRoot={representative.workspaceRoot}
           faviconPath={representative.faviconPath}
-          projectIcon={representative.projectIcon}
+          projectIcon={visualMetadata.projectIcon}
           size={48}
         />
         <View className="min-w-0 flex-1">

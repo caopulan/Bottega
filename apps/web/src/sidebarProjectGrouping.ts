@@ -8,6 +8,7 @@ import {
   derivePhysicalProjectKey,
   isExternalSyncProjectGroupKey,
   isPickableProjectMember,
+  resolveGroupVisualMetadata,
   resolveScratchProjectScopeKey,
   selectGroupDefaultProject,
   type EffectiveSidebarProjectGroupingMode,
@@ -228,8 +229,11 @@ export function buildSidebarProjectSnapshots(
     const allRemoteMembersAreWsl =
       remoteMembers.length > 0 && remoteMembers.every((member) => isWsl(member.environmentId));
 
+    const visualMetadata = resolveGroupVisualMetadata(representative, members);
+
     return {
       ...representative,
+      ...visualMetadata,
       projectKey: group.key,
       displayName: group.label,
       groupedProjectCount: members.length,

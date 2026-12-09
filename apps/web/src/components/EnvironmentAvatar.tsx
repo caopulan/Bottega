@@ -1,5 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   configuredEnvironmentAvatars,
+  mergeEnvironmentAvatars,
+  resolveEnvironmentAvatar,
   type EnvironmentAvatar,
   type EnvironmentId,
 } from "@renaissancemind/contracts";
@@ -7,13 +10,18 @@ import type { ReactNode } from "react";
 
 import { useClientSettings } from "../hooks/useSettings";
 import { cn } from "../lib/utils";
+import { environmentServerConfigsAtom } from "../state/server";
 import { WindowsIcon } from "./Icons";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
 
 export function useEnvironmentAvatar(environmentId: EnvironmentId | null) {
-  return useClientSettings((settings) =>
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const localAvatar = useClientSettings((settings) =>
     environmentId === null ? null : (settings.environmentAvatars[environmentId] ?? null),
   );
+  return environmentId === null
+    ? null
+    : resolveEnvironmentAvatar(serverConfigs.get(environmentId) ?? null, localAvatar);
 }
 
 export function EnvironmentAvatarIcon(props: { avatar: EnvironmentAvatar; className?: string }) {
@@ -66,7 +74,9 @@ export function SidebarProjectFavicon(props: {
   memberEnvironmentIds?: readonly EnvironmentId[] | undefined;
   className?: string | undefined;
 }) {
-  const avatars = useClientSettings((settings) => settings.environmentAvatars);
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const localAvatars = useClientSettings((settings) => settings.environmentAvatars);
+  const avatars = mergeEnvironmentAvatars(serverConfigs, localAvatars);
   const entries = configuredEnvironmentAvatars(
     avatars,
     props.memberEnvironmentIds ?? [props.project.environmentId],

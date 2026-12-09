@@ -285,6 +285,7 @@ export const make = Effect.gen(function* () {
       previewTunnelSetting: true,
       showAiWorkbench: true,
       environmentIcon: true,
+      environmentAvatar: true,
       projectCloneTracking: true,
       projectOrganization: true,
       projectCustomGroups: true,

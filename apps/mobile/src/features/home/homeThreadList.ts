@@ -1,6 +1,7 @@
 import {
   buildProjectGroups,
   pickableProjectGroups,
+  resolveGroupVisualMetadata,
   resolveScratchProjectScopeKey,
 } from "@renaissancemind/client-runtime/state/project-grouping";
 import type {
@@ -40,11 +41,9 @@ export function buildHomeProjectScopes(
   resolve: MessageResolver = m,
 ): ReadonlyArray<HomeProjectScope> {
   const projects = input.projects.filter(
-    (project) =>
-      (input.environmentId === null || project.environmentId === input.environmentId) &&
-      (input.customGroupId == null || project.customGroup?.id === input.customGroupId),
+    (project) => input.environmentId === null || project.environmentId === input.environmentId,
   );
-  return buildProjectGroups(
+  const scopes = buildProjectGroups(
     {
       projects,
       groupScratchProjects: true,
@@ -55,16 +54,24 @@ export function buildHomeProjectScopes(
     },
     resolve,
   ).map((group) => {
+    const groupProjects = group.members.map((member) => member.project);
+    const visualMetadata = resolveGroupVisualMetadata(group.representative, groupProjects);
     return {
       key: group.key,
       title: group.label,
-      representative: group.representative,
-      projects: group.members.map((member) => member.project),
+      representative: {
+        ...group.representative,
+        ...visualMetadata,
+      },
+      projects: groupProjects,
       projectRefs: group.memberProjectRefs,
       pinned: group.pinned,
       archived: group.archived,
     };
   });
+  return input.customGroupId == null
+    ? scopes
+    : scopes.filter((scope) => scope.representative.customGroup?.id === input.customGroupId);
 }
 
 /** The scope the thread list's project filter shows; an archived or unknown key shows all projects. */

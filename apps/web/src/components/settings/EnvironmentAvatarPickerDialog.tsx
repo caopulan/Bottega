@@ -1,8 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
+  AuthSettingsWriteScope,
   type EnvironmentAvatar,
   type EnvironmentId,
   withEnvironmentAvatar,
 } from "@renaissancemind/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { CircleSlashIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -10,6 +13,10 @@ import { useRef, useState } from "react";
 import { persistClientSettingsUpdate } from "../../hooks/useSettings";
 import { encodeProjectIconImageFile, PROJECT_ICON_IMAGE_ACCEPT } from "../../lib/projectGroupImage";
 import { cn } from "../../lib/utils";
+import { useConnectedEnvironmentIds } from "../../state/environments";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { EnvironmentAvatarIcon, useEnvironmentAvatar } from "../EnvironmentAvatar";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -48,11 +55,43 @@ export function EnvironmentAvatarPickerDialog(props: {
 function EnvironmentAvatarPickerBody(props: { environmentId: EnvironmentId; onClose: () => void }) {
   const gt = useGT();
   const current = useEnvironmentAvatar(props.environmentId);
+  const serverConfig = useAtomValue(environmentServerConfigsAtom).get(props.environmentId) ?? null;
+  const connectedIds = useConnectedEnvironmentIds();
+  const canWriteServerSettings = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+  const canSyncToServer =
+    connectedIds.includes(props.environmentId) &&
+    serverConfig?.environment.capabilities.environmentAvatar === true &&
+    canWriteServerSettings;
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function select(avatar: EnvironmentAvatar | null) {
+    if (canSyncToServer) {
+      const result = await updateServerSettings({
+        environmentId: props.environmentId,
+        input: { patch: { environmentAvatar: avatar } },
+      });
+      if (AsyncResult.isFailure(result)) {
+        throw new Error("Could not save the environment avatar.");
+      }
+      await persistClientSettingsUpdate((settings) => {
+        if (!Object.hasOwn(settings.environmentAvatars, props.environmentId)) return settings;
+        return {
+          ...settings,
+          environmentAvatars: withEnvironmentAvatar(
+            settings.environmentAvatars,
+            props.environmentId,
+            null,
+          ),
+        };
+      });
+      props.onClose();
+      return;
+    }
     await persistClientSettingsUpdate((settings) => ({
       ...settings,
       environmentAvatars: withEnvironmentAvatar(

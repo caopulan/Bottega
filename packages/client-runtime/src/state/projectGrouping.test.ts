@@ -8,8 +8,10 @@ import {
   buildProjectGroups,
   deriveLogicalProjectKeyFromSettings,
   pickableProjectGroups,
+  planCrossEnvironmentMetadataSync,
   derivePhysicalProjectKey,
   resolveGroupDefaultProject,
+  resolveGroupVisualMetadata,
   resolveScratchProjectScopeKey,
   sortProjectsByGroupOrder,
   type ProjectGroupingSettings,
@@ -571,5 +573,127 @@ describe("sortProjectsByGroupOrder", () => {
       ],
     );
     expect(sorted.map((entry) => entry.id)).toEqual(["pinned", "recent", "archived", "unlisted"]);
+  });
+});
+
+describe("cross-environment visual metadata resolution and sync", () => {
+  const envA = EnvironmentId.make("env-a");
+  const envB = EnvironmentId.make("env-b");
+  const envLegacy = EnvironmentId.make("env-legacy");
+  const syncId = ExternalSyncGroupId.make("6af5b651-3ec4-5590-b44d-79b41aab2f6e");
+  const customGroup = {
+    id: "group-lab",
+    name: "Lab",
+    icon: { kind: "lucide" as const, name: "flask-conical", color: "blue" as const },
+  };
+  const projectIcon = { kind: "emoji" as const, emoji: "🧪" };
+  const makeProject = (overrides: Partial<EnvironmentProject>): EnvironmentProject => ({
+    environmentId: envA,
+    id: ProjectId.make("project-1"),
+    title: "Midterm",
+    workspaceRoot: "/sync/midterm",
+    repositoryIdentity: null,
+    syncIdentity: { id: syncId, source: "root_rule" },
+    syncRevision: 1,
+    syncPolicy: { kind: "inherit" },
+    faviconPath: null,
+    projectIcon: null,
+    defaultModelSelection: null,
+    defaultThreadEnvMode: null,
+    autoPull: false,
+    scripts: [],
+    trackedFolders: [],
+    pinnedAt: null,
+    archivedAt: null,
+    customGroup: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    ...overrides,
+  });
+
+  it("inherits projectIcon and customGroup from configured group members when the representative lacks them", () => {
+    const unconfigured = makeProject({
+      environmentId: envB,
+      id: ProjectId.make("m1-proj"),
+      projectIcon: null,
+      customGroup: null,
+    });
+    const configured = makeProject({
+      environmentId: envA,
+      id: ProjectId.make("m4-proj"),
+      projectIcon,
+      customGroup,
+      updatedAt: "2026-12-02T00:00:00.000Z",
+    });
+    expect(resolveGroupVisualMetadata(unconfigured, [unconfigured, configured])).toEqual({
+      projectIcon,
+      customGroup,
+    });
+  });
+
+  it("plans project backfills and legacy environment avatar migrations without overwriting configured peers", () => {
+    const configured = makeProject({
+      environmentId: envA,
+      id: ProjectId.make("m4-proj"),
+      projectIcon,
+      customGroup,
+    });
+    const missing = makeProject({
+      environmentId: envB,
+      id: ProjectId.make("m1-proj"),
+      projectIcon: null,
+      customGroup: null,
+    });
+    const configWithCaps = (avatar: { kind: "windows" } | null, caps = true) =>
+      ({
+        environment: {
+          capabilities: {
+            projectCustomGroups: caps,
+            environmentAvatar: caps,
+          },
+        },
+        settings: {
+          environmentAvatar: avatar,
+        },
+      }) as never;
+
+    const plan = planCrossEnvironmentMetadataSync({
+      projects: [configured, missing],
+      groupingSettings: {
+        sidebarProjectGroupingMode: "repository",
+        sidebarProjectGroupingOverrides: {},
+      },
+      connectedEnvironmentIds: new Set([envA, envB, envLegacy]),
+      serverConfigs: new Map([
+        [envA, configWithCaps({ kind: "windows" }, true)],
+        [envB, configWithCaps(null, true)],
+        [envLegacy, configWithCaps(null, false)],
+      ]),
+      canOperateEnvironment: () => true,
+      canWriteSettingsEnvironment: () => true,
+      localEnvironmentAvatars: {
+        [envA]: { kind: "windows" },
+        [envB]: { kind: "windows" },
+        [envLegacy]: { kind: "windows" },
+      },
+    });
+
+    expect(plan.projectBackfills).toEqual([
+      {
+        key: `project:${envB}:m1-proj:icon:group`,
+        environmentId: envB,
+        projectId: ProjectId.make("m1-proj"),
+        projectIcon,
+        customGroup,
+      },
+    ]);
+    expect(plan.avatarBackfills).toEqual([
+      {
+        key: `avatar:${envB}`,
+        environmentId: envB,
+        environmentAvatar: { kind: "windows" },
+      },
+    ]);
+    expect(plan.avatarLocalCleanupIds).toEqual([envA]);
   });
 });

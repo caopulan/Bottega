@@ -442,6 +442,18 @@ describe("ServerSettings environment icon", () => {
   });
 });
 
+describe("ServerSettings environment avatar", () => {
+  it("decodes known avatars and treats unknown kinds as null", () => {
+    expect(
+      decodeServerSettings({ environmentAvatar: { kind: "windows" } }).environmentAvatar,
+    ).toEqual({ kind: "windows" });
+    expect(
+      decodeServerSettings({ environmentAvatar: { kind: "unknown" } }).environmentAvatar,
+    ).toBeNull();
+    expect(decodeServerSettings({}).environmentAvatar).toBeNull();
+  });
+});
+
 const decodeDeviceHostSettings = Schema.decodeSync(ServerSettings);
 
 // `deviceHosts` as it was decoded before Expo hosts existed: an SSH host needs a target.

@@ -15,6 +15,7 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
+  type EnvironmentId,
 } from "./baseSchemas.ts";
 import {
   KeybindingCommand,
@@ -28,7 +29,12 @@ import { ModelCapabilities, ProviderOptionDescriptor } from "./model.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ServerProviderUsageLimits, UsageLimitSourceSnapshots } from "./providerUsageLimits.ts";
-import { ClientVisibleServerSettings, type ServerSettings } from "./settings.ts";
+import {
+  ClientVisibleServerSettings,
+  type EnvironmentAvatar,
+  type EnvironmentAvatars,
+  type ServerSettings,
+} from "./settings.ts";
 import { DesktopUpdateChannelSchema } from "./ipc.ts";
 
 const KeybindingsMalformedConfigIssue = Schema.Struct({
@@ -793,6 +799,34 @@ export function resolveEnvironmentMachineKind(
   } | null,
 ): EnvironmentMachineKind {
   return config?.settings?.environmentIcon ?? config?.environment.platform.machine ?? "server";
+}
+
+export function resolveEnvironmentAvatar(
+  config: {
+    readonly settings?: Pick<ServerSettings, "environmentAvatar">;
+  } | null,
+  fallback: EnvironmentAvatar | null = null,
+): EnvironmentAvatar | null {
+  return config?.settings?.environmentAvatar ?? fallback;
+}
+
+export function mergeEnvironmentAvatars(
+  serverConfigs: ReadonlyMap<
+    EnvironmentId,
+    {
+      readonly settings?: Pick<ServerSettings, "environmentAvatar">;
+    } | null
+  >,
+  fallbackAvatars: EnvironmentAvatars,
+): EnvironmentAvatars {
+  let next: Record<string, EnvironmentAvatar> | null = null;
+  for (const [environmentId, config] of serverConfigs) {
+    const avatar = config?.settings?.environmentAvatar ?? null;
+    if (avatar === null) continue;
+    if (next === null) next = { ...fallbackAvatars };
+    next[environmentId] = avatar;
+  }
+  return next ?? fallbackAvatars;
 }
 
 const ServerUpsertKeybindingReplaceTarget = Schema.Struct({

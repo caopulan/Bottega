@@ -2,8 +2,14 @@ import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import {
   repositoryGroupingDisplayNameOf,
   repositoryGroupingKeyOf,
+  type EnvironmentAvatar,
+  type EnvironmentAvatars,
   type EnvironmentId,
+  type ProjectCustomGroup,
+  type ProjectIconOverride,
+  type ProjectId,
   type ScopedProjectRef,
+  type ServerConfig,
   type SidebarProjectGroupingMode,
 } from "@renaissancemind/contracts";
 import type { ClientSettings } from "@renaissancemind/contracts/settings";
@@ -540,4 +546,162 @@ export function sortProjectsByGroupOrder<
   const rankOf = (project: TProject) =>
     rankByProject.get(`${project.environmentId}\0${project.id}`) ?? groups.length;
   return [...projects].sort((left, right) => rankOf(left) - rankOf(right));
+}
+
+export function resolveGroupVisualMetadata<
+  TProject extends Pick<EnvironmentProject, "projectIcon" | "customGroup" | "updatedAt">,
+>(
+  representative: TProject,
+  members: ReadonlyArray<TProject>,
+): Pick<EnvironmentProject, "projectIcon" | "customGroup"> {
+  let projectIcon = representative.projectIcon ?? null;
+  let projectIconUpdatedAt = projectIcon !== null ? representative.updatedAt : "";
+  let customGroup = representative.customGroup ?? null;
+  let customGroupUpdatedAt = customGroup !== null ? representative.updatedAt : "";
+
+  for (const member of members) {
+    if (member === representative) continue;
+    const memberIcon = member.projectIcon ?? null;
+    if (
+      memberIcon !== null &&
+      representative.projectIcon == null &&
+      (projectIcon === null || member.updatedAt > projectIconUpdatedAt)
+    ) {
+      projectIcon = memberIcon;
+      projectIconUpdatedAt = member.updatedAt;
+    }
+    const memberGroup = member.customGroup ?? null;
+    if (
+      memberGroup !== null &&
+      representative.customGroup == null &&
+      (customGroup === null || member.updatedAt > customGroupUpdatedAt)
+    ) {
+      customGroup = memberGroup;
+      customGroupUpdatedAt = member.updatedAt;
+    }
+  }
+
+  return {
+    projectIcon,
+    customGroup,
+  };
+}
+
+export interface CrossEnvironmentProjectMetadataBackfill {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly projectIcon?: ProjectIconOverride;
+  readonly customGroup?: ProjectCustomGroup;
+}
+
+export interface CrossEnvironmentAvatarBackfill {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly environmentAvatar: EnvironmentAvatar;
+}
+
+export interface CrossEnvironmentMetadataSyncPlan {
+  readonly projectBackfills: ReadonlyArray<CrossEnvironmentProjectMetadataBackfill>;
+  readonly avatarBackfills: ReadonlyArray<CrossEnvironmentAvatarBackfill>;
+  readonly avatarLocalCleanupIds: ReadonlyArray<EnvironmentId>;
+}
+
+export function planCrossEnvironmentMetadataSync(input: {
+  readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly groupingSettings: ProjectGroupingSettings;
+  readonly connectedEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly serverConfigs: ReadonlyMap<
+    EnvironmentId,
+    Pick<ServerConfig, "environment" | "settings"> | null
+  >;
+  readonly canOperateEnvironment: (environmentId: EnvironmentId) => boolean;
+  readonly canWriteSettingsEnvironment: (environmentId: EnvironmentId) => boolean;
+  readonly localEnvironmentAvatars: EnvironmentAvatars;
+}): CrossEnvironmentMetadataSyncPlan {
+  const projectBackfills: CrossEnvironmentProjectMetadataBackfill[] = [];
+  const groups = buildProjectGroups({
+    projects: input.projects,
+    settings: input.groupingSettings,
+    groupScratchProjects: false,
+  });
+
+  for (const group of groups) {
+    if (group.members.length < 2 || group.representative.isScratch) continue;
+    let donorIcon: ProjectIconOverride | null = null;
+    let donorIconUpdatedAt = "";
+    let donorGroup: ProjectCustomGroup | null = null;
+    let donorGroupUpdatedAt = "";
+
+    for (const { project } of group.members) {
+      if (
+        project.projectIcon != null &&
+        (donorIcon === null || project.updatedAt > donorIconUpdatedAt)
+      ) {
+        donorIcon = project.projectIcon;
+        donorIconUpdatedAt = project.updatedAt;
+      }
+      if (
+        project.customGroup != null &&
+        (donorGroup === null || project.updatedAt > donorGroupUpdatedAt)
+      ) {
+        donorGroup = project.customGroup;
+        donorGroupUpdatedAt = project.updatedAt;
+      }
+    }
+    if (donorIcon === null && donorGroup === null) continue;
+
+    for (const { project } of group.members) {
+      if (
+        !input.connectedEnvironmentIds.has(project.environmentId) ||
+        !input.canOperateEnvironment(project.environmentId)
+      ) {
+        continue;
+      }
+      const config = input.serverConfigs.get(project.environmentId) ?? null;
+      const needsIcon = donorIcon !== null && project.projectIcon == null;
+      const needsGroup =
+        donorGroup !== null &&
+        project.customGroup == null &&
+        config?.environment.capabilities.projectCustomGroups === true;
+      if (!needsIcon && !needsGroup) continue;
+      projectBackfills.push({
+        key: `project:${project.environmentId}:${project.id}:${needsIcon ? "icon" : ""}:${needsGroup ? "group" : ""}`,
+        environmentId: project.environmentId,
+        projectId: project.id,
+        ...(needsIcon && donorIcon !== null ? { projectIcon: donorIcon } : {}),
+        ...(needsGroup && donorGroup !== null ? { customGroup: donorGroup } : {}),
+      });
+    }
+  }
+
+  const avatarBackfills: CrossEnvironmentAvatarBackfill[] = [];
+  const avatarLocalCleanupIds: EnvironmentId[] = [];
+  for (const [rawEnvironmentId, localAvatar] of Object.entries(input.localEnvironmentAvatars)) {
+    const environmentId = rawEnvironmentId as EnvironmentId;
+    const config = input.serverConfigs.get(environmentId) ?? null;
+    if (config === null || config.environment.capabilities.environmentAvatar !== true) {
+      continue;
+    }
+    if (config.settings.environmentAvatar !== null) {
+      avatarLocalCleanupIds.push(environmentId);
+      continue;
+    }
+    if (
+      input.connectedEnvironmentIds.has(environmentId) &&
+      input.canWriteSettingsEnvironment(environmentId)
+    ) {
+      avatarBackfills.push({
+        key: `avatar:${environmentId}`,
+        environmentId,
+        environmentAvatar: localAvatar,
+      });
+    }
+  }
+
+  return {
+    projectBackfills,
+    avatarBackfills,
+    avatarLocalCleanupIds,
+  };
 }

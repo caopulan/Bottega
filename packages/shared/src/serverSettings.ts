@@ -421,6 +421,7 @@ export function applyServerSettingsPatch(
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
+    environmentAvatar: environmentAvatarPatch,
     ...patchForMerge
   } = patch;
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
@@ -519,6 +520,7 @@ export function applyServerSettingsPatch(
     ...next,
     favorites,
     providerModelPreferences: nextModelPreferences,
+    ...(environmentAvatarPatch === undefined ? {} : { environmentAvatar: environmentAvatarPatch }),
     ...(worktreeCleanupPatch === undefined
       ? {}
       : {

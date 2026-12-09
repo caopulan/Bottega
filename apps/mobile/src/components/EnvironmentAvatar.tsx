@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   configuredEnvironmentAvatars,
+  mergeEnvironmentAvatars,
   type EnvironmentAvatar,
   type EnvironmentAvatars,
   type EnvironmentId,
@@ -12,13 +13,15 @@ import { View } from "react-native";
 import { Path, Svg } from "react-native-svg";
 
 import { mobilePreferencesAtom } from "../state/preferences";
+import { environmentServerConfigsAtom } from "../state/server";
 
 const EMPTY_AVATARS: EnvironmentAvatars = {};
 const environmentAvatarsAtom = Atom.make((get) => {
   const preferences = get(mobilePreferencesAtom);
-  return AsyncResult.isSuccess(preferences)
+  const localAvatars = AsyncResult.isSuccess(preferences)
     ? (preferences.value.environmentAvatars ?? EMPTY_AVATARS)
     : EMPTY_AVATARS;
+  return mergeEnvironmentAvatars(get(environmentServerConfigsAtom), localAvatars);
 });
 
 const environmentAvatarAtom = Atom.family((environmentId: EnvironmentId | null) =>

@@ -1,10 +1,13 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { EnvironmentId } from "./baseSchemas.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import {
   applyServerProviderDeltas,
+  mergeEnvironmentAvatars,
   OtlpEndpointCheckInput,
+  resolveEnvironmentAvatar,
   resolveEnvironmentMachineKind,
   ServerConfigProviderStatusDeltasPayload,
   ServerObservability,
@@ -153,6 +156,39 @@ describe("resolveEnvironmentMachineKind", () => {
     expect(
       resolveEnvironmentMachineKind({ environment: parsed, settings: decodeSettings({}) }),
     ).toBe("server");
+  });
+});
+
+describe("resolveEnvironmentAvatar & mergeEnvironmentAvatars", () => {
+  const decodeSettings = Schema.decodeUnknownSync(ServerSettings);
+  const envA = EnvironmentId.make("env-a");
+  const envB = EnvironmentId.make("env-b");
+  const imageAvatar = {
+    kind: "image" as const,
+    dataUrl:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+  };
+
+  it("prefers the server avatar over the local fallback and merges across environments", () => {
+    const serverConfigs = new Map([
+      [envA, { settings: decodeSettings({ environmentAvatar: imageAvatar }) }],
+      [envB, { settings: decodeSettings({}) }],
+    ]);
+    expect(resolveEnvironmentAvatar(serverConfigs.get(envA) ?? null, { kind: "windows" })).toEqual(
+      imageAvatar,
+    );
+    expect(resolveEnvironmentAvatar(serverConfigs.get(envB) ?? null, { kind: "windows" })).toEqual({
+      kind: "windows",
+    });
+    expect(
+      mergeEnvironmentAvatars(serverConfigs, {
+        [envA]: { kind: "windows" },
+        [envB]: { kind: "windows" },
+      }),
+    ).toEqual({
+      [envA]: imageAvatar,
+      [envB]: { kind: "windows" },
+    });
   });
 });
 

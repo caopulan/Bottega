@@ -6,15 +6,13 @@ import {
   selectProjectGroupingSettings,
 } from "@renaissancemind/client-runtime/state/project-grouping";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
-import { filterProjectsByCustomGroup } from "@renaissancemind/client-runtime/state/custom-project-groups";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { useClientSettings } from "./useSettings";
 
 export function useSidebarProjectGroups(customGroupId: string | null = null) {
-  const allProjects = useProjects();
-  const projects = filterProjectsByCustomGroup(allProjects, customGroupId);
+  const projects = useProjects();
   // Activity order lags a running thread's streaming ticks until its next
   // real change; reading every tick re-rendered the whole sidebar with it.
   const threads = useQuietThreadShells();
@@ -37,7 +35,7 @@ export function useSidebarProjectGroups(customGroupId: string | null = null) {
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
-  const unsortedGroups = buildSidebarProjectSnapshots(
+  const allGroups = buildSidebarProjectSnapshots(
     {
       projects: sortOrder === "manual" ? orderedProjects : projects,
       groupScratchProjects: true,
@@ -47,5 +45,9 @@ export function useSidebarProjectGroups(customGroupId: string | null = null) {
     },
     resolve,
   );
+  const unsortedGroups =
+    customGroupId === null
+      ? allGroups
+      : allGroups.filter((group) => group.customGroup?.id === customGroupId);
   return sortSidebarV2ProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
 }

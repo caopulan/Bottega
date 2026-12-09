@@ -753,3 +753,51 @@ describe("desktop sidebar session parity", () => {
     expect(ids(projectLayout(settled, false, 10))).toContain("old");
   });
 });
+
+describe("cross-environment project visual metadata in home scopes", () => {
+  it("inherits projectIcon and customGroup across synced members and keeps all members under customGroupId", () => {
+    const envM1 = EnvironmentId.make("env-m1");
+    const envM4 = EnvironmentId.make("env-m4");
+    const syncIdentity = {
+      id: "6af5b651-3ec4-5590-b44d-79b41aab2f6e" as never,
+      source: "root_rule" as const,
+    };
+    const projectIcon = { kind: "emoji" as const, emoji: "🧪" };
+    const customGroup = {
+      id: "group-lab",
+      name: "Lab",
+      icon: { kind: "lucide" as const, name: "flask-conical", color: "blue" as const },
+    };
+
+    const scopes = buildHomeProjectScopes({
+      projects: [
+        makeProject({
+          environmentId: envM1,
+          id: ProjectId.make("m1-midterm"),
+          title: "Midterm",
+          workspaceRoot: "/m1/midterm",
+          syncIdentity,
+          projectIcon: null,
+          customGroup: null,
+        }),
+        makeProject({
+          environmentId: envM4,
+          id: ProjectId.make("m4-midterm"),
+          title: "Midterm",
+          workspaceRoot: "/m4/midterm",
+          syncIdentity,
+          projectIcon,
+          customGroup,
+        }),
+      ],
+      environmentId: null,
+      projectGroupingMode: "repository",
+      customGroupId: "group-lab",
+    });
+
+    expect(scopes).toHaveLength(1);
+    expect(scopes[0]!.representative.projectIcon).toEqual(projectIcon);
+    expect(scopes[0]!.representative.customGroup).toEqual(customGroup);
+    expect(scopes[0]!.projects).toHaveLength(2);
+  });
+});

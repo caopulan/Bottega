@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AuthSettingsWriteScope,
   EnvironmentAvatar,
   type EnvironmentId,
   withEnvironmentAvatar,
@@ -9,12 +10,15 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 
-import { EnvironmentAvatarIcon } from "../../components/EnvironmentAvatar";
+import { EnvironmentAvatarIcon, useEnvironmentAvatar } from "../../components/EnvironmentAvatar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "./components/SettingsSection";
 
@@ -52,14 +56,44 @@ export function SettingsEnvironmentAvatarSection(props: { readonly environmentId
   const gt = useGT();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const save = useAtomCommand(saveMobilePreferences);
+  const serverConfig = useAtomValue(environmentServerConfigsAtom).get(props.environmentId) ?? null;
+  const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
+  const canWriteServerSettings = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+  const canSyncToServer =
+    connectedIds.includes(props.environmentId) &&
+    serverConfig?.environment.capabilities.environmentAvatar === true &&
+    canWriteServerSettings;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const current = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.environmentAvatars?.[props.environmentId] ?? null)
-    : null;
+  const current = useEnvironmentAvatar(props.environmentId);
   const disabled = busy || !AsyncResult.isSuccess(preferences);
 
   async function select(avatar: EnvironmentAvatar | null) {
+    if (canSyncToServer) {
+      const serverResult = await updateServerSettings({
+        environmentId: props.environmentId,
+        input: { patch: { environmentAvatar: avatar } },
+      });
+      if (AsyncResult.isFailure(serverResult)) throw new Error("Could not save avatar.");
+      if (
+        AsyncResult.isSuccess(preferences) &&
+        Object.hasOwn(preferences.value.environmentAvatars ?? {}, props.environmentId)
+      ) {
+        await save({
+          transform: (settings) => ({
+            environmentAvatars: withEnvironmentAvatar(
+              settings.environmentAvatars ?? {},
+              props.environmentId,
+              null,
+            ),
+          }),
+        });
+      }
+      return;
+    }
     const result = await save({
       transform: (settings) => ({
         environmentAvatars: withEnvironmentAvatar(

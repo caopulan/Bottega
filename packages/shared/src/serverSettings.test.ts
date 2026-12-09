@@ -1155,3 +1155,31 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     ).toBeNull();
   });
 });
+
+describe("applyServerSettingsPatch environmentAvatar", () => {
+  const imageAvatar = {
+    kind: "image" as const,
+    dataUrl:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+  };
+
+  it("replaces tagged avatar unions atomically without leaving stale fields", () => {
+    const withImage = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      environmentAvatar: imageAvatar,
+    });
+    expect(withImage.environmentAvatar).toEqual(imageAvatar);
+
+    const switchedToWindows = applyServerSettingsPatch(withImage, {
+      environmentAvatar: { kind: "windows" },
+    });
+    expect(switchedToWindows.environmentAvatar).toEqual({ kind: "windows" });
+    expect("dataUrl" in (switchedToWindows.environmentAvatar as Record<string, unknown>)).toBe(
+      false,
+    );
+
+    const cleared = applyServerSettingsPatch(switchedToWindows, {
+      environmentAvatar: null,
+    });
+    expect(cleared.environmentAvatar).toBeNull();
+  });
+});
