@@ -52,6 +52,7 @@ import {
   WorkLogIconSlot,
   WorkLogLabel,
   WorkLogPressable,
+  WorkLogRows,
 } from "../../threads/work-log-layout";
 import { BotSourceHeader } from "./BotSourceHeader";
 import { useOpenClawNavigation } from "./controls";
@@ -244,7 +245,6 @@ function ActivityRow({
   return (
     <WorkLogBlock>
       <WorkLogPressable
-        rowSizing={{ estimatedRowHeight: 40 }}
         accessibilityLabel={[view.title, view.status].filter(Boolean).join(", ")}
         disabled={!details}
         accessibilityRole={details ? "button" : "text"}
@@ -256,14 +256,28 @@ function ActivityRow({
       >
         <WorkLogIconSlot>
           <SymbolView
-            name={view.activity === "reasoning" ? "brain" : "wrench.and.screwdriver"}
-            tintColor={color}
-            size={15}
+            name={
+              view.activity === "reasoning"
+                ? "brain"
+                : view.failed
+                  ? { ios: "exclamationmark.circle", android: "error" }
+                  : "wrench.and.screwdriver"
+            }
+            tintColor={view.failed ? undefined : color}
+            tintColorClassName={view.failed ? "accent-destructive" : undefined}
+            size={14}
           />
         </WorkLogIconSlot>
-        <WorkLogLabel tone={view.failed ? "danger" : "default"}>{view.title}</WorkLogLabel>
+        <WorkLogLabel tone="default">{view.title}</WorkLogLabel>
         {view.status ? (
-          <AppText className="text-xs text-foreground-muted">{view.status}</AppText>
+          <AppText
+            className={cn(
+              "text-xs",
+              view.failed ? "font-t3-medium text-adaptive-rose-600-400" : "text-foreground-muted",
+            )}
+          >
+            {view.status}
+          </AppText>
         ) : null}
         {details ? (
           <ThreadDisclosureChevron
@@ -324,9 +338,11 @@ function ActivityRow({
 function RunningStatus({
   message,
   hideActivity,
+  styles,
 }: {
   message: BotTimelineMessage;
   hideActivity: boolean;
+  styles: MarkdownStyleSets;
 }) {
   const gt = useGT();
   const now = useVisibleSecondClock(!message.text);
@@ -340,49 +356,53 @@ function RunningStatus({
   const thinking = hideActivity ? undefined : message.thinking;
   const label =
     (!hideActivity && message.liveTool) || (thinking ? gt("Reasoning") : gt("Working…"));
-  const heading = (
+  const rowContent = (
     <>
-      <SymbolView name="bolt.circle" size={15} tintColorClassName="accent-primary" />
-      <AppText numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
+      <WorkLogIconSlot>
+        <SymbolView name="bolt.circle" size={14} tintColorClassName="accent-primary" />
+      </WorkLogIconSlot>
+      <WorkLogLabel tone="default">
         {label}
         {duration && " · " + duration}
-      </AppText>
+      </WorkLogLabel>
     </>
   );
-  if (!thinking)
+  if (!thinking) {
     return (
-      <View
-        accessibilityRole="text"
-        className="flex-row items-center gap-2 rounded-lg bg-background/60 px-2.5 py-2"
-      >
-        {heading}
-      </View>
+      <WorkLogBlock>
+        <WorkLogPressable disabled accessibilityRole="text">
+          {rowContent}
+        </WorkLogPressable>
+      </WorkLogBlock>
     );
+  }
   return (
-    <View className="gap-1 rounded-lg bg-background/60 px-2.5 py-1.5">
-      <Pressable
+    <WorkLogBlock>
+      <WorkLogPressable
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={() => setChoice(!expanded)}
-        className="min-h-[38px] flex-row items-center gap-2"
       >
-        {heading}
-        <SymbolView
-          name={expanded ? "chevron.down" : "chevron.right"}
+        {rowContent}
+        <ThreadDisclosureChevron
+          expanded={expanded}
+          collapsedDirection="right"
           size={12}
-          tintColorClassName="accent-foreground-muted"
+          tintColor={styles.subtleIcon}
         />
-      </Pressable>
+      </WorkLogPressable>
       {expanded && (
-        <AppText
-          selectable
-          numberOfLines={choice === true ? undefined : 4}
-          className="border-l border-separator pl-2 text-xs text-foreground-muted"
-        >
-          {thinking}
-        </AppText>
+        <View className="pb-1 pl-7 pt-1">
+          <AppText
+            selectable
+            numberOfLines={choice === true ? undefined : 4}
+            className="border-l border-separator pl-2 text-xs text-foreground-muted"
+          >
+            {thinking}
+          </AppText>
+        </View>
       )}
-    </View>
+    </WorkLogBlock>
   );
 }
 
@@ -411,12 +431,14 @@ function TurnProcessCard({
 
   if (hideActivity) {
     return activelyWorking && liveMessage ? (
-      <RunningStatus message={liveMessage} hideActivity />
+      <RunningStatus message={liveMessage} hideActivity styles={styles} />
     ) : null;
   }
 
   if (entries.length === 0) {
-    return liveMessage ? <RunningStatus message={liveMessage} hideActivity={false} /> : null;
+    return liveMessage ? (
+      <RunningStatus message={liveMessage} hideActivity={false} styles={styles} />
+    ) : null;
   }
 
   const failedCount = entries.filter((entry) => entry.view.failed).length;
@@ -429,15 +451,13 @@ function TurnProcessCard({
   if (entries.length === 1 && !hasLiveStep) {
     const single = entries[0]!;
     return (
-      <View className="overflow-hidden rounded-xl border border-separator bg-background/65 px-2 py-0.5">
-        <ActivityRow
-          target={single.message.attachmentTarget ?? target}
-          view={single.view}
-          text={single.message.text}
-          styles={styles}
-          onInspect={onInspect}
-        />
-      </View>
+      <ActivityRow
+        target={single.message.attachmentTarget ?? target}
+        view={single.view}
+        text={single.message.text}
+        styles={styles}
+        onInspect={onInspect}
+      />
     );
   }
 
@@ -461,65 +481,62 @@ function TurnProcessCard({
     .join(" · ");
 
   return (
-    <View className="overflow-hidden rounded-xl border border-separator bg-background/65 px-2 py-0.5">
-      <WorkLogBlock>
-        <WorkLogPressable
-          rowSizing={{ estimatedRowHeight: 40 }}
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityState={{ expanded }}
-          onPress={() => {
-            onInspect?.();
-            setExpanded(!expanded);
-          }}
-        >
-          <WorkLogIconSlot>
-            <SymbolView
-              name="bolt.circle"
-              size={15}
-              tintColor={activelyWorking ? undefined : styles.subtleIcon}
-              tintColorClassName={
-                activelyWorking ? "accent-primary" : failed ? "accent-destructive" : undefined
-              }
-            />
-          </WorkLogIconSlot>
-          <WorkLogLabel tone="default">
-            {!expanded && liveLabel ? `${liveLabel} · ${runActivityLabel}` : runActivityLabel}
-          </WorkLogLabel>
-          {failedLabel ? (
-            <AppText className="font-t3-medium text-xs text-adaptive-rose-600-400">
-              {failedLabel}
-            </AppText>
-          ) : null}
-          {durationLabel ? (
-            <AppText className="text-xs tabular-nums text-foreground-muted">
-              {durationLabel}
-            </AppText>
-          ) : null}
-          <ThreadDisclosureChevron
-            expanded={expanded}
-            collapsedDirection="right"
-            size={12}
-            tintColor={styles.subtleIcon}
+    <WorkLogBlock>
+      <WorkLogPressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ expanded }}
+        onPress={() => {
+          onInspect?.();
+          setExpanded(!expanded);
+        }}
+      >
+        <WorkLogIconSlot>
+          <SymbolView
+            name="bolt.circle"
+            size={14}
+            tintColor={activelyWorking || failed ? undefined : styles.subtleIcon}
+            tintColorClassName={
+              activelyWorking ? "accent-primary" : failed ? "accent-destructive" : undefined
+            }
           />
-        </WorkLogPressable>
-        {!expanded && activelyWorking && liveThinking ? (
-          <View className="pb-2 pl-7 pr-1">
-            <AppText
-              selectable
-              numberOfLines={4}
-              className="border-l border-separator pl-2 text-xs text-foreground-muted"
-            >
-              {liveThinking}
-            </AppText>
-          </View>
+        </WorkLogIconSlot>
+        <WorkLogLabel tone="default">
+          {!expanded && liveLabel ? `${liveLabel} · ${runActivityLabel}` : runActivityLabel}
+        </WorkLogLabel>
+        {failedLabel ? (
+          <AppText className="font-t3-medium text-xs text-adaptive-rose-600-400">
+            {failedLabel}
+          </AppText>
         ) : null}
-        {expanded && (
-          <ScrollView
-            nestedScrollEnabled
-            showsVerticalScrollIndicator
-            className="mb-1.5 ml-3 max-h-64 border-l border-separator pl-2"
+        {durationLabel ? (
+          <AppText className="text-xs tabular-nums text-foreground-muted">{durationLabel}</AppText>
+        ) : null}
+        <ThreadDisclosureChevron
+          expanded={expanded}
+          collapsedDirection="right"
+          size={12}
+          tintColor={styles.subtleIcon}
+        />
+      </WorkLogPressable>
+      {!expanded && activelyWorking && liveThinking ? (
+        <View className="pb-1 pl-7 pr-1">
+          <AppText
+            selectable
+            numberOfLines={4}
+            className="border-l border-separator pl-2 text-xs text-foreground-muted"
           >
+            {liveThinking}
+          </AppText>
+        </View>
+      ) : null}
+      {expanded && (
+        <ScrollView
+          nestedScrollEnabled
+          showsVerticalScrollIndicator
+          className="ml-3 max-h-64 border-l border-separator/70 pl-2 pt-0.5"
+        >
+          <WorkLogRows>
             {entries.map(({ message, view }) => (
               <ActivityRow
                 key={message.id}
@@ -531,14 +548,12 @@ function TurnProcessCard({
               />
             ))}
             {hasLiveStep && liveMessage ? (
-              <View className="py-1">
-                <RunningStatus message={liveMessage} hideActivity={false} />
-              </View>
+              <RunningStatus message={liveMessage} hideActivity={false} styles={styles} />
             ) : null}
-          </ScrollView>
-        )}
-      </WorkLogBlock>
-    </View>
+          </WorkLogRows>
+        </ScrollView>
+      )}
+    </WorkLogBlock>
   );
 }
 
@@ -1076,7 +1091,7 @@ function BotTurnRow({
         (!hasMessageSegments ||
           (!hideActivity && Boolean(liveMessage?.thinking || liveMessage?.liveTool))) &&
         liveMessage ? (
-          <RunningStatus message={liveMessage} hideActivity={hideActivity} />
+          <RunningStatus message={liveMessage} hideActivity={hideActivity} styles={styles} />
         ) : null}
 
         {renderTurnAttention ? renderTurnAttention(turn) : null}

@@ -52,7 +52,15 @@ import { AssistantMessageBody, AssistantMessageFrame } from "../../chat/Assistan
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
 import { MessageAuthorHeading, TimelineRowTimestamp } from "../../chat/TimelineRowParts";
 import { TimelineSystemDivider } from "../../chat/TimelineSystemDivider";
+import { failedToolIconClassName } from "../../chat/TimelineToolActivityIcon";
 import { CollapsibleUserMessageBody, UserMessageBubble } from "../../chat/UserMessageBubble";
+import {
+  WorkLogBlock,
+  WorkLogButton,
+  WorkLogDetails,
+  WorkLogList,
+  WorkLogRow,
+} from "../../chat/WorkLog";
 import { Button } from "../../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
 import { Spinner } from "../../ui/spinner";
@@ -224,8 +232,8 @@ function EmbeddedQuoteCard({
 
 function StepIcon({ view }: { view: Extract<OpenClawMessageView, { kind: "work" }> }) {
   const className = cn(
-    "size-3.5 shrink-0",
-    view.failed ? "text-destructive" : "text-muted-foreground",
+    "size-4 shrink-0",
+    view.failed ? failedToolIconClassName : "text-icon-muted",
   );
   if (view.activity === "reasoning") return <BrainIcon aria-hidden="true" className={className} />;
   if (view.failed) return <AlertCircleIcon aria-hidden="true" className={className} />;
@@ -260,67 +268,61 @@ function ActivityRow({
   const statusNode = view.status ? (
     <span
       className={cn(
-        "shrink-0 rounded px-1 py-0.5 text-2xs font-medium",
-        view.failed ? "bg-destructive/10 text-destructive" : "text-muted-foreground",
+        "shrink-0 text-xs",
+        view.failed ? "font-medium text-destructive/80" : "text-muted-foreground",
       )}
     >
       {view.status}
     </span>
   ) : null;
+  const labelNode = (
+    <span className={cn("block truncate", view.failed ? "text-foreground/85" : undefined)}>
+      {view.title}
+    </span>
+  );
 
   if (!details) {
-    return (
-      <div className="flex min-h-7 min-w-0 items-center gap-2 px-2 py-1 text-xs">
-        {iconNode}
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate",
-            view.failed ? "font-medium text-destructive" : "text-foreground/85",
-          )}
-        >
-          {view.title}
-        </span>
-        {statusNode}
-      </div>
-    );
+    return <WorkLogRow icon={iconNode} label={labelNode} trailing={statusNode} />;
   }
 
-  const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   return (
     <div className="min-w-0">
-      <button
-        type="button"
+      <WorkLogButton
         aria-expanded={expanded}
         aria-controls={id}
         onClick={() => {
           onInspect?.();
           setExpanded(!expanded);
         }}
-        className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors hover:bg-foreground/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
-      >
-        {iconNode}
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate",
-            view.failed ? "font-medium text-destructive" : "text-foreground/85",
-          )}
-        >
-          {view.title}
-        </span>
-        {statusNode}
-        <Chevron aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-      </button>
+        icon={iconNode}
+        label={labelNode}
+        trailing={
+          <span className="flex shrink-0 items-center gap-1.5">
+            {statusNode}
+            <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+              <ChevronRightIcon
+                className={cn(
+                  "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
+                  expanded && "rotate-90",
+                )}
+              />
+            </span>
+          </span>
+        }
+      />
       <div id={id}>
         {expanded ? (
-          <div className="ml-4 border-l border-border/70 py-1.5 pl-3 pr-1">
-            {view.activity === "reasoning" ? (
-              <div className="max-h-72 overflow-y-auto text-xs text-muted-foreground">
+          view.activity === "reasoning" ? (
+            <WorkLogDetails kind="text">
+              <div className="text-xs text-muted-foreground">
                 <AssistantMessageBody text={text} cwd={undefined} parseRawHtml={false} />
               </div>
-            ) : (
-              <div className="grid min-w-0 gap-1.5">
+            </WorkLogDetails>
+          ) : (
+            <WorkLogDetails kind="compact-panel">
+              <div className="ms-6 grid min-w-0 gap-1.5 border-l border-border/60 py-1 pl-3 pr-1">
                 {view.command ? (
-                  <code className="whitespace-pre-wrap break-all rounded-md bg-muted/80 px-2 py-1 font-mono text-2xs text-foreground/90">
+                  <code className="whitespace-pre-wrap break-all rounded-md bg-muted/70 px-2 py-1 font-mono text-2xs text-foreground/90">
                     {view.command}
                   </code>
                 ) : null}
@@ -353,13 +355,13 @@ function ActivityRow({
                   </span>
                 ) : null}
                 {resultText ? (
-                  <pre className="max-h-60 overflow-auto rounded-md bg-muted/50 p-2 whitespace-pre-wrap break-words font-mono text-2xs text-muted-foreground">
+                  <pre className="max-h-60 overflow-auto rounded-md bg-muted/45 p-2 whitespace-pre-wrap break-words font-mono text-2xs text-muted-foreground">
                     {resultText}
                   </pre>
                 ) : null}
               </div>
-            )}
-          </div>
+            </WorkLogDetails>
+          )
         ) : null}
       </div>
     </div>
@@ -386,9 +388,8 @@ function RunningStatus({
   const label =
     (!hideActivity && message.liveTool) || (thinking ? gt("Reasoning") : gt("Working…"));
   const heading = (
-    <span role="status" className="inline-flex min-w-0 items-center gap-1.5">
-      <Spinner size="sm" aria-hidden="true" />
-      <span className="truncate font-medium text-foreground/85">{label}</span>
+    <span role="status" className="inline-flex min-w-0 items-baseline gap-1.5">
+      <span className="truncate text-foreground/85">{label}</span>
       {duration ? (
         <span className="shrink-0 text-muted-foreground tabular-nums">· {duration}</span>
       ) : null}
@@ -396,33 +397,38 @@ function RunningStatus({
   );
   if (!thinking) {
     return (
-      <div className="flex min-h-7 items-center gap-1.5 rounded-lg bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground">
-        {heading}
-      </div>
+      <WorkLogBlock>
+        <WorkLogRow icon={<Spinner size="sm" aria-hidden="true" />} label={heading} />
+      </WorkLogBlock>
     );
   }
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-muted/35 text-xs text-muted-foreground">
-      <button
-        type="button"
+    <WorkLogBlock>
+      <WorkLogButton
         aria-label={[label, duration].filter(Boolean).join(" · ")}
-        className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
         aria-expanded={expanded}
         onClick={() => setChoice(!expanded)}
-      >
-        {heading}
-        {expanded ? (
-          <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        ) : (
-          <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        )}
-      </button>
+        icon={<Spinner size="sm" aria-hidden="true" />}
+        label={heading}
+        trailing={
+          <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+            <ChevronRightIcon
+              className={cn(
+                "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
+                expanded && "rotate-90",
+              )}
+            />
+          </span>
+        }
+      />
       {expanded ? (
-        <div className="max-h-32 overflow-y-auto border-t border-border/50 px-3 py-2 whitespace-pre-wrap break-words leading-relaxed">
-          {thinking}
-        </div>
+        <WorkLogDetails kind="text">
+          <div className="max-h-32 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">
+            {thinking}
+          </div>
+        </WorkLogDetails>
       ) : null}
-    </div>
+    </WorkLogBlock>
   );
 }
 
@@ -454,14 +460,14 @@ function TurnProcessCard({
   if (entries.length === 1 && !isLive) {
     const single = entries[0]!;
     return (
-      <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-muted/35 p-0.5">
+      <WorkLogBlock>
         <ActivityRow
           target={single.message.attachmentTarget ?? target}
           view={single.view}
           text={single.message.text}
           onInspect={onInspect}
         />
-      </div>
+      </WorkLogBlock>
     );
   }
 
@@ -489,81 +495,92 @@ function TurnProcessCard({
     .join(" · ");
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border border-border/60 bg-muted/35 text-xs">
-      <button
-        type="button"
+    <WorkLogBlock>
+      <WorkLogButton
         aria-label={triggerLabel}
         aria-expanded={expanded}
         onClick={() => {
           onInspect?.();
           setExpanded(!expanded);
         }}
-        className="flex min-h-8 w-full min-w-0 cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-foreground/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
-      >
-        <span className="flex min-w-0 flex-1 items-center gap-2">
-          {isLive ? (
+        icon={
+          isLive ? (
             <Spinner size="sm" aria-hidden="true" />
           ) : failed ? (
-            <AlertCircleIcon aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+            <AlertCircleIcon
+              aria-hidden="true"
+              className={cn("size-4 shrink-0", failedToolIconClassName)}
+            />
           ) : (
-            <ActivityIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-          )}
-          {headerLiveLabel ? (
-            <span role="status" className="flex min-w-0 items-center gap-1.5 truncate">
-              <span className="truncate font-medium text-foreground/90">{headerLiveLabel}</span>
-              <span className="shrink-0 text-muted-foreground">· {runActivityLabel}</span>
-            </span>
-          ) : (
-            <span className="truncate font-medium text-foreground/85">{runActivityLabel}</span>
-          )}
-          {failedLabel ? (
-            <span className="shrink-0 font-medium text-destructive">· {failedLabel}</span>
-          ) : null}
-          {durationLabel ? (
-            <span className="shrink-0 text-muted-foreground tabular-nums">· {durationLabel}</span>
-          ) : null}
-        </span>
-        {expanded ? (
-          <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRightIcon
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
-        )}
-      </button>
+            <ActivityIcon aria-hidden="true" className="size-4 shrink-0 text-icon-muted" />
+          )
+        }
+        label={
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            {headerLiveLabel ? (
+              <span role="status" className="flex min-w-0 items-baseline gap-1.5 truncate">
+                <span className="truncate text-foreground/85">{headerLiveLabel}</span>
+                <span className="shrink-0 text-secondary-label">· {runActivityLabel}</span>
+              </span>
+            ) : (
+              <span className="truncate">{runActivityLabel}</span>
+            )}
+            {failedLabel ? (
+              <span className="shrink-0 text-xs text-destructive/80">· {failedLabel}</span>
+            ) : null}
+            {durationLabel ? (
+              <span className="shrink-0 text-muted-foreground tabular-nums">· {durationLabel}</span>
+            ) : null}
+          </span>
+        }
+        trailing={
+          <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+            <ChevronRightIcon
+              className={cn(
+                "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
+                expanded && "rotate-90",
+              )}
+            />
+          </span>
+        }
+      />
       {!expanded && isLive && liveThinking && !hasReplyContent ? (
-        <div className="max-h-24 overflow-y-auto border-t border-border/50 px-3 py-1.5 whitespace-pre-wrap break-words text-muted-foreground leading-relaxed">
+        <div className="ms-7 max-h-24 overflow-y-auto py-0.5 text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">
           {liveThinking}
         </div>
       ) : null}
       {expanded ? (
-        <div className="grid max-h-[min(18rem,50dvh)] min-w-0 gap-0.5 overflow-y-auto border-t border-border/50 p-1">
-          {entries.map(({ message, view }) => (
-            <ActivityRow
-              key={message.id}
-              target={message.attachmentTarget ?? target}
-              view={view}
-              text={message.text}
-              onInspect={onInspect}
-            />
-          ))}
-          {hasInlineLiveStep ? (
-            <div role="status" className="px-2 py-1 text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <Spinner size="sm" aria-hidden="true" />
-                <span className="truncate font-medium text-foreground/85">{liveLabel}</span>
+        <div className="ms-3 max-h-[min(18rem,50dvh)] min-w-0 overflow-y-auto border-l border-border/60 pl-2 pt-0.5">
+          <WorkLogList>
+            {entries.map(({ message, view }) => (
+              <ActivityRow
+                key={message.id}
+                target={message.attachmentTarget ?? target}
+                view={view}
+                text={message.text}
+                onInspect={onInspect}
+              />
+            ))}
+            {hasInlineLiveStep ? (
+              <div role="status" className="min-w-0">
+                <WorkLogRow
+                  icon={<Spinner size="sm" aria-hidden="true" />}
+                  label={<span className="truncate text-foreground/85">{liveLabel}</span>}
+                >
+                  {liveThinking ? (
+                    <WorkLogDetails kind="text">
+                      <div className="max-h-32 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">
+                        {liveThinking}
+                      </div>
+                    </WorkLogDetails>
+                  ) : null}
+                </WorkLogRow>
               </div>
-              {liveThinking ? (
-                <div className="mt-1 ml-5 max-h-32 overflow-y-auto border-l border-border/70 pl-2.5 whitespace-pre-wrap break-words leading-relaxed">
-                  {liveThinking}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+            ) : null}
+          </WorkLogList>
         </div>
       ) : null}
-    </div>
+    </WorkLogBlock>
   );
 }
 
