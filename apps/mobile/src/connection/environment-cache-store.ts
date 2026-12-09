@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 
 import * as MobileDatabase from "../persistence/mobile-database";
 import { waitUntilScrollIdle } from "../lib/list-scroll-activity";
+import { clearPreviewFileCache } from "../lib/previewFileCache";
 import {
   attachProjectFaviconDatabase,
   projectFaviconDatabaseCache,
@@ -318,4 +319,25 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(Persistence.EnvironmentCacheStore, make());
+export const layer = Layer.effect(
+  Persistence.EnvironmentCacheStore,
+  make().pipe(
+    Effect.map((records) =>
+      Persistence.EnvironmentCacheStore.of({
+        ...records,
+        clear: Effect.fn("MobileEnvironmentCacheStore.clear")((environmentId) =>
+          Effect.all(
+            [
+              records.clear(environmentId),
+              Effect.tryPromise({
+                try: () => clearPreviewFileCache(environmentId),
+                catch: (cause) => persistenceError("clear-environment", cause),
+              }),
+            ],
+            { discard: true, concurrency: 2 },
+          ),
+        ),
+      }),
+    ),
+  ),
+);

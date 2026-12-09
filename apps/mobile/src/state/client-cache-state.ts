@@ -4,13 +4,17 @@ import { Atom } from "effect/reactivity";
 
 import * as MobileDatabase from "../persistence/mobile-database";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
+import { clearPreviewFileCache, previewFileCacheUsage } from "../lib/previewFileCache";
+import { environmentCatalog } from "../connection/catalog";
 import * as Runtime from "../lib/runtime";
 
 export interface EnvironmentClientCacheSummary {
   readonly environmentId: EnvironmentId;
   readonly recordCount: number;
   readonly payloadBytes: number;
-  readonly kinds: Readonly<Partial<Record<MobileDatabase.ClientCacheKind, number>>>;
+  readonly kinds: Readonly<
+    Partial<Record<MobileDatabase.ClientCacheKind | "preview-file", number>>
+  >;
 }
 
 export interface ClientCacheSummary {
@@ -26,7 +30,7 @@ export type ClientCacheClearScope =
 function aggregateCacheSummary(
   rows: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
-    readonly kind: MobileDatabase.ClientCacheKind;
+    readonly kind: MobileDatabase.ClientCacheKind | "preview-file";
     readonly recordCount: number;
     readonly payloadBytes: number;
   }>,
@@ -62,20 +66,30 @@ function aggregateCacheSummary(
 const clientCacheRuntime = Atom.runtime(Runtime.layer);
 
 export const clientCacheSummaryAtom = clientCacheRuntime
-  .atom(
-    MobileDatabase.MobileDatabase.pipe(
+  .atom((get) => {
+    const catalog = get(environmentCatalog.catalogValueAtom);
+    return MobileDatabase.MobileDatabase.pipe(
       Effect.flatMap((database) => database.inspectCaches),
-      Effect.map(aggregateCacheSummary),
-    ),
-  )
+      Effect.flatMap((rows) =>
+        Effect.promise(async () => {
+          const ids = new Set([...catalog.entries.keys(), ...rows.map((row) => row.environmentId)]);
+          const originals = await Promise.all(Array.from(ids, previewFileCacheUsage));
+          return aggregateCacheSummary([...rows, ...originals.filter((entry) => entry !== null)]);
+        }),
+      ),
+    );
+  })
   .pipe(Atom.withLabel("mobile:client-cache:summary"));
 
 export const clearClientCacheAtom = clientCacheRuntime
   .fn((scope: ClientCacheClearScope, get) =>
     Effect.promise(() =>
-      scope.type === "all"
-        ? projectFaviconDatabaseCache.clearAll()
-        : projectFaviconDatabaseCache.clearEnvironment(scope.environmentId),
+      Promise.all([
+        scope.type === "all"
+          ? projectFaviconDatabaseCache.clearAll()
+          : projectFaviconDatabaseCache.clearEnvironment(scope.environmentId),
+        clearPreviewFileCache(scope.type === "all" ? undefined : scope.environmentId),
+      ]),
     ).pipe(
       Effect.andThen(MobileDatabase.MobileDatabase),
       Effect.flatMap((database) =>

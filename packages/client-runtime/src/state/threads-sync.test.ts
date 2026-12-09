@@ -2921,13 +2921,21 @@ describe("EnvironmentThreads", () => {
   );
 
   it.effect(
-    "checkpoints a streaming conversation at sync and backgrounding, and reuses the save on close",
+    "resumes a streaming conversation while its background checkpoint is still writing",
     () =>
       Effect.gen(function* () {
         const scope = yield* Scope.make();
-        const harness = yield* makeHarness({ completionMarker: true }).pipe(
-          Effect.provideService(Scope.Scope, scope),
-        );
+        const writing = yield* Deferred.make<void>();
+        const finishWrite = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          completionMarker: true,
+          saveThread: (_, snapshot) =>
+            snapshot.snapshotSequence === 5
+              ? Deferred.succeed(writing, undefined).pipe(
+                  Effect.andThen(Deferred.await(finishWrite)),
+                )
+              : Effect.void,
+        }).pipe(Effect.provideService(Scope.Scope, scope));
         const running: OrchestrationV2ThreadProjection = {
           ...BASE_PROJECTION,
           runs: [
@@ -2974,7 +2982,12 @@ describe("EnvironmentThreads", () => {
         expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
 
         yield* Queue.offer(harness.wakeups, "application-background");
+        yield* Deferred.await(writing);
         yield* Queue.offer(harness.wakeups, "application-active-long");
+        yield* TestClock.adjust(0);
+        const subscriptionsWhileWriting = yield* SubscriptionRef.get(harness.subscriptionCount);
+        yield* Deferred.succeed(finishWrite, undefined);
+        expect(subscriptionsWhileWriting).toBe(2);
         yield* awaitSubscriptionCount(harness, 2);
         expect((yield* Ref.get(harness.savedThreads)).at(-1)?.snapshotSequence).toBe(5);
         yield* Scope.close(scope, Exit.void);

@@ -1,4 +1,7 @@
-import { AssetWorkspaceAssetNotFoundError } from "@renaissancemind/contracts";
+import {
+  AssetWorkspaceAssetNotFoundError,
+  AuthOrchestrationReadScope,
+} from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import { msg, useGT } from "gt-react-native";
 import * as Dialog from "./Dialog";
@@ -12,7 +15,10 @@ import {
 } from "../../lib/attachmentDownload";
 import { usePreviewPresentation } from "../../lib/previewPresentation";
 import { m } from "../../i18n/messages";
-import { refreshAssetUrl } from "../../state/assets";
+import { resolveAssetForPreview } from "../../state/assets";
+import { readEnvironmentScope } from "../../state/session";
+import { assetContentCacheKey } from "../../lib/assetImageSource";
+import { openPreviewFile } from "../../lib/previewFileCache";
 import {
   filePreviewGallery,
   filePreviewKey,
@@ -64,6 +70,7 @@ interface ResolvedPreviewUri {
 async function resolvePreviewUri(
   item: FilePreviewItem,
   signal: AbortSignal,
+  downloadOnMiss: boolean,
 ): Promise<ResolvedPreviewUri | null> {
   if ("uri" in item) return { uri: item.uri };
   if ("attachment" in item) {
@@ -74,19 +81,43 @@ async function resolvePreviewUri(
       });
     });
   }
-  // Refresh expired URLs before handing them to Quick Look or ACTION_VIEW, which retain them.
-  const url = await refreshAssetUrl(item.environmentId, item.resource, signal)
-    .then((value) => {
-      if (!value) throw new Error(m(msg("Reconnect to this environment and try again.")));
-      return value;
-    })
-    .catch((error: unknown) => {
-      throw new PreviewResolutionError({
-        cause: error,
-        fallbackMessage: remotePreviewFailureMessage(error),
-      });
+  const authorize = async () => {
+    const asset = await resolveAssetForPreview(item.environmentId, item.resource, signal);
+    if (!asset) throw new Error(m(msg("Reconnect to this environment and try again.")));
+    return asset;
+  };
+  try {
+    const canReadCachedAttachment =
+      item.resource._tag === "attachment" &&
+      readEnvironmentScope(item.environmentId, AuthOrchestrationReadScope);
+    const asset = canReadCachedAttachment ? null : await authorize();
+    const isStreamingMedia = /^(audio|video)\//i.test(item.mimeType ?? "");
+    const key = isStreamingMedia
+      ? undefined
+      : assetContentCacheKey(item.environmentId, item.resource, asset?.fileRevision);
+    const url = async () => (asset ?? (await authorize())).url;
+    const file =
+      key === undefined
+        ? { uri: await url() }
+        : await openPreviewFile({
+            key,
+            environmentId: item.environmentId,
+            image: item.kind === "image",
+            url,
+            name: filePreviewName(item),
+            mimeType: item.mimeType ?? "application/octet-stream",
+            signal,
+            downloadOnMiss,
+          });
+    return file === null || !item.srcFragment
+      ? file
+      : { ...file, uri: file.uri + item.srcFragment };
+  } catch (cause) {
+    throw new PreviewResolutionError({
+      cause,
+      fallbackMessage: remotePreviewFailureMessage(cause),
     });
-  return { uri: url + (item.srcFragment ?? "") };
+  }
 }
 
 // Shares from the unresolved item so remote URLs refresh and draft files take their own lease.
@@ -131,9 +162,15 @@ function ResolvedFilePreview(
     const leases: (() => void)[] = [];
     const settle = (index: number, uri: string | null) =>
       setUris((current) => current.map((value, at) => (at === index ? uri : value)));
-    items.forEach((item, index) => {
+    const resolveItem = (item: FilePreviewItem, index: number) => {
       if ("uri" in item) return;
-      void resolvePreviewUri(item, controller.signal).then(
+      // Android waits for every source before opening. A cold sibling must not hold it up
+      // while it downloads; its viewer reads the URL when that page is needed.
+      void resolvePreviewUri(
+        item,
+        controller.signal,
+        progressiveGallery || items.length === 1,
+      ).then(
         (resolved) => {
           if (controller.signal.aborted) return resolved?.dispose?.();
           if (resolved?.dispose) leases.push(resolved.dispose);
@@ -150,12 +187,16 @@ function ResolvedFilePreview(
           );
         },
       );
+    };
+    resolveItem(items[selectedIndex]!, selectedIndex);
+    items.forEach((item, index) => {
+      if (index !== selectedIndex) resolveItem(item, index);
     });
     return () => {
       controller.abort();
       for (const dispose of leases) dispose();
     };
-  }, [items, selectedIndex]);
+  }, [items, selectedIndex, progressiveGallery]);
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
     // A viewer that resets image gestures when its sources change waits for every image.

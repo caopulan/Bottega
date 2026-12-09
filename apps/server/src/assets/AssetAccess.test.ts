@@ -199,6 +199,10 @@ describe("AssetAccess", () => {
       };
       const result = yield* issueAssetUrl({ resource });
       expect(result.imageDimensions).toEqual({ width: 390, height: 844 });
+      expect(result.fileRevision).toBe(
+        "026bcf4c7db9d5810c53ed8f0244439b1b3c5137d8a2f8623d9bef5d543ea3b5",
+      );
+      expect((yield* issueAssetUrl({ resource })).fileRevision).toBe(result.fileRevision);
       const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
       const separator = suffix.indexOf("/");
       expect(yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1))).toEqual({

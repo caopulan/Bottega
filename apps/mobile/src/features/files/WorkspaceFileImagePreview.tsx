@@ -1,6 +1,9 @@
 import { useGT } from "gt-react-native";
 import { useId, useState } from "react";
-import { Image, Pressable, View } from "react-native";
+import type { AssetResource, EnvironmentId } from "@renaissancemind/contracts";
+import { Image } from "expo-image";
+import { Pressable, StyleSheet, View } from "react-native";
+import { assetImageSource } from "../../lib/assetImageSource";
 
 import { FilePreviewLoading } from "./FilePreviewFeedback";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -10,17 +13,24 @@ import { useMediaActions } from "../../state/mediaActions";
 import { type MediaActionsSource } from "../../lib/mediaActionsSource";
 import { MediaActionsMenu } from "../../components/MediaActionsMenu";
 
-function ResolvedWorkspaceFileImagePreview(props: {
+interface WorkspaceImageProps {
   readonly accessibilityLabel: string;
-  readonly uri: string;
   readonly actionsSource?: MediaActionsSource;
-}) {
+  readonly environmentId: EnvironmentId;
+  readonly resource: AssetResource | null;
+  readonly fileRevision: string | undefined;
+}
+
+function ResolvedWorkspaceFileImagePreview(props: WorkspaceImageProps & { readonly uri: string }) {
   const gt = useGT();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const sourceIdentifier = useId();
   const mediaActions = useMediaActions(props.actionsSource);
-  const imageSource = { uri: props.uri, cache: "force-cache" as const };
+  const imageSource =
+    props.resource === null
+      ? { uri: props.uri }
+      : assetImageSource(props.environmentId, props.resource, props.uri, props.fileRevision);
 
   return (
     <View className="relative flex-1 bg-subtle">
@@ -38,7 +48,9 @@ function ResolvedWorkspaceFileImagePreview(props: {
           onPress={() =>
             setPreview({
               kind: "image",
-              uri: props.uri,
+              ...(props.resource
+                ? { environmentId: props.environmentId, resource: props.resource }
+                : { uri: props.uri }),
               name: props.accessibilityLabel,
               sourceIdentifier,
               actionsSource: props.actionsSource,
@@ -49,11 +61,12 @@ function ResolvedWorkspaceFileImagePreview(props: {
             <Image
               accessible={false}
               source={imageSource}
-              className="h-full w-full"
-              resizeMode="contain"
+              style={StyleSheet.absoluteFill}
+              cachePolicy="memory-disk"
+              contentFit="contain"
               onLoadStart={() => setLoadError(null)}
               onError={(event) => {
-                setLoadError(event.nativeEvent.error || gt("The image could not be rendered."));
+                setLoadError(event.error || gt("The image could not be rendered."));
               }}
             />
           </PresentationSource>
@@ -72,21 +85,13 @@ function ResolvedWorkspaceFileImagePreview(props: {
   );
 }
 
-export function WorkspaceFileImagePreview(props: {
-  readonly accessibilityLabel: string;
-  readonly uri: string | null;
-  readonly actionsSource?: MediaActionsSource;
-}) {
+export function WorkspaceFileImagePreview(
+  props: WorkspaceImageProps & { readonly uri: string | null },
+) {
   const gt = useGT();
   if (props.uri === null) {
     return <FilePreviewLoading message={gt("Preparing image preview...")} background="card" />;
   }
 
-  return (
-    <ResolvedWorkspaceFileImagePreview
-      accessibilityLabel={props.accessibilityLabel}
-      uri={props.uri}
-      actionsSource={props.actionsSource}
-    />
-  );
+  return <ResolvedWorkspaceFileImagePreview {...props} uri={props.uri} />;
 }

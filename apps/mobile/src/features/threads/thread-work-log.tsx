@@ -1410,6 +1410,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                 <ThreadMarkdownImage
                   environmentId={props.environmentId}
                   resource={resource}
+                  revision={DateTime.formatIso(row.projectedItem.item.updatedAt)}
                   alt={null}
                   onPressPreview={props.onPressPreview}
                 />

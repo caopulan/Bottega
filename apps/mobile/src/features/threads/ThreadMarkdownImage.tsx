@@ -26,7 +26,7 @@ import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import { useAssetUrlState } from "../../state/assets";
 import { WorkspaceMutationIdContext } from "./workspaceMutationIdContext";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
-import { assetImageCacheKey } from "../../lib/assetImageSource";
+import { assetContentCacheKey } from "../../lib/assetImageSource";
 import { filePreviewSourceIdentifier } from "../../lib/filePreviewGallery";
 import {
   MARKDOWN_IMAGE_MAX_WIDTH,
@@ -283,6 +283,7 @@ export function ThreadMarkdownImage(props: {
     AssetResource,
     { readonly _tag: "attachment" | "media-file" | "draft-workspace-file" | "tool-output-image" }
   >;
+  readonly revision?: string;
   readonly alt: string | null;
   readonly srcFragment?: string;
   readonly actionsSource?: MediaActionsSource;
@@ -294,7 +295,7 @@ export function ThreadMarkdownImage(props: {
   const assetUrl = useAssetUrlState(
     props.environmentId,
     props.resource,
-    props.resource._tag === "media-file" ? workspaceMutationId : undefined,
+    props.revision ?? (props.resource._tag === "media-file" ? workspaceMutationId : undefined),
   );
   const resourceKey =
     props.resource._tag === "attachment"
@@ -314,7 +315,7 @@ export function ThreadMarkdownImage(props: {
       uri={assetUrl._tag === "Success" ? assetUrl.url + (props.srcFragment ?? "") : null}
       cacheKey={
         assetUrl._tag === "Success"
-          ? assetImageCacheKey(props.environmentId, props.resource, assetUrl.fileRevision)
+          ? assetContentCacheKey(props.environmentId, props.resource, assetUrl.fileRevision)
           : undefined
       }
       sourceKey={sourceKey}

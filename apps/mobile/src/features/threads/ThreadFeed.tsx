@@ -303,7 +303,12 @@ import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@renaissancemind/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
-import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
+import {
+  assetEnvironment,
+  useAssetUrl,
+  useCachedAttachmentImageUri,
+  useRefreshAssetUrl,
+} from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { readEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
@@ -700,7 +705,11 @@ function MessageAttachmentImage(props: {
   const previewSource = remoteAttachmentImageSource(props.environmentId, props.attachmentId, props);
   const { resource } = previewSource;
   const sourceIdentifier = filePreviewSourceIdentifier(previewSource);
-  const uri = useAssetUrl(props.environmentId, resource);
+  const cachedUri = useCachedAttachmentImageUri(props.environmentId, resource);
+  const [failedLocalUri, setFailedLocalUri] = useState<string | null>(null);
+  const localUri = cachedUri !== failedLocalUri ? cachedUri : null;
+  const remoteUri = useAssetUrl(props.environmentId, localUri === null ? resource : null);
+  const uri = localUri ?? remoteUri;
   const refreshAssetUrl = useRefreshAssetUrl(props.environmentId, resource);
   const retriedImage = useRef(false);
   const { handoff } = props;
@@ -745,6 +754,10 @@ function MessageAttachmentImage(props: {
             props.onImageLoad?.({ uri: handoff.uri, aspectRatio: size.width / size.height });
         }}
         onError={() => {
+          if (localUri) {
+            setFailedLocalUri(localUri);
+            return;
+          }
           if (retriedImage.current) return;
           retriedImage.current = true;
           void refreshAssetUrl();

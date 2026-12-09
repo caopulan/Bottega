@@ -1,10 +1,12 @@
 import type { AssetResource, EnvironmentId, ThreadId } from "@renaissancemind/contracts";
+import { isWorkspaceImagePreviewPath } from "@renaissancemind/shared/filePreview";
 import { useMemo } from "react";
 
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import {
   isAbsolutePath,
   isAudioPreviewFile,
+  isSvgImagePreviewFile,
   isVideoPreviewFile,
   resolveWorkspaceFilePath,
 } from "./filePath";
@@ -30,6 +32,7 @@ export function useWorkspaceFileAssetUrlState(props: {
         _tag:
           isVideoPreviewFile(absolutePath) ||
           isAudioPreviewFile(absolutePath) ||
+          (isWorkspaceImagePreviewPath(absolutePath) && !isSvgImagePreviewFile(absolutePath)) ||
           isAbsolutePath(relativePath)
             ? "media-file"
             : "workspace-file",

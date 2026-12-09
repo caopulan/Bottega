@@ -15,7 +15,11 @@ import {
 } from "@renaissancemind/client-runtime/state/runtime";
 import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
-import type { AssetResource, EnvironmentId } from "@renaissancemind/contracts";
+import {
+  AuthOrchestrationReadScope,
+  type AssetResource,
+  type EnvironmentId,
+} from "@renaissancemind/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -24,10 +28,17 @@ import { Atom, AsyncResult } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
+import { assetContentCacheKey } from "../lib/assetImageSource";
+import { cachedPreviewImageUri } from "../lib/previewFileCache";
 import { type AssetUrlState, deriveAssetUrlState } from "./asset-url-state";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentProjectCloneListAtom } from "./projectClones";
-import { environmentSession, usePreparedConnection } from "./session";
+import {
+  environmentSession,
+  readEnvironmentScope,
+  useEnvironmentScope,
+  usePreparedConnection,
+} from "./session";
 import { useEnvironmentPresentation } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 import { useAtomQueryRunner } from "./use-atom-query-runner";
@@ -98,6 +109,21 @@ export function useAssetUrl(
   return state._tag === "Success" ? state.url : null;
 }
 
+const cachedAttachmentImage = Atom.family((key: string) =>
+  Atom.make(Effect.promise(() => cachedPreviewImageUri(key))).pipe(Atom.setIdleTTL(0)),
+);
+const noCachedImage = Atom.make(AsyncResult.success<string | null>(null));
+
+export function useCachedAttachmentImageUri(
+  environmentId: EnvironmentId,
+  resource: Extract<AssetResource, { _tag: "attachment" }>,
+) {
+  const allowed = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const key = allowed ? assetContentCacheKey(environmentId, resource) : undefined;
+  const cached = useAtomValue(key === undefined ? noCachedImage : cachedAttachmentImage(key));
+  return AsyncResult.isInitial(cached) ? undefined : AsyncResult.getOrElse(cached, () => null);
+}
+
 /** Explicit playback and sharing must reauthorize files that may have been replaced on disk. */
 export function useRefreshAssetUrl(
   environmentId: EnvironmentId | null,
@@ -128,9 +154,30 @@ export async function refreshAssetUrl(
   resource: AssetResource,
   signal?: AbortSignal,
 ): Promise<string | null> {
+  return (await resolveAssetForPreview(environmentId, resource, signal, true))?.url ?? null;
+}
+
+export async function resolveAssetForPreview(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  signal?: AbortSignal,
+  forceRefresh = false,
+): Promise<Extract<AssetUrlState, { _tag: "Success" }> | null> {
   const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
-  if (appAtomRegistry.get(connectionAtom)._tag === "None") return null;
+  const prepared = appAtomRegistry.get(connectionAtom);
+  if (prepared._tag === "None") return null;
   const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
+  if (
+    !forceRefresh &&
+    resource._tag === "attachment" &&
+    readEnvironmentScope(environmentId, AuthOrchestrationReadScope)
+  ) {
+    const cached = appAtomRegistry.get(atom);
+    const state = assetUrlStateFromResult(cached, prepared.value.httpBaseUrl);
+    // The text reader can reuse this grant for five minutes. Leave a minute for its download.
+    if (!cached.waiting && state._tag === "Success" && state.expiresAt > Date.now() + 6 * 60_000)
+      return state;
+  }
   const result = await executeAtomQuery(appAtomRegistry, atom, {
     label: atom.label?.[0] ?? "asset url",
     refresh: true,
@@ -142,7 +189,7 @@ export async function refreshAssetUrl(
   const connection = appAtomRegistry.get(connectionAtom);
   if (connection._tag === "None") return null;
   const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
-  return state._tag === "Success" ? state.url : null;
+  return state._tag === "Success" ? state : null;
 }
 
 export interface AuthorizedAssetUrl {
@@ -171,10 +218,16 @@ class AssetUrlUnavailableError extends Schema.TaggedError<AssetUrlUnavailableErr
 const freshAssetUrlFamily = Atom.family((key: FreshAssetUrlKey) =>
   Atom.make(
     Effect.tryPromise({
-      try: async (signal) =>
-        key.environmentId === null
-          ? null
-          : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null),
+      try: async (signal) => {
+        if (key.environmentId === null) return null;
+        const asset = await resolveAssetForPreview(
+          key.environmentId,
+          key.resource,
+          signal,
+          key.revision > 0,
+        ).catch(() => null);
+        return asset?.url ?? null;
+      },
       catch: (cause) =>
         new AssetUrlUnavailableError({
           message: errorDisplayMessage(cause, m) ?? m(msg("The attachment is unavailable.")),
@@ -203,8 +256,7 @@ const noFreshAssetUrl = Atom.make(
 const noSessionGeneration = Atom.make(0);
 
 /**
- * A signed URL minted when the reader mounts, not a cached one: cached links can
- * expire while the client is suspended.
+ * Rechecks mutable files and renews attachment grants that may expire during the read.
  */
 export function useFreshAssetUrl(
   environmentId: EnvironmentId | null,

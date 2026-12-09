@@ -267,6 +267,8 @@ function FileContent(props: {
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
   readonly previewUri: string | null;
+  readonly previewResource: AssetResource | null;
+  readonly fileRevision: string | undefined;
   readonly previewFailure: AssetUrlFailureReason | null;
   readonly onRetryPreview: () => void;
   readonly videoSource: MediaVideoPreviewSource | null;
@@ -351,6 +353,9 @@ function FileContent(props: {
       <WorkspaceFileImagePreview
         accessibilityLabel={basename(props.relativePath)}
         uri={props.previewUri}
+        environmentId={props.environmentId}
+        resource={props.previewResource}
+        fileRevision={props.fileRevision}
         actionsSource={props.mediaSource}
       />
     );
@@ -1225,6 +1230,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           cwd={cwd}
           environmentId={environmentId}
           previewUri={previewUri}
+          previewResource={assetPreview.resource}
+          fileRevision={assetPreview._tag === "Success" ? assetPreview.fileRevision : undefined}
           previewFailure={assetPreview._tag === "Failure" ? assetPreview.reason : null}
           onRetryPreview={handleRetryPreview}
           videoSource={videoSource}

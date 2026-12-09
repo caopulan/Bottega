@@ -1,6 +1,7 @@
 import {
   AssetWorkspaceAssetNotFoundError,
   AuthFilesystemReadScope,
+  AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
   ThreadId,
@@ -30,6 +31,8 @@ vi.mock("@effect/atom-react", () => ({
       : AsyncResult.initial(false),
 }));
 vi.mock("./session", () => ({
+  readEnvironmentScope: (_environmentId: EnvironmentId, scope: typeof AuthOrchestrationReadScope) =>
+    state.session?.authenticated === true && state.session.scopes?.includes(scope) === true,
   environmentSession: {
     sessionStateAtom: () => ({}),
     preparedConnectionValueAtom: () => state.preparedConnectionAtom,
@@ -64,7 +67,12 @@ vi.mock("gt-react-native", async (importOriginal) => {
   return { ...gt, useMessages: () => gt.mFallback };
 });
 
-import { refreshAssetUrl, useRefreshAssetUrl, useAssetUrlState } from "./assets";
+import {
+  refreshAssetUrl,
+  resolveAssetForPreview,
+  useRefreshAssetUrl,
+  useAssetUrlState,
+} from "./assets";
 
 const environmentId = EnvironmentId.make("asset-environment");
 const threadId = ThreadId.make("asset-thread");
@@ -136,4 +144,34 @@ it("rejects with the server's error and resolves null only without a connection"
 
   state.preparedConnectionAtom = Atom.make({ _tag: "None" });
   await expect(refreshAssetUrl(environmentId, resource)).resolves.toBeNull();
+});
+
+it("reuses an authorized attachment while its URL is valid and rechecks expiring grants and mutable files", async () => {
+  state.session = { authenticated: true, scopes: [AuthOrchestrationReadScope] };
+  state.preparedConnectionAtom = Atom.make({
+    _tag: "Some",
+    value: { httpBaseUrl: "https://host.test" },
+  });
+  const attachment = { _tag: "attachment", attachmentId: "photo" } as const;
+  const grant = (relativeUrl: string, expiresAt: number) =>
+    AsyncResult.success({ relativeUrl, expiresAt });
+  const valid = grant("/existing", Number.MAX_SAFE_INTEGER);
+  state.assetQuery.mockReturnValue(Atom.make(valid));
+  state.executeQuery.mockReset().mockResolvedValue(grant("/renewed", Number.MAX_SAFE_INTEGER));
+  expect((await resolveAssetForPreview(environmentId, attachment))?.url).toBe(
+    "https://host.test/existing",
+  );
+  expect(state.executeQuery).not.toHaveBeenCalled();
+  expect((await resolveAssetForPreview(environmentId, resource))?.url).toBe(
+    "https://host.test/renewed",
+  );
+  state.assetQuery.mockReturnValue(Atom.make(grant("/expired", 1)));
+  expect((await resolveAssetForPreview(environmentId, attachment))?.url).toBe(
+    "https://host.test/renewed",
+  );
+  state.assetQuery.mockReturnValue(Atom.make(valid));
+  state.session = null;
+  expect((await resolveAssetForPreview(environmentId, attachment))?.url).toBe(
+    "https://host.test/renewed",
+  );
 });

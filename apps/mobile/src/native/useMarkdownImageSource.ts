@@ -2,6 +2,8 @@ import { resolveFilesystemReadAccess } from "@renaissancemind/client-runtime/sta
 import { useEnvironmentPresentation } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
 import { resolveMobileMarkdownMediaSource } from "../lib/markdownMediaSource";
+import { assetContentCacheKey } from "../lib/assetImageSource";
+import { cachedPreviewImageUri } from "../lib/previewFileCache";
 import { resolveAssetUrl } from "@renaissancemind/client-runtime/state/assets";
 import type { EnvironmentId, ThreadId } from "@renaissancemind/contracts";
 import type { MarkdownImageSourceResolver } from "./SelectableMarkdownText.types";
@@ -60,7 +62,9 @@ export function useMarkdownImageSource(props: {
       if (result._tag !== "Success") throw new Error("Could not authorize Markdown image");
       const uri = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
       if (uri === null) throw new Error("Markdown image URL is invalid");
-      return { uri };
+      const key = assetContentCacheKey(environmentId, media.resource, result.value.fileRevision);
+      const cached = key === undefined ? null : await cachedPreviewImageUri(key);
+      return { uri: (cached ?? uri) + media.srcFragment };
     },
     [
       captured,

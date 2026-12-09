@@ -1,7 +1,12 @@
-import { EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET, ThreadId } from "@renaissancemind/contracts";
+import {
+  EnvironmentId,
+  SOURCE_CONTROL_MEDIA_ASSET,
+  ThreadId,
+  TurnItemId,
+} from "@renaissancemind/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { assetImageCacheKey, assetImageSource } from "./assetImageSource";
+import { assetContentCacheKey, assetImageSource } from "./assetImageSource";
 
 const environmentId = EnvironmentId.make("environment-1");
 
@@ -46,6 +51,20 @@ describe("assetImageSource", () => {
     expect(left.cacheKey).not.toBe(right.cacheKey);
   });
 
+  it("reuses tool images only for the same returned content", () => {
+    const tool = {
+      _tag: "tool-output-image",
+      threadId: ThreadId.make("thread"),
+      itemId: TurnItemId.make("item"),
+      index: 0,
+    } as const;
+    const key = assetContentCacheKey(environmentId, tool, "first");
+    expect(key).toBeDefined();
+    expect(assetContentCacheKey(environmentId, tool, "second")).not.toBe(key);
+    expect(assetContentCacheKey(environmentId, { ...tool, index: 1 }, "first")).not.toBe(key);
+    expect(assetContentCacheKey(environmentId, tool)).toBeUndefined();
+  });
+
   it("keys host files by the revision the server read, and by URL without one", () => {
     const resource = {
       _tag: "media-file",
@@ -68,12 +87,18 @@ describe("assetImageSource", () => {
         "1:2:5:1000:1000",
       ),
     ).toStrictEqual({ uri: "https://host/api/assets/token-b/shot.png", cacheKey: first.cacheKey });
-    expect(assetImageCacheKey(environmentId, resource, "1:2:5:2000:2000")).not.toBe(first.cacheKey);
+    expect(assetContentCacheKey(environmentId, resource, "1:2:5:2000:2000")).not.toBe(
+      first.cacheKey,
+    );
     expect(
-      assetImageCacheKey(environmentId, { ...resource, path: "docs/other.png" }, "1:2:5:1000:1000"),
+      assetContentCacheKey(
+        environmentId,
+        { ...resource, path: "docs/other.png" },
+        "1:2:5:1000:1000",
+      ),
     ).not.toBe(first.cacheKey);
     expect(
-      assetImageCacheKey(EnvironmentId.make("environment-2"), resource, "1:2:5:1000:1000"),
+      assetContentCacheKey(EnvironmentId.make("environment-2"), resource, "1:2:5:1000:1000"),
     ).not.toBe(first.cacheKey);
     expect(
       assetImageSource(
@@ -87,7 +112,7 @@ describe("assetImageSource", () => {
   it("keys source control media by URL only when its bytes cannot change", () => {
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const key = (url: string, environment = environmentId) =>
-      assetImageCacheKey(environment, { _tag: SOURCE_CONTROL_MEDIA_ASSET, cwd: "/repo", url });
+      assetContentCacheKey(environment, { _tag: SOURCE_CONTROL_MEDIA_ASSET, cwd: "/repo", url });
     const pinned = key(`https://raw.githubusercontent.com/owner/repo/${sha}/docs/shot.png`);
 
     expect(pinned).toBeDefined();

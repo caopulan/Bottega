@@ -207,6 +207,7 @@ const AssetClaimsSchema = Schema.Union([
     threadId: ThreadId,
     itemId: TurnItemId,
     index: Schema.Number,
+    fileRevision: Schema.optional(Schema.String),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -290,9 +291,12 @@ const readToolOutputImage = Effect.fn("AssetAccess.readToolOutputImage")(functio
   const item = yield* orchestrator.getTurnItem(input);
   const image =
     item?.type === "dynamic_tool" ? toolOutputImages(item.output)[input.index] : undefined;
-  return image?.data === undefined || image.data.length > MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH
-    ? null
-    : { mimeType: image.mimeType, bytes: Buffer.from(image.data, "base64") };
+  if (image?.data === undefined || image.data.length > MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH)
+    return null;
+  const bytes = Buffer.from(image.data, "base64");
+  const digest = yield* Digest.Digest;
+  const fileRevision = yield* digest.digestHex(Digest.sha256, bytes);
+  return { mimeType: image.mimeType, bytes, fileRevision };
 });
 
 // Browsers cannot draw .icns; serve its embedded PNG.
@@ -920,8 +924,10 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         threadId: input.resource.threadId,
         itemId: input.resource.itemId,
         index: input.resource.index,
+        fileRevision: image.fileRevision,
         expiresAt,
       };
+      fileRevision = image.fileRevision;
       fileName = `image-${input.resource.index + 1}.${image.mimeType.slice("image/".length)}`;
       imageDimensions = readImageDimensions(image.bytes);
       break;
@@ -1100,7 +1106,9 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ),
       Effect.orElseSucceed(() => null),
     );
-    return image ? ({ kind: "bytes", ...image } satisfies ResolvedAsset) : null;
+    if (!image || (claims.fileRevision !== undefined && claims.fileRevision !== image.fileRevision))
+      return null;
+    return { kind: "bytes", mimeType: image.mimeType, bytes: image.bytes } satisfies ResolvedAsset;
   }
 
   if (claims.kind === "environment-theme-background") {

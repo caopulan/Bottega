@@ -11,7 +11,7 @@ import type { ImageSource } from "expo-image";
  * Content that cannot change caches under its identity, and host files under the revision the
  * server read. Anything else stays keyed by URL.
  */
-export function assetImageCacheKey(
+export function assetContentCacheKey(
   environmentId: EnvironmentId,
   resource: AssetResource,
   fileRevision?: string,
@@ -36,7 +36,16 @@ export function assetImageCacheKey(
             resource.path,
             fileRevision,
           ])}`;
-    // A tool can replace the image at its index, and nothing cheap identifies its bytes.
+    case "tool-output-image":
+      return fileRevision === undefined
+        ? undefined
+        : `t3-tool-image:${JSON.stringify([
+            environmentId,
+            resource.threadId,
+            resource.itemId,
+            resource.index,
+            fileRevision,
+          ])}`;
     default:
       return undefined;
   }
@@ -48,6 +57,6 @@ export function assetImageSource(
   uri: string,
   fileRevision?: string,
 ): ImageSource {
-  const cacheKey = assetImageCacheKey(environmentId, resource, fileRevision);
+  const cacheKey = assetContentCacheKey(environmentId, resource, fileRevision);
   return cacheKey === undefined ? { uri } : { uri, cacheKey };
 }

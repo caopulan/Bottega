@@ -1114,21 +1114,27 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     Effect.forkScoped,
   );
 
-  const foregroundResubscriptions = Option.match(wakeups, {
-    onNone: () => Stream.never,
-    onSome: (service) =>
-      service.changes.pipe(
-        Stream.tap((reason) =>
-          reason === "application-background" ? persistCommitted : Effect.void,
-        ),
-        Stream.filterEffect((reason) =>
-          SubscriptionRef.get(state).pipe(
-            Effect.map((current) =>
-              ConnectionWakeups.shouldResubscribeAfterWakeup(reason, current.status === "live"),
-            ),
+  const foregroundResubscriptions = yield* Effect.gen(function* () {
+    if (Option.isNone(wakeups)) return Stream.never;
+    // Mobile storage can wait for scrolling to stop. A foreground wake must reach the
+    // subscription even while the preceding background checkpoint is still writing.
+    const checkpoints = yield* Queue.sliding<void>(1);
+    yield* Stream.fromQueue(checkpoints).pipe(
+      Stream.runForEach(() => persistCommitted),
+      Effect.forkScoped,
+    );
+    return wakeups.value.changes.pipe(
+      Stream.tap((reason) =>
+        reason === "application-background" ? Queue.offer(checkpoints, undefined) : Effect.void,
+      ),
+      Stream.filterEffect((reason) =>
+        SubscriptionRef.get(state).pipe(
+          Effect.map((current) =>
+            ConnectionWakeups.shouldResubscribeAfterWakeup(reason, current.status === "live"),
           ),
         ),
       ),
+    );
   });
 
   // Only the first subscription after a warm live resume keeps the retained
