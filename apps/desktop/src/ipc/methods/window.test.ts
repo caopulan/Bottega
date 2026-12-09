@@ -38,6 +38,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
+  downloadFile,
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
   pickFolder,
@@ -453,6 +454,34 @@ describe("readMedia", () => {
         mimeType: "",
         data: new Uint8Array(),
       });
+    }),
+  );
+});
+
+describe("downloadFile", () => {
+  it.effect("starts a native http(s) download for the main window without fetching the body", () =>
+    Effect.gen(function* () {
+      const downloadURL = vi.fn();
+      const fetch = vi.fn();
+      const main = {
+        webContents: { id: 1, downloadURL, session: { fetch } },
+      } as unknown as Electron.BrowserWindow;
+      const download = (url: string, senderId: number) =>
+        downloadFile
+          .handler(url, { sender: { id: senderId } })
+          .pipe(
+            Effect.provide(
+              Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(main) }),
+            ),
+          );
+
+      yield* download("https://example.com/file.zip", 2);
+      yield* download("file:///etc/passwd", 1);
+      assert.strictEqual(downloadURL.mock.calls.length, 0);
+
+      yield* download("https://example.com/file.zip", 1);
+      assert.deepEqual(downloadURL.mock.calls, [["https://example.com/file.zip"]]);
+      assert.strictEqual(fetch.mock.calls.length, 0);
     }),
   );
 });

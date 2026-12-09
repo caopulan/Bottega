@@ -79,13 +79,26 @@ async function readMediaBlob(src: string): Promise<Blob> {
   return blob;
 }
 
+function clickDownload(url: string, name: string) {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+}
+
+export async function downloadAttachment(src: string, name: string): Promise<void> {
+  const desktop = typeof window === "undefined" ? undefined : window.desktopBridge;
+  if (desktop && /^https?:/i.test(src)) {
+    await desktop.downloadFile(src);
+    return;
+  }
+  clickDownload(src, name);
+}
+
 export async function downloadMedia(src: string, name: string): Promise<void> {
   const url = URL.createObjectURL(await readMediaBlob(src));
   try {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = name;
-    anchor.click();
+    clickDownload(url, name);
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }

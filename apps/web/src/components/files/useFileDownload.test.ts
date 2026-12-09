@@ -22,7 +22,7 @@ vi.mock(import("~/state/session"), async (original) => ({
   readPreparedConnection: () => ({ httpBaseUrl: "https://host.example/" }) as never,
 }));
 vi.mock("~/state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => state.createUrl }));
-vi.mock("../media/mediaContent", () => ({ downloadMedia: state.download }));
+vi.mock("../media/mediaContent", () => ({ downloadAttachment: state.download }));
 
 const environmentId = EnvironmentId.make("env");
 

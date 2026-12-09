@@ -1,8 +1,44 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { readMediaPng } from "./mediaContent";
+import { downloadAttachment, readMediaPng } from "./mediaContent";
 
 const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+it("starts a web attachment download without reading the response body", async () => {
+  using fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+  const anchor = { href: "", download: "", click: vi.fn() };
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("document", { createElement: vi.fn(() => anchor) });
+  try {
+    await downloadAttachment("https://example.com/api/assets/t/file", "large.zip");
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(anchor).toMatchObject({
+      href: "https://example.com/api/assets/t/file",
+      download: "large.zip",
+    });
+    expect(anchor.click).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("delegates desktop attachment downloads without reading them into the renderer", async () => {
+  using fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+  const downloadFile = vi.fn(async () => {});
+  const createElement = vi.fn();
+  vi.stubGlobal("window", { desktopBridge: { downloadFile } });
+  vi.stubGlobal("document", { createElement });
+  try {
+    await downloadAttachment("https://example.com/api/assets/t/file", "large.zip");
+
+    expect(downloadFile).toHaveBeenCalledWith("https://example.com/api/assets/t/file");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(createElement).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it("copies a data URL image without fetching it", async () => {
   // The desktop renderer's connect-src rejects data: URLs the way fetch rejects a CORS failure.

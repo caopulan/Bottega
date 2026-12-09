@@ -409,6 +409,24 @@ export const openExternal = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const downloadFile = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.DOWNLOAD_FILE_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.downloadFile")(function* (url, event) {
+    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (
+      event === undefined ||
+      Option.isNone(window) ||
+      window.value.webContents.id !== event.sender.id ||
+      !/^https?:$/.test(URL.parse(url)?.protocol ?? "")
+    ) {
+      return;
+    }
+    window.value.webContents.downloadURL(url);
+  }),
+});
+
 const READ_MEDIA_MAX_BYTES = 256 * 1024 * 1024;
 
 // No URL field: media URLs can carry signed query tokens.
