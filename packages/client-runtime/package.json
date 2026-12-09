@@ -367,6 +367,10 @@
       "types": "./src/state/projectGrouping.ts",
       "default": "./src/state/projectGrouping.ts"
     },
+    "./state/external-sync-alignment": {
+      "types": "./src/state/externalSyncAlignment.ts",
+      "default": "./src/state/externalSyncAlignment.ts"
+    },
     "./state/custom-project-groups": {
       "types": "./src/state/customProjectGroups.ts",
       "default": "./src/state/customProjectGroups.ts"

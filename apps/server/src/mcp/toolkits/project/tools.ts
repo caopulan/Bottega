@@ -17,6 +17,10 @@ import {
   ProjectCustomGroup,
   ProjectIconOverride,
   ProjectUpdatePayload,
+  ProjectsSyncMarkerInput,
+  ProjectsSyncMarkerResult,
+  ExternalSyncRulesMutation,
+  ExternalSyncRulesSettings,
   ProjectId,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
@@ -104,6 +108,28 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     ...ProjectUpdatePayload.fields,
   }),
 }).annotate(Tool.Destructive, true);
+const ProjectMarkerTool = Tool.make("t3_project_sync_marker", {
+  ...shared,
+  description:
+    "Refresh or exclusively create the registered project's .bottega-sync UUID. Read the project for its current syncRevision.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...ProjectsSyncMarkerInput.fields,
+  }),
+  success: ProjectsSyncMarkerResult,
+}).annotate(Tool.Destructive, true);
+
+const ExternalSyncRulesTool = Tool.make("t3_external_sync_rules", {
+  ...shared,
+  description:
+    "Read this environment's external file sync rules, or change them at the revision you read. Use the same rule ID on each member environment.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    mutation: Schema.optionalKey(ExternalSyncRulesMutation),
+  }),
+  success: ExternalSyncRulesSettings,
+}).annotate(Tool.Destructive, true);
+
 const ProjectGroupSetTool = Tool.make("t3_project_group_set", {
   ...shared,
   description:
@@ -272,6 +298,8 @@ export const ProjectToolkit = Toolkit.make(
   ProjectReadTool,
   ProjectCreateTool,
   ProjectUpdateTool,
+  ProjectMarkerTool,
+  ExternalSyncRulesTool,
   ProjectGroupSetTool,
   ProjectDeleteTool,
   ProjectCloneTool,

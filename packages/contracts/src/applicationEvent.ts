@@ -15,6 +15,9 @@ import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import type { OrchestrationV2StoredEvent } from "./orchestrationV2.ts";
 import {
+  ExternalSyncGroupId,
+  SyncIdentity,
+  SyncPolicy,
   ProjectCustomGroup,
   ProjectScript,
   ProjectTrackedFolders,
@@ -43,6 +46,10 @@ export const ApplicationProjectCreatedPayload = Schema.Struct({
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
+  syncIdentity: Schema.optional(Schema.NullOr(SyncIdentity)),
+  syncPolicy: Schema.optional(SyncPolicy),
+  syncRevision: Schema.optional(NonNegativeInt),
+  syncMarkerId: Schema.optional(Schema.NullOr(ExternalSyncGroupId)),
   defaultModelSelection: Schema.NullOr(ModelSelection),
   defaultThreadEnvMode: Schema.optional(Schema.NullOr(ThreadEnvMode)),
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -59,6 +66,10 @@ export const ApplicationProjectMetaUpdatedPayload = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
+  syncIdentity: Schema.optional(Schema.NullOr(SyncIdentity)),
+  syncPolicy: Schema.optional(SyncPolicy),
+  syncRevision: Schema.optional(NonNegativeInt),
+  syncMarkerId: Schema.optional(Schema.NullOr(ExternalSyncGroupId)),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   // Absent = leave unchanged; null = clear the override.
   defaultThreadEnvMode: Schema.optional(Schema.NullOr(ThreadEnvMode)),

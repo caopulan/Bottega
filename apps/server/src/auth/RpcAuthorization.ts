@@ -69,6 +69,12 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
+  [WS_METHODS.filesystemFingerprint]: AuthFilesystemReadScope,
+  [WS_METHODS.shellOpenSyncedFile]: AuthOrchestrationOperateScope,
+  [WS_METHODS.filesystemPrepareTemporaryCopy]: AuthFilesystemWriteScope,
+  [WS_METHODS.shellOpenTemporaryCopy]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsSyncMarker]: AuthOrchestrationOperateScope,
+  [WS_METHODS.serverListExternalSyncRules]: AuthSettingsWriteScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -339,7 +345,7 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
-const requiredScopesForRpcCall = (
+export const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {

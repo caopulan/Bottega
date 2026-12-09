@@ -117,6 +117,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           mode === "web" ? undefined : "desktop-managed",
         );
         expect(descriptor.capabilities).toMatchObject({
+          externalSyncV1: true,
+          externalSyncRootRulesV1: true,
+          externalSyncMarkerV1: true,
+          fileFingerprintV1: true,
+          verifiedLocalOpenV1: true,
+          temporaryFileCopyV1: true,
           settledWorktreeCleanup: true,
           storageCleanupRun: true,
           projectWorktreeCleanup: true,

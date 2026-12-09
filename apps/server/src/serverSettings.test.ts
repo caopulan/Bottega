@@ -149,6 +149,56 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect(
+    "persists external root rules under the write lock without leaking roots in ordinary settings",
+    () =>
+      Effect.gen(function* () {
+        const settings = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const id = "11111111-1111-4111-8111-111111111111";
+        const rootPath = path.join(config.stateDir, "private-root");
+        const rules = {
+          expectedRevision: 0,
+          markersEnabled: true,
+          upserts: { [id]: { label: "NAS", rootPath } },
+        };
+        const a = yield* settings.updateSettings({ externalSyncRulesMutation: rules });
+        const conflict = yield* Effect.result(
+          settings.updateSettings({ externalSyncRulesMutation: rules }),
+        );
+        assert.strictEqual(conflict._tag, "Failure");
+        const stored = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.deepEqual(stored.externalSyncRules, a.externalSyncRules);
+        assert.deepEqual(
+          ServerSettingsModule.redactServerSettingsForClient(a, { secretReferences: true })
+            .externalSyncRules,
+          { revision: 0, markersEnabled: false, roots: {} },
+        );
+        assert.strictEqual(
+          (yield* Effect.result(
+            settings.updateSettings({
+              externalSyncRulesMutation: {
+                expectedRevision: 1,
+                upserts: { [id]: { label: "bad", rootPath: "relative/path" } },
+              },
+            }),
+          ))._tag,
+          "Failure",
+        );
+        const cleaned = yield* settings.updateSettings({
+          externalSyncRulesMutation: { expectedRevision: 1, removeIds: [id] },
+        });
+        assert.deepEqual(cleaned.externalSyncRules, {
+          revision: 2,
+          markersEnabled: true,
+          roots: {},
+        });
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

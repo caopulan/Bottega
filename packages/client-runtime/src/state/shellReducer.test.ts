@@ -1,3 +1,4 @@
+import { ExternalSyncGroupId } from "@renaissancemind/contracts";
 import { ProjectId, ThreadId, type ThreadPullRequestLink } from "@renaissancemind/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -47,6 +48,43 @@ describe("applyShellStreamEvent", () => {
       expect(next.snapshotSequence).toBe(4);
       expect(next.projects[0]?.title).toBe(v2Project.title);
     }
+  });
+
+  it("keeps Git enrichment and explicit unlink independent across omitted fields and stale snapshots", () => {
+    const groupId = ExternalSyncGroupId.make("11111111-1111-4111-8111-111111111111");
+    const bound = {
+      ...v2Project,
+      syncRevision: 1,
+      syncIdentity: { id: groupId, source: "project_binding" as const },
+    };
+    const initial = { ...v2ShellSnapshot, projects: [bound] };
+    const renamed = applyShellStreamEvent(initial, {
+      kind: "project.updated",
+      sequence: 2,
+      project: { ...v2Project, title: "Renamed" },
+    });
+    expect(renamed.projects[0]?.syncIdentity).toEqual(bound.syncIdentity);
+    const cleared = applyShellStreamEvent(renamed, {
+      kind: "project.updated",
+      sequence: 3,
+      project: {
+        ...v2Project,
+        syncRevision: 2,
+        syncIdentity: null,
+        syncPolicy: { kind: "disabled" },
+      },
+    });
+    const enriched = mergeShellSnapshotProjects(
+      cleared,
+      { ...initial, projects: [{ ...bound, repositoryIdentity }] },
+      { resolvedRepositoryIdentityRoots: [bound.workspaceRoot] },
+    );
+    expect(enriched.projects[0]).toMatchObject({
+      syncIdentity: null,
+      syncPolicy: { kind: "disabled" },
+      syncRevision: 2,
+      repositoryIdentity,
+    });
   });
 
   it("keeps prior repositoryIdentity when a delta arrives with null identity", () => {

@@ -1,5 +1,8 @@
+import { requireEnvironmentScope, failEnvironmentInvalidRequest } from "./auth/http.ts";
+import { WorkspaceFileSystem } from "./workspace/WorkspaceFileSystem.ts";
 import * as Mime from "effect/http/Mime";
 import {
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
@@ -638,6 +641,32 @@ export const layerAssetRoute = HttpRouter.add(
     );
   }),
   SIGNED_URL_ROUTE_OPTIONS,
+);
+
+export const layerTemporaryCopyUpload = HttpApiBuilder.group(
+  EnvironmentHttpApi,
+  "filesystem",
+  Effect.fnUntraced(function* (handlers) {
+    const workspace = yield* WorkspaceFileSystem;
+    return handlers.handleRaw(
+      "uploadTemporaryCopy",
+      Effect.fn("environment.filesystem.uploadTemporaryCopy")(function* ({ params, request }) {
+        const session = yield* requireEnvironmentScope(AuthFilesystemWriteScope);
+        yield* (
+          params.part === "abort"
+            ? workspace.cancelTemporaryCopy(session.sessionId, params.copyId)
+            : workspace.uploadTemporaryCopy(
+                session.sessionId,
+                params.copyId,
+                params.offset,
+                params.part === "final",
+                request.stream,
+              )
+        ).pipe(Effect.catch(() => failEnvironmentInvalidRequest("invalid_command")));
+        return HttpServerResponse.empty();
+      }),
+    );
+  }),
 );
 
 export const layerAttachmentUploadRoute = HttpRouter.add(

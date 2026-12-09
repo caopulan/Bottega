@@ -1,3 +1,4 @@
+import { initialExternalSyncState } from "../project/externalSyncIdentity.ts";
 import {
   type ManagedPolicyDocument,
   type OrchestrationV2ThreadShell,
@@ -78,6 +79,7 @@ export const layerTaskFoldersWithGit = (
     projectId: taskFoldersTestProjectId,
     title: "Shop",
     hasCustomTitle: false,
+    externalSync: initialExternalSyncState,
     defaultModelSelection: null,
     defaultThreadEnvMode: null,
     autoPull: false,

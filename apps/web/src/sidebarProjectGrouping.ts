@@ -6,9 +6,11 @@ import type {
 import {
   buildProjectGroups,
   derivePhysicalProjectKey,
+  isExternalSyncProjectGroupKey,
   isPickableProjectMember,
   resolveScratchProjectScopeKey,
   selectGroupDefaultProject,
+  type EffectiveSidebarProjectGroupingMode,
   type ProjectGroupingSettings,
 } from "@renaissancemind/client-runtime/state/project-grouping";
 import { msg } from "gt-react";
@@ -22,15 +24,41 @@ export const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, st
   separate: msg("Keep separate", { $context: "sidebar project grouping mode" }),
 };
 
-export function withProjectGroupingOverride(
-  overrides: Readonly<Record<string, SidebarProjectGroupingMode>> | undefined,
+export const EFFECTIVE_PROJECT_GROUPING_MODE_LABELS: Record<
+  EffectiveSidebarProjectGroupingMode,
+  string
+> = {
+  ...PROJECT_GROUPING_MODE_LABELS,
+  external_sync: msg("External file sync", { $context: "sidebar project grouping mode" }),
+};
+
+export function withEffectiveProjectGroupingOverride(
+  current: {
+    readonly sidebarProjectGroupingOverrides?: Readonly<Record<string, SidebarProjectGroupingMode>>;
+    readonly sidebarExternalSyncOverrides?: Readonly<Record<string, boolean>>;
+  },
   overrideKey: string,
-  selection: SidebarProjectGroupingMode | "inherit",
-): Record<string, SidebarProjectGroupingMode> {
-  const next = { ...overrides };
-  if (selection === "inherit") delete next[overrideKey];
-  else next[overrideKey] = selection;
-  return next;
+  selection: EffectiveSidebarProjectGroupingMode | "inherit",
+): {
+  readonly sidebarProjectGroupingOverrides: Record<string, SidebarProjectGroupingMode>;
+  readonly sidebarExternalSyncOverrides: Record<string, boolean>;
+} {
+  const nextBase = { ...current.sidebarProjectGroupingOverrides };
+  const nextExternal = { ...current.sidebarExternalSyncOverrides };
+  if (selection === "inherit") {
+    delete nextBase[overrideKey];
+    delete nextExternal[overrideKey];
+  } else if (selection === "external_sync") {
+    delete nextBase[overrideKey];
+    nextExternal[overrideKey] = true;
+  } else {
+    nextBase[overrideKey] = selection;
+    delete nextExternal[overrideKey];
+  }
+  return {
+    sidebarProjectGroupingOverrides: nextBase,
+    sidebarExternalSyncOverrides: nextExternal,
+  };
 }
 
 export type EnvironmentPresence = "local-only" | "remote-only" | "mixed";
@@ -50,6 +78,7 @@ export interface SidebarProjectSnapshot extends Project {
   memberProjects: readonly SidebarProjectGroupMember[];
   memberProjectRefs: readonly ScopedProjectRef[];
   remoteEnvironmentLabels: readonly string[];
+  isExternalSyncGroup?: boolean;
   pinned: boolean;
   archived: boolean;
 }
@@ -211,6 +240,7 @@ export function buildSidebarProjectSnapshots(
       memberProjects: members,
       memberProjectRefs: group.memberProjectRefs,
       remoteEnvironmentLabels,
+      isExternalSyncGroup: isExternalSyncProjectGroupKey(group.key),
       pinned: group.pinned,
       archived: group.archived,
     };

@@ -67,6 +67,9 @@ import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPre
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
+import { ExternalSyncInlineBanner } from "./ExternalSyncAlignmentUI";
+import { cancelSyncedOpenForFile } from "~/externalSync/externalSyncOpenStore";
+import { useSyncedLocalOpenTarget } from "~/externalSync/useSyncedLocalOpen";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -1340,6 +1343,11 @@ function FilePreviewPanelContent({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const remoteOpenState = useRemoteOpenState(environmentId);
+  const syncedLocalOpenTarget = useSyncedLocalOpenTarget({
+    environmentId,
+    projectId: projectId ?? null,
+    workspaceRoot: cwd,
+  });
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
   const previewAvailable = usePreviewAvailable(environmentId);
@@ -1676,6 +1684,13 @@ function FilePreviewPanelContent({
     })();
   };
 
+  const previewThreadId = threadRef?.threadId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching files cancels only this preview's pending external open.
+  useEffect(
+    () => () => cancelSyncedOpenForFile(environmentId, previewThreadId, absolutePath),
+    [environmentId, previewThreadId, absolutePath],
+  );
+
   if (attachment === undefined && !canReadFiles) {
     if (fileAccess.isPending) {
       return (
@@ -1720,7 +1735,8 @@ function FilePreviewPanelContent({
           {absolutePath &&
           (environmentId === primaryEnvironmentId ||
             environmentId === hostEnvironmentId ||
-            remoteOpenState.mode !== "local-exec") ? (
+            remoteOpenState.mode !== "local-exec" ||
+            syncedLocalOpenTarget !== null) ? (
             <OpenInPicker
               environmentId={environmentId}
               keybindings={keybindings}
@@ -1730,6 +1746,24 @@ function FilePreviewPanelContent({
               openInCwdIsFile={file.isFile}
               compact
               fileManagerAction={fileManagerAction}
+              syncedOpen={
+                file.isFile && attachment === undefined
+                  ? {
+                      projectId: projectId ?? null,
+                      workspaceRoot: cwd,
+                      sourceContext: threadRef
+                        ? { kind: "thread", threadId: threadRef.threadId }
+                        : draft
+                          ? { kind: "draft", cwd }
+                          : { kind: "project" },
+                      filePath: absolutePath,
+                      displayName: relativePath?.split(/[\\/]/).at(-1) ?? absolutePath,
+                      ...(downloadFile
+                        ? { onFallbackDownload: () => downloadFile(cwd, absolutePath) }
+                        : {}),
+                    }
+                  : null
+              }
             />
           ) : null}
           {canToggleRendered && renderedMode ? (
@@ -1806,6 +1840,7 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
       ) : null}
+      <ExternalSyncInlineBanner environmentId={environmentId} filePath={absolutePath} />
       {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>

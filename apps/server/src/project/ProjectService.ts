@@ -1,4 +1,9 @@
 import {
+  type FilesystemFingerprintInput,
+  type ProjectsSyncMarkerInput,
+  type ProjectsSyncMarkerResult,
+  type SyncPolicy,
+  type ExternalSyncGroupId,
   CommandId,
   type OrchestrationProjectShell,
   PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH,
@@ -15,6 +20,14 @@ import {
 } from "@renaissancemind/contracts";
 import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
+import * as Semaphore from "effect/Semaphore";
+import {
+  inspectSyncMarker,
+  resolveSyncIdentity,
+  sameSyncState,
+  initialExternalSyncState,
+  type ExternalSyncState,
+} from "./externalSyncIdentity.ts";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import { isWslSharePath, normalizeProjectPathForComparison } from "@renaissancemind/shared/path";
@@ -57,6 +70,8 @@ import {
   projectFolders,
   sameProjectFolders,
 } from "../workspace/WorkspaceFolders.ts";
+import { ServerConfig } from "../config.ts";
+import { scratchFolderRoot } from "./ManagedProjectFolders.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
@@ -166,9 +181,30 @@ export type ProjectServiceError =
   | ProjectInvalidError
   | ProjectOperationError;
 
+type SyncFileLocation =
+  | {
+      readonly workspaceRoot: string;
+      readonly cwd: string;
+      readonly trackedFolders: readonly ProjectTrackedFolder[];
+    }
+  | { readonly reason: "sync_mismatch" | "worktree" };
+
 export class ProjectService extends Context.Service<
   ProjectService,
   {
+    readonly syncFileLocation: (
+      input: FilesystemFingerprintInput,
+    ) => Effect.Effect<SyncFileLocation, ProjectServiceError>;
+    readonly withCurrentSyncMember: <A, E, R>(
+      input: FilesystemFingerprintInput,
+      use: (workspaceRoot: string) => Effect.Effect<A, E, R>,
+    ) => Effect.Effect<Option.Option<A>, ProjectServiceError | E, R>;
+    readonly syncMarker: (
+      input: ProjectsSyncMarkerInput,
+    ) => Effect.Effect<ProjectsSyncMarkerResult, ProjectServiceError>;
+    readonly reconcileExternalSyncRules: (
+      verifyMarkers: boolean,
+    ) => Effect.Effect<void, ProjectServiceError>;
     readonly create: (input: ProjectCreateInput) => Effect.Effect<Project, ProjectServiceError>;
     readonly bootstrap: (
       input: ProjectBootstrapInput,
@@ -240,12 +276,22 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const scratchRoot = scratchFolderRoot((yield* ServerConfig).baseDir, path);
+  const isScratch = (workspaceRoot: string) => path.relative(scratchRoot, workspaceRoot) === "";
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const runner = yield* ProcessRunner.ProcessRunner.pipe(Effect.provide(ProcessRunner.layer));
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
   );
   const scope = yield* Effect.scope;
+  const syncCommandId = idAllocator.allocate
+    .command({ fixtureName: "project", commandName: "external-sync-refresh" })
+    .pipe(
+      Effect.mapError(
+        (cause) => new ProjectOperationError({ operation: "dispatch-project-command", cause }),
+      ),
+    );
+  const syncRegistryLock = yield* Semaphore.make(1);
   const projectLocks = yield* KeyedLock.make<ProjectId>();
   const workspaceLocks = yield* KeyedLock.make<string>();
 
@@ -254,6 +300,9 @@ export const make = Effect.gen(function* () {
     enrichment: ProjectEnrichmentService.ProjectEnrichment | null,
   ): Project => ({
     id: row.projectId,
+    syncIdentity: row.externalSync.effective,
+    syncRevision: row.externalSync.revision,
+    syncPolicy: row.externalSync.policy,
     title: row.title,
     workspaceRoot: row.workspaceRoot,
     repositoryIdentity: enrichment?.repositoryIdentity ?? null,
@@ -668,6 +717,227 @@ export const make = Effect.gen(function* () {
           ),
         );
 
+  const readSyncRules = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.externalSyncRules),
+    Effect.mapError((cause) => new ProjectOperationError({ operation: "read-project", cause })),
+  );
+  const inspectMarker = (root: string, request?: ProjectsSyncMarkerInput) =>
+    Effect.tryPromise({
+      try: () => inspectSyncMarker(root, request),
+      catch: (cause) =>
+        new ProjectOperationError({ operation: "read-project", workspaceRoot: root, cause }),
+    });
+
+  const resolveState = Effect.fn("ProjectService.resolveExternalSync")(function* (
+    root: string,
+    previous: ExternalSyncState,
+    policy: SyncPolicy,
+    marker: ExternalSyncGroupId | null,
+    verifyMarker: boolean,
+    moved = false,
+  ) {
+    if (isScratch(root)) {
+      if (policy.kind === "bound")
+        return yield* new ProjectInvalidError({
+          detail: "The scratch project cannot join an external sync group.",
+        });
+      const state = { ...initialExternalSyncState, policy, revision: previous.revision };
+      return !moved && sameSyncState(state, previous)
+        ? previous
+        : { ...state, revision: previous.revision + 1 };
+    }
+    const rules = yield* readSyncRules;
+    const markerId =
+      verifyMarker && rules.markersEnabled ? (yield* inspectMarker(root)).markerId : marker;
+    const state = {
+      revision: previous.revision,
+      policy,
+      markerId,
+      effective: resolveSyncIdentity(root, policy, markerId, rules),
+    };
+    return moved || !sameSyncState(state, previous)
+      ? { ...state, revision: previous.revision + 1 }
+      : previous;
+  });
+  const syncMarker: ProjectService["Service"]["syncMarker"] = Effect.fn(
+    "ProjectService.syncMarker",
+  )(function* (input) {
+    const command = {
+      type: "project.meta.update",
+      commandId: yield* syncCommandId,
+      projectId: input.projectId,
+    } as const;
+    let result: ProjectsSyncMarkerResult | undefined;
+    yield* commit(
+      command,
+      Effect.fnUntraced(function* (current) {
+        if (current?.deletedAt !== null)
+          return yield* new ProjectNotFoundError({ projectId: input.projectId });
+        if (isScratch(current.workspaceRoot))
+          return yield* new ProjectInvalidError({
+            projectId: input.projectId,
+            detail: "The scratch project cannot use an external sync marker.",
+          });
+        const previous = current.externalSync;
+        if (input.expectedRevision !== previous.revision) {
+          if (
+            input.action === "create" &&
+            input.id !== undefined &&
+            input.id === previous.markerId
+          ) {
+            const existing = yield* inspectMarker(current.workspaceRoot);
+            if (existing.markerId === input.id) {
+              result = { ...existing, syncRevision: previous.revision };
+              return null;
+            }
+          }
+          return yield* new ProjectInvalidError({
+            projectId: input.projectId,
+            detail: "The external sync configuration changed. Refresh the project and try again.",
+          });
+        }
+        const marker = yield* inspectMarker(current.workspaceRoot, input);
+        const state = yield* resolveState(
+          current.workspaceRoot,
+          previous,
+          previous.policy,
+          marker.markerId,
+          false,
+        );
+        result = { ...marker, syncRevision: state.revision };
+        return state === previous ? null : { ...command, externalSync: state };
+      }),
+    );
+    if (result === undefined)
+      return yield* new ProjectNotFoundError({ projectId: input.projectId });
+    return result;
+  });
+
+  const sameMember = (
+    row: ProjectStore.ProjectRow | undefined,
+    input: FilesystemFingerprintInput,
+  ) =>
+    row?.archivedAt === null &&
+    row.externalSync.effective?.id === input.expectedSyncId &&
+    row.externalSync.revision === input.expectedSyncRevision;
+
+  const withCurrentSyncMember: ProjectService["Service"]["withCurrentSyncMember"] = (input, use) =>
+    projectLocks.withLock(
+      input.target.projectId,
+      Effect.gen(function* () {
+        const row = Option.getOrUndefined(yield* readRow(input.target.projectId));
+        if (!row || !sameMember(row, input)) return Option.none();
+        const state = row.externalSync;
+        if (
+          state.policy.kind === "inherit" &&
+          resolveSyncIdentity(row.workspaceRoot, state.policy, state.markerId, yield* readSyncRules)
+            ?.id !== input.expectedSyncId
+        )
+          return Option.none();
+        return Option.some(yield* use(row.workspaceRoot));
+      }),
+    );
+
+  const syncFileLocation: ProjectService["Service"]["syncFileLocation"] = Effect.fn(
+    "ProjectService.syncFileLocation",
+  )(function* (input) {
+    const { target } = input;
+    const row = Option.getOrUndefined(yield* readRow(target.projectId));
+    const mismatch = { reason: "sync_mismatch" } as const;
+    if (!row || !sameMember(row, input)) return mismatch;
+    let cwd = row.workspaceRoot;
+    if (target.kind === "source" && target.context.kind === "draft") cwd = target.context.cwd;
+    if (target.kind === "source" && target.context.kind === "thread") {
+      const thread = yield* threadProjections.getThreadShell(target.context.threadId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectOperationError({
+              operation: "read-project",
+              projectId: target.projectId,
+              cause,
+            }),
+        ),
+      );
+      if (!thread || thread.projectId !== row.projectId) return mismatch;
+      if (thread.worktreePath !== null) {
+        cwd = thread.worktreePath;
+        if (
+          thread.branch !== null &&
+          !isWithinRoot(path, cwd, row.workspaceRoot) &&
+          !row.trackedFolders.some((folder) => isWithinRoot(path, cwd, folder.path))
+        )
+          return { reason: "worktree" } as const;
+      }
+    }
+    const state = row.externalSync;
+    if (state.policy.kind === "inherit") {
+      const rules = yield* readSyncRules;
+      if (
+        resolveSyncIdentity(row.workspaceRoot, state.policy, state.markerId, rules)?.id !==
+        input.expectedSyncId
+      )
+        return mismatch;
+      if (rules.markersEnabled && input.read.kind === "sha256") {
+        const refreshed = yield* syncMarker({
+          projectId: row.projectId,
+          action: "refresh",
+          expectedRevision: input.expectedSyncRevision,
+        }).pipe(Effect.option);
+        if (Option.isNone(refreshed) || refreshed.value.syncRevision !== input.expectedSyncRevision)
+          return mismatch;
+      }
+    }
+    return { workspaceRoot: row.workspaceRoot, cwd, trackedFolders: row.trackedFolders };
+  });
+
+  const reconcileExternalSyncRules: ProjectService["Service"]["reconcileExternalSyncRules"] =
+    Effect.fn("ProjectService.reconcileExternalSyncRules")(function* (verifyMarkers) {
+      const rules = yield* readSyncRules;
+      const rows = yield* projects
+        .list({ storedExternalSyncOnly: !verifyMarkers && Object.keys(rules.roots).length === 0 })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ProjectOperationError({ operation: "list-projects", cause }),
+          ),
+        );
+      for (const row of rows) {
+        if (row.externalSync.policy.kind !== "inherit") continue;
+        const candidate = resolveSyncIdentity(
+          row.workspaceRoot,
+          row.externalSync.policy,
+          row.externalSync.markerId,
+          rules,
+        );
+        if (
+          (!verifyMarkers || !rules.markersEnabled) &&
+          candidate?.id === row.externalSync.effective?.id &&
+          candidate?.source === row.externalSync.effective?.source
+        )
+          continue;
+        const projectId = row.projectId;
+        const command = {
+          type: "project.meta.update",
+          commandId: yield* syncCommandId,
+          projectId,
+        } as const;
+        yield* commit(
+          command,
+          Effect.fnUntraced(function* (current) {
+            if (current?.deletedAt !== null) return null;
+            const previous = current.externalSync;
+            const state = yield* resolveState(
+              current.workspaceRoot,
+              previous,
+              previous.policy,
+              previous.markerId,
+              verifyMarkers && previous.policy.kind === "inherit",
+            );
+            return state === previous ? null : { ...command, externalSync: state };
+          }),
+        );
+      }
+    }, syncRegistryLock.withPermits(1));
+
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
       yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
@@ -682,23 +952,35 @@ export const make = Effect.gen(function* () {
         workspaceRoot,
         input.trackedFolders ?? [],
       );
-      yield* commit(
-        {
-          type: "project.create",
-          commandId: input.commandId,
-          projectId: input.projectId,
-          title: input.title,
-          workspaceRoot,
-          ...(input.defaultModelSelection === undefined
-            ? {}
-            : { defaultModelSelection: input.defaultModelSelection }),
-          ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
-          trackedFolders,
-        },
-        undefined,
-        saveProjectSettings(input.projectId, {
-          scripts: input.scripts,
-          defaultModelSelection: input.defaultModelSelection,
+      yield* syncRegistryLock.withPermits(1)(
+        Effect.gen(function* () {
+          const externalSync = yield* resolveState(
+            workspaceRoot,
+            initialExternalSyncState,
+            initialExternalSyncState.policy,
+            null,
+            true,
+          );
+          yield* commit(
+            {
+              type: "project.create",
+              ...(externalSync !== initialExternalSyncState ? { externalSync } : {}),
+              commandId: input.commandId,
+              projectId: input.projectId,
+              title: input.title,
+              workspaceRoot,
+              ...(input.defaultModelSelection === undefined
+                ? {}
+                : { defaultModelSelection: input.defaultModelSelection }),
+              ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+              trackedFolders,
+            },
+            undefined,
+            saveProjectSettings(input.projectId, {
+              scripts: input.scripts,
+              defaultModelSelection: input.defaultModelSelection,
+            }),
+          );
         }),
       );
       yield* projectEnrichment.invalidate([workspaceRoot]);
@@ -787,6 +1069,27 @@ export const make = Effect.gen(function* () {
             }
           }
           const root = command.workspaceRoot ?? current.workspaceRoot;
+          const previous = current.externalSync;
+          const moved = root !== current.workspaceRoot;
+          const policy = input.externalSyncChange?.policy ?? previous.policy;
+          const state =
+            moved || input.externalSyncChange
+              ? yield* resolveState(
+                  root,
+                  previous,
+                  policy,
+                  moved ? null : previous.markerId,
+                  policy.kind === "inherit",
+                  moved,
+                )
+              : previous;
+          const resolved = {
+            ...command,
+            ...(input.externalSyncChange
+              ? { expectedSyncRevision: input.externalSyncChange.expectedRevision }
+              : {}),
+            ...(state !== previous ? { externalSync: state } : {}),
+          };
           // Moving the project's folder re-checks the folders it keeps tracking.
           const untracked = new Set(
             (input.untrackFolders ?? []).map((entry) => path.resolve(entry)),
@@ -798,7 +1101,7 @@ export const make = Effect.gen(function* () {
             tracking.length === 0 &&
             root === current.workspaceRoot
           )
-            return command;
+            return resolved;
           const listed: ReadonlyArray<ProjectTrackedFolder> =
             input.trackedFolders ?? current.trackedFolders;
           const kept = listed.filter(
@@ -816,7 +1119,7 @@ export const make = Effect.gen(function* () {
             ],
             current.trackedFolders,
           );
-          return { ...command, trackedFolders };
+          return { ...resolved, trackedFolders };
         }),
         saveProjectSettings(input.projectId, input),
         input.workspaceRepair,
@@ -1241,6 +1544,10 @@ export const make = Effect.gen(function* () {
   });
 
   return ProjectService.of({
+    syncMarker,
+    reconcileExternalSyncRules,
+    syncFileLocation,
+    withCurrentSyncMember,
     create,
     bootstrap,
     update,

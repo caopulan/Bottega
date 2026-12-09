@@ -1099,6 +1099,7 @@ function useChatMarkdownState(
             : undefined
         }
         revealLabel={revealInFileManagerLabel}
+        workspaceRoot={cwd}
         onDownload={
           downloadFile && cwd && !isAppBundle
             ? () =>

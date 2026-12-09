@@ -4,7 +4,9 @@ import {
   buildRemoteOpenUrl,
   EditorId,
   type EnvironmentId,
+  type ProjectId,
   type ResolvedKeybindingsConfig,
+  type SyncFileSourceContext,
 } from "@renaissancemind/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useRef } from "react";
@@ -23,6 +25,11 @@ import {
 } from "../../remoteOpen";
 import { useEnvironment } from "../../state/environments";
 import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import { Spinner } from "../ui/spinner";
+import {
+  useSyncedLocalOpenAction,
+  useSyncedLocalOpenTarget,
+} from "~/externalSync/useSyncedLocalOpen";
 
 import { Group, GroupSeparator } from "../ui/group";
 import {
@@ -72,6 +79,15 @@ function getOpenInIconClass(kind: OpenInOption["kind"]) {
   return cn(kind === "brand" ? "text-foreground opacity-100" : "text-muted-foreground");
 }
 
+export interface OpenInPickerSyncedOpenContext {
+  readonly projectId?: ProjectId | null;
+  readonly workspaceRoot?: string | null;
+  readonly sourceContext: SyncFileSourceContext;
+  readonly filePath: string;
+  readonly displayName: string;
+  readonly onFallbackDownload?: () => void;
+}
+
 export const OpenInPicker = memo(function OpenInPicker({
   environmentId,
   keybindings,
@@ -83,6 +99,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   enableShortcut = true,
   displayMode = "toolbar",
   fileManagerAction = "open",
+  syncedOpen,
 }: {
   environmentId: EnvironmentId;
   keybindings: ResolvedKeybindingsConfig;
@@ -94,6 +111,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   enableShortcut?: boolean;
   displayMode?: "toolbar" | "panel";
   fileManagerAction?: FileManagerAction;
+  syncedOpen?: OpenInPickerSyncedOpenContext | null;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -102,15 +120,34 @@ export const OpenInPicker = memo(function OpenInPicker({
   const panelAnchorRef = useRef<HTMLDivElement | null>(null);
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
+  const syncedTarget = useSyncedLocalOpenTarget({
+    environmentId: openInCwdIsFile && syncedOpen ? environmentId : null,
+    projectId: syncedOpen?.projectId ?? null,
+    workspaceRoot: syncedOpen?.workspaceRoot ?? null,
+  });
+  const syncedAction = useSyncedLocalOpenAction(syncedTarget);
+  const useSyncedLocal =
+    openInCwdIsFile &&
+    syncedOpen != null &&
+    syncedTarget !== null &&
+    syncedTarget.serverSupported &&
+    remote.mode !== "local-exec";
+  const isCheckingSynced =
+    useSyncedLocal && syncedOpen != null && syncedAction.isCheckingForPath(syncedOpen.filePath);
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isHostEditorDenied = remote.mode === "local-exec" && !canOperateHost;
-  const canOpenEditor = remote.mode !== "remote-unavailable" && !isHostEditorDenied;
-  const [menuOpen, setMenuOpen] = useComposerMenuState(isHostEditorDenied);
+  const canOpenEditor =
+    useSyncedLocal || (remote.mode !== "remote-unavailable" && !isHostEditorDenied);
+  const [menuOpen, setMenuOpen] = useComposerMenuState(isHostEditorDenied && !useSyncedLocal);
   const remoteCapableEditors = useRemoteCapableEditors();
   const [remoteHintSeen, markRemoteHintSeen] = useRemoteOpenHint();
   const environmentLabel = useEnvironment(environmentId)?.label ?? null;
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
-  const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
+  const effectiveEditors = useSyncedLocal
+    ? syncedTarget.localAvailableEditors
+    : remote.mode === "local-exec"
+      ? availableEditors
+      : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
   const isEditorUnavailable = (editor: EditorId | null) =>
     editor === "file-manager" && fileManagerAction === "unavailable";
@@ -119,6 +156,35 @@ export const OpenInPicker = memo(function OpenInPicker({
     if (!openInCwd) return false;
     const editor = editorId ?? preferredEditor;
     if (!editor || isEditorUnavailable(editor)) return false;
+    if (useSyncedLocal && syncedOpen) {
+      const opened = syncedAction.openSynced({
+        sourceContext: syncedOpen.sourceContext,
+        filePath: syncedOpen.filePath,
+        displayName: syncedOpen.displayName,
+        editor,
+        ...(fileManagerAction === "reveal" && editor === "file-manager" ? { reveal: true } : {}),
+        ...(syncedOpen.onFallbackDownload
+          ? { onFallbackDownload: syncedOpen.onFallbackDownload }
+          : {}),
+        ...(remote.mode === "remote-links"
+          ? {
+              onFallbackRemoteEditor: () => {
+                const fallbackEditor = remoteCapableEditors[0];
+                if (!fallbackEditor) return;
+                const url = buildRemoteOpenUrl({
+                  editor: fallbackEditor,
+                  ...remote.host,
+                  absolutePath: openInCwd,
+                  isFile: true,
+                });
+                if (url !== undefined) void openRemoteEditorUrl(url);
+              },
+            }
+          : {}),
+      });
+      if (opened) setPreferredEditor(editor);
+      return opened;
+    }
     if (remote.mode === "remote-unavailable") return false;
     if (remote.mode === "remote-links") {
       const url = buildRemoteOpenUrl({
@@ -157,14 +223,21 @@ export const OpenInPicker = memo(function OpenInPicker({
   const backgroundThread = use(BackgroundThreadContext);
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
-  const primaryLabel = isPanel
-    ? primaryOption
-      ? gt("Open in {editor}", { editor: primaryOption.label })
-      : gt("Open in editor")
-    : gt("Open", { $context: "verb, opens the project in the preferred editor" });
+  const primaryLabel = isCheckingSynced
+    ? gt("Verifying…")
+    : useSyncedLocal
+      ? isPanel && primaryOption
+        ? gt("Open locally in {editor}", { editor: primaryOption.label })
+        : gt("Open locally")
+      : isPanel
+        ? primaryOption
+          ? gt("Open in {editor}", { editor: primaryOption.label })
+          : gt("Open in editor")
+        : gt("Open", { $context: "verb, opens the project in the preferred editor" });
 
-  const unavailableReason =
-    remote.mode === "remote-unavailable"
+  const unavailableReason = useSyncedLocal
+    ? null
+    : remote.mode === "remote-unavailable"
       ? environmentLabel !== null
         ? gt("No SSH route to {environment}", { environment: environmentLabel })
         : gt("No SSH route to this machine")
@@ -257,7 +330,11 @@ export const OpenInPicker = memo(function OpenInPicker({
     );
   }
 
-  const primaryControlLabel = compact ? gt("Open file in preferred editor") : primaryLabel;
+  const primaryControlLabel = useSyncedLocal
+    ? gt("Verify SHA-256 and open locally")
+    : compact
+      ? gt("Open file in preferred editor")
+      : primaryLabel;
   const primaryControl = (
     <ThreadDetailsControl
       aria-label={primaryControlLabel}
@@ -268,7 +345,11 @@ export const OpenInPicker = memo(function OpenInPicker({
       part="primary"
       panel={isPanel}
       disabled={
-        !preferredEditor || !openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)
+        isCheckingSynced ||
+        !preferredEditor ||
+        !openInCwd ||
+        !canOpenEditor ||
+        isEditorUnavailable(preferredEditor)
       }
       {...(enableShortcut && !backgroundThread ? { [OPEN_FAVORITE_EDITOR_ATTRIBUTE]: "" } : {})}
       onClick={() => {
@@ -279,7 +360,9 @@ export const OpenInPicker = memo(function OpenInPicker({
         });
       }}
     >
-      {primaryOption?.Icon ? (
+      {isCheckingSynced ? (
+        <Spinner className="size-3.5" />
+      ) : primaryOption?.Icon ? (
         <primaryOption.Icon
           aria-hidden="true"
           className={cn(

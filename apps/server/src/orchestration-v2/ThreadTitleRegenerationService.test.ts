@@ -1,3 +1,4 @@
+import { initialExternalSyncState } from "../project/externalSyncIdentity.ts";
 import { assert, describe, it, vi } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -84,6 +85,7 @@ function makeHarness(
               defaultModelSelection: modelSelection,
               defaultThreadEnvMode: null,
               hasCustomTitle: false,
+              externalSync: initialExternalSyncState,
               autoPull: false,
               faviconPath: null,
               projectIcon: null,

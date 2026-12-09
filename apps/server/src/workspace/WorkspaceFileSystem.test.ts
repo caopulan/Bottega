@@ -3,7 +3,22 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodePath from "@effect/platform-node/NodePath";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeCrypto from "node:crypto";
+import { EnvironmentHttpApi, TEMPORARY_COPY_UPLOAD_PREFIX } from "@renaissancemind/contracts";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as Context from "effect/Context";
+import * as Etag from "effect/http/Etag";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as AuthHttp from "../auth/http.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { layerTemporaryCopyUpload } from "../http.ts";
+import * as NodeCryptoServices from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -73,7 +88,7 @@ const layerTest = Layer.empty.pipe(
       prefix: "t3-workspace-files-test-",
     }),
   ),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoServices.layer)),
 );
 
 const makeTempDir = Effect.gen(function* () {
@@ -106,6 +121,73 @@ const makeWslHost = Effect.gen(function* () {
 });
 
 it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (it) => {
+  it.effect(
+    "authenticates streaming HTTP uploads and checks the owning session and write scope",
+    () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const auth = Context.get(
+          yield* Layer.build(
+            EnvironmentAuth.layer.pipe(
+              Layer.provide(ManagedPolicy.layerTest()),
+              Layer.provide(SqlitePersistence.layerMemory),
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ServerEnvironment.layerIdentity),
+            ),
+          ),
+          EnvironmentAuth.EnvironmentAuth,
+        );
+        const owner = yield* auth.issueSession({ scopes: ["filesystem:write"] });
+        const stranger = yield* auth.issueSession({ scopes: ["filesystem:write"] });
+        const reader = yield* auth.issueSession({ scopes: ["filesystem:read"] });
+        class UploadApi extends HttpApi.make("environment").add(
+          EnvironmentHttpApi.groups.filesystem,
+        ) {}
+        const routes = HttpApiBuilder.layer(UploadApi).pipe(
+          Layer.provide(layerTemporaryCopyUpload),
+          Layer.provide(AuthHttp.layerAuthenticatedAuth),
+          Layer.provide(Layer.succeed(WorkspaceFileSystem.WorkspaceFileSystem, workspace)),
+          Layer.provide(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
+          Layer.provide(HttpPlatform.layer),
+          Layer.provide(Etag.layerWeak),
+          Layer.provide(NodeServices.layer),
+        );
+        const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
+        yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const bytes = new TextEncoder().encode("streamed");
+        const { copyId } = yield* workspace.prepareTemporaryCopy(owner.sessionId, {
+          fileName: "remote.txt",
+          sizeBytes: bytes.length,
+          expectedSha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
+        });
+        const send = (offset: number, part: string, body: Uint8Array, token?: string) =>
+          Effect.promise(
+            async () =>
+              (
+                await handler(
+                  new Request(
+                    `http://127.0.0.1${TEMPORARY_COPY_UPLOAD_PREFIX}/${copyId}/${offset}/${part}`,
+                    {
+                      method: "POST",
+                      headers: {
+                        "content-type": "application/octet-stream",
+                        ...(token ? { authorization: "Bearer " + token } : {}),
+                      },
+                      body: Uint8Array.from(body),
+                    },
+                  ),
+                )
+              ).status,
+          );
+        expect(yield* send(0, "more", bytes)).toBe(401);
+        expect(yield* send(0, "more", bytes, reader.token)).toBe(403);
+        expect(yield* send(0, "more", bytes, stranger.token)).toBe(400);
+        expect(yield* send(0, "more", bytes.subarray(0, 2), owner.token)).toBe(204);
+        expect(yield* send(2, "final", bytes.subarray(2), owner.token)).toBe(204);
+        expect(yield* send(2, "final", bytes.subarray(2), owner.token)).toBe(400);
+        expect(yield* send(0, "abort", new Uint8Array(), owner.token)).toBe(204);
+      }),
+  );
   describe("getMetadata", () => {
     it.effect(
       "reports actual kinds for extensionless files, dotfiles, and dotted directories",

@@ -49,6 +49,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
+import { updateSettingsWithProjectSync } from "../../../project/externalSyncSettings.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
@@ -727,6 +728,32 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // Linked work may bring the repository it works in; an existing
     // registered workspace is still refused.
     { linkedCallers: "allowed" },
+  ),
+  t3_project_sync_marker: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      return yield* (yield* Project.ProjectService)
+        .syncMarker(input)
+        .pipe(Effect.mapError(projectFailure));
+    }),
+  ),
+  t3_external_sync_rules: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const projects = yield* Project.ProjectService;
+      const current = yield* (
+        input.mutation
+          ? updateSettingsWithProjectSync(settings, projects, {
+              externalSyncRulesMutation: input.mutation,
+            })
+          : settings.getSettings
+      ).pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+        ),
+      );
+      return current.externalSyncRules;
+    }),
   ),
   t3_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {

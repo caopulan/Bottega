@@ -36,7 +36,12 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ProjectImageIcon, ProjectScript, type ProjectMutation } from "./project.ts";
+import {
+  ExternalSyncUuid,
+  ProjectImageIcon,
+  ProjectScript,
+  type ProjectMutation,
+} from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
@@ -96,6 +101,46 @@ export const SidebarProjectGroupingMode = Schema.Literals([
 ]);
 export type SidebarProjectGroupingMode = typeof SidebarProjectGroupingMode.Type;
 const DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE: SidebarProjectGroupingMode = "repository";
+
+export const ExternalSyncWaitTimeoutSeconds = Schema.Literals([0, 10, 20]);
+export type ExternalSyncWaitTimeoutSeconds = typeof ExternalSyncWaitTimeoutSeconds.Type;
+const DEFAULT_EXTERNAL_SYNC_WAIT_TIMEOUT_SECONDS: ExternalSyncWaitTimeoutSeconds = 10;
+
+export const ExternalSyncRootRuleEntry = Schema.Struct({
+  label: TrimmedNonEmptyString,
+  rootPath: TrimmedNonEmptyString,
+});
+export type ExternalSyncRootRuleEntry = typeof ExternalSyncRootRuleEntry.Type;
+
+const isExternalSyncUuid = Schema.is(ExternalSyncUuid);
+const ExternalSyncRoots = Schema.Record(Schema.String, ExternalSyncRootRuleEntry).check(
+  Schema.makeFilter(
+    (roots) =>
+      Object.keys(roots).every(isExternalSyncUuid) ||
+      "Root rule IDs must be canonical lowercase UUIDs.",
+  ),
+);
+
+export const ExternalSyncRulesSettings = Schema.Struct({
+  revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  markersEnabled: Schema.Boolean,
+  roots: ExternalSyncRoots,
+});
+export type ExternalSyncRulesSettings = typeof ExternalSyncRulesSettings.Type;
+
+export const DEFAULT_EXTERNAL_SYNC_RULES: ExternalSyncRulesSettings = {
+  revision: 0,
+  markersEnabled: false,
+  roots: {},
+};
+
+export const ExternalSyncRulesMutation = Schema.Struct({
+  expectedRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  upserts: Schema.optional(ExternalSyncRoots),
+  removeIds: Schema.optional(Schema.Array(ExternalSyncUuid)),
+  markersEnabled: Schema.optional(Schema.Boolean),
+});
+export type ExternalSyncRulesMutation = typeof ExternalSyncRulesMutation.Type;
 export const MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 1;
 export const MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 90;
 export const SidebarAutoSettleAfterDays = Schema.Number.check(
@@ -617,6 +662,21 @@ export const ClientSettingsSchema = Schema.Struct({
     TrimmedNonEmptyString,
     SidebarProjectGroupingMode,
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  sidebarExternalSyncOverrides: Schema.Record(TrimmedNonEmptyString, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  externalSyncLocalOpenEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  externalSyncWaitTimeoutSeconds: ExternalSyncWaitTimeoutSeconds.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXTERNAL_SYNC_WAIT_TIMEOUT_SECONDS)),
+  ),
+  registeredLocalHostEnvironmentId: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  externalSyncMemberChoices: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   sidebarProjectSortOrder: SidebarProjectSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_SORT_ORDER)),
   ),
@@ -1443,6 +1503,9 @@ export const CloudSpeechCredentials = Schema.Struct({
 });
 
 export const ServerSettings = Schema.Struct({
+  externalSyncRules: ExternalSyncRulesSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXTERNAL_SYNC_RULES)),
+  ),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -1703,6 +1766,19 @@ export const ServerSettings = Schema.Struct({
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
+/** Root mappings are environment-private. Only the dedicated rules RPC transmits them. */
+export const ClientVisibleServerSettings = ServerSettings.mapFields(
+  Struct.omit(["externalSyncRules"]),
+).pipe(
+  Schema.decodeTo(
+    Schema.toType(ServerSettings),
+    SchemaTransformation.transform({
+      decode: (settings) => ({ ...settings, externalSyncRules: DEFAULT_EXTERNAL_SYNC_RULES }),
+      encode: ({ externalSyncRules: _rules, ...settings }) => settings,
+    }),
+  ),
+);
+
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
 export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | undefined => {
@@ -1829,6 +1905,9 @@ export const resolveIdleCompaction = (
 };
 
 export const ServerSettingsOperation = Schema.Literals([
+  "external-sync-conflict",
+  "external-sync-invalid-root",
+  "external-sync-reconcile",
   "normalize",
   "check-exists",
   "create-provider-instance",
@@ -1867,6 +1946,12 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   },
 ) {
   override get message(): string {
+    if (this.operation === "external-sync-conflict")
+      return "External sync rules changed. Refresh the settings and try again.";
+    if (this.operation === "external-sync-invalid-root")
+      return "Each rule needs a unique absolute folder on this environment.";
+    if (this.operation === "external-sync-reconcile")
+      return "The sync rules were saved, but the project identities could not be refreshed.";
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
     }
@@ -1899,6 +1984,7 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  externalSyncRulesMutation: Schema.optionalKey(ExternalSyncRulesMutation),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),
@@ -2247,6 +2333,15 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
+  ),
+  sidebarExternalSyncOverrides: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.Boolean),
+  ),
+  externalSyncLocalOpenEnabled: Schema.optionalKey(Schema.Boolean),
+  externalSyncWaitTimeoutSeconds: Schema.optionalKey(ExternalSyncWaitTimeoutSeconds),
+  registeredLocalHostEnvironmentId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  externalSyncMemberChoices: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString),
   ),
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),

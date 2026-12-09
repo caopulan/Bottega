@@ -198,6 +198,38 @@ export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, "k
   ),
 );
 
+export const ExternalSyncUuid = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
+);
+export const ExternalSyncGroupId = ExternalSyncUuid.pipe(Schema.brand("ExternalSyncGroupId"));
+export type ExternalSyncGroupId = typeof ExternalSyncGroupId.Type;
+
+export const ExternalSyncIdentitySource = Schema.Literals([
+  "project_binding",
+  "marker_file",
+  "root_rule",
+]);
+export type ExternalSyncIdentitySource = typeof ExternalSyncIdentitySource.Type;
+
+export const SyncIdentity = Schema.Struct({
+  id: ExternalSyncGroupId,
+  source: ExternalSyncIdentitySource,
+});
+export type SyncIdentity = typeof SyncIdentity.Type;
+
+export const SyncPolicy = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("inherit") }),
+  Schema.Struct({ kind: Schema.Literal("bound"), id: ExternalSyncGroupId }),
+  Schema.Struct({ kind: Schema.Literal("disabled") }),
+]);
+export type SyncPolicy = typeof SyncPolicy.Type;
+
+export const ProjectExternalSyncChange = Schema.Struct({
+  expectedRevision: NonNegativeInt,
+  policy: SyncPolicy,
+});
+export type ProjectExternalSyncChange = typeof ProjectExternalSyncChange.Type;
+
 export const ReceivedProjectCustomGroup = Schema.Struct({
   id: ProjectCustomGroup.fields.id,
   name: ProjectCustomGroup.fields.name,
@@ -209,6 +241,9 @@ export const Project = Schema.Struct({
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
+  syncIdentity: Schema.optional(Schema.NullOr(SyncIdentity)),
+  syncRevision: Schema.optional(NonNegativeInt),
+  syncPolicy: Schema.optional(SyncPolicy),
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   projectIcon: Schema.optional(Schema.NullOr(ReceivedProjectIcon)),
   defaultModelSelection: Schema.NullOr(ModelSelection),
@@ -264,6 +299,7 @@ export const ProjectUpdatePayload = Schema.Struct({
     }),
   ),
   customGroup: Schema.optional(Schema.NullOr(ProjectCustomGroup)),
+  externalSyncChange: Schema.optional(ProjectExternalSyncChange),
 });
 export type ProjectUpdatePayload = typeof ProjectUpdatePayload.Type;
 

@@ -6,10 +6,16 @@ import {
   type EditorId,
   type EnvironmentId,
   type ContextMenuSource,
+  type ProjectId,
+  type SyncFileSourceContext,
 } from "@renaissancemind/contracts";
 
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { joinDiffFilePath, resolveDiffPathForWorkspace } from "./diffFileActions";
+import {
+  useSyncedLocalOpenAction,
+  useSyncedLocalOpenTarget,
+} from "./externalSync/useSyncedLocalOpen";
 import {
   revealInFileExplorerLabelForKind,
   revealInFileExplorerLabelForOs,
@@ -34,6 +40,8 @@ import type { MessageResolver } from "./i18n/messages";
 export type FileContextMenuAction =
   | "reveal-in-folder"
   | "open"
+  | "synced-open"
+  | "synced-reveal"
   /** Submenu parent; never the activated id. */
   | "open-with"
   | `editor:${EditorId}`;
@@ -45,6 +53,8 @@ export interface FileContextMenuTarget {
   readonly workspaceRoot: string | undefined;
   readonly repositoryRoot?: string | undefined;
   readonly isDirectory?: boolean;
+  readonly projectId?: ProjectId | null;
+  readonly sourceContext?: SyncFileSourceContext;
 }
 
 export function resolveFileContextMenuAbsolutePath(target: FileContextMenuTarget): string | null {
@@ -67,17 +77,33 @@ const EDITOR_LABEL_BY_ID = new Map(EDITORS.map((editor) => [editor.id, editor.la
 export interface FileContextMenuCapabilities {
   readonly revealLabel: string | undefined;
   readonly canOpenDefault: boolean;
+  readonly canOpenSyncedLocal: boolean;
   readonly editorIds: ReadonlyArray<EditorId>;
 }
 
 function buildFileContextMenuItems(input: {
   readonly hasAbsolutePath: boolean;
+  readonly isDirectory?: boolean;
   readonly capabilities: FileContextMenuCapabilities;
   readonly editorIcons: ReadonlyMap<EditorId, string>;
   readonly resolve: MessageResolver;
 }): readonly ContextMenuItem<FileContextMenuAction>[] {
   if (!input.hasAbsolutePath) return [];
   const items: ContextMenuItem<FileContextMenuAction>[] = [];
+  if (input.capabilities.canOpenSyncedLocal && input.isDirectory !== true) {
+    items.push({
+      id: "synced-open",
+      label: input.resolve(msg("Open locally", { $context: "verb, opens a synced remote file" })),
+      icon: "pencil",
+    });
+    items.push({
+      id: "synced-reveal",
+      label: input.resolve(
+        msg("Reveal locally", { $context: "verb, reveals a synced remote file" }),
+      ),
+      icon: "folder-tree",
+    });
+  }
   if (input.capabilities.canOpenDefault) {
     items.push({
       id: "open",
@@ -110,7 +136,13 @@ function buildFileContextMenuItems(input: {
   return items;
 }
 
-export function useFileContextMenu(environmentId: EnvironmentId | null) {
+export function useFileContextMenu(
+  environmentId: EnvironmentId | null,
+  syncedOptions?: {
+    readonly projectId?: ProjectId | null;
+    readonly workspaceRoot?: string | null;
+  },
+) {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const resolve = useMessages();
@@ -122,6 +154,13 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isLocalExec = mode === "local-exec" && canOperateHost;
   const remoteHost = remoteOpen.state.mode === "remote-links" ? remoteOpen.state.host : null;
+  const syncedTarget = useSyncedLocalOpenTarget({
+    environmentId: !isLocalExec ? environmentId : null,
+    projectId: syncedOptions?.projectId ?? null,
+    workspaceRoot: syncedOptions?.workspaceRoot ?? null,
+  });
+  const syncedAction = useSyncedLocalOpenAction(syncedTarget);
+  const canOpenSyncedLocal = !isLocalExec && syncedTarget !== null && syncedTarget.serverSupported;
 
   const availableEditors = isLocalExec
     ? (serverConfig?.availableEditors ?? [])
@@ -139,6 +178,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
           : revealInFileExplorerLabelForKind(serverConfig.shellRevealInFileManagerKind, resolve)
         : undefined,
     canOpenDefault: isLocalExec && availableEditors.includes("file-manager"),
+    canOpenSyncedLocal,
     editorIds: availableEditors,
   };
   const editorIcons = useEditorMenuIcons(availableEditors);
@@ -156,6 +196,18 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   ): Promise<void> => {
     const absolutePath = resolveFileContextMenuAbsolutePath(target);
     if (absolutePath === null || environmentId === null) return;
+
+    if (action === "synced-open" || action === "synced-reveal") {
+      if (!canOpenSyncedLocal || target.isDirectory === true) return;
+      syncedAction.openSynced({
+        sourceContext: target.sourceContext ?? { kind: "project" },
+        filePath: absolutePath,
+        displayName: target.filePath.split(/[\\/]/).at(-1) ?? target.filePath,
+        editor: "file-manager",
+        reveal: action === "synced-reveal",
+      });
+      return;
+    }
 
     const reveal = action === "reveal-in-folder";
     const editor =
@@ -207,6 +259,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     const api = readLocalApi();
     const items = buildFileContextMenuItems({
       hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
+      ...(target.isDirectory !== undefined ? { isDirectory: target.isDirectory } : {}),
       capabilities,
       editorIcons,
       resolve,
@@ -221,6 +274,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     buildItems: (target: FileContextMenuTarget) =>
       buildFileContextMenuItems({
         hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
+        ...(target.isDirectory !== undefined ? { isDirectory: target.isDirectory } : {}),
         capabilities,
         editorIcons,
         resolve,

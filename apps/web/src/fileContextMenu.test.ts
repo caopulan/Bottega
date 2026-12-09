@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
   openInEditor: vi.fn(async () => ({ _tag: "Success" })),
   openRemoteEditorUrl: vi.fn(async (_url: string) => true),
+  syncedTarget: null as { readonly serverSupported: boolean } | null,
+  openSynced: vi.fn(() => true),
 }));
 
 vi.mock("@effect/atom-react", () => ({
@@ -33,6 +35,14 @@ vi.mock(import("./remoteOpen"), async (original) => ({
   useRemoteOpenResolution: () => state.remoteOpen,
   useRemoteCapableEditors: () => ["vscode"],
   openRemoteEditorUrl: state.openRemoteEditorUrl,
+}));
+vi.mock("./externalSync/useSyncedLocalOpen", () => ({
+  useSyncedLocalOpenTarget: () => state.syncedTarget,
+  useSyncedLocalOpenAction: () => ({
+    target: state.syncedTarget,
+    openSynced: state.openSynced,
+    isCheckingForPath: () => false,
+  }),
 }));
 
 const BASE_TARGET = {

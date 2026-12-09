@@ -40,6 +40,23 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect("adds external sync at 158 without rewriting registered projects", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 157 });
+      yield* sql`INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES ('offline','Offline','/offline/mount','[]','2026-01-01','2026-01-01')`;
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 158 }), [
+        [158, "ProjectExternalSync"],
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT workspace_root,external_sync_json FROM projection_projects WHERE project_id='offline'`,
+        [{ workspace_root: "/offline/mount", external_sync_json: null }],
+      );
+      assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("keeps existing Bot room messages when upgrading a released database", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

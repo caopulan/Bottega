@@ -19,6 +19,14 @@ import {
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
+import { ProjectMutation } from "./project.ts";
+import {
+  requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
+  ClientServerSettingsPatch,
+} from "./settings.ts";
+import { ProviderInstanceMutation } from "./providerInstance.ts";
+import { ProjectsSyncMarkerInput } from "./filesystem.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 const OPENCLAW_PANEL_SCOPES = [
@@ -32,6 +40,12 @@ const OPENCLAW_PANEL_SCOPES = [
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.filesystemFingerprint]: AuthFilesystemReadScope,
+  [WS_METHODS.shellOpenSyncedFile]: AuthOrchestrationOperateScope,
+  [WS_METHODS.filesystemPrepareTemporaryCopy]: AuthFilesystemWriteScope,
+  [WS_METHODS.shellOpenTemporaryCopy]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsSyncMarker]: AuthOrchestrationOperateScope,
+  [WS_METHODS.serverListExternalSyncRules]: AuthSettingsWriteScope,
   [WS_METHODS.privatePushSetMutedBot]: AuthOrchestrationOperateScope,
   [WS_METHODS.privatePushSetDeviceCategories]: AuthSettingsWriteScope,
   [WS_METHODS.openClawPanel]: AuthAccessWriteScope,
@@ -147,12 +161,39 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
+const decodeSyncProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
+const decodeSettingsUpdate = Schema.decodeUnknownSync(
+  Schema.toType(
+    Schema.Struct({
+      patch: ClientServerSettingsPatch,
+      providerInstanceMutation: Schema.optionalKey(ProviderInstanceMutation),
+    }),
+  ),
+);
+const decodeSyncMarker = Schema.decodeUnknownSync(ProjectsSyncMarkerInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.projectsMutate && input !== undefined)
+    return requiredScopesForProjectMutation(decodeSyncProjectMutation(input));
+  if (method === WS_METHODS.serverUpdateSettings && input !== undefined) {
+    const { patch, providerInstanceMutation } = decodeSettingsUpdate(input);
+    const scopes = requiredScopesForServerSettingsPatch(patch);
+    if (!providerInstanceMutation) return scopes;
+    return Object.values(patch).every((value) => value === undefined)
+      ? [AuthProvidersManageScope]
+      : [...new Set([...scopes, AuthProvidersManageScope])];
+  }
+  if (method === WS_METHODS.shellOpenSyncedFile || method === WS_METHODS.shellOpenTemporaryCopy)
+    return [AuthFilesystemReadScope, AuthOrchestrationOperateScope];
+  if (method === WS_METHODS.projectsSyncMarker) {
+    return input !== undefined && decodeSyncMarker(input).action === "create"
+      ? [AuthOrchestrationOperateScope, AuthFilesystemReadScope, AuthFilesystemWriteScope]
+      : [AuthOrchestrationOperateScope, AuthFilesystemReadScope];
+  }
   if (
     (method === WS_METHODS.previewResize ||
       method === WS_METHODS.previewAdjust ||

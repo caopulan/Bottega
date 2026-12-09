@@ -30,9 +30,14 @@ import {
 } from "./MarkdownFileLink.logic";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
+import {
+  useSyncedLocalOpenAction,
+  useSyncedLocalOpenTarget,
+} from "~/externalSync/useSyncedLocalOpen";
 
 interface MarkdownFileLinkProps {
   environmentId: EnvironmentId | null;
+  workspaceRoot?: string | undefined;
   href: string;
   targetPath: string;
   iconPath: string;
@@ -60,6 +65,7 @@ const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
 
 export const MarkdownFileLink = memo(function MarkdownFileLink({
   environmentId,
+  workspaceRoot,
   href,
   targetPath,
   iconPath,
@@ -83,6 +89,11 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   resolveDragPath,
 }: MarkdownFileLinkProps) {
   const gt = useGT();
+  const syncedTarget = useSyncedLocalOpenTarget({
+    environmentId,
+    workspaceRoot: workspaceRoot ?? null,
+  });
+  const syncedAction = useSyncedLocalOpenAction(syncedTarget);
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
   const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
   const handleOpenInEditor = () => {
@@ -261,9 +272,23 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 
     try {
       const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath });
+      const canOpenSyncedLocal =
+        !isDirectory && syncedTarget !== null && syncedTarget.serverSupported;
       const clicked = await api.contextMenu.show(
         [
           ...(onOpenMedia ? ([{ id: "preview-media", label: gt("Preview media") }] as const) : []),
+          ...(canOpenSyncedLocal
+            ? ([
+                {
+                  id: "synced-open",
+                  label: gt("Open locally", { $context: "verb, opens a synced remote file" }),
+                },
+                {
+                  id: "synced-reveal",
+                  label: gt("Reveal locally", { $context: "verb, reveals a synced remote file" }),
+                },
+              ] as const)
+            : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
           ...(onOpenInBrowser
             ? ([{ id: "open-in-browser", label: gt("Open in integrated browser") }] as const)
@@ -282,6 +307,24 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 
       if (clicked === "preview-media") {
         onOpenMedia?.();
+        return;
+      }
+      if (clicked === "synced-open" || clicked === "synced-reveal") {
+        const resolved = await resolveCopyPaths();
+        syncedAction.openSynced({
+          sourceContext: threadRef
+            ? { kind: "thread", threadId: threadRef.threadId }
+            : workspaceRoot
+              ? { kind: "draft", cwd: workspaceRoot }
+              : { kind: "project" },
+          filePath: resolved.fullPath,
+          displayName: label,
+          editor: "file-manager",
+          reveal: clicked === "synced-reveal",
+          ...(line !== undefined ? { line } : {}),
+          ...(panelPath ? { onFallbackPreview: () => onOpenInPanel(panelPath, line) } : {}),
+          ...(onDownload ? { onFallbackDownload: onDownload } : {}),
+        });
         return;
       }
       if (clicked === "open") {

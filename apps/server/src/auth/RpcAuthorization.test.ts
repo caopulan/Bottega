@@ -58,6 +58,52 @@ it("requires library access for ShowAI tabs and the regular preview grant to ope
 });
 
 describe("RPC authorization scopes", () => {
+  it("requires source reads, local launch authority, and separate marker and temporary file write grants", () => {
+    const projectId = ProjectId.make("external-sync-auth");
+    for (const [method, payload, scopes] of [
+      [WS_METHODS.filesystemFingerprint, {}, [AuthFilesystemReadScope]],
+      [
+        WS_METHODS.shellOpenSyncedFile,
+        {},
+        [AuthFilesystemReadScope, AuthOrchestrationOperateScope],
+      ],
+      [
+        WS_METHODS.shellOpenTemporaryCopy,
+        {},
+        [AuthFilesystemReadScope, AuthOrchestrationOperateScope],
+      ],
+      [WS_METHODS.filesystemPrepareTemporaryCopy, {}, [AuthFilesystemWriteScope]],
+      [WS_METHODS.serverListExternalSyncRules, {}, [AuthSettingsWriteScope]],
+      [
+        WS_METHODS.projectsSyncMarker,
+        { projectId, action: "refresh", expectedRevision: 0 },
+        [AuthOrchestrationOperateScope, AuthFilesystemReadScope],
+      ],
+      [
+        WS_METHODS.projectsSyncMarker,
+        { projectId, action: "create", expectedRevision: 0 },
+        [AuthOrchestrationOperateScope, AuthFilesystemReadScope, AuthFilesystemWriteScope],
+      ],
+      [
+        WS_METHODS.projectsMutate,
+        {
+          projectId,
+          commandId: CommandId.make("unlink"),
+          type: "project.update",
+          externalSyncChange: { expectedRevision: 0, policy: { kind: "disabled" } },
+        },
+        [AuthOrchestrationOperateScope],
+      ],
+      [
+        WS_METHODS.serverUpdateSettings,
+        { patch: { externalSyncRulesMutation: { expectedRevision: 0, markersEnabled: true } } },
+        [AuthSettingsWriteScope],
+      ],
+    ] as const) {
+      expect(clientRpcRequiredScopes(method, payload)).toEqual(scopes);
+      expect(RpcAuthorization.requiredScopesForRpcCall(method, payload)).toEqual(scopes);
+    }
+  });
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });

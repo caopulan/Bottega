@@ -186,6 +186,8 @@ export interface Preferences {
   readonly microphones?: ReadonlyArray<MicrophoneEntry>;
   readonly projectGroupingEnabled?: boolean;
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
+  readonly projectGroupingOverrides?: Readonly<Record<string, SidebarProjectGroupingMode>>;
+  readonly externalSyncOverrides?: Readonly<Record<string, boolean>>;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly workingShelfEnabled?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
@@ -284,6 +286,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     microphones?: ReadonlyArray<MicrophoneEntry>;
     projectGroupingEnabled?: boolean;
     projectGroupingMode?: SidebarProjectGroupingMode;
+    projectGroupingOverrides?: Readonly<Record<string, SidebarProjectGroupingMode>>;
+    externalSyncOverrides?: Readonly<Record<string, boolean>>;
     toolCallVisibility?: ToolCallVisibility;
     workingShelfEnabled?: boolean;
     workflowQuestionKind?: string;
@@ -443,6 +447,24 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     parsed.projectGroupingMode === "separate"
   ) {
     preferences.projectGroupingMode = parsed.projectGroupingMode;
+  }
+  if (
+    typeof parsed.projectGroupingOverrides === "object" &&
+    parsed.projectGroupingOverrides !== null
+  ) {
+    preferences.projectGroupingOverrides = Object.fromEntries(
+      Object.entries(parsed.projectGroupingOverrides).filter(
+        (entry): entry is [string, SidebarProjectGroupingMode] =>
+          entry[1] === "repository" || entry[1] === "repository_path" || entry[1] === "separate",
+      ),
+    );
+  }
+  if (typeof parsed.externalSyncOverrides === "object" && parsed.externalSyncOverrides !== null) {
+    preferences.externalSyncOverrides = Object.fromEntries(
+      Object.entries(parsed.externalSyncOverrides).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
   }
   if (isToolCallVisibility(parsed.toolCallVisibility)) {
     preferences.toolCallVisibility = parsed.toolCallVisibility;

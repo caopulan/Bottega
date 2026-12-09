@@ -208,6 +208,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */
   mcpApprovalCodes: Schema.optionalKey(Schema.Boolean),
   peerLinkPairingCodes: Schema.optionalKey(Schema.Boolean),
+  externalSyncV1: Schema.optionalKey(Schema.Boolean),
+  externalSyncMarkerV1: Schema.optionalKey(Schema.Boolean),
+  externalSyncRootRulesV1: Schema.optionalKey(Schema.Boolean),
+  fileFingerprintV1: Schema.optionalKey(Schema.Boolean),
+  verifiedLocalOpenV1: Schema.optionalKey(Schema.Boolean),
+  temporaryFileCopyV1: Schema.optionalKey(Schema.Boolean),
   /** Agent sign-ins on its Bottega Connect address are approved on the hosted app, without a code. */
   mcpHostedApproval: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */

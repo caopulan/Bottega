@@ -1,3 +1,4 @@
+import { TEMPORARY_COPY_UPLOAD_PREFIX } from "./filesystem.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -824,6 +825,24 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
+class EnvironmentFilesystemHttpApi extends HttpApiGroup.make("filesystem").add(
+  HttpApiEndpoint.post(
+    "uploadTemporaryCopy",
+    `${TEMPORARY_COPY_UPLOAD_PREFIX}/:copyId/:offset/:part`,
+    {
+      headers: OptionalBearerHeaders,
+      params: Schema.Struct({
+        copyId: Schema.String.check(Schema.isUUID()),
+        offset: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+        part: Schema.Literals(["more", "final", "abort"]),
+      }),
+      payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+      success: Schema.Void,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    },
+  ).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 class EnvironmentProjectsHttpApi extends HttpApiGroup.make("projects")
   .add(
     HttpApiEndpoint.get("snapshot", "/api/projects", {
@@ -1149,6 +1168,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMcpOAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
+  .add(EnvironmentFilesystemHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)

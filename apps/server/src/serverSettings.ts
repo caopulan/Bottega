@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  DEFAULT_EXTERNAL_SYNC_RULES,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -24,6 +25,8 @@ import {
   type SecretReference,
   withIdleCompaction,
 } from "@renaissancemind/contracts";
+import { normalizeSyncRuleRoot } from "./project/externalSyncIdentity.ts";
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -173,6 +176,7 @@ export function redactServerSettingsForClient(
       );
   return redactMcpServerSecrets({
     ...shaped,
+    externalSyncRules: DEFAULT_EXTERNAL_SYNC_RULES,
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
     usageLimitSources: client.httpUsageLimitSources
@@ -311,6 +315,46 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+const applyLockedPatch = Effect.fn("ServerSettings.applyLockedPatch")(function* (
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+  settingsPath: string,
+) {
+  const mutation = patch.externalSyncRulesMutation;
+  const next = applyServerSettingsPatch(current, patch);
+  if (!mutation) return next;
+  if (mutation.expectedRevision !== current.externalSyncRules.revision)
+    return yield* new ServerSettingsError({ settingsPath, operation: "external-sync-conflict" });
+  const roots = { ...current.externalSyncRules.roots };
+  for (const id of mutation.removeIds ?? []) delete roots[id];
+  for (const [id, entry] of Object.entries(mutation.upserts ?? {})) {
+    const rootPath = normalizeSyncRuleRoot(entry.rootPath);
+    if (rootPath === null)
+      return yield* new ServerSettingsError({
+        settingsPath,
+        operation: "external-sync-invalid-root",
+      });
+    roots[id] = { ...entry, rootPath };
+  }
+  const platform = yield* HostProcess.Platform;
+  const paths = Object.values(roots).map(({ rootPath }) =>
+    platform === "win32" ? rootPath.toLowerCase() : rootPath,
+  );
+  if (new Set(paths).size !== paths.length)
+    return yield* new ServerSettingsError({
+      settingsPath,
+      operation: "external-sync-invalid-root",
+    });
+  return {
+    ...next,
+    externalSyncRules: {
+      revision: mutation.expectedRevision + 1,
+      markersEnabled: mutation.markersEnabled ?? current.externalSyncRules.markersEnabled,
+      roots,
+    },
+  };
+});
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -394,13 +438,13 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     getSettings,
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
-        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
+        applyLockedPatch(currentSettings, patch, "test settings"),
       ),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
-          const patched = applyServerSettingsPatch(currentSettings, patch);
+          const patched = yield* applyLockedPatch(currentSettings, patch, "test settings");
           return applyProviderInstanceMutation(patched, mutation);
         }),
       ),
@@ -727,6 +771,7 @@ function fallbackTextGenerationProvider(
 }
 
 const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  "externalSyncRules",
   "backgroundActivity",
   "automaticGitFetchInterval",
   "providerHealthRefreshInterval",
@@ -1657,7 +1702,7 @@ const make = Effect.gen(function* () {
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-          Effect.as(applyServerSettingsPatch(current, patch)),
+          Effect.andThen(applyLockedPatch(current, patch, settingsPath)),
         ),
       ),
     updateProviderInstance: (mutation, patch = {}) =>
@@ -1665,7 +1710,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
-          const patched = applyServerSettingsPatch(current, patch);
+          const patched = yield* applyLockedPatch(current, patch, settingsPath);
           return applyProviderInstanceMutation(patched, mutation);
         }),
       ),

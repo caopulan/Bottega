@@ -14,10 +14,14 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
+const EXTERNAL_SYNC_PROJECT_SCOPE_PREFIX = "\0external-sync/";
+
+export type EffectiveSidebarProjectGroupingMode = SidebarProjectGroupingMode | "external_sync";
 
 export interface ProjectGroupingSettings {
   readonly sidebarProjectGroupingMode: SidebarProjectGroupingMode;
   readonly sidebarProjectGroupingOverrides: Record<string, SidebarProjectGroupingMode>;
+  readonly sidebarExternalSyncOverrides?: Readonly<Record<string, boolean>> | undefined;
 }
 
 export type ProjectGroupingMode = SidebarProjectGroupingMode;
@@ -26,7 +30,12 @@ export function selectProjectGroupingSettings(settings: ClientSettings): Project
   return {
     sidebarProjectGroupingMode: settings.sidebarProjectGroupingMode,
     sidebarProjectGroupingOverrides: settings.sidebarProjectGroupingOverrides,
+    sidebarExternalSyncOverrides: settings.sidebarExternalSyncOverrides,
   };
+}
+
+export function isExternalSyncProjectGroupKey(key: string): boolean {
+  return key.startsWith(EXTERNAL_SYNC_PROJECT_SCOPE_PREFIX);
 }
 
 function uniqueNonEmptyValues(values: ReadonlyArray<string | null | undefined>): string[] {
@@ -106,14 +115,38 @@ export function getProjectOrderKey(
   return derivePhysicalProjectKey(project);
 }
 
+export function resolveCheckoutEffectiveGroupingMode(
+  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  settings: ProjectGroupingSettings,
+): EffectiveSidebarProjectGroupingMode | "inherit" {
+  const overrideKey = deriveProjectGroupingOverrideKey(project);
+  const explicitBase = settings.sidebarProjectGroupingOverrides?.[overrideKey];
+  if (explicitBase !== undefined) return explicitBase;
+  if (settings.sidebarExternalSyncOverrides?.[overrideKey] === true) return "external_sync";
+  return "inherit";
+}
+
 function resolveProjectGroupingMode(
   project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
   settings: ProjectGroupingSettings,
-): SidebarProjectGroupingMode {
-  return (
-    settings.sidebarProjectGroupingOverrides?.[deriveProjectGroupingOverrideKey(project)] ??
-    settings.sidebarProjectGroupingMode
-  );
+): {
+  readonly override: EffectiveSidebarProjectGroupingMode | null;
+  readonly globalMode: SidebarProjectGroupingMode;
+} {
+  const effective = resolveCheckoutEffectiveGroupingMode(project, settings);
+  return {
+    override: effective === "inherit" ? null : effective,
+    globalMode: settings.sidebarProjectGroupingMode,
+  };
+}
+
+function deriveExternalSyncKey(
+  project: Pick<EnvironmentProject, "syncIdentity" | "isScratch">,
+): string | null {
+  if (project.isScratch) return null;
+  const syncId = project.syncIdentity?.id?.trim();
+  if (!syncId || syncId.includes("\0")) return null;
+  return `${EXTERNAL_SYNC_PROJECT_SCOPE_PREFIX}${syncId}`;
 }
 
 function deriveRepositoryScopedKey(
@@ -123,7 +156,7 @@ function deriveRepositoryScopedKey(
   const canonicalKey = project.repositoryIdentity
     ? repositoryGroupingKeyOf(project.repositoryIdentity)
     : null;
-  // A NUL reserves the scratch key namespace outside valid repository identities.
+  // A NUL reserves the scratch and external-sync key namespaces outside repository identities.
   if (!canonicalKey || canonicalKey.includes("\0")) {
     return null;
   }
@@ -145,21 +178,48 @@ function deriveRepositoryScopedKey(
 function deriveLogicalProjectKey(
   project: Pick<
     EnvironmentProject,
-    "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "isScratch"
+    "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "syncIdentity" | "isScratch"
   >,
   options?: {
+    readonly override?: EffectiveSidebarProjectGroupingMode | null;
     readonly groupingMode?: SidebarProjectGroupingMode;
     readonly groupScratchProjects?: boolean;
   },
 ): string {
   if (options?.groupScratchProjects && project.isScratch) return SCRATCH_PROJECT_SCOPE_KEY;
-  const groupingMode = options?.groupingMode ?? "repository";
-  if (groupingMode === "separate") {
+
+  const override = options?.override ?? null;
+  const globalMode = options?.groupingMode ?? "repository";
+
+  if (override === "separate") {
+    return derivePhysicalProjectKey(project);
+  }
+  if (override === "repository" || override === "repository_path") {
+    return (
+      deriveRepositoryScopedKey(project, override) ??
+      derivePhysicalProjectKey(project) ??
+      scopedProjectKey(scopeProjectRef(project.environmentId, project.id))
+    );
+  }
+  if (override === "external_sync") {
+    return (
+      deriveExternalSyncKey(project) ??
+      derivePhysicalProjectKey(project) ??
+      scopedProjectKey(scopeProjectRef(project.environmentId, project.id))
+    );
+  }
+
+  if (globalMode === "separate") {
     return derivePhysicalProjectKey(project);
   }
 
+  const externalSyncKey = deriveExternalSyncKey(project);
+  if (externalSyncKey !== null) {
+    return externalSyncKey;
+  }
+
   return (
-    deriveRepositoryScopedKey(project, groupingMode) ??
+    deriveRepositoryScopedKey(project, globalMode) ??
     derivePhysicalProjectKey(project) ??
     scopedProjectKey(scopeProjectRef(project.environmentId, project.id))
   );
@@ -168,24 +228,29 @@ function deriveLogicalProjectKey(
 export function deriveLogicalProjectKeyFromSettings(
   project: Pick<
     EnvironmentProject,
-    "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "isScratch"
+    "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "syncIdentity" | "isScratch"
   >,
   settings: ProjectGroupingSettings,
   options?: { readonly groupScratchProjects?: boolean },
 ): string {
+  const { override, globalMode } = resolveProjectGroupingMode(project, settings);
   return deriveLogicalProjectKey(project, {
-    groupingMode: resolveProjectGroupingMode(project, settings),
+    override,
+    groupingMode: globalMode,
     groupScratchProjects: options?.groupScratchProjects ?? false,
   });
 }
 
-/** The checkout a new thread in `project`'s group starts in on its environment: the group's root. */
+/** The checkout a new thread in `project`'s group starts in on its environment: the group's root for Git groups. */
 export function resolveGroupDefaultProject<TProject extends EnvironmentProject>(
   project: TProject,
   projects: ReadonlyArray<TProject>,
   settings: ProjectGroupingSettings,
 ): TProject {
   const groupKey = deriveLogicalProjectKeyFromSettings(project, settings);
+  if (isExternalSyncProjectGroupKey(groupKey)) {
+    return project;
+  }
   return (
     projects.find(
       (candidate) =>
@@ -201,7 +266,7 @@ export function resolveScratchProjectScopeKey(
   projects: ReadonlyArray<
     Pick<
       EnvironmentProject,
-      "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "isScratch"
+      "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "syncIdentity" | "isScratch"
     >
   >,
   settings: ProjectGroupingSettings = {
@@ -221,10 +286,13 @@ export function resolveScratchProjectScopeKey(
   }
   return projects.some((project) => {
     if (!project.isScratch) return false;
-    const mode = resolveProjectGroupingMode(project, settings);
+    const { override, globalMode } = resolveProjectGroupingMode(project, settings);
+    const effectiveMode = override ?? globalMode;
     return (
       derivePhysicalProjectKey(project) === key ||
-      (mode !== "separate" && deriveRepositoryScopedKey(project, mode) === key)
+      (effectiveMode !== "separate" &&
+        effectiveMode !== "external_sync" &&
+        deriveRepositoryScopedKey(project, effectiveMode) === key)
     );
   })
     ? SCRATCH_PROJECT_SCOPE_KEY
@@ -375,10 +443,19 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
       shouldReplacePhysicalProjectWinner(current, candidate) ? candidate : current,
     );
     const identitySource = selectProjectIdentitySource(physicalProjects, winner);
-    const logicalKey = deriveLogicalProjectKey(identitySource, {
-      groupingMode: resolveProjectGroupingMode(winner, input.settings),
-      groupScratchProjects: input.groupScratchProjects ?? false,
-    });
+    const { override, globalMode } = resolveProjectGroupingMode(winner, input.settings);
+    const logicalKey = deriveLogicalProjectKey(
+      {
+        ...identitySource,
+        // Always take authoritative syncIdentity from the latest winner; never resurrect a cleared binding.
+        syncIdentity: winner.syncIdentity,
+      },
+      {
+        override,
+        groupingMode: globalMode,
+        groupScratchProjects: input.groupScratchProjects ?? false,
+      },
+    );
     logicalKeyByPhysicalKey.set(physicalProjectKey, logicalKey);
     const member = { physicalProjectKey, project: winner };
     const existing = groupedMembers.get(logicalKey);
@@ -415,12 +492,13 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
     const projects = members.map((member) => member.project);
     const pickableProjects = projects.filter(isPickableProjectMember);
     const candidates = pickableProjects.length > 0 ? pickableProjects : projects;
-    const representative =
-      (preferredEnvironmentId
-        ? selectGroupDefaultProject(
-            candidates.filter((project) => project.environmentId === preferredEnvironmentId),
-          )
-        : undefined) ?? selectGroupDefaultProject(candidates)!;
+    const isExternalSync = isExternalSyncProjectGroupKey(key);
+    const preferredCandidates = preferredEnvironmentId
+      ? candidates.filter((project) => project.environmentId === preferredEnvironmentId)
+      : [];
+    const pickCandidate = (list: ReadonlyArray<TProject>): TProject | undefined =>
+      isExternalSync ? list[0] : selectGroupDefaultProject(list);
+    const representative = pickCandidate(preferredCandidates) ?? pickCandidate(candidates)!;
     return {
       key,
       label:

@@ -1,3 +1,4 @@
+import { initialExternalSyncState } from "../project/externalSyncIdentity.ts";
 import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
 import * as AcpRegistryRuntimeCoordinator from "@renaissancemind/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
@@ -223,6 +224,10 @@ function makeHarness(options: HarnessOptions = {}) {
       bootstrap: () => Effect.die("unused"),
       update: () => Effect.die("unused"),
       setCustomGroup: () => Effect.die("unused"),
+      syncFileLocation: () => Effect.die("unused"),
+      withCurrentSyncMember: () => Effect.die("unused"),
+      syncMarker: () => Effect.die("unused"),
+      reconcileExternalSyncRules: () => Effect.die("unused"),
       delete: () => Effect.die("unused"),
       listPage: () => Effect.die("unused"),
       getById: (id) =>
@@ -317,6 +322,7 @@ function makeHarness(options: HarnessOptions = {}) {
               defaultModelSelection: project.defaultModelSelection,
               defaultThreadEnvMode: null,
               hasCustomTitle: false,
+              externalSync: initialExternalSyncState,
               autoPull: false,
               faviconPath: null,
               projectIcon: null,

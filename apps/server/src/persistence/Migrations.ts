@@ -172,6 +172,7 @@ import Migration0153 from "./Migrations/153_OpenClawChatInputs.ts";
 import Migration0154 from "./Migrations/154_CollaborationRoomControls.ts";
 import Migration0155 from "./Migrations/155_BotSessionTitles.ts";
 import Migration0156 from "./Migrations/156_PrivateAlertCategories.ts";
+import Migration0158 from "./Migrations/158_ProjectExternalSync.ts";
 import Migration0157 from "./Migrations/157_CollaborationRunActivity.ts";
 
 const migrationEntries = [
@@ -332,6 +333,7 @@ const migrationEntries = [
   [155, "BotSessionTitles", Migration0155],
   [156, "PrivateAlertCategories", Migration0156],
   [157, "CollaborationRunActivity", Migration0157],
+  [158, "ProjectExternalSync", Migration0158],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

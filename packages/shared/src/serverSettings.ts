@@ -397,6 +397,7 @@ export function applyServerSettingsPatch(
   const patch = translateLegacyProjectOverridePatch(current, rawPatch);
   const selectionPatch = patch.textGenerationModelSelection;
   const {
+    externalSyncRulesMutation: _externalSyncRulesMutation,
     migrateModelPreferences,
     setModelFavorites,
     setModelsHidden,

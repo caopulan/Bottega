@@ -6,7 +6,14 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AuthSessionId,
+  EventId,
+  ThreadId,
+  OrchestrationV2AppThread,
   CommandId,
+  ExternalSyncGroupId,
+  ClientVisibleServerSettings,
+  DEFAULT_EXTERNAL_SYNC_RULES,
   type Project,
   ProjectId,
   type ProjectTrackedFolder,
@@ -24,6 +31,8 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import { TestClock } from "effect/testing";
+import * as Schema from "effect/Schema";
+import { updateSettingsWithProjectSync } from "./externalSyncSettings.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
@@ -44,9 +53,19 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
+import { projectMutationOperation } from "./ProjectMutation.ts";
 import * as ProjectService from "./ProjectService.ts";
+import * as ExternalLauncher from "../process/externalLauncher.ts";
+import { makeSyncedFiles } from "../workspace/syncedFiles.ts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
+import * as Stream from "effect/Stream";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "./T3ProjectFileLoader.ts";
+
+const decodeSyncThread = Schema.decodeUnknownEffect(OrchestrationV2AppThread);
+const encodePublicSettings = Schema.encodeEffect(ClientVisibleServerSettings);
+const decodePublicSettings = Schema.decodeEffect(ClientVisibleServerSettings);
 
 const layerWorkspacePaths = Layer.succeed(WorkspacePaths.WorkspacePaths, {
   normalizeWorkspaceRoot: (workspaceRoot) => Effect.succeed(workspaceRoot.replace(/\/$/, "")),
@@ -237,7 +256,405 @@ const waitForProject = Effect.fn("ProjectServiceTest.waitForProject")(function* 
   );
 });
 
+it.effect(
+  "binds file receipts and streamed copies to their session, revision, digest and launch action",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "sync-open-" }));
+      const projectId = ProjectId.make("verified-open");
+      const service = yield* ProjectService.ProjectService;
+      const group = ExternalSyncGroupId.make("aa996899-f6cd-4caf-908b-a26846f61aa6");
+      yield* service.create({
+        projectId,
+        workspaceRoot: cwd,
+        title: "Synced",
+        commandId: CommandId.make("create-verified"),
+      });
+      const bound = yield* projectMutationOperation(service, {
+        type: "project.update",
+        projectId,
+        commandId: CommandId.make("bind-verified"),
+        externalSyncChange: { expectedRevision: 0, policy: { kind: "bound", id: group } },
+      });
+      const files = yield* makeSyncedFiles(path.join(cwd, "internal"), () => Effect.succeed(false));
+      const session = AuthSessionId.make("fingerprint-session"),
+        other = AuthSessionId.make("other-session");
+      const bytes = new TextEncoder().encode("document");
+      const target = path.join(cwd, "document.txt");
+      yield* fs.writeFile(target, bytes);
+      const request = {
+        target: { kind: "member", projectId, segments: ["document.txt"] },
+        expectedSyncId: group,
+        expectedSyncRevision: bound.syncRevision!,
+        read: { kind: "sha256", maxBytes: 1000 },
+      } as const;
+      const sink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("test-sync-thread");
+      const nested = path.join(cwd, "nested");
+      yield* fs.makeDirectory(nested);
+      yield* fs.writeFileString(path.join(nested, "notes.txt"), "nested");
+      const now = yield* DateTime.now;
+      const thread = yield* decodeSyncThread({
+        id: threadId,
+        projectId,
+        title: "External sync",
+        providerInstanceId: "codex",
+        modelSelection: { instanceId: "codex", model: "example" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: nested,
+        activeProviderThreadId: null,
+        lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+        forkedFrom: null,
+        createdBy: "user",
+        creationSource: "web",
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("sync-thread-created"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: thread,
+          },
+        ],
+      });
+      const source = (from: ThreadId) =>
+        files.fingerprint(session, {
+          ...request,
+          read: { kind: "stat" },
+          target: {
+            kind: "source",
+            projectId,
+            context: { kind: "thread", threadId: from },
+            path: "notes.txt",
+          },
+        });
+      const sourceStat = yield* source(threadId);
+      assert.strictEqual(sourceStat.kind, "stat");
+      if (sourceStat.kind === "stat")
+        assert.deepStrictEqual(sourceStat.segments, ["nested", "notes.txt"]);
+      assert.deepStrictEqual(yield* source(ThreadId.make("missing-thread")), {
+        kind: "unmapped",
+        reason: "sync_mismatch",
+      });
+      const hashes = yield* Effect.all(
+        [files.fingerprint(session, request), files.fingerprint(session, request)],
+        { concurrency: "unbounded" },
+      );
+      const hash = hashes[0];
+      if (hash.kind !== "sha256") return yield* Effect.die(hash.kind);
+      assert.deepStrictEqual(hashes[1], hash);
+      const open = {
+        actionId: "open",
+        receipt: hash.receipt,
+        expectedDigest: hash.digest,
+        editor: "vscodium",
+        intent: "aligned",
+      } as const;
+      assert.strictEqual((yield* files.openSyncedFile(other, open)).status, "reverify_required");
+      assert.strictEqual(
+        (yield* files.openSyncedFile(session, { ...open, expectedDigest: "0".repeat(64) })).status,
+        "reverify_required",
+      );
+      yield* fs.writeFileString(target, "modified");
+      assert.strictEqual((yield* files.openSyncedFile(session, open)).status, "reverify_required");
+      yield* fs.writeFile(target, bytes);
+      const renewed = yield* files.fingerprint(session, request);
+      if (renewed.kind !== "sha256") return yield* Effect.die(renewed.kind);
+      assert.notStrictEqual(hash.receipt, renewed.receipt);
+      const verifiedOpen = { ...open, receipt: renewed.receipt };
+      const bin = path.join(cwd, "bin");
+      const env = { ...(yield* HostProcess.Environment), PATH: bin };
+      const inHeadlessEditor = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+          Effect.provideService(HostProcess.Environment, env),
+        );
+      if ((yield* HostProcess.Platform) !== "win32") {
+        yield* fs.makeDirectory(bin);
+        // Exercise the real OS launcher with a headless executable at the editor's command name.
+        yield* fs.symlink("/usr/bin/true", path.join(bin, "codium"));
+        const opened = yield* inHeadlessEditor(
+          Effect.all(
+            [
+              files.openSyncedFile(session, verifiedOpen),
+              files.openSyncedFile(session, verifiedOpen),
+            ],
+            { concurrency: "unbounded" },
+          ),
+        );
+        assert.deepStrictEqual(opened, [
+          { status: "opened", resolvedPath: target },
+          { status: "opened", resolvedPath: target },
+        ]);
+        assert.strictEqual(
+          (yield* files.openSyncedFile(session, { ...verifiedOpen, actionId: "reused-receipt" }))
+            .status,
+          "reverify_required",
+        );
+      }
+      yield* fs.writeFileString(path.join(cwd, "example.exe"), "executable");
+      const execHash = yield* files.fingerprint(session, {
+        ...request,
+        target: { ...request.target, segments: ["example.exe"] },
+      });
+      if (execHash.kind !== "sha256") return yield* Effect.die(execHash.kind);
+      assert.strictEqual(
+        (yield* files.openSyncedFile(session, {
+          ...open,
+          actionId: "unsafe",
+          receipt: execHash.receipt,
+          expectedDigest: execHash.digest,
+        })).status,
+        "unsafe_executable",
+      );
+      const expiring = yield* files.fingerprint(session, request);
+      if (expiring.kind !== "sha256") return yield* Effect.die(expiring.kind);
+      yield* TestClock.adjust("3 minutes");
+      assert.strictEqual(
+        (yield* files.openSyncedFile(session, {
+          ...open,
+          receipt: expiring.receipt,
+          actionId: "expired",
+        })).status,
+        "reverify_required",
+      );
+      yield* service.update({
+        projectId,
+        commandId: CommandId.make("disable-verified"),
+        externalSyncChange: { expectedRevision: bound.syncRevision!, policy: { kind: "disabled" } },
+      });
+      assert.strictEqual(
+        (yield* files.openSyncedFile(session, {
+          ...open,
+          actionId: "after-unlink",
+          receipt: execHash.receipt,
+          expectedDigest: execHash.digest,
+        })).status,
+        "reverify_required",
+      );
+      assert.deepStrictEqual(yield* files.fingerprint(session, request), {
+        kind: "unmapped",
+        reason: "sync_mismatch",
+      });
+      const prepare = () =>
+        files.prepareTemporaryCopy(session, {
+          fileName: "report.txt",
+          sizeBytes: bytes.length,
+          expectedSha256: hash.digest,
+        });
+      const copy = yield* prepare();
+      const copyOpen = { ...copy, actionId: "temp", editor: "vscodium" } as const;
+      assert.strictEqual(
+        (yield* files.openTemporaryCopy(session, copyOpen)).status,
+        "reverify_required",
+      );
+      assert.isTrue(
+        (yield* Effect.result(
+          files.uploadTemporaryCopy(other, copy.copyId, 0, true, Stream.make(bytes)),
+        ))._tag === "Failure",
+      );
+      yield* files.uploadTemporaryCopy(
+        session,
+        copy.copyId,
+        0,
+        false,
+        Stream.make(bytes.subarray(0, 2)),
+      );
+      assert.isTrue(
+        (yield* Effect.result(
+          files.uploadTemporaryCopy(session, copy.copyId, 0, true, Stream.make(bytes)),
+        ))._tag === "Failure",
+      );
+      yield* files.uploadTemporaryCopy(
+        session,
+        copy.copyId,
+        2,
+        true,
+        Stream.make(bytes.subarray(2)),
+      );
+      assert.strictEqual(
+        (yield* files.openTemporaryCopy(other, copyOpen)).status,
+        "reverify_required",
+      );
+      if ((yield* HostProcess.Platform) !== "win32") {
+        const opened = yield* inHeadlessEditor(files.openTemporaryCopy(session, copyOpen));
+        if (opened.status !== "opened") return yield* Effect.die(opened.status);
+        assert.strictEqual(path.extname(opened.resolvedPath), ".txt");
+        assert.strictEqual(yield* fs.readFileString(opened.resolvedPath), "document");
+        assert.strictEqual(
+          (yield* fs.stat(path.dirname(opened.resolvedPath))).mode! & 0o777,
+          0o700,
+        );
+      }
+      for (const wrong of [
+        bytes.subarray(0, 2),
+        new Uint8Array(bytes.length),
+        new Uint8Array(bytes.length + 1),
+      ]) {
+        const invalid = yield* prepare();
+        assert.isTrue(
+          (yield* Effect.result(
+            files.uploadTemporaryCopy(session, invalid.copyId, 0, true, Stream.make(wrong)),
+          ))._tag === "Failure",
+        );
+        assert.strictEqual(
+          (yield* files.openTemporaryCopy(session, {
+            ...copyOpen,
+            ...invalid,
+            actionId: invalid.copyId,
+          })).status,
+          "reverify_required",
+        );
+        assert.isTrue(
+          (yield* Effect.result(
+            files.uploadTemporaryCopy(session, invalid.copyId, 0, true, Stream.make(bytes)),
+          ))._tag === "Failure",
+        );
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(ProjectService.layer, ExternalLauncher.layer).pipe(
+          Layer.provideMerge(layerProjectServiceDependencies),
+        ),
+      ),
+    ),
+);
+
 it.layer(layerTest)("ProjectService", (it) => {
+  it.effect(
+    "resolves root, marker and binding identity under revision locks and emits explicit unlink",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "project-sync-" }),
+        );
+        const sub = path.join(root, "Q4", "Finance");
+        yield* fs.makeDirectory(sub, { recursive: true });
+        const service = yield* ProjectService.ProjectService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const projectId = ProjectId.make("external-sync-service");
+        const outerId = ExternalSyncGroupId.make("11111111-1111-4111-8111-111111111111");
+        const ruleId = ExternalSyncGroupId.make("22222222-2222-4222-8222-222222222222");
+        const markerId = ExternalSyncGroupId.make("33333333-3333-4333-8333-333333333333");
+        const policy = (
+          expectedRevision: number,
+          kind: "inherit" | "disabled" | "bound",
+          cmd: string,
+        ) =>
+          service.update({
+            projectId,
+            commandId: CommandId.make(cmd),
+            externalSyncChange: {
+              expectedRevision,
+              policy: kind === "bound" ? { kind, id: outerId } : { kind },
+            },
+          });
+        const created = yield* service.create({
+          projectId,
+          commandId: CommandId.make("create-sync"),
+          workspaceRoot: sub,
+          title: "Finance",
+        });
+        assert.strictEqual(created.syncIdentity, null);
+        yield* fs.writeFileString(path.join(sub, ".bottega-sync"), markerId + "\n");
+        const saved = yield* updateSettingsWithProjectSync(settings, service, {
+          externalSyncRulesMutation: {
+            expectedRevision: 0,
+            upserts: {
+              [outerId]: { label: "Outer", rootPath: root },
+              [ruleId]: { label: "Quarter", rootPath: path.join(root, "Q4") },
+            },
+          },
+        });
+        const encoded = yield* encodePublicSettings(saved);
+        assert.isFalse(Object.hasOwn(encoded, "externalSyncRules"));
+        assert.deepStrictEqual(
+          (yield* decodePublicSettings(encoded)).externalSyncRules,
+          DEFAULT_EXTERNAL_SYNC_RULES,
+        );
+        const shell = () => service.getShell(projectId).pipe(Effect.map(Option.getOrThrow));
+        const matched = yield* shell();
+        assert.deepStrictEqual(matched.syncIdentity, {
+          source: "root_rule",
+          id: "b47ca85a-5394-5973-aee6-5361b856ee46",
+        });
+        const enabled = yield* updateSettingsWithProjectSync(settings, service, {
+          externalSyncRulesMutation: { expectedRevision: 1, markersEnabled: true },
+        });
+        assert.strictEqual(enabled.externalSyncRules.revision, 2);
+        const portable = yield* shell();
+        assert.deepStrictEqual(portable.syncIdentity, { source: "marker_file", id: markerId });
+        const conflict = yield* service.syncMarker({
+          projectId,
+          expectedRevision: portable.syncRevision!,
+          action: "create",
+          id: outerId,
+        });
+        assert.strictEqual(conflict.status, "conflict");
+        assert.strictEqual(
+          yield* fs.readFileString(path.join(sub, ".bottega-sync")),
+          markerId + "\n",
+        );
+        const bound = yield* policy(portable.syncRevision!, "bound", "bind-sync");
+        assert.deepStrictEqual(bound.syncIdentity, { source: "project_binding", id: outerId });
+        const attempts = yield* Effect.forEach(
+          ["disable-1", "disable-2"],
+          (id) => Effect.result(policy(bound.syncRevision!, "disabled", id)),
+          { concurrency: "unbounded" },
+        );
+        assert.strictEqual(attempts.filter((attempt) => attempt._tag === "Success").length, 1);
+        const disabled = yield* shell();
+        assert.strictEqual(disabled.syncIdentity, null);
+        assert.deepStrictEqual(disabled.syncPolicy, { kind: "disabled" });
+        const restored = yield* policy(disabled.syncRevision!, "inherit", "restore-sync");
+        assert.deepStrictEqual(restored.syncIdentity, portable.syncIdentity);
+        const writes = yield* Effect.forEach(
+          [true, false],
+          (markersEnabled) =>
+            Effect.result(
+              updateSettingsWithProjectSync(settings, service, {
+                externalSyncRulesMutation: { expectedRevision: 2, markersEnabled },
+              }),
+            ),
+          { concurrency: "unbounded" },
+        );
+        assert.strictEqual(writes.filter((write) => write._tag === "Success").length, 1);
+        const snapshot = yield* service.snapshot;
+        assert.deepStrictEqual(
+          snapshot.projects.find((p) => p.id === projectId)?.syncIdentity,
+          (yield* shell()).syncIdentity,
+        );
+        yield* updateSettingsWithProjectSync(settings, service, {
+          externalSyncRulesMutation: {
+            expectedRevision: 3,
+            markersEnabled: false,
+            removeIds: [outerId, ruleId],
+          },
+        });
+        yield* service.delete({
+          projectId,
+          commandId: CommandId.make("cleanup-sync"),
+          force: true,
+        });
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("creates, updates, resolves, snapshots, and soft-deletes projects", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;

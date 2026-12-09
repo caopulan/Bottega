@@ -68,6 +68,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
+import { ExternalSyncGlobalSettings } from "./ExternalSyncGlobalSettings";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 import {
@@ -541,7 +542,9 @@ export function GeneralSettingsPanel() {
       <SettingsSection id="sidebar" title={gt("Sidebar")}>
         <SettingsRow
           {...setting("project-grouping")}
-          description={<T>Combine matching repositories across environments.</T>}
+          description={
+            <T>Combine matching repositories and externally synced folders across environments.</T>
+          }
           resetAction={
             settings.sidebarProjectGroupingMode !==
             DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode ? (
@@ -646,6 +649,8 @@ export function GeneralSettingsPanel() {
           }
         />
       </SettingsSection>
+
+      <ExternalSyncGlobalSettings />
 
       <SettingsSection id="confirmations" title={gt("Confirmations")}>
         <SettingsRow

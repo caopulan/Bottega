@@ -1,3 +1,4 @@
+import { initialExternalSyncState } from "../project/externalSyncIdentity.ts";
 import * as HostProcess from "@renaissancemind/shared/HostProcess";
 // @effect-diagnostics nodeBuiltinImport:off - FileSystem cannot create a FIFO.
 import * as NodeChildProcess from "node:child_process";
@@ -34,6 +35,7 @@ const layerFor = (project?: {
                 projectId,
                 title: "Project",
                 hasCustomTitle: false,
+                externalSync: initialExternalSyncState,
                 defaultModelSelection: null,
                 defaultThreadEnvMode: null,
                 autoPull: false,

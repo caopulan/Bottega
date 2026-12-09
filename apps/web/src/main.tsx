@@ -12,6 +12,11 @@ import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
+import { registerExternalSyncBackendBridge } from "./externalSync/externalSyncBridge";
+import { externalSyncRpcBridge } from "./rpc/externalSync";
+
+registerExternalSyncBackendBridge(externalSyncRpcBridge);
+
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 

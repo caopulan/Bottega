@@ -1473,6 +1473,37 @@ it.effect("reading a project shows the default model and actions saved in Settin
   }),
 );
 
+it.effect("requires full environment access to change sync policy, markers and root rules", () =>
+  Effect.gen(function* () {
+    const harness = clientLaunchHarness({ runtimeModeCeiling: "auto", launched: [] });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+          Layer.provide(harness.dependencies),
+        ),
+      ),
+    );
+    const policy = yield* toolkit
+      .handle("t3_project_update", {
+        projectId: harness.projectId,
+        externalSyncChange: { expectedRevision: 0, policy: { kind: "disabled" } },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(harness.dependencies));
+    const marker = yield* toolkit
+      .handle("t3_project_sync_marker", {
+        projectId: harness.projectId,
+        action: "create",
+        expectedRevision: 0,
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(harness.dependencies));
+    const root = yield* toolkit
+      .handle("t3_external_sync_rules", { mutation: { expectedRevision: 0, markersEnabled: true } })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(harness.dependencies));
+    for (const result of [policy, marker, root])
+      expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+  }),
+);
+
 it.effect("a project update or create that is refused tells the agent why", () =>
   Effect.gen(function* () {
     const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });

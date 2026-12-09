@@ -220,6 +220,12 @@ export const make = Effect.gen(function* () {
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     capabilities: {
+      externalSyncV1: true,
+      externalSyncMarkerV1: true,
+      externalSyncRootRulesV1: true,
+      fileFingerprintV1: true,
+      verifiedLocalOpenV1: true,
+      temporaryFileCopyV1: true,
       repositoryIdentity: true,
       connectionProbe: true,
       attachmentUploads: true,

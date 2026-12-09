@@ -6,6 +6,7 @@ import type { Preferences } from "../persistence/mobile-preferences";
 export const DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS: ProjectGroupingSettings = {
   sidebarProjectGroupingMode: "repository",
   sidebarProjectGroupingOverrides: {},
+  sidebarExternalSyncOverrides: {},
 };
 
 export function resolveMobileProjectGroupingSettings(
@@ -15,7 +16,8 @@ export function resolveMobileProjectGroupingSettings(
     sidebarProjectGroupingMode:
       preferences.projectGroupingMode ??
       (preferences.projectGroupingEnabled === false ? "separate" : "repository"),
-    sidebarProjectGroupingOverrides: {},
+    sidebarProjectGroupingOverrides: { ...preferences.projectGroupingOverrides },
+    sidebarExternalSyncOverrides: { ...preferences.externalSyncOverrides },
   };
 }
 

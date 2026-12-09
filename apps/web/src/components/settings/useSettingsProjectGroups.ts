@@ -12,12 +12,19 @@ export function useSettingsProjectGroups() {
   const sidebarProjectGroupingOverrides = useClientSettings(
     (settings) => settings.sidebarProjectGroupingOverrides,
   );
+  const sidebarExternalSyncOverrides = useClientSettings(
+    (settings) => settings.sidebarExternalSyncOverrides,
+  );
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
   const labels = new Map(environments.map((entry) => [entry.environmentId, entry.label]));
   return buildSidebarProjectSnapshots({
     projects,
-    settings: { sidebarProjectGroupingMode, sidebarProjectGroupingOverrides },
+    settings: {
+      sidebarProjectGroupingMode,
+      sidebarProjectGroupingOverrides,
+      sidebarExternalSyncOverrides,
+    },
     primaryEnvironmentId,
     resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
   }).sort((a, b) => a.displayName.localeCompare(b.displayName));

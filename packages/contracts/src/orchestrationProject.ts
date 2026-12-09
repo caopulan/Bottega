@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
@@ -8,6 +8,8 @@ import {
   ProjectTrackedFolders,
   ReceivedProjectCustomGroup,
   ReceivedProjectIcon,
+  SyncIdentity,
+  SyncPolicy,
 } from "./project.ts";
 
 export const OrchestrationProjectShell = Schema.Struct({
@@ -18,6 +20,9 @@ export const OrchestrationProjectShell = Schema.Struct({
   hasCustomTitle: Schema.optional(Schema.Boolean),
   workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
+  syncIdentity: Schema.optional(Schema.NullOr(SyncIdentity)),
+  syncRevision: Schema.optional(NonNegativeInt),
+  syncPolicy: Schema.optional(SyncPolicy),
   defaultModelSelection: Schema.NullOr(ModelSelection),
   defaultThreadEnvMode: Schema.optional(Schema.NullOr(ThreadEnvMode)),
   // Opt-in because background sync performs network I/O and may move the checkout.

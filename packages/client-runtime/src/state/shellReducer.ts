@@ -56,18 +56,31 @@ function upsertById<T extends { readonly id: unknown }>(
   return items.map((candidate, candidateIndex) => (candidateIndex === index ? item : candidate));
 }
 
-function retainRepositoryIdentity(
+function retainProjectIdentities(
   previous: OrchestrationProjectShell | undefined,
   next: OrchestrationProjectShell,
+  authoritative = false,
 ): OrchestrationProjectShell {
-  if (
-    next.repositoryIdentity == null &&
-    previous?.repositoryIdentity != null &&
-    previous.workspaceRoot === next.workspaceRoot
-  ) {
-    return { ...next, repositoryIdentity: previous.repositoryIdentity };
-  }
-  return next;
+  if (previous === undefined || previous.workspaceRoot !== next.workspaceRoot) return next;
+  const retainSync =
+    !authoritative &&
+    next.syncIdentity !== null &&
+    next.syncRevision !== undefined &&
+    next.syncRevision < (previous.syncRevision ?? -1);
+  const git = next.repositoryIdentity == null && previous.repositoryIdentity != null;
+  const identity =
+    (retainSync || next.syncIdentity === undefined) && previous.syncIdentity !== undefined;
+  const policy = (retainSync || next.syncPolicy === undefined) && previous.syncPolicy !== undefined;
+  const revision =
+    (retainSync || next.syncRevision === undefined) && previous.syncRevision !== undefined;
+  if (!git && !identity && !policy && !revision) return next;
+  return {
+    ...next,
+    ...(git ? { repositoryIdentity: previous.repositoryIdentity } : {}),
+    ...(identity ? { syncIdentity: previous.syncIdentity } : {}),
+    ...(policy ? { syncPolicy: previous.syncPolicy } : {}),
+    ...(revision ? { syncRevision: previous.syncRevision } : {}),
+  };
 }
 
 export interface MergeShellSnapshotOptions {
@@ -120,7 +133,7 @@ export function mergeShellSnapshotProjects(
   // Project atoms and shell persistence compare by reference, so unchanged projects keep their objects.
   const projects = next.projects.map((project) => {
     const prior = previousById.get(project.id);
-    const merged = retainRepositoryIdentity(prior, project);
+    const merged = retainProjectIdentities(prior, project, true);
     return prior !== undefined && sameProjectShell(prior, merged) ? prior : merged;
   });
   const unchanged =
@@ -142,7 +155,7 @@ export function applyShellStreamEvent(
       // Keep the prior identity for the same workspace root so multi-env
       // grouping does not split until a full snapshot refresh arrives.
       const previous = snapshot.projects.find((project) => project.id === event.project.id);
-      const project = retainRepositoryIdentity(previous, event.project);
+      const project = retainProjectIdentities(previous, event.project);
       return {
         ...snapshot,
         projects: upsertById(snapshot.projects, project),
@@ -234,7 +247,7 @@ export function applyShellStreamEvents(
     if (event.sequence <= sequence) continue;
     switch (event.kind) {
       case "project.updated":
-        projects.set(retainRepositoryIdentity(projects.get(event.project.id), event.project));
+        projects.set(retainProjectIdentities(projects.get(event.project.id), event.project));
         break;
       case "project.removed":
         projects.remove(event.projectId);

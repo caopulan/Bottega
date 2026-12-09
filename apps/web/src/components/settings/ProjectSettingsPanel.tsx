@@ -7,7 +7,7 @@ import { useEnvironmentsWithScope } from "../../state/session";
 import { mapAtomCommandResult, settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import { planProjectRemoval } from "@renaissancemind/client-runtime/state/projects";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@renaissancemind/contracts";
+import { type EnvironmentId } from "@renaissancemind/contracts";
 import {
   checkProjectAccess,
   reportProjectFailure,
@@ -23,10 +23,15 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import { readLocalApi } from "../../localApi";
-import { derivePhysicalProjectKey } from "@renaissancemind/client-runtime/state/project-grouping";
 import {
+  derivePhysicalProjectKey,
+  resolveCheckoutEffectiveGroupingMode,
+  type EffectiveSidebarProjectGroupingMode,
+} from "@renaissancemind/client-runtime/state/project-grouping";
+import {
+  EFFECTIVE_PROJECT_GROUPING_MODE_LABELS,
   PROJECT_GROUPING_MODE_LABELS,
-  withProjectGroupingOverride,
+  withEffectiveProjectGroupingOverride,
   type SidebarProjectGroupMember,
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
@@ -54,6 +59,7 @@ import {
 } from "./ProjectFaviconPickerDialog";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { ProjectExternalSyncSettings } from "./ProjectExternalSyncSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
 import {
@@ -73,9 +79,12 @@ const ProjectIconPickerDialog = lazy(() =>
   })),
 );
 
-function isGroupingSelection(value: unknown): value is SidebarProjectGroupingMode | "inherit" {
+function isGroupingSelection(
+  value: unknown,
+): value is EffectiveSidebarProjectGroupingMode | "inherit" {
   return (
     value === "inherit" ||
+    value === "external_sync" ||
     value === "repository" ||
     value === "repository_path" ||
     value === "separate"
@@ -88,9 +97,15 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
   const m = useMessages();
   const overrideKey = derivePhysicalProjectKey(member);
   const globalMode = useClientSettings((settings) => settings.sidebarProjectGroupingMode);
-  const selection = useClientSettings(
-    (settings) => settings.sidebarProjectGroupingOverrides?.[overrideKey] ?? "inherit",
+  const baseOverrides = useClientSettings((settings) => settings.sidebarProjectGroupingOverrides);
+  const externalSyncOverrides = useClientSettings(
+    (settings) => settings.sidebarExternalSyncOverrides,
   );
+  const selection = resolveCheckoutEffectiveGroupingMode(member, {
+    sidebarProjectGroupingMode: globalMode,
+    sidebarProjectGroupingOverrides: baseOverrides,
+    sidebarExternalSyncOverrides: externalSyncOverrides,
+  });
   return (
     <Select
       value={selection}
@@ -98,11 +113,7 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
         if (!isGroupingSelection(value)) return;
         persistClientSettingsUpdate((current) => ({
           ...current,
-          sidebarProjectGroupingOverrides: withProjectGroupingOverride(
-            current.sidebarProjectGroupingOverrides,
-            overrideKey,
-            value,
-          ),
+          ...withEffectiveProjectGroupingOverride(current, overrideKey, value),
         })).catch((error) => {
           console.error("Failed to save checkout grouping rule", error);
           toastManager.add(
@@ -129,13 +140,21 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
       >
         <SelectValue>
           {selection === "inherit"
-            ? gt("Default ({mode})", { mode: m(PROJECT_GROUPING_MODE_LABELS[globalMode]) })
-            : m(PROJECT_GROUPING_MODE_LABELS[selection])}
+            ? gt("Default ({mode})", {
+                mode:
+                  member.syncIdentity != null
+                    ? m(EFFECTIVE_PROJECT_GROUPING_MODE_LABELS.external_sync)
+                    : m(PROJECT_GROUPING_MODE_LABELS[globalMode]),
+              })
+            : m(EFFECTIVE_PROJECT_GROUPING_MODE_LABELS[selection])}
         </SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         <SelectItem hideIndicator value="inherit">
           <T>Use global default</T>
+        </SelectItem>
+        <SelectItem hideIndicator value="external_sync">
+          {m(EFFECTIVE_PROJECT_GROUPING_MODE_LABELS.external_sync)}
         </SelectItem>
         <SelectItem hideIndicator value="repository">
           {m(PROJECT_GROUPING_MODE_LABELS.repository)}
@@ -277,7 +296,7 @@ function ProjectDetail({
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
-  const editableIds = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
+  const editableIds = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const canEditGroup = group.memberProjects.every((member) =>
     editableIds.has(member.environmentId),
   );
@@ -699,6 +718,7 @@ function ProjectDetail({
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
+        <ProjectExternalSyncSettings group={group} editableEnvironmentIds={editableIds} />
         {checkoutChoices}
         <SettingsSection title={gt("Danger")}>
           <SettingsRow

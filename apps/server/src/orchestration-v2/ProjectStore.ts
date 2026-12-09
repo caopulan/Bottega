@@ -10,6 +10,7 @@ import {
   ProjectTrackedFolders,
   ThreadEnvMode,
 } from "@renaissancemind/contracts";
+import { ExternalSyncState, initialExternalSyncState } from "../project/externalSyncIdentity.ts";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@renaissancemind/shared/nodeSqliteClient";
 import {
@@ -37,6 +38,7 @@ export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>
 
 export const ProjectRow = Schema.Struct({
   projectId: ProjectId,
+  externalSync: ExternalSyncState,
   title: Schema.String,
   hasCustomTitle: Schema.Boolean,
   workspaceRoot: Schema.String,
@@ -58,6 +60,7 @@ export type ProjectRow = typeof ProjectRow.Type;
 
 const ProjectDbRow = Schema.Struct({
   ...ProjectRow.fields,
+  externalSync: Schema.fromJsonString(ExternalSyncState),
   defaultModelSelection: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
   hasCustomTitle: Schema.BooleanFromBit,
   autoPull: Schema.BooleanFromBit,
@@ -74,6 +77,9 @@ function toShell(row: ProjectRow): OrchestrationProjectShell {
     hasCustomTitle: row.hasCustomTitle,
     workspaceRoot: row.workspaceRoot,
     repositoryIdentity: null,
+    syncIdentity: row.externalSync.effective,
+    syncRevision: row.externalSync.revision,
+    syncPolicy: row.externalSync.policy,
     defaultModelSelection: row.defaultModelSelection,
     defaultThreadEnvMode: row.defaultThreadEnvMode,
     autoPull: row.autoPull,
@@ -101,6 +107,7 @@ export class ProjectStoreV2 extends Context.Service<
     readonly list: (options?: {
       readonly projectIds?: ReadonlyArray<ProjectId>;
       readonly workspaceRoots?: ReadonlyArray<string>;
+      readonly storedExternalSyncOnly?: boolean;
       readonly includeDeleted?: boolean;
     }) => Effect.Effect<ReadonlyArray<ProjectRow>, ProjectStoreV2Error>;
     /** Workspace roots match by exact string; callers normalize before asking. */
@@ -129,11 +136,13 @@ export const make = Effect.gen(function* () {
       workspaceRoot: Schema.optional(Schema.String),
       workspaceRoots: Schema.optional(Schema.Array(Schema.String)),
       includeDeleted: Schema.Boolean,
+      storedExternalSyncOnly: Schema.optionalKey(Schema.Boolean),
     }),
     Result: ProjectDbRow,
     execute: (request) => sql`
       SELECT
         project_id AS "projectId",
+        COALESCE(external_sync_json, ${JSON.stringify(initialExternalSyncState)}) AS "externalSync",
         title,
         has_custom_title AS "hasCustomTitle",
         workspace_root AS "workspaceRoot",
@@ -153,6 +162,7 @@ export const make = Effect.gen(function* () {
       FROM projection_projects
       WHERE ${sql.and([
         ...(request.includeDeleted ? [] : [sql`deleted_at IS NULL`]),
+        ...(request.storedExternalSyncOnly ? [sql`external_sync_json IS NOT NULL`] : []),
         ...(request.projectId === undefined ? [] : [sql`project_id = ${request.projectId}`]),
         ...(request.projectIds === undefined ? [] : [sql.in("project_id", request.projectIds)]),
         ...(request.workspaceRoot === undefined
@@ -174,6 +184,7 @@ export const make = Effect.gen(function* () {
             project_id,
             title,
             has_custom_title,
+            external_sync_json,
             workspace_root,
             default_model_selection_json,
             default_thread_env_mode,
@@ -193,6 +204,7 @@ export const make = Effect.gen(function* () {
             ${encoded.projectId},
             ${encoded.title},
             ${encoded.hasCustomTitle},
+            ${row.externalSync.revision === 0 && row.externalSync.effective === null && row.externalSync.markerId === null && row.externalSync.policy.kind === "inherit" ? null : encoded.externalSync},
             ${encoded.workspaceRoot},
             ${encoded.defaultModelSelection},
             ${encoded.defaultThreadEnvMode},
@@ -217,6 +229,7 @@ export const make = Effect.gen(function* () {
             END,
             has_custom_title = MAX(projection_projects.has_custom_title, excluded.has_custom_title),
             workspace_root = excluded.workspace_root,
+            external_sync_json = excluded.external_sync_json,
             default_model_selection_json = excluded.default_model_selection_json,
             default_thread_env_mode = excluded.default_thread_env_mode,
             auto_pull = excluded.auto_pull,
@@ -251,6 +264,7 @@ export const make = Effect.gen(function* () {
       ...(options?.projectIds === undefined ? {} : { projectIds: options.projectIds }),
       ...(options?.workspaceRoots === undefined ? {} : { workspaceRoots: options.workspaceRoots }),
       includeDeleted: options?.includeDeleted === true,
+      storedExternalSyncOnly: options?.storedExternalSyncOnly === true,
     }).pipe(NodeSqliteClient.readOnly, mapError("list"));
 
   const findActiveByWorkspaceRoot: ProjectStoreV2["Service"]["findActiveByWorkspaceRoot"] = (
@@ -276,12 +290,26 @@ export const make = Effect.gen(function* () {
       mapError("findActiveByWorkspaceRoot"),
     );
 
+  const applyExternalSync = (
+    state: ExternalSyncState,
+    payload: Extract<
+      ApplicationProjectEvent,
+      { type: "project.created" | "project.meta-updated" }
+    >["payload"],
+  ): ExternalSyncState => ({
+    revision: payload.syncRevision ?? state.revision,
+    policy: payload.syncPolicy ?? state.policy,
+    effective: payload.syncIdentity === undefined ? state.effective : payload.syncIdentity,
+    markerId: payload.syncMarkerId === undefined ? state.markerId : payload.syncMarkerId,
+  });
+
   const apply: ProjectStoreV2["Service"]["apply"] = Effect.fn("ProjectStoreV2.apply")(
     function* (event) {
       if (event.type === "project.created") {
         const payload = event.payload;
         return yield* upsertRow({
           projectId: payload.projectId,
+          externalSync: applyExternalSync(initialExternalSyncState, payload),
           title: payload.title,
           hasCustomTitle: false,
           workspaceRoot: payload.workspaceRoot,
@@ -313,6 +341,7 @@ export const make = Effect.gen(function* () {
       const payload = event.payload;
       yield* upsertRow({
         ...row,
+        externalSync: applyExternalSync(row.externalSync, payload),
         ...(payload.title === undefined ? {} : { title: payload.title, hasCustomTitle: true }),
         ...(payload.workspaceRoot === undefined ? {} : { workspaceRoot: payload.workspaceRoot }),
         ...(payload.defaultModelSelection === undefined

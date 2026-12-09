@@ -1,3 +1,4 @@
+import { initialExternalSyncState } from "../project/externalSyncIdentity.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -123,6 +124,7 @@ const layerWithPolicy = (
             defaultModelSelection: null,
             defaultThreadEnvMode: null,
             hasCustomTitle: false,
+            externalSync: initialExternalSyncState,
             autoPull: false,
             faviconPath: null,
             projectIcon: null,

@@ -1,4 +1,6 @@
 import * as ShowAi from "./showAiLibrary.ts";
+import { updateSettingsWithProjectSync } from "./project/externalSyncSettings.ts";
+import { ExternalSyncError } from "@renaissancemind/contracts";
 import {
   AuthAccessWriteScope,
   AuthFilesystemWriteScope,
@@ -1677,6 +1679,9 @@ export const layerWsRpc = (
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const syncFileContext = yield* Effect.context<
+        ProjectService.ProjectService | ExternalLauncher.ExternalLauncher
+      >();
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -3084,6 +3089,8 @@ export const layerWsRpc = (
             Effect.andThen(threadHandoff.cancel(input)),
             Effect.as({}),
           ),
+        [WS_METHODS.serverListExternalSyncRules]: () =>
+          Effect.map(serverSettings.getSettings, (settings) => settings.externalSyncRules),
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),
@@ -3097,9 +3104,12 @@ export const layerWsRpc = (
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
-            const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            const settings = yield* updateSettingsWithProjectSync(
+              serverSettings,
+              projectService,
+              nextPatch,
+              providerInstanceMutation,
+            );
             return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
@@ -3416,6 +3426,10 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.projectsSyncMarker]: (input) =>
+          projectService
+            .syncMarker(input)
+            .pipe(Effect.mapError((cause) => new ExternalSyncError({ message: cause.message }))),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(
@@ -3431,6 +3445,20 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
+        [WS_METHODS.filesystemFingerprint]: (input) =>
+          workspaceFileSystem
+            .fingerprint(currentSessionId, input)
+            .pipe(Effect.provide(syncFileContext)),
+        [WS_METHODS.shellOpenSyncedFile]: (input) =>
+          workspaceFileSystem
+            .openSyncedFile(currentSessionId, input)
+            .pipe(Effect.provide(syncFileContext)),
+        [WS_METHODS.filesystemPrepareTemporaryCopy]: (input) =>
+          workspaceFileSystem.prepareTemporaryCopy(currentSessionId, input),
+        [WS_METHODS.shellOpenTemporaryCopy]: (input) =>
+          workspaceFileSystem
+            .openTemporaryCopy(currentSessionId, input)
+            .pipe(Effect.provide(syncFileContext)),
         [WS_METHODS.filesystemGetMetadata]: (input) => workspaceFileSystem.getMetadata(input),
         [WS_METHODS.filesystemBrowse]: (input) =>
           workspaceEntries.browse(input).pipe(

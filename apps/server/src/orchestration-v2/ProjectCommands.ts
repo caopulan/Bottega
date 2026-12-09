@@ -17,9 +17,11 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
+import { type ExternalSyncState, syncEventFields } from "../project/externalSyncIdentity.ts";
 import type { ProjectRow } from "./ProjectStore.ts";
 
 export interface ProjectCreateCommand {
+  readonly externalSync?: ExternalSyncState;
   readonly type: "project.create";
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
@@ -31,6 +33,8 @@ export interface ProjectCreateCommand {
 }
 
 export interface ProjectMetaUpdateCommand {
+  readonly externalSync?: ExternalSyncState;
+  readonly expectedSyncRevision?: number;
   readonly type: "project.meta.update";
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
@@ -180,6 +184,7 @@ export function planProjectCommand(input: {
         type: "project.created",
         payload: {
           projectId: command.projectId,
+          ...(command.externalSync && syncEventFields(command.externalSync)),
           title: command.title,
           workspaceRoot: command.workspaceRoot,
           defaultModelSelection: command.defaultModelSelection ?? null,
@@ -198,6 +203,13 @@ export function planProjectCommand(input: {
     case "project.meta.update": {
       const project = activeProject;
       if (project === undefined) return missingProject();
+      if (
+        command.expectedSyncRevision !== undefined &&
+        command.expectedSyncRevision !== project.externalSync.revision
+      )
+        return invariant(
+          "The external sync configuration changed. Refresh the project and try again.",
+        );
       if (
         command.projectIcon?.kind === "monogram" &&
         countProjectMonogramGraphemes(command.projectIcon.text, monogramSegmenter) > 2
@@ -227,6 +239,7 @@ export function planProjectCommand(input: {
         type: "project.meta-updated",
         payload: {
           projectId: command.projectId,
+          ...(command.externalSync && syncEventFields(command.externalSync)),
           ...(command.title === undefined ? {} : { title: command.title }),
           ...(command.workspaceRoot === undefined ? {} : { workspaceRoot: command.workspaceRoot }),
           ...(command.defaultModelSelection === undefined

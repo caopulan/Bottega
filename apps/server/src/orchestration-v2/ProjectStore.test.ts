@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { EventId, ProjectId, ProviderInstanceId } from "@renaissancemind/contracts";
+import {
+  ExternalSyncGroupId,
+  EventId,
+  ProjectId,
+  ProviderInstanceId,
+} from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -11,6 +16,80 @@ import * as ProjectStore from "./ProjectStore.ts";
 it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))(
   "ProjectStoreV2",
   (it) => {
+    it.effect(
+      "replays sync events, decodes SQL NULL, and preserves unlink across metadata updates",
+      () =>
+        Effect.gen(function* () {
+          const store = yield* ProjectStore.ProjectStoreV2;
+          const sql = yield* SqlClient.SqlClient;
+          const id = ProjectId.make("sync-store");
+          const at = "2026-12-01T00:00:00.000Z";
+          const event = {
+            sequence: 1,
+            eventId: EventId.make("sync"),
+            aggregateKind: "project",
+            aggregateId: id,
+            occurredAt: at,
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+          } as const;
+          yield* store.apply({
+            ...event,
+            type: "project.created",
+            payload: {
+              projectId: id,
+              title: "A",
+              workspaceRoot: "/A",
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: at,
+              updatedAt: at,
+            },
+          });
+          yield* sql`UPDATE projection_projects SET external_sync_json=NULL WHERE project_id=${id}`;
+          const row = Option.getOrThrow(yield* store.get(id));
+          assert.deepStrictEqual(row.externalSync, {
+            revision: 0,
+            policy: { kind: "inherit" },
+            effective: null,
+            markerId: null,
+          });
+          const group = ExternalSyncGroupId.make("00996899-f6cd-4caf-908b-a26846f61aa6");
+          const update = {
+            ...event,
+            type: "project.meta-updated",
+            payload: { projectId: id, updatedAt: at },
+          } as const;
+          yield* store.apply({
+            ...update,
+            payload: {
+              ...update.payload,
+              syncMarkerId: group,
+              syncRevision: 1,
+              syncPolicy: { kind: "bound", id: group },
+              syncIdentity: { id: group, source: "project_binding" },
+            },
+          });
+          yield* store.apply({
+            ...update,
+            payload: {
+              ...update.payload,
+              syncRevision: 2,
+              syncPolicy: { kind: "disabled" },
+              syncIdentity: null,
+            },
+          });
+          yield* store.apply({ ...update, payload: { ...update.payload, title: "Renamed" } });
+          const shell = Option.getOrThrow(yield* store.getShell(id));
+          assert.deepStrictEqual(
+            [shell.syncRevision, shell.syncPolicy, shell.syncIdentity],
+            [2, { kind: "disabled" }, null],
+          );
+          assert.strictEqual(Option.getOrThrow(yield* store.get(id)).externalSync.markerId, group);
+        }),
+    );
     it.effect("stores a model selection without options as JSON without an options key", () =>
       Effect.gen(function* () {
         const projects = yield* ProjectStore.ProjectStoreV2;

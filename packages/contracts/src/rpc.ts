@@ -107,6 +107,17 @@ import {
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
+  FilesystemFingerprintInput,
+  FilesystemFingerprintResult,
+  ShellOpenSyncedFileInput,
+  ShellOpenSyncedFileResult,
+  FilesystemPrepareTemporaryCopyInput,
+  FilesystemPrepareTemporaryCopyResult,
+  ShellOpenTemporaryCopyInput,
+  ShellOpenTemporaryCopyResult,
+  ProjectsSyncMarkerInput,
+  ProjectsSyncMarkerResult,
+  ExternalSyncError,
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
   FilesystemBrowseInput,
@@ -445,7 +456,8 @@ import {
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
-  ServerSettings,
+  ClientVisibleServerSettings,
+  ExternalSyncRulesSettings,
   ServerSettingsError,
   ClientServerSettingsPatch,
   ListTextGeneratorModelsInput,
@@ -559,6 +571,12 @@ export const WS_METHODS = {
   workspaceAddTaskFolderRepository: "workspace.addTaskFolderRepository",
   workspaceLayoutCommands: "workspace.layoutCommands",
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
+  filesystemFingerprint: "filesystem.fingerprint",
+  shellOpenSyncedFile: "shell.openSyncedFile",
+  filesystemPrepareTemporaryCopy: "filesystem.prepareTemporaryCopy",
+  shellOpenTemporaryCopy: "shell.openTemporaryCopy",
+  projectsSyncMarker: "projects.syncMarker",
+  serverListExternalSyncRules: "server.listExternalSyncRules",
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
@@ -1178,7 +1196,7 @@ const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, 
 // No in-tree caller; installed Swift TestFlight builds still request it.
 const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
   payload: Schema.Struct({}),
-  success: ServerSettings,
+  success: ClientVisibleServerSettings,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
@@ -1187,7 +1205,7 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
     patch: ClientServerSettingsPatch,
     providerInstanceMutation: Schema.optionalKey(ProviderInstanceMutation),
   }),
-  success: ServerSettings,
+  success: ClientVisibleServerSettings,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
@@ -1864,6 +1882,42 @@ const WsThreadsMoveWorkspaceRpc = Rpc.make(WS_METHODS.threadsMoveWorkspace, {
 const WsShellOpenInEditorRpc = Rpc.make(WS_METHODS.shellOpenInEditor, {
   payload: LaunchEditorInput,
   error: Schema.Union([ExternalLauncherError, EnvironmentAuthorizationError]),
+});
+
+const WsFilesystemFingerprintRpc = Rpc.make(WS_METHODS.filesystemFingerprint, {
+  payload: FilesystemFingerprintInput,
+  success: FilesystemFingerprintResult,
+  error: Schema.Union([ExternalSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsShellOpenSyncedFileRpc = Rpc.make(WS_METHODS.shellOpenSyncedFile, {
+  payload: ShellOpenSyncedFileInput,
+  success: ShellOpenSyncedFileResult,
+  error: Schema.Union([ExternalLauncherError, ExternalSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsFilesystemPrepareTemporaryCopyRpc = Rpc.make(WS_METHODS.filesystemPrepareTemporaryCopy, {
+  payload: FilesystemPrepareTemporaryCopyInput,
+  success: FilesystemPrepareTemporaryCopyResult,
+  error: Schema.Union([ExternalSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsShellOpenTemporaryCopyRpc = Rpc.make(WS_METHODS.shellOpenTemporaryCopy, {
+  payload: ShellOpenTemporaryCopyInput,
+  success: ShellOpenTemporaryCopyResult,
+  error: Schema.Union([ExternalLauncherError, ExternalSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsSyncMarkerRpc = Rpc.make(WS_METHODS.projectsSyncMarker, {
+  payload: ProjectsSyncMarkerInput,
+  success: ProjectsSyncMarkerResult,
+  error: Schema.Union([ExternalSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsServerListExternalSyncRulesRpc = Rpc.make(WS_METHODS.serverListExternalSyncRules, {
+  payload: Schema.Struct({}),
+  success: ExternalSyncRulesSettings,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 const WsFilesystemGetMetadataRpc = Rpc.make(WS_METHODS.filesystemGetMetadata, {
@@ -3050,6 +3104,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkspaceAddTaskFolderRepositoryRpc,
   WsWorkspaceLayoutCommandsRpc,
   WsWorkspaceApproveLayoutCommandsRpc,
+  WsFilesystemFingerprintRpc,
+  WsShellOpenSyncedFileRpc,
+  WsFilesystemPrepareTemporaryCopyRpc,
+  WsShellOpenTemporaryCopyRpc,
+  WsProjectsSyncMarkerRpc,
+  WsServerListExternalSyncRulesRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

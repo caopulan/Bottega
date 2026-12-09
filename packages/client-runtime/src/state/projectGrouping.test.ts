@@ -1,3 +1,4 @@
+import { ExternalSyncGroupId } from "@renaissancemind/contracts";
 import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@renaissancemind/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -122,6 +123,25 @@ function settings(
 }
 
 describe("buildProjectGroups", () => {
+  it("uses external identity before Git while respecting global separation and explicit checkout overrides", () => {
+    const id = ExternalSyncGroupId.make("11111111-1111-4111-8111-111111111111");
+    const project = makeProject("sync-a", "/a", {
+      syncIdentity: { id, source: "project_binding" },
+      repositoryIdentity,
+    });
+    const key = derivePhysicalProjectKey(project);
+    const logical = (settings: ProjectGroupingSettings) =>
+      buildProjectGroups({ projects: [project], settings })[0]?.key;
+    expect(logical(settings("repository"))).toBe("\0external-sync/" + id);
+    expect(logical(settings("repository", { [key]: "repository" }))).toBe(
+      repositoryIdentity.canonicalKey,
+    );
+    expect(logical(settings("separate"))).toBe(key);
+    expect(
+      logical({ ...settings("separate"), sidebarExternalSyncOverrides: { [key]: true } }),
+    ).toBe("\0external-sync/" + id);
+    expect(project.repositoryIdentity).toBe(repositoryIdentity);
+  });
   it.each(["repository", "repository_path", "separate"] as const)(
     "keeps scratch project ownership separate by default in %s mode",
     (mode) => {
