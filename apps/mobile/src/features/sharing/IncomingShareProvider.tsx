@@ -1,9 +1,15 @@
 import { errorDisplayMessage } from "@renaissancemind/client-runtime/errors";
+import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@renaissancemind/contracts";
+import {
+  EnvironmentId,
+  offersOpenClawBots,
+  ProjectId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+} from "@renaissancemind/contracts";
 import {
   clearSharedPayloads,
   getResolvedSharedPayloadsAsync,
@@ -12,10 +18,10 @@ import {
   type SharePayload,
 } from "expo-sharing";
 import { msg } from "gt-react-native";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
-import { CommonActions } from "@react-navigation/native";
+import { CommonActions, StackActions } from "@react-navigation/native";
 
 import {
   buildIncomingShareDraft,
@@ -31,10 +37,16 @@ import { subscribeAppActive } from "../../lib/appState";
 import { coalescedRun } from "../../lib/coalescedRun";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
+import {
+  clearIncomingShareSuggestedTarget,
+  readIncomingShareSuggestedTarget,
+} from "../private-push/nativeBridge";
 import { isDraftThreadRoute } from "../threads/thread-route-state";
 import { makeIncomingShareImports } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentPresentations } from "../../state/presentation";
+import { environmentProjects } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import {
   getComposerDraftSnapshot,
@@ -42,6 +54,7 @@ import {
   scheduleUnusedComposerAttachmentCleanup,
   undoComposerDraftMerge,
 } from "../../state/use-composer-drafts";
+import { deliverIncomingShareToChoice } from "./deliverIncomingShare";
 import {
   EMPTY_INCOMING_SHARE_PRESENTATION_STATE,
   transitionIncomingSharePresentation,
@@ -51,6 +64,11 @@ import {
   removeIncomingShareDraft,
   writeIncomingShareDraft,
 } from "./incoming-share-storage";
+import type { ShareDestinationChoice } from "./share-destination-model";
+import {
+  resolveSuggestedShareTarget,
+  type LiveShareSuggestionCandidates,
+} from "./share-suggestions";
 
 function receiveSharingEnabled(): boolean {
   if (Platform.OS === "android") {
@@ -80,14 +98,18 @@ async function resolvedPayloadsForFiles(): Promise<ReadonlyArray<ResolvedSharePa
   }
 }
 
-async function incomingShareIdForPayloads(payloads: ReadonlyArray<SharePayload>): Promise<string> {
-  const fingerprint = JSON.stringify(
-    payloads.map((payload) => ({
+async function incomingShareIdForPayloads(
+  payloads: ReadonlyArray<SharePayload>,
+  suggestedConversationId?: string | null,
+): Promise<string> {
+  const fingerprint = JSON.stringify({
+    suggestedConversationId: suggestedConversationId ?? null,
+    payloads: payloads.map((payload) => ({
       shareType: payload.shareType,
       mimeType: payload.mimeType ?? null,
       value: payload.value,
     })),
-  );
+  });
   const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, fingerprint);
   return `share-${digest}`;
 }
@@ -162,7 +184,9 @@ const incomingShareInbox = new IncomingShareInbox({
   removeDraft: removeIncomingShareDraft,
   getPayloads: getIncomingSharePayloads,
   clearPayloads: clearSharedPayloads,
-  buildDraft: async ({ payloads, id, createdAt }) => {
+  getSuggestedTarget: readIncomingShareSuggestedTarget,
+  clearSuggestedTarget: clearIncomingShareSuggestedTarget,
+  buildDraft: async ({ payloads, id, createdAt, suggestedConversationId }) => {
     const cleanupUris = new Set<string>();
     const persistedUris = new Set<string>();
     const hasGenericFilePayload = payloads.some((payload) =>
@@ -193,6 +217,7 @@ const incomingShareInbox = new IncomingShareInbox({
       },
       id,
       createdAt,
+      suggestedConversationId,
     });
     return {
       draft,
@@ -306,28 +331,183 @@ const refreshIncomingShares = coalescedRun(async () => {
   }
 });
 
+const resolvingSuggestedShareIds = new Set<string>();
+
+function isSharePresentationRoute(route: {
+  readonly name: string;
+  readonly params?: object | undefined;
+}): boolean {
+  if (route.name === "ShareDestination") return true;
+  if (route.name === "NewTaskProject") {
+    const params = route.params as { incomingShareId?: string | string[] } | undefined;
+    const id = Array.isArray(params?.incomingShareId)
+      ? params.incomingShareId[0]
+      : params?.incomingShareId;
+    return isPendingShare(id);
+  }
+  if (isDraftThreadRoute(route)) {
+    const draft = (route.params as { draft?: { incomingShareId?: string | string[] } } | undefined)
+      ?.draft;
+    const id = Array.isArray(draft?.incomingShareId)
+      ? draft.incomingShareId[0]
+      : draft?.incomingShareId;
+    return isPendingShare(id);
+  }
+  return false;
+}
+
+function collectLiveShareSuggestionCandidates(): LiveShareSuggestionCandidates {
+  const openClawAgents: Array<{
+    readonly environmentId: string;
+    readonly bindingId: string;
+    readonly agentId: string;
+    readonly sessionKey: string;
+    readonly title: string;
+  }> = [];
+  const rooms: Array<{
+    readonly environmentId: string;
+    readonly roomId: string;
+    readonly title: string;
+  }> = [];
+  const presentations = appAtomRegistry.get(environmentPresentations.presentationsAtom);
+  for (const environmentId of presentations.keys()) {
+    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+    if (offersOpenClawBots(config)) {
+      const dirResult = appAtomRegistry.get(
+        serverEnvironment.openClawDirectory({ environmentId, input: {} }),
+      );
+      if (AsyncResult.isSuccess(dirResult) && dirResult.value.bindingId) {
+        const bindingId = dirResult.value.bindingId;
+        for (const agent of openClawDirectoryRows(dirResult.value.agents, "")) {
+          openClawAgents.push({
+            environmentId,
+            bindingId,
+            agentId: agent.agentId,
+            sessionKey: agent.sessionKey,
+            title: agent.label,
+          });
+        }
+      }
+      if (config?.openClawCollaboration) {
+        const roomResult = appAtomRegistry.get(
+          serverEnvironment.collaborationDirectory({ environmentId, input: {} }),
+        );
+        if (AsyncResult.isSuccess(roomResult)) {
+          for (const room of roomResult.value.rooms) {
+            if (!room.archived) {
+              rooms.push({ environmentId, roomId: room.id, title: room.title });
+            }
+          }
+        }
+      }
+    }
+  }
+  const projects = appAtomRegistry.get(environmentProjects.projectsAtom).map((project) => ({
+    environmentId: project.environmentId,
+    projectId: project.id,
+  }));
+  return { openClawAgents, rooms, projects };
+}
+
+function openShareDestinationSheet(shareId: string): void {
+  if (!rootNavigationRef.isReady()) return;
+  const state = rootNavigationRef.getRootState();
+  const top = state?.routes[state.index];
+  if (top?.name === "ShareDestination") return;
+  rootNavigationRef.dispatch(StackActions.push("ShareDestination", { incomingShareId: shareId }));
+}
+
+async function resolveAndDeliverSuggestedShare(draft: IncomingShareDraft): Promise<void> {
+  if (!draft.suggestedConversationId || resolvingSuggestedShareIds.has(draft.id)) return;
+  resolvingSuggestedShareIds.add(draft.id);
+  try {
+    const resolved = await resolveSuggestedShareTarget(
+      draft.suggestedConversationId,
+      collectLiveShareSuggestionCandidates(),
+    );
+    const live = snapshot.drafts.find((item) => item.id === draft.id);
+    if (!live) return;
+    if (!resolved) {
+      openShareDestinationSheet(live.id);
+      return;
+    }
+    const choice: ShareDestinationChoice =
+      resolved.kind === "openclaw"
+        ? {
+            kind: "openclaw",
+            environmentId: EnvironmentId.make(resolved.environmentId),
+            bindingId: resolved.bindingId,
+            agentId: resolved.agentId,
+            sessionKey: resolved.sessionKey,
+            title: resolved.title,
+          }
+        : resolved.kind === "room"
+          ? {
+              kind: "room",
+              environmentId: EnvironmentId.make(resolved.environmentId),
+              roomId: resolved.roomId,
+              title: resolved.title,
+            }
+          : {
+              kind: "project",
+              environmentId: EnvironmentId.make(resolved.environmentId),
+              projectId: ProjectId.make(resolved.projectId),
+              title: "",
+            };
+    await deliverIncomingShareToChoice(live, choice, { consumeShare });
+  } catch (error) {
+    console.warn("[incoming-share] could not route suggested target", error);
+    if (snapshot.drafts.some((item) => item.id === draft.id)) {
+      openShareDestinationSheet(draft.id);
+    }
+  } finally {
+    resolvingSuggestedShareIds.delete(draft.id);
+  }
+}
+
 /**
- * Opens the oldest pending share as a new-task draft unless the user already
- * dismissed it. Runs whenever the inbox or the root navigation state changes.
+ * Opens the oldest pending share in the unified destination sheet (or routes directly
+ * when the user tapped a donated iOS Share Sheet suggestion or has a reserved draft).
  */
 export function presentPendingIncomingShare(): void {
   if (!rootNavigationRef.isReady()) return;
   const state = rootNavigationRef.getRootState();
   if (!state) return;
   const route = state.routes[state.index];
-  if (route && isDraftThreadRoute(route)) handPendingShareToOpenDraft(route);
+  if (route && isDraftThreadRoute(route) && isSharePresentationRoute(route)) {
+    handPendingShareToOpenDraft(route);
+  }
   const transition = transitionIncomingSharePresentation(presentation, {
-    isShareSheetPresented: isDraftThreadRoute(state.routes[state.index]),
+    isShareSheetPresented: route ? isSharePresentationRoute(route) : false,
     pendingShareId: snapshot.drafts[0]?.id ?? null,
   });
   presentation = transition.state;
   if (!transition.shareIdToPresent) return;
-  rootNavigationRef.dispatch(
-    selectWorkspaceDetail({
-      name: "Thread",
-      params: { draft: { incomingShareId: transition.shareIdToPresent } },
-    }),
-  );
+  const draft = snapshot.drafts.find((item) => item.id === transition.shareIdToPresent);
+  if (!draft) return;
+
+  if (draft.destination) {
+    rootNavigationRef.dispatch(
+      selectWorkspaceDetail({
+        name: "Thread",
+        params: {
+          draft: {
+            environmentId: draft.destination.environmentId,
+            projectId: draft.destination.projectId,
+            incomingShareId: draft.id,
+          },
+        },
+      }),
+    );
+    return;
+  }
+
+  if (draft.suggestedConversationId) {
+    void resolveAndDeliverSuggestedShare(draft);
+    return;
+  }
+
+  openShareDestinationSheet(draft.id);
 }
 
 /** App-lifetime: loads the inbox and re-ingests native handoffs on every resume. */
@@ -340,6 +520,25 @@ export function startIncomingShareInbox(): () => void {
 
 async function consumeShare(shareId: string) {
   publish(await incomingShareInbox.consume(shareId));
+}
+
+export async function deliverIncomingShare(
+  shareId: string,
+  choice: ShareDestinationChoice,
+): Promise<void> {
+  const share = snapshot.drafts.find((draft) => draft.id === shareId);
+  if (!share) {
+    throw new Error(m(msg("The shared content is no longer available.")));
+  }
+  await deliverIncomingShareToChoice(share, choice, { consumeShare });
+}
+
+export async function discardIncomingShare(shareId: string): Promise<void> {
+  const share = snapshot.drafts.find((draft) => draft.id === shareId);
+  await consumeShare(shareId);
+  if (share && share.attachments.length > 0) {
+    scheduleUnusedComposerAttachmentCleanup(share.attachments);
+  }
 }
 
 async function reserveShare(shareId: string, destination: IncomingShareDestination) {

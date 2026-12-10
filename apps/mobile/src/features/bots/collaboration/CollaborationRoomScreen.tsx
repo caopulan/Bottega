@@ -36,6 +36,7 @@ import { BotSessionAvatars } from "../BotSessionAvatars";
 import { BotComposerReplyBar } from "../openclaw/BotComposerReplyBar";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
+import { donateCollaborationRoomShareSuggestion } from "../../sharing/share-suggestions";
 import { useBotTranscriptViewport } from "../openclaw/useBotTranscriptViewport";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
@@ -985,6 +986,11 @@ export function CollaborationRoomChatView(props: {
         if (draftRequest) setDraft({ draft: null, expectedRequest: draftRequest });
         setSelection({ start: 0, end: 0 });
         atEnd.current = true;
+        void donateCollaborationRoomShareSuggestion({
+          environmentId: env,
+          roomId: room.id,
+          title: room.title,
+        }).catch(() => undefined);
       },
     );
   };

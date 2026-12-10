@@ -14,6 +14,7 @@ import { useProjects } from "../../../state/entities";
 import { Notice, useOpenClawNavigation } from "../openclaw/controls";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import { useMobileAvailableCollaborationAgents, useMobileCollaborationDirectory } from "./shared";
+import { donateCollaborationRoomShareSuggestion } from "../../sharing/share-suggestions";
 
 export function CollaborationDirectoryRows(props: {
   readonly env: EnvironmentId;
@@ -93,7 +94,15 @@ export function CollaborationDirectoryRows(props: {
           .filter(Boolean)
           .join(" · ");
 
-        const open = () => go({ view: "room", roomId: room.id, title: room.title });
+        const open = () => {
+          void donateCollaborationRoomShareSuggestion({
+            environmentId: env,
+            roomId: room.id,
+            title: room.title,
+            passive: true,
+          }).catch(() => undefined);
+          go({ view: "room", roomId: room.id, title: room.title });
+        };
 
         if (!compact) {
           return (

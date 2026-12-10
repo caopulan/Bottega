@@ -3,12 +3,7 @@ import {
   openClawAttachmentDraft,
   type OpenClawAttachmentChoice,
 } from "@renaissancemind/client-runtime/openClawChat";
-import {
-  type EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@renaissancemind/contracts";
-import * as Effect from "effect/Effect";
+import { type EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Image, Pressable, ScrollView, View } from "react-native";
@@ -18,44 +13,19 @@ import { AppText } from "../../../components/ui/AppText";
 import { Menu } from "../../../components/ui/Menu";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
-import {
-  prepareTurnAttachments,
-  releasePendingAttachmentUploads,
-  uploadComposerAttachment,
-} from "../../../lib/attachmentUpload";
+import { releasePendingAttachmentUploads } from "../../../lib/attachmentUpload";
 import { cn } from "../../../lib/cn";
 import {
   convertPastedImagesToAttachments,
-  isComposerImageAttachment,
   pickComposerFiles,
   pickComposerMedia,
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
 } from "../../../lib/composerImages";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { enqueueOpenClawAttachmentUpload } from "./openClawAttachmentUpload";
 
 const loadCameraPicker = () => import("expo-image-picker");
-
-async function uploadDraftFile(
-  env: EnvironmentId,
-  draft: DraftComposerAttachment,
-  maxBytes: number,
-  sizeError: string,
-  uploadError: string,
-) {
-  if (draft.sizeBytes > maxBytes) throw new Error(sizeError);
-  const result = await Effect.runPromise(
-    prepareTurnAttachments({
-      environmentId: env,
-      attachments: [draft],
-      supportsImageUploads: true,
-      uploadAttachment: (file) => uploadComposerAttachment(env, file),
-    }),
-  );
-  const attachment = result.status === "ready" ? result.attachments[0] : undefined;
-  if (!attachment || "dataUrl" in attachment || !attachment.id) throw new Error(uploadError);
-  return attachment;
-}
 
 export function useOpenClawAttachments(
   env: EnvironmentId,
@@ -81,53 +51,17 @@ export function useOpenClawAttachments(
     if (row.preview) void removePersistedComposerAttachmentFile(row.preview).catch(() => undefined);
   };
   const upload = async (draft: DraftComposerAttachment) => {
-    if (appAtomRegistry.get(atom).length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-      setError(
-        gt("You can attach up to {max} attachments per message.", {
-          max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-        }),
-      );
-      return;
-    }
-    onChange?.();
-    const uri = draft.fileUri ?? (draft.type === "image" ? draft.previewUri : undefined);
-    const row = {
-      id: draft.id,
-      name: draft.name,
-      ...(uri && isComposerImageAttachment(draft) ? { preview: uri } : {}),
-    };
-    change({ kind: "add", row: { ...row, state: "uploading" } });
-    const maxBytes = isComposerImageAttachment(draft)
-      ? (limits?.maxImageBytes ?? maximum)
-      : maximum;
-    await uploadDraftFile(
+    await enqueueOpenClawAttachmentUpload({
       env,
+      draftKey,
       draft,
-      maxBytes,
-      gt("Unsupported attachment size"),
-      gt("Upload failed"),
-    )
-      .then((attachment) => {
-        if (appAtomRegistry.get(atom).some((item) => item.id === row.id)) {
-          change({ kind: "replace", row: { ...row, state: "ready", attachment } });
-          return;
-        }
-        return releasePendingAttachmentUploads(env, [attachment.id]);
-      })
-      .catch((cause: unknown) => {
-        change({
-          kind: "replace",
-          row: {
-            ...row,
-            state: "failed",
-            error: cause instanceof Error ? cause.message : gt("Upload failed"),
-          },
-        });
-      })
-      .finally(() => {
-        if (uri && !row.preview)
-          void removePersistedComposerAttachmentFile(uri).catch(() => undefined);
-      });
+      limits,
+      onLimitReached: (max) =>
+        setError(gt("You can attach up to {max} attachments per message.", { max })),
+      onChange,
+      sizeError: gt("Unsupported attachment size"),
+      uploadError: gt("Upload failed"),
+    });
   };
   const pick = async (kind: string) => {
     if (!enabled) return;

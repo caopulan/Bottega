@@ -25,6 +25,7 @@ export interface IncomingShareDraft {
   readonly id: string;
   readonly createdAt: string;
   readonly destination?: IncomingShareDestination;
+  readonly suggestedConversationId?: string;
   readonly text: string;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly warnings: ReadonlyArray<string>;
@@ -45,6 +46,7 @@ export const IncomingShareDraftSchema = Schema.Struct({
   id: Schema.String,
   createdAt: Schema.String,
   destination: Schema.optional(IncomingShareDestinationSchema),
+  suggestedConversationId: Schema.optional(Schema.String),
   text: Schema.String,
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   warnings: Schema.Array(Schema.String),
@@ -276,6 +278,7 @@ export async function buildIncomingShareDraft(input: {
   readonly fileReader: IncomingShareFileReader;
   readonly id: string;
   readonly createdAt: string;
+  readonly suggestedConversationId?: string | null;
 }): Promise<IncomingShareDraft> {
   const attachments: DraftComposerAttachment[] = [];
   const warnings: string[] = [];
@@ -502,6 +505,9 @@ export async function buildIncomingShareDraft(input: {
     schemaVersion: 1,
     id: input.id,
     createdAt: input.createdAt,
+    ...(input.suggestedConversationId
+      ? { suggestedConversationId: input.suggestedConversationId }
+      : {}),
     text: sharedText(input.payloads),
     attachments,
     warnings,

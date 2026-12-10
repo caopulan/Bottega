@@ -36,10 +36,13 @@ it.each([
     expect(config.scheme).toBe(scheme);
     expect(config.extra?.relay.url).toBeNull();
     expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(false);
+    expect(config.extra?.iosSharingEnabled).toBe(false);
     expect(config.plugins).not.toContain("./plugins/withBotNotificationService.cjs");
+    expect(config.plugins).not.toContain("./plugins/withShareExtensionDisplayName.cjs");
+    expect(config.plugins).not.toContain("./plugins/withShareExtensionIntents.cjs");
   },
 );
-it("enables the paid-team widget extension without enabling Bottega Connect or changing the bundle id", async () => {
+it("enables the paid-team widget and share extensions without enabling Bottega Connect or changing the bundle id", async () => {
   const config = await loadConfig("production", "0");
   expect(config.ios?.bundleIdentifier).toBe("ai.renaissancemind.bottega");
   expect(config.ios?.entitlements?.["aps-environment"]).toBe("production");
@@ -49,9 +52,31 @@ it("enables the paid-team widget extension without enabling Bottega Connect or c
   expect(config.ios?.infoPlist?.NSUserActivityTypes).toContain("INSendMessageIntent");
   expect(config.extra?.iosWorkspaceWidgetsEnabled).toBe(true);
   expect(config.extra?.relay.url).toBeNull();
-  expect(config.extra?.iosSharingEnabled).toBe(false);
+  expect(config.extra?.iosSharingEnabled).toBe(true);
   expect(config.plugins).toContain("./plugins/withPrivateWidgetPushSync.cjs");
   expect(config.plugins).toContain("./plugins/withBotNotificationService.cjs");
+  expect(config.plugins).toContain("./plugins/withShareExtensionDisplayName.cjs");
+  expect(config.plugins).toContain("./plugins/withShareExtensionIntents.cjs");
+  const sharing = config.plugins?.find(
+    (entry) => Array.isArray(entry) && entry[0] === "expo-sharing",
+  );
+  expect(sharing).toMatchObject([
+    "expo-sharing",
+    {
+      ios: {
+        enabled: true,
+        extensionBundleIdentifier: "ai.renaissancemind.bottega.sharing",
+        appGroupId: "group.ai.renaissancemind.bottega",
+      },
+    },
+  ]);
+  expect(config.extra?.eas?.build?.experimental?.ios?.appExtensions).toContainEqual({
+    targetName: "expo-sharing-extension",
+    bundleIdentifier: "ai.renaissancemind.bottega.sharing",
+    entitlements: {
+      "com.apple.security.application-groups": ["group.ai.renaissancemind.bottega"],
+    },
+  });
   const widget = config.plugins?.find(
     (entry) => Array.isArray(entry) && entry[0] === "expo-widgets",
   );

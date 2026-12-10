@@ -15,6 +15,7 @@ const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 // opt into WidgetKit/ActivityKit without enabling Bottega Connect or unrelated extensions.
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const iosWorkspaceWidgetsEnabled = !isIosPersonalTeamBuild;
+const iosSharingEnabled = !isIosPersonalTeamBuild;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -205,7 +206,7 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   {
     ios: {
       // Personal Teams cannot sign App Groups or extension targets; keep local builds usable.
-      enabled: false,
+      enabled: iosSharingEnabled,
       extensionBundleIdentifier: `${iosBundleIdentifier}.sharing`,
       appGroupId: `group.${iosBundleIdentifier}`,
       activationRule: {
@@ -350,7 +351,13 @@ const config: ExpoConfig = {
     ],
     "expo-secure-store",
     "expo-sqlite",
-    sharingPlugin,
+    ...(iosSharingEnabled
+      ? [
+          "./plugins/withShareExtensionDisplayName.cjs",
+          "./plugins/withShareExtensionIntents.cjs",
+          sharingPlugin,
+        ]
+      : [sharingPlugin]),
     [
       "expo-notifications",
       {
@@ -469,7 +476,7 @@ const config: ExpoConfig = {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     iosWorkspaceWidgetsEnabled,
-    iosSharingEnabled: false,
+    iosSharingEnabled,
     relay: {
       url: null,
     },
@@ -497,6 +504,17 @@ const config: ExpoConfig = {
                     "com.apple.security.application-groups": [`group.${iosBundleIdentifier}`],
                   },
                 },
+                ...(iosSharingEnabled
+                  ? [
+                      {
+                        targetName: "expo-sharing-extension",
+                        bundleIdentifier: `${iosBundleIdentifier}.sharing`,
+                        entitlements: {
+                          "com.apple.security.application-groups": [`group.${iosBundleIdentifier}`],
+                        },
+                      },
+                    ]
+                  : []),
               ],
             },
           },

@@ -16,17 +16,23 @@ export interface IncomingShareInboxDependencies {
   readonly removeDraft: (shareId: string) => Promise<void>;
   readonly getPayloads: () => ReadonlyArray<SharePayload>;
   readonly clearPayloads: () => void;
+  readonly getSuggestedTarget?: () => string | null;
+  readonly clearSuggestedTarget?: () => void;
   readonly buildDraft: (input: {
     readonly payloads: ReadonlyArray<SharePayload>;
     readonly id: string;
     readonly createdAt: string;
+    readonly suggestedConversationId?: string | null;
   }) => Promise<{
     readonly draft: IncomingShareDraft;
     readonly cleanup: () => Promise<void>;
     readonly rollback?: () => Promise<void>;
   }>;
   readonly cleanupReplayedPayloads?: (payloads: ReadonlyArray<SharePayload>) => Promise<void>;
-  readonly idForPayloads: (payloads: ReadonlyArray<SharePayload>) => Promise<string>;
+  readonly idForPayloads: (
+    payloads: ReadonlyArray<SharePayload>,
+    suggestedConversationId?: string | null,
+  ) => Promise<string>;
   readonly now: () => string;
   readonly onClearError?: (error: unknown) => void;
   readonly onCleanupError?: (error: unknown) => void;
@@ -63,6 +69,11 @@ export class IncomingShareInbox {
     } catch (error) {
       this.dependencies.onClearError?.(error);
     }
+    try {
+      this.dependencies.clearSuggestedTarget?.();
+    } catch {
+      // Best-effort cleanup of the optional suggestion hint.
+    }
   }
 
   private async cleanup(operation: () => Promise<void>): Promise<void> {
@@ -86,8 +97,9 @@ export class IncomingShareInbox {
         return persisted;
       }
 
+      const suggestedConversationId = this.dependencies.getSuggestedTarget?.() ?? null;
       // Payload-derived ids reuse the inbox item after a crash between durable write and native acknowledgement.
-      const shareId = await this.dependencies.idForPayloads(payloads);
+      const shareId = await this.dependencies.idForPayloads(payloads, suggestedConversationId);
       if (loaded.some((draft) => draft.id === shareId)) {
         if (this.dependencies.cleanupReplayedPayloads) {
           await this.cleanup(() => this.dependencies.cleanupReplayedPayloads!(payloads));
@@ -100,6 +112,7 @@ export class IncomingShareInbox {
         payloads,
         id: shareId,
         createdAt: this.dependencies.now(),
+        suggestedConversationId,
       });
       const { draft } = built;
       if (!hasIncomingShareContent(draft)) {
