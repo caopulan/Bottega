@@ -34,7 +34,7 @@ export const config: VercelConfig = {
     "npm install -g vite-plus && vp install --ignore-scripts --filter '@renaissancemind/scripts...' --filter '@renaissancemind/web...'",
   routes: [
     {
-      src: "/__t3code/channel",
+      src: "/__bottega/channel",
       has: [matchers.query("channel", "nightly")],
       transforms: CLEAN_CHANNEL_QUERY_TRANSFORMS,
       headers: {
@@ -44,7 +44,7 @@ export const config: VercelConfig = {
       status: 302,
     },
     {
-      src: "/__t3code/channel",
+      src: "/__bottega/channel",
       transforms: CLEAN_CHANNEL_QUERY_TRANSFORMS,
       headers: {
         Location: "/",

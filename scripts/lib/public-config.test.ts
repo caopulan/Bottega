@@ -19,11 +19,11 @@ describe("loadRepoEnv", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env"),
-      "BOTTEGA_CLERK_PUBLISHABLE_KEY=pk_root\nT3CODE_CLERK_JWT_TEMPLATE=template_root\nT3CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_root\nT3CODE_RELAY_URL=https://root.example.test\n",
+      "BOTTEGA_CLERK_PUBLISHABLE_KEY=pk_root\nBOTTEGA_CLERK_JWT_TEMPLATE=template_root\nBOTTEGA_CLERK_CLI_OAUTH_CLIENT_ID=oauth_root\nBOTTEGA_RELAY_URL=https://root.example.test\n",
     );
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env.local"),
-      "BOTTEGA_CLERK_PUBLISHABLE_KEY=pk_local\nT3CODE_CLERK_JWT_TEMPLATE=template_local\nT3CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_local\nT3CODE_RELAY_URL=https://local.example.test\n",
+      "BOTTEGA_CLERK_PUBLISHABLE_KEY=pk_local\nBOTTEGA_CLERK_JWT_TEMPLATE=template_local\nBOTTEGA_CLERK_CLI_OAUTH_CLIENT_ID=oauth_local\nBOTTEGA_RELAY_URL=https://local.example.test\n",
     );
 
     expect(loadRepoEnv({ baseEnv: {}, repoRoot }).BOTTEGA_RELAY_URL).toBe(
@@ -48,7 +48,7 @@ describe("loadRepoEnv", () => {
       VITE_CLERK_JWT_TEMPLATE: "template_ci",
       EXPO_PUBLIC_CLERK_JWT_TEMPLATE: "template_ci",
       BOTTEGA_RELAY_URL: "https://ci.example.test",
-      VITE_T3CODE_RELAY_URL: "https://ci.example.test",
+      VITE_BOTTEGA_RELAY_URL: "https://ci.example.test",
     });
   });
 });

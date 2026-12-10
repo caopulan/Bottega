@@ -441,12 +441,12 @@ it("rewrites only the named service.env keys and keeps the user's lines", () => 
   ).toBe(["# my settings", "BOTTEGA_PORT=4000", "BOTTEGA_LAN=true", ""].join("\n"));
   expect(upsertServiceEnv("", { BOTTEGA_LAN: "false" })).toBe("BOTTEGA_LAN=false\n");
   expect(
-    upsertServiceEnv('BOTTEGA_LAN="a\nb"\nCUSTOM="x\nT3CODE_LAN=y"\nT3CODE_LAN=true\n', {
+    upsertServiceEnv('BOTTEGA_LAN="a\nb"\nCUSTOM="x\nBOTTEGA_LAN=y"\nBOTTEGA_LAN=true\n', {
       BOTTEGA_LAN: "false",
     }),
-  ).toBe('BOTTEGA_LAN=false\nCUSTOM="x\nT3CODE_LAN=y"\n');
+  ).toBe('BOTTEGA_LAN=false\nCUSTOM="x\nBOTTEGA_LAN=y"\n');
   expect(
-    upsertServiceEnv('BOTTEGA_LAN=\u00a0"unused\nCUSTOM=keep\nEND="\nT3CODE_LAN=true\n', {
+    upsertServiceEnv('BOTTEGA_LAN=\u00a0"unused\nCUSTOM=keep\nEND="\nBOTTEGA_LAN=true\n', {
       BOTTEGA_LAN: "false",
     }),
   ).toBe('BOTTEGA_LAN=false\nCUSTOM=keep\nEND="\n');

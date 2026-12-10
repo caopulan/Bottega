@@ -83,7 +83,7 @@ const make = Effect.gen(function* () {
   const handle = Effect.fn("TaskCache.handle")(
     function* (request: Request, context: Pick<Cloudflare.ExecutionContext, "waitUntil">) {
       const url = new URL(request.url);
-      const route = /^\/projects\/t3code\/(fetch|store|telemetry|blob\/([0-9a-f-]{36}))$/.exec(
+      const route = /^\/projects\/bottega\/(fetch|store|telemetry|blob\/([0-9a-f-]{36}))$/.exec(
         url.pathname,
       );
       const operation = route?.[1] ?? "unknown";
@@ -141,7 +141,7 @@ const make = Effect.gen(function* () {
                 ),
               );
               if (!writing && operation !== "telemetry") yield* checkLimit(operation);
-              const scope = yield* protocol(() => getScope(bindings.INDEX, "t3code", stats));
+              const scope = yield* protocol(() => getScope(bindings.INDEX, "bottega", stats));
               if (operation === "telemetry") {
                 let identity = developer ?? undefined;
                 if (identity === undefined) {
@@ -193,12 +193,12 @@ const make = Effect.gen(function* () {
               }
               if (operation === "fetch") {
                 const result = yield* protocol(() =>
-                  fetchMetadata(request, bindings, context, "t3code", defaults, deadline, stats),
+                  fetchMetadata(request, bindings, context, "bottega", defaults, deadline, stats),
                 );
                 return result.response;
               }
               const selected = yield* protocol(() =>
-                selectBlob(bindings.INDEX, "t3code", route[2]!, stats),
+                selectBlob(bindings.INDEX, "bottega", route[2]!, stats),
               );
               if (!selected) return yield* new CacheError({ status: 404, reason: "blob_missing" });
               stats.r2_operations++;

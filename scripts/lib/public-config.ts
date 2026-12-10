@@ -59,7 +59,7 @@ export function loadRepoEnv({
     ...(config.relayUrl
       ? {
           BOTTEGA_RELAY_URL: config.relayUrl,
-          VITE_T3CODE_RELAY_URL: config.relayUrl,
+          VITE_BOTTEGA_RELAY_URL: config.relayUrl,
         }
       : {}),
     ...(config.mobileOtlpTracesUrl
@@ -120,7 +120,7 @@ function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicCo
       "BOTTEGA_CLERK_CLI_OAUTH_CLIENT_ID",
       "VITE_CLERK_CLI_OAUTH_CLIENT_ID",
     ),
-    relayUrl: firstNonEmpty(sources, "BOTTEGA_RELAY_URL", "VITE_T3CODE_RELAY_URL"),
+    relayUrl: firstNonEmpty(sources, "BOTTEGA_RELAY_URL", "VITE_BOTTEGA_RELAY_URL"),
     mobileOtlpTracesUrl: firstNonEmpty(
       sources,
       "BOTTEGA_MOBILE_OTLP_TRACES_URL",

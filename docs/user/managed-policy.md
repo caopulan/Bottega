@@ -50,7 +50,7 @@ Use one of these per machine:
 | ------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | macOS   | Configuration profile for `ai.renaissancemind.bottega`                                               | `/Library/Application Support/T3Code/policy.json` |
 | Windows | Group Policy template, or a `Policy` JSON value (both under `HKLM\SOFTWARE\Policies\T3Tools\T3Code`) | `C:\Program Files\T3Code\policy.json`             |
-| Linux   |                                                                                                      | `/etc/t3code/policy.json`                         |
+| Linux   |                                                                                                      | `/etc/bottega/policy.json`                        |
 
 Bottega does not merge sources. If a machine has both a native policy and a policy file, Bottega
 refuses to start until you remove one.
@@ -304,7 +304,7 @@ own configuration, such as `~/.claude`, and which a user can also run outside Bo
 those CLIs, use their own managed configuration, such as Claude Code's managed settings.
 
 On a managed Windows machine, the desktop app does not run a WSL environment. A Bottega server a
-user starts inside WSL reads `/etc/t3code/policy.json` in that distro, not the Windows policy.
+user starts inside WSL reads `/etc/bottega/policy.json` in that distro, not the Windows policy.
 Deploy the policy file there too if your users run Bottega in WSL.
 
 Without `remote`, Bottega does not expose the server, but a user can still forward its local port
