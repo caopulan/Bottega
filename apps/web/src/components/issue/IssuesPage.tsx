@@ -434,7 +434,7 @@ export function IssuesPage() {
 
   // A link into the page names an issue before any row was pressed.
   const urlNamedIssueRef = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the URL-linked issue into the right panel store, hiding it when history clears the selection
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- mirrors the URL-linked issue into the right panel store, hiding it when history clears the selection
   useEffect(() => {
     const wasNamed = urlNamedIssueRef.current;
     urlNamedIssueRef.current = false;
@@ -500,7 +500,7 @@ export function IssuesPage() {
     else toggleRightPanel();
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the document right panel shortcut
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- subscribes to the document right panel shortcut
   useEffect(() => {
     document.addEventListener("keydown", onRightPanelKeyDown);
     return () => document.removeEventListener("keydown", onRightPanelKeyDown);

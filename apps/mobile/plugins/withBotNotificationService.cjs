@@ -20,7 +20,7 @@ function configureBotNotificationService(project, config, platformRoot, appRoot)
     path.join(targetRoot, serviceFile),
   );
   fs.copyFileSync(
-    path.join(appRoot, "modules/t3-private-push/ios", cacheFile),
+    path.join(appRoot, "modules/bottega-private-push/ios", cacheFile),
     path.join(targetRoot, cacheFile),
   );
   const entitlementsFile = `${targetName}.entitlements`;

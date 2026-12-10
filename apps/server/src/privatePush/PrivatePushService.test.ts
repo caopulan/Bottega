@@ -121,7 +121,7 @@ function makeHarness(options?: {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-private-push-" });
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "bottega-private-push-" });
       const configLayer = ServerConfig.layerTest(dir, path.join(dir, "cwd"));
       const secretStoreLayer = ServerSecretStore.layer.pipe(Layer.provide(configLayer));
       const sqliteLayer = Sqlite.layerMemory;

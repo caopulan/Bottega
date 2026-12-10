@@ -168,7 +168,7 @@ describe("BrowserSession", () => {
           storage.root !== "" && partition.startsWith("persist:")
             ? `${storage.root}/Partitions/${partition}`
             : null,
-        getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/0.0.27"),
+        getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 bottega/0.0.27"),
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
         setUserAgent: vi.fn(),

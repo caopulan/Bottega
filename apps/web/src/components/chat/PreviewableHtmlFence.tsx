@@ -51,7 +51,7 @@ function SandboxedHtmlFrame({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [measuredHeight, setMeasuredHeight] = useState(DEFAULT_FRAME_HEIGHT);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for height reports from the sandboxed opaque-origin iframe
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- listens for height reports from the sandboxed opaque-origin iframe
   useEffect(() => {
     if (fullscreen) return;
     const onMessage = (event: MessageEvent) => {

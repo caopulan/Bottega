@@ -142,7 +142,7 @@ function PanelWebView({
   const send = useCallback((message: PanelMessage) => {
     view.current?.injectJavaScript(`window.t3OpenClawReceive?.(${JSON.stringify(message)});true;`);
   }, []);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the packaged OpenClaw document when this WebView mounts
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- load the packaged OpenClaw document when this WebView mounts
   useEffect(() => {
     const scope = new AbortController();
     transferScope.current = scope;
@@ -158,11 +158,11 @@ function PanelWebView({
       );
     return () => scope.abort();
   }, [assetModule]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forward live Gateway events into the local WebView
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- forward live Gateway events into the local WebView
   useEffect(() => {
     if (state.event) send(state.event);
   }, [send, state.event]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the mounted WebView when the selected page, conversation or theme changes
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- update the mounted WebView when the selected page, conversation or theme changes
   useEffect(() => {
     send({ kind: "present", page, dark, sessionKey });
   }, [send, page, dark, sessionKey]);

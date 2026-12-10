@@ -45,7 +45,7 @@ Get the [iOS](https://github.com/caopulan/bottega/releases) or [Android](https:/
 
 ## Why does Bottega Connect keep disconnecting?
 
-Bottega Connect is our built-in alternative to Tailscale for remote connections. If it keeps dropping, open **Settings > Environments**, find the machine, and select **Details**. The first part marked as failed is the cause. I will not be disappointed if you set up Tailscale as a fallback (I do this personally). [Bottega Connect troubleshooting](./t3-connect-troubleshooting.md)
+Bottega Connect is our built-in alternative to Tailscale for remote connections. If it keeps dropping, open **Settings > Environments**, find the machine, and select **Details**. The first part marked as failed is the cause. I will not be disappointed if you set up Tailscale as a fallback (I do this personally). [Bottega Connect troubleshooting](./bottega-connect-troubleshooting.md)
 
 ## Will I get banned for using my subscription?
 

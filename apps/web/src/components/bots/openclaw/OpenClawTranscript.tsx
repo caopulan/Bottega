@@ -1117,7 +1117,7 @@ export function OpenClawTranscript({
   );
   const focused = useRef<string | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel pending highlight timeout when the transcript unmounts
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- cancel pending highlight timeout when the transcript unmounts
   useEffect(
     () => () => {
       if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
@@ -1125,7 +1125,7 @@ export function OpenClawTranscript({
     [],
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal a requested quote after its history page mounts
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- reveal a requested quote after its history page mounts
   useLayoutEffect(() => {
     const id = options.focusMessageId;
     if (!id) {

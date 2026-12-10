@@ -337,7 +337,7 @@ export function WorkspaceBrowserPreview(props: {
       void refreshAssetUrl().catch(() => undefined);
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mints a fresh URL shortly before the loaded page's grant expires
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- mints a fresh URL shortly before the loaded page's grant expires
   useEffect(() => {
     if (frame === null) return;
     const timer = setTimeout(() => renewGrant(frame.url), frame.renewAt - Date.now());
@@ -1113,7 +1113,7 @@ function EditableFileSurface({
   const hasOpenCommentForm = lineAnnotations.some((annotation) =>
     annotation.metadata.entries.some((entry) => entry.kind === "draft"),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs selection dismissal listeners on the editor surface DOM node
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- installs selection dismissal listeners on the editor surface DOM node
   useEffect(() => {
     const root = surfaceRef.current;
     if (!root) return;
@@ -1612,7 +1612,7 @@ function FilePreviewPanelContent({
       : NO_FILE_REVISION_ATOM,
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the breadcrumb DOM so the deepest and current crumbs are in view after commit and when it narrows
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- scrolls the breadcrumb DOM so the deepest and current crumbs are in view after commit and when it narrows
   useEffect(() => {
     const breadcrumbs = breadcrumbRef.current;
     if (!breadcrumbs) return;
@@ -1682,7 +1682,7 @@ function FilePreviewPanelContent({
   };
 
   const previewThreadId = threadRef?.threadId;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching files cancels only this preview's pending external open.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- switching files cancels only this preview's pending external open.
   useEffect(
     () => () => cancelSyncedOpenForFile(environmentId, previewThreadId, absolutePath),
     [environmentId, previewThreadId, absolutePath],

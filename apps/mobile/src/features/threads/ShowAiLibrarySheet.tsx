@@ -172,7 +172,7 @@ export function ShowAiLibrarySheet(props: {
   const [failed, setFailed] = useState(false);
   const [sending, setSending] = useState(false);
   const projectId = project?.id;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the selected library from the paired host.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- Loads the selected library from the paired host.
   useEffect(() => {
     let current = true;
     void load({

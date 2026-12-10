@@ -93,7 +93,7 @@ function MediaTile({
   const htmlDoc = isInlineHtmlPart(part);
   const media = part.type === "image" || part.type === "video" || part.type === "audio" || htmlDoc;
   const getSource = useStableCallback(() => load(part));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sign media when it approaches the scroll viewport
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- sign media when it approaches the scroll viewport
   useEffect(() => {
     if (!media || visible || !element.current || !available) return;
     return observeIntersection(
@@ -104,7 +104,7 @@ function MediaTile({
       { rootMargin: "120px" },
     );
   }, [media, visible, available]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolve the signed or external resource for this mounted identity
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- resolve the signed or external resource for this mounted identity
   useEffect(() => {
     if (!visible || !available || !media) return;
     let current = true;

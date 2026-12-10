@@ -235,7 +235,7 @@ function PanelFrame({
       onError: setError,
     }).catch((cause: unknown) => setError(String(cause)));
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the guest listener before loading its document
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- register the guest listener before loading its document
   useEffect(() => {
     const scope = new AbortController();
     transferScope.current = scope;
@@ -250,11 +250,11 @@ function PanelFrame({
     );
     return () => scope.abort();
   }, [files]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver Gateway events to the mounted OpenClaw document
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- deliver Gateway events to the mounted OpenClaw document
   useEffect(() => {
     if (state.event) frame.current?.contentWindow?.postMessage(state.event, location.origin);
   }, [state.event]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the local document when its selected page, conversation or theme changes
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- update the local document when its selected page, conversation or theme changes
   useEffect(() => {
     frame.current?.contentWindow?.postMessage(
       { kind: "present", page, dark, sessionKey },

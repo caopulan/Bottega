@@ -71,13 +71,13 @@ function EnabledWorkspaceActivityCoordinator(props: {
   });
   const loaded = AsyncResult.isSuccess(preferences);
   const enabled = loaded && preferences.value.liveActivitiesEnabled !== false;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes the system-owned Live Activity with the connected workspace snapshots
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- synchronizes the system-owned Live Activity with the connected workspace snapshots
   useEffect(() => {
     if (props.ready && loaded)
       void controller.sync({ enabled, appActive, snapshot, now: Date.now() });
   }, [props.ready, loaded, enabled, appActive, snapshot]);
   const widgetSnapshot = buildWorkspaceStatusWidgetSnapshot(snapshot, groups, props.snapshot, m);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the persistent system widget independently of the Live Activity preference
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- publishes the persistent system widget independently of the Live Activity preference
   useEffect(() => {
     if (!props.ready || !appActive) return;
     void publishWorkspaceStatus(widgetSnapshot, Date.now()).catch((error: unknown) => {

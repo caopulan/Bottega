@@ -227,7 +227,7 @@ function McpAppDocument(
     reopenDocument();
     setPresentedFullscreen(false);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Navigation focus is outside React; listen only while the app is presented full screen, and stop on unmount.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- Navigation focus is outside React; listen only while the app is presented full screen, and stop on unmount.
   useEffect(() => {
     if (!presentedFullscreen) return;
     return navigation.addListener("focus", () => returnedFromFullscreen());
@@ -262,7 +262,7 @@ function McpAppDocument(
   // The attached WebView owns its host; state lets the tool-call effect pair
   // a host only with an atom from a render after that host existed.
   const [host, setHost] = useState<McpAppHost | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resends host context to the MCP app host after commits that change theme, insets, tool or size
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- resends host context to the MCP app host after commits that change theme, insets, tool or size
   useEffect(() => {
     const previous = latest.current;
     latest.current = live;
@@ -278,7 +278,7 @@ function McpAppDocument(
       host?.updateHostContext();
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- delivers the stored tool call to the current WebView bridge
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- delivers the stored tool call to the current WebView bridge
   useEffect(() => {
     if (call !== undefined) host?.setToolCall(call);
   }, [host, call]);

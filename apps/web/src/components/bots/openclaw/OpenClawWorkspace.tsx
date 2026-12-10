@@ -184,7 +184,7 @@ export function OpenClawWorkspace(
     else return false;
     return true;
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispatch the workspace panel's keyboard and desktop menu commands while this conversation is mounted
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- dispatch the workspace panel's keyboard and desktop menu commands while this conversation is mounted
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;

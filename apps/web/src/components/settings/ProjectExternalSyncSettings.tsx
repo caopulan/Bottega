@@ -388,7 +388,7 @@ export function ProjectExternalSyncSettings({
                         {member.repositoryIdentity ? (
                           <Badge variant="outline" size="sm">
                             <GitBranchIcon />
-                            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- Git is a product name */}
+                            {/* oxlint-disable-next-line bottega/no-untranslated-copy -- Git is a product name */}
                             Git
                           </Badge>
                         ) : null}

@@ -22,7 +22,7 @@ export function ShowAiPanel(props: {
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const projectId = project?.id;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the selected library from the paired host.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- Loads the selected library from the paired host.
   useEffect(() => {
     let current = true;
     void read({

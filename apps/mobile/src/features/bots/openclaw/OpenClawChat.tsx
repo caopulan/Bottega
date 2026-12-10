@@ -228,7 +228,7 @@ export function OpenClawChatView({
   const readReplyPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
   useEffect(() => replyLookup.cancel, [replyLookup]);
   const revealReply = async (id: string) => {
     if (c?.messages.some((message) => message.sourceMessageId === id)) {
@@ -281,7 +281,7 @@ export function OpenClawChatView({
   const activityAt = marker?.activityAt;
   const sessionId = c?.sessionId;
   const { agentId, bindingId, sessionKey } = target;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acknowledge the visible chat only while this screen is in the foreground
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- acknowledge the visible chat only while this screen is in the foreground
   useEffect(() => {
     if (sessionId && activityAt !== undefined && markedUnreadAt !== undefined)
       void markRead({

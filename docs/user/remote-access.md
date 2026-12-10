@@ -677,7 +677,7 @@ screenshots, logs, or bug reports.
 ## Bottega Connect troubleshooting
 
 When a Bottega Connect connection fails, see
-[Bottega Connect troubleshooting](./t3-connect-troubleshooting.md). It explains each
+[Bottega Connect troubleshooting](./bottega-connect-troubleshooting.md). It explains each
 error, where the problem is, and how to fix it.
 
 ## Using the Desktop App as a Remote Only

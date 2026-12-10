@@ -516,7 +516,7 @@ export function formatConnectReachable(
 }
 
 /**
- * Sections of docs/user/t3-connect-troubleshooting.md. Each is the GitHub anchor of a
+ * Sections of docs/user/bottega-connect-troubleshooting.md. Each is the GitHub anchor of a
  * heading there; the test fails when a heading is renamed without updating this list.
  */
 export const BOTTEGA_CONNECT_TROUBLESHOOTING_SECTIONS = [
@@ -535,7 +535,7 @@ export type T3ConnectTroubleshootingSection =
 
 /** Clients, the CLI, and server logs link here as "More info". */
 export function t3ConnectTroubleshootingUrl(section: T3ConnectTroubleshootingSection): string {
-  return `https://github.com/caopulan/bottega/blob/main/docs/user/t3-connect-troubleshooting.md#${section}`;
+  return `https://github.com/caopulan/bottega/blob/main/docs/user/bottega-connect-troubleshooting.md#${section}`;
 }
 
 const REACHABILITY_SECTION = {

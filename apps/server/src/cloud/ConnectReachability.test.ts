@@ -452,7 +452,7 @@ describe("ConnectReachability DNS failures", () => {
 describe("Bottega Connect troubleshooting links", () => {
   it("each section links to an anchor in the user guide", () => {
     const guide = NodeFS.readFileSync(
-      new URL("../../../../docs/user/t3-connect-troubleshooting.md", import.meta.url),
+      new URL("../../../../docs/user/bottega-connect-troubleshooting.md", import.meta.url),
       "utf8",
     );
     // GitHub's heading anchors: lowercase, drop punctuation, spaces become hyphens.

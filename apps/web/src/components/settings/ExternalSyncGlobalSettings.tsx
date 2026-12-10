@@ -82,7 +82,7 @@ export function ExternalSyncGlobalSettings() {
     .map((env) => env.environmentId);
   const capableEnvKey = capableEnvIds.join(",");
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches on-demand server sync root rules when the settings section mounts or connected rule-capable environments change
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- fetches on-demand server sync root rules when the settings section mounts or connected rule-capable environments change
   useEffect(() => {
     const ids = capableEnvKey ? (capableEnvKey.split(",") as EnvironmentId[]) : [];
     if (ids.length === 0) return;

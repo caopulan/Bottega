@@ -79,7 +79,7 @@ export function SidebarWeeklyUsage({
     }
   });
   const environmentsKey = environmentIdsKey(environmentIds);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes quotas when the sidebar connects to a different set of environments
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- refreshes quotas when the sidebar connects to a different set of environments
   useEffect(() => {
     if (environmentsKey) refresh();
   }, [environmentsKey]);

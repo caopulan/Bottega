@@ -30,7 +30,7 @@ export function SidebarScrolledProjects({
   const stripRef = useRef<HTMLDivElement>(null);
   const followEnd = useRef(true);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Folder bounds in the live scroll viewport determine which shortcuts are visible.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- Folder bounds in the live scroll viewport determine which shortcuts are visible.
   useEffect(() => {
     const content = contentRef.current;
     const viewport = content?.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
@@ -72,7 +72,7 @@ export function SidebarScrolledProjects({
     };
   }, [contentRef, projects]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the horizontal viewport on newly appended logos until the user scrolls away from its end.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- Keep the horizontal viewport on newly appended logos until the user scrolls away from its end.
   useLayoutEffect(() => {
     const strip = stripRef.current;
     if (count === 0) followEnd.current = true;

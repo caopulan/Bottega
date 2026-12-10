@@ -1,15 +1,15 @@
 included:
   - ios/T3Code
-  - modules/t3-composer-editor/ios
-  - modules/t3-native-controls/ios
-  - modules/t3-terminal/ios
-  - modules/t3-review-diff/ios
-  - modules/t3-voice-transcription/ios
+  - modules/bottega-composer-editor/ios
+  - modules/bottega-native-controls/ios
+  - modules/bottega-terminal/ios
+  - modules/bottega-review-diff/ios
+  - modules/bottega-voice-transcription/ios
 
 excluded:
   - ios/Pods
   - ios/build
-  - modules/t3-terminal/Vendor
+  - modules/bottega-terminal/Vendor
 
 reporter: xcode
 

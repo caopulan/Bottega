@@ -67,7 +67,7 @@ export function OpenClawDirectoryAvatar({
 }) {
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const imageUrl = avatar?.kind === "image" ? avatar.url : undefined;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- share directory artwork with the iOS notification extension
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- share directory artwork with the iOS notification extension
   useEffect(() => {
     if (!enabled || (imageUrl && imageUrl !== loadedUrl)) return;
     const controller = new AbortController();

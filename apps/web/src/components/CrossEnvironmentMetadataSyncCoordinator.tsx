@@ -52,7 +52,7 @@ export function CrossEnvironmentMetadataSyncCoordinator() {
     localEnvironmentAvatars,
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- backfills missing cross-environment project and device visual metadata onto connected servers
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- backfills missing cross-environment project and device visual metadata onto connected servers
   useEffect(() => {
     const clearLocalAvatars = (environmentIds: ReadonlyArray<EnvironmentId>) => {
       if (environmentIds.length === 0) return;

@@ -24,7 +24,7 @@
 - [Product usage data](./user/telemetry.md)
 - [Remote access](./user/remote-access.md)
 - [Guest links](./user/guest-links.md)
-- [Bottega Connect troubleshooting](./user/t3-connect-troubleshooting.md)
+- [Bottega Connect troubleshooting](./user/bottega-connect-troubleshooting.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
 - [Running in the background](./user/background-service.md)
 - [Updating Bottega](./user/updating.md)

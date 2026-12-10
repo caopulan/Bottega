@@ -120,7 +120,7 @@ export function useBotTranscriptViewport(
   scroll: RefObject<ComponentRef<typeof ScrollView> | null>,
 ) {
   const [viewport] = useState(() => createViewport(scroll));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release measurements when the conversation scroll host unmounts
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release measurements when the conversation scroll host unmounts
   useEffect(() => () => viewport.dispose(), [viewport]);
   return viewport;
 }

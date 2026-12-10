@@ -109,7 +109,7 @@ const exportAndroidIcons = Effect.gen(function* () {
   yield* fs.writeFile(
     path.join(
       repositoryRoot,
-      "apps/mobile/modules/t3-agent-notifications/android/src/main/res/drawable/agent_activity_mark.png",
+      "apps/mobile/modules/bottega-agent-notifications/android/src/main/res/drawable/agent_activity_mark.png",
     ),
     notificationIcon,
   );

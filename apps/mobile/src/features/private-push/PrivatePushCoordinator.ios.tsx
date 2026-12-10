@@ -103,7 +103,7 @@ function EnabledPrivatePushCoordinator() {
   const botMessagesEnabled = categories.botMessages;
   const privateAlertsEnabled = loadedPrefs?.privatePushAlertsEnabled === true;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the stable installation ID and signed APNs environment from the device
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- reads the stable installation ID and signed APNs environment from the device
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
@@ -124,7 +124,7 @@ function EnabledPrivatePushCoordinator() {
     };
   }, []);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes active WorkspaceActivity push tokens and refreshes the iOS 26 WidgetPushHandler token on foreground
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- observes active WorkspaceActivity push tokens and refreshes the iOS 26 WidgetPushHandler token on foreground
   useEffect(() => {
     if (!appActive) return;
     let cancelled = false;
@@ -172,7 +172,7 @@ function EnabledPrivatePushCoordinator() {
     };
   }, [appActive]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- iOS can revoke notification permission or rotate its APNs token while the app is in the background.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- iOS can revoke notification permission or rotate its APNs token while the app is in the background.
   useEffect(() => {
     if (!appActive || !privateAlertsEnabled) return;
     let cancelled = false;
@@ -246,7 +246,7 @@ function EnabledPrivatePushCoordinator() {
     loadedPrefs !== null &&
     loadedPrefs.privatePushAlertsEnabled === undefined &&
     connectedDirectEnvironments.length > 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- request system permission once after the first direct server connects.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- request system permission once after the first direct server connects.
   useEffect(() => {
     if (!needsPermissionChoice || requestedPermission.current) return;
     requestedPermission.current = true;
@@ -284,7 +284,7 @@ function EnabledPrivatePushCoordinator() {
     [m],
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes iOS push tokens and minimal widget snapshot credentials with connected Mac servers
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- synchronizes iOS push tokens and minimal widget snapshot credentials with connected Mac servers
   useEffect(() => {
     if (!registration || !loadedPrefs) return;
     const { deviceId, apsEnvironment } = registration;

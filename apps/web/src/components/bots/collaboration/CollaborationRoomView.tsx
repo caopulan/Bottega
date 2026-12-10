@@ -337,7 +337,7 @@ function CollaborationRoomConversation(props: {
   const readReplyPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
   useEffect(() => replyLookup.cancel, [replyLookup]);
   const revealReply = async (id: string) => {
     if (shown?.messages.some((message) => message.id === id)) {
@@ -380,7 +380,7 @@ function CollaborationRoomConversation(props: {
 
   const transcript = useRef<HTMLDivElement>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the live collaboration room scrolled to the latest message while following
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- keep the live collaboration room scrolled to the latest message while following
   useLayoutEffect(() => {
     const scroll = scrolling.current;
     const body = transcript.current;
@@ -742,7 +742,7 @@ export function CollaborationRoomWorkspace(props: {
     else return false;
     return true;
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispatch workspace right-panel keyboard and menu shortcuts while this collaboration room is mounted
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- dispatch workspace right-panel keyboard and menu shortcuts while this collaboration room is mounted
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;

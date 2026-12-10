@@ -1163,7 +1163,7 @@ export function OpenClawTranscript({
   const formatTime = useMessageTimeFormatter();
   const color = styles.subtleIcon;
   const focused = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scroll the native host to the quote when its earlier page has mounted
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- scroll the native host to the quote when its earlier page has mounted
   useLayoutEffect(() => {
     const id = options.focusMessageId;
     if (!id) {

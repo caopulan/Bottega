@@ -31,7 +31,7 @@ const EXTRA_OWNERS = [
   [/^native\/kde-snap-shot\//, ["@renaissancemind/desktop"]],
   [/^native\/libghostty-vt\//, ["@renaissancemind/web"]],
   // apps/server/src/cloud/ConnectReachability.test.ts checks the guide's headings.
-  [/^docs\/user\/t3-connect-troubleshooting\.md$/, ["bottega"]],
+  [/^docs\/user\/bottega-connect-troubleshooting\.md$/, ["bottega"]],
 ];
 const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 

@@ -11,7 +11,7 @@ describe("formatWorkspaceRelativePath", () => {
     expect(formatWorkspaceRelativePath("D:/data/report.csv", workspaceRoot)).toBe(
       "D:/data/report.csv",
     );
-    expect(formatWorkspaceRelativePath("src/app.ts", workspaceRoot)).toBe("t3code/src/app.ts");
+    expect(formatWorkspaceRelativePath("src/app.ts", workspaceRoot)).toBe("bottega/src/app.ts");
   });
 
   it("keeps home paths as written instead of labelling them as workspace paths", () => {

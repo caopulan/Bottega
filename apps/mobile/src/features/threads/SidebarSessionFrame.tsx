@@ -79,7 +79,7 @@ function AnimatedSessionFrame({
   const radius = round ? Math.min(width, height) / 2 : Math.min(7, height / 2);
   const perimeter = Math.max(1, 2 * (width + height - 4 * radius) + 2 * Math.PI * radius);
   const animated = active && !reducedMotion && width > 0 && height > 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- native perimeter animation follows visible rows and stops when recycled or offscreen
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- native perimeter animation follows visible rows and stops when recycled or offscreen
   useEffect(() => {
     progress.set(0);
     if (animated)

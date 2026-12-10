@@ -423,7 +423,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [botNotice, setBotNotice] = useState<{ owner: string; message: string } | null>(null);
   const [sendingBotKey, setSendingBotKey] = useState<string | null>(null);
   const shownOwner = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- async delivery may finish after navigation or disposal
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- async delivery may finish after navigation or disposal
   useLayoutEffect(() => {
     shownOwner.current = composerDraftKey;
     return () => {
@@ -569,7 +569,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     (botDraft || !modelUnavailable);
 
   // A pending sheet presentation or focus restore has no composer left to act on.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
   useEffect(() => () => disposeSettingsSheetPresentation(), []);
 
   const onPressPreview = (source: FilePreviewSource) => {
@@ -808,7 +808,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.onDismissed();
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the native stack's finishTransitioning event to restore the keyboard after a sheet dismisses
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- subscribes to the native stack's finishTransitioning event to restore the keyboard after a sheet dismisses
   useEffect(
     () =>
       // The native-stack patch exposes UIKit dismissal completion; restore the keyboard then.

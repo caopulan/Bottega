@@ -51,7 +51,7 @@ export function ContextHistoryBrowser(props: BrowserProps) {
   const [hover, setHover] = useState<number | null>(null),
     [hoverTurn, setHoverTurn] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel the pending pointer preview when the sidebar closes.
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- Cancel the pending pointer preview when the sidebar closes.
   useEffect(() => () => clearTimeout(timer.current), []);
   const [gran, setGran] = useState<"step" | "turn">("step"),
     [mode, setMode] = useState<"total" | "delta">("total");

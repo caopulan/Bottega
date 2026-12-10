@@ -321,7 +321,7 @@ export function OpenClawChatView(
   const readReplyPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
   useEffect(() => replyLookup.cancel, [replyLookup]);
   const revealReply = async (id: string) => {
     if (shown?.messages.some((message) => message.sourceMessageId === id)) {
@@ -477,7 +477,7 @@ export function OpenClawChatView(
   const markedUnreadAt = marker?.markedUnreadAt;
   const activityAt = marker?.activityAt;
   const { agentId, bindingId } = agent;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acknowledge only the unread snapshot visible in this window
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- acknowledge only the unread snapshot visible in this window
   useEffect(() => {
     if (sessionId && activityAt !== undefined && markedUnreadAt !== undefined)
       void markRead({
@@ -494,7 +494,7 @@ export function OpenClawChatView(
   }, [env, bindingId, agentId, sessionKey, sessionId, markedUnreadAt, activityAt, markRead]);
   const transcript = useRef<HTMLDivElement>(null);
   const streaming = before === undefined ? chat?.liveReplies : undefined;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the live transcript at its tail only while the reader follows it
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- keep the live transcript at its tail only while the reader follows it
   useLayoutEffect(() => {
     const scroll = scrolling.current;
     const body = transcript.current;

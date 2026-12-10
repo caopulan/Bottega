@@ -10773,7 +10773,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           cwd,
           path: worktreePath,
           refName: resolvedBase.commitSha,
-          newRefName: "t3code/fetched-origin",
+          newRefName: "bottega/fetched-origin",
           baseRefName: resolvedBase.remoteRefName,
         });
 

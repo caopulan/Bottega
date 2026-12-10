@@ -158,7 +158,7 @@ Downloads, it may need Full Disk Access for the `bottega` executable listed in
 `~/Library/LaunchAgents/ai.renaissancemind.bottega.service.plist`.
 
 For failures after signing in to Bottega Connect, see
-[connection troubleshooting](./t3-connect-troubleshooting.md).
+[connection troubleshooting](./bottega-connect-troubleshooting.md).
 
 ## Reclaim database space
 

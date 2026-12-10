@@ -77,7 +77,7 @@ function MediaTile({
   const [busy, setBusy] = useState(false);
   const media = part.type === "image" || part.type === "video" || part.type === "audio";
   const getSource = useStableCallback(() => load(part));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolve media after the native scroll viewport reaches its tile
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- resolve media after the native scroll viewport reaches its tile
   useEffect(() => {
     if (!visible || !available || !media) return;
     let current = true;

@@ -520,7 +520,7 @@ export function ExternalSyncDialogsHost() {
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      {/* oxlint-disable-next-line t3code/no-untranslated-copy -- SHA-256 is a hash algorithm identifier */}
+                      {/* oxlint-disable-next-line bottega/no-untranslated-copy -- SHA-256 is a hash algorithm identifier */}
                       <dt className="text-muted-foreground">SHA-256</dt>
                       <dd className="font-mono text-foreground">
                         {formatShortSha256(state.local.digest)}
@@ -558,7 +558,7 @@ export function ExternalSyncDialogsHost() {
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      {/* oxlint-disable-next-line t3code/no-untranslated-copy -- SHA-256 is a hash algorithm identifier */}
+                      {/* oxlint-disable-next-line bottega/no-untranslated-copy -- SHA-256 is a hash algorithm identifier */}
                       <dt className="text-muted-foreground">SHA-256</dt>
                       <dd className="font-mono text-foreground">
                         {formatShortSha256(state.remote.digest)}

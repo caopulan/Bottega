@@ -406,7 +406,7 @@ function ConnectedPrivatePushSettings({
             placeholder={
               config?.keyFingerprint
                 ? gt("Paste a new .p8 key only to replace the stored key")
-                : // oxlint-disable-next-line t3code/no-untranslated-copy -- standard PKCS#8 PEM header format
+                : // oxlint-disable-next-line bottega/no-untranslated-copy -- standard PKCS#8 PEM header format
                   "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
             }
             onChange={(event) => setPrivateKeyDraft(event.target.value)}

@@ -125,7 +125,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
             paths: [
               NodePath.resolve(
                 import.meta.dirname,
-                "../../../../../integrations/openclaw-t3-channel",
+                "../../../../../integrations/openclaw-bottega-channel",
               ),
             ],
           },
