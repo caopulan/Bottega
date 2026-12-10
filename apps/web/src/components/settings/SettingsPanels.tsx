@@ -2203,9 +2203,7 @@ export function AboutSettingsPanel() {
       <SettingsSection id="about" title={gt("App")}>
         <SettingsRow
           title="Bottega"
-          description={gt(
-            "Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.",
-          )}
+          description={gt("An independent coding agent workspace by RenaissanceMind.")}
         />
         {primaryPolicy ? (
           <SettingsRow
@@ -2253,7 +2251,7 @@ export function AboutSettingsPanel() {
         <SettingsRow
           {...setting("privacy-policy")}
           description={gt(
-            "How we handle your data. Product analytics and connections to T3-hosted services are disabled in this build.",
+            "How we handle your data. Product analytics and third-party hosted services are disabled in this build.",
           )}
           control={
             <Button render={<Link to="/settings/privacy" />} size="sm" variant="outline">

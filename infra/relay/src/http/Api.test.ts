@@ -1525,7 +1525,7 @@ describe("relay routing fallback", () => {
 });
 
 describe("relay CORS", () => {
-  const origin = "https://app.bottega.invalid";
+  const origin = "https://app.bottega.renaissancemind.ai";
 
   class HandlerFailed extends Schema.TaggedError<HandlerFailed>()("HandlerFailed", {}) {}
 

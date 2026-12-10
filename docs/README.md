@@ -1,7 +1,5 @@
 # Bottega docs
 
-Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.
-
 ## Using Bottega
 
 - [Install Bottega](./user/install.md)

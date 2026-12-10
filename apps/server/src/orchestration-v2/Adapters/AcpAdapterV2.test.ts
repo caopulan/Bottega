@@ -5532,7 +5532,7 @@ describe("AcpAdapterV2", () => {
         title: "Web search: bottega",
         patterns: ["bottega"],
         results: [
-          { url: "https://bottega.invalid" },
+          { url: "https://bottega.renaissancemind.ai" },
           { url: "https://github.com/caopulan/bottega" },
         ],
       });
@@ -5556,7 +5556,7 @@ describe("AcpAdapterV2", () => {
         results: [{ url: "https://example.com/streamed_(detail)" }],
       });
       assert.deepEqual(webItem("grok-web-fetch", "completed")?.results, [
-        { url: "https://bottega.invalid", snippet: "Bottega page" },
+        { url: "https://bottega.renaissancemind.ai", snippet: "Bottega page" },
       ]);
       const completedCompaction = items.find(
         (item) =>

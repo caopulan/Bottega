@@ -82,7 +82,7 @@ describe("folderDropTarget", () => {
         ...thinClient,
         connection: {
           target: new RelayConnectionTarget(base),
-          httpBaseUrl: "https://relay.bottega.invalid",
+          httpBaseUrl: "https://relay.bottega.renaissancemind.ai",
         },
       },
       "remote",

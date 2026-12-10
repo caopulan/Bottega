@@ -35,11 +35,6 @@ export function SettingsAboutRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <AppSettingsSection />
-        <Text className="text-sm text-foreground-muted">
-          {gt(
-            "Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.",
-          )}
-        </Text>
       </ScrollView>
     </SettingsScreen>
   );

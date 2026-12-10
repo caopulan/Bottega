@@ -79,7 +79,7 @@ describe("thread links", () => {
   });
 
   it("rejects other links and an empty id", () => {
-    expect(parseThreadLinkHref("https://bottega.invalid")).toBeNull();
+    expect(parseThreadLinkHref("https://bottega.renaissancemind.ai")).toBeNull();
     expect(parseThreadLinkHref("t3-thread://v1/")).toBeNull();
     expect(parseThreadLinkHref("t3-thread://v1/ ")).toBeNull();
     expect(parseThreadLinkHref("t3-thread://v2/env-1")).toBeNull();
@@ -296,7 +296,7 @@ describe("hosted thread links", () => {
     expect(
       parseThreadLinkHref(link.replace("http://localhost:3773", "https://app.t3.codes")),
     ).toEqual(thread);
-    expect(hostedThreadLink(thread, "https://preview.bottega.invalid/")).toMatch(
+    expect(hostedThreadLink(thread, "https://preview.bottega.renaissancemind.ai/")).toMatch(
       /^https:\/\/preview\.bottega\.invalid\/threads\//,
     );
   });

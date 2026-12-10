@@ -99,7 +99,7 @@ export const make = Effect.gen(function* () {
       applicationName: environment.displayName,
       applicationVersion: environment.appVersion,
       credits:
-        "Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.",
+        "Bottega by RenaissanceMind. Includes MIT-licensed open-source software; see Open source licenses for acknowledgements.",
       version: Option.getOrElse(commitHash, () => "unknown"),
     });
 

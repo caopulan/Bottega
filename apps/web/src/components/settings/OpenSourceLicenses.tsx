@@ -270,6 +270,15 @@ export function OpenSourceLicensesPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection title={gt("Acknowledgements")}>
+        <p className="px-3 py-3 text-sm/6 text-muted-foreground sm:px-4">
+          <T>
+            Bottega is an independent RenaissanceMind project incorporating MIT-licensed open-source
+            code originally created for T3 Code. It is not affiliated with or endorsed by T3 Tools,
+            Inc.
+          </T>
+        </p>
+      </SettingsSection>
       <SettingsSection
         title={gt("Third-party notices")}
         headerAction={

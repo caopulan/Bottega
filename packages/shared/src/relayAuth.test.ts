@@ -20,16 +20,20 @@ const captureError = (run: () => unknown): unknown => {
 describe("Clerk relay auth", () => {
   it("derives a custom Frontend API hostname from a Clerk publishable key", () => {
     expect(
-      clerkFrontendApiHostnameFromPublishableKey(clerkPublishableKey("clerk.bottega.invalid")),
-    ).toBe("clerk.bottega.invalid");
+      clerkFrontendApiHostnameFromPublishableKey(
+        clerkPublishableKey("clerk.bottega.renaissancemind.ai"),
+      ),
+    ).toBe("clerk.bottega.renaissancemind.ai");
     expect(
-      clerkFrontendApiUrlFromPublishableKey(clerkPublishableKey("clerk.bottega.invalid")),
-    ).toBe("https://clerk.bottega.invalid");
+      clerkFrontendApiUrlFromPublishableKey(
+        clerkPublishableKey("clerk.bottega.renaissancemind.ai"),
+      ),
+    ).toBe("https://clerk.bottega.renaissancemind.ai");
   });
 
   it("reports semantic frontend API failures without inventing a cause", () => {
     const emptyError = captureError(() => clerkFrontendApiUrlFromPublishableKey("pk_test_"));
-    const pathFrontendApi = "clerk.bottega.invalid/path";
+    const pathFrontendApi = "clerk.bottega.renaissancemind.ai/path";
     const pathError = captureError(() =>
       clerkFrontendApiUrlFromPublishableKey(clerkPublishableKey(pathFrontendApi)),
     );

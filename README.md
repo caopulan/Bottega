@@ -2,8 +2,6 @@
 
 Bottega runs coding agents on your own machine. Use the desktop or web app to start a thread, review changes and run commands, then reconnect to the same server from your phone.
 
-Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.
-
 ## Run from source
 
 Install the Node and pnpm versions in [package.json](./package.json), then run the following commands from the repository root.
@@ -23,4 +21,8 @@ Open the local URL printed by the development server. To run the Electron app, u
 - [Provider setup](./docs/user/install.md#providers)
 - [Contributing](./CONTRIBUTING.md)
 
-The source code is covered by the [MIT license](./LICENSE). Upstream trademarks are covered separately by the [trademark policy](./TRADEMARK.md).
+## Acknowledgements
+
+Bottega is an independent RenaissanceMind project incorporating MIT-licensed open-source code originally created for T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.
+
+The source code is covered by the [MIT license](./LICENSE). Third-party trademark notices are documented in [TRADEMARK.md](./TRADEMARK.md).

@@ -7,7 +7,7 @@ import { absoluteUrl, SITE_TAGLINE } from "../lib/seo";
 export const GET: APIRoute = () => {
   const body = `# Bottega
 
-> ${SITE_TAGLINE}. Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.
+> ${SITE_TAGLINE}.
 
 - [Source code](${GITHUB_REPOSITORY_URL})
 - [Releases](${GITHUB_REPOSITORY_URL}/releases)

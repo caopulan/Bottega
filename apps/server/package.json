@@ -2,7 +2,7 @@
   "name": "bottega",
   "version": "0.1.11",
   "private": true,
-  "description": "Bottega coding agent server. An independent RenaissanceMind project and unofficial fork of T3 Code.",
+  "description": "Bottega coding agent server by RenaissanceMind.",
   "license": "MIT",
   "repository": {
     "type": "git",

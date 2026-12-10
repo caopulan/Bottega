@@ -97,6 +97,20 @@ export function SettingsOpenSourceLicensesRouteScreen() {
             searchInset + (Platform.OS === "ios" ? 18 : Math.max(insets.bottom, 18) + 18),
         }}
         contentInsetAdjustmentBehavior="automatic"
+        ListHeaderComponent={
+          <View className="px-5 pt-4 pb-2">
+            <Text className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
+              <T>Acknowledgements</T>
+            </Text>
+            <Text className="mt-1.5 text-sm leading-5 text-foreground-muted">
+              <T>
+                Bottega is an independent RenaissanceMind project incorporating MIT-licensed
+                open-source code originally created for T3 Code. It is not affiliated with or
+                endorsed by T3 Tools, Inc.
+              </T>
+            </Text>
+          </View>
+        }
         data={filteredEntries}
         estimatedItemSize={78}
         keyboardDismissMode="on-drag"

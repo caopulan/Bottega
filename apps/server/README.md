@@ -2,4 +2,6 @@
 
 Node.js WebSocket server for the Bottega app.
 
-Bottega is an independent RenaissanceMind project and an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.
+## Acknowledgements
+
+Bottega is an independent RenaissanceMind project incorporating MIT-licensed open-source code originally created for T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.

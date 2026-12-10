@@ -8,7 +8,7 @@ export function providerAuthReturnUrl(value: string | undefined): string | undef
     const desktop = ["bottega:", "bottega-dev:"].includes(url.protocol) && url.host === "app";
     const web =
       ["http:", "https:"].includes(url.protocol) &&
-      (isLoopbackHost(url.hostname) || url.origin === "https://app.bottega.invalid");
+      (isLoopbackHost(url.hostname) || url.origin === "https://app.bottega.renaissancemind.ai");
     if (
       url.username ||
       url.password ||

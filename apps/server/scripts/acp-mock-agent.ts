@@ -1414,8 +1414,8 @@ const program = Effect.gen(function* () {
                 type: "search",
                 query: "bottega",
                 sources: [
-                  { type: "url", url: "https://bottega.invalid" },
-                  { type: "url", url: "https://bottega.invalid" },
+                  { type: "url", url: "https://bottega.renaissancemind.ai" },
+                  { type: "url", url: "https://bottega.renaissancemind.ai" },
                   { type: "url", url: "https://github.com/caopulan/bottega" },
                 ],
               },
@@ -1426,13 +1426,13 @@ const program = Effect.gen(function* () {
           {
             sessionUpdate: "tool_call_update",
             toolCallId: "grok-web-fetch",
-            title: "Fetch: https://bottega.invalid",
+            title: "Fetch: https://bottega.renaissancemind.ai",
             kind: "fetch",
             status: "completed",
-            rawInput: { variant: "WebFetch", url: "https://bottega.invalid" },
+            rawInput: { variant: "WebFetch", url: "https://bottega.renaissancemind.ai" },
             rawOutput: {
               type: "WebFetch",
-              Content: { url: "https://bottega.invalid", content: "Bottega page" },
+              Content: { url: "https://bottega.renaissancemind.ai", content: "Bottega page" },
             },
             content: [{ type: "content", content: { type: "text", text: "Bottega page" } }],
           },

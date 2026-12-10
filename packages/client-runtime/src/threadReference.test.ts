@@ -116,8 +116,8 @@ describe("resolveThreadReferenceCopyTarget", () => {
     expect(
       resolveThreadReferenceCopyTarget({
         ...thread,
-        hostedAppUrl: "https://preview.bottega.invalid",
+        hostedAppUrl: "https://preview.bottega.renaissancemind.ai",
       })?.value,
-    ).toBe("https://preview.bottega.invalid/threads/env-1/thread-1");
+    ).toBe("https://preview.bottega.renaissancemind.ai/threads/env-1/thread-1");
   });
 });

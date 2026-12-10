@@ -12,7 +12,9 @@ describe("hostedPairing", () => {
   });
 
   it("reads hosted pairing host and query token parameters", () => {
-    const url = new URL("https://app.bottega.invalid/pair?host=100.64.1.2:3773&token=ABCD1234");
+    const url = new URL(
+      "https://app.bottega.renaissancemind.ai/pair?host=100.64.1.2:3773&token=ABCD1234",
+    );
 
     expect(readHostedPairingRequest(url)).toEqual({
       host: "100.64.1.2:3773",
@@ -23,7 +25,7 @@ describe("hostedPairing", () => {
   });
 
   it("prefers hash tokens so generated hosted links do not put credentials in search params", () => {
-    vi.stubEnv("VITE_HOSTED_APP_URL", "https://preview.bottega.invalid");
+    vi.stubEnv("VITE_HOSTED_APP_URL", "https://preview.bottega.renaissancemind.ai");
 
     const url = new URL(
       buildHostedPairingUrl({
@@ -33,7 +35,7 @@ describe("hostedPairing", () => {
       }),
     );
 
-    expect(url.origin).toBe("https://preview.bottega.invalid");
+    expect(url.origin).toBe("https://preview.bottega.renaissancemind.ai");
     expect(url.pathname).toBe("/pair");
     expect(url.searchParams.get("host")).toBe("https://backend.example.com:3773");
     expect(url.searchParams.get("label")).toBe("Workstation");

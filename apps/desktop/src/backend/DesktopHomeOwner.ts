@@ -96,7 +96,7 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
     onNone: () =>
       m(
         msg(
-          "Another Bottega server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `bottega update`. If the older launcher cannot update, run `bottega service uninstall` and optionally reinstall with `bottega service install` from a current CLI. Use `npx @renaissancemind/bottega@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Bottega home to each command. Then reopen Bottega. You can also set a separate T3CODE_HOME and pair with the running server.",
+          "Another Bottega server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `bottega update`. If the older launcher cannot update, run `bottega service uninstall` and optionally reinstall with `bottega service install` from a current CLI. Use `npx @renaissancemind/bottega@latest` if `bottega` is missing or outdated, and pass `--base-dir` with the service's Bottega home to each command. Then reopen Bottega. You can also set a separate T3CODE_HOME and pair with the running server.",
         ),
       ),
     onSome: (owner) => {

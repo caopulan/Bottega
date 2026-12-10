@@ -81,7 +81,7 @@ describe("desktop Codex callback helper", () => {
     const input = {
       authorizationUrl,
       returnUrl:
-        "https://app.bottega.invalid/settings/providers?environmentId=remote-one&instanceId=work",
+        "https://app.bottega.renaissancemind.ai/settings/providers?environmentId=remote-one&instanceId=work",
       environmentId: EnvironmentId.make("remote-one"),
       instanceId: ProviderInstanceId.make("work"),
       flowId: "flow-one",

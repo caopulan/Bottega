@@ -23,10 +23,10 @@ it.effect("rejects an insecure runtime relay URL override", () =>
 it.effect("rejects malformed or insecure hosted app URLs", () =>
   Effect.gen(function* () {
     for (const value of [
-      "app.bottega.invalid",
-      "http://app.bottega.invalid",
-      "https://app.bottega.invalid/nested",
-      "https://app.bottega.invalid?alias=true",
+      "app.bottega.renaissancemind.ai",
+      "http://app.bottega.renaissancemind.ai",
+      "https://app.bottega.renaissancemind.ai/nested",
+      "https://app.bottega.renaissancemind.ai?alias=true",
     ]) {
       const result = yield* hostedAppUrlConfig.pipe(
         provideEnv({ T3CODE_HOSTED_APP_URL: value }),

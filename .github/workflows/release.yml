@@ -1357,7 +1357,7 @@ jobs:
           fi
 
   # Same split as the web app: build a production deployment early, then
-  # promote it to bottega.invalid once the release it links to exists. As above, the
+  # promote it to bottega.renaissancemind.ai once the release it links to exists. As above, the
   # project's own *.vercel.app hostname moves at build time.
   build_marketing:
     name: Build marketing site

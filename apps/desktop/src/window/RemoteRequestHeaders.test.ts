@@ -8,14 +8,14 @@ import {
 const packagedPolicy: MainWindowRequestHeaderPolicy = {
   desktopOrigin: "bottega://app",
   mainWebContentsId: 42,
-  clerkFrontendApiHostname: "clerk.bottega.invalid",
+  clerkFrontendApiHostname: "clerk.bottega.renaissancemind.ai",
   isDevelopment: false,
 };
 
 const devPolicy: MainWindowRequestHeaderPolicy = {
   desktopOrigin: "bottega-dev://app",
   mainWebContentsId: 42,
-  clerkFrontendApiHostname: "clerk.bottega.invalid",
+  clerkFrontendApiHostname: "clerk.bottega.renaissancemind.ai",
   devServerOrigin: "http://devbox.internal:5733",
   isDevelopment: true,
 };
@@ -67,7 +67,7 @@ describe("RemoteRequestHeaders", () => {
 
   it("preserves headers for Clerk frontend API requests", () => {
     for (const url of [
-      "https://clerk.bottega.invalid/v1/client",
+      "https://clerk.bottega.renaissancemind.ai/v1/client",
       "https://CLERK.BOTTEGA.INVALID./v1/client",
     ]) {
       const headers = stripDesktopOriginHeaders(packagedPolicy, {

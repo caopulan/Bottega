@@ -112,5 +112,5 @@
   },
   "additionalProperties": false,
   "title": "Bottega project file",
-  "description": "Checked-in project configuration for Bottega (t3.json at the repository root). See https://bottega.invalid for documentation."
+  "description": "Checked-in project configuration for Bottega (t3.json at the repository root). See https://bottega.renaissancemind.ai for documentation."
 }

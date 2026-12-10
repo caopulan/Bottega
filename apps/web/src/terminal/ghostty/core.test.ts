@@ -379,7 +379,7 @@ describe("GhosttyTerminalCore snapshots", () => {
       "\u0301界🙂",
       "\x1b[0",
       "m\r\n",
-      "\x1b]8;;https://bottega.invalid\x1b",
+      "\x1b]8;;https://bottega.renaissancemind.ai\x1b",
       "\\link",
       "\x1b]8;;\x1b",
       "\\\x1b[?1049h",

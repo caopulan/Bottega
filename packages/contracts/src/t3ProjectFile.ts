@@ -152,7 +152,7 @@ export const T3ProjectFile = Schema.Struct({
 }).annotate({
   title: "Bottega project file",
   description:
-    "Checked-in project configuration for Bottega (t3.json at the repository root). See https://bottega.invalid for documentation.",
+    "Checked-in project configuration for Bottega (t3.json at the repository root). See https://bottega.renaissancemind.ai for documentation.",
 });
 export type T3ProjectFile = typeof T3ProjectFile.Type;
 
