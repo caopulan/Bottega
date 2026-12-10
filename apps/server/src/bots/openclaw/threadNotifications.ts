@@ -1,0 +1,395 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Fallback request ids use Web/Node crypto UUIDs.
+import * as NodeCrypto from "node:crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import {
+  OpenClawError,
+  OpenClawNotificationStatus,
+  isOpenClawCollaborationGroupKey,
+  isOpenClawIndependentChatKey,
+  isOpenClawProjectSessionKey,
+  type EnvironmentId,
+  type OpenClawBotOrigin,
+  type OpenClawChat,
+  type OpenClawChatInput,
+  type OpenClawChatMessage,
+  type ThreadId,
+} from "@renaissancemind/contracts";
+import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
+import { formatThreadLink } from "@renaissancemind/shared/threadLinks";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import type { ActiveGateway } from "./assignments.ts";
+import { mapGatewayError } from "./gateway.ts";
+import { read, scopedKey, text } from "./wire.ts";
+
+const notificationIdentity = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeStatus = Schema.decodeUnknownOption(OpenClawNotificationStatus);
+const Describe = Schema.Struct({
+  session: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        key: Schema.String,
+        agentId: text,
+        sessionId: text,
+      }),
+    ),
+  ),
+});
+
+const statusLabels: Record<OpenClawNotificationStatus, string> = {
+  completed: "已完成",
+  blocked: "受阻",
+  failed: "失败",
+  needs_user: "需要用户处理",
+  update: "重要进展",
+  test: "连通性测试",
+};
+
+type OriginRow = {
+  thread_id: ThreadId;
+  agent_id: string;
+  session_key: string;
+  updated_at: number;
+};
+
+type NotificationRow = {
+  id: string;
+  binding_id: string;
+  agent_id: string;
+  session_key: string;
+  source_thread_id: ThreadId;
+  request_id: string;
+  status: OpenClawNotificationStatus;
+  body: string;
+  message: string;
+  session_id: string | null;
+  run_id: string | null;
+  created_at: number;
+};
+
+export interface ThreadNotificationInput {
+  readonly sourceThreadId: ThreadId;
+  readonly message: string;
+  readonly status: OpenClawNotificationStatus;
+  readonly agentId?: string | undefined;
+  readonly sessionKey?: string | undefined;
+  readonly requestId?: string | undefined;
+}
+
+const remote = <A>(call: () => Promise<A>) =>
+  Effect.tryPromise({ try: call, catch: mapGatewayError });
+
+export function isVisibleOpenClawSessionKey(
+  agent: { readonly id: string; readonly mainSessionKey: string },
+  sessionKey: string,
+): boolean {
+  if (sessionKey === agent.mainSessionKey) return true;
+  if (!sessionKey.startsWith(`agent:${agent.id}:`)) return false;
+  return isOpenClawIndependentChatKey(sessionKey) || isOpenClawProjectSessionKey(sessionKey);
+}
+
+function isRecordableBotOrigin(origin: OpenClawBotOrigin): boolean {
+  const agentId = origin.agentId.trim();
+  const sessionKey = origin.sessionKey.trim();
+  if (!agentId || !sessionKey) return false;
+  if (isOpenClawCollaborationGroupKey(sessionKey)) return false;
+  if (sessionKey.includes(":t3-skills-") || /:(?:cron|subagent|hook):/i.test(sessionKey))
+    return false;
+  if (sessionKey.startsWith("agent:") && sessionKey.split(":", 3)[1] !== agentId) return false;
+  return true;
+}
+
+function formatThreadNotificationMessage(input: {
+  readonly message: string;
+  readonly status: OpenClawNotificationStatus;
+  readonly threadTitle: string | null;
+  readonly threadId: ThreadId;
+  readonly environmentId: EnvironmentId;
+}) {
+  const from = input.threadTitle ? `Bottega / ${input.threadTitle}` : `Bottega / ${input.threadId}`;
+  const link = formatThreadLink(
+    { environmentId: input.environmentId, threadId: input.threadId },
+    input.threadTitle ?? input.threadId,
+  );
+  return [
+    "收到来自 Bottega 会话的回报：",
+    "",
+    input.message.trim(),
+    "",
+    `状态：${statusLabels[input.status]}（${input.status}）`,
+    `来自：${from}`,
+    `线程 ID：${input.threadId}`,
+    `线程链接：${link}`,
+  ].join("\n");
+}
+
+function inferredAgentId(sessionKey: string): string | undefined {
+  return /^agent:([^:]+):/.exec(sessionKey)?.[1];
+}
+
+export const makeThreadNotifications = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const digest = yield* Digest.Digest;
+  const threads = yield* ProjectionStore.ProjectionStoreV2;
+  const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const environmentId = yield* identity.getEnvironmentId;
+  const locks = yield* KeyedLock.make<string>();
+
+  const recordOrigin = Effect.fn("OpenClawThreadNotifications.recordOrigin")(function* (
+    threadId: ThreadId,
+    origin: OpenClawBotOrigin,
+  ) {
+    if (!isRecordableBotOrigin(origin)) return false;
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`INSERT INTO openclaw_thread_origins(thread_id,agent_id,session_key,updated_at)
+      VALUES(${threadId},${origin.agentId.trim()},${origin.sessionKey.trim()},${now})
+      ON CONFLICT(thread_id) DO UPDATE SET
+        agent_id=excluded.agent_id,
+        session_key=excluded.session_key,
+        updated_at=excluded.updated_at`;
+    return true;
+  });
+
+  const getOrigin = Effect.fn("OpenClawThreadNotifications.getOrigin")(function* (
+    threadId: ThreadId,
+  ): Effect.fn.Return<OpenClawBotOrigin | null, never, never> {
+    const [row] = yield* sql<OriginRow>`
+      SELECT thread_id,agent_id,session_key,updated_at
+      FROM openclaw_thread_origins
+      WHERE thread_id=${threadId}`.pipe(Effect.orElseSucceed(() => [] as OriginRow[]));
+    if (!row) return null;
+    const candidate = { agentId: row.agent_id, sessionKey: row.session_key };
+    return isRecordableBotOrigin(candidate) ? candidate : null;
+  });
+
+  const notify = Effect.fn("OpenClawThreadNotifications.notify")(function* (
+    active: ActiveGateway,
+    input: ThreadNotificationInput,
+  ) {
+    const body = input.message.trim();
+    if (!body) return yield* new OpenClawError({ reason: "invalid" });
+    const thread = yield* threads
+      .getThreadShell(input.sourceThreadId)
+      .pipe(Effect.mapError(() => new OpenClawError({ reason: "unavailable" })));
+    if (!thread || thread.deletedAt) return yield* new OpenClawError({ reason: "missing" });
+    const explicitSessionKey = input.sessionKey?.trim() || undefined;
+    if (explicitSessionKey && isOpenClawCollaborationGroupKey(explicitSessionKey))
+      return yield* new OpenClawError({ reason: "invalid" });
+
+    const roster = yield* remote(() => active.operations.agents());
+    let targetAgentId = input.agentId?.trim() || undefined;
+    let targetSessionKey = explicitSessionKey;
+    if (!targetAgentId && !targetSessionKey) {
+      const origin = yield* getOrigin(input.sourceThreadId);
+      if (!origin) return yield* new OpenClawError({ reason: "missing" });
+      targetAgentId = origin.agentId;
+      targetSessionKey = origin.sessionKey;
+    } else if (!targetAgentId && targetSessionKey) {
+      targetAgentId = inferredAgentId(targetSessionKey);
+      if (!targetAgentId) {
+        const origin = yield* getOrigin(input.sourceThreadId);
+        if (origin?.sessionKey === targetSessionKey) targetAgentId = origin.agentId;
+      }
+      if (!targetAgentId) return yield* new OpenClawError({ reason: "invalid" });
+    }
+    const agent = roster.find((entry) => entry.id === targetAgentId);
+    if (!agent) return yield* new OpenClawError({ reason: "missing" });
+    const sessionKey = targetSessionKey ?? agent.mainSessionKey;
+    yield* Effect.try({ try: () => scopedKey(agent.id, sessionKey), catch: mapGatewayError });
+    if (!isVisibleOpenClawSessionKey(agent, sessionKey))
+      return yield* new OpenClawError({ reason: "invalid" });
+
+    const bindingId = active.gateway.binding.id;
+    const requestId = input.requestId?.trim() || NodeCrypto.randomUUID();
+    const material = notificationIdentity([bindingId, input.sourceThreadId, requestId]);
+    const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
+
+    return yield* locks.withLock(
+      notificationIdentity([bindingId, agent.id, sessionKey]),
+      Effect.gen(function* () {
+        const [prior] = yield* sql<NotificationRow>`
+          SELECT * FROM openclaw_thread_notifications WHERE id=${id}`;
+        if (prior) {
+          if (
+            prior.agent_id !== agent.id ||
+            prior.session_key !== sessionKey ||
+            prior.body !== body ||
+            prior.status !== input.status
+          )
+            return yield* new OpenClawError({ reason: "conflict" });
+          if (prior.run_id)
+            return {
+              bindingId,
+              agentId: prior.agent_id,
+              sessionKey: prior.session_key,
+              runId: prior.run_id,
+              status: prior.status,
+            };
+        }
+
+        const described = yield* remote(async () =>
+          read(
+            Describe,
+            await active.gateway.request("sessions.describe", {
+              key: sessionKey,
+              agentId: agent.id,
+            }),
+          ),
+        );
+        let sessionId = described.session?.sessionId ?? null;
+        if (described.session) {
+          if (
+            described.session.key !== sessionKey ||
+            (described.session.agentId && described.session.agentId !== agent.id)
+          )
+            return yield* new OpenClawError({ reason: "conflict" });
+        } else if (sessionKey === agent.mainSessionKey) {
+          const ensured = yield* remote(() =>
+            active.operations.ensureSession({
+              agentId: agent.id,
+              sessionKey,
+              requestId: sessionKey,
+            }),
+          );
+          if (ensured.sessionKey !== sessionKey)
+            return yield* new OpenClawError({ reason: "conflict" });
+          sessionId = ensured.sessionId;
+        } else {
+          return yield* new OpenClawError({ reason: "missing" });
+        }
+
+        const formattedMessage =
+          prior?.message ??
+          formatThreadNotificationMessage({
+            message: body,
+            status: input.status,
+            threadTitle: thread.title,
+            threadId: input.sourceThreadId,
+            environmentId,
+          });
+        const now = yield* Clock.currentTimeMillis;
+        yield* sql`INSERT INTO openclaw_thread_notifications(id,binding_id,agent_id,session_key,source_thread_id,request_id,status,body,message,session_id,run_id,created_at)
+          VALUES(${id},${bindingId},${agent.id},${sessionKey},${input.sourceThreadId},${requestId},${input.status},${body},${formattedMessage},${sessionId},NULL,${now})
+          ON CONFLICT(binding_id,source_thread_id,request_id) DO NOTHING`;
+
+        const sent = yield* remote(() =>
+          active.operations.operate(
+            {
+              kind: "send",
+              bindingId,
+              agentId: agent.id,
+              sessionKey,
+              ...(sessionId ? { sessionId } : {}),
+              requestId: id,
+              text: formattedMessage,
+              queueMode: "followup",
+            },
+            input.sourceThreadId,
+          ),
+        );
+        if (!sent.runId) return yield* new OpenClawError({ reason: "unknown_delivery" });
+        yield* sql`UPDATE openclaw_thread_notifications
+          SET run_id=${sent.runId}, session_id=${sent.sessionId ?? sessionId}
+          WHERE id=${id}`;
+        return {
+          bindingId,
+          agentId: agent.id,
+          sessionKey,
+          runId: sent.runId,
+          status: input.status,
+        };
+      }),
+    );
+  });
+
+  const presentChat = Effect.fn("OpenClawThreadNotifications.presentChat")(function* (
+    input: Pick<typeof OpenClawChatInput.Type, "bindingId" | "agentId" | "sessionKey">,
+    chat: typeof OpenClawChat.Type,
+  ) {
+    const bodies = new Map<string, string>();
+    const counts = new Map<string, number>();
+    for (const message of chat.messages) {
+      if (message.role !== "user" || message.origin || message.source) continue;
+      const parts =
+        message.presentation?.kind === "content" ? message.presentation.parts : undefined;
+      const body = parts?.some((part) => part.type !== "text")
+        ? parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+        : message.text;
+      bodies.set(message.id, body);
+      counts.set(body, (counts.get(body) ?? 0) + 1);
+    }
+    if (!bodies.size) return chat;
+    const rows = yield* sql<
+      Pick<
+        NotificationRow,
+        "source_thread_id" | "status" | "body" | "message" | "run_id" | "session_id"
+      >
+    >`
+      SELECT source_thread_id,status,body,message,run_id,session_id
+      FROM openclaw_thread_notifications
+      WHERE binding_id=${input.bindingId}
+        AND agent_id=${input.agentId}
+        AND session_key=${chat.sessionKey}
+        AND run_id IS NOT NULL
+        AND message IN ${sql.in([...counts.keys()])}`;
+    const scopedRows = chat.sessionId
+      ? rows.filter((row) => !row.session_id || row.session_id === chat.sessionId)
+      : rows;
+    if (!scopedRows.length) return chat;
+    const titles = new Map<ThreadId, string | null>();
+    for (const row of scopedRows) {
+      if (titles.has(row.source_thread_id)) continue;
+      const thread = yield* threads.getThreadShell(row.source_thread_id);
+      titles.set(row.source_thread_id, thread && !thread.deletedAt ? thread.title : null);
+    }
+    const messages = chat.messages.map((message): OpenClawChatMessage => {
+      const body = bodies.get(message.id);
+      if (body === undefined) return message;
+      const matches = scopedRows.filter((row) => row.message === body);
+      const exactRun = message.runId
+        ? matches.find((row) => row.run_id === message.runId)
+        : undefined;
+      const row =
+        exactRun ??
+        (!message.runId && matches.length === 1 && counts.get(body) === 1 ? matches[0] : undefined);
+      if (!row) return message;
+      const status = decodeStatus(row.status);
+      if (status._tag === "None") return message;
+      const title = titles.get(row.source_thread_id) ?? null;
+      const sender = title || row.source_thread_id;
+      return {
+        ...message,
+        role: "system",
+        senderLabel: sender,
+        origin: {
+          kind: "t3-notification",
+          status: status.value,
+          sender,
+          thread: {
+            environmentId,
+            threadId: row.source_thread_id,
+            title,
+          },
+        },
+        text: row.body,
+        presentation: {
+          kind: "content",
+          parts: [
+            ...(row.body ? [{ type: "text" as const, text: row.body }] : []),
+            ...(message.presentation?.kind === "content"
+              ? message.presentation.parts.filter((part) => part.type !== "text")
+              : []),
+          ],
+        },
+      };
+    });
+    return { ...chat, messages };
+  });
+
+  return { recordOrigin, getOrigin, notify, presentChat };
+});

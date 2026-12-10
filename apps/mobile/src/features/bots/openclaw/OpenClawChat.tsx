@@ -76,6 +76,7 @@ import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPr
 import { BotComposerReplyBar } from "./BotComposerReplyBar";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
+import { donateOpenClawBotShareSuggestion } from "../../sharing/share-suggestions";
 import { OpenClawQueue } from "./OpenClawQueue";
 import { OpenClawSessionControls } from "./OpenClawSessionControls";
 import { OpenClawTranscript } from "./OpenClawTranscript";
@@ -451,6 +452,14 @@ export function OpenClawChatView({
       media.clear();
       changeDraft({ draft: null, expectedRequest: delivery.requestId });
       atEnd.current = true;
+      void donateOpenClawBotShareSuggestion({
+        environmentId: env,
+        bindingId: target.bindingId,
+        agentId: target.agentId,
+        sessionKey: target.sessionKey,
+        title: botLabel,
+        avatar: botAvatar,
+      }).catch(() => undefined);
     });
   };
 

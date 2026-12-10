@@ -17,6 +17,10 @@ import { serverEnvironment } from "../../../state/server";
 import { Notice, useOpenClawNavigation } from "./controls";
 import { SidebarSessionFrame } from "../../threads/SidebarSessionFrame";
 import { OpenClawSessionList, useNewOpenClawConversation } from "./OpenClawSessions";
+import {
+  donateOpenClawBotShareSuggestion,
+  isIosShareSuggestionsEnabled,
+} from "../../sharing/share-suggestions";
 
 export function useGatewayLabels() {
   const gt = useGT();
@@ -81,15 +85,24 @@ function CompactAgentRow({
           accessibilityLabel={[agent.label, status].filter(Boolean).join(", ")}
           accessibilityState={{ selected }}
           className={`min-h-[44px] android:min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 ${selected ? "bg-thread-selected" : ""} ${frame ? "overflow-hidden" : ""}`}
-          onPress={() =>
+          onPress={() => {
+            void donateOpenClawBotShareSuggestion({
+              environmentId: env,
+              bindingId,
+              agentId: agent.agentId,
+              sessionKey: agent.sessionKey,
+              title: agent.label,
+              avatar: agent.avatar,
+              passive: true,
+            }).catch(() => undefined);
             go({
               view: "chat",
               bindingId,
               agentId: agent.agentId,
               sessionKey: agent.sessionKey,
               title: agent.label,
-            })
-          }
+            });
+          }}
         >
           {frame && <SidebarSessionFrame kind={frame} active={false} />}
           <OpenClawDirectoryAvatar
@@ -180,8 +193,8 @@ export function OpenClawDirectoryRows({
   const preferences = useAtomValue(mobilePreferencesAtom);
   const cacheAvatars =
     Platform.OS === "ios" &&
-    AsyncResult.isSuccess(preferences) &&
-    preferences.value.privatePushAlertsEnabled === true;
+    ((AsyncResult.isSuccess(preferences) && preferences.value.privatePushAlertsEnabled === true) ||
+      isIosShareSuggestionsEnabled());
   const { data, error } = useEnvironmentQuery(
     serverEnvironment.openClawDirectory({ environmentId: env, input: {} }),
   );
@@ -233,8 +246,18 @@ export function OpenClawDirectoryRows({
                   : agent.status === "running"
                     ? "working"
                     : undefined;
-          const open = () =>
+          const open = () => {
+            void donateOpenClawBotShareSuggestion({
+              environmentId: env,
+              bindingId,
+              agentId: agent.agentId,
+              sessionKey: agent.sessionKey,
+              title: agent.label,
+              avatar: agent.avatar,
+              passive: true,
+            }).catch(() => undefined);
             go({ view: "chat", bindingId, agentId: agent.agentId, sessionKey: agent.sessionKey });
+          };
           if (!compact)
             return (
               <ListActionRow

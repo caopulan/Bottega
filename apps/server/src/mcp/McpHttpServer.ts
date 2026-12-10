@@ -1421,19 +1421,25 @@ export const layerPreviewToolkit = Layer.mergeAll(
   layerPreviewSnapshotRegistration,
 );
 
+const layerOpenClawRuntime = Layer.effect(
+  OpenClawRuntime,
+  Effect.serviceOption(OpenClawBots.OpenClawBots).pipe(Effect.map(Option.getOrNull)),
+);
+
 export const layerOrchestratorToolkit = toolkitRegistration(
   OrchestratorToolkit,
   OrchestratorHandlers.layer,
-).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
+).pipe(
+  Layer.provide(OrchestratorMcpService.layer),
+  Layer.provide(ThreadMetadataMcpService.layer),
+  Layer.provide(layerOpenClawRuntime),
+);
 
 export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerBotToolkit = toolkitRegistration(BotToolkit, BotHandlers.layer).pipe(
   Layer.provide(
     Layer.mergeAll(
-      Layer.effect(
-        OpenClawRuntime,
-        Effect.serviceOption(OpenClawBots.OpenClawBots).pipe(Effect.map(Option.getOrNull)),
-      ),
+      layerOpenClawRuntime,
       Layer.effect(
         CollaborationRuntime,
         Effect.serviceOption(Collaboration.CollaborationService).pipe(Effect.map(Option.getOrNull)),
@@ -1472,7 +1478,10 @@ const layerThemeToolkit = toolkitRegistration(ThemeToolkit, ThemeHandlers.layer)
   Layer.provide(ThreadCommandExecutor.layer),
 );
 
-export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
+export const layerProjectRegistration = toolkitRegistration(
+  ProjectToolkit,
+  ProjectHandlers.layer,
+).pipe(Layer.provide(layerOpenClawRuntime));
 
 // Reports may name any tool this server advertises, read when a report arrives.
 const layerFeedbackToolkit = toolkitRegistration(FeedbackToolkit, FeedbackHandlers.layer).pipe(

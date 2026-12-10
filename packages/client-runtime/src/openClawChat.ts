@@ -172,6 +172,7 @@ export interface OpenClawMessageDraft {
   readonly text: string;
   readonly requestId: string;
   readonly sessionId: string | null;
+  readonly adoptSessionOnLoad?: boolean;
   readonly reply?: {
     readonly id: string;
     readonly preview: string;
@@ -342,14 +343,16 @@ export function prepareOpenClawDraft(
   attachments: readonly ChatAttachment[] = [],
 ) {
   if (!draft || !session || (!draft.text.trim() && !attachments.length)) return null;
-  if (draft.sessionId !== session.sessionId) return { kind: "review" } as const;
+  const effectiveSessionId =
+    draft.adoptSessionOnLoad && draft.sessionId === null ? session.sessionId : draft.sessionId;
+  if (effectiveSessionId !== session.sessionId) return { kind: "review" } as const;
   return {
     kind: "send" as const,
     requestId: draft.requestId,
     text: draft.text.trim(),
     ...(attachments.length ? { attachments } : {}),
     ...(draft.reply ? { replyToId: draft.reply.id } : {}),
-    ...(draft.sessionId === null ? {} : { sessionId: draft.sessionId }),
+    ...(effectiveSessionId === null ? {} : { sessionId: effectiveSessionId }),
   };
 }
 

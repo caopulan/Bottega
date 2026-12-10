@@ -51,6 +51,7 @@ import {
 import { ArchivedThreadsRouteScreen } from "./features/archive/ArchivedThreadsRouteScreen";
 import { ConnectOnboardingRouteScreen } from "./features/cloud/ConnectOnboardingRouteScreen";
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
+import { ShareDestinationScreen } from "./features/sharing/ShareDestinationScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
 import {
@@ -215,6 +216,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsUsage: msg("Usage"),
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
+  ShareDestination: msg("Send to"),
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
@@ -672,6 +674,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: NewTaskRouteScreen,
       linking: { path: "new", alias: ["new/project"] },
       options: pageRoute(),
+    }),
+    ShareDestination: createNativeStackScreen({
+      screen: ShareDestinationScreen,
+      options: sheetRoute({ detent: 0.88, android: "fullScreen" }),
     }),
     NewTaskEnvironment: createNativeStackScreen({
       linking: "new/draft/environment",

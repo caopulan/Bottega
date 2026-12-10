@@ -110,4 +110,7 @@ it("advertises object inputs only for collaboration messaging and exposes no pro
   for (const tool of collaborationTools) {
     expect(advertisedJsonSchema(tool)).toMatchObject({ type: "object" });
   }
+  for (const toolName of ["t3_openclaw_sessions", "t3_openclaw_notify"] as const) {
+    expect(advertisedJsonSchema(BotToolkit.tools[toolName])).toMatchObject({ type: "object" });
+  }
 });

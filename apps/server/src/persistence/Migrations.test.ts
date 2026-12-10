@@ -53,7 +53,7 @@ describe("runMigrations", () => {
         yield* sql`SELECT workspace_root,external_sync_json FROM projection_projects WHERE project_id='offline'`,
         [{ workspace_root: "/offline/mount", external_sync_json: null }],
       );
-      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 158 }), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

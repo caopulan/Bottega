@@ -302,4 +302,40 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       };
     }),
   ),
+  t3_openclaw_sessions: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller, service } = yield* openClawCaller();
+      return yield* service
+        .visibleSessions({
+          sourceThreadId: caller.id,
+          ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
+          ...(input.limit !== undefined ? { limit: input.limit } : {}),
+        })
+        .pipe(Effect.mapError(openClawFailure));
+    }),
+  ),
+  t3_openclaw_notify: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller, service } = yield* openClawCaller();
+      if (!input.agentId && !input.sessionKey) {
+        const origin = yield* service.getThreadOrigin(caller.id);
+        if (!origin)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "This thread has no originating OpenClaw session recorded. Call t3_openclaw_assistants or t3_openclaw_sessions and pass agentId (and optionally sessionKey).",
+          });
+      }
+      return yield* service
+        .notifySession({
+          sourceThreadId: caller.id,
+          message: input.message,
+          status: input.status,
+          ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
+          ...(input.sessionKey !== undefined ? { sessionKey: input.sessionKey } : {}),
+          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
+        })
+        .pipe(Effect.mapError(openClawFailure));
+    }),
+  ),
 });

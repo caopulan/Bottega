@@ -4,9 +4,13 @@ import {
   OpenClawAgent,
   OpenClawAgentRef,
   OpenClawAssign,
+  OpenClawBotOrigin,
   OpenClawInstruction,
   OpenClawAssignments,
+  OpenClawNotificationStatus,
   OpenClawReceipt,
+  OpenClawSessionRef,
+  OpenClawVisibleSession,
   CollaborationRoomSnapshot,
   CollaborationWorkerPost,
   CollaborationReceipt,
@@ -25,7 +29,16 @@ import {
 } from "../../../bots/collaboration/gatewayProtocol.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-export type ProjectOpenClaw = Pick<OpenClawBots["Service"], "directory" | "assign" | "source">;
+export type ProjectOpenClaw = Pick<
+  OpenClawBots["Service"],
+  | "directory"
+  | "assign"
+  | "source"
+  | "notifySession"
+  | "visibleSessions"
+  | "recordThreadOrigin"
+  | "getThreadOrigin"
+>;
 export class OpenClawRuntime extends Context.Reference<ProjectOpenClaw | null>(
   "bottega/mcp/OpenClawRuntime",
   { defaultValue: () => null },
@@ -176,10 +189,71 @@ const OpenClawResultsTool = Tool.make("t3_openclaw_results", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const OpenClawSessionsTool = Tool.make("t3_openclaw_sessions", {
+  description:
+    "List visible OpenClaw sessions (main, independent chats, and project sessions) for an assistant, plus this thread's originating OpenClaw session if any. Use before t3_openclaw_notify when targeting a specific bot session.",
+  parameters: Schema.Struct({
+    agentId: Schema.optionalKey(OpenClawAgentRef.fields.agentId).annotate({
+      description:
+        "OpenClaw assistant id from t3_openclaw_assistants. Omit to list the originating assistant's sessions or all assistants' visible sessions.",
+    }),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+  }),
+  success: Schema.Struct({
+    bindingId: OpenClawAgentRef.fields.bindingId,
+    origin: Schema.NullOr(OpenClawBotOrigin),
+    sessions: Schema.Array(OpenClawVisibleSession),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: openClawDependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const OpenClawNotifyTool = Tool.make("t3_openclaw_notify", {
+  description:
+    "Send a status update or completion report from this project thread back to an OpenClaw bot session. Omit agentId and sessionKey to reply to the OpenClaw session that started or messaged this thread; pass agentId (and optionally sessionKey from t3_openclaw_sessions) to target another bot or session. Reuse requestId when retrying.",
+  parameters: Schema.Struct({
+    message: OpenClawInstruction.annotate({
+      description: "Clear report of the result, blocker, or action needed.",
+    }),
+    status: OpenClawNotificationStatus.annotate({
+      description: "completed, blocked, failed, needs_user, update, or test.",
+    }),
+    agentId: Schema.optionalKey(OpenClawAgentRef.fields.agentId).annotate({
+      description:
+        "Target OpenClaw assistant id. Omit with sessionKey to reply to this thread's originating bot session.",
+    }),
+    sessionKey: Schema.optionalKey(OpenClawSessionRef.fields.sessionKey).annotate({
+      description:
+        "Target OpenClaw sessionKey (from t3_openclaw_sessions). Omit to use this thread's originating session, or the named assistant's main session when agentId is provided.",
+    }),
+    requestId: Schema.optionalKey(OpenClawAssign.fields.requestId).annotate({
+      description: "Optional idempotency key to reuse when retrying.",
+    }),
+  }),
+  success: Schema.Struct({
+    bindingId: OpenClawAgentRef.fields.bindingId,
+    agentId: OpenClawAgentRef.fields.agentId,
+    sessionKey: OpenClawSessionRef.fields.sessionKey,
+    runId: OpenClawReceipt.fields.runId,
+    status: OpenClawNotificationStatus,
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: openClawDependencies,
+})
+  .annotate(Tool.OpenWorld, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const BotToolkit = Toolkit.make(
   OpenClawAssistantsTool,
   OpenClawAssignTool,
   OpenClawResultsTool,
+  OpenClawSessionsTool,
+  OpenClawNotifyTool,
   CollaborationReadTool,
   CollaborationPostTool,
   CollaborationPeerRosterTool,

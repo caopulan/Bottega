@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import type { BotMainMessage } from "../../privatePush/BotMainMessage.ts";
 import type { ActiveGateway } from "./assignments.ts";
 import type { GatewayEvent } from "./gateway.ts";
+import { isVisibleOpenClawSessionKey } from "./threadNotifications.ts";
 import { projectOpenClawTranscript } from "./transcript.ts";
 import { integer, text } from "./wire.ts";
 
@@ -127,7 +128,8 @@ export function readMessageEvent(event: GatewayEvent) {
 export function mainMessageAgent(agents: readonly Agent[], event: NonNullable<MessageEvent>) {
   const matches = agents.filter(
     (agent) =>
-      agent.mainSessionKey === event.sessionKey && (!event.agentId || event.agentId === agent.id),
+      isVisibleOpenClawSessionKey(agent, event.sessionKey) &&
+      (!event.agentId || event.agentId === agent.id),
   );
   return matches.length === 1 ? matches[0] : undefined;
 }

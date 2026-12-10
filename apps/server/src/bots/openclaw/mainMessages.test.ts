@@ -28,16 +28,43 @@ const completed = (sessionKey: string, agentId?: string) => {
   return event;
 };
 
-it("matches the configured main conversation and disambiguates agents that use the same global key", () => {
+it("matches Bottega-visible bot and project conversations while ignoring internal and group sessions", () => {
+  const independentChat = `agent:ash:t3-chat-${"a".repeat(64)}`;
+  const projectSession = `agent:ash:t3-project-${"b".repeat(64)}`;
   expect(mainMessageAgent([agent], completed("agent:ash:desk"))?.id).toBe("ash");
+  expect(mainMessageAgent([agent], completed(independentChat))?.id).toBe("ash");
+  expect(mainMessageAgent([agent], completed(projectSession))?.id).toBe("ash");
   expect(mainMessageAgent([agent], completed("agent:ash:main"))).toBeUndefined();
   expect(mainMessageAgent([agent], completed("agent:ash:t3:group:room"))).toBeUndefined();
+  expect(mainMessageAgent([agent], completed("agent:ash:cron:job-1"))).toBeUndefined();
+  expect(mainMessageAgent([agent], completed("agent:ash:hook:abc"))).toBeUndefined();
+  expect(mainMessageAgent([agent], completed("agent:ash:subagent:sub-1"))).toBeUndefined();
+  expect(
+    mainMessageAgent([agent], completed(`agent:ash:t3-skills-${"c".repeat(64)}`)),
+  ).toBeUndefined();
+  expect(
+    mainMessageAgent([agent], completed(`agent:lily:t3-chat-${"a".repeat(64)}`)),
+  ).toBeUndefined();
   const global = [
     { ...agent, mainSessionKey: "global" },
     { ...agent, id: "lily", mainSessionKey: "global" },
   ];
   expect(mainMessageAgent(global, completed("global", "lily"))?.id).toBe("lily");
   expect(mainMessageAgent(global, completed("global"))).toBeUndefined();
+
+  const chatReply = openClawMainMessage(
+    "mac",
+    agent,
+    { ...completed(independentChat), result: { status: "done" as const, preview: "Done!" } },
+    9999,
+    agent.avatar,
+  );
+  expect(chatReply?.target).toEqual({
+    kind: "openclaw",
+    bindingId: "mac",
+    agentId: "ash",
+    sessionKey: independentChat,
+  });
 });
 
 it("uses only a visible successful receipt from the named run", () => {

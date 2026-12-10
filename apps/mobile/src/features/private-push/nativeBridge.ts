@@ -12,6 +12,18 @@ interface T3PrivatePushNativeModule {
   syncWidgetCredentials(configJson: string, tokensByEnvJson: string): boolean;
   clearWidgetCredentials(): boolean;
   reloadWorkspaceWidgets(): void;
+  getIncomingShareSuggestedTarget?: () => string | null;
+  clearIncomingShareSuggestedTarget?: () => void;
+  donateShareSuggestion?: (
+    conversationId: string,
+    displayName: string,
+    isGroup: boolean,
+    environmentId: string | null,
+    bindingId: string | null,
+    agentId: string | null,
+    avatarText: string | null,
+  ) => Promise<boolean>;
+  deleteShareSuggestion?: (conversationId: string) => Promise<boolean>;
 }
 
 function getNativeModule(): T3PrivatePushNativeModule | null {
@@ -57,5 +69,61 @@ export function reloadNativeWorkspaceWidgets(): void {
     mod.reloadWorkspaceWidgets();
   } catch {
     // Best-effort refresh.
+  }
+}
+
+export function readIncomingShareSuggestedTarget(): string | null {
+  const mod = getNativeModule();
+  if (!mod?.getIncomingShareSuggestedTarget) return null;
+  try {
+    return mod.getIncomingShareSuggestedTarget() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearIncomingShareSuggestedTarget(): void {
+  const mod = getNativeModule();
+  if (!mod?.clearIncomingShareSuggestedTarget) return;
+  try {
+    mod.clearIncomingShareSuggestedTarget();
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
+export async function donateNativeShareSuggestion(input: {
+  readonly conversationId: string;
+  readonly displayName: string;
+  readonly isGroup: boolean;
+  readonly environmentId?: string | null;
+  readonly bindingId?: string | null;
+  readonly agentId?: string | null;
+  readonly avatarText?: string | null;
+}): Promise<boolean> {
+  const mod = getNativeModule();
+  if (!mod?.donateShareSuggestion) return false;
+  try {
+    return await mod.donateShareSuggestion(
+      input.conversationId,
+      input.displayName,
+      input.isGroup,
+      input.environmentId ?? null,
+      input.bindingId ?? null,
+      input.agentId ?? null,
+      input.avatarText ?? null,
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteNativeShareSuggestion(conversationId: string): Promise<boolean> {
+  const mod = getNativeModule();
+  if (!mod?.deleteShareSuggestion) return false;
+  try {
+    return await mod.deleteShareSuggestion(conversationId);
+  } catch {
+    return false;
   }
 }
