@@ -2,11 +2,15 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import {
   type ChatAttachment,
   type CollaborationWorkStep,
+  type OpenClawBotOrigin,
   type OpenClawChat,
   type PrivateBotPushAvatar,
   type ProjectId,
+  type ThreadId,
   isOpenClawIndependentChatKey,
+  isOpenClawProjectSessionKey,
   OpenClawError,
+  type OpenClawVisibleSession,
   type OpenClawPanelRequest,
   type OpenClawPanelUpdate,
   type OpenClawPanelTarget,
@@ -83,6 +87,7 @@ import {
   readMessageEvent,
   trackMainMessageRuns,
 } from "./mainMessages.ts";
+import { makeThreadNotifications, type ThreadNotificationInput } from "./threadNotifications.ts";
 import { openClawDownload } from "./fileDownload.ts";
 import { scopedKey } from "./wire.ts";
 import { formatBotTitleContext, makeBotTitleGenerator } from "../botTitleGeneration.ts";
@@ -211,6 +216,7 @@ const make = Effect.gen(function* () {
   const settings = yield* Settings.ServerSettingsService;
   const enabled = settings.getSettings.pipe(Effect.map((s) => s.botsEnabled));
   const work = yield* makeAssignments;
+  const threadNotifications = yield* makeThreadNotifications;
   const outbox = yield* makeChatOutbox;
   const { attachmentsDir } = yield* ServerConfig;
   const conversationSidebar = yield* makeConversationSidebar;
@@ -487,9 +493,13 @@ const make = Effect.gen(function* () {
           ),
         ),
         Stream.filter((value) => value !== null),
-        Stream.groupByKey(({ gateway, agent }) => `${gateway.gateway.binding.id}/${agent.id}`, {
-          idleTimeToLive: "1 minute",
-        }),
+        Stream.groupByKey(
+          ({ gateway, agent, candidate }) =>
+            `${gateway.gateway.binding.id}/${agent.id}/${candidate.sessionKey}`,
+          {
+            idleTimeToLive: "1 minute",
+          },
+        ),
         Stream.flatMap(
           ([, replies]) =>
             replies.pipe(
@@ -869,7 +879,12 @@ const make = Effect.gen(function* () {
             )
               return Option.none();
             const native = yield* remote(() => a.operations.chat(input, includePending));
-            const snapshot = yield* work.presentChat(input, native).pipe(Effect.mapError(toError));
+            const withAssignments = yield* work
+              .presentChat(input, native)
+              .pipe(Effect.mapError(toError));
+            const snapshot = yield* threadNotifications
+              .presentChat(input, withAssignments)
+              .pipe(Effect.mapError(toError));
             const waiting =
               includePending && !input.before && snapshot.sessionId
                 ? yield* outbox
@@ -1022,10 +1037,16 @@ const make = Effect.gen(function* () {
           false,
         ),
       );
-      const snapshot = yield* work
+      const withAssignments = yield* work
         .presentChat(
           { bindingId: input.bindingId, agentId: input.agentId, sessionKey: input.sessionKey },
           native,
+        )
+        .pipe(Effect.mapError(toError));
+      const snapshot = yield* threadNotifications
+        .presentChat(
+          { bindingId: input.bindingId, agentId: input.agentId, sessionKey: input.sessionKey },
+          withAssignments,
         )
         .pipe(Effect.mapError(toError));
       const context = formatBotTitleContext(
@@ -1765,6 +1786,125 @@ const make = Effect.gen(function* () {
     Effect.ignore,
     Effect.forkScoped,
   );
+  const recordThreadOrigin = Effect.fn("OpenClawBots.recordThreadOrigin")(function* (
+    threadId: ThreadId,
+    origin: OpenClawBotOrigin,
+  ) {
+    return yield* threadNotifications.recordOrigin(threadId, origin).pipe(Effect.mapError(toError));
+  });
+  const getThreadOrigin = Effect.fn("OpenClawBots.getThreadOrigin")(function* (threadId: ThreadId) {
+    return yield* threadNotifications.getOrigin(threadId);
+  });
+  const notifySession = Effect.fn("OpenClawBots.notifySession")(function* (
+    input: ThreadNotificationInput,
+  ) {
+    yield* gate;
+    const a = yield* get;
+    if (!a) return yield* new OpenClawError({ reason: "unconfigured" });
+    if (a.gateway.status().state !== "ready")
+      return yield* new OpenClawError({ reason: "disconnected" });
+    if (!openClawAllows(a.gateway.scopes, "chat"))
+      return yield* new OpenClawError({ reason: "forbidden" });
+    const receipt = yield* threadNotifications.notify(a, input).pipe(Effect.mapError(toError));
+    publish({
+      event: "t3.session.changed",
+      payload: { agentId: receipt.agentId, sessionKey: receipt.sessionKey },
+    });
+    return receipt;
+  });
+  const visibleSessions = Effect.fn("OpenClawBots.visibleSessions")(function* (input: {
+    readonly sourceThreadId: ThreadId;
+    readonly agentId?: string | undefined;
+    readonly limit?: number | undefined;
+  }) {
+    yield* gate;
+    const a = yield* get;
+    if (!a) return yield* new OpenClawError({ reason: "unconfigured" });
+    if (a.gateway.status().state !== "ready")
+      return yield* new OpenClawError({ reason: "disconnected" });
+    if (!openClawAllows(a.gateway.scopes, "read"))
+      return yield* new OpenClawError({ reason: "forbidden" });
+    const bindingId = a.gateway.binding.id;
+    const origin = yield* threadNotifications.getOrigin(input.sourceThreadId);
+    const roster = yield* remote(() => a.operations.agents());
+    const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
+    const trimmedAgentId = input.agentId?.trim();
+    if (trimmedAgentId && !roster.some((entry) => entry.id === trimmedAgentId))
+      return yield* new OpenClawError({ reason: "missing" });
+    const requestedAgentId = trimmedAgentId || origin?.agentId;
+    const targetAgents = requestedAgentId
+      ? roster.filter((entry) => entry.id === requestedAgentId)
+      : roster;
+    const projectRows = yield* work
+      .linkedSessions(bindingId, () => undefined)
+      .pipe(Effect.mapError(toError));
+    const results: OpenClawVisibleSession[] = [];
+    for (const agent of targetAgents) {
+      const [page, sidebar] = yield* Effect.all([
+        remote(() =>
+          a.operations.sessions({
+            bindingId,
+            agentId: agent.id,
+            conversationMainKey: agent.mainSessionKey,
+            limit,
+          }),
+        ),
+        conversationSidebar.list({ bindingId, agentId: agent.id }).pipe(Effect.mapError(toError)),
+      ]);
+      const sidebarTitles = new Map(
+        sidebar.flatMap((item) => (item.title ? [[item.key, item.title]] : [])),
+      );
+      const seen = new Set<string>();
+      for (const session of page.sessions) {
+        if (session.key !== agent.mainSessionKey && !isOpenClawIndependentChatKey(session.key))
+          continue;
+        seen.add(session.key);
+        results.push({
+          agentId: agent.id,
+          sessionKey: session.key,
+          kind: session.key === agent.mainSessionKey ? "main" : "chat",
+          title:
+            sidebarTitles.get(session.key) ||
+            session.title ||
+            (session.key === agent.mainSessionKey ? agent.name : ""),
+          updatedAt: session.lastActivityAt ?? session.updatedAt,
+          active: session.active,
+        });
+      }
+      if (!seen.has(agent.mainSessionKey)) {
+        results.push({
+          agentId: agent.id,
+          sessionKey: agent.mainSessionKey,
+          kind: "main",
+          title: sidebarTitles.get(agent.mainSessionKey) || agent.name,
+          updatedAt: 0,
+          active: false,
+        });
+      }
+      for (const projectSession of projectRows) {
+        if (
+          projectSession.agentId !== agent.id ||
+          !isOpenClawProjectSessionKey(projectSession.sessionKey)
+        )
+          continue;
+        results.push({
+          agentId: agent.id,
+          sessionKey: projectSession.sessionKey,
+          kind: "project",
+          title: projectSession.title,
+          updatedAt: projectSession.sidebar?.updatedAt ?? projectSession.createdAt,
+          active: projectSession.activity === "running",
+          projectId: projectSession.projectId,
+        });
+      }
+    }
+    results.sort((left, right) => right.updatedAt - left.updatedAt);
+    return {
+      bindingId,
+      origin,
+      sessions: results.slice(0, limit),
+    };
+  });
   return {
     mainMessages,
     panel,
@@ -1797,6 +1937,10 @@ const make = Effect.gen(function* () {
     stopDiscussion,
     manage,
     assign,
+    recordThreadOrigin,
+    getThreadOrigin,
+    notifySession,
+    visibleSessions,
   };
 });
 export class OpenClawBots extends Context.Service<OpenClawBots, Effect.Success<typeof make>>()(

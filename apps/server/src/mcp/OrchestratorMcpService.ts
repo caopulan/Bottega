@@ -134,6 +134,7 @@ import {
   requireThreadScope,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
+import { OpenClawRuntime } from "./toolkits/bots/tools.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import {
   interactionModeRank,
@@ -1410,6 +1411,7 @@ function timelineItemsWithinBudget(
 
 const make = Effect.gen(function* () {
   const explorer = yield* Effect.serviceOption(ContextExplorer.ContextExplorer);
+  const openClaw = yield* OpenClawRuntime;
   const random = yield* SecureRandom.SecureRandom;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -3936,6 +3938,9 @@ const make = Effect.gen(function* () {
                 ),
           ),
         );
+      if (input.botOrigin !== undefined && scope.client?.linked !== true && openClaw !== null) {
+        yield* openClaw.recordThreadOrigin(input.threadId, input.botOrigin).pipe(Effect.ignore);
+      }
       return {
         threadId: input.threadId,
         link: threadLinkFor(scope, input.threadId, target.thread.title),

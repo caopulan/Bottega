@@ -8,6 +8,7 @@ import {
   RunId,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2WorkflowOrigin,
+  OpenClawBotOrigin,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   RuntimeMode,
@@ -49,6 +50,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { OpenClawRuntime } from "../bots/tools.ts";
 
 const shared = {
   success: Project,
@@ -247,6 +249,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         description: "As in `t3_thread_send`. Needs `message`.",
       }),
     ),
+    botOrigin: Schema.optional(
+      OpenClawBotOrigin.annotate({
+        description:
+          "Originating OpenClaw bot session (agentId and sessionKey), populated automatically by the OpenClaw Bottega plugin.",
+      }),
+    ),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
@@ -272,6 +280,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ProviderRegistry.ProviderRegistry,
     DocumentText.DocumentText,
     Digest.Digest,
+    OpenClawRuntime,
   ],
 })
   .annotate(Tool.Destructive, true)

@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { ContextExplorerResult, ContextExplorerSelection } from "./contextExplorer.ts";
+import { OpenClawBotOrigin } from "./openClaw.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -583,6 +584,12 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
     Schema.Record(Schema.String, Schema.Json).annotate({
       description:
         "JSON Schema for a result the turn must return as data, read back as `output` from `t3_thread_wait`. Never steers.",
+    }),
+  ),
+  botOrigin: Schema.optional(
+    OpenClawBotOrigin.annotate({
+      description:
+        "Originating OpenClaw bot session (agentId and sessionKey), populated automatically by the OpenClaw Bottega plugin.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

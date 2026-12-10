@@ -46,6 +46,7 @@ import {
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { OpenClawRuntime } from "../bots/tools.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
@@ -532,6 +533,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           }),
         );
         const thread = result.projection.thread;
+        if (input.botOrigin !== undefined && scope.client?.linked !== true) {
+          const openClaw = yield* OpenClawRuntime;
+          if (openClaw !== null) {
+            yield* openClaw.recordThreadOrigin(thread.id, input.botOrigin).pipe(Effect.ignore);
+          }
+        }
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
         return {
           threadId: thread.id,

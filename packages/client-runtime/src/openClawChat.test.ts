@@ -699,6 +699,26 @@ it("restores a draft only in its Gateway conversation and ignores superseded sen
   registry.dispose();
 });
 
+it("adopts the live OpenClaw session when an incoming share draft was queued before the chat loaded", () => {
+  expect(
+    prepareOpenClawDraft(
+      { text: "Review this", requestId: "share-1", sessionId: null, adoptSessionOnLoad: true },
+      { sessionId: "live-session-42" },
+    ),
+  ).toEqual({
+    kind: "send",
+    requestId: "share-1",
+    text: "Review this",
+    sessionId: "live-session-42",
+  });
+  expect(
+    prepareOpenClawDraft(
+      { text: "Offline draft", requestId: "offline-1", sessionId: null },
+      { sessionId: "live-session-42" },
+    ),
+  ).toEqual({ kind: "review" });
+});
+
 it("replaces an active Room Bot reply at the same message identity and preserves its artifact source", () => {
   const environmentId = EnvironmentId.make("room-host");
   const agent = {

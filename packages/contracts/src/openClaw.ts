@@ -245,6 +245,24 @@ export const OpenClawSetSessionResult = Schema.Union([
 ]);
 export const isOpenClawIndependentChatKey = (key: string) =>
   /^agent:[^:]+:t3-chat-[a-f0-9]{64}$/.test(key);
+export const isOpenClawProjectSessionKey = (key: string) =>
+  /^agent:[^:]+:t3-project-[a-f0-9]{64}$/.test(key);
+export const isOpenClawCollaborationGroupKey = (key: string) => /^agent:[^:]+:t3:group:/.test(key);
+export const OpenClawBotOrigin = Schema.Struct({
+  agentId: Id,
+  sessionKey: Key,
+});
+export type OpenClawBotOrigin = typeof OpenClawBotOrigin.Type;
+export const OpenClawVisibleSession = Schema.Struct({
+  agentId: Id,
+  sessionKey: Key,
+  kind: Schema.Literals(["main", "chat", "project"]),
+  title: Schema.String,
+  updatedAt: Schema.Number,
+  active: Schema.Boolean,
+  projectId: Optional(ProjectId),
+});
+export type OpenClawVisibleSession = typeof OpenClawVisibleSession.Type;
 const ConversationPreference = Schema.Struct({
   key: Key,
   pinned: Schema.NullOr(Schema.Boolean),

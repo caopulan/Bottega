@@ -1,4 +1,5 @@
 import { discussionPreview, discussionAttachments } from "./replyProjection.js";
+import { injectBotOrigin } from "./botOriginHook.js";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -548,6 +549,9 @@ export default defineChannelPluginEntry({
     runtime = value;
   },
   registerFull(api) {
+    if (typeof api.on === "function") {
+      api.on("before_tool_call", (event, ctx) => injectBotOrigin(event, ctx));
+    }
     api.registerGatewayMethod(
       "t3.collaboration.status",
       () => {
