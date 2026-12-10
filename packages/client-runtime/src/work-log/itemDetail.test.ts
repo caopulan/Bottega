@@ -130,7 +130,7 @@ it("uses a thread read's saved link and keeps unfinished calls in their requeste
           thread: {
             threadId,
             title: "Saved title",
-            link: "[Saved title](<t3-thread://v2/remote/task(1)>)",
+            link: "[Saved title](<bottega-thread://v2/remote/task(1)>)",
           },
         },
       },

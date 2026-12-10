@@ -135,7 +135,7 @@ export function OpenClawWorkspace(
   const rowExpanded = useAtomValue(agentRowExpanded(storageKey));
   const sidebarShowsSessions = sidebarVisible && sectionExpanded && rowExpanded !== false;
   const [saved, save] = useLocalStorage(
-    "t3.openClawPanel.tabs:" + storageKey,
+    "bottega.openClawPanel.tabs:" + storageKey,
     initialPanelState,
     PanelState,
   );
@@ -410,7 +410,7 @@ export function OpenClawWorkspace(
           sheet={sheet}
           workspaceLayoutElement={container}
           open={open}
-          widthStorageKey="t3.openClawDashboard.width"
+          widthStorageKey="bottega.openClawDashboard.width"
           sheetAnimationDurationMs={durationMs}
           onCloseSheet={closePanel}
         >

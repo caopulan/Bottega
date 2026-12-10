@@ -371,7 +371,7 @@ describe("mobile context clipboard imports", () => {
   it("pastes a thread link as a chip only where the destination's agent reads its machine", async () => {
     const text = [
       "http://localhost:3773/threads/destination/local-thread",
-      "<t3-thread://v2/source/foreign-thread>",
+      "<bottega-thread://v2/source/foreign-thread>",
     ].join(" ");
     const result = await importComposerContextClipboard(
       { text, fragment: "", html: "" },
@@ -387,7 +387,7 @@ describe("mobile context clipboard imports", () => {
       threadId: "local-thread",
     });
     expect(result!.text).toBe(
-      `[Thread](t3-context://v1/thread/${record!.contextId}) <t3-thread://v2/source/foreign-thread>`,
+      `[Thread](t3-context://v1/thread/${record!.contextId}) <bottega-thread://v2/source/foreign-thread>`,
     );
     expect(
       await importComposerContextClipboard(

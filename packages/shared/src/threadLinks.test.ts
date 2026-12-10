@@ -69,36 +69,38 @@ describe("thread link destinations", () => {
 
 describe("thread links", () => {
   it("takes the ids verbatim, percent escapes included", () => {
-    expect(parseThreadLinkHref("t3-thread://v1/mcp:1234")).toEqual(v1("mcp:1234"));
-    expect(parseThreadLinkHref("t3-thread://v1/thread:delegated-task:mcp%3A1")).toEqual(
+    expect(parseThreadLinkHref("bottega-thread://v1/mcp:1234")).toEqual(v1("mcp:1234"));
+    expect(parseThreadLinkHref("bottega-thread://v1/thread:delegated-task:mcp%3A1")).toEqual(
       v1("thread:delegated-task:mcp%3A1"),
     );
-    expect(parseThreadLinkHref("t3-thread://v2/env-1/thread:a/b%3A1")).toEqual(
+    expect(parseThreadLinkHref("bottega-thread://v2/env-1/thread:a/b%3A1")).toEqual(
       ref("env-1", "thread:a/b%3A1"),
     );
   });
 
   it("rejects other links and an empty id", () => {
     expect(parseThreadLinkHref("https://bottega.renaissancemind.ai")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v1/")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v1/ ")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v2/env-1")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v2/env-1/")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v2//chat-1")).toBeNull();
+    expect(parseThreadLinkHref("bottega-thread://v1/")).toBeNull();
+    expect(parseThreadLinkHref("bottega-thread://v1/ ")).toBeNull();
+    expect(parseThreadLinkHref("bottega-thread://v2/env-1")).toBeNull();
+    expect(parseThreadLinkHref("bottega-thread://v2/env-1/")).toBeNull();
+    expect(parseThreadLinkHref("bottega-thread://v2//chat-1")).toBeNull();
   });
 
   it("resolves a percent-encoded id when the id as written names no thread", () => {
     const title = titlesIn({ local: { "thread:project:1": "Decoded", "provider%3A1": "Literal" } });
     expect(
       relabelThreadLinks(
-        "[a](t3-thread://v1/thread%3Aproject%3A1) [b](t3-thread://v1/provider%3A1)",
+        "[a](bottega-thread://v1/thread%3Aproject%3A1) [b](bottega-thread://v1/provider%3A1)",
         local,
         title,
       ),
-    ).toBe("[Decoded](t3-thread://v1/thread:project:1) [Literal](t3-thread://v1/provider%3A1)");
+    ).toBe(
+      "[Decoded](bottega-thread://v1/thread:project:1) [Literal](bottega-thread://v1/provider%3A1)",
+    );
     const untitled = titlesIn({ local: { "a%3A1": "", "a:1": "Other" } });
-    expect(relabelThreadLinks("[Kept](t3-thread://v1/a%3A1)", local, untitled)).toBe(
-      "[Kept](t3-thread://v1/a%3A1)",
+    expect(relabelThreadLinks("[Kept](bottega-thread://v1/a%3A1)", local, untitled)).toBe(
+      "[Kept](bottega-thread://v1/a%3A1)",
     );
   });
 
@@ -106,33 +108,35 @@ describe("thread links", () => {
     const title = titlesIn({ local: { t1: "Here" }, there: { t1: "There" } });
     expect(
       relabelThreadLinks(
-        "<t3-thread://v2/there/t1> and [old](t3-thread://v2/local/t1)",
+        "<bottega-thread://v2/there/t1> and [old](bottega-thread://v2/local/t1)",
         local,
         title,
       ),
-    ).toBe("[There](t3-thread://v2/there/t1) and [Here](t3-thread://v2/local/t1)");
+    ).toBe("[There](bottega-thread://v2/there/t1) and [Here](bottega-thread://v2/local/t1)");
   });
 
   it("reads an angle-bracketed destination as the labeled link, not an autolink", () => {
     const title = titlesIn({ local: { t1: "Here" }, there: { t1: "There" } });
     expect(
       relabelThreadLinks(
-        "[old](<t3-thread://v2/there/t1>) and [older](<t3-thread://v2/local/t1>)",
+        "[old](<bottega-thread://v2/there/t1>) and [older](<bottega-thread://v2/local/t1>)",
         local,
         title,
       ),
-    ).toBe("[There](t3-thread://v2/there/t1) and [Here](t3-thread://v2/local/t1)");
+    ).toBe("[There](bottega-thread://v2/there/t1) and [Here](bottega-thread://v2/local/t1)");
     expect(
-      relabelThreadLinks("[Kept label](<t3-thread://v2/local/t1>)", local, () => undefined),
+      relabelThreadLinks("[Kept label](<bottega-thread://v2/local/t1>)", local, () => undefined),
     ).toBe("Kept label");
-    expect(threadLinkRefs("[a](<t3-thread://v2/there/t2>)", local)).toEqual([ref("there", "t2")]);
+    expect(threadLinkRefs("[a](<bottega-thread://v2/there/t2>)", local)).toEqual([
+      ref("there", "t2"),
+    ]);
     for (const threadId of ["mcp:launch:qa(1)", "mcp:launch:qa)"]) {
       const thread = ref("there", threadId);
       const link = formatThreadLink(thread, "Original");
-      expect(link).toBe(`[Original](<t3-thread://v2/there/${threadId}>)`);
+      expect(link).toBe(`[Original](<bottega-thread://v2/there/${threadId}>)`);
       expect(threadLinkRefs(link, local)).toEqual([thread]);
       expect(relabelThreadLinks(link, local, () => "Renamed")).toBe(
-        `[Renamed](<t3-thread://v2/there/${threadId}>)`,
+        `[Renamed](<bottega-thread://v2/there/${threadId}>)`,
       );
       expect(relabelThreadLinks(link, local, () => undefined)).toBe("Original");
     }
@@ -141,34 +145,34 @@ describe("thread links", () => {
   it("turns a v2 link it cannot resolve into plain text, never the raw link", () => {
     expect(
       relabelThreadLinks(
-        "<t3-thread://v2/there/t1>, <t3-thread://v2/local/t1>, [Old title](t3-thread://v2/there/t1)",
+        "<bottega-thread://v2/there/t1>, <bottega-thread://v2/local/t1>, [Old title](bottega-thread://v2/there/t1)",
         local,
         () => undefined,
       ),
     ).toBe("Thread on another machine, Thread no longer available, Old title");
-    expect(relabelThreadLinks("[Old](t3-thread://v1/t1)", local, () => undefined)).toBe(
-      "[Old](t3-thread://v1/t1)",
+    expect(relabelThreadLinks("[Old](bottega-thread://v1/t1)", local, () => undefined)).toBe(
+      "[Old](bottega-thread://v1/t1)",
     );
-    expect(relabelThreadLinks("See <t3-thread://v1/gone>", local, () => undefined, japanese)).toBe(
-      "See スレッドは利用できなくなりました",
-    );
+    expect(
+      relabelThreadLinks("See <bottega-thread://v1/gone>", local, () => undefined, japanese),
+    ).toBe("See スレッドは利用できなくなりました");
   });
 
   it("leaves links inside code spans and fences as written", () => {
     const markdown = [
-      "Live [old](t3-thread://v1/t1), literal `[old](t3-thread://v1/t1)`.",
+      "Live [old](bottega-thread://v1/t1), literal `[old](bottega-thread://v1/t1)`.",
       "```md",
-      "<t3-thread://v2/local/t1>",
+      "<bottega-thread://v2/local/t1>",
       "```",
-      "After <t3-thread://v2/local/t1>",
+      "After <bottega-thread://v2/local/t1>",
     ].join("\n");
     expect(relabelThreadLinks(markdown, local, () => "New")).toBe(
       [
-        "Live [New](t3-thread://v1/t1), literal `[old](t3-thread://v1/t1)`.",
+        "Live [New](bottega-thread://v1/t1), literal `[old](bottega-thread://v1/t1)`.",
         "```md",
-        "<t3-thread://v2/local/t1>",
+        "<bottega-thread://v2/local/t1>",
         "```",
-        "After [New](t3-thread://v2/local/t1)",
+        "After [New](bottega-thread://v2/local/t1)",
       ].join("\n"),
     );
   });
@@ -176,7 +180,7 @@ describe("thread links", () => {
   it("lists the threads a message's links can name, outside code", () => {
     expect(
       threadLinkRefs(
-        "<t3-thread://v2/there/t1> [a](t3-thread://v1/t%3A2) `<t3-thread://v2/code/t3>`",
+        "<bottega-thread://v2/there/t1> [a](bottega-thread://v1/t%3A2) `<bottega-thread://v2/code/t3>`",
         local,
       ),
     ).toEqual([ref("there", "t1"), ref("local", "t%3A2"), ref("local", "t:2")]);
@@ -193,14 +197,14 @@ describe("thread links", () => {
         return match;
       });
     });
-    expect(threadLinkRefs("<t3-thread://v2/local/t1> [a](t3-thread://v2/there/t2)", local)).toEqual(
-      [ref("local", "t1"), ref("there", "t2")],
-    );
+    expect(
+      threadLinkRefs("<bottega-thread://v2/local/t1> [a](bottega-thread://v2/there/t2)", local),
+    ).toEqual([ref("local", "t1"), ref("there", "t2")]);
   });
 
   it("writes a titleless autolink that opens that exact thread", () => {
     const link = formatThreadLink(ref("env-1", "thread:delegated-task:mcp%3A1"));
-    expect(link).toBe("<t3-thread://v2/env-1/thread:delegated-task:mcp%3A1>");
+    expect(link).toBe("<bottega-thread://v2/env-1/thread:delegated-task:mcp%3A1>");
     expect(parseThreadLinkHref(link.slice(1, -1))).toEqual(
       ref("env-1", "thread:delegated-task:mcp%3A1"),
     );
@@ -208,21 +212,21 @@ describe("thread links", () => {
 
   it("formats a label that would otherwise break the Markdown link", () => {
     expect(formatThreadLink(ref("e", "t1"), "Fix [ci] \\ build")).toBe(
-      "[Fix ci build](t3-thread://v2/e/t1)",
+      "[Fix ci build](bottega-thread://v2/e/t1)",
     );
-    expect(formatThreadLink(ref("e", "t1"), " ] ")).toBe("<t3-thread://v2/e/t1>");
+    expect(formatThreadLink(ref("e", "t1"), " ] ")).toBe("<bottega-thread://v2/e/t1>");
   });
 
   it.each([
     ['<span title="`">note</span>', "`code`"],
     ['```<b title="`">', ""],
     [
-      '<span title="` > [Hidden](t3-thread://v2/env/attribute)">note</span>',
-      "`[Hidden](t3-thread://v2/env/code)`",
+      '<span title="` > [Hidden](bottega-thread://v2/env/attribute)">note</span>',
+      "`[Hidden](bottega-thread://v2/env/code)`",
     ],
-    ['<div title="``">\n', "`[Hidden](t3-thread://v2/env/code)`"],
+    ['<div title="``">\n', "`[Hidden](bottega-thread://v2/env/code)`"],
   ])("rewrites links after HTML attribute backticks (%s)", (html, code) => {
-    const markdown = `${html} [Thread](t3-thread://v2/env/id) ${code}`;
+    const markdown = `${html} [Thread](bottega-thread://v2/env/id) ${code}`;
     expect(replaceThreadLinks(markdown, (link, label) => `{${link.threadId}: ${label}}`)).toBe(
       `${html} {id: Thread} ${code}`,
     );
@@ -230,34 +234,34 @@ describe("thread links", () => {
 
   it("keeps code spans inside a raw HTML block literal when a fence follows", () => {
     const markdown =
-      '<div title="`">\n`[Code](t3-thread://v2/env/code)` [Live](t3-thread://v2/env/live)\n</div>\n\n```\nx\n```';
+      '<div title="`">\n`[Code](bottega-thread://v2/env/code)` [Live](bottega-thread://v2/env/live)\n</div>\n\n```\nx\n```';
     expect(replaceThreadLinks(markdown, (link) => `{${link.threadId}}`)).toBe(
-      markdown.replace("[Live](t3-thread://v2/env/live)", "{live}"),
+      markdown.replace("[Live](bottega-thread://v2/env/live)", "{live}"),
     );
   });
 
   it("ends a raw HTML block's code-span search at the block", () => {
     const markdown =
-      '<script title="`">\n`\n</script>\n[Live](t3-thread://v2/env/live) `\n\n```\nx\n```';
+      '<script title="`">\n`\n</script>\n[Live](bottega-thread://v2/env/live) `\n\n```\nx\n```';
     expect(replaceThreadLinks(markdown, (link) => `{${link.threadId}}`)).toBe(
-      markdown.replace("[Live](t3-thread://v2/env/live)", "{live}"),
+      markdown.replace("[Live](bottega-thread://v2/env/live)", "{live}"),
     );
   });
 
   it("keeps an escaped HTML opener's backtick as a code span", () => {
-    const markdown = '\\<span title="`"> [Thread](t3-thread://v2/env/id) `';
+    const markdown = '\\<span title="`"> [Thread](bottega-thread://v2/env/id) `';
     expect(replaceThreadLinks(markdown, () => "chip")).toBe(markdown);
   });
 
   it("leaves tag-like text inside a fence unmasked", () => {
-    const markdown = '~~~\n<span title="`\n~~~\n[Live](t3-thread://v2/env/live) `">';
+    const markdown = '~~~\n<span title="`\n~~~\n[Live](bottega-thread://v2/env/live) `">';
     expect(replaceThreadLinks(markdown, (link) => `{${link.threadId}}`)).toBe(
       '~~~\n<span title="`\n~~~\n{live} `">',
     );
   });
 
   it("leaves tag-like text inside a code span unmasked", () => {
-    const markdown = '`<span title="`"> [Live](t3-thread://v2/env/live) `x`';
+    const markdown = '`<span title="`"> [Live](bottega-thread://v2/env/live) `x`';
     expect(replaceThreadLinks(markdown, (link) => `{${link.threadId}}`)).toBe(
       '`<span title="`"> {live} `x`',
     );
@@ -266,11 +270,13 @@ describe("thread links", () => {
   it.each([
     String.raw`[Example](http://localhost:3773/threads/there/t1 "say \"hi\"")`,
     String.raw`[http://localhost:3773/threads/there/t1](https://example.com 'a \'b')`,
-    "[http://localhost:3773/threads/there/t1](t3-thread://v2/there/t2 (My Title))",
-    "[http://localhost:3773/threads/there/t1](t3-thread://v2/there/t2 (first\nsecond))",
+    "[http://localhost:3773/threads/there/t1](bottega-thread://v2/there/t2 (My Title))",
+    "[http://localhost:3773/threads/there/t1](bottega-thread://v2/there/t2 (first\nsecond))",
     '[Example](http://localhost:3773/threads/there/t1 "first\r\nsecond")',
   ])("keeps titled Markdown intact: %s", (markdown) => {
-    expect(replaceThreadLinks(markdown, () => "[There](t3-thread://v2/there/t1)")).toBe(markdown);
+    expect(replaceThreadLinks(markdown, () => "[There](bottega-thread://v2/there/t1)")).toBe(
+      markdown,
+    );
   });
 
   it.each([
@@ -280,8 +286,8 @@ describe("thread links", () => {
   ])("replaces bare thread URLs after a blank line in a %s...%s title", (open, close) => {
     for (const blankLine of ["\r\r", "\n\n", "\n \t\n", "\r\n\r\n"]) {
       const markdown = `[x](https://example.com ${open}a${blankLine}http://localhost:3773/threads/there/t1${close})`;
-      expect(replaceThreadLinks(markdown, () => "[There](t3-thread://v2/there/t1)")).toBe(
-        `[x](https://example.com ${open}a${blankLine}[There](t3-thread://v2/there/t1)${close})`,
+      expect(replaceThreadLinks(markdown, () => "[There](bottega-thread://v2/there/t1)")).toBe(
+        `[x](https://example.com ${open}a${blankLine}[There](bottega-thread://v2/there/t1)${close})`,
       );
     }
   });
@@ -294,10 +300,12 @@ describe("hosted thread links", () => {
     expect(link).toBe("http://localhost:3773/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
     expect(parseThreadLinkHref(link)).toEqual(thread);
     expect(
-      parseThreadLinkHref(link.replace("http://localhost:3773", "https://app.t3.codes")),
+      parseThreadLinkHref(
+        link.replace("http://localhost:3773", "https://bottega.renaissancemind.ai"),
+      ),
     ).toEqual(thread);
     expect(hostedThreadLink(thread, "https://preview.bottega.renaissancemind.ai/")).toMatch(
-      /^https:\/\/preview\.bottega\.invalid\/threads\//,
+      /^https:\/\/preview\.bottega\.renaissancemind\.ai\/threads\//,
     );
   });
 
@@ -355,9 +363,9 @@ describe("hosted thread links", () => {
       ),
     ).toBe(
       [
-        "See [There](t3-thread://v2/there/t1).",
-        "[There](t3-thread://v2/there/t1)",
-        "[There](t3-thread://v2/there/t1)",
+        "See [There](bottega-thread://v2/there/t1).",
+        "[There](bottega-thread://v2/there/t1)",
+        "[There](bottega-thread://v2/there/t1)",
         "`http://localhost:3773/threads/there/t1`",
         "http://localhost:3773/threads/there/t1?prompt=go",
       ].join("\n"),
@@ -372,7 +380,7 @@ describe("hosted thread links", () => {
 
   it("leaves a hosted link that is part of another link as written", () => {
     const hosted = "http://localhost:3773/threads/there/t1";
-    const relabeled = "[There](t3-thread://v2/there/t1)";
+    const relabeled = "[There](bottega-thread://v2/there/t1)";
     const title = titlesIn({ there: { t1: "There" } });
     for (const [markdown, expected] of [
       [`https://example.com/?next=${hosted}`],
@@ -406,7 +414,7 @@ describe("hosted thread links", () => {
       [`\\\\\\\\[old](${hosted})`, `\\\\\\\\${relabeled}`],
       [`\\[old](${hosted})`, `\\[old](${relabeled})`],
       [`\\[ ${hosted} ](https://example.com)`, `\\[ ${relabeled} ](https://example.com)`],
-      ["\\[old](t3-thread://v2/there/t1) \\<t3-thread://v2/there/t1>"],
+      ["\\[old](bottega-thread://v2/there/t1) \\<bottega-thread://v2/there/t1>"],
     ] as const) {
       expect(relabelThreadLinks(markdown, local, title)).toBe(expected ?? markdown);
       expect(threadLinkRefs(markdown, local)).toEqual(
@@ -417,7 +425,7 @@ describe("hosted thread links", () => {
 
   it("rewrites a hosted link after many unclosed website links", () => {
     const openers = "[x](".repeat(50_000);
-    expect(replaceThreadLinks(`${openers} <t3-thread://v2/local/prose>`, () => "linked")).toBe(
+    expect(replaceThreadLinks(`${openers} <bottega-thread://v2/local/prose>`, () => "linked")).toBe(
       `${openers} linked`,
     );
   });

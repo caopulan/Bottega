@@ -4,7 +4,7 @@ export function providerAuthReturnUrl(value: string | undefined): string | undef
   if (!value) return undefined;
   try {
     const url = new URL(value);
-    if (url.protocol === "t3code:") url.protocol = "bottega:";
+    if (url.protocol === "bottega:") url.protocol = "bottega:";
     const desktop = ["bottega:", "bottega-dev:"].includes(url.protocol) && url.host === "app";
     const web =
       ["http:", "https:"].includes(url.protocol) &&

@@ -581,7 +581,7 @@ describe("threadLinkContextReferences", () => {
       '<span title="http://localhost:3773/threads/env/id">Reference</span>',
       "http://localhost:3773/threads/env/id",
     ],
-    ['<span title="<t3-thread://v2/env/id>">Reference</span>', "<t3-thread://v2/env/id>"],
+    ['<span title="<bottega-thread://v2/env/id>">Reference</span>', "<bottega-thread://v2/env/id>"],
   ])("keeps pasted thread URLs in HTML attributes literal (%s)", (html, url) => {
     const pasted = threadLinkContextReferences(
       `Example: ${html}; real: ${url}`,
@@ -609,7 +609,7 @@ describe("threadLinkContextReferences", () => {
     const pasted = threadLinkContextReferences(
       [
         "http://localhost:3773/threads/env-1/t1",
-        "<t3-thread://v2/env-1/t2>",
+        "<bottega-thread://v2/env-1/t2>",
         "[Written](http://localhost:3773/threads/env-2/t3)",
       ].join(" "),
       [],
@@ -636,7 +636,7 @@ describe("threadLinkContextReferences", () => {
       text: reference("env", "id", "Target"),
       records: [threadContextRecord(thread("env", "id"), "Target")],
     };
-    const custom = "t3-thread://v2/env/id";
+    const custom = "bottega-thread://v2/env/id";
     for (const destination of [href, `<${href}>`, custom, `<${custom}>`]) {
       expect(paste(`[Target](${destination})`)).toEqual(expected);
       for (const padding of [" ", "\t", "\n", "\r\n"]) {
@@ -681,7 +681,7 @@ describe("threadLinkContextReferences", () => {
   it("keeps links it may not chip, v1 links, and links in code as written", () => {
     const text = [
       "http://localhost:3773/threads/elsewhere/t1",
-      "[Old](t3-thread://v1/t2)",
+      "[Old](bottega-thread://v1/t2)",
       "`http://localhost:3773/threads/env-1/t3`",
     ].join(" ");
     const pasted = threadLinkContextReferences(

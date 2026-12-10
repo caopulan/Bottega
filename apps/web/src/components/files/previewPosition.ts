@@ -9,7 +9,7 @@ export function previewPositionKey(
   return JSON.stringify(parts);
 }
 
-const STORAGE_PREFIX = "t3code.filePreviewPosition:";
+const STORAGE_PREFIX = "bottega.filePreviewPosition:";
 
 function readStored<T>(key: string): T | undefined {
   try {

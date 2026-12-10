@@ -150,50 +150,25 @@ const withIdentity = <A, E, R>(
 };
 
 describe("DesktopAppIdentity", () => {
-  it.effect.each([
-    { legacyIndex: true, marker: false, oldProfile: false, dev: false, expected: "t3code" },
-    { legacyIndex: false, marker: true, oldProfile: false, dev: false, expected: "t3code" },
-    { legacyIndex: false, marker: false, oldProfile: true, dev: false, expected: "t3code" },
-    { legacyIndex: false, marker: false, oldProfile: false, dev: false, expected: "bottega" },
-    { legacyIndex: true, marker: true, oldProfile: false, dev: true, expected: "bottega" },
-  ])("selects $expected after an upgrade ($legacyIndex, $marker, $oldProfile, $dev)", (input) =>
+  it.effect("always selects the Bottega storage identity and base directory", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const homeDirectory = yield* fs.makeTempDirectoryScoped();
-      const name = input.oldProfile ? "t3-chunqiu" : "bottega";
-      const profile = `${homeDirectory}/Library/Application Support/${name}`;
-      const localStorage = `${profile}/Local Storage/leveldb`;
-      yield* fs.makeDirectory(localStorage, { recursive: true });
-      yield* fs.writeFileString(`${localStorage}/CURRENT`, "MANIFEST-000001\n");
-      if (input.legacyIndex) {
-        const directory = `${profile}/IndexedDB/t3code_app_0.indexeddb.leveldb`;
-        yield* fs.makeDirectory(directory, { recursive: true });
-        yield* fs.writeFileString(`${directory}/CURRENT`, "MANIFEST-000001\n");
-      }
-      if (input.marker) yield* fs.writeFileString(`${profile}/legacy-t3-storage`, "");
-      if (input.oldProfile) {
-        yield* fs.makeDirectory(`${homeDirectory}/.t3-chunqiu/userdata`, { recursive: true });
-        yield* fs.writeFileString(`${homeDirectory}/.t3-chunqiu/userdata/statev2.sqlite`, "");
-      }
       const environment = yield* DesktopEnvironment.DesktopEnvironment.pipe(
         Effect.provide(
           layerEnvironment({
             homeDirectory,
-            env: input.dev ? { VITE_DEV_SERVER_URL: "http://localhost:5173" } : {},
             storagePathExists: NodeFS.existsSync,
           }),
         ),
       );
-      assert.equal(environment.storageName, input.expected);
-      assert.equal(environment.productionProfileName, name);
-      assert.equal(
-        environment.baseDir,
-        `${homeDirectory}/${input.oldProfile ? ".t3-chunqiu" : ".bottega"}`,
-      );
+      assert.equal(environment.storageName, "bottega");
+      assert.equal(environment.productionProfileName, "bottega");
+      assert.equal(environment.baseDir, `${homeDirectory}/.bottega`);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("isolates the V2 profile even when the legacy V1 profile exists", () =>
+  it.effect("uses the Bottega profile path in production", () =>
     withIdentity(
       Effect.gen(function* () {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
@@ -205,13 +180,13 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
-  it.effect("keeps using the legacy development profile", () =>
+  it.effect("uses the Bottega development profile path", () =>
     withIdentity(
       Effect.gen(function* () {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
         assert.equal(
           yield* identity.resolveUserDataPath,
-          "/Users/alice/Library/Application Support/T3 Chunqiu (Dev)",
+          "/Users/alice/Library/Application Support/bottega-dev",
         );
       }),
       {

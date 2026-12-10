@@ -218,7 +218,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
     if (root) await NodeFSP.rm(root, { recursive: true, force: true });
   });
   it("admits worker-linked local chats with agent tools and advertises tool-free discussion", async () => {
-    expect(decodeCapability(await gateway.request("t3.collaboration.status", {}))).toEqual({
+    expect(decodeCapability(await gateway.request("bottega.collaboration.status", {}))).toEqual({
       version: 1,
       policy: "text-only",
       agentTools: true,
@@ -233,10 +233,10 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       text: "Discuss.",
     };
     await expect(
-      gateway.request("t3.collaboration.chat", { ...chat, workerLinked: "true" }),
+      gateway.request("bottega.collaboration.chat", { ...chat, workerLinked: "true" }),
     ).rejects.toThrow();
     const reply = decodeRoomReply(
-      await gateway.request("t3.collaboration.chat", { ...chat, workerLinked: true }),
+      await gateway.request("bottega.collaboration.chat", { ...chat, workerLinked: true }),
     );
     expect(reply).toMatchObject({
       policy: "agent-tools",
@@ -247,10 +247,14 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
   });
   it("fences a stopped room delivery across retries and rejects malformed media before dispatch", async () => {
     const target = { roomId: "c".repeat(64), deliveryId: "d".repeat(64), agentId: "main" };
-    expect(await gateway.request("t3.collaboration.stop", target)).toMatchObject({ stopped: true });
-    expect(await gateway.request("t3.collaboration.stop", target)).toMatchObject({ stopped: true });
+    expect(await gateway.request("bottega.collaboration.stop", target)).toMatchObject({
+      stopped: true,
+    });
+    expect(await gateway.request("bottega.collaboration.stop", target)).toMatchObject({
+      stopped: true,
+    });
     await expect(
-      gateway.request("t3.collaboration.chat", {
+      gateway.request("bottega.collaboration.chat", {
         ...target,
         title: "Stop",
         text: "First message",
@@ -258,7 +262,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       }),
     ).rejects.toThrow();
     await expect(
-      gateway.request("t3.collaboration.chat", {
+      gateway.request("bottega.collaboration.chat", {
         ...target,
         deliveryId: "e".repeat(64),
         title: "Image",
@@ -287,7 +291,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
         throw new Error("No room image was received");
       })();
       const run = gateway
-        .request("t3.collaboration.chat", {
+        .request("bottega.collaboration.chat", {
           ...target,
           title: "Room image",
           workerLinked: false,
@@ -312,14 +316,14 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
             throw new Error("Room ended before receiving image", { cause });
           }),
         ]);
-        const stopping = await gateway.request("t3.collaboration.stop", target);
+        const stopping = await gateway.request("bottega.collaboration.stop", target);
         expect(stopping).toMatchObject({ stopped: true });
         expect(await NodeFSP.readFile(NodePath.join(mediaDirectory, observed))).toEqual(bytes);
         expect(await run).toMatchObject({
           stopped: true,
           sessionKey: `agent:main:t3:group:${target.roomId}`,
         });
-        expect(await gateway.request("t3.collaboration.progress", target)).toBe(null);
+        expect(await gateway.request("bottega.collaboration.progress", target)).toBe(null);
       } finally {
         controller.abort();
       }
@@ -340,7 +344,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       };
       const restricted = decodeDiscussion(
         await gateway.request(
-          "t3.collaboration.discuss",
+          "bottega.collaboration.discuss",
           {
             ...input,
             deliveryId: NodeCrypto.randomBytes(32).toString("hex"),
@@ -354,7 +358,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       const deliveryId = NodeCrypto.randomBytes(32).toString("hex");
       const native = decodeRoomReply(
         await gateway.request(
-          "t3.collaboration.chat",
+          "bottega.collaboration.chat",
           {
             ...input,
             deliveryId,
@@ -374,7 +378,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       await NodeFSP.writeFile(NodePath.join(root, "workspace", filename), nextSentinel);
       const restrictedAgain = decodeDiscussion(
         await gateway.request(
-          "t3.collaboration.discuss",
+          "bottega.collaboration.discuss",
           {
             ...input,
             deliveryId: NodeCrypto.randomBytes(32).toString("hex"),
@@ -1161,7 +1165,9 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
           throw new Error("Gateway exited before applying the new bot");
         }),
       ]);
-      expect(await gateway.request("t3.collaboration.status", {})).toMatchObject({ version: 1 });
+      expect(await gateway.request("bottega.collaboration.status", {})).toMatchObject({
+        version: 1,
+      });
     } finally {
       observeLog = undefined;
     }

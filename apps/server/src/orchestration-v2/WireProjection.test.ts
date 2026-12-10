@@ -169,7 +169,7 @@ describe("orchestration V2 wire projection", () => {
     const thread = {
       threadId: "thread-1",
       title: "Recorded title",
-      link: "[Recorded title](t3-thread://v2/linked-environment/thread-1)",
+      link: "[Recorded title](bottega-thread://v2/linked-environment/thread-1)",
     };
     const item = {
       ...base,

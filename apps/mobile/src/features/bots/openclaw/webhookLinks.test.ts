@@ -3,12 +3,13 @@ import { webhookLinkFooter } from "./webhookLinks";
 
 it("gives trailing notice links individual tap targets without changing the preceding Markdown", () => {
   const body = "**Ready**\nSource: inbox";
-  const markdown = body + "\n[Report](https://example.org/report)\n\n[Thread](t3-thread://v1/abc)";
+  const markdown =
+    body + "\n[Report](https://example.org/report)\n\n[Thread](bottega-thread://v1/abc)";
   const result = webhookLinkFooter(markdown);
   expect(result.body).toBe(body);
   expect(result.links.map(({ label, href }) => [label, href])).toEqual([
     ["Report", "https://example.org/report"],
-    ["Thread", "t3-thread://v1/abc"],
+    ["Thread", "bottega-thread://v1/abc"],
   ]);
 });
 

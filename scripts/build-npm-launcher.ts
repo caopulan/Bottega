@@ -42,7 +42,7 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
     bin: { bottega: "./bin/bottega.mjs" },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },
-    t3code: { databaseMigration },
+    bottega: { databaseMigration },
   };
 }
 

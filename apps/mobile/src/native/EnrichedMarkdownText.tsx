@@ -405,7 +405,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       htmlAttributes: {
         "data-t3-context-fragment": encodeURIComponent(props.contextClipboardFragment!),
       },
-      mimeTypes: { "app.t3.context-fragment": props.contextClipboardFragment! },
+      mimeTypes: { "app.bottega.context-fragment": props.contextClipboardFragment! },
     };
   }, [fragment, props.contextClipboardFragment, props.markdown]);
   const onSelectionCopy = fragment

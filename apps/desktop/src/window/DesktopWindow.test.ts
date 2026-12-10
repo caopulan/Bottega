@@ -560,7 +560,7 @@ describe("DesktopWindow", () => {
       "bottega://app.example/",
       "bottega://app:8080/",
       "bottega://user@other/",
-      "t3code:app",
+      "bottega:app",
       "bottega-dev://app/",
       "file:///etc/passwd",
       "data:text/html,<p>hi</p>",

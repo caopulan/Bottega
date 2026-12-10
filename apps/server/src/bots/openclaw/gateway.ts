@@ -148,10 +148,10 @@ const probeableGatewayMethods = new Set([
   "sessions.usage.timeseries",
   "sessions.usage.logs",
   // The collaboration plugin can be registered after the Gateway's initial hello.
-  "t3.collaboration.status",
-  "t3.collaboration.discuss",
-  "t3.collaboration.chat",
-  "t3.collaboration.progress",
+  "bottega.collaboration.status",
+  "bottega.collaboration.discuss",
+  "bottega.collaboration.chat",
+  "bottega.collaboration.progress",
 ]);
 export const canRequestGatewayMethod = (advertised: ReadonlySet<string>, method: string) =>
   advertised.has(method) || probeableGatewayMethods.has(method);

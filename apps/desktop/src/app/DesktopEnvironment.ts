@@ -16,8 +16,6 @@ import * as DesktopConfig from "./DesktopConfig.ts";
 import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
 import {
   DESKTOP_PRODUCTION_PROFILE_NAME,
-  LEGACY_DESKTOP_PROFILE_NAME,
-  LEGACY_DESKTOP_STORAGE_MARKER,
   resolveDesktopBaseDir,
   resolveDesktopStateDir,
 } from "./DesktopStatePaths.ts";
@@ -37,7 +35,7 @@ export interface MakeDesktopEnvironmentInput {
   readonly storagePathExists?: (path: string) => boolean;
 }
 
-export type DesktopStorageName = "t3code" | "bottega";
+export type DesktopStorageName = "bottega";
 
 export class DesktopEnvironment extends Context.Service<
   DesktopEnvironment,
@@ -53,9 +51,7 @@ export class DesktopEnvironment extends Context.Service<
     readonly resourcesPath: string;
     readonly homeDirectory: string;
     readonly appDataDirectory: string;
-    readonly productionProfileName:
-      | typeof DESKTOP_PRODUCTION_PROFILE_NAME
-      | typeof LEGACY_DESKTOP_PROFILE_NAME;
+    readonly productionProfileName: typeof DESKTOP_PRODUCTION_PROFILE_NAME;
     readonly storageName: DesktopStorageName;
     readonly baseDir: string;
     readonly stateDir: string;
@@ -169,31 +165,8 @@ const make = Effect.fn("desktop.environment.make")(function* (
       : input.platform === "darwin"
         ? path.join(homeDirectory, "Library", "Application Support")
         : Option.getOrElse(config.xdgConfigHome, () => path.join(homeDirectory, ".config"));
-  const profileHas = (name: string, ...parts: string[]) =>
-    input.storagePathExists?.(path.join(appDataDirectory, name, ...parts)) ?? false;
-  const hasLegacyStorage = (name: string) =>
-    profileHas(name, LEGACY_DESKTOP_STORAGE_MARKER) ||
-    profileHas(name, "IndexedDB", "t3code_app_0.indexeddb.leveldb", "CURRENT");
-  const hasBottegaStorage = (name: string) =>
-    profileHas(name, "IndexedDB", "bottega_app_0.indexeddb.leveldb", "CURRENT");
-  const hasProfile = (name: string) =>
-    hasLegacyStorage(name) ||
-    hasBottegaStorage(name) ||
-    profileHas(name, "Local State") ||
-    profileHas(name, "Local Storage", "leveldb", "CURRENT");
-  const productionProfileName =
-    !isDevelopment &&
-    !hasProfile(DESKTOP_PRODUCTION_PROFILE_NAME) &&
-    hasProfile(LEGACY_DESKTOP_PROFILE_NAME)
-      ? LEGACY_DESKTOP_PROFILE_NAME
-      : DESKTOP_PRODUCTION_PROFILE_NAME;
-  const storageName =
-    !isDevelopment &&
-    (hasLegacyStorage(productionProfileName) ||
-      (productionProfileName === LEGACY_DESKTOP_PROFILE_NAME &&
-        !hasBottegaStorage(productionProfileName)))
-      ? "t3code"
-      : "bottega";
+  const productionProfileName = DESKTOP_PRODUCTION_PROFILE_NAME;
+  const storageName: DesktopStorageName = "bottega";
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
     joinPath: path.join,

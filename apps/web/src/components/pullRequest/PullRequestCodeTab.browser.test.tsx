@@ -477,7 +477,7 @@ async function renderShortPages(stack: AsyncDisposableStack) {
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
   stack.defer(() => {
     window.localStorage.removeItem("t3code.diffHideTestFiles");
-    window.localStorage.removeItem("t3code.pullRequestFileTreeOpen");
+    window.localStorage.removeItem("bottega.pullRequestFileTreeOpen");
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   });
   stack.use(

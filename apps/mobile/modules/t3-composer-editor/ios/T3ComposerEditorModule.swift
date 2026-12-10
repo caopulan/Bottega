@@ -2,13 +2,13 @@ import ExpoModulesCore
 import UIKit
 
 enum T3ComposerClipboard {
-  static let fragmentType = "app.t3.context-fragment"
+  static let fragmentType = "app.bottega.context-fragment"
 
   // Pasted thread links become chips in JS; packages/shared/src/threadLinks.ts parses them.
   static func hasThreadLink(_ text: String) -> Bool {
-    text.contains("t3-thread://v2/") ||
+    text.contains("bottega-thread://v2/") ||
       text.contains("http://localhost:3773/threads/") ||
-      text.contains("https://app.t3.codes/threads/")
+      text.contains("https://bottega.renaissancemind.ai/threads/")
   }
 
   private static func filteredFragment(for text: String, fragment: String) -> (encoded: Data, attribute: String)? {

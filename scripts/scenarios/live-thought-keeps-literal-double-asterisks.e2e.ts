@@ -62,7 +62,7 @@ test(
   async ({ t3, app, browser, screen }) => {
     await browser.addInitScript(() => {
       localStorage.setItem(
-        "t3code:client-settings:v1",
+        "bottega:client-settings:v1",
         JSON.stringify({ toolCallVisibility: "zen" }),
       );
     });

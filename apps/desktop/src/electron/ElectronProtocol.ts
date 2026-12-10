@@ -24,9 +24,9 @@ export function getDesktopScheme(isDevelopment: boolean): string {
 
 export function getDesktopRendererScheme(
   isDevelopment: boolean,
-  storageName: DesktopStorageName,
+  _storageName: DesktopStorageName = "bottega",
 ): string {
-  return storageName === "t3code" ? storageName : getDesktopScheme(isDevelopment);
+  return getDesktopScheme(isDevelopment);
 }
 
 export function getDesktopOrigin(

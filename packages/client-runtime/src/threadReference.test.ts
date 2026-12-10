@@ -108,7 +108,7 @@ describe("resolveThreadReferenceCopyTarget", () => {
 
   it("uses a native thread link when no hosted app is wanted", () => {
     expect(resolveThreadReferenceCopyTarget({ ...thread, hostedAppUrl: null })?.value).toBe(
-      "t3-thread://v2/env-1/thread-1",
+      "bottega-thread://v2/env-1/thread-1",
     );
   });
 

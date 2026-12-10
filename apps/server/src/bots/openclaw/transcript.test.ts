@@ -147,7 +147,7 @@ it("recognizes a long externally wrapped T3 notification before truncating its b
     "状态：已完成（completed）",
     "来自：T3 / Release QA",
     "线程 ID：worker",
-    "线程链接：t3-thread://v1/worker",
+    "线程链接：bottega-thread://v1/worker",
     '<<<END_EXTERNAL_UNTRUSTED_CONTENT id="abc123">>>',
   ].join("\n");
   const provenance = { kind: "internal_system", sourceTool: "hook" };

@@ -1148,7 +1148,7 @@ const make = Effect.gen(function* () {
     if (!a || a.gateway.status().state !== "ready") {
       return { state: "offline" as const, detail: "Connect an OpenClaw Gateway." };
     }
-    return yield* remote(() => a.gateway.request("t3.collaboration.status", {})).pipe(
+    return yield* remote(() => a.gateway.request("bottega.collaboration.status", {})).pipe(
       Effect.map((value) =>
         isDiscussionCapability(value)
           ? {
@@ -1203,7 +1203,7 @@ const make = Effect.gen(function* () {
     const sessionKey = `agent:${target.agentId}:t3:group:${target.roomId}`;
     const [raw, nativeChat] = yield* Effect.all(
       [
-        remote(() => a.gateway.request("t3.collaboration.progress", target)),
+        remote(() => a.gateway.request("bottega.collaboration.progress", target)),
         owner === undefined
           ? remote(() =>
               a.operations.chat(
@@ -1253,7 +1253,7 @@ const make = Effect.gen(function* () {
         return yield* new OpenClawError({ reason: "forbidden" });
     }
     const a = yield* selected(bindingId);
-    const result = yield* remote(() => a.gateway.request("t3.collaboration.stop", target));
+    const result = yield* remote(() => a.gateway.request("bottega.collaboration.stop", target));
     if (!isDiscussionStopReceipt(result)) return yield* new OpenClawError({ reason: "invalid" });
     return result;
   });
@@ -1266,7 +1266,7 @@ const make = Effect.gen(function* () {
     if (policy === "agent-tools" && owner !== undefined)
       return yield* new OpenClawError({ reason: "forbidden" });
     const a = yield* selected(bindingId);
-    const proof = yield* remote(() => a.gateway.request("t3.collaboration.status", {}));
+    const proof = yield* remote(() => a.gateway.request("bottega.collaboration.status", {}));
     if (
       !isDiscussionCapability(proof) ||
       (policy === "agent-tools" && !proof.agentTools) ||
@@ -1303,7 +1303,7 @@ const make = Effect.gen(function* () {
         : undefined;
     const result = yield* remote(() =>
       a.gateway.request(
-        policy === "agent-tools" ? "t3.collaboration.chat" : "t3.collaboration.discuss",
+        policy === "agent-tools" ? "bottega.collaboration.chat" : "bottega.collaboration.discuss",
         input,
         { timeoutMs: null },
       ),

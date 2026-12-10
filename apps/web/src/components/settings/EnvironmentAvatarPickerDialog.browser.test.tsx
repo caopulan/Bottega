@@ -41,7 +41,7 @@ function AvatarSettings() {
 it("saves a Windows or uploaded avatar and removes its overlay when cleared", async () => {
   using cleanup = new DisposableStack();
   const previousSettings = getClientSettings();
-  const storageKey = "t3code:client-settings:v1";
+  const storageKey = "bottega:client-settings:v1";
   const previousStorage = localStorage.getItem(storageKey);
   cleanup.defer(() => {
     __setClientSettingsForTests(previousSettings);

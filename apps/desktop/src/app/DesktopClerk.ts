@@ -3,10 +3,8 @@ import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -28,7 +26,6 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
-import { LEGACY_DESKTOP_STORAGE_MARKER } from "./DesktopStatePaths.ts";
 
 declare const __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
@@ -108,12 +105,7 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const shell = yield* ElectronShell.ElectronShell;
-  const path = yield* Path.Path;
 
-  // Electron captures the app name for the Keychain and Linux keyring during pre-ready startup.
-  if (environment.storageName === "t3code" && environment.platform !== "win32") {
-    yield* electronApp.setName(environment.storageName);
-  }
   // Must not yield: the bridge registers a scheme Electron rejects once ready.
   const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment);
   yield* electronApp.setPath("userData", userDataPath);
@@ -122,20 +114,6 @@ export const make = Effect.gen(function* () {
   if (!(yield* electronApp.requestSingleInstanceLock)) {
     yield* electronApp.quit;
     return yield* Effect.interrupt;
-  }
-  if (environment.storageName === "t3code") {
-    const fs = yield* FileSystem.FileSystem;
-    yield* fs
-      .writeFileString(path.join(userDataPath, LEGACY_DESKTOP_STORAGE_MARKER), "", { flag: "wx" })
-      .pipe(
-        Effect.catchIf(
-          (error) => error.reason._tag === "AlreadyExists",
-          () => Effect.void,
-        ),
-        Effect.catch((error) =>
-          Effect.logWarning("Could not record the desktop storage identity", error),
-        ),
-      );
   }
   // Chromium opens these caches at the first event-loop turn, before ready.
   yield* DesktopUserData.clearStaleGpuCaches({

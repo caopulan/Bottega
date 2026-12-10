@@ -553,7 +553,7 @@ export default defineChannelPluginEntry({
       api.on("before_tool_call", (event, ctx) => injectBotOrigin(event, ctx));
     }
     api.registerGatewayMethod(
-      "t3.collaboration.status",
+      "bottega.collaboration.status",
       () => {
         ensureAvailable();
         return protocol;
@@ -561,7 +561,7 @@ export default defineChannelPluginEntry({
       { scope: "operator.read" },
     );
     api.registerGatewayMethod(
-      "t3.collaboration.progress",
+      "bottega.collaboration.progress",
       ({ params }) => {
         ensureAvailable();
         if (
@@ -577,19 +577,19 @@ export default defineChannelPluginEntry({
       { scope: "operator.write" },
     );
     api.registerGatewayMethod(
-      "t3.collaboration.stop",
+      "bottega.collaboration.stop",
       ({ params, assertHandlerCurrent }) => stopRoom(params, assertHandlerCurrent),
       {
         scope: "operator.write",
       },
     );
     api.registerGatewayMethod(
-      "t3.collaboration.discuss",
+      "bottega.collaboration.discuss",
       ({ params, assertHandlerCurrent }) => deliverRoom(params, "text-only", assertHandlerCurrent),
       { scope: "operator.write" },
     );
     api.registerGatewayMethod(
-      "t3.collaboration.chat",
+      "bottega.collaboration.chat",
       ({ params, assertHandlerCurrent }) =>
         deliverRoom(params, "agent-tools", assertHandlerCurrent),
       { scope: "operator.write" },
