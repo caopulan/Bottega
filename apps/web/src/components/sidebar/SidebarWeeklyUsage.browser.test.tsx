@@ -164,7 +164,10 @@ describe("AgentWeeklyUsageGrid", () => {
 
     await expect.element(details.getByText("Resets", { exact: true }).first()).toBeVisible();
     await expect.element(details.getByText("Even pace", { exact: true }).first()).toBeVisible();
-    await expect.element(details.getByText("Desk", { exact: true }).first()).toBeVisible();
+    const desk = details.getByRole("img", { name: "Desk", exact: true });
+    await expect.element(desk).toBeVisible();
+    await desk.hover();
+    await expect.element(page.getByText("Desk", { exact: true })).toBeVisible();
 
     await personal.hover();
     await expect.element(details.getByText("Personal", { exact: true })).toBeVisible();

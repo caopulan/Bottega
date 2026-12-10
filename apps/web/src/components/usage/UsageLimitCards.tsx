@@ -27,9 +27,11 @@ import {
 
 import { ensureLocalApi } from "../../localApi";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { useEnvironmentMachines } from "../../state/environments";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { EnvironmentMachineBadge } from "../EnvironmentMachineBadge";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
@@ -83,6 +85,7 @@ function UsageLimitAccountDetails({
   readonly onRedeem: (choice: ResetCreditChoice) => void;
 }) {
   const { account } = card;
+  const machines = useEnvironmentMachines();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
@@ -90,9 +93,20 @@ function UsageLimitAccountDetails({
   const timeLeft = paceRemainingPercent(window, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
-    account.environments.length > 0
-      ? account.environments.map((environment) => environment.label).join(", ")
-      : account.sourceLabel;
+    account.environments.length > 0 ? (
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {account.environments.map((environment) => (
+          <EnvironmentMachineBadge
+            key={environment.environmentId}
+            label={environment.label}
+            machine={machines.get(environment.environmentId) ?? "server"}
+            className="size-4"
+          />
+        ))}
+      </span>
+    ) : (
+      account.sourceLabel
+    );
   const choices =
     account.redeem && account.limits.resetCredits?.availableCount
       ? resetCreditChoices(account.limits.resetCredits, account.redeem.input, now, true, m)

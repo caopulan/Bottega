@@ -106,6 +106,7 @@ import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
+import { EnvironmentMachineBadge } from "../EnvironmentMachineBadge";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   EnvironmentAvatarOverlay,
@@ -1389,17 +1390,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const metaLine = metaLineEmpty ? null : (
     <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
       {props.environmentLabel !== null ? (
-        <>
-          <EnvironmentMachineIcon
-            aria-hidden
-            kind={props.environmentMachine}
-            className="size-3.5 shrink-0 text-icon-muted"
-          />
-          <span className="min-w-0 flex-1 truncate">{props.environmentLabel}</span>
-        </>
-      ) : (
-        <span className="flex-1" />
-      )}
+        <EnvironmentMachineBadge
+          label={props.environmentLabel}
+          machine={props.environmentMachine}
+          className="text-icon-muted"
+        />
+      ) : null}
+      <span className="flex-1" />
       {terminalStatusIcon}
       {prBadge}
       {issueBadge}

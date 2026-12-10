@@ -13,7 +13,9 @@ import { memo, type RefCallback } from "react";
 
 import { cn } from "~/lib/utils";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
+import { useEnvironmentMachines } from "~/state/environments";
 
+import { EnvironmentMachineBadge } from "../EnvironmentMachineBadge";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { PullRequestChecksPopover } from "./PullRequestChecksPopover";
 import { pullRequestPanelReference } from "./usePullRequestDetail";
@@ -108,6 +110,7 @@ function PullRequestRowImpl({
   onCloseSweepStart?: (entry: EnvironmentPullRequestEntry, event: PointerEvent) => void;
 }) {
   const { Icon, providerName, terminology } = getSourceControlPresentationForKind(entry.provider);
+  const machines = useEnvironmentMachines();
   return (
     <div
       ref={statsRef}
@@ -251,7 +254,11 @@ function PullRequestRowImpl({
               />
               {showProjectTitle ? <span className="truncate">{entry.repository}</span> : null}
               {environmentLabel ? (
-                <span className="min-w-0 max-w-32 truncate">{environmentLabel}</span>
+                <EnvironmentMachineBadge
+                  label={environmentLabel}
+                  machine={machines.get(entry.environmentId) ?? "server"}
+                  className="size-3"
+                />
               ) : null}
               {entry.labels.length > 0 ? <PullRequestRowLabels labels={entry.labels} /> : null}
             </>

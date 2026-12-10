@@ -3,7 +3,9 @@ import { MessageSquareIcon } from "lucide-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
+import { useEnvironmentMachines } from "~/state/environments";
 
+import { EnvironmentMachineBadge } from "../EnvironmentMachineBadge";
 import {
   PULL_REQUEST_ROW_CLASS,
   PULL_REQUEST_ROW_NUMBER_CLASS,
@@ -41,6 +43,7 @@ function IssueRowImpl({
   onSelect: (entry: IssueRowTarget) => void;
 }) {
   const tracker = issueTrackerPresentation(entry.tracker);
+  const machines = useEnvironmentMachines();
   return (
     <div
       className={cn(
@@ -89,7 +92,13 @@ function IssueRowImpl({
                 </span>
               ) : null}
               {showScope ? <span className="truncate">{entry.scope}</span> : null}
-              {environmentLabel ? <span className="truncate">{environmentLabel}</span> : null}
+              {environmentLabel ? (
+                <EnvironmentMachineBadge
+                  label={environmentLabel}
+                  machine={machines.get(entry.environmentId) ?? "server"}
+                  className="size-3"
+                />
+              ) : null}
               {entry.labels.length > 0 ? (
                 <span className="hidden min-w-0 items-center gap-1 @xl/issue-row-meta:flex">
                   {entry.labels.slice(0, 3).map((label, index) => (
