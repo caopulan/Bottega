@@ -174,7 +174,7 @@ describe("BrowserImport.importCookies", () => {
               Layer.provide(DesktopManagedPolicy.layerTest()),
               Layer.provide(Layer.succeed(HostProcess.Environment, { HOME: home })),
               Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
-              Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/fixture/t3code")),
+              Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/fixture/bottega")),
               Layer.provide(NodeServices.layer),
             ),
           ),

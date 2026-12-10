@@ -1564,7 +1564,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   it("derives macOS passkey signing configuration from the Clerk publishable key", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
       BOTTEGA_APPLE_TEAM_ID: "abc1234567",
-      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/bottega.provisionprofile",
       BOTTEGA_CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("example.clerk.accounts.dev$")}`,
     });
 
@@ -1572,14 +1572,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       appId: "ai.renaissancemind.bottega.desktop",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
-      provisioningProfilePath: "/tmp/t3code.provisionprofile",
+      provisioningProfilePath: "/tmp/bottega.provisionprofile",
     });
   });
 
   it("normalizes explicit macOS passkey RP domains and renders required entitlements", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
       BOTTEGA_APPLE_TEAM_ID: "ABC1234567",
-      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/bottega.provisionprofile",
       BOTTEGA_CLERK_PASSKEY_RP_DOMAINS:
         " Clerk.Example.com,example.clerk.accounts.dev,clerk.example.com ",
     });
@@ -1697,7 +1697,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "https://domain-user:domain-secret@example.clerk.accounts.dev/path?token=query-secret";
     const invalidDomainError = captureError({
       BOTTEGA_APPLE_TEAM_ID: "ABC1234567",
-      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/bottega.provisionprofile",
       BOTTEGA_CLERK_PASSKEY_RP_DOMAINS: unsafeDomain,
     });
     assert.instanceOf(invalidDomainError, InvalidMacPasskeyRpDomainError);
@@ -1715,14 +1715,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       () =>
         resolveMacPasskeySigningConfiguration({
           BOTTEGA_APPLE_TEAM_ID: "ABC1234567",
-          BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+          BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/bottega.provisionprofile",
           BOTTEGA_CLERK_PASSKEY_RP_DOMAINS: "example.clerk.accounts.dev:8443",
         }),
       /Invalid passkey RP domain/u,
     );
     const invalidPublishableKeyError = captureError({
       BOTTEGA_APPLE_TEAM_ID: "ABC1234567",
-      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+      BOTTEGA_MACOS_PROVISIONING_PROFILE: "/tmp/bottega.provisionprofile",
       BOTTEGA_CLERK_PUBLISHABLE_KEY: "pk_test_%",
     });
     assert.instanceOf(invalidPublishableKeyError, InvalidMacPasskeyPublishableKeyError);

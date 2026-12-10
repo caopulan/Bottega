@@ -78,8 +78,8 @@ There are two ways to build one:
    `scripts/sheet.sh ~/launch-videos/<slug> 1,4.5,8,12,16,21,26` then Read `sheet.png`.
    The times are video seconds (after `Kit.timeline`), not animation seconds. Read the
    full-size frames in `probe/` to check small text. A probe takes about 2 s a frame.
-7. **Render:** `scripts/render.sh ~/launch-videos/<slug> t3code-<slug>` gives
-   `t3code-<slug>.mp4` and `outro.png`. A 30 s video takes 3–6 minutes.
+7. **Render:** `scripts/render.sh ~/launch-videos/<slug> bottega-<slug>` gives
+   `bottega-<slug>.mp4` and `outro.png`. A 30 s video takes 3–6 minutes.
 8. **Hand back** with the video and outro embedded (`![...](/abs/path.mp4)`), the caption
    copy, any `Kit.text` edits, and anything you assumed rather than verified.
 

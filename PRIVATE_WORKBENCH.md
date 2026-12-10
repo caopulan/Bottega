@@ -7,7 +7,7 @@ upstream provider drivers and private direct pairing. Copyright notices are in L
 
 ## Local state
 
-The Mac app has its own bundle identifier (`ai.renaissancemind.bottega.desktop`) and defaults to `~/.t3-chunqiu`.
+The Mac app has its own bundle identifier (`ai.renaissancemind.bottega.desktop`) and defaults to `~/.bottega`.
 To initialize a profile from an existing installation, run `python3 scripts/migrate-private-profile.py`.
 The migration uses SQLite online backup, copies settings, attachments and provider state, and
 creates an independent profile. It also preserves installed Antigravity and Kimi runtimes and

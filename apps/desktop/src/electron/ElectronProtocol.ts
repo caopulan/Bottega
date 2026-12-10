@@ -135,10 +135,6 @@ function registerDesktopSchemePrivilegesSync(): void {
       privileges: persistentPrivileges,
     },
     {
-      scheme: "t3code",
-      privileges: persistentPrivileges,
-    },
-    {
       scheme: DESKTOP_DEVELOPMENT_SCHEME,
       privileges: {
         standard: true,

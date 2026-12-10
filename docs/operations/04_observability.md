@@ -8,7 +8,7 @@ Default trace paths (`server.trace.ndjson`):
 
 - Production / explicit `--home-dir` / `BOTTEGA_HOME`: `<home>/userdata/logs/server.trace.ndjson`
 - Linked worktree dev run: `<worktree>/.bottega/userdata/logs/server.trace.ndjson`
-- Non-worktree dev run: `~/.t3/dev/logs/server.trace.ndjson`
+- Non-worktree dev run: `~/.bottega/dev/logs/server.trace.ndjson`
 
 Summarize counts, rates, and latency percentiles offline (even while a server is stalled or stopped):
 

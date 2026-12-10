@@ -44,7 +44,7 @@ const REPORTER =
 const fakeAppImage = (canMount = true, app = REPORTER) => {
   const root = tempRoot();
   const image = NodePath.join(root, "image");
-  writeExecutable(NodePath.join(image, "t3code"), app);
+  writeExecutable(NodePath.join(image, "bottega"), app);
   const appImage = NodePath.join(root, "Bottega.AppImage");
   writeExecutable(
     appImage,
@@ -62,7 +62,7 @@ const fakeAppImage = (canMount = true, app = REPORTER) => {
       "",
     ].join("\n"),
   );
-  const shim = writeShim(root, { kind: "appimage", appImage, executableName: "t3code" });
+  const shim = writeShim(root, { kind: "appimage", appImage, executableName: "bottega" });
   return { root, image, appImage, shim };
 };
 
@@ -187,7 +187,7 @@ describe("renderCliShim", () => {
 
   it("runs an installed app's server directly", () => {
     const root = tempRoot();
-    const executable = NodePath.join(root, "opt", "Bottega", "t3code");
+    const executable = NodePath.join(root, "opt", "Bottega", "bottega");
     writeExecutable(executable, REPORTER);
     const shim = writeShim(root, {
       kind: "direct",

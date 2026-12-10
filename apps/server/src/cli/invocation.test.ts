@@ -364,7 +364,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-      // The install script's launcher names ~/.t3, which here links to a home elsewhere.
+      // The install script's launcher names ~/.bottega, which here links to a home elsewhere.
       const executable = path.join(root, "data/bottega/runtime/versions/1.0.0/bottega");
       const launcher = path.join(root, "bin/bottega");
       const copy = path.join(root, "bin/t3-copy");

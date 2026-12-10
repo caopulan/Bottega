@@ -230,7 +230,7 @@ describe("DesktopLinuxUrlHandler", () => {
       restored: true,
     },
     { from: "Bottega-0.1.8-x86_64.AppImage", to: "Bottega-0.1.9-x86_64.AppImage", restored: false },
-    { from: "t3code.AppImage", to: "Bottega-x86_64.AppImage", restored: false },
+    { from: "bottega.AppImage", to: "Bottega-x86_64.AppImage", restored: false },
     { from: "Bottega-x86_64.AppImage", to: "Bottega-x86_64.AppImage", restored: false },
     { from: "../Bottega-0.1.8-x86_64.AppImage", to: "Bottega-x86_64.AppImage", restored: false },
   ])("finds the launch path an update from $from to $to removed", ({ from, to, restored }) => {

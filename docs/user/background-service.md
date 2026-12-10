@@ -60,7 +60,7 @@ network. `bottega status` says so, and `bottega up --no-lan` turns it off. Any
 ## Configure the service environment
 
 Put custom environment variables in `service.env` under the service's Bottega home
-directory, normally `~/.t3/service.env`. This file survives service installation
+directory, normally `~/.bottega/service.env`. This file survives service installation
 and updates. For example:
 
 ```dotenv
@@ -79,7 +79,7 @@ For a service installed before env-file support, run `bottega service install` o
 with an up-to-date CLI.
 A missing file is ignored; other read failures stop service startup.
 If the file contains credentials, restrict access to that file with `chmod 600`
-(for the default Bottega home, `chmod 600 ~/.t3/service.env`).
+(for the default Bottega home, `chmod 600 ~/.bottega/service.env`).
 
 ## Platform support
 

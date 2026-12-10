@@ -114,7 +114,7 @@ const BOTTEGA_MCP_SERVER_ALIASES = new Set([
   "t3code",
   "bottega-direct",
   "bottega_direct",
-  "t3-code",
+  "bottega",
   "t3-code-direct",
   "bottega_direct",
 ]);

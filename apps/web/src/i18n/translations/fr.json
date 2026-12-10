@@ -2416,19 +2416,19 @@
   "bc8ab792af1d656f": "Exécutez sur votre ordinateur :",
   "0ba14e4e920cfa00": "Ou téléchargez l’app desktop",
   "0e79b7a6508a6286": "Puis",
-  "363b9991fa23d36b": [
+  "d6d12787718d7a1f": [
     "Ignorez l’installation si vous avez déjà ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "bottega"
     },
     ". Si",
     " ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "bottega"
     },
     " est introuvable après l’installation, ajoutez à votre PATH le dossier indiqué par l’installateur."
   ],
@@ -2486,7 +2486,7 @@
   "a1190e56375f2032": "{action} ({shortcut})",
   "f16b6d8ef68bab61": "Échec de l’import de « {name} ».",
   "924d4b8e011c9127": "Échec de l’import de l’action.",
-  "0421f870f82997bc": "Importer",
+  "c9c3ecc763efba55": "Importer",
   "06690d4ce0d19c30": "Modifier {name}",
   "ecb748ae62a9a0b8": "Ajouter un script de projet",
   "56cbda4e9747cfb0": "Ajouter une action",
@@ -2660,8 +2660,8 @@
   "b25472ef70df9b5d": "Tout mettre à jour",
   "febf4ec3cdcdf372": "Commande de mise à jour copiée",
   "bee440d0da53841c": "Commande de relance copiée",
-  "9e17a8beb64d6130": "Exécutez `{command}` sur {serverLabel}, puis redémarrez t3 avec vos options habituelles.",
-  "218253b96de09d5d": "Arrêtez t3 sur {serverLabel}, puis relancez-le avec `{command}` en utilisant la même sous-commande et les mêmes options. Cela ne met pas à jour une commande t3 installée.",
+  "3cbeafbd22b7d3ba": "Exécutez `{command}` sur {serverLabel}, puis redémarrez bottega avec vos options habituelles.",
+  "538ebb319d03544e": "Arrêtez bottega sur {serverLabel}, puis relancez-le avec `{command}` en utilisant la même sous-commande et les mêmes options. Cela ne met pas à jour une commande bottega installée.",
   "3cb4fcae1546e2eb": "Impossible de copier la commande de mise à jour",
   "ac3a633f05d77c50": "Mettre à jour l’app desktop Bottega qui fait tourner {serverLabel} ? Elle va se fermer et se relancer sur cette machine.",
   "a1581c125ff5ba06": "Copier la commande de mise à jour",
@@ -2914,19 +2914,19 @@
   "49eda70cfd56e621": "S’exécute au démarrage d’un fil dans un worktree et à la restauration de son dossier",
   "188ccaa1199f5611": "S’exécute à la suppression du worktree d’un fil",
   "7e8476e7306acabe": "Autoriser ce projet à exécuter ses commandes de worktree ?",
-  "8e11914556fd8b13": [
+  "83952a2cbb7b3fe6": [
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    " prépare les fils en worktree avec ses propres commandes issues de ",
+    " sets up worktree threads with its own commands from ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3.json"
+      "c": "bottega.json"
     },
-    ". Elles s’exécutent sur la machine de cet environnement avec vos autorisations, hors de tout bac à sable d’agent. La question vous sera reposée chaque fois que leur texte changera."
+    ". They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes."
   ],
   "46807acd02a4ff72": "Approuver et continuer",
   "2ac142f34e5dabc2": "Dépôts dans le nouveau worktree : {selection}",
@@ -3348,8 +3348,8 @@
   "62450481c00d2ef3": "L’environnement du brouillon n’est pas disponible pour nettoyer la transcription.",
   "0674544195fcdc39": "La transcription d’origine a été ajoutée.",
   "c64cb58d9cecbcd2": "Échec du nettoyage de la transcription",
-  "296496693cdac0db": "La commande t3 n’est pas disponible.",
-  "efbcef7bc9bbda01": "Échec du chargement de l’état de la commande t3.",
+  "6c8420c7614919bf": "La commande bottega n’est pas disponible.",
+  "28d7085f059a2791": "Échec du chargement de l’état de la commande bottega.",
   "1bf6910332426e62": "L’accès réseau de l’app desktop n’est pas disponible.",
   "453d2f1825d6e763": "Échec du chargement de l’état d’exposition du serveur desktop.",
   "2f388f3d76869c03": "Échec du chargement des points de terminaison desktop annoncés.",
@@ -6549,8 +6549,8 @@
   "9432b465cb835588": "Ouvrez la Control UI, puis + et Plugins, et choisissez Add MCP server.",
   "3191819eb8f1e73e": "Collez l’URL, puis choisissez Streamable HTTP et OAuth.",
   "afd8b403adb19284": "Sélectionnez Sign in pour ce serveur dans Settings → MCP.",
-  "772cd5ffe0f006d8": "Ajoutez t3code sous mcp_servers dans ~/.hermes/config.yaml, avec l’URL et auth: oauth.",
-  "dac3e3eb509de945": "Exécutez hermes mcp login t3code.",
+  "71bd3d2fc11abc42": "Ajoutez bottega sous mcp_servers dans ~/.hermes/config.yaml, avec l’URL et auth: oauth.",
+  "42f819b3a884a7bf": "Exécutez hermes mcp login bottega.",
   "147c7a52c9157e52": "Sur un hôte distant, recollez l’URL finale quand elle vous est demandée.",
   "8e8bd1433e27f411": "Ajoutez un serveur MCP distant avec OAuth.",
   "3a986e1dea8c710f": "Copier l’URL et ouvrir {app}",
@@ -6671,8 +6671,8 @@
   ],
   "216ab7514aea1d61": "Commencer sans agent",
   "501ce2d99da8bfd1": "Configurez un agent pour commencer.",
-  "03c881e2f641bfc2": [
-    "Product analytics and connections to T3-hosted services are disabled in this build. See the",
+  "2e5a4bf6436e7ba3": [
+    "Product analytics and third-party hosted services are disabled in this build. See the",
     " ",
     {
       "t": "Link",
@@ -6735,30 +6735,30 @@
     "dans ce terminal."
   ],
   "9d9b9624c7bd95df": "Autres dossiers",
-  "1eb8f3d4695033fb": [
-    "Ajouté à ",
+  "af8bc6916bb704d7": [
+    "Added to ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    ". Ouvrez un nouveau terminal pour utiliser",
+    ". Open a new terminal to use",
     " ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "bottega"
     },
     "."
   ],
-  "ad72bb102aa39c31": [
-    "Utilisez ",
+  "e07bb473a0f1c69f": [
+    "Use ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "bottega"
     },
-    " depuis n’importe quel terminal. Ajoute une ligne à",
+    " from any terminal. Adds one line to",
     " ",
     {
       "i": 2,
@@ -8168,7 +8168,7 @@
   "f818040c75078d53": "Réinitialiser le nommage des branches à la valeur par défaut",
   "2c82cf0bf586ddd8": "Nommage des branches de worktree",
   "bff8a0d14cb10f17": "Préfixe de branche",
-  "4e33e869882b8ef3": "Par exemple, t3 ou t3/ donne t3/add-search. Laissez vide pour ne pas utiliser de préfixe.",
+  "a04159ca2e497f8e": "Par exemple, bottega ou bottega/ donne bottega/add-search. Laissez vide pour ne pas utiliser de préfixe.",
   "fc32aa5738bccb9a": "Réinitialiser le préfixe des branches à la valeur par défaut",
   "452b86cb8c4e0432": "Aucun préfixe",
   "abcdead6f7529103": "Instructions de nommage des branches",
@@ -8348,17 +8348,17 @@
       "v": "v"
     }
   ],
-  "d0e747ae0c4f68a5": "Impossible d’installer t3",
-  "ba3ac338f36cba74": "Impossible de supprimer t3",
-  "9c942b53b58119b8": "Impossible d’ajouter t3 au PATH",
-  "1c6a42658e08d1df": "Un autre t3 situé à {path} passe en premier dans un nouveau terminal. Supprimez-le pour utiliser celui de Bottega.",
-  "f9d491fda1869aae": "Exécutez la CLI de Bottega sous le nom `t3` depuis n’importe quel terminal.",
+  "2cf60112e424b87a": "Impossible d’installer bottega",
+  "284e1d5f8e73d40e": "Impossible de supprimer bottega",
+  "fb8963ef9782be3f": "Impossible d’ajouter bottega au PATH",
+  "8e43996654e40048": "Un autre bottega situé à {path} passe en premier dans un nouveau terminal. Supprimez-le pour utiliser celui de Bottega.",
+  "3c863181e4bb7a80": "Exécutez la CLI de Bottega sous le nom `bottega` depuis n’importe quel terminal.",
   "4f6e93011ef2da6f": "Installé dans {path}. Ouvrez un nouveau terminal pour l’utiliser.",
   "371ca438cf467125": "Installé dans {path} et ajouté au PATH dans {file}. Ouvrez un nouveau terminal pour l’utiliser.",
   "fd3eece9d1a7ea38": "Installé dans {path}, qui n’est pas encore dans votre PATH.",
-  "5fff98fa978bd008": "Installé dans {path}, qui n’est pas encore dans votre PATH. Ajoutez son dossier à votre PATH pour exécuter `t3`.",
-  "dc06294dd4078b00": "Supprimer",
-  "b707d919dbf0222a": "Installer",
+  "01d4e6bc64f7bc0b": "Installé dans {path}, qui n’est pas encore dans votre PATH. Ajoutez son dossier à votre PATH pour exécuter `bottega`.",
+  "9d32a5fe857c845c": "Supprimer",
+  "9a03d068c673e8a3": "Installer",
   "9a284b5893dc04a2": "Modèle OpenRouter",
   "c8361c16c47d5fb5": "Rechercher des modèles de transcription",
   "d72eccdd92d4f989": "Impossible d’enregistrer cette modification. Vérifiez votre connexion et réessayez.",
@@ -9568,9 +9568,11 @@
   "7136d0d448fda3ed": "{filtered} sur {total}",
   "8c93ed63299ff531": "Rechercher dans les licences open source",
   "15e4ee1ea3804857": "Rechercher des licences",
+  "3304aa05a67587e8": "Remerciements",
   "c62b241e92231253": "Mentions tierces",
   "63e2c8e62b42ac1e": "Rechercher des licences",
   "c25215fb0fe7b236": "Les mentions open source ne sont pas disponibles",
+  "57fe439d5fd1ce51": "Bottega est un projet indépendant de RenaissanceMind intégrant du code open source sous licence MIT initialement créé pour T3 Code. Il n’est ni affilié à T3 Tools, Inc. ni approuvé par cette société.",
   "dfabc4c20ab78d41": "Aucune licence ne correspond à cette recherche.",
   "a6f0345697704afa": "Chargement des mentions open source…",
   "9268a10862868fe5": "Rejouer l’aperçu de l’animation du panneau",
@@ -9689,10 +9691,10 @@
   "74a80f881d59c64d": "Commandes exécutées dans le checkout de ce projet ou dans son worktree, avec des raccourcis facultatifs.",
   "b021ef2874c6c24b": "Actions différentes selon les checkouts",
   "1e0bbb3a6c4afd6c": "Réduisez la sélection ci-dessus à un seul checkout pour modifier sa liste. Ajouter une action ici l’ajoute à chaque checkout sélectionné.",
-  "8fadca1175fbcbd8": "t3.json n’est pas valide",
-  "917d2359f549794c": "Un fichier t3.json existe dans ce checkout mais son analyse échoue, donc toutes les actions et icônes qu’il déclare sont ignorées. Vérifiez la syntaxe JSON et les valeurs des icônes.",
+  "cd7249f87af43220": "bottega.json n’est pas valide",
+  "3f73fd7efbb442ef": "Un fichier bottega.json existe dans ce checkout mais son analyse échoue, donc toutes les actions et icônes qu’il déclare sont ignorées. Vérifiez la syntaxe JSON et les valeurs des icônes.",
   "df4cf566c6d08a4b": "Importer des scripts",
-  "2aaeffe4fe3d29d7": "Importer depuis t3.json",
+  "e703a3b78b47ef8a": "Importer depuis bottega.json",
   "84f1752d64c3152e": "Ajoute les actions déclarées par ce checkout sans les modifier d’abord.",
   "3b893da0373ab50e": "Ajouter une action",
   "5afea423d829496e": "Ce fournisseur n’est pas disponible dans cet environnement.",
@@ -9709,7 +9711,7 @@
   "2f65da0a2375c66a": "Automatique (mixte)",
   "369304844a14a649": "Aucun fournisseur disponible",
   "846ba52561c0e6bb": "Où démarrent les nouveaux fils de ce projet.",
-  "af64dbd4bfce12aa": "Où démarrent les nouveaux fils. Les projets et leur t3.json peuvent le remplacer.",
+  "17ef83b1878bdb91": "Où démarrent les nouveaux fils. Les projets et leur bottega.json peuvent le remplacer.",
   "8ab693ae67cd5e86": "Réinitialiser l’espace de travail par défaut à la valeur par défaut",
   "d1d1342ccb83a14b": "Espace de travail par défaut",
   "a22721e847136f21": "Indisponible",
@@ -9740,7 +9742,7 @@
   "9290d5de050e5302": "Méthode de fusion par défaut des pull requests",
   "3619911bbdb05fc1": "Dernière sélection",
   "87717de46afcdaed": "Comment les nouveaux worktrees de ce projet remplissent les sous-modules git.",
-  "3212b4d0725a27c7": "Comment les nouveaux worktrees remplissent les sous-modules git. Les projets et leur t3.json peuvent le remplacer.",
+  "08fca0168cea7761": "Comment les nouveaux worktrees remplissent les sous-modules git. Les projets et leur bottega.json peuvent le remplacer.",
   "74a80f6d7962be21": "Réinitialiser les sous-modules des worktrees à la valeur par défaut",
   "1c97d5a78ca1fdb6": "Sous-modules des worktrees",
   "2c2b437431e4cd1d": "Aucun fournisseur disponible",
@@ -9895,14 +9897,14 @@
   "a0c772d32a233da6": "Impossible de révoquer l’approbation",
   "5ccd5614c65f8d1f": "Révoquer l’approbation de la commande {kind}",
   "80c3794a5fa12f3a": "Approuver la commande {kind}",
-  "f206891e124c77b0": [
-    "Le ",
+  "7837bae7c10ca507": [
+    "This project's ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3.json"
+      "c": "bottega.json"
     },
-    " de ce projet prépare les fils en worktree avec ses propres commandes. Elles s’exécutent sur la machine de cet environnement avec vos autorisations, et uniquement telles qu’approuvées ici : une commande dont le texte change doit être approuvée de nouveau."
+    " sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again."
   ],
   "8e73b883d41d4102": "Désactivé",
   "f6a91589456cca50": "Approuvée",
@@ -10380,7 +10382,7 @@
   "cdacfb87d557007b": "Impossible de copier l’URL MCP dans le presse-papiers.",
   "a9f514109c355d42": "Impossible de copier l’ID de trace",
   "7ae6db00431a85fe": "URL MCP copiée",
-  "6e824889a09c2f09": "Ajoutez-la à un agent, par ex. claude mcp add --transport http t3 {url}",
+  "fc313daff36ad053": "Ajoutez-la à un agent, par ex. claude mcp add --transport http bottega {url}",
   "69f1a5115bd716c8": "Impossible de copier l’URL MCP",
   "4112c1a7b3c1d029": "Redémarrage",
   "543ef9fcaf8aa96f": "Éteint",
@@ -10878,13 +10880,13 @@
   "8f0f33564b6f67d3": "Inspectez les processus, l’utilisation des ressources et les journaux de cet environnement.",
   "414e240899c5f148": "Inspectez les processus, l’utilisation des ressources et les journaux d’un environnement à la fois.",
   "6ebd73c7bfb58bb7": "App",
-  "71083fd2c301f86e": "Bottega est un projet indépendant de RenaissanceMind, dérivé non officiel de T3 Code. Il n’est ni affilié à T3 Tools, Inc. ni approuvé par cette société.",
+  "56ff6903bade7e64": "Un espace de travail indépendant pour agents de codage conçu par RenaissanceMind.",
   "6939d310de8dfe5b": "Organisation",
   "c424bee294b9f778": "Cet environnement est géré par {organization}. Certains paramètres et fonctionnalités suivent sa politique.",
   "8bf01d9bb1aee8ad": "Version actuelle de l’application.",
   "82d9538af590f58c": "Voyez vos agents, importez des projets et configurez votre téléphone.",
   "6a48fd0a37e725a1": "Mentions légales",
-  "4b309603a352f85a": "How we handle your data. Product analytics and connections to T3-hosted services are disabled in this build.",
+  "5913809fa369d228": "Comment nous traitons vos données. Les analyses produit et les services hébergés tiers sont désactivés dans cette version.",
   "493fa921579384c3": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par Bottega.",
   "cbf6a6bbc17e75e1": "Affiche une notification quand un autre fil se termine, échoue ou attend une réponse ou une approbation pendant que l’app est active.",
   "6f19ef3763161d91": "Combine matching repositories and externally synced folders across environments.",
@@ -12406,7 +12408,7 @@
   "dfd5b72fe7308d9e": "Enregistré sur cet appareil. Sélectionnez Tous les projets pour le modifier.",
   "091be13f50490708": "Varie selon les environnements sélectionnés",
   "06e9973f7537ed51": "Remplacé pour ce projet",
-  "b1d09e365249f87b": "Hérité du t3.json du dépôt",
+  "1d5f9ced75561162": "Hérité du bottega.json du dépôt",
   "539b097411fd1307": "Hérité de l’environnement",
   "6340f81c024cfe12": "Hérité de {environment}",
   "49a60879f4348f46": "Défini sur l’environnement",
@@ -12532,7 +12534,7 @@
   "00469926c7027e2d": "équilibré performances économie batterie avancé git fetch fournisseur état actualisation hôte énergie surveillance inactif politique",
   "54e33e572cc71746": "espace de travail par défaut mode brouillon local worktree",
   "b2ece956b72c4a48": "Sous-modules",
-  "579153f275a1636f": "git sous-module init récursif premier niveau aucun worktree t3.json",
+  "d6bd5f5c0e29d908": "git sous-module init récursif premier niveau aucun worktree bottega.json",
   "88553740587a9beb": "Partir du remote",
   "4a172e139167badc": "nouveaux worktrees démarrer remote origin dernière branche récupérée locale",
   "30aac12099fcaf53": "Dossier de départ d’Ajouter un projet",
@@ -12545,7 +12547,7 @@
   "a8a6da6439b8333e": "titres de fils générés gestion de versions contenu fournisseur par défaut",
   "0c5fc3b5e41e1956": "titres de fils générés prompt style personnalisé nommage renommer régénérer",
   "f5ce60c5b030cfcd": "about version release",
-  "0767c794edea8f03": "Commande t3",
+  "c44b2f7ee766d582": "Commande bottega",
   "46dd4dc08c1e552f": "cli terminal shell chemin installer ligne de commande",
   "86479042bae0e2db": "App mobile",
   "b106bacb28b6a248": "phone tablet iPhone iPad iOS Android source",
@@ -12601,7 +12603,7 @@
   "4c241258fdc87942": "pull request pr revue guidée guide visite bêta expérimental",
   "39e4c844a9d56a1d": "pull request pr revue guidée guide résumé mainteneur",
   "f27f2e85e05f664c": "pull request pr revue guidée guide préférences goût prompt personnalisé",
-  "01cff0c3cb858073": "commandes scripts configuration exécuter serveur de dev extraction worktree t3.json importer",
+  "e8106b4db20ecffb": "commandes scripts configuration exécuter serveur de dev extraction worktree bottega.json importer",
   "756e41fd7e0b044c": "dossiers suivis multi dépôt espace de travail code-workspace réanalyser ajouter dossier",
   "c349ea1db3f9e9f1": "Icône de l’environnement",
   "18bd7981d6c50994": "machine glyphe barre latérale mac mini studio portable bureau serveur cloud vm",

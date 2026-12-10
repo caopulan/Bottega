@@ -335,8 +335,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   };
 
   const path = yield* Path.Path;
-  // The server stores an explicit home's state in userdata, which for ~/.t3 is the live
-  // install. Left implicit, dev state goes to ~/.t3/dev.
+  // The server stores an explicit home's state in userdata, which for ~/.bottega is the live
+  // install. Left implicit, dev state goes to ~/.bottega/dev.
   const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".t3");
   if (configuredBaseDir !== undefined && !isLiveHome) {
     output.BOTTEGA_HOME = resolvedBaseDir;
@@ -1034,7 +1034,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   seed: Flag.Boolean("seed").pipe(
     Flag.withDescription(
-      "Seed an empty worktree database from ~/.t3 on first start (read-only, via migrate-dev-db) if the source is at most 500 MiB. On by default; --no-seed or BOTTEGA_DEV_SEED=0 skips it.",
+      "Seed an empty worktree database from ~/.bottega on first start (read-only, via migrate-dev-db) if the source is at most 500 MiB. On by default; --no-seed or BOTTEGA_DEV_SEED=0 skips it.",
     ),
     Flag.withFallbackConfig(optionalBooleanConfig("BOTTEGA_DEV_SEED")),
   ),

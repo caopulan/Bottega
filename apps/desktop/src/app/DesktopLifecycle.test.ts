@@ -260,16 +260,16 @@ describe("DesktopLifecycle", () => {
         return yield* Deferred.await(relaunched);
       }).pipe(
         Effect.provide(layer),
-        Effect.provideService(HostProcess.ExecutablePath, "/opt/Bottega/t3code"),
+        Effect.provideService(HostProcess.ExecutablePath, "/opt/Bottega/bottega"),
         Effect.provideService(HostProcess.Arguments, [
-          "/opt/Bottega/t3code",
+          "/opt/Bottega/bottega",
           "--no-sandbox",
           "BOTTEGA://pair?token=spent",
           "bottega://new?prompt=hello",
         ]),
       );
 
-      assert.deepEqual(options, { execPath: "/opt/Bottega/t3code", args: ["--no-sandbox"] });
+      assert.deepEqual(options, { execPath: "/opt/Bottega/bottega", args: ["--no-sandbox"] });
     }),
   );
 

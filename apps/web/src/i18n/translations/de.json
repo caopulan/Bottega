@@ -2416,19 +2416,19 @@
   "bc8ab792af1d656f": "Auf deinem Computer ausführen:",
   "0ba14e4e920cfa00": "Oder lade die Desktop-App herunter",
   "0e79b7a6508a6286": "Dann",
-  "363b9991fa23d36b": [
+  "d6d12787718d7a1f": [
     "Überspringe die Installation, wenn du ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "bottega"
     },
     " bereits hast. Wenn",
     " ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "bottega"
     },
     " nach der Installation nicht gefunden wird, füge den Ordner, den das Installationsprogramm nennt, zu deinem PATH hinzu."
   ],
@@ -2486,7 +2486,7 @@
   "a1190e56375f2032": "{action} ({shortcut})",
   "f16b6d8ef68bab61": "{name} konnte nicht importiert werden.",
   "924d4b8e011c9127": "Aktion konnte nicht importiert werden.",
-  "0421f870f82997bc": "Importieren",
+  "c9c3ecc763efba55": "Importieren",
   "06690d4ce0d19c30": "{name} bearbeiten",
   "ecb748ae62a9a0b8": "Projektskript hinzufügen",
   "56cbda4e9747cfb0": "Aktion hinzufügen",
@@ -2660,8 +2660,8 @@
   "b25472ef70df9b5d": "Alle aktualisieren",
   "febf4ec3cdcdf372": "Update-Befehl kopiert",
   "bee440d0da53841c": "Neustart-Befehl kopiert",
-  "9e17a8beb64d6130": "Führe `{command}` auf {serverLabel} aus und starte t3 dann mit deinen üblichen Optionen neu.",
-  "218253b96de09d5d": "Stoppe t3 auf {serverLabel} und starte es dann mit `{command}` und demselben Unterbefehl und denselben Optionen neu. Ein installierter t3-Befehl wird dadurch nicht aktualisiert.",
+  "3cbeafbd22b7d3ba": "Führe `{command}` auf {serverLabel} aus und starte bottega dann mit deinen üblichen Optionen neu.",
+  "538ebb319d03544e": "Stoppe bottega auf {serverLabel} und starte es dann mit `{command}` und demselben Unterbefehl und denselben Optionen neu. Ein installierter bottega-Befehl wird dadurch nicht aktualisiert.",
   "3cb4fcae1546e2eb": "Update-Befehl konnte nicht kopiert werden",
   "ac3a633f05d77c50": "Die Bottega-Desktop-App aktualisieren, auf der {serverLabel} läuft? Sie wird auf diesem Rechner geschlossen und neu gestartet.",
   "a1581c125ff5ba06": "Update-Befehl kopieren",
@@ -2915,19 +2915,19 @@
   "49eda70cfd56e621": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
   "188ccaa1199f5611": "Läuft, wenn der Worktree eines Threads entfernt wird",
   "7e8476e7306acabe": "Darf dieses Projekt seine Worktree-Befehle ausführen?",
-  "8e11914556fd8b13": [
+  "83952a2cbb7b3fe6": [
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    " richtet Worktree-Threads mit eigenen Befehlen aus ",
+    " sets up worktree threads with its own commands from ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3.json"
+      "c": "bottega.json"
     },
-    " ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen, außerhalb jeder Agenten-Sandbox. Du wirst erneut gefragt, sobald sich ihr Text ändert."
+    ". They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes."
   ],
   "46807acd02a4ff72": "Genehmigen und fortfahren",
   "2ac142f34e5dabc2": "Repositorys im neuen Worktree: {selection}",
@@ -3349,8 +3349,8 @@
   "62450481c00d2ef3": "Die Umgebung des Entwurfs ist für die Transkriptbereinigung nicht verfügbar.",
   "0674544195fcdc39": "Das ursprüngliche Transkript wurde eingefügt.",
   "c64cb58d9cecbcd2": "Transkriptbereinigung fehlgeschlagen",
-  "296496693cdac0db": "Der t3-Befehl ist nicht verfügbar.",
-  "efbcef7bc9bbda01": "Der Status des t3-Befehls konnte nicht geladen werden.",
+  "6c8420c7614919bf": "Der bottega-Befehl ist nicht verfügbar.",
+  "28d7085f059a2791": "Der Status des bottega-Befehls konnte nicht geladen werden.",
   "1bf6910332426e62": "Netzwerkzugriff des Desktops ist nicht verfügbar.",
   "453d2f1825d6e763": "Der Freigabestatus des Desktop-Servers konnte nicht geladen werden.",
   "2f388f3d76869c03": "Die angebotenen Desktop-Endpunkte konnten nicht geladen werden.",
@@ -6549,8 +6549,8 @@
   "9432b465cb835588": "Öffne die Control UI, dann + und „Plugins“, und wähle „Add MCP server“.",
   "3191819eb8f1e73e": "Füge die URL ein und wähle Streamable HTTP und OAuth.",
   "afd8b403adb19284": "Wähle dafür „Sign in“ unter Settings → MCP.",
-  "772cd5ffe0f006d8": "Füge t3code unter mcp_servers in ~/.hermes/config.yaml hinzu, mit der URL und auth: oauth.",
-  "dac3e3eb509de945": "Führe hermes mcp login t3code aus.",
+  "71bd3d2fc11abc42": "Füge bottega unter mcp_servers in ~/.hermes/config.yaml hinzu, mit der URL und auth: oauth.",
+  "42f819b3a884a7bf": "Führe hermes mcp login bottega aus.",
   "147c7a52c9157e52": "Auf einem Remote-Host füge die finale URL wieder ein, wenn du danach gefragt wirst.",
   "8e8bd1433e27f411": "Füge einen Remote-MCP-Server mit OAuth hinzu.",
   "3a986e1dea8c710f": "URL kopieren und {app} öffnen",
@@ -6669,8 +6669,8 @@
   ],
   "216ab7514aea1d61": "Ohne Agenten starten",
   "501ce2d99da8bfd1": "Richte einen Agenten ein, um zu starten.",
-  "03c881e2f641bfc2": [
-    "Product analytics and connections to T3-hosted services are disabled in this build. See the",
+  "2e5a4bf6436e7ba3": [
+    "Product analytics and third-party hosted services are disabled in this build. See the",
     " ",
     {
       "t": "Link",
@@ -6733,37 +6733,37 @@
     "in diesem Terminal aus."
   ],
   "9d9b9624c7bd95df": "Andere Ordner",
-  "1eb8f3d4695033fb": [
-    "Zu ",
+  "af8bc6916bb704d7": [
+    "Added to ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    " hinzugefügt. Öffne ein neues Terminal, um",
+    ". Open a new terminal to use",
     " ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "bottega"
     },
-    " zu verwenden."
+    "."
   ],
-  "ad72bb102aa39c31": [
-    "Verwende ",
+  "e07bb473a0f1c69f": [
+    "Use ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "bottega"
     },
-    " in jedem Terminal. Fügt eine Zeile zu",
+    " from any terminal. Adds one line to",
     " ",
     {
       "i": 2,
       "k": "_gt_value_2",
       "v": "v"
     },
-    " hinzu."
+    "."
   ],
   "f5d986fad54b4670": "Zu PATH hinzufügen",
   "7f5a37821edc1814": "Erlaubt",
@@ -8166,7 +8166,7 @@
   "f818040c75078d53": "Branch-Benennung auf Standard zurücksetzen",
   "2c82cf0bf586ddd8": "Benennung von Worktree-Branches",
   "bff8a0d14cb10f17": "Branch-Präfix",
-  "4e33e869882b8ef3": "Zum Beispiel ergibt t3 oder t3/ den Namen t3/add-search. Leer lassen für kein Präfix.",
+  "a04159ca2e497f8e": "Zum Beispiel ergibt bottega oder bottega/ den Namen bottega/add-search. Leer lassen für kein Präfix.",
   "fc32aa5738bccb9a": "Branch-Präfix auf Standard zurücksetzen",
   "452b86cb8c4e0432": "Kein Präfix",
   "abcdead6f7529103": "Anweisungen zur Branch-Benennung",
@@ -8348,17 +8348,17 @@
       "v": "v"
     }
   ],
-  "d0e747ae0c4f68a5": "t3 konnte nicht installiert werden",
-  "ba3ac338f36cba74": "t3 konnte nicht entfernt werden",
-  "9c942b53b58119b8": "t3 konnte nicht zu PATH hinzugefügt werden",
-  "1c6a42658e08d1df": "Ein anderes t3 unter {path} wird in einem neuen Terminal zuerst ausgeführt. Entferne es, um das von Bottega zu verwenden.",
-  "f9d491fda1869aae": "Die CLI von Bottega als `t3` in jedem Terminal ausführen.",
+  "2cf60112e424b87a": "bottega konnte nicht installiert werden",
+  "284e1d5f8e73d40e": "bottega konnte nicht entfernt werden",
+  "fb8963ef9782be3f": "bottega konnte nicht zu PATH hinzugefügt werden",
+  "8e43996654e40048": "Ein anderes bottega unter {path} wird in einem neuen Terminal zuerst ausgeführt. Entferne es, um das von Bottega zu verwenden.",
+  "3c863181e4bb7a80": "Die CLI von Bottega als `bottega` in jedem Terminal ausführen.",
   "4f6e93011ef2da6f": "Installiert unter {path}. Öffne ein neues Terminal, um es zu verwenden.",
   "371ca438cf467125": "Installiert unter {path} und in {file} zu PATH hinzugefügt. Öffne ein neues Terminal, um es zu verwenden.",
   "fd3eece9d1a7ea38": "Installiert unter {path}, das noch nicht in deinem PATH ist.",
-  "5fff98fa978bd008": "Installiert unter {path}, das noch nicht in deinem PATH ist. Füge den Ordner zu deinem PATH hinzu, um `t3` auszuführen.",
-  "dc06294dd4078b00": "Entfernen",
-  "b707d919dbf0222a": "Installieren",
+  "01d4e6bc64f7bc0b": "Installiert unter {path}, das noch nicht in deinem PATH ist. Füge den Ordner zu deinem PATH hinzu, um `bottega` auszuführen.",
+  "9d32a5fe857c845c": "Entfernen",
+  "9a03d068c673e8a3": "Installieren",
   "9a284b5893dc04a2": "OpenRouter-Modell",
   "c8361c16c47d5fb5": "Transkriptionsmodelle durchsuchen",
   "d72eccdd92d4f989": "Diese Änderung konnte nicht gespeichert werden. Prüfe deine Verbindung und versuche es erneut.",
@@ -9568,9 +9568,11 @@
   "7136d0d448fda3ed": "{filtered} von {total}",
   "8c93ed63299ff531": "Open-Source-Lizenzen durchsuchen",
   "15e4ee1ea3804857": "Lizenzen durchsuchen",
+  "3304aa05a67587e8": "Danksagungen",
   "c62b241e92231253": "Hinweise zu Drittanbietern",
   "63e2c8e62b42ac1e": "Lizenzen durchsuchen",
   "c25215fb0fe7b236": "Open-Source-Hinweise sind nicht verfügbar",
+  "57fe439d5fd1ce51": "Bottega ist ein unabhängiges Projekt von RenaissanceMind, das MIT-lizenzierten Open-Source-Code einbindet, der ursprünglich für T3 Code erstellt wurde. Es besteht keine Verbindung zu T3 Tools, Inc. und keine Unterstützung durch das Unternehmen.",
   "dfabc4c20ab78d41": "Keine Lizenzen entsprechen dieser Suche.",
   "a6f0345697704afa": "Open-Source-Hinweise werden geladen…",
   "9268a10862868fe5": "Vorschau der Panel-Animation erneut abspielen",
@@ -9689,10 +9691,10 @@
   "74a80f881d59c64d": "Befehle, die im Checkout dieses Projekts oder seinem Worktree laufen, mit optionalen Tastenkürzeln.",
   "b021ef2874c6c24b": "Unterschiedliche Aktionen in den Checkouts",
   "1e0bbb3a6c4afd6c": "Grenze die Auswahl oben auf einen Checkout ein, um dessen Liste zu bearbeiten. Eine hier hinzugefügte Aktion wird jedem ausgewählten Checkout hinzugefügt.",
-  "8fadca1175fbcbd8": "t3.json ist ungültig",
-  "917d2359f549794c": "In diesem Checkout gibt es eine t3.json, die sich nicht parsen lässt, daher werden alle darin deklarierten Aktionen und Symbole ignoriert. Prüfe die JSON-Syntax und die Symbolwerte.",
+  "cd7249f87af43220": "bottega.json ist ungültig",
+  "3f73fd7efbb442ef": "In diesem Checkout gibt es eine bottega.json, die sich nicht parsen lässt, daher werden alle darin deklarierten Aktionen und Symbole ignoriert. Prüfe die JSON-Syntax und die Symbolwerte.",
   "df4cf566c6d08a4b": "Skripte importieren",
-  "2aaeffe4fe3d29d7": "Aus t3.json importieren",
+  "e703a3b78b47ef8a": "Aus bottega.json importieren",
   "84f1752d64c3152e": "Von diesem Checkout deklarierte Aktionen hinzufügen, ohne sie vorher zu bearbeiten.",
   "3b893da0373ab50e": "Aktion hinzufügen",
   "5afea423d829496e": "Dieser Anbieter ist in dieser Umgebung nicht verfügbar.",
@@ -9709,7 +9711,7 @@
   "2f65da0a2375c66a": "Automatisch (gemischt)",
   "369304844a14a649": "Keine Anbieter verfügbar",
   "846ba52561c0e6bb": "Wo neue Threads in diesem Projekt starten.",
-  "af64dbd4bfce12aa": "Wo neue Threads starten. Projekte und ihre t3.json können das überschreiben.",
+  "17ef83b1878bdb91": "Wo neue Threads starten. Projekte und ihre bottega.json können das überschreiben.",
   "8ab693ae67cd5e86": "Standard-Arbeitsbereich auf Standard zurücksetzen",
   "d1d1342ccb83a14b": "Standard-Arbeitsbereich",
   "a22721e847136f21": "Nicht verfügbar",
@@ -9740,7 +9742,7 @@
   "9290d5de050e5302": "Standard-Merge-Methode für Pull Requests",
   "3619911bbdb05fc1": "Zuletzt ausgewählt",
   "87717de46afcdaed": "Wie neue Worktrees in diesem Projekt Git-Submodule befüllen.",
-  "3212b4d0725a27c7": "Wie neue Worktrees Git-Submodule befüllen. Projekte und ihre t3.json können das überschreiben.",
+  "08fca0168cea7761": "Wie neue Worktrees Git-Submodule befüllen. Projekte und ihre bottega.json können das überschreiben.",
   "74a80f6d7962be21": "Worktree-Submodule auf Standard zurücksetzen",
   "1c97d5a78ca1fdb6": "Worktree-Submodule",
   "2c2b437431e4cd1d": "Keine Anbieter verfügbar",
@@ -9895,14 +9897,14 @@
   "a0c772d32a233da6": "Die Genehmigung konnte nicht widerrufen werden",
   "5ccd5614c65f8d1f": "Genehmigung des Befehls {kind} widerrufen",
   "80c3794a5fa12f3a": "Befehl {kind} genehmigen",
-  "f206891e124c77b0": [
-    "Die ",
+  "7837bae7c10ca507": [
+    "This project's ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3.json"
+      "c": "bottega.json"
     },
-    " dieses Projekts richtet Worktree-Threads mit eigenen Befehlen ein. Sie laufen auf dem Rechner dieser Umgebung mit deinen Berechtigungen und nur so, wie sie hier genehmigt wurden: Ändert sich der Text eines Befehls, muss er erneut genehmigt werden."
+    " sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again."
   ],
   "8e73b883d41d4102": "Aus",
   "f6a91589456cca50": "Genehmigt",
@@ -10382,7 +10384,7 @@
   "cdacfb87d557007b": "Die MCP-URL konnte nicht in die Zwischenablage kopiert werden.",
   "a9f514109c355d42": "Trace-ID konnte nicht kopiert werden",
   "7ae6db00431a85fe": "MCP-URL kopiert",
-  "6e824889a09c2f09": "Füge sie zu einem Agenten hinzu, z. B. claude mcp add --transport http t3 {url}",
+  "fc313daff36ad053": "Füge sie zu einem Agenten hinzu, z. B. claude mcp add --transport http bottega {url}",
   "69f1a5115bd716c8": "MCP-URL konnte nicht kopiert werden",
   "4112c1a7b3c1d029": "Wird neu gestartet",
   "543ef9fcaf8aa96f": "Ausgeschaltet",
@@ -10879,13 +10881,13 @@
   "8f0f33564b6f67d3": "Prozesse, Ressourcennutzung und Logs in dieser Umgebung untersuchen.",
   "414e240899c5f148": "Prozesse, Ressourcennutzung und Logs jeweils einer Umgebung untersuchen.",
   "6ebd73c7bfb58bb7": "App",
-  "71083fd2c301f86e": "Bottega ist ein unabhängiges Projekt von RenaissanceMind und ein inoffizieller Fork von T3 Code. Es besteht keine Verbindung zu T3 Tools, Inc. und keine Unterstützung durch das Unternehmen.",
+  "56ff6903bade7e64": "Ein unabhängiger Arbeitsbereich für Coding-Agenten von RenaissanceMind.",
   "6939d310de8dfe5b": "Organisation",
   "c424bee294b9f778": "Diese Umgebung wird von {organization} verwaltet. Einige Einstellungen und Funktionen folgen deren Richtlinie.",
   "8bf01d9bb1aee8ad": "Aktuelle Version der Anwendung.",
   "82d9538af590f58c": "Sieh deine Agenten, importiere Projekte und richte dein Smartphone ein.",
   "6a48fd0a37e725a1": "Rechtliches",
-  "4b309603a352f85a": "How we handle your data. Product analytics and connections to T3-hosted services are disabled in this build.",
+  "5913809fa369d228": "Wie wir mit Ihren Daten umgehen. Produktanalysen und gehostete Drittanbieterdienste sind in diesem Build deaktiviert.",
   "493fa921579384c3": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die Bottega verwendet.",
   "cbf6a6bbc17e75e1": "Einen Hinweis anzeigen, wenn ein anderer Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet, während die App aktiv ist.",
   "6f19ef3763161d91": "Combine matching repositories and externally synced folders across environments.",
@@ -12407,7 +12409,7 @@
   "dfd5b72fe7308d9e": "Auf diesem Gerät gespeichert. Wähle „Alle Projekte“, um sie zu ändern.",
   "091be13f50490708": "Unterschiedlich in den ausgewählten Umgebungen",
   "06e9973f7537ed51": "Für dieses Projekt überschrieben",
-  "b1d09e365249f87b": "Aus der t3.json des Repositorys übernommen",
+  "1d5f9ced75561162": "Aus der bottega.json des Repositorys übernommen",
   "539b097411fd1307": "Von der Umgebung übernommen",
   "6340f81c024cfe12": "Von {environment} übernommen",
   "49a60879f4348f46": "In der Umgebung festgelegt",
@@ -12533,7 +12535,7 @@
   "00469926c7027e2d": "ausgewogen leistung akku sparen erweitert git fetch anbieter zustand aktualisieren host energie überwachen inaktiv richtlinie",
   "54e33e572cc71746": "standard arbeitsbereich modus entwurf lokal worktree",
   "b2ece956b72c4a48": "Submodule",
-  "579153f275a1636f": "git submodule init rekursiv oberste ebene keine worktree t3.json",
+  "d6bd5f5c0e29d908": "git submodule init rekursiv oberste ebene keine worktree bottega.json",
   "88553740587a9beb": "Vom Remote starten",
   "4a172e139167badc": "neue worktrees starten remote origin neuester gefetchter branch lokal",
   "30aac12099fcaf53": "„Projekt hinzufügen“ startet in",
@@ -12546,7 +12548,7 @@
   "a8a6da6439b8333e": "generierte thread-titel versionskontrolle inhalt standard anbieter",
   "0c5fc3b5e41e1956": "generierte thread-titel prompt benutzerdefiniert stil benennung umbenennen neu generieren",
   "f5ce60c5b030cfcd": "about version release",
-  "0767c794edea8f03": "t3-Befehl",
+  "c44b2f7ee766d582": "bottega-Befehl",
   "46dd4dc08c1e552f": "cli terminal shell pfad installieren kommandozeile",
   "86479042bae0e2db": "Mobile App",
   "b106bacb28b6a248": "phone tablet iPhone iPad iOS Android source",
@@ -12602,7 +12604,7 @@
   "4c241258fdc87942": "pull request pr geführtes review leitfaden tour beta experimentell",
   "39e4c844a9d56a1d": "pull request pr geführtes review leitfaden kurzfassung maintainer",
   "f27f2e85e05f664c": "pull request pr geführtes review leitfaden vorlieben geschmack prompt eigener",
-  "01cff0c3cb858073": "befehle skripte setup ausführen dev-server checkout worktree t3.json import",
+  "e8106b4db20ecffb": "befehle skripte setup ausführen dev-server checkout worktree bottega.json import",
   "756e41fd7e0b044c": "verfolgte ordner multi repo arbeitsbereich code-workspace neu scannen ordner hinzufügen",
   "c349ea1db3f9e9f1": "Umgebungssymbol",
   "18bd7981d6c50994": "rechner symbol seitenleiste mac mini studio laptop desktop server cloud vm",
