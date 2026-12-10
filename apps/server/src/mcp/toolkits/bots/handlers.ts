@@ -69,7 +69,7 @@ const assistants = Effect.fn("BotToolkit.openClawAssistants")(function* (service
 });
 
 export const layer = McpToolAccess.toLayer(BotToolkit, {
-  t3_collaboration_peer_roster: McpToolAccess.reads((input) =>
+  bottega_collaboration_peer_roster: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       if (scope.client?.linked !== true)
@@ -113,7 +113,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       };
     }),
   ),
-  t3_collaboration_peer_discuss: McpToolAccess.writes(
+  bottega_collaboration_peer_discuss: McpToolAccess.writes(
     (input) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -134,7 +134,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       }),
     { linkedCallers: "allowed" },
   ),
-  t3_collaboration_peer_stop: McpToolAccess.writes(
+  bottega_collaboration_peer_stop: McpToolAccess.writes(
     (input) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -155,7 +155,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       }),
     { linkedCallers: "allowed" },
   ),
-  t3_collaboration_peer_progress: McpToolAccess.reads((input) =>
+  bottega_collaboration_peer_progress: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       if (scope.client?.linked !== true || scope.client.access === "read-only")
@@ -175,7 +175,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       return { progress };
     }),
   ),
-  t3_collaboration_read: McpToolAccess.readsAsCaller((input) =>
+  bottega_collaboration_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const context = yield* readCaller();
       if (
@@ -206,7 +206,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       return { chat };
     }),
   ),
-  t3_collaboration_post: McpToolAccess.actsAsCaller((input) =>
+  bottega_collaboration_post: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const context = yield* readCaller();
       if (
@@ -238,7 +238,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       );
     }),
   ),
-  t3_openclaw_assistants: McpToolAccess.readsAsCaller((input) =>
+  bottega_openclaw_assistants: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { service } = yield* openClawCaller();
       const directory = yield* assistants(service);
@@ -252,7 +252,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       return { bindingId: directory.bindingId, agents: agents.slice(0, 50) };
     }),
   ),
-  t3_openclaw_assign: McpToolAccess.actsAsCaller((input) =>
+  bottega_openclaw_assign: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { service } = yield* openClawCaller();
       const directory = yield* assistants(service);
@@ -280,7 +280,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       return { runId: receipt.runId };
     }),
   ),
-  t3_openclaw_results: McpToolAccess.readsAsCaller((input) =>
+  bottega_openclaw_results: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { service, caller } = yield* openClawCaller();
       const source = yield* Stream.runHead(service.source({ threadId: caller.id })).pipe(
@@ -302,7 +302,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       };
     }),
   ),
-  t3_openclaw_sessions: McpToolAccess.readsAsCaller((input) =>
+  bottega_openclaw_sessions: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { caller, service } = yield* openClawCaller();
       return yield* service
@@ -314,7 +314,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
         .pipe(Effect.mapError(openClawFailure));
     }),
   ),
-  t3_openclaw_notify: McpToolAccess.actsAsCaller((input) =>
+  bottega_openclaw_notify: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { caller, service } = yield* openClawCaller();
       if (!input.agentId && !input.sessionKey) {
@@ -323,7 +323,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message:
-              "This thread has no originating OpenClaw session recorded. Call t3_openclaw_assistants or t3_openclaw_sessions and pass agentId (and optionally sessionKey).",
+              "This thread has no originating OpenClaw session recorded. Call bottega_openclaw_assistants or bottega_openclaw_sessions and pass agentId (and optionally sessionKey).",
           });
       }
       return yield* service

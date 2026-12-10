@@ -27,11 +27,11 @@ export async function readAntigravityContextTrace(
       .all(Buffer.from(userText + "\n</user_request>"));
     if (rows.length !== 1 || !(rows[0]?.body instanceof Uint8Array)) return null;
     const body = Buffer.from(rows[0].body).toString("utf8");
-    const start = body.indexOf("<t3_code_instructions>");
-    const end = body.indexOf("</t3_code_instructions>\n\n<user_request>", start);
+    const start = body.indexOf("<bottega_instructions>");
+    const end = body.indexOf("</bottega_instructions>\n\n<user_request>", start);
     const userEnd = body.indexOf(userText + "\n</user_request>", end);
     if (start < 0 || end <= start || userEnd < end) return null;
-    const userStart = end + "</t3_code_instructions>\n\n<user_request>\n".length;
+    const userStart = end + "</bottega_instructions>\n\n<user_request>\n".length;
     const userRequest = body.slice(userStart, userEnd + userText.length);
     if (
       userRequest !== userText &&
@@ -46,8 +46,8 @@ export async function readAntigravityContextTrace(
         key: "agy:instructions",
         kind: "instructions",
         source: "native",
-        title: "t3_code_instructions",
-        text: body.slice(start, end + "</t3_code_instructions>".length),
+        title: "bottega_instructions",
+        text: body.slice(start, end + "</bottega_instructions>".length),
         step: 1,
         phase: "input",
       },

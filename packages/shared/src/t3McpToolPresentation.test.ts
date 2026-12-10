@@ -18,7 +18,7 @@ describe("resolveT3McpToolPresentation", () => {
         "Bottega.",
         "t3code.",
         "bottega-direct.",
-        "mcp__t3_code_direct__",
+        "mcp__bottega_direct__",
         "t3_code/",
         "bottega:",
         "mcp_bottega_",
@@ -46,9 +46,9 @@ describe("resolveT3McpToolDefinition", () => {
     expect(
       resolveT3McpToolDefinition("mcp__bottega__preview_act", { action: "type" })?.labels,
     ).toEqual(resolveT3McpToolDefinition("preview_type")?.labels);
-    expect(resolveT3McpToolDefinition("t3_thread_transfer", { action: "fork" })?.displayName).toBe(
-      resolveT3McpToolDefinition("t3_thread_fork")?.displayName,
-    );
+    expect(
+      resolveT3McpToolDefinition("bottega_thread_transfer", { action: "fork" })?.displayName,
+    ).toBe(resolveT3McpToolDefinition("bottega_thread_fork")?.displayName);
     expect(resolveT3McpToolDefinition("preview_act", { action: "unknown" })?.labels[2]).toBe(
       "Used",
     );
@@ -57,14 +57,14 @@ describe("resolveT3McpToolDefinition", () => {
 
 describe("resolveT3McpSummaryAction", () => {
   it("summarizes an action tool by the action each call ran", () => {
-    expect(resolveT3McpSummaryAction("mcp__bottega__t3_queue", { action: "list" })).toBe(
+    expect(resolveT3McpSummaryAction("mcp__bottega__bottega_queue", { action: "list" })).toBe(
       "queue-list",
     );
-    expect(resolveT3McpSummaryAction("t3_queue", { action: "edit" })).toBe("queue-edit");
-    expect(resolveT3McpSummaryAction("t3_thread_transfer", { action: "status" })).toBe(
+    expect(resolveT3McpSummaryAction("bottega_queue", { action: "edit" })).toBe("queue-edit");
+    expect(resolveT3McpSummaryAction("bottega_thread_transfer", { action: "status" })).toBe(
       "thread-transfers",
     );
-    expect(resolveT3McpSummaryAction("t3_thread_configure", {})).toBe("thread-configuration");
+    expect(resolveT3McpSummaryAction("bottega_thread_configure", {})).toBe("thread-configuration");
     expect(resolveT3McpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
       "schedule-update",
     );

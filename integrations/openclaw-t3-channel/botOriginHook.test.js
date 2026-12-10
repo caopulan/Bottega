@@ -8,9 +8,9 @@ const groupKey = `agent:main:t3:group:${"c".repeat(64)}`;
 
 NodeTest.test("injects host-authoritative botOrigin for Bottega launch and send tools", () => {
   for (const toolName of [
-    "t3_thread_launch",
-    "t3code__t3_thread_launch",
-    "mcp__t3code__t3_thread_send",
+    "bottega_thread_launch",
+    "t3code__bottega_thread_launch",
+    "mcp__t3code__bottega_thread_send",
     "t3code.t3ThreadLaunch",
     "t3code/t3ThreadSend",
   ]) {
@@ -29,7 +29,7 @@ NodeTest.test("injects host-authoritative botOrigin for Bottega launch and send 
 
   NodeAssert.deepEqual(
     injectBotOrigin(
-      { toolName: "t3_thread_launch", params: { title: "Project" } },
+      { toolName: "bottega_thread_launch", params: { title: "Project" } },
       { agentId: "main", sessionKey: projectKey },
     ),
     {
@@ -44,7 +44,7 @@ NodeTest.test("injects host-authoritative botOrigin for Bottega launch and send 
 NodeTest.test("overwrites model-supplied botOrigin with host session context", () => {
   const result = injectBotOrigin(
     {
-      toolName: "t3_thread_send",
+      toolName: "bottega_thread_send",
       params: {
         threadId: "thread-1",
         message: "Follow up",
@@ -62,14 +62,17 @@ NodeTest.test("overwrites model-supplied botOrigin with host session context", (
 NodeTest.test("skips collaboration rooms, internal OpenClaw sessions, and unrelated tools", () => {
   for (const [toolName, ctx] of [
     ["exec", { agentId: "main", sessionKey: chatKey }],
-    ["t3_thread_read", { agentId: "main", sessionKey: chatKey }],
-    ["t3_thread_launch", { agentId: "main", sessionKey: groupKey }],
-    ["t3_thread_launch", { agentId: "main", sessionKey: "agent:main:cron:job-1" }],
-    ["t3_thread_launch", { agentId: "main", sessionKey: "agent:main:subagent:sub-1" }],
-    ["t3_thread_launch", { agentId: "main", sessionKey: "agent:main:hook:abc" }],
-    ["t3_thread_launch", { agentId: "main", sessionKey: `agent:main:t3-skills-${"d".repeat(64)}` }],
-    ["t3_thread_launch", { agentId: "main", sessionKey: "agent:other:main" }],
-    ["t3_thread_launch", { agentId: "main", sessionKey: "" }],
+    ["bottega_thread_read", { agentId: "main", sessionKey: chatKey }],
+    ["bottega_thread_launch", { agentId: "main", sessionKey: groupKey }],
+    ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:main:cron:job-1" }],
+    ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:main:subagent:sub-1" }],
+    ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:main:hook:abc" }],
+    [
+      "bottega_thread_launch",
+      { agentId: "main", sessionKey: `agent:main:t3-skills-${"d".repeat(64)}` },
+    ],
+    ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:other:main" }],
+    ["bottega_thread_launch", { agentId: "main", sessionKey: "" }],
   ]) {
     NodeAssert.equal(injectBotOrigin({ toolName, params: { title: "Skip" } }, ctx), undefined);
   }

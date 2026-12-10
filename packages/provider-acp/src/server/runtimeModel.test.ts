@@ -1545,7 +1545,7 @@ describe("extractMcpToolCallIdentity", () => {
   });
 
   it("recovers T3 identity from Kiro's @-scoped titles", () => {
-    for (const tool of ["html_render", "t3_thread_read", "delegate_task"]) {
+    for (const tool of ["html_render", "bottega_thread_read", "delegate_task"]) {
       const toolCall = toolCallFromUpdate({
         sessionUpdate: "tool_call",
         toolCallId: "kiro-1",
@@ -1694,12 +1694,16 @@ describe("extractMcpToolCallIdentity", () => {
       kind: "other",
       title: "unrelated display title",
       status: "pending",
-      _meta: { toolName: "mcp::bottega::t3_thread_send", serverId: "bottega", provenance: "mcp" },
+      _meta: {
+        toolName: "mcp::bottega::bottega_thread_send",
+        serverId: "bottega",
+        provenance: "mcp",
+      },
     });
 
     expect(extractMcpToolCallIdentity(toolCall)).toEqual({
       server: "bottega",
-      tool: "t3_thread_send",
+      tool: "bottega_thread_send",
     });
   });
 

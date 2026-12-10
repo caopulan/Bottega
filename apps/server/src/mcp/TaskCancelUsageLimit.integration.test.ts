@@ -368,7 +368,7 @@ it.effect.each([
     }),
 );
 
-// A parent whose turn ended while its delegate keeps running, as t3_thread_list shows it.
+// A parent whose turn ended while its delegate keeps running, as bottega_thread_list shows it.
 const withListedDelegate = <A, E>(
   check: (input: {
     readonly service: OrchestratorMcpService.OrchestratorMcpService["Service"];
@@ -537,8 +537,8 @@ const withListedDelegate = <A, E>(
     }).pipe(Effect.provide(layerTest));
   });
 
-// The id t3_thread_list shows for a delegate must be one task_status and task_cancel take.
-it.effect("task_status takes the id t3_thread_list shows for a running delegate", () =>
+// The id bottega_thread_list shows for a delegate must be one task_status and task_cancel take.
+it.effect("task_status takes the id bottega_thread_list shows for a running delegate", () =>
   withListedDelegate(({ service, parentThreadId, listedTaskId, scopeOf }) =>
     Effect.gen(function* () {
       const status = yield* service

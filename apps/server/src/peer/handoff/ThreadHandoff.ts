@@ -260,7 +260,10 @@ const make = Effect.gen(function* () {
         >;
         readonly nextCursor: number | null;
       } = yield* forwarding
-        .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, { limit: 100, cursor })
+        .call(scope, ProjectToolkit.tools.bottega_project_list, environmentId, {
+          limit: 100,
+          cursor,
+        })
         .pipe(Effect.mapError(fromRemote));
       for (const { id, title, workspaceRoot, repositoryIdentity } of page.projects) {
         if (repositoryIdentity?.canonicalKey === key) {
@@ -341,7 +344,7 @@ const make = Effect.gen(function* () {
     packed: HandoffGit.HandoffPackage,
   ) {
     const prepared = yield* forwarding
-      .call(scope, AttachmentToolkit.tools.t3_attachment_prepare_upload, environmentId, {
+      .call(scope, AttachmentToolkit.tools.bottega_attachment_prepare_upload, environmentId, {
         upload: {
           type: "file",
           name: `${packed.snapshot.slice(0, 12)}.bundle`,
@@ -444,7 +447,7 @@ const make = Effect.gen(function* () {
         packed === undefined ? undefined : yield* upload(scope, handoff.environmentId, packed);
       const importThere = forwarding.call(
         scope,
-        ProjectToolkit.tools.t3_thread_import,
+        ProjectToolkit.tools.bottega_thread_import,
         handoff.environmentId,
         {
           source: {

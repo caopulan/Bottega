@@ -1010,7 +1010,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     const workspaceContext =
       workspaceInstructions === ""
         ? undefined
-        : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+        : { bottega_workspace: { kind: "application" as const, value: workspaceInstructions } };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
@@ -1712,7 +1712,7 @@ export const CODEX_THREAD_CONFIG = {
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 // Calls on this registration arrive as `bottega-direct.<tool>`; the shared tool presenter resolves that alias.
 const CODEX_T3_DIRECT_MCP_SERVER = "bottega-direct";
-const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"];
+const CODEX_DIRECT_ONLY_T3_TOOLS = ["bottega_thread_wait", "delegate_task"];
 
 /** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
 function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
@@ -1787,7 +1787,7 @@ function codexThreadRuntimeParams(input: {
             [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
               ...t3Server,
               // A move asks for user confirmation; surface it alongside the separate-task action.
-              enabled_tools: [...CODEX_DIRECT_ONLY_T3_TOOLS, "t3_thread_handoff"],
+              enabled_tools: [...CODEX_DIRECT_ONLY_T3_TOOLS, "bottega_thread_handoff"],
               omit_tools_from: ["code_mode", "deferred"],
             },
           }),

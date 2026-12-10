@@ -185,7 +185,7 @@ const make = Effect.gen(function* () {
           known = yield* peer
             .call({
               environmentId: agent.environmentId,
-              tool: "t3_collaboration_peer_roster",
+              tool: "bottega_collaboration_peer_roster",
               arguments: {},
               limits: { runtimeMode: "approval-required", interactionMode: "default" },
               success: DiscussionPeerRoster,
@@ -305,7 +305,7 @@ const make = Effect.gen(function* () {
           ? yield* updateChannel
           : yield* peer.call({
               environmentId: host,
-              tool: "t3_collaboration_peer_roster",
+              tool: "bottega_collaboration_peer_roster",
               arguments: {},
               limits: { runtimeMode: "approval-required", interactionMode: "default" },
               success: DiscussionPeerRoster,
@@ -358,7 +358,7 @@ const make = Effect.gen(function* () {
           ? yield* openClaw.stopDiscussion(target.bindingId, ref)
           : yield* peer.call({
               environmentId: target.environmentId,
-              tool: "t3_collaboration_peer_stop",
+              tool: "bottega_collaboration_peer_stop",
               arguments: { bindingId: target.bindingId, target: ref },
               limits: { runtimeMode: "approval-required", interactionMode: "default" },
               success: DiscussionStopReceipt,
@@ -1018,7 +1018,7 @@ const make = Effect.gen(function* () {
           : peer
               .call({
                 environmentId: recipient.agent.environmentId,
-                tool: "t3_collaboration_peer_discuss",
+                tool: "bottega_collaboration_peer_discuss",
                 arguments: { bindingId: recipient.agent.bindingId, discussion },
                 limits: { runtimeMode: "approval-required", interactionMode: "default" },
                 success: DiscussionResult,
@@ -1063,7 +1063,7 @@ const make = Effect.gen(function* () {
       : peer
           .call({
             environmentId: recipient.agent.environmentId,
-            tool: "t3_collaboration_peer_progress",
+            tool: "bottega_collaboration_peer_progress",
             arguments: { bindingId: recipient.agent.bindingId, target },
             limits: { runtimeMode: "approval-required", interactionMode: "default" },
             success: DiscussionPeerProgressResult,

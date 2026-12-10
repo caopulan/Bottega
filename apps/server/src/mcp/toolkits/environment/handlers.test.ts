@@ -137,7 +137,7 @@ it.effect("refuses a preferences update when the caller's turn ends while it wai
         .pipe(Effect.forkChild);
       yield* Deferred.await(held);
       const update = yield* toolkit
-        .handle("t3_environment_preferences_update", { newWorktreesStartFromOrigin: true })
+        .handle("bottega_environment_preferences_update", { newWorktreesStartFromOrigin: true })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.forkChild);
       yield* Deferred.await(checked);
       yield* Ref.update(caller, (shell) => ({ ...shell, activeRunId: null }));
@@ -164,18 +164,20 @@ it("keeps agent feedback out of the preferences agents read and write", () => {
     }),
   ).not.toHaveProperty("agentFeedback");
   expect(
-    Object.keys(EnvironmentToolkit.tools.t3_environment_preferences_update.parametersSchema.fields),
+    Object.keys(
+      EnvironmentToolkit.tools.bottega_environment_preferences_update.parametersSchema.fields,
+    ),
   ).not.toContain("agentFeedback");
 });
 
-it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
+it.effect("bottega_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");
   const clientRef = SecretRef.make("secret-ref:linear-client");
   let saved: ServerSettingsPatch | undefined;
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const result = yield* toolkit
-      .handle("t3_mcp_server_update", {
+      .handle("bottega_mcp_server_update", {
         name: "linear",
         server: {
           url: "https://mcp.linear.app/mcp",
@@ -234,11 +236,11 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
   );
 });
 
-it.effect("t3_mcp_server_update refuses to keep a secret across a change of transport", () =>
+it.effect("bottega_mcp_server_update refuses to keep a secret across a change of transport", () =>
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const result = yield* toolkit
-      .handle("t3_mcp_server_update", {
+      .handle("bottega_mcp_server_update", {
         name: "linear",
         server: { command: "linear-mcp", env: { Authorization: { stored: true } } },
       })
@@ -273,64 +275,71 @@ it.effect("t3_mcp_server_update refuses to keep a secret across a change of tran
   ),
 );
 
-it.effect("t3_mcp_server_update with projectId switches the environment's server there", () => {
-  const linear = {
-    enabled: true,
-    transport: {
-      type: "http" as const,
-      url: "https://mcp.linear.app/mcp",
-      headers: [{ name: "Authorization", value: "Bearer lin-secret", sensitive: true }],
-    },
-  };
-  let saved: unknown;
-  return Effect.gen(function* () {
-    const toolkit = yield* EnvironmentToolkit;
-    const result = yield* toolkit
-      .handle("t3_mcp_server_update", { projectId, name: "docs", server: { enabled: false } })
-      .pipe(Stream.unwrap, Stream.runCollect);
-
-    expect(saved).toEqual([projectId, "docs", { enabled: false }]);
-    expect(result.at(-1)?.result).toEqual({
-      servers: {
-        linear: {
-          enabled: true,
-          url: "https://mcp.linear.app/mcp",
-          headers: { Authorization: { stored: true } },
-        },
-        docs: { enabled: false },
+it.effect(
+  "bottega_mcp_server_update with projectId switches the environment's server there",
+  () => {
+    const linear = {
+      enabled: true,
+      transport: {
+        type: "http" as const,
+        url: "https://mcp.linear.app/mcp",
+        headers: [{ name: "Authorization", value: "Bearer lin-secret", sensitive: true }],
       },
-    });
-  }).pipe(
-    Effect.provide(
-      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-        Layer.provideMerge(
-          layerEnvironment({
-            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-            settings: {
-              ...DEFAULT_SERVER_SETTINGS,
-              mcpServers: {
-                docs: {
-                  enabled: true,
-                  transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+    };
+    let saved: unknown;
+    return Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const result = yield* toolkit
+        .handle("bottega_mcp_server_update", {
+          projectId,
+          name: "docs",
+          server: { enabled: false },
+        })
+        .pipe(Stream.unwrap, Stream.runCollect);
+
+      expect(saved).toEqual([projectId, "docs", { enabled: false }]);
+      expect(result.at(-1)?.result).toEqual({
+        servers: {
+          linear: {
+            enabled: true,
+            url: "https://mcp.linear.app/mcp",
+            headers: { Authorization: { stored: true } },
+          },
+          docs: { enabled: false },
+        },
+      });
+    }).pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+          Layer.provideMerge(
+            layerEnvironment({
+              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+              settings: {
+                ...DEFAULT_SERVER_SETTINGS,
+                mcpServers: {
+                  docs: {
+                    enabled: true,
+                    transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+                  },
+                },
+                projectSettingsOverrides: {
+                  [projectId]: { defaultAutoPull: false, mcpServers: { linear } },
                 },
               },
-              projectSettingsOverrides: {
-                [projectId]: { defaultAutoPull: false, mcpServers: { linear } },
-              },
-            },
-            updateProjectMcpServer: (id, name, server) =>
-              Effect.sync(() => {
-                saved = [id, name, server];
-                return {
-                  ...DEFAULT_SERVER_SETTINGS,
-                  projectSettingsOverrides: {
-                    [id]: { mcpServers: { linear, [name]: server! } },
-                  },
-                };
-              }),
-          }),
+              updateProjectMcpServer: (id, name, server) =>
+                Effect.sync(() => {
+                  saved = [id, name, server];
+                  return {
+                    ...DEFAULT_SERVER_SETTINGS,
+                    projectSettingsOverrides: {
+                      [id]: { mcpServers: { linear, [name]: server! } },
+                    },
+                  };
+                }),
+            }),
+          ),
         ),
       ),
-    ),
-  );
-});
+    );
+  },
+);

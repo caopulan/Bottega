@@ -246,7 +246,7 @@ is waiting on prevent automatic settlement. An open pull request does not preven
 settlement unless you turn on **Keep threads with a PR** in **Settings → Threads**,
 but an old closed or merged pull request does not settle work you
 resumed after it closed. Your own messages count as resuming, and so does a
-message an agent sends with `t3_thread_send` or `bottega thread send`. A turn that finished
+message an agent sends with `bottega_thread_send` or `bottega thread send`. A turn that finished
 background work or a pull request watch starts on its own does not.
 
 To keep one thread out of the settled shelf no matter how long it sits idle, open its menu,
@@ -358,7 +358,7 @@ with its history, attachments, model, workspace, and existing link. Its future
 turns are independent; the former parent's task keeps its result, and stopping
 the former parent no longer stops the promoted thread. On providers that resume
 their own conversations, the original provider conversation continues as well.
-An agent can request the same operation with `t3_thread_organize`, action
+An agent can request the same operation with `bottega_thread_organize`, action
 `promote`, and the child thread's ID. This applies to T3-delegated children in
 the same environment; tasks delegated through an environment link keep their
 linked ownership.

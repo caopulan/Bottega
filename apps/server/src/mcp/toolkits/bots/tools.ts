@@ -56,7 +56,7 @@ const peerCollaborationDependencies = [
   Threads.ThreadManagementService,
   CollaborationPeerRuntime,
 ];
-const CollaborationPeerRosterTool = Tool.make("t3_collaboration_peer_roster", {
+const CollaborationPeerRosterTool = Tool.make("bottega_collaboration_peer_roster", {
   description:
     "Return the native OpenClaw Agent roster for an authenticated linked environment's collaboration chat.",
   parameters: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
@@ -67,7 +67,7 @@ const CollaborationPeerRosterTool = Tool.make("t3_collaboration_peer_roster", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
-const CollaborationPeerDiscussTool = Tool.make("t3_collaboration_peer_discuss", {
+const CollaborationPeerDiscussTool = Tool.make("bottega_collaboration_peer_discuss", {
   description:
     "Deliver a tool-disabled discussion message from an authenticated linked Bottega environment. Returns native discussion text and an optional unapproved suggestion; cannot execute Worker instructions.",
   parameters: DiscussionPeerInput,
@@ -78,7 +78,7 @@ const CollaborationPeerDiscussTool = Tool.make("t3_collaboration_peer_discuss", 
 })
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
-const CollaborationPeerStopTool = Tool.make("t3_collaboration_peer_stop", {
+const CollaborationPeerStopTool = Tool.make("bottega_collaboration_peer_stop", {
   description: "Stop the originating linked environment’s exact active OpenClaw room delivery.",
   parameters: DiscussionPeerProgress,
   success: DiscussionStopReceipt,
@@ -86,7 +86,7 @@ const CollaborationPeerStopTool = Tool.make("t3_collaboration_peer_stop", {
   failureMode: "return",
   dependencies: peerCollaborationDependencies,
 }).annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
-const CollaborationPeerProgressTool = Tool.make("t3_collaboration_peer_progress", {
+const CollaborationPeerProgressTool = Tool.make("bottega_collaboration_peer_progress", {
   description:
     "Read the provisional reply of a discussion delivery admitted by this linked environment.",
   parameters: DiscussionPeerProgress,
@@ -102,7 +102,7 @@ const collaborationDependencies = [
   Threads.ThreadManagementService,
   CollaborationRuntime,
 ];
-const CollaborationReadTool = Tool.make("t3_collaboration_read", {
+const CollaborationReadTool = Tool.make("bottega_collaboration_read", {
   description:
     "Read the collaboration chat attached to this Worker, including participants, recent messages and proposed instructions. The chat is null if none is attached. Starts no work.",
   parameters: Schema.Struct({
@@ -115,9 +115,9 @@ const CollaborationReadTool = Tool.make("t3_collaboration_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const CollaborationPostTool = Tool.make("t3_collaboration_post", {
+const CollaborationPostTool = Tool.make("bottega_collaboration_post", {
   description:
-    "Post a message to this Worker's existing collaboration chat. Mention participant IDs from t3_collaboration_read for tool-disabled discussion. This does not start or approve a Worker turn.",
+    "Post a message to this Worker's existing collaboration chat. Mention participant IDs from bottega_collaboration_read for tool-disabled discussion. This does not start or approve a Worker turn.",
   parameters: CollaborationWorkerPost,
   success: CollaborationReceipt,
   failure: OrchestratorMcpFailure,
@@ -133,7 +133,7 @@ const openClawDependencies = [
 ];
 
 const openClawSourceFields = OpenClawAssignments.fields.items.value.fields;
-const OpenClawAssistantsTool = Tool.make("t3_openclaw_assistants", {
+const OpenClawAssistantsTool = Tool.make("bottega_openclaw_assistants", {
   description:
     "List the assistants on this project's connected OpenClaw Gateway before an explicit assignment. Filter by name or id with query.",
   parameters: Schema.Struct({
@@ -150,7 +150,7 @@ const OpenClawAssistantsTool = Tool.make("t3_openclaw_assistants", {
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const OpenClawAssignTool = Tool.make("t3_openclaw_assign", {
+const OpenClawAssignTool = Tool.make("bottega_openclaw_assign", {
   description:
     "Assign explicitly requested work to a listed OpenClaw assistant from this project thread. Reuse the same bindingId and requestId when retrying.",
   parameters: Schema.Struct({
@@ -167,7 +167,7 @@ const OpenClawAssignTool = Tool.make("t3_openclaw_assign", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const OpenClawResultsTool = Tool.make("t3_openclaw_results", {
+const OpenClawResultsTool = Tool.make("bottega_openclaw_results", {
   description:
     "Read this project thread's recent OpenClaw assignments, status and result previews. Pass an assignment id for a longer preview.",
   parameters: Schema.Struct({ id: Schema.optionalKey(openClawSourceFields.id) }),
@@ -189,13 +189,13 @@ const OpenClawResultsTool = Tool.make("t3_openclaw_results", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const OpenClawSessionsTool = Tool.make("t3_openclaw_sessions", {
+const OpenClawSessionsTool = Tool.make("bottega_openclaw_sessions", {
   description:
-    "List visible OpenClaw sessions (main, independent chats, and project sessions) for an assistant, plus this thread's originating OpenClaw session if any. Use before t3_openclaw_notify when targeting a specific bot session.",
+    "List visible OpenClaw sessions (main, independent chats, and project sessions) for an assistant, plus this thread's originating OpenClaw session if any. Use before bottega_openclaw_notify when targeting a specific bot session.",
   parameters: Schema.Struct({
     agentId: Schema.optionalKey(OpenClawAgentRef.fields.agentId).annotate({
       description:
-        "OpenClaw assistant id from t3_openclaw_assistants. Omit to list the originating assistant's sessions or all assistants' visible sessions.",
+        "OpenClaw assistant id from bottega_openclaw_assistants. Omit to list the originating assistant's sessions or all assistants' visible sessions.",
     }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
   }),
@@ -211,9 +211,9 @@ const OpenClawSessionsTool = Tool.make("t3_openclaw_sessions", {
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const OpenClawNotifyTool = Tool.make("t3_openclaw_notify", {
+const OpenClawNotifyTool = Tool.make("bottega_openclaw_notify", {
   description:
-    "Send a status update or completion report from this project thread back to an OpenClaw bot session. Omit agentId and sessionKey to reply to the OpenClaw session that started or messaged this thread; pass agentId (and optionally sessionKey from t3_openclaw_sessions) to target another bot or session. Reuse requestId when retrying.",
+    "Send a status update or completion report from this project thread back to an OpenClaw bot session. Omit agentId and sessionKey to reply to the OpenClaw session that started or messaged this thread; pass agentId (and optionally sessionKey from bottega_openclaw_sessions) to target another bot or session. Reuse requestId when retrying.",
   parameters: Schema.Struct({
     message: OpenClawInstruction.annotate({
       description: "Clear report of the result, blocker, or action needed.",
@@ -227,7 +227,7 @@ const OpenClawNotifyTool = Tool.make("t3_openclaw_notify", {
     }),
     sessionKey: Schema.optionalKey(OpenClawSessionRef.fields.sessionKey).annotate({
       description:
-        "Target OpenClaw sessionKey (from t3_openclaw_sessions). Omit to use this thread's originating session, or the named assistant's main session when agentId is provided.",
+        "Target OpenClaw sessionKey (from bottega_openclaw_sessions). Omit to use this thread's originating session, or the named assistant's main session when agentId is provided.",
     }),
     requestId: Schema.optionalKey(OpenClawAssign.fields.requestId).annotate({
       description: "Optional idempotency key to reuse when retrying.",

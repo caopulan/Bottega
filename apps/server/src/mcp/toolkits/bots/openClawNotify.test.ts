@@ -97,10 +97,10 @@ it.effect("lists visible sessions and replies to the recorded originating bot se
     const result = yield* Effect.gen(function* () {
       const toolkit = yield* BotToolkit;
       const listed = (yield* toolkit
-        .handle("t3_openclaw_sessions", { agentId: "main" })
+        .handle("bottega_openclaw_sessions", { agentId: "main" })
         .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
       const sent = (yield* toolkit
-        .handle("t3_openclaw_notify", {
+        .handle("bottega_openclaw_notify", {
           message: "任务已完成",
           status: "completed",
         })
@@ -143,13 +143,13 @@ it.effect(
       const outcome = yield* Effect.gen(function* () {
         const toolkit = yield* BotToolkit;
         const missing = (yield* toolkit
-          .handle("t3_openclaw_notify", {
+          .handle("bottega_openclaw_notify", {
             message: "无默认来源",
             status: "update",
           })
           .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
         const explicit = (yield* toolkit
-          .handle("t3_openclaw_notify", {
+          .handle("bottega_openclaw_notify", {
             agentId: "main",
             sessionKey: chatKey,
             message: "定向发往指定会话",

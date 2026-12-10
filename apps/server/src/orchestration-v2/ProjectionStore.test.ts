@@ -1838,7 +1838,7 @@ it.effect("SQL shells flag only an active turn blocked solely on Bottega thread 
       id: TurnItemId.make("item:thread-wait:active"),
       runId: run.id,
       type: "dynamic_tool" as const,
-      toolName: "mcp__t3_code__t3_thread_wait",
+      toolName: "mcp__t3_code__bottega_thread_wait",
       input: { threadId: "child-thread" },
       status: "running" as const,
     };
@@ -1852,7 +1852,7 @@ it.effect("SQL shells flag only an active turn blocked solely on Bottega thread 
     const foreign = {
       ...wait,
       id: TurnItemId.make("item:thread-wait:foreign"),
-      toolName: "weather.t3_thread_wait",
+      toolName: "weather.bottega_thread_wait",
     };
     yield* updateItem(foreign);
     yield* assertBlocked(false);

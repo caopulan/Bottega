@@ -64,7 +64,7 @@ const shared = {
     SecureRandom.SecureRandom,
   ],
 };
-const ProjectListTool = Tool.make("t3_project_list", {
+const ProjectListTool = Tool.make("bottega_project_list", {
   ...shared,
   description: "List projects. Pages can shift.",
   parameters: Schema.Struct({
@@ -79,7 +79,7 @@ const ProjectListTool = Tool.make("t3_project_list", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const ProjectReadTool = Tool.make("t3_project_read", {
+const ProjectReadTool = Tool.make("bottega_project_read", {
   ...shared,
   description: "Read one project: workspace and saved scripts.",
   parameters: Schema.Struct({
@@ -89,10 +89,10 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const ProjectCreateTool = Tool.make("t3_project_create", {
+const ProjectCreateTool = Tool.make("bottega_project_create", {
   ...shared,
   description:
-    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project still exists). Clone first with `t3_project_clone` if needed.",
+    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project still exists). Clone first with `bottega_project_clone` if needed.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreatePayload.fields,
@@ -101,7 +101,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
   success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
   dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
 }).annotate(Tool.Destructive, true);
-const ProjectUpdateTool = Tool.make("t3_project_update", {
+const ProjectUpdateTool = Tool.make("bottega_project_update", {
   ...shared,
   description: "Update one project's settings. Omitted fields are unchanged.",
   parameters: Schema.Struct({
@@ -110,7 +110,7 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     ...ProjectUpdatePayload.fields,
   }),
 }).annotate(Tool.Destructive, true);
-const ProjectMarkerTool = Tool.make("t3_project_sync_marker", {
+const ProjectMarkerTool = Tool.make("bottega_project_sync_marker", {
   ...shared,
   description:
     "Refresh or exclusively create the registered project's .bottega-sync UUID. Read the project for its current syncRevision.",
@@ -121,7 +121,7 @@ const ProjectMarkerTool = Tool.make("t3_project_sync_marker", {
   success: ProjectsSyncMarkerResult,
 }).annotate(Tool.Destructive, true);
 
-const ExternalSyncRulesTool = Tool.make("t3_external_sync_rules", {
+const ExternalSyncRulesTool = Tool.make("bottega_external_sync_rules", {
   ...shared,
   description:
     "Read this environment's external file sync rules, or change them at the revision you read. Use the same rule ID on each member environment.",
@@ -132,10 +132,10 @@ const ExternalSyncRulesTool = Tool.make("t3_external_sync_rules", {
   success: ExternalSyncRulesSettings,
 }).annotate(Tool.Destructive, true);
 
-const ProjectGroupSetTool = Tool.make("t3_project_group_set", {
+const ProjectGroupSetTool = Tool.make("bottega_project_group_set", {
   ...shared,
   description:
-    "Create, edit, or delete a sidebar project group and its logo (icon, emoji, monogram, or local image via `iconImagePath`). Call `t3_project_list` first to see project IDs and existing groups.",
+    "Create, edit, or delete a sidebar project group and its logo (icon, emoji, monogram, or local image via `iconImagePath`). Call `bottega_project_list` first to see project IDs and existing groups.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     groupId: Schema.optional(
@@ -178,7 +178,7 @@ const ProjectGroupSetTool = Tool.make("t3_project_group_set", {
     updatedProjectIds: Schema.Array(ProjectId),
   }),
 }).annotate(Tool.Destructive, true);
-const ProjectDeleteTool = Tool.make("t3_project_delete", {
+const ProjectDeleteTool = Tool.make("bottega_project_delete", {
   ...shared,
   description: "Delete one project. Nonempty needs `force: true`. Folder on disk stays.",
   parameters: Schema.Struct({
@@ -192,10 +192,10 @@ const ProjectDeleteTool = Tool.make("t3_project_delete", {
     ManagedProjectFolders.ManagedProjectFolders,
   ],
 }).annotate(Tool.Destructive, true);
-const ProjectCloneTool = Tool.make("t3_project_clone", {
+const ProjectCloneTool = Tool.make("bottega_project_clone", {
   ...shared,
   description:
-    "Clone a repository (`destinationPath` new or empty). Register after with `t3_project_create`, with the same `environmentId`.",
+    "Clone a repository (`destinationPath` new or empty). Register after with `bottega_project_create`, with the same `environmentId`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...SourceControlCloneRepositoryInput.fields,
@@ -208,10 +208,10 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
-const ThreadLaunchTool = Tool.make("t3_thread_launch", {
+const ThreadLaunchTool = Tool.make("bottega_thread_launch", {
   ...shared,
   description:
-    "Create a top-level thread in its workspace before starting. Task in `message`. Omit `projectId`, model and modes to inherit yours (outside a thread, pass `projectId` or `scratch`); modes cannot exceed yours. On error or lost reply, reuse `clientRequestId`. Follow it with `t3_thread_read` or `t3_thread_wait`. Mention it with its `link`.",
+    "Create a top-level thread in its workspace before starting. Task in `message`. Omit `projectId`, model and modes to inherit yours (outside a thread, pass `projectId` or `scratch`); modes cannot exceed yours. On error or lost reply, reuse `clientRequestId`. Follow it with `bottega_thread_read` or `bottega_thread_wait`. Mention it with its `link`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -246,7 +246,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
     outputSchema: Schema.optional(
       Schema.Record(Schema.String, Schema.Json).annotate({
-        description: "As in `t3_thread_send`. Needs `message`.",
+        description: "As in `bottega_thread_send`. Needs `message`.",
       }),
     ),
     botOrigin: Schema.optional(
@@ -286,7 +286,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
-const ThreadImportTool = Tool.make("t3_thread_import", {
+const ThreadImportTool = Tool.make("bottega_thread_import", {
   ...shared,
   description:
     "Create a thread here that continues a conversation handed off from another Bottega environment. `messages` become its history; `continuationPrompt` starts its first run. A retry with the same `source` returns the same thread.",

@@ -57,13 +57,13 @@ it("advertises only string enum values, which Gemini requires", () => {
       else collect(value);
     }
   };
-  collect(advertisedJsonSchema(ThemeToolkit.tools.t3_theme_set));
+  collect(advertisedJsonSchema(ThemeToolkit.tools.bottega_theme_set));
 
   expect(enumValues.filter((value) => typeof value !== "string")).toEqual([]);
 });
 
 it("merges nullable tagged unions in project group icon schemas", () => {
-  const updateSchema = advertisedJsonSchema(ProjectToolkit.tools.t3_project_update) as {
+  const updateSchema = advertisedJsonSchema(ProjectToolkit.tools.bottega_project_update) as {
     properties: {
       customGroup: {
         properties: {
@@ -82,7 +82,7 @@ it("merges nullable tagged unions in project group icon schemas", () => {
   ]);
   expect(iconBranches?.[1]).toEqual({ type: "null" });
 
-  const groupSetSchema = advertisedJsonSchema(ProjectToolkit.tools.t3_project_group_set) as {
+  const groupSetSchema = advertisedJsonSchema(ProjectToolkit.tools.bottega_project_group_set) as {
     properties: {
       icon: unknown;
     };
@@ -97,20 +97,20 @@ it("merges nullable tagged unions in project group icon schemas", () => {
 
 it("advertises object inputs only for collaboration messaging and exposes no proposal decision tool", () => {
   const collaborationTools = Object.values(BotToolkit.tools).filter((tool) =>
-    tool.name.startsWith("t3_collaboration_"),
+    tool.name.startsWith("bottega_collaboration_"),
   );
   expect(collaborationTools.map((tool) => tool.name).sort()).toEqual([
-    "t3_collaboration_peer_discuss",
-    "t3_collaboration_peer_progress",
-    "t3_collaboration_peer_roster",
-    "t3_collaboration_peer_stop",
-    "t3_collaboration_post",
-    "t3_collaboration_read",
+    "bottega_collaboration_peer_discuss",
+    "bottega_collaboration_peer_progress",
+    "bottega_collaboration_peer_roster",
+    "bottega_collaboration_peer_stop",
+    "bottega_collaboration_post",
+    "bottega_collaboration_read",
   ]);
   for (const tool of collaborationTools) {
     expect(advertisedJsonSchema(tool)).toMatchObject({ type: "object" });
   }
-  for (const toolName of ["t3_openclaw_sessions", "t3_openclaw_notify"] as const) {
+  for (const toolName of ["bottega_openclaw_sessions", "bottega_openclaw_notify"] as const) {
     expect(advertisedJsonSchema(BotToolkit.tools[toolName])).toMatchObject({ type: "object" });
   }
 });

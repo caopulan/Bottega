@@ -173,7 +173,7 @@ describe("orchestration V2 wire projection", () => {
     };
     const item = {
       ...base,
-      toolName: "mcp__bottega__t3_thread_read",
+      toolName: "mcp__bottega__bottega_thread_read",
       output: [{ type: "text", text: JSON.stringify({ thread, items: ["x".repeat(24_000)] }) }],
     };
     expect(projectTurnItemForWire(item)).toEqual({

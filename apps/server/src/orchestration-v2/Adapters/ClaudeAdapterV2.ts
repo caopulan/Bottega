@@ -2507,12 +2507,12 @@ function splitClaudeSleepTimerSteps(tail: string): string[] | undefined {
 }
 
 // Claude Code defers most MCP tools behind ToolSearch, and the system prompt tells it when
-// to reach for t3_background_wait.
+// to reach for bottega_background_wait.
 const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
 
 ### Background work you wait on
 
-To wait for a background command or Monitor you started (tests, a build), call \`t3_background_wait\` with \`taskIds: ["<id>"]\` before ending your turn. Do not mark work you leave running, or PRs. Load deferred tools with ToolSearch first.
+To wait for a background command or Monitor you started (tests, a build), call \`bottega_background_wait\` with \`taskIds: ["<id>"]\` before ending your turn. Do not mark work you leave running, or PRs. Load deferred tools with ToolSearch first.
 `;
 
 // Claude 5.1+ returns text written before a tool call as a progress update, which the API
@@ -2837,23 +2837,23 @@ export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__bottega__*";
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__bottega__orchestrator_capabilities",
   "mcp__bottega__list_scheduled_tasks",
-  "mcp__bottega__t3_background_wait",
-  "mcp__bottega__t3_thread_list",
-  "mcp__bottega__t3_thread_wait",
-  "mcp__bottega__t3_worktree_status",
-  "mcp__bottega__t3_worktree_list",
-  "mcp__bottega__t3_project_list",
-  "mcp__bottega__t3_project_read",
-  "mcp__bottega__t3_thread_search",
-  "mcp__bottega__t3_preview_list",
-  "mcp__bottega__t3_environment_read",
-  "mcp__bottega__t3_environment_links",
-  "mcp__bottega__t3_mcp_servers_read",
-  "mcp__bottega__t3_theme_read",
+  "mcp__bottega__bottega_background_wait",
+  "mcp__bottega__bottega_thread_list",
+  "mcp__bottega__bottega_thread_wait",
+  "mcp__bottega__bottega_worktree_status",
+  "mcp__bottega__bottega_worktree_list",
+  "mcp__bottega__bottega_project_list",
+  "mcp__bottega__bottega_project_read",
+  "mcp__bottega__bottega_thread_search",
+  "mcp__bottega__bottega_preview_list",
+  "mcp__bottega__bottega_environment_read",
+  "mcp__bottega__bottega_environment_links",
+  "mcp__bottega__bottega_mcp_servers_read",
+  "mcp__bottega__bottega_theme_read",
   "mcp__bottega__html_preview",
   "mcp__bottega__html_render",
   "mcp__bottega__send_to_user",
-  "mcp__bottega__t3_submit_output",
+  "mcp__bottega__bottega_submit_output",
 ];
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
