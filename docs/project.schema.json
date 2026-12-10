@@ -52,7 +52,7 @@
     },
     "worktreeSparsePatternsPath": {
       "type": "string",
-      "description": "Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. \".t3/sparse-checkout\"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything.",
+      "description": "Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. \".bottega/sparse-checkout\"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything.",
       "minLength": 1,
       "maxLength": 512
     },
@@ -112,5 +112,5 @@
   },
   "additionalProperties": false,
   "title": "Bottega project file",
-  "description": "Checked-in project configuration for Bottega (t3.json at the repository root). See https://bottega.renaissancemind.ai for documentation."
+  "description": "Checked-in project configuration for Bottega (bottega.json at the repository root). See https://bottega.renaissancemind.ai for documentation."
 }

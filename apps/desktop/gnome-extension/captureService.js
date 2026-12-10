@@ -1,6 +1,6 @@
 export const CLIENT_NAMES = [
-  "ai.renaissancemind.bottega.T3Code.SnapShot",
-  "ai.renaissancemind.bottega.T3Code.Development.SnapShot",
+  "ai.renaissancemind.bottega.SnapShot",
+  "ai.renaissancemind.bottega.Development.SnapShot",
 ];
 
 export function isWaylandSession(meta) {

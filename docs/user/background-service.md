@@ -39,7 +39,7 @@ installing one.
 
 `bottega uninstall` removes the background service, the `bottega` launcher, and the
 downloaded versions after showing you the list and asking once. Your projects,
-threads, and settings under `~/.t3/userdata` are kept, along with `service.env`
+threads, and settings under `~/.bottega/userdata` are kept, along with `service.env`
 under Bottega home. Pass `--yes` from a script.
 
 ## Local network access

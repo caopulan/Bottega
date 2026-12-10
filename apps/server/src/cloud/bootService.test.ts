@@ -106,9 +106,9 @@ it("reads the served Bottega home and log back out of a rendered unit, plist, or
 
 it("protects the server unit from agents under CPU and memory pressure", () => {
   const unit = BootService.renderBootServiceUnit({
-    program: ["/home/theo/.t3/runtime/versions/1.2.3/bottega", "__service-launcher"],
+    program: ["/home/theo/.bottega/runtime/versions/1.2.3/bottega", "__service-launcher"],
     baseDir: "/home/theo/.t3",
-    logPath: "/home/theo/.t3/userdata/logs/boot-service.log",
+    logPath: "/home/theo/.bottega/userdata/logs/boot-service.log",
     unitPath: "/home/theo/.config/systemd/user/t3code.service",
   });
   const service = unit.slice(unit.indexOf("[Service]"), unit.indexOf("[Install]"));

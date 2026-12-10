@@ -5,7 +5,7 @@ import { ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
 import { ProjectScriptIcon } from "./project.ts";
 import type { ProjectScopedServerSettingKey, ServerSettings } from "./settings.ts";
 
-export const T3_PROJECT_FILE_NAME = "t3.json";
+export const T3_PROJECT_FILE_NAME = "bottega.json";
 
 export const T3_PROJECT_FILE_SCHEMA_URL =
   "https://raw.githubusercontent.com/caopulan/bottega/main/docs/project.schema.json";
@@ -137,7 +137,7 @@ export const T3ProjectFile = Schema.Struct({
     trimmedNonEmpty(
       {
         description:
-          'Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. ".t3/sparse-checkout"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything.',
+          'Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. ".bottega/sparse-checkout"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything.',
       },
       T3_PROJECT_FILE_PATH_MAX_LENGTH,
     ),
@@ -152,11 +152,11 @@ export const T3ProjectFile = Schema.Struct({
 }).annotate({
   title: "Bottega project file",
   description:
-    "Checked-in project configuration for Bottega (t3.json at the repository root). See https://bottega.renaissancemind.ai for documentation.",
+    "Checked-in project configuration for Bottega (bottega.json at the repository root). See https://bottega.renaissancemind.ai for documentation.",
 });
 export type T3ProjectFile = typeof T3ProjectFile.Type;
 
-/** Keys must be nullable in ServerSettings so both environment and project overrides can inherit t3.json. */
+/** Keys must be nullable in ServerSettings so both environment and project overrides can inherit bottega.json. */
 export const PROJECT_FILE_BACKED_SETTINGS = {
   defaultThreadEnvMode: { field: "defaultThreadEnvMode", builtIn: "local" },
   worktreeSubmodules: { field: "worktreeSubmodules", builtIn: "recursive" },

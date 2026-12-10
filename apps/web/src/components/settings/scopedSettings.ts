@@ -234,8 +234,8 @@ export function scopedSettingsSource(
     ? "mixed"
     : sources.has("project")
       ? "project"
-      : sources.has("t3.json")
-        ? "t3.json"
+      : sources.has("bottega.json")
+        ? "bottega.json"
         : "environment";
 }
 

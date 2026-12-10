@@ -2095,7 +2095,7 @@ function OpenCommandPaletteDialog(props: {
         "grouping",
         "checkout",
         "remove",
-        "t3.json",
+        "bottega.json",
       ],
       title: gt("Project settings"),
       description: contextualProjectGroup.displayName,

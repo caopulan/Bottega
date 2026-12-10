@@ -163,8 +163,8 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       yield* fs.symlink(npmLauncher, path.join(prefix, "bin/bottega"));
       expect(
         yield* rootCommand({
-          node: "/home/theo/.t3/runtime/versions/1.0.0/bottega",
-          entry: "/home/theo/.t3/runtime/versions/1.0.0/bottega",
+          node: "/home/theo/.bottega/runtime/versions/1.0.0/bottega",
+          entry: "/home/theo/.bottega/runtime/versions/1.0.0/bottega",
           executable: true,
           path: path.join(prefix, "bin"),
           env: { T3CODE_NPM_LAUNCHER_PATH: npmLauncher },

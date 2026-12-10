@@ -136,7 +136,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))(
                 installedBaseDir: "/home/me/.t3",
                 ...(++reads >= input.otherFromRead ? { otherBaseDir: "/home/me/.t3" } : {}),
                 unitPath: "/home/me/.config/systemd/user/t3code.service",
-                logPath: "/home/me/.t3/userdata/logs/boot-service.log",
+                logPath: "/home/me/.bottega/userdata/logs/boot-service.log",
               })),
               withStopped: (operation) => operation,
               restart: Effect.die("unexpected restart"),
