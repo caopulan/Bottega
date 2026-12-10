@@ -82,7 +82,7 @@ const makeLayerRoutes = (
   ).pipe(
     Layer.provide(
       ConfigProvider.layer(
-        ConfigProvider.fromEnv({ env: { T3CODE_HOSTED_APP_URL: "https://app.example.org" } }),
+        ConfigProvider.fromEnv({ env: { BOTTEGA_HOSTED_APP_URL: "https://app.example.org" } }),
       ),
     ),
     Layer.provideMerge(layerEnvironmentAuth),

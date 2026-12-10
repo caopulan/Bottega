@@ -214,7 +214,7 @@ const command = Effect.fn("nativeClient.command")(function* (
         ...(sdk ? { ANDROID_HOME: sdk } : {}),
         APP_VARIANT: "development",
         MOBILE_VERSION_POLICY: "appVersion",
-        T3CODE_IOS_PERSONAL_TEAM: "0",
+        BOTTEGA_IOS_PERSONAL_TEAM: "0",
         CI: "1",
         EXPO_NO_GIT_STATUS: "1",
         // macOS tar otherwise adds AppleDouble entries that change the extracted bundle.
@@ -287,12 +287,12 @@ const fingerprint = Effect.fn("nativeClient.fingerprint")(function* (platform: N
     "--eval",
     // Same hash on every machine: generated native projects and the config's `extra` (env-specific
     // values a dev client reads from Metro) stay out, so a Mac and a Linux VM share builds.
-    `const f = require('expo/fingerprint'); f.createFingerprintAsync(process.cwd(), { platforms: [process.argv[1]], silent: true, ignorePaths: ['android/**', 'ios/**'], sourceSkips: f.DEFAULT_SOURCE_SKIPS | f.SourceSkips.ExpoConfigExtraSection }).then(fp => console.log('T3_NATIVE_FINGERPRINT=' + fp.hash)).catch(e => { console.error(e); process.exitCode = 1; });`,
+    `const f = require('expo/fingerprint'); f.createFingerprintAsync(process.cwd(), { platforms: [process.argv[1]], silent: true, ignorePaths: ['android/**', 'ios/**'], sourceSkips: f.DEFAULT_SOURCE_SKIPS | f.SourceSkips.ExpoConfigExtraSection }).then(fp => console.log('BOTTEGA_NATIVE_FINGERPRINT=' + fp.hash)).catch(e => { console.error(e); process.exitCode = 1; });`,
     platform,
   ]);
   const hash = output
     .split("\n")
-    .find((line) => line.startsWith("T3_NATIVE_FINGERPRINT="))
+    .find((line) => line.startsWith("BOTTEGA_NATIVE_FINGERPRINT="))
     ?.split("=")[1];
   if (!hash || !/^[a-f0-9]{40,64}$/.test(hash))
     return yield* new NativeClientError({ message: "Expo did not return a native fingerprint." });
@@ -497,7 +497,7 @@ interface RemoteCache {
 const remoteCache = Effect.fn("nativeClient.remoteCache")(
   function* (home: string) {
     const environment = yield* HostProcess.Environment;
-    if (environment.T3_NATIVE_CLIENT_CACHE === "off") return null;
+    if (environment.BOTTEGA_NATIVE_CLIENT_CACHE === "off") return null;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { endpoint } = yield* decodeEndpoint(
@@ -580,7 +580,7 @@ const download = Effect.fn("nativeClient.download")(function* (
   );
   if (response.status === 404) return false;
   yield* HttpClientResponse.filterStatusOk(response);
-  const expected = response.headers["x-t3-digest"] ?? "";
+  const expected = response.headers["x-bottega-digest"] ?? "";
   if (!/^[a-f0-9]{64}$/.test(expected))
     return yield* new NativeClientError({ message: "Cached native client has no digest." });
   yield* Console.error(`Downloading native client ${key} from the shared cache...`);
@@ -602,7 +602,7 @@ const download = Effect.fn("nativeClient.download")(function* (
     if ((yield* hashBundle(staging)) !== expected)
       return yield* new NativeClientError({ message: "Cached native client failed verification." });
     yield* publish(staging, target);
-    const buildMs = Number(response.headers["x-t3-build-ms"] ?? 0);
+    const buildMs = Number(response.headers["x-bottega-build-ms"] ?? 0);
     yield* writeBuildMs(target, Number.isSafeInteger(buildMs) ? buildMs : 0);
     return true;
   }).pipe(
@@ -623,8 +623,8 @@ const upload = Effect.fn("nativeClient.upload")(function* (
   const created = yield* client
     .execute(
       authorized(remote, HttpClientRequest.post(`${remote.url}/${key}/uploads`)).pipe(
-        HttpClientRequest.setHeader("x-t3-digest", yield* hashBundle(artifact)),
-        HttpClientRequest.setHeader("x-t3-build-ms", String(yield* readBuildMs(artifact))),
+        HttpClientRequest.setHeader("x-bottega-digest", yield* hashBundle(artifact)),
+        HttpClientRequest.setHeader("x-bottega-build-ms", String(yield* readBuildMs(artifact))),
       ),
     )
     .pipe(
@@ -866,7 +866,7 @@ export type NativeBuildMode = "default" | "local" | "remote";
 
 /**
  * `remote` never builds on this machine: a cache miss goes to Blacksmith or fails. The marker
- * wins over `T3_NATIVE_CLIENT_BUILD=local`, so an agent cannot opt a constrained host back in.
+ * wins over `BOTTEGA_NATIVE_CLIENT_BUILD=local`, so an agent cannot opt a constrained host back in.
  */
 export const nativeBuildMode = Effect.fn("nativeClient.buildMode")(function* (home: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -879,9 +879,9 @@ export const nativeBuildMode = Effect.fn("nativeClient.buildMode")(function* (ho
       mode: "remote" as const,
       reason: marker ? `~/${remoteOnlyMarker} exists` : `could not check ~/${remoteOnlyMarker}`,
     };
-  const requested = (yield* HostProcess.Environment).T3_NATIVE_CLIENT_BUILD;
+  const requested = (yield* HostProcess.Environment).BOTTEGA_NATIVE_CLIENT_BUILD;
   if (requested === "local" || requested === "remote")
-    return { mode: requested, reason: `T3_NATIVE_CLIENT_BUILD=${requested}` };
+    return { mode: requested, reason: `BOTTEGA_NATIVE_CLIENT_BUILD=${requested}` };
   return { mode: "default" as const, reason: "" };
 });
 
@@ -944,7 +944,7 @@ const buildOnBlacksmith = Effect.fn("nativeClient.buildOnBlacksmith")(
       yield* Console.error("gh is not installed, so Blacksmith cannot build this client.");
       return false;
     }
-    const repository = environment.T3_NATIVE_CLIENT_REPOSITORY ?? "caopulan/bottega";
+    const repository = environment.BOTTEGA_NATIVE_CLIENT_REPOSITORY ?? "caopulan/bottega";
     const { repo } = yield* roots;
     const sha = yield* command("git", ["rev-parse", "HEAD"], false, repo);
     const pushed = yield* command(
@@ -1103,7 +1103,7 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
         ...(remote
           ? []
           : [
-              "  - Log in with bash infra/task-cache/install.sh, and do not set T3_NATIVE_CLIENT_CACHE=off",
+              "  - Log in with bash infra/task-cache/install.sh, and do not set BOTTEGA_NATIVE_CLIENT_CACHE=off",
             ]),
         "  - Push HEAD, including its native changes, to GitHub and run this again",
         `  - Check that gh is logged in and may run ${buildWorkflow} on GitHub`,
@@ -1118,9 +1118,9 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
   yield* build(platform, abi, directory, fingerprint);
   yield* writeBuildMs(directory, (yield* Clock.currentTimeMillis) - started);
   yield* prune(path.dirname(directory), fingerprint);
-  if (remote && (yield* HostProcess.Environment).T3_NATIVE_CLIENT_CACHE !== "read") {
+  if (remote && (yield* HostProcess.Environment).BOTTEGA_NATIVE_CLIENT_CACHE !== "read") {
     // The Blacksmith workflow exists to share the client: there a failed upload fails the run.
-    const required = (yield* HostProcess.Environment).T3_NATIVE_CLIENT_SHARE === "required";
+    const required = (yield* HostProcess.Environment).BOTTEGA_NATIVE_CLIENT_SHARE === "required";
     yield* upload(remote, platform, key, directory).pipe(
       Effect.catch((error) =>
         required
@@ -1189,7 +1189,7 @@ const reportTelemetry = Effect.fn("nativeClient.reportTelemetry")(
       Effect.orElseSucceed(() => ""),
     );
     const host =
-      environment.T3_TASK_CACHE_HOST ||
+      environment.BOTTEGA_TASK_CACHE_HOST ||
       machine ||
       (environment.GITHUB_ACTIONS === "true"
         ? `${environment.RUNNER_ENVIRONMENT || "github"}/${environment.RUNNER_OS}/${environment.RUNNER_ARCH}`
@@ -1499,7 +1499,10 @@ const main = Command.make(
     const stamp = DateTime.formatIso(DateTime.makeUnsafe(started)).replaceAll(":", "-");
     const log = path.join(logs, `${stamp}-${platform}.log`);
     const result = yield* ensureClient(operations).pipe(
-      Effect.provideService(BuildLog, environment.T3_NATIVE_CLIENT_VERBOSE === "1" ? null : log),
+      Effect.provideService(
+        BuildLog,
+        environment.BOTTEGA_NATIVE_CLIENT_VERBOSE === "1" ? null : log,
+      ),
       Effect.tapError(() => reportTelemetry(home, task, "failed", 0)),
     );
     if (result.installed && result.source)

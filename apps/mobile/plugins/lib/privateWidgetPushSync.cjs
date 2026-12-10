@@ -3,7 +3,7 @@
 const TARGET_NAME = "ExpoWidgetsTarget";
 const REMOTE_SYNC_SWIFT_FILE = "T3WidgetRemoteSync.swift";
 
-const T3_WIDGET_REMOTE_SYNC_SWIFT = `import Foundation
+const BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT = `import Foundation
 import Security
 import SwiftUI
 import WidgetKit
@@ -646,7 +646,7 @@ function addWidgetSwiftSourceFile(
 module.exports = {
   TARGET_NAME,
   REMOTE_SYNC_SWIFT_FILE,
-  T3_WIDGET_REMOTE_SYNC_SWIFT,
+  BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT,
   patchWorkspaceStatusSwift,
   patchSubscriptionUsageSwift,
   addWidgetSwiftSourceFile,

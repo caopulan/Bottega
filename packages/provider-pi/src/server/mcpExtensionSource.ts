@@ -1,13 +1,13 @@
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@renaissancemind/provider-core/server/orchestrationInstructions";
+import { BOTTEGA_CODE_ORCHESTRATION_INSTRUCTIONS } from "@renaissancemind/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@renaissancemind/provider-core/server/runtimeInstructions";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
-export const T3_MCP_URL_ENV = "T3_MCP_URL";
-export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
-export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
-export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+export const BOTTEGA_MCP_URL_ENV = "BOTTEGA_MCP_URL";
+export const BOTTEGA_MCP_BEARER_ENV = "BOTTEGA_MCP_BEARER_TOKEN";
+export const BOTTEGA_PI_RUNTIME_MODE_ENV = "BOTTEGA_PI_RUNTIME_MODE";
+export const BOTTEGA_PI_MCP_EXTENSION_PATH_ENV = "BOTTEGA_PI_MCP_EXTENSION_PATH";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -22,11 +22,11 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { Type } from "typebox";
 
-const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
-const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
-const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
-const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
-const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
+const URL_ENV = ${JSON.stringify(BOTTEGA_MCP_URL_ENV)};
+const TOKEN_ENV = ${JSON.stringify(BOTTEGA_MCP_BEARER_ENV)};
+const RUNTIME_MODE_ENV = ${JSON.stringify(BOTTEGA_PI_RUNTIME_MODE_ENV)};
+const EXTENSION_PATH_ENV = ${JSON.stringify(BOTTEGA_PI_MCP_EXTENSION_PATH_ENV)};
+const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(BOTTEGA_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PROTOCOL = "2025-06-18";
@@ -456,7 +456,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   if (endpoint === undefined || token === undefined) {
     pi.on("session_start", async (_event, ctx) => {
       ctx.ui.notify(
-        "bottega MCP unavailable: T3_MCP_URL or T3_MCP_BEARER_TOKEN is missing.",
+        "bottega MCP unavailable: BOTTEGA_MCP_URL or BOTTEGA_MCP_BEARER_TOKEN is missing.",
         "warning",
       );
     });

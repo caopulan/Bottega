@@ -367,7 +367,7 @@ describe("CodexAdapterV2 native protocol logging", () => {
             payload: {
               id: requestId,
               method: "thread/start",
-              params: { config: { "shell_environment_policy.set.T3CODE_THREAD_ID": appThreadId } },
+              params: { config: { "shell_environment_policy.set.BOTTEGA_THREAD_ID": appThreadId } },
             },
           });
           yield* protocolLogger({
@@ -612,10 +612,11 @@ const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy
   interactionMode: "default",
   cwd: "/workspace",
 });
-const T3_THREAD_ENV_KEY = "shell_environment_policy.set.T3CODE_THREAD_ID";
+const BOTTEGA_THREAD_ENV_KEY = "shell_environment_policy.set.BOTTEGA_THREAD_ID";
 const threadEnvOf = (params: unknown) =>
-  Predicate.hasProperty(params, "config") && Predicate.hasProperty(params.config, T3_THREAD_ENV_KEY)
-    ? params.config[T3_THREAD_ENV_KEY]
+  Predicate.hasProperty(params, "config") &&
+  Predicate.hasProperty(params.config, BOTTEGA_THREAD_ENV_KEY)
+    ? params.config[BOTTEGA_THREAD_ENV_KEY]
     : undefined;
 
 const CODEX_TEST_THREAD_TITLE = "Codex continuation test";
@@ -1194,7 +1195,7 @@ describe("CodexAdapterV2 process exit", () => {
     const stoppedUnits: Array<string> = [];
     const agentScope: AgentScopeShape = {
       wrap: ({ command, args }) =>
-        Effect.succeed({ command, args, unit: "t3code-codex-test.scope" }),
+        Effect.succeed({ command, args, unit: "bottega-codex-test.scope" }),
       oomKilled: () => Effect.succeed(false),
       stop: (unit) => Effect.sync(() => void stoppedUnits.push(unit)),
       kill: () => Effect.succeed(false),
@@ -1245,7 +1246,7 @@ describe("CodexAdapterV2 process exit", () => {
         }),
       );
       // A daemon the agent detached with setsid stays in this scope after the app-server exits.
-      assert.deepStrictEqual(stoppedUnits, ["t3code-codex-test.scope"]);
+      assert.deepStrictEqual(stoppedUnits, ["bottega-codex-test.scope"]);
     }).pipe(Effect.provide(factoryLayer), Effect.provideService(AgentScope, agentScope));
   });
 });
@@ -2977,8 +2978,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "tools.update_plan.enabled": true,
             mcp_optional_startup_grace_ms: 10_000,
             "features.concurrent_reasoning_summaries": true,
-            "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
-            "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
+            "shell_environment_policy.set.BOTTEGA_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.envprobe.env.BOTTEGA_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.bottega": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,

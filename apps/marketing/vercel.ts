@@ -29,7 +29,7 @@ export const config: VercelConfig = {
   redirects: [
     {
       source: "/app",
-      destination: process.env.T3CODE_WEB_ROUTER_URL || "/download",
+      destination: process.env.BOTTEGA_WEB_ROUTER_URL || "/download",
       permanent: true,
     },
     // One QR code in the desktop app serves both stores. iPadOS reports a Mac, so it gets /download.

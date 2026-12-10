@@ -96,7 +96,7 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
     onNone: () =>
       m(
         msg(
-          "Another Bottega server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `bottega update`. If the older launcher cannot update, run `bottega service uninstall` and optionally reinstall with `bottega service install` from a current CLI. Use `npx @renaissancemind/bottega@latest` if `bottega` is missing or outdated, and pass `--base-dir` with the service's Bottega home to each command. Then reopen Bottega. You can also set a separate T3CODE_HOME and pair with the running server.",
+          "Another Bottega server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `bottega update`. If the older launcher cannot update, run `bottega service uninstall` and optionally reinstall with `bottega service install` from a current CLI. Use `npx @renaissancemind/bottega@latest` if `bottega` is missing or outdated, and pass `--base-dir` with the service's Bottega home to each command. Then reopen Bottega. You can also set a separate BOTTEGA_HOME and pair with the running server.",
         ),
       ),
     onSome: (owner) => {
@@ -109,13 +109,13 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
         return owner.serverVersion
           ? m(
               msg(
-                "The Bottega background service is using this Bottega home (PID {pid}, port {port}, version {version}). Stop it with `bottega service uninstall`, passing `--base-dir` with this Bottega home, and reopen Bottega. You can also set a separate T3CODE_HOME and pair with the running server.",
+                "The Bottega background service is using this Bottega home (PID {pid}, port {port}, version {version}). Stop it with `bottega service uninstall`, passing `--base-dir` with this Bottega home, and reopen Bottega. You can also set a separate BOTTEGA_HOME and pair with the running server.",
               ),
               variables,
             )
           : m(
               msg(
-                "The Bottega background service is using this Bottega home (PID {pid}, port {port}). Stop it with `bottega service uninstall`, passing `--base-dir` with this Bottega home, and reopen Bottega. You can also set a separate T3CODE_HOME and pair with the running server.",
+                "The Bottega background service is using this Bottega home (PID {pid}, port {port}). Stop it with `bottega service uninstall`, passing `--base-dir` with this Bottega home, and reopen Bottega. You can also set a separate BOTTEGA_HOME and pair with the running server.",
               ),
               variables,
             );
@@ -123,13 +123,13 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
       return owner.serverVersion
         ? m(
             msg(
-              "Another Bottega server (for example `bottega serve`, or one started over SSH) is using this Bottega home (PID {pid}, port {port}, version {version}). If a Bottega app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Bottega. You can also set a separate T3CODE_HOME and pair with the running server.",
+              "Another Bottega server (for example `bottega serve`, or one started over SSH) is using this Bottega home (PID {pid}, port {port}, version {version}). If a Bottega app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Bottega. You can also set a separate BOTTEGA_HOME and pair with the running server.",
             ),
             variables,
           )
         : m(
             msg(
-              "Another Bottega server (for example `bottega serve`, or one started over SSH) is using this Bottega home (PID {pid}, port {port}). If a Bottega app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Bottega. You can also set a separate T3CODE_HOME and pair with the running server.",
+              "Another Bottega server (for example `bottega serve`, or one started over SSH) is using this Bottega home (PID {pid}, port {port}). If a Bottega app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Bottega. You can also set a separate BOTTEGA_HOME and pair with the running server.",
             ),
             variables,
           );

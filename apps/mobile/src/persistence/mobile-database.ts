@@ -9,7 +9,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 
 const IS_IOS = process.env.EXPO_OS === "ios";
 
-const DATABASE_NAME = "t3code-client.db";
+const DATABASE_NAME = "bottega-client.db";
 const DATABASE_SCHEMA_VERSION = 1;
 
 export const ClientCacheKind = Schema.Literals([

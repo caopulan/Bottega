@@ -360,7 +360,7 @@ function helpSection(
   }
 }
 
-const T3_CONNECT_NAME = "Bottega Connect";
+const BOTTEGA_CONNECT_NAME = "Bottega Connect";
 
 const HOP_ORDER = {
   relay: ["device", "relay", "tunnel", "server"],
@@ -372,7 +372,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: MFunctionType): str
     case "device":
       return resolve(msg("This device"));
     case "relay":
-      return T3_CONNECT_NAME;
+      return BOTTEGA_CONNECT_NAME;
     case "tunnel":
       return resolve(msg("{host} tunnel", { host }));
     case "server":

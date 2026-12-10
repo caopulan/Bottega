@@ -192,8 +192,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
               ConfigProvider.layer(
                 ConfigProvider.fromEnv({
                   env: {
-                    T3CODE_ENVIRONMENT_LABEL: " MacBook ",
-                    T3CODE_ENVIRONMENT_MACHINE_KIND: "laptop",
+                    BOTTEGA_ENVIRONMENT_LABEL: " MacBook ",
+                    BOTTEGA_ENVIRONMENT_MACHINE_KIND: "laptop",
                   },
                 }),
               ),

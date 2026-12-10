@@ -2,8 +2,8 @@
 import * as NodeNet from "node:net";
 import { isT3ServiceHost, isT3ServiceUrl } from "@renaissancemind/shared/t3ServiceUrls";
 
-process.env.T3CODE_OTEL_SDK_DISABLED = "true";
-process.env.T3CODE_TELEMETRY_ENABLED = "false";
+process.env.BOTTEGA_OTEL_SDK_DISABLED = "true";
+process.env.BOTTEGA_TELEMETRY_ENABLED = "false";
 
 const blockedConnection = () =>
   Object.assign(new Error("Connections to upstream services are disabled"), {

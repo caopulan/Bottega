@@ -1,10 +1,10 @@
 import { matchers, routes, type Transform, type VercelConfig } from "@vercel/config/v1";
 
-const routerUrl = process.env.T3CODE_WEB_ROUTER_URL;
+const routerUrl = process.env.BOTTEGA_WEB_ROUTER_URL;
 const routerHost = routerUrl ? new URL(routerUrl).host : undefined;
 const HOSTED_WEB_CHANNEL_COOKIE = "t3code_web_channel";
-const latestDomain = process.env.T3CODE_WEB_LATEST_DOMAIN;
-const nightlyDomain = process.env.T3CODE_WEB_NIGHTLY_DOMAIN;
+const latestDomain = process.env.BOTTEGA_WEB_LATEST_DOMAIN;
+const nightlyDomain = process.env.BOTTEGA_WEB_NIGHTLY_DOMAIN;
 const CLEAN_CHANNEL_QUERY_TRANSFORMS = [
   {
     type: "request.query",

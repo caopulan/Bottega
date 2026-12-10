@@ -2,9 +2,9 @@ import * as NodeModule from "node:module";
 import { describe, expect, it } from "vite-plus/test";
 
 const require = NodeModule.createRequire(import.meta.url);
-const { T3_WIDGET_REMOTE_SYNC_SWIFT, patchWorkspaceStatusSwift, patchSubscriptionUsageSwift } =
+const { BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT, patchWorkspaceStatusSwift, patchSubscriptionUsageSwift } =
   require("./lib/privateWidgetPushSync.cjs") as {
-    T3_WIDGET_REMOTE_SYNC_SWIFT: string;
+    BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT: string;
     patchWorkspaceStatusSwift: (source: string) => string;
     patchSubscriptionUsageSwift: (source: string) => string;
   };
@@ -54,13 +54,15 @@ struct WorkspaceStatus: Widget {
   });
 
   it("includes iOS 26 WidgetPushHandler and explicit offline staleness handling in generated Swift", () => {
-    expect(T3_WIDGET_REMOTE_SYNC_SWIFT).toContain("@available(iOS 26.0, *)");
-    expect(T3_WIDGET_REMOTE_SYNC_SWIFT).toContain("struct T3WidgetPushHandler: WidgetPushHandler");
-    expect(T3_WIDGET_REMOTE_SYNC_SWIFT).toContain(
+    expect(BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT).toContain("@available(iOS 26.0, *)");
+    expect(BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT).toContain(
+      "struct T3WidgetPushHandler: WidgetPushHandler",
+    );
+    expect(BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT).toContain(
       "func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo])",
     );
-    expect(T3_WIDGET_REMOTE_SYNC_SWIFT).toContain('cached["connected"] = false');
-    expect(T3_WIDGET_REMOTE_SYNC_SWIFT).toContain("api/private-push/widget-snapshot");
-    expect(T3_WIDGET_REMOTE_SYNC_SWIFT).toContain("api/private-push/widget-token");
+    expect(BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT).toContain('cached["connected"] = false');
+    expect(BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT).toContain("api/private-push/widget-snapshot");
+    expect(BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT).toContain("api/private-push/widget-token");
   });
 });

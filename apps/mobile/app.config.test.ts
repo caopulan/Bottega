@@ -3,16 +3,16 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 vi.mock("../../scripts/lib/public-config.ts", () => ({
   loadRepoEnv: () => ({
     APP_VARIANT: process.env.APP_VARIANT,
-    T3CODE_IOS_PERSONAL_TEAM: process.env.T3CODE_IOS_PERSONAL_TEAM,
-    T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: process.env.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID,
+    BOTTEGA_IOS_PERSONAL_TEAM: process.env.BOTTEGA_IOS_PERSONAL_TEAM,
+    BOTTEGA_IOS_PERSONAL_TEAM_BUNDLE_ID: process.env.BOTTEGA_IOS_PERSONAL_TEAM_BUNDLE_ID,
   }),
 }));
 afterEach(() => vi.unstubAllEnvs());
 async function loadConfig(variant: string | undefined, personalTeam = "1") {
   vi.resetModules();
   vi.stubEnv("APP_VARIANT", variant);
-  vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM", personalTeam);
-  vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID", undefined);
+  vi.stubEnv("BOTTEGA_IOS_PERSONAL_TEAM", personalTeam);
+  vi.stubEnv("BOTTEGA_IOS_PERSONAL_TEAM_BUNDLE_ID", undefined);
   return (await import("./app.config.ts")).default;
 }
 it.each(["prod", ""])("rejects invalid APP_VARIANT=%j", async (value) => {

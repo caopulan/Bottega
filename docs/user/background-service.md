@@ -46,16 +46,16 @@ under Bottega home. Pass `--yes` from a script.
 
 A new service answers only on this machine. Other devices reach it through
 Bottega Connect, or directly once you choose the local network in `bottega up` (or run
-`bottega up --lan`, which sets `T3CODE_LAN=true` in `service.env`). It then listens on
+`bottega up --lan`, which sets `BOTTEGA_LAN=true` in `service.env`). It then listens on
 your local network and Tailscale addresses, so the desktop and mobile apps on
 the same network connect directly instead of through Bottega Connect. It still does
 not answer on public addresses. Anyone on the same network can reach the port,
 so a pairing code is all that keeps them out. The hosted web app at your hosted web client
 stays on Bottega Connect, because browsers block plain HTTP from an HTTPS page.
 
-A service installed before `T3CODE_LAN` existed keeps listening on the local
+A service installed before `BOTTEGA_LAN` existed keeps listening on the local
 network. `bottega status` says so, and `bottega up --no-lan` turns it off. Any
-`T3CODE_HOST` value replaces this setting.
+`BOTTEGA_HOST` value replaces this setting.
 
 ## Configure the service environment
 
@@ -64,14 +64,14 @@ directory, normally `~/.t3/service.env`. This file survives service installation
 and updates. For example:
 
 ```dotenv
-T3CODE_PORT=3773
-T3CODE_HOST=127.0.0.1
+BOTTEGA_PORT=3773
+BOTTEGA_HOST=127.0.0.1
 ```
 
 Use `KEY=VALUE` entries, quoting values that contain spaces or `#`. Values are
 literal: shell commands and variable expansion are not evaluated. Entries
-override the inherited service environment, except for `PATH`, `T3CODE_HOME`,
-`T3_BOOT_SERVICE_UNIT`, and `T3_SERVICE_LAUNCHER_CONTEXT` (including case variants).
+override the inherited service environment, except for `PATH`, `BOTTEGA_HOME`,
+`BOTTEGA_BOOT_SERVICE_UNIT`, and `BOTTEGA_SERVICE_LAUNCHER_CONTEXT` (including case variants).
 
 Run `bottega service restart` after changing the file. Changes apply when the service
 starts again; switching the server version alone keeps the current values.

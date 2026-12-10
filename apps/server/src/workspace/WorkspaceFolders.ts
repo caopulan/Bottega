@@ -14,7 +14,7 @@ import { expandHomePath } from "@renaissancemind/provider-core/server/pathExpans
 import { splitsSurrogatePair } from "@renaissancemind/shared/assistantCitations";
 import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import { fromLenientJson } from "@renaissancemind/shared/schemaJson";
-import { T3_PROJECT_FILE_NAME } from "@renaissancemind/contracts";
+import { BOTTEGA_PROJECT_FILE_NAME } from "@renaissancemind/contracts";
 import { parseT3ProjectFile } from "@renaissancemind/shared/t3ProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -297,7 +297,7 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const ignored = (
     parseT3ProjectFile(
       yield* fileSystem
-        .readFileString(path.join(root, T3_PROJECT_FILE_NAME))
+        .readFileString(path.join(root, BOTTEGA_PROJECT_FILE_NAME))
         .pipe(Effect.orElseSucceed(() => "")),
     )?.ignoreRepositories ?? []
   ).map((entry) => path.resolve(root, entry));

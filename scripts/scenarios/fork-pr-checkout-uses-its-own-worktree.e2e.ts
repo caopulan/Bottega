@@ -1,7 +1,7 @@
 import { writeFakeCli } from "@renaissancemind/provider-testing/fakeCli";
 import { expect } from "e2e";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { BOTTEGA_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
@@ -57,7 +57,7 @@ test(
       target_project_id: 1,
     };
     writeFakeCli({
-      directory: `${T3_HOME}/bin`,
+      directory: `${BOTTEGA_HOME}/bin`,
       name: "glab",
       source: `
         const [command, subcommand] = process.argv.slice(2);

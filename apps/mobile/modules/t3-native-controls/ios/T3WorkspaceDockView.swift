@@ -206,7 +206,7 @@ final class T3WorkspaceDockView: ExpoView {
     capsule.layer.cornerRadius = thickness / 2
     bringSubviewToFront(capsule)
     if renderedMetrics != metrics { render(metrics) }
-    if ProcessInfo.processInfo.environment["T3_WORKSPACE_DOCK_DIAGNOSTICS"] == "1" {
+    if ProcessInfo.processInfo.environment["BOTTEGA_WORKSPACE_DOCK_DIAGNOSTICS"] == "1" {
       let counts = groups.map { "\($0.kind)=\($0.items.count)" }.joined(separator: ",")
       let report = "[workspace-dock] mode=inline edge=bottom host=\(Int(bounds.width.rounded()))x\(Int(bounds.height.rounded())) frame=\(Int(frame.minX.rounded())),\(Int(frame.minY.rounded())),\(Int(frame.width.rounded())),\(Int(frame.height.rounded())) tabs=\(tabs.count) status=\(counts.isEmpty ? "0" : counts) compact=\(metrics.compactStatus) controls=\(capsule.contentView.subviews.count)"
       if report != reportedDock { reportedDock = report; print(report) }

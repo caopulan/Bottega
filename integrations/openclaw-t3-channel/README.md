@@ -26,4 +26,4 @@ Room replies expose progress for their exact delivery. Updated hosts also suppor
 
 ## Verification
 
-Run the disposable Gateway suite with `T3_OPENCLAW_TEST_BINARY="$(command -v openclaw)" vp test run apps/server/src/bots/openclaw/operations.integration.test.ts`. To exercise a real model's tool surface, also set `T3_OPENCLAW_TEST_MODEL` and its provider's API key environment variable, and select the test named `uses the configured tools in an existing Bot session`. That test runs three model turns against a random file in the temporary workspace.
+Run the disposable Gateway suite with `BOTTEGA_OPENCLAW_TEST_BINARY="$(command -v openclaw)" vp test run apps/server/src/bots/openclaw/operations.integration.test.ts`. To exercise a real model's tool surface, also set `BOTTEGA_OPENCLAW_TEST_MODEL` and its provider's API key environment variable, and select the test named `uses the configured tools in an existing Bot session`. That test runs three model turns against a random file in the temporary workspace.

@@ -521,10 +521,10 @@ it.live("adopts the checkouts a project's own layout command makes, and runs its
           worktreeLayout: {
             // A plain project's folder is no worktree, even when the command leaves a `.git` there.
             create:
-              'mkdir -p "$T3_WORKTREE_PROJECT_PATH/cache" && git init -q "$T3_WORKTREE_PROJECT_PATH" && printf %s "$T3_WORKTREE_REPOSITORIES" > "$T3_WORKTREE_PROJECT_PATH/chosen" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/api" "$T3_WORKTREE_BASE"',
+              'mkdir -p "$BOTTEGA_WORKTREE_PROJECT_PATH/cache" && git init -q "$BOTTEGA_WORKTREE_PROJECT_PATH" && printf %s "$BOTTEGA_WORKTREE_REPOSITORIES" > "$BOTTEGA_WORKTREE_PROJECT_PATH/chosen" && git -C "$BOTTEGA_PROJECT_ROOT/api" worktree add -q -b "$BOTTEGA_WORKTREE_BRANCH" "$BOTTEGA_WORKTREE_PROJECT_PATH/api" "$BOTTEGA_WORKTREE_BASE"',
             // Cleanup never deletes files that exist only here, so the teardown clears its own.
             remove:
-              'touch "$T3_PROJECT_ROOT/torn-down" && rm -rf "$T3_WORKTREE_PROJECT_PATH/cache" "$T3_WORKTREE_PROJECT_PATH/chosen" "$T3_WORKTREE_PROJECT_PATH/.git"',
+              'touch "$BOTTEGA_PROJECT_ROOT/torn-down" && rm -rf "$BOTTEGA_WORKTREE_PROJECT_PATH/cache" "$BOTTEGA_WORKTREE_PROJECT_PATH/chosen" "$BOTTEGA_WORKTREE_PROJECT_PATH/.git"',
           },
         }),
       );
@@ -577,8 +577,8 @@ it.live("keeps a checkout that gained work while its folder's remove command wai
         path.join(shop, "bottega.json"),
         JSON.stringify({
           worktreeLayout: {
-            create: `mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/api"`,
-            remove: `echo "$T3_WORKTREE_ROOT" >> "${ran}"; rm -f "$T3_WORKTREE_PROJECT_PATH/api/draft.txt"`,
+            create: `mkdir -p "$BOTTEGA_WORKTREE_PROJECT_PATH" && git -C "$BOTTEGA_PROJECT_ROOT/api" worktree add -q -b "$BOTTEGA_WORKTREE_BRANCH" "$BOTTEGA_WORKTREE_PROJECT_PATH/api"`,
+            remove: `echo "$BOTTEGA_WORKTREE_ROOT" >> "${ran}"; rm -f "$BOTTEGA_WORKTREE_PROJECT_PATH/api/draft.txt"`,
           },
         }),
       );
@@ -647,7 +647,7 @@ it.live("leaves a project's layout commands out for a request that may not run t
         path.join(shop, "bottega.json"),
         JSON.stringify({
           worktreeLayout: {
-            create: `echo create >> "${ran}" && mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/api"`,
+            create: `echo create >> "${ran}" && mkdir -p "$BOTTEGA_WORKTREE_PROJECT_PATH" && git -C "$BOTTEGA_PROJECT_ROOT/api" worktree add -q -b "$BOTTEGA_WORKTREE_BRANCH" "$BOTTEGA_WORKTREE_PROJECT_PATH/api"`,
             remove: `echo remove >> "${ran}"`,
           },
         }),
@@ -726,26 +726,26 @@ it.live(
         });
 
         yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/api" && exit 1',
+          'mkdir -p "$BOTTEGA_WORKTREE_PROJECT_PATH" && git -C "$BOTTEGA_PROJECT_ROOT/api" worktree add -q -b "$BOTTEGA_WORKTREE_BRANCH" "$BOTTEGA_WORKTREE_PROJECT_PATH/api" && exit 1',
         );
         assert.equal(yield* worktreeCount(api), 1);
 
         // A clone has no worktree registration to remove, and no thread branch to rename.
         const refused = yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git clone -q "$T3_PROJECT_ROOT/api" "$T3_WORKTREE_PROJECT_PATH/api"',
+          'mkdir -p "$BOTTEGA_WORKTREE_PROJECT_PATH" && git clone -q "$BOTTEGA_PROJECT_ROOT/api" "$BOTTEGA_WORKTREE_PROJECT_PATH/api"',
         );
         assert.include(refused.detail, "is not a Git worktree of");
 
         // The refused checkout's folder is deleted, so its registration must go too.
         const wrongBranch = yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b other "$T3_WORKTREE_PROJECT_PATH/api"',
+          'mkdir -p "$BOTTEGA_WORKTREE_PROJECT_PATH" && git -C "$BOTTEGA_PROJECT_ROOT/api" worktree add -q -b other "$BOTTEGA_WORKTREE_PROJECT_PATH/api"',
         );
         assert.include(wrongBranch.detail, "is not on the branch feature");
         assert.equal(yield* worktreeCount(api), 1);
 
         // A branch that was there before the command checked it out outlives the rollback.
         yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/web" worktree add -q "$T3_WORKTREE_PROJECT_PATH/web" "$T3_WORKTREE_BRANCH" && exit 1',
+          'mkdir -p "$BOTTEGA_WORKTREE_PROJECT_PATH" && git -C "$BOTTEGA_PROJECT_ROOT/web" worktree add -q "$BOTTEGA_WORKTREE_PROJECT_PATH/web" "$BOTTEGA_WORKTREE_BRANCH" && exit 1',
         );
         assert.equal(yield* worktreeCount(web), 1);
         assert.deepEqual((yield* run(web, "branch", "--format=%(refname:short)")).split("\n"), [
@@ -771,7 +771,7 @@ it.live.each([{ linked: false }, { linked: true }])(
           JSON.stringify({
             worktreeLayout: {
               create:
-                '(git worktree add -q "$T3_WORKTREE_PROJECT_PATH" "$T3_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH") && touch "$T3_WORKTREE_PROJECT_PATH/prepared"',
+                '(git worktree add -q "$BOTTEGA_WORKTREE_PROJECT_PATH" "$BOTTEGA_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$BOTTEGA_WORKTREE_BRANCH" "$BOTTEGA_WORKTREE_PROJECT_PATH") && touch "$BOTTEGA_WORKTREE_PROJECT_PATH/prepared"',
             },
           }),
         );
@@ -1255,7 +1255,7 @@ const layoutProject = Effect.gen(function* () {
       JSON.stringify({
         worktreeLayout: {
           // Restore runs it again, when the branch is already there.
-          create: `touch "${path.join(tmp, create)}" && (git worktree add -q "$T3_WORKTREE_PROJECT_PATH" "$T3_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH")`,
+          create: `touch "${path.join(tmp, create)}" && (git worktree add -q "$BOTTEGA_WORKTREE_PROJECT_PATH" "$BOTTEGA_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$BOTTEGA_WORKTREE_BRANCH" "$BOTTEGA_WORKTREE_PROJECT_PATH")`,
           remove: `touch "${path.join(tmp, remove)}"`,
         },
       }),
@@ -1518,7 +1518,7 @@ it.live(
           path.join(project, "bottega.json"),
           JSON.stringify({
             worktreeLayout: {
-              create: `[ "$T3_WORKTREE_BRANCH" = one ] && git worktree add -q -b one "$T3_WORKTREE_PROJECT_PATH"`,
+              create: `[ "$BOTTEGA_WORKTREE_BRANCH" = one ] && git worktree add -q -b one "$BOTTEGA_WORKTREE_PROJECT_PATH"`,
             },
           }),
         );

@@ -1,6 +1,6 @@
 import * as NodeURL from "node:url";
 import { toolOutputImages } from "@renaissancemind/shared/toolOutput";
-import { T3_MCP_TOOL_NAMES } from "@renaissancemind/shared/t3McpToolPresentation";
+import { BOTTEGA_MCP_TOOL_NAMES } from "@renaissancemind/shared/t3McpToolPresentation";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -6159,7 +6159,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       const names = yield* Effect.forEach(ids, t3McpServerName);
       for (const name of names) {
         assert.match(name, /^bottega-[0-9a-f]{16}$/);
-        for (const tool of T3_MCP_TOOL_NAMES) assert.isAtMost(`${name}_${tool}`.length, 64);
+        for (const tool of BOTTEGA_MCP_TOOL_NAMES) assert.isAtMost(`${name}_${tool}`.length, 64);
       }
       assert.equal(new Set(names).size, ids.length);
       assert.deepEqual(yield* Effect.forEach(ids, t3McpServerName), names);

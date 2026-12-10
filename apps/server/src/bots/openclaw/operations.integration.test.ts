@@ -37,8 +37,8 @@ import {
   RoomDeliveryResult,
 } from "../collaboration/gatewayProtocol.ts";
 
-const binary = process.env.T3_OPENCLAW_TEST_BINARY;
-const evaluationModel = process.env.T3_OPENCLAW_TEST_MODEL;
+const binary = process.env.BOTTEGA_OPENCLAW_TEST_BINARY;
+const evaluationModel = process.env.BOTTEGA_OPENCLAW_TEST_MODEL;
 const ApprovalId = Schema.Struct({ id: Schema.String });
 const decodeAgentSkillConfig = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -68,7 +68,7 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
   let operations: ReturnType<typeof makeOpenClawOperations>;
   const target = { bindingId: "test", agentId: "main" };
   beforeAll(async () => {
-    if (!binary) throw new Error("T3_OPENCLAW_TEST_BINARY must be an OpenClaw executable.");
+    if (!binary) throw new Error("BOTTEGA_OPENCLAW_TEST_BINARY must be an OpenClaw executable.");
     root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-openclaw-test-"));
     const portProbe = NodeNet.createServer();
     await new Promise<void>((resolve, reject) => {

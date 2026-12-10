@@ -6,7 +6,7 @@ import { ProviderInstanceId } from "@renaissancemind/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { BOTTEGA_HOME } from "../e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 // Replay a v1 mode update, where the agent changes modes without re-advertising its options.
@@ -67,7 +67,7 @@ test(
     const instanceId = ProviderInstanceId.make("devReplay");
     const original = await runPromise(
       Effect.gen(function* () {
-        const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
+        const client = yield* rpcClient(BOTTEGA_HOME, app.baseUrl ?? "");
         const settings = yield* client["server.getSettings"]({});
         const instance = settings.providerInstances[instanceId];
         if (instance === undefined) throw new Error("Replay provider is missing");
@@ -77,7 +77,7 @@ test(
     const setReplay = (instance: typeof original) =>
       runPromise(
         Effect.gen(function* () {
-          const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
+          const client = yield* rpcClient(BOTTEGA_HOME, app.baseUrl ?? "");
           yield* client["server.updateSettings"]({
             patch: {},
             providerInstanceMutation: { operation: "upsert", instanceId, instance },
@@ -96,7 +96,7 @@ test(
       });
       await runPromise(
         Effect.gen(function* () {
-          const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
+          const client = yield* rpcClient(BOTTEGA_HOME, app.baseUrl ?? "");
           yield* client.subscribeServerConfig({}).pipe(
             Stream.filter((event) => {
               const providers =

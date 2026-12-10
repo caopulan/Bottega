@@ -109,14 +109,14 @@ function shellSingleQuote(value) {
 export function makeDevelopmentEnvironmentScript(environment) {
   const envEntries = [
     ["VITE_DEV_SERVER_URL", environment.VITE_DEV_SERVER_URL],
-    ["T3CODE_PORT", environment.T3CODE_PORT],
-    ["T3CODE_HOME", environment.T3CODE_HOME],
-    ["T3CODE_COMMIT_HASH", environment.T3CODE_COMMIT_HASH],
-    ["T3CODE_OTLP_TRACES_URL", environment.T3CODE_OTLP_TRACES_URL],
-    ["T3CODE_OTLP_EXPORT_INTERVAL_MS", environment.T3CODE_OTLP_EXPORT_INTERVAL_MS],
-    ["T3CODE_OTLP_HEADERS", environment.T3CODE_OTLP_HEADERS],
-    ["T3CODE_OTLP_PROTOCOL", environment.T3CODE_OTLP_PROTOCOL],
-    ["T3CODE_DESKTOP_APP_USER_MODEL_ID", APP_BUNDLE_ID],
+    ["BOTTEGA_PORT", environment.BOTTEGA_PORT],
+    ["BOTTEGA_HOME", environment.BOTTEGA_HOME],
+    ["BOTTEGA_COMMIT_HASH", environment.BOTTEGA_COMMIT_HASH],
+    ["BOTTEGA_OTLP_TRACES_URL", environment.BOTTEGA_OTLP_TRACES_URL],
+    ["BOTTEGA_OTLP_EXPORT_INTERVAL_MS", environment.BOTTEGA_OTLP_EXPORT_INTERVAL_MS],
+    ["BOTTEGA_OTLP_HEADERS", environment.BOTTEGA_OTLP_HEADERS],
+    ["BOTTEGA_OTLP_PROTOCOL", environment.BOTTEGA_OTLP_PROTOCOL],
+    ["BOTTEGA_DESKTOP_APP_USER_MODEL_ID", APP_BUNDLE_ID],
   ].filter((entry) => typeof entry[1] === "string" && entry[1].trim().length > 0);
   return [
     ...envEntries.map(

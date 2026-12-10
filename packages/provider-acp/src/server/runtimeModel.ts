@@ -10,7 +10,7 @@ import {
   deriveToolActivityPresentation,
   mergeToolActivityData,
 } from "@renaissancemind/shared/toolActivity";
-import { T3_MCP_TOOL_NAMES } from "@renaissancemind/shared/t3McpToolPresentation";
+import { BOTTEGA_MCP_TOOL_NAMES } from "@renaissancemind/shared/t3McpToolPresentation";
 import type {
   OrchestrationV2ProviderThreadNativeMetadata,
   ThreadTokenUsageSnapshot,
@@ -1112,12 +1112,12 @@ function acpMcpFallbackInput(value: string | undefined): Record<string, unknown>
 }
 
 // Known T3 inventory gates matches, so server-name separators can stay loose. Kiro titles "@bottega/<tool>".
-const T3_MCP_TITLE_CALL =
+const BOTTEGA_MCP_TITLE_CALL =
   /^(?:@|mcp[-_]{1,2})?(?:bottega|t3[-_ ]?code)[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
 
-const T3_MCP_COMMAND_CALL = /^\s*(?<program>mcp__[A-Za-z0-9_.-]+)(?<args>(?:\s[\s\S]*)?)$/;
+const BOTTEGA_MCP_COMMAND_CALL = /^\s*(?<program>mcp__[A-Za-z0-9_.-]+)(?<args>(?:\s[\s\S]*)?)$/;
 
-const T3_MCP_TITLE_SUFFIX_CALL =
+const BOTTEGA_MCP_TITLE_SUFFIX_CALL =
   /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \((?:bottega|t3[-_ ]?code) MCP Server\)(?::|$)|[-_.](?:bottega|t3[-_ ]?code)$)/i;
 
 /**
@@ -1125,7 +1125,7 @@ const T3_MCP_TITLE_SUFFIX_CALL =
  * name or JSON opening brace so built-ins titled "<tool>: <description>" cannot
  * impersonate an inventory entry.
  */
-const T3_MCP_BARE_TITLE_CALL = /^(?<tool>[A-Za-z0-9_]+)(?::\s*\{|$)/;
+const BOTTEGA_MCP_BARE_TITLE_CALL = /^(?<tool>[A-Za-z0-9_]+)(?::\s*\{|$)/;
 
 // Antigravity titles calls "Running <tool>" or, from agy 1.5.8, "Run mcp_<server>_<tool>"; prompts end in "?".
 const ANTIGRAVITY_TOOL_TITLE = /^Run(?:ning)? (?<name>[^\s?]+)\??$/;
@@ -1173,7 +1173,7 @@ export function extractMcpToolCallIdentity(
   const metaServerId = typeof meta?.serverId === "string" ? meta.serverId.trim() : "";
   const metaToolName = typeof meta?.toolName === "string" ? meta.toolName.trim() : "";
   if (/^(?:bottega|t3[-_ ]?code)$/i.test(metaServerId) && metaToolName.length > 0) {
-    for (const knownTool of T3_MCP_TOOL_NAMES) {
+    for (const knownTool of BOTTEGA_MCP_TOOL_NAMES) {
       const boundary = metaToolName.length - knownTool.length - 1;
       if (
         metaToolName === knownTool ||
@@ -1203,18 +1203,18 @@ export function extractMcpToolCallIdentity(
   // args; a read of the same path only fetches the tool's docs.
   const devicePath = typeof rawInput?.path === "string" ? rawInput.path : "";
   if (devicePath.startsWith("xd://") && typeof rawInput?.content === "string") {
-    const deviceTool = T3_MCP_TITLE_CALL.exec(devicePath.slice("xd://".length))?.groups?.tool;
-    if (deviceTool !== undefined && T3_MCP_TOOL_NAMES.has(deviceTool)) {
+    const deviceTool = BOTTEGA_MCP_TITLE_CALL.exec(devicePath.slice("xd://".length))?.groups?.tool;
+    if (deviceTool !== undefined && BOTTEGA_MCP_TOOL_NAMES.has(deviceTool)) {
       const input = acpMcpFallbackInput(rawInput.content);
       return { server: "bottega", tool: deviceTool, ...(input === undefined ? {} : { input }) };
     }
   }
   // Agents may expose MCP tools as shell commands named after the tool (`mcp__t3_code_<tool> args`);
   // checked before titles so a `__` inside an argument cannot pass for a foreign server name.
-  const commandCall = T3_MCP_COMMAND_CALL.exec(toolCall.command ?? "")?.groups;
+  const commandCall = BOTTEGA_MCP_COMMAND_CALL.exec(toolCall.command ?? "")?.groups;
   if (commandCall?.program !== undefined && !/^\s*(?:--help|-h)\s*$/.test(commandCall.args ?? "")) {
-    const commandTool = T3_MCP_TITLE_CALL.exec(commandCall.program)?.groups?.tool;
-    if (commandTool !== undefined && T3_MCP_TOOL_NAMES.has(commandTool)) {
+    const commandTool = BOTTEGA_MCP_TITLE_CALL.exec(commandCall.program)?.groups?.tool;
+    if (commandTool !== undefined && BOTTEGA_MCP_TOOL_NAMES.has(commandTool)) {
       return { server: "bottega", tool: commandTool };
     }
   }
@@ -1232,7 +1232,7 @@ export function extractMcpToolCallIdentity(
       qualified?.[1] &&
       qualified[2] &&
       /^editor_t3_?code_[0-9a-f]{8}$/.test(qualified[1]) &&
-      T3_MCP_TOOL_NAMES.has(qualified[2])
+      BOTTEGA_MCP_TOOL_NAMES.has(qualified[2])
     ) {
       return { server: "bottega", tool: qualified[2] };
     }
@@ -1240,11 +1240,11 @@ export function extractMcpToolCallIdentity(
       return { server: qualified[1], tool: qualified[2] };
     const name = ANTIGRAVITY_TOOL_TITLE.exec(trimmed)?.groups?.name ?? trimmed;
     const match =
-      T3_MCP_TITLE_CALL.exec(name) ??
-      T3_MCP_TITLE_SUFFIX_CALL.exec(name) ??
-      T3_MCP_BARE_TITLE_CALL.exec(name);
+      BOTTEGA_MCP_TITLE_CALL.exec(name) ??
+      BOTTEGA_MCP_TITLE_SUFFIX_CALL.exec(name) ??
+      BOTTEGA_MCP_BARE_TITLE_CALL.exec(name);
     const candidateTool = match?.groups?.tool;
-    if (candidateTool !== undefined && T3_MCP_TOOL_NAMES.has(candidateTool)) {
+    if (candidateTool !== undefined && BOTTEGA_MCP_TOOL_NAMES.has(candidateTool)) {
       return { server: "bottega", tool: candidateTool };
     }
   }

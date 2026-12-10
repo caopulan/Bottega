@@ -10,7 +10,7 @@ const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
 const {
   TARGET_NAME,
   REMOTE_SYNC_SWIFT_FILE,
-  T3_WIDGET_REMOTE_SYNC_SWIFT,
+  BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT,
   patchWorkspaceStatusSwift,
   patchSubscriptionUsageSwift,
   addWidgetSwiftSourceFile,
@@ -25,7 +25,10 @@ function withPrivateWidgetFiles(config) {
         return cfg;
       }
 
-      fs.writeFileSync(path.join(targetDir, REMOTE_SYNC_SWIFT_FILE), T3_WIDGET_REMOTE_SYNC_SWIFT);
+      fs.writeFileSync(
+        path.join(targetDir, REMOTE_SYNC_SWIFT_FILE),
+        BOTTEGA_WIDGET_REMOTE_SYNC_SWIFT,
+      );
 
       const workspaceStatusPath = path.join(targetDir, "WorkspaceStatus.swift");
       if (fs.existsSync(workspaceStatusPath)) {

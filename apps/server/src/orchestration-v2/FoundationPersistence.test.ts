@@ -826,7 +826,7 @@ it.effect.each(
       Effect.withTracerEnabled(true),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
-        ConfigProvider.fromUnknown({ T3CODE_PROVIDER_COMMIT_BATCHING: true }),
+        ConfigProvider.fromUnknown({ BOTTEGA_PROVIDER_COMMIT_BATCHING: true }),
       ),
     );
   },

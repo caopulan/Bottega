@@ -5,7 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { BOTTEGA_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
@@ -56,7 +56,7 @@ test("A move can choose between projects on a linked machine", WEB, async ({ t3,
         yield* fs.remove(path.join(source, "remove-me.txt"));
         yield* fs.writeFileString(path.join(source, "new-notes.md"), "new file from the laptop\n");
         yield* fs.writeFileString(path.join(source, "local-only.txt"), "ignored fixture\n");
-        const primary = yield* rpcClient(T3_HOME, origin);
+        const primary = yield* rpcClient(BOTTEGA_HOME, origin);
         const destination = yield* rpcClient(SECOND_HOME, host);
         for (const client of [primary, destination]) {
           yield* client["server.updateSettings"]({ patch: { linkedEnvironmentsEnabled: true } });
@@ -91,7 +91,7 @@ test("A move can choose between projects on a linked machine", WEB, async ({ t3,
     await expect(screen.getByRole("button", "New thread in Second checkout")).toBeVisible();
     await runPromise(
       Effect.gen(function* () {
-        const primary = yield* rpcClient(T3_HOME, origin);
+        const primary = yield* rpcClient(BOTTEGA_HOME, origin);
         const sourceItem = yield* primary["orchestration.subscribeShell"]({}).pipe(Stream.runHead);
         if (sourceItem._tag !== "Some" || sourceItem.value.kind !== "snapshot")
           throw Error("No source snapshot");

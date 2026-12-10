@@ -231,9 +231,9 @@ export function makeAcpReplayRuntime(input: {
             cwd: runtimeInput.cwd,
             env: {
               ...process.env,
-              T3_ACP_REPLAY_TRANSCRIPT_PATH: transcriptPath,
-              T3_ACP_REPLAY_STATUS_PATH: input.statusPath,
-              T3_ACP_REPLAY_WORKSPACE: runtimeInput.cwd,
+              BOTTEGA_ACP_REPLAY_TRANSCRIPT_PATH: transcriptPath,
+              BOTTEGA_ACP_REPLAY_STATUS_PATH: input.statusPath,
+              BOTTEGA_ACP_REPLAY_WORKSPACE: runtimeInput.cwd,
             },
           },
           authMethodId: "replay",

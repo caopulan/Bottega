@@ -3172,7 +3172,7 @@ const withLayoutProject = <A, E>(
       path.join(shop, "bottega.json"),
       JSON.stringify({
         worktreeLayout: {
-          create: `echo create >> "${ran}" && git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH"`,
+          create: `echo create >> "${ran}" && git worktree add -q -b "$BOTTEGA_WORKTREE_BRANCH" "$BOTTEGA_WORKTREE_PROJECT_PATH"`,
         },
       }),
     );

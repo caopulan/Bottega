@@ -126,7 +126,7 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
 export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
 
 /** Listed `bottega` command paths a report may name. A CLI test keeps this in step with binCli. */
-export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
+export const BOTTEGA_CLI_COMMANDS: ReadonlyArray<string> = [
   "bottega",
   "bottega help",
   "bottega serve",
@@ -215,11 +215,11 @@ export const FEEDBACK_SUBJECT_MESSAGE =
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `bottega-direct` for tools it keeps out of Code Mode.
-const T3_PREFIX = /^(?:(?:mcp__)?(?:bottega|t3[-_]?code)(?:[-_]direct)?(?:__|[.:/]))/iu;
+const BOTTEGA_PREFIX = /^(?:(?:mcp__)?(?:bottega|t3[-_]?code)(?:[-_]direct)?(?:__|[.:/]))/iu;
 
 /** The bare name of a registered Bottega tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {
-  const tool = resolveT3McpToolId(name) ?? name.replace(T3_PREFIX, "");
+  const tool = resolveT3McpToolId(name) ?? name.replace(BOTTEGA_PREFIX, "");
   if (toolNames.includes(tool)) return tool;
   // OpenCode 2 prefixes tools with `bottega-<thread>_`, underscores and all: the longest name wins.
   if (!/^bottega-/iu.test(name)) return undefined;
@@ -231,6 +231,6 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
 /** The stored subject, or undefined when the value names no Bottega tool, `t3` command, or `general`. */
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
   const subject = value.trim();
-  if (subject === "general" || T3_CLI_COMMANDS.includes(subject)) return subject;
+  if (subject === "general" || BOTTEGA_CLI_COMMANDS.includes(subject)) return subject;
   return resolveT3ToolName(subject, toolNames);
 };

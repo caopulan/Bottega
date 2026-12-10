@@ -1694,7 +1694,7 @@ describe("groupSidebarThreadsByProject", () => {
   it("keeps project pins inside their folders and puts projectless pins and activity first", () => {
     const remoteEnvironmentId = EnvironmentId.make("environment-remote");
     const t3code = ProjectId.make("t3code");
-    const t3codeRemote = ProjectId.make("t3code-remote");
+    const t3codeRemote = ProjectId.make("bottega-remote");
     const fleet = ProjectId.make("fleet");
     const scratch = ProjectId.make("scratch");
     const thread = (id: string, environmentId: EnvironmentId, projectId: ProjectId) => ({

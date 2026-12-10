@@ -84,8 +84,8 @@ const prompt = NodeReadlinePromises.createInterface({
   output: process.stdout,
 });
 let endpoint = await configuredEndpoint(root);
-let name = process.env.T3_CACHE_SETUP_NAME || credentials[endpoint]?.name;
-let token = process.env.T3_CACHE_SETUP_TOKEN || credentials[endpoint]?.token;
+let name = process.env.BOTTEGA_CACHE_SETUP_NAME || credentials[endpoint]?.name;
+let token = process.env.BOTTEGA_CACHE_SETUP_TOKEN || credentials[endpoint]?.token;
 const initialEndpoint = endpoint;
 const initialName = name;
 try {
@@ -96,7 +96,7 @@ try {
     if (process.stdin.isTTY || !token || endpoint !== initialEndpoint || name !== initialName) {
       const savedToken = endpoint === initialEndpoint && name === initialName ? token : undefined;
       if (!process.stdin.isTTY)
-        throw new Error("Use T3_CACHE_SETUP_TOKEN for non-interactive setup.");
+        throw new Error("Use BOTTEGA_CACHE_SETUP_TOKEN for non-interactive setup.");
       process.stdout.write(
         `Credential token (hidden)${savedToken ? " [Enter keeps saved token]" : ""}: `,
       );

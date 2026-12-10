@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 
-import { T3_CONNECT_TROUBLESHOOTING_SECTIONS } from "@renaissancemind/contracts";
+import { BOTTEGA_CONNECT_TROUBLESHOOTING_SECTIONS } from "@renaissancemind/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -465,7 +465,7 @@ describe("Bottega Connect troubleshooting links", () => {
       ),
     );
     for (const match of guide.matchAll(/<a id="([^"]+)"><\/a>/g)) anchors.add(match[1]!);
-    for (const section of T3_CONNECT_TROUBLESHOOTING_SECTIONS) {
+    for (const section of BOTTEGA_CONNECT_TROUBLESHOOTING_SECTIONS) {
       expect(anchors, section).toContain(section);
     }
   });

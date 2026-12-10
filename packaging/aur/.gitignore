@@ -3,7 +3,7 @@ pkg/
 *.AppImage
 *.pkg.tar.zst
 .SRCINFO
-t3code-bin-*.png
-t3code-bin-*-LICENSE
+bottega-bin-*.png
+bottega-bin-*-LICENSE
 bottega-nightly-bin-*.png
 bottega-nightly-bin-*-LICENSE

@@ -1,6 +1,6 @@
 import {
   type EnvironmentId,
-  T3_PROJECT_FILE_NAME,
+  BOTTEGA_PROJECT_FILE_NAME,
   type T3ProjectFile,
 } from "@renaissancemind/contracts";
 import { parseT3ProjectFile } from "@renaissancemind/shared/t3ProjectFile";
@@ -33,11 +33,11 @@ const memberProjectFilesAtom = Atom.family((membersKey: string) => {
     const files = new Map<string, T3ProjectFile | null>();
     for (const [environmentId, workspaceRoot, physicalProjectKey] of members) {
       const result = get(
-        getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
+        getProjectFileQueryAtom(environmentId, workspaceRoot, BOTTEGA_PROJECT_FILE_NAME),
       );
       if (result.waiting) continue;
       const data =
-        get(optimisticFileAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME))?.data ??
+        get(optimisticFileAtom(environmentId, workspaceRoot, BOTTEGA_PROJECT_FILE_NAME))?.data ??
         AsyncResult.getOrElse(result, () => null);
       files.set(
         physicalProjectKey,

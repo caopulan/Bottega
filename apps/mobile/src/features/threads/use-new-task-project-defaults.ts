@@ -2,7 +2,7 @@ import { resolveFilesystemReadAccess } from "@renaissancemind/client-runtime/sta
 import { isScratchProject } from "@renaissancemind/client-runtime/state/projects";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
 import type { ProjectReadFileResult } from "@renaissancemind/contracts";
-import { DEFAULT_SERVER_SETTINGS, T3_PROJECT_FILE_NAME } from "@renaissancemind/contracts";
+import { DEFAULT_SERVER_SETTINGS, BOTTEGA_PROJECT_FILE_NAME } from "@renaissancemind/contracts";
 import {
   resolveNewThreadEnvMode,
   resolveProjectSettings,
@@ -48,7 +48,7 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
           environmentId: project.environmentId,
           input: {
             cwd: project.workspaceRoot,
-            relativePath: T3_PROJECT_FILE_NAME,
+            relativePath: BOTTEGA_PROJECT_FILE_NAME,
             allowMissing: true,
           },
         })

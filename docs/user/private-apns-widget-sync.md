@@ -30,7 +30,7 @@ Bottega can send Apple Push Notification service (APNs) triggers directly from y
 
 ### 3. Pair & Enable on iPhone
 
-1. Build and install the paid-team iOS build (`T3CODE_IOS_PERSONAL_TEAM=0`, `T3CODE_APPLE_TEAM_ID=<TeamID>`).
+1. Build and install the paid-team iOS build (`BOTTEGA_IOS_PERSONAL_TEAM=0`, `BOTTEGA_APPLE_TEAM_ID=<TeamID>`).
 2. Connect your iPhone to your Mac server over LAN or Tailscale. The app automatically registers its push tokens and receives a minimal read-only widget snapshot credential stored in the shared iOS Keychain.
 3. Open **Settings → Notifications** on iPhone to toggle **Bot messages** and allow notifications when iOS asks. Check **Paired Mac APNs sender** and confirm that the alert channel is ready. The Mac’s **Send test push** button sends a diagnostic notification.
 
