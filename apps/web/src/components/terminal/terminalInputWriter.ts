@@ -38,7 +38,7 @@ export function createTerminalInputWriter(onIdle = () => {}) {
         const result = await send(chunk);
         if (result !== true) {
           if (result !== "not-dispatched") opened = bracketed;
-          if (chunks.length > 1) interrupted();
+          if (opened) interrupted();
           return;
         }
         opened = bracketed;
