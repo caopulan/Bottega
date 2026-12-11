@@ -101,10 +101,14 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
       const workspace = yield* makeWorkspace();
       const profileDirectory = path.join(workspace.userHome, "t3", "providers", "antigravity", "p");
       const plugins = path.join(profileDirectory, "config", "plugins");
-      for (const plugin of ["demo", "off"]) {
+      for (const plugin of ["demo", "off", "manifest-off"]) {
         yield* writeSkill(
           path.join(plugins, plugin, "skills", `${plugin}-skill`),
           `---\nname: ${plugin}-skill\ndescription: From ${plugin}.\n---\n`,
+        );
+        yield* fileSystem.writeFileString(
+          path.join(plugins, plugin, "plugin.json"),
+          JSON.stringify(plugin === "manifest-off" ? { disabled: true } : {}),
         );
       }
       yield* fileSystem.writeFileString(

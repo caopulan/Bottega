@@ -225,7 +225,9 @@ const recordedIdleState = (sessionFile: string) => ({
 const PI_COMPACTING_PROMPT_ERROR =
   "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.";
 
-const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
+const makeFakePiWithResponses = Effect.fnUntraced(function* (
+  override?: (request: PiRpcRecord, response: PiRpcRecord) => Effect.Effect<PiRpcRecord>,
+) {
   const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
   const requests = yield* Queue.unbounded<PiRpcRecord>();
   const entriesQueue: Array<unknown> = [];
@@ -406,7 +408,9 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
           continue;
         }
         const response = respondTo(record);
-        if (response !== null) yield* emit(response);
+        if (response !== null) {
+          yield* emit(override ? yield* override(record, response) : response);
+        }
       }
     });
 
@@ -523,6 +527,8 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     lastSpawn: () => lastSpawn,
   } satisfies FakePi;
 });
+
+const makeFakePi: Effect.Effect<FakePi> = makeFakePiWithResponses();
 
 const makeAdapter = Effect.fnUntraced(function* (
   fake: FakePi,
@@ -1051,12 +1057,6 @@ describe("PiAdapterV2", () => {
         const exit = yield* Fiber.join(switching);
         assert.equal(Exit.isFailure(exit), outcome !== "success");
         if (outcome === "error") {
-          const reuse = yield* runtime.resumeThread({ providerThread }).pipe(Effect.exit);
-          assert.isTrue(Exit.isFailure(reuse));
-          yield* takeEvent(
-            (event) =>
-              event.type === "provider_session.updated" && event.providerSession.status === "error",
-          );
           assert.deepEqual(runtime.providerSession.extensionStatuses, []);
           return;
         }
@@ -2674,6 +2674,99 @@ describe("PiAdapterV2", () => {
         })
         .pipe(Effect.flip);
       assert.isFalse(fake.allRequests().some((request) => request.type === "new_session"));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("creates a fresh native session after a resume Pi rejects", () =>
+    Effect.gen(function* () {
+      // Pi rejects an unreadable session file; the adapter then terminates that Pi process.
+      const failing = yield* makeFakePiWithResponses((request, response) =>
+        Effect.succeed(
+          request.type === "switch_session"
+            ? {
+                ...response,
+                success: false,
+                error: "Session file is not a valid pi session",
+              }
+            : response,
+        ),
+      );
+      const replacement = yield* makeFakePi;
+      let spawnCount = 0;
+      const fake = {
+        ...failing,
+        spawner: ChildProcessSpawner.make((command) =>
+          ++spawnCount === 1 ? failing.spawner.spawn(command) : replacement.spawner.spawn(command),
+        ),
+      };
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      failing.queueState({ sessionFile: "/fake/other-session.jsonl" });
+      yield* runtime.resumeThread({ providerThread }).pipe(Effect.flip);
+
+      // The turn's recovery path starts the thread over in a new native session.
+      const fresh = yield* runtime
+        .ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+          existingProviderThread: { ...providerThread, nativeThreadRef: null },
+        })
+        .pipe(Effect.result);
+      assert.equal(
+        fresh._tag === "Failure" ? String(fresh.failure.cause) : "succeeded",
+        "succeeded",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("does not hold prompts for a replaced Pi's unfinished compaction", () =>
+    Effect.gen(function* () {
+      const failing = yield* makeFakePiWithResponses((request, response) =>
+        Effect.succeed(
+          request.type === "switch_session"
+            ? { ...response, success: false, error: "Session file is not a valid pi session" }
+            : response,
+        ),
+      );
+      const replacement = yield* makeFakePi;
+      let spawnCount = 0;
+      const fake = {
+        ...failing,
+        spawner: ChildProcessSpawner.make((command) =>
+          ++spawnCount === 1 ? failing.spawner.spawn(command) : replacement.spawner.spawn(command),
+        ),
+      };
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* failing.emit({ type: "compaction_start", reason: "manual" });
+      // The dialog proves the pump observed compaction_start.
+      yield* failing.emit({
+        type: "extension_ui_request",
+        id: "detached-compaction-dialog",
+        method: "confirm",
+        title: "Continue?",
+      });
+      yield* takeEvent((event) => event.type === "runtime_request.updated");
+      failing.queueState({ sessionFile: "/fake/other-session.jsonl" });
+      yield* runtime.resumeThread({ providerThread }).pipe(Effect.flip);
+
+      const fresh = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+        existingProviderThread: { ...providerThread, nativeThreadRef: null },
+      });
+      yield* startTurn(runtime, fresh);
+      yield* replacement.takeRequest("prompt");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

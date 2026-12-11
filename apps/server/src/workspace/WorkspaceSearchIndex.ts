@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - readdir with file types avoids an lstat per child
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 
@@ -63,6 +64,12 @@ export const WORKSPACE_INDEX_IDLE_TTL = "15 minutes";
 const CONTENT_SEARCH_TIME_BUDGET_MS = 250;
 const CONTENT_SEARCH_MAX_MATCHES_PER_FILE = 100;
 const GIT_GREP_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+// Git grep reads a whole file into memory before `-I` can tell that it is binary. fff's content
+// index leaves out files over this size, so git leaves them out too.
+const GIT_GREP_MAX_FILE_BYTES = 10 * 1024 * 1024;
+// Every oversized file is a pathspec on git's command line, which Windows caps at 32,767 characters.
+const GIT_GREP_MAX_EXCLUDE_CHARS = 16_000;
+const GIT_GREP_STAT_SLICE_MS = 4;
 // fff's lineContent cap; matches past it are reported without ranges.
 const CONTENT_LINE_MAX_LENGTH = 512;
 const SYMLINK_SCAN_CONCURRENCY = 16;
@@ -811,6 +818,79 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     return !contentIndexPending;
   });
 
+  function isOversizedForGitGrep(absolutePath: string): boolean {
+    try {
+      const info = NodeFS.lstatSync(absolutePath, { throwIfNoEntry: false });
+      // Like git grep, which reads regular files only and does not follow links.
+      return info !== undefined && info.isFile() && info.size > GIT_GREP_MAX_FILE_BYTES;
+    } catch {
+      // Git cannot read a file it cannot stat either.
+      return false;
+    }
+  }
+
+  // The pathspecs that keep one git grep pass away from every file over the size cap. With
+  // `--untracked`, git grep reads each file from disk, tracked or not, so the files `ls-files`
+  // names with `listArgs` are measured on disk. None when they cannot be listed or the pathspecs
+  // would not fit on a command line: git would read an unmeasured file whole.
+  const listOversizedGitGrepExcludes = Effect.fn(
+    "WorkspaceSearchIndex.listOversizedGitGrepExcludes",
+  )(function* (listArgs: ReadonlyArray<string>) {
+    const relativePaths = new Set<string>();
+    // Paths are read as they stream, so no output cap bounds the number of files.
+    let pending: Uint8Array = new Uint8Array();
+    const listing = yield* vcsProcess
+      .run({
+        operation: "WorkspaceSearchIndex.gitGrepSizeScan",
+        command: "git",
+        args: ["-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", "-z", ...listArgs],
+        cwd,
+        allowNonZeroExit: true,
+        timeoutMs: 30_000,
+        maxOutputBytes: 0,
+        outputMode: "truncate",
+        appendTruncationMarker: false,
+        onStdoutChunk: (chunk) => {
+          const buffer = Buffer.concat([pending, chunk]);
+          let start = 0;
+          for (let end = buffer.indexOf(0); end !== -1; end = buffer.indexOf(0, start)) {
+            relativePaths.add(buffer.toString("utf8", start, end));
+            start = end + 1;
+          }
+          pending = buffer.subarray(start);
+        },
+      })
+      .pipe(Effect.option);
+    if (Option.isNone(listing) || listing.value.exitCode !== 0) {
+      return Option.none<ReadonlyArray<string>>();
+    }
+
+    // Synchronous lstat is several times faster than queueing each call on the thread pool, and
+    // every warmup search pays for this scan; it runs in short slices so other work still gets in.
+    const oversized: Array<string> = [];
+    let sliceEnd = performance.now() + GIT_GREP_STAT_SLICE_MS;
+    for (const relativePath of relativePaths) {
+      if (performance.now() > sliceEnd) {
+        yield* Effect.yieldNow;
+        sliceEnd = performance.now() + GIT_GREP_STAT_SLICE_MS;
+      }
+      if (isOversizedForGitGrep(path.join(cwd, relativePath))) oversized.push(relativePath);
+    }
+
+    const excludes = oversized.map((relativePath) => `:(exclude,literal)${relativePath}`);
+    return excludes.join(" ").length > GIT_GREP_MAX_EXCLUDE_CHARS
+      ? Option.none<ReadonlyArray<string>>()
+      : Option.some<ReadonlyArray<string>>(excludes);
+  });
+
+  // Searches that arrive together share one scan; nothing is kept once it ends.
+  const sharedGitGrepPathspecs = yield* Effect.cachedWithTTL(
+    listOversizedGitGrepExcludes(["--exclude-standard"]).pipe(
+      Effect.map(Option.map((excludes) => (excludes.length > 0 ? [".", ...excludes] : []))),
+    ),
+    0,
+  );
+
   const runGitGrep = Effect.fn("WorkspaceSearchIndex.runGitGrep")(function* (
     pattern: string,
     options: {
@@ -819,6 +899,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       readonly maxMatchesPerFile: number;
       readonly onlyMatching: boolean;
     },
+    pathspecs: ReadonlyArray<string>,
   ) {
     return yield* vcsProcess
       .run({
@@ -833,6 +914,9 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
           "grep.column=false",
           "-c",
           "grep.fullName=false",
+          // Each worker thread holds one whole file in memory. Two threads search no faster than one.
+          "-c",
+          "grep.threads=4",
           "-c",
           "submodule.recurse=false",
           "grep",
@@ -848,6 +932,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
           options.regexMode ? "-P" : "-F",
           "-e",
           pattern,
+          ...(pathspecs.length > 0 ? ["--", ...pathspecs] : []),
         ],
         cwd,
         allowNonZeroExit: true,
@@ -856,6 +941,8 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         maxOutputBytes: GIT_GREP_MAX_OUTPUT_BYTES,
         outputMode: "truncate",
         appendTruncationMarker: false,
+        // Each git grep holds up to four files in memory, so the server runs four at a time.
+        concurrency: { key: "WorkspaceSearchIndex.gitGrep", limit: 4 },
       })
       .pipe(Effect.option);
   });
@@ -881,6 +968,9 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   const searchContentsWithGit = Effect.fn("WorkspaceSearchIndex.searchContentsWithGit")(function* (
     input: Omit<ProjectSearchContentsInput, "cwd">,
   ): Effect.fn.Return<Option.Option<ProjectSearchContentsResult>> {
+    // Sized once per search: the regex runs below read the same files.
+    const pathspecs = yield* sharedGitGrepPathspecs;
+    if (Option.isNone(pathspecs)) return Option.none();
     const options = {
       ignoreCase: !input.caseSensitive,
       maxMatchesPerFile: CONTENT_SEARCH_MAX_MATCHES_PER_FILE + 1,
@@ -888,13 +978,13 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     };
     let regexMode = input.useRegex;
     let regexFallbackError: string | undefined;
-    let result = yield* runGitGrep(input.query, { ...options, regexMode });
+    let result = yield* runGitGrep(input.query, { ...options, regexMode }, pathspecs.value);
     if (regexMode && Option.isSome(result) && result.value.exitCode === 128) {
       if (/USE_LIBPCRE|Perl-compatible/i.test(result.value.stderr)) return Option.none();
       // fff searches an invalid pattern as a literal and reports why.
       regexFallbackError = result.value.stderr.trim().split("\n")[0] || "Invalid regex";
       regexMode = false;
-      result = yield* runGitGrep(input.query, { ...options, regexMode });
+      result = yield* runGitGrep(input.query, { ...options, regexMode }, pathspecs.value);
     }
     if (Option.isNone(result) || result.value.exitCode > 1) return Option.none();
 
@@ -903,7 +993,11 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     let rangesTruncated = false;
     if (regexMode) {
       // Ranges come from git too: running the user's pattern in JS could backtrack without bound.
-      const ranges = yield* runGitGrep(input.query, { ...options, regexMode, onlyMatching: true });
+      const ranges = yield* runGitGrep(
+        input.query,
+        { ...options, regexMode, onlyMatching: true },
+        pathspecs.value,
+      );
       // Without ranges, whole-word filtering would drop every hit and report no matches.
       if (Option.isNone(ranges) || ranges.value.exitCode > 1) return Option.none();
       rangesTruncated = ranges.value.stdoutTruncated;

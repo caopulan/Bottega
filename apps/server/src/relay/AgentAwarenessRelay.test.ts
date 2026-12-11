@@ -1235,7 +1235,8 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(catchUp.activitySnapshotReads, 2);
 
     const readsBeforeIdle = secretReads.length;
-    yield* TestClock.adjust("10 minutes");
+    // Stay under the heartbeat interval: a running thread is re-published every few minutes.
+    yield* TestClock.adjust("3 minutes");
     assert.equal(catchUp.activitySnapshotReads, 2);
     assert.equal(secretReads.length, readsBeforeIdle);
 

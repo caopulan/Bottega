@@ -318,10 +318,11 @@ describe("AntigravityAdapterV2 compaction", () => {
 });
 
 describe("AntigravityAdapterV2 profile MCP wait", () => {
-  it.effect("Stop during the wait settles the prompt without sending it to agy", () =>
+  it.live("Stop during the wait settles the prompt without sending it to agy", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      const random = yield* SecureRandom.SecureRandom;
       const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
       yield* fileSystem.makeDirectory(path.join(profileDirectory, "config"));
       yield* fileSystem.writeFileString(
@@ -330,6 +331,7 @@ describe("AntigravityAdapterV2 profile MCP wait", () => {
       );
       type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
       const calls: Array<string> = [];
+      let logFile: string | undefined;
       const inner = {
         prompt: () =>
           Effect.sync(() => calls.push("prompt")).pipe(Effect.as({ stopReason: "end_turn" })),
@@ -337,12 +339,15 @@ describe("AntigravityAdapterV2 profile MCP wait", () => {
       } as unknown as RuntimeService;
       const flavor = makeAntigravityAcpAdapterFlavor({
         instanceId: ProviderInstanceId.make("antigravity-mcp-wait-test"),
-        random: undefined as never,
+        random,
         fileSystem,
         path,
         host: undefined as never,
         selfInvocation: undefined as never,
-        makeRuntime: () => Effect.succeed(inner),
+        makeRuntime: (input) => {
+          logFile = input.profileMcpLogFile;
+          return Effect.succeed(inner);
+        },
         withProcess: (_stop, task) => task,
         defaultModel: Effect.undefined,
         profileDirectory,
@@ -351,6 +356,34 @@ describe("AntigravityAdapterV2 profile MCP wait", () => {
         cwd: profileDirectory,
         mcpServers: [],
       } as unknown as Parameters<typeof flavor.makeRuntime>[0]);
+      assert.isDefined(logFile);
+      const NodeHttp = yield* Effect.promise(() => import("node:http"));
+      const server = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<import("node:http").Server>((resolve) => {
+              const s = NodeHttp.createServer((_req, res) => {
+                res.writeHead(200, { "content-type": "application/json" });
+                res.end(
+                  JSON.stringify({
+                    states: [
+                      { spec: { serverName: "slow" }, status: "MCP_SERVER_STATUS_INITIALIZING" },
+                    ],
+                  }),
+                );
+              });
+              s.listen(0, "127.0.0.1", () => resolve(s));
+            }),
+        ),
+        (s) => Effect.promise(() => new Promise<void>((resolve) => s.close(() => resolve()))),
+      );
+      const addr = server.address();
+      const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+      yield* fileSystem.makeDirectory(path.dirname(logFile!), { recursive: true });
+      yield* fileSystem.writeFileString(
+        logFile!,
+        `I1208 12:00:00.000000 1 server.go:1] Language server listening on random port at ${port} for HTTP\n`,
+      );
       const dispatched = yield* Deferred.make<void>();
       const prompt = yield* Effect.forkChild(runtime.prompt({ prompt: [] }, { dispatched }), {
         startImmediately: true,
