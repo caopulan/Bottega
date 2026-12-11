@@ -4,6 +4,11 @@ import {
 } from "~/lib/surfaceShortcutKey";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
+import {
+  preloadPullRequestDetailPanel,
+  preloadRightPanelSurface,
+  preloadThreadPullRequestsPanel,
+} from "./chat/rightPanelSurfacePreload";
 import { m, type MessageResolver } from "../i18n/messages";
 import { sourceControlClients } from "@renaissancemind/client-runtime/source-control-clients";
 import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
@@ -265,12 +270,15 @@ function SurfaceMenuItem(props: {
   available: boolean;
   disabledReason?: string;
   shortcut: string;
+  onPreload?: (() => void) | undefined;
   onClick: (() => void) | undefined;
   children: ReactNode;
 }) {
   const item = (
     <MenuItem
       className={!props.available ? "data-disabled:pointer-events-auto" : undefined}
+      onPointerEnter={props.available ? props.onPreload : undefined}
+      onFocus={props.available ? props.onPreload : undefined}
       onClick={props.available ? props.onClick : undefined}
       disabled={!props.available}
       aria-keyshortcuts={props.shortcut}
@@ -329,6 +337,7 @@ function rightPanelActions(props: RightPanelTabsProps, messages: ReturnType<type
       available: props.pullRequestAvailable,
       disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
       launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.pullRequest),
+      onPreload: preloadPullRequestDetailPanel,
       onClick: props.onAddPullRequest,
     },
     {
@@ -338,6 +347,7 @@ function rightPanelActions(props: RightPanelTabsProps, messages: ReturnType<type
       available: props.pullRequestsAvailable,
       disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
       launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.pullRequests),
+      onPreload: preloadThreadPullRequestsPanel,
       onClick: props.onAddPullRequests,
     },
     {
@@ -491,6 +501,8 @@ function RightPanelEmptyState(props: {
               >
                 <button
                   type="button"
+                  onPointerEnter={"onPreload" in action ? action.onPreload : undefined}
+                  onFocus={"onPreload" in action ? action.onPreload : undefined}
                   onClick={action.onClick}
                   className={cn(
                     "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
@@ -1001,6 +1013,8 @@ function RightPanelTab(
         <WorkspacePanelTabButton
           title={title}
           active={props.active}
+          onPointerEnter={props.active ? undefined : () => preloadRightPanelSurface(surface.kind)}
+          onFocus={props.active ? undefined : () => preloadRightPanelSurface(surface.kind)}
           onClick={() => onActivate(surface)}
           onDoubleClick={() => {
             if (surface.kind === "device" && props.canRename) onStartRename(surface.id);
@@ -1238,6 +1252,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                 available={action.available}
                 disabledReason={action.disabledReason}
                 shortcut={action.shortcut}
+                {...("onPreload" in action ? { onPreload: action.onPreload } : {})}
                 onClick={action.onClick}
               >
                 <Icon />

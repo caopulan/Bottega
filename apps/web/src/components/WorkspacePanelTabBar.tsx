@@ -93,6 +93,8 @@ export function WorkspacePanelTabButton(props: {
   active: boolean;
   onClick: () => void;
   onDoubleClick?: () => void;
+  onPointerEnter?: (() => void) | undefined;
+  onFocus?: (() => void) | undefined;
   label?: string | undefined;
   tooltip?: ReactNode;
 }) {
@@ -105,6 +107,8 @@ export function WorkspacePanelTabButton(props: {
             aria-label={props.label}
             aria-current={props.active ? "page" : undefined}
             className="cursor-pointer flex min-w-0 items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
+            onPointerEnter={props.onPointerEnter}
+            onFocus={props.onFocus}
             onClick={props.onClick}
             onDoubleClick={props.onDoubleClick}
           />

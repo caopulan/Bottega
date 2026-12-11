@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@renaissancemind/client-runtime/errors";
 import { scopeProjectRef } from "@renaissancemind/client-runtime/environment";
-import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
+import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
