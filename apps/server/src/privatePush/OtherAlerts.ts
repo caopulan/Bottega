@@ -66,6 +66,24 @@ export function makeOpenClawAlerts(environmentId: EnvironmentId) {
 }
 
 const UNKNOWN_RESET_COOLDOWN_MS = 30 * 60_000;
+const resetTimeFormat = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
+  timeStyle: "long",
+  timeZone: "UTC",
+});
+// A provider may report the same reset to the second in a probe and to the minute in a turn error.
+export const USAGE_RESET_TOLERANCE_MS = 60_000;
+
+export function usageAlertKey(account: string, reset: number | null) {
+  return JSON.stringify([account, reset]);
+}
+
+function sameUsageReset(left: number | null, right: number | null) {
+  return (
+    left === right ||
+    (left !== null && right !== null && Math.abs(left - right) <= USAGE_RESET_TOLERANCE_MS)
+  );
+}
 
 function usageAccountKey(
   driver: string,
@@ -77,8 +95,8 @@ function usageAccountKey(
 }
 
 export function makeUsageAlerts(environmentId: EnvironmentId) {
-  const lastAlert = new Map<string, number>();
-  let previous: Set<string> | null = null;
+  const recent = new Map<string, Array<{ reset: number | null; expiresAt: number }>>();
+  let previous: Map<string, number | null> | null = null;
   const alert = (input: {
     account: string;
     resetAt?: string | undefined;
@@ -86,19 +104,27 @@ export function makeUsageAlerts(environmentId: EnvironmentId) {
     now: number;
     threadId?: string | undefined;
   }): PrivateAlert | null => {
-    const reset = input.resetAt && Date.parse(input.resetAt);
-    const knownReset = reset && reset > input.now ? reset : undefined;
-    const key = JSON.stringify([input.account, knownReset ?? null]);
-    const last = lastAlert.get(key);
-    if (last !== undefined && (knownReset || input.now - last < UNKNOWN_RESET_COOLDOWN_MS))
-      return null;
-    lastAlert.set(key, input.now);
+    const reset = Date.parse(input.resetAt ?? "");
+    const knownReset = reset > input.now ? reset : null;
+    const active = (recent.get(input.account) ?? []).filter((entry) => entry.expiresAt > input.now);
+    if (active.some((entry) => sameUsageReset(entry.reset, knownReset))) return null;
+    const expiresAt = knownReset ?? input.now + UNKNOWN_RESET_COOLDOWN_MS;
+    active.push({
+      reset: knownReset,
+      expiresAt: knownReset === null ? expiresAt : expiresAt + USAGE_RESET_TOLERANCE_MS,
+    });
+    recent.set(input.account, active);
+    const key = usageAlertKey(input.account, knownReset);
     return {
       category: "usageLimits",
-      key: knownReset ? key : key + ":" + Math.floor(input.now / UNKNOWN_RESET_COOLDOWN_MS),
-      dedupe: { key, expiresAt: knownReset ?? input.now + UNKNOWN_RESET_COOLDOWN_MS },
+      key:
+        knownReset === null ? key + ":" + Math.floor(input.now / UNKNOWN_RESET_COOLDOWN_MS) : key,
+      dedupe:
+        knownReset === null ? { key, expiresAt } : { usageResetAccount: input.account, expiresAt },
       title: "Account usage limit reached",
-      body: input.label + (knownReset && input.resetAt ? " · Resets " + input.resetAt : ""),
+      body:
+        input.label +
+        (knownReset === null ? "" : " · Expected reset at " + resetTimeFormat.format(knownReset)),
       data: input.threadId
         ? { kind: "thread.notification", environmentId, threadId: input.threadId }
         : { kind: "usage.limit", environmentId },
@@ -122,7 +148,7 @@ export function makeUsageAlerts(environmentId: EnvironmentId) {
         ],
       ]),
     );
-    const current = new Set<string>();
+    const current = new Map<string, number | null>();
     const alerts: PrivateAlert[] = [];
     for (const account of accounts) {
       if (!drivers.has(account.driver) || account.limits.unavailable) continue;
@@ -137,11 +163,17 @@ export function makeUsageAlerts(environmentId: EnvironmentId) {
         : account.limits.windows;
       for (const window of windows) {
         if (window.usedPercent < 100) continue;
-        const reset = window.resetsAt && Date.parse(window.resetsAt);
-        if (reset && reset <= now) continue;
-        const key = JSON.stringify([accountKey, window.resetsAt ?? null]);
-        current.add(key);
-        if (previous === null || previous.has(key)) continue;
+        const reset = window.resetsAt ? Date.parse(window.resetsAt) : null;
+        const key = JSON.stringify([accountKey, window.id]);
+        current.set(key, reset);
+        if (reset !== null && reset <= now) continue;
+        const priorReset = previous?.get(key);
+        if (
+          previous === null ||
+          (priorReset !== undefined &&
+            (priorReset === null || priorReset > now || sameUsageReset(priorReset, reset)))
+        )
+          continue;
         const next = alert({
           account: accountKey,
           resetAt: window.resetsAt,
@@ -172,7 +204,7 @@ export function makeUsageAlerts(environmentId: EnvironmentId) {
         provider.usageLimits?.credentialFingerprint,
         environmentId + ":" + provider.instanceId,
       ),
-      resetAt: resetAt ?? knownWindow?.resetsAt,
+      resetAt: resetAt && Date.parse(resetAt) > now ? resetAt : knownWindow?.resetsAt,
       label: provider.displayName ?? provider.driver,
       now,
       threadId,

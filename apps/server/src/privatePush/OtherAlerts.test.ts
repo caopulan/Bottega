@@ -146,7 +146,8 @@ it("waits for the room to converge and coalesces a pending approval with its fin
 
 it("ignores percentage changes and deduplicates exhaustion across concurrent runs and reset windows", () => {
   const now = Date.parse("2026-12-08T10:00:00Z");
-  const resetAt = "2026-12-08T12:00:00.000Z";
+  const resetAt = "2026-12-08T11:59:57.000Z";
+  const revisedReset = "2026-12-08T12:00:21.000Z";
   const provider = (usedPercent: number, resetsAt?: string): ServerProvider => ({
     instanceId: ProviderInstanceId.make("codex"),
     driver: ProviderDriverKind.make("codex"),
@@ -179,8 +180,28 @@ it("ignores percentage changes and deduplicates exhaustion across concurrent run
     { category: "usageLimits" },
   ]);
   expect(alerts.blocked(provider(100, resetAt), resetAt, "thread", now + 3)).toBeNull();
-  expect(alerts.observe([provider(100, resetAt)], [], now + 4)).toHaveLength(0);
+  expect(alerts.observe([provider(100, revisedReset)], [], now + 4)).toHaveLength(0);
+  expect(alerts.blocked(provider(100, resetAt), revisedReset, "other-thread", now + 4)).toBeNull();
+  expect(
+    alerts.blocked(provider(100, revisedReset), "2026-12-08T09:00:00Z", "thread", now + 4),
+  ).toBeNull();
+  const restarted = makeUsageAlerts(environmentId);
+  expect(restarted.observe([provider(100, revisedReset)], [], now)).toHaveLength(0);
+  expect(restarted.observe([provider(100, resetAt)], [], now + 1)).toHaveLength(0);
+  const resetTime = Date.parse(resetAt);
+  expect(restarted.observe([provider(100, resetAt)], [], resetTime + 1)).toHaveLength(0);
+  expect(restarted.observe([provider(100, revisedReset)], [], resetTime + 2)).toHaveLength(0);
   expect(alerts.blocked(provider(0), null, "thread", now + 5)).not.toBeNull();
   expect(alerts.blocked(provider(0), null, "other-thread", now + 60_000)).toBeNull();
   expect(alerts.blocked(provider(0), null, "other-thread", now + 31 * 60_000)).not.toBeNull();
+  const nextReset = "2026-12-08T17:00:00.000Z";
+  expect(
+    restarted.observe([provider(100, nextReset)], [], Date.parse(revisedReset) + 1),
+  ).toHaveLength(1);
+  expect(alerts.observe([provider(20, nextReset)], [], Date.parse(revisedReset) + 1)).toHaveLength(
+    0,
+  );
+  expect(alerts.observe([provider(100, nextReset)], [], Date.parse(revisedReset) + 2)).toHaveLength(
+    1,
+  );
 });

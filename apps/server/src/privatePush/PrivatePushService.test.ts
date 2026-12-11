@@ -4,6 +4,7 @@ import {
   AuthSessionId,
   EnvironmentId,
   ProjectId,
+  ProviderDriverKind,
   RunId,
   RuntimeRequestId,
   ProviderInstanceId,
@@ -38,6 +39,7 @@ import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as ApnsClient from "./ApnsClient.ts";
 import * as PrivatePushService from "./PrivatePushService.ts";
 import { makeThreadAlerts } from "./ThreadAlerts.ts";
+import { makeUsageAlerts } from "./OtherAlerts.ts";
 import * as PrivatePushStore from "./PrivatePushStore.ts";
 
 function makeP256Pem(): string {
@@ -469,6 +471,44 @@ describe("PrivatePushService", () => {
           };
           expect(yield* service.enqueueAlert({ ...usageAlert, key: "first-window" })).toBe(1);
           expect(yield* service.enqueueAlert({ ...usageAlert, key: "another-window" })).toBe(0);
+          const blockedAlert = (email: string, reset: number) => {
+            const provider: ServerProvider = {
+              instanceId: ProviderInstanceId.make("codex"),
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              installed: true,
+              version: null,
+              status: "ready",
+              auth: { status: "authenticated", email },
+              checkedAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+              models: [],
+              slashCommands: [],
+              skills: [],
+            };
+            const alert = makeUsageAlerts(usageAlert.data.environmentId).blocked(
+              provider,
+              DateTime.formatIso(DateTime.makeUnsafe(reset)),
+              thread.id,
+              at,
+            );
+            if (!alert) throw new Error("Expected a blocked Codex turn to report exhaustion");
+            return alert;
+          };
+          const reset = at + 2 * 3_600_000 - 3000;
+          const first = blockedAlert("first@example.com", reset);
+          // Previous versions stored the account-bound key with the exact estimate.
+          expect(
+            yield* service.enqueueAlert({ ...first, dedupe: { key: first.key, expiresAt: reset } }),
+          ).toBe(1);
+          expect(
+            yield* service.enqueueAlert(blockedAlert("first@example.com", reset + 24_000)),
+          ).toBe(0);
+          expect(
+            yield* service.enqueueAlert(blockedAlert("second@example.com", reset + 24_000)),
+          ).toBe(1);
+          expect(
+            yield* service.enqueueAlert(blockedAlert("first@example.com", reset + 5 * 3_600_000)),
+          ).toBe(1);
           yield* TestClock.adjust("31 minutes");
           expect(
             yield* service.enqueueAlert({
