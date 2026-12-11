@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@renaissancemind/contracts";
+import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@renaissancemind/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -10,7 +10,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
-import type { ConnectionCatalogEntry } from "./catalog.ts";
+import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import * as ConnectionDriver from "./driver.ts";
 import {
   BearerConnectionTarget,
@@ -242,6 +242,92 @@ describe("ConnectionDriver", () => {
           connection.prepared,
         );
         expect(attempted).toEqual(["unchecked", "first-late", "second-late"]);
+      }),
+  );
+
+  it.effect(
+    "forwards a plain HTTP route check descriptor once to prepare without cross-attempt caching",
+    () =>
+      Effect.gen(function* () {
+        const environmentId = EnvironmentId.make("environment-plain-http");
+        const httpBaseUrl = "http://100.83.192.74:3773";
+        const wsBaseUrl = "ws://100.83.192.74:3773/ws";
+        const descriptor: ExecutionEnvironmentDescriptor = {
+          environmentId,
+          label: "M4",
+          platform: { os: "darwin", arch: "arm64", machine: "laptop" },
+          serverVersion: "0.1.46",
+          orchestrationProtocolVersion: 2,
+          capabilities: { repositoryIdentity: true },
+        };
+        let descriptorFetches = 0;
+        const seenVerified: Array<ExecutionEnvironmentDescriptor | undefined> = [];
+        const rememberedFlags: Array<boolean> = [];
+        const httpEntry: ConnectionCatalogEntry = {
+          target: new BearerConnectionTarget({
+            environmentId,
+            label: "M4",
+            connectionId: "tailscale-http",
+          }),
+          profile: Option.some(
+            new BearerConnectionProfile({
+              connectionId: "tailscale-http",
+              environmentId,
+              label: "M4",
+              httpBaseUrl,
+              wsBaseUrl,
+              network: "tailscale",
+            }),
+          ),
+          enabled: true,
+          alternateRoutes: [{ target: sshTarget("ssh-fallback"), profile: Option.none() }],
+        };
+        const fakeFetch: typeof fetch = async () => {
+          descriptorFetches++;
+          return Response.json(descriptor);
+        };
+        const driver = yield* ConnectionDriver.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ConnectionResolver.ConnectionResolver)({
+                prepare: (entry, options) => {
+                  seenVerified.push(options?.verifiedDescriptor);
+                  return Effect.succeed({
+                    environmentId: entry.target.environmentId,
+                    label: entry.target.label,
+                    httpBaseUrl,
+                    socketUrl: wsBaseUrl,
+                    httpAuthorization: null,
+                    target: entry.target,
+                  } satisfies PreparedConnection);
+                },
+              }),
+              Layer.mock(RpcSession.RpcSessionFactory)({
+                connect: () =>
+                  Effect.succeed({
+                    ready: Effect.void,
+                  } as unknown as RpcSession.RpcSession),
+              }),
+              Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({
+                rememberCheckedDescriptor: (_url, _descriptor, keepsItsHost) =>
+                  Effect.sync(() => {
+                    rememberedFlags.push(keepsItsHost);
+                  }),
+              }),
+              FetchHttpClient.layer.pipe(
+                Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fakeFetch)),
+              ),
+            ),
+          ),
+        );
+
+        yield* driver.connect(httpEntry, () => Effect.void).pipe(Effect.scoped);
+        yield* driver.connect(httpEntry, () => Effect.void).pipe(Effect.scoped);
+
+        // Plain HTTP still passes keepsItsHost=false, fetches once per attempt, and forwards it to prepare.
+        expect(rememberedFlags).toEqual([false, false]);
+        expect(descriptorFetches).toBe(2);
+        expect(seenVerified.map((d) => d?.environmentId)).toEqual([environmentId, environmentId]);
       }),
   );
 });

@@ -347,3 +347,28 @@ export const AssetAccessError = Schema.Union([
   AssetSigningKeyLoadError,
 ]);
 export type AssetAccessError = typeof AssetAccessError.Type;
+
+export const ASSET_CREATE_URLS_MAX_BATCH = 64;
+
+export const AssetCreateUrlsInput = Schema.Struct({
+  resources: Schema.Array(AssetResource).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(ASSET_CREATE_URLS_MAX_BATCH),
+  ),
+});
+export type AssetCreateUrlsInput = typeof AssetCreateUrlsInput.Type;
+
+export const AssetCreateUrlsItemResult = Schema.Union([
+  Schema.TaggedStruct("ok", {
+    value: AssetCreateUrlResult,
+  }),
+  Schema.TaggedStruct("error", {
+    error: AssetAccessError,
+  }),
+]);
+export type AssetCreateUrlsItemResult = typeof AssetCreateUrlsItemResult.Type;
+
+export const AssetCreateUrlsResult = Schema.Struct({
+  results: Schema.Array(AssetCreateUrlsItemResult),
+});
+export type AssetCreateUrlsResult = typeof AssetCreateUrlsResult.Type;

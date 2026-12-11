@@ -283,3 +283,29 @@ export function applyShellStreamEvents(
     archivedThreads: archivedThreads.finish(),
   };
 }
+
+/**
+ * Merges a Tier-2 `threads.hydrated` batch into the current shell snapshot without overwriting
+ * rows that already arrived from a newer delta or regressing `snapshotSequence`.
+ */
+export function applyShellThreadsHydrated(
+  snapshot: OrchestrationV2ShellSnapshot,
+  item: Extract<OrchestrationV2ShellStreamItem, { readonly kind: "threads.hydrated" }>,
+): OrchestrationV2ShellSnapshot {
+  if (item.threads.length === 0) return snapshot;
+  const threads = batchRows(snapshot.threads);
+  const canReplaceExisting = snapshot.snapshotSequence <= item.snapshotSequence;
+  for (const thread of item.threads) {
+    const existing = threads.get(thread.id);
+    if (existing !== undefined && (!canReplaceExisting || sameThreadShell(existing, thread))) {
+      continue;
+    }
+    threads.set(thread);
+  }
+  const nextThreads = threads.finish();
+  if (nextThreads === snapshot.threads) return snapshot;
+  return {
+    ...snapshot,
+    threads: nextThreads,
+  };
+}

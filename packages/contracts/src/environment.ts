@@ -235,6 +235,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   shellOlderSettled: Schema.optionalKey(Schema.Boolean),
+  /** Answers `assets.createUrls` batched asset URL signing. */
+  assetsCreateUrlsBatch: Schema.optionalKey(Schema.Boolean),
+  /** Streams Tier-1 priority threads first on cold shell snapshots, then older active threads via `threads.hydrated`. */
+  shellPriorityHydration: Schema.optionalKey(Schema.Boolean),
   htmlPreviewTheme: Schema.optionalKey(Schema.Boolean),
   /** Publishes a pull request refresh when linked-thread answers change; older servers need polling. */
   linkedThreadRefreshes: Schema.optionalKey(Schema.Boolean),

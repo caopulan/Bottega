@@ -22,7 +22,9 @@ import {
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
   omitIdleSubagentShells,
+  hydrateDeferredShellThreadPages,
   omitOlderSettledShells,
+  partitionPriorityShellThreadIds,
   shellStreamItemFromEnrichmentRefresh,
   shellStreamItemsFromInitialSnapshot,
   shouldPublishShellApplicationEvent,
@@ -703,6 +705,119 @@ describe("skipUnchangedThreadShells", () => {
         updated(3, shell("a")),
       ]);
       expect(sent).toEqual([1, 2, 3]);
+    }),
+  );
+});
+
+describe("partitionPriorityShellThreadIds", () => {
+  it("keeps live, pinned, active snoozed, remote-task, settled, and newest active threads in Tier 1 and defers older inactive unsettled threads newest-first", () => {
+    const nowMs = Date.parse("2026-12-11T15:00:00.000Z");
+    const makeEntry = (
+      id: string,
+      updatedAtIso: string,
+      overrides: Partial<Parameters<typeof partitionPriorityShellThreadIds>[0][number]> = {},
+    ) => ({
+      id: ThreadId.make(id),
+      projectId: ProjectId.make("project-a"),
+      lineage: {
+        rootThreadId: ThreadId.make(id),
+        parentThreadId: null,
+        relationshipToParent: null,
+        sideChat: false,
+      },
+      settledOverride: null,
+      settledAt: null,
+      pinnedAt: null,
+      pinOrderKey: null,
+      snoozedUntil: null,
+      updatedAt: DateTime.makeUnsafe(updatedAtIso),
+      mayBeLive: false,
+      hasRemoteTasks: false,
+      ...overrides,
+    });
+
+    const entries = [
+      makeEntry("old-1", "2026-12-01T01:00:00.000Z"),
+      makeEntry("old-2", "2026-12-02T01:00:00.000Z"),
+      makeEntry("old-3", "2026-12-03T01:00:00.000Z"),
+      makeEntry("old-live", "2026-11-01T01:00:00.000Z", { mayBeLive: true }),
+      makeEntry("old-pinned", "2026-11-02T01:00:00.000Z", {
+        pinnedAt: DateTime.makeUnsafe("2026-11-02T01:00:00.000Z"),
+      }),
+      makeEntry("old-snoozed", "2026-11-03T01:00:00.000Z", {
+        snoozedUntil: DateTime.makeUnsafe("2026-12-12T00:00:00.000Z"),
+      }),
+      makeEntry("old-remote", "2026-11-04T01:00:00.000Z", { hasRemoteTasks: true }),
+      makeEntry("recent-1", "2026-12-10T01:00:00.000Z"),
+      makeEntry("recent-2", "2026-12-11T01:00:00.000Z"),
+      makeEntry("settled-1", "2026-11-05T01:00:00.000Z", {
+        settledOverride: "settled",
+        settledAt: DateTime.makeUnsafe("2026-11-05T01:00:00.000Z"),
+      }),
+    ];
+
+    const keptIds = entries.map((e) => e.id);
+    const { immediateThreadIds, deferredThreadIds } = partitionPriorityShellThreadIds(
+      entries,
+      keptIds,
+      nowMs,
+      2,
+    );
+
+    expect(immediateThreadIds).toEqual([
+      "old-live",
+      "old-pinned",
+      "old-snoozed",
+      "old-remote",
+      "recent-1",
+      "recent-2",
+      "settled-1",
+    ]);
+    // Deferred threads are ordered newest-first (`updatedAt DESC`).
+    expect(deferredThreadIds).toEqual(["old-3", "old-2", "old-1"]);
+  });
+
+  it.effect("hydrateDeferredShellThreadPages streams chunks in order", () =>
+    Effect.gen(function* () {
+      const fakeSql = {
+        withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+      } as never;
+      const requestedBatches: Array<ReadonlyArray<ThreadId>> = [];
+      const items = yield* hydrateDeferredShellThreadPages({
+        sql: fakeSql,
+        threadIds: [
+          ThreadId.make("t-1"),
+          ThreadId.make("t-2"),
+          ThreadId.make("t-3"),
+          ThreadId.make("t-4"),
+          ThreadId.make("t-5"),
+        ],
+        snapshotSequence: 42,
+        batchSize: 2,
+        readThreads: (ids) => {
+          requestedBatches.push(ids);
+          return Effect.succeed(
+            Effect.succeed({
+              schemaVersion: 1,
+              snapshotSequence: 42,
+              threads: ids.map((id) => shellFixture({ id })),
+              archivedThreads: [],
+            }),
+          );
+        },
+      }).pipe(Stream.runCollect);
+
+      expect(requestedBatches).toEqual([["t-1", "t-2"], ["t-3", "t-4"], ["t-5"]]);
+      expect(Array.from(items).map((item) => item.threads.map((t) => t.id))).toEqual([
+        ["t-1", "t-2"],
+        ["t-3", "t-4"],
+        ["t-5"],
+      ]);
+      expect(
+        Array.from(items).every(
+          (item) => item.kind === "threads.hydrated" && item.snapshotSequence === 42,
+        ),
+      ).toBe(true);
     }),
   );
 });

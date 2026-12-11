@@ -8,7 +8,9 @@ import {
   WS_METHODS,
 } from "@renaissancemind/contracts";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -477,4 +479,154 @@ describe("makeRevisionedAssetUrlFamily", () => {
     expect(url("mutation-4")).toBe("/a/5");
     edited();
   });
+});
+
+describe("batched assets.createUrls coalescing", () => {
+  it.effect(
+    "coalesces concurrent requests by scope bucket, deduplicates identical resources, and isolates item errors",
+    () =>
+      Effect.gen(function* () {
+        const envId = EnvironmentId.make("env-batch");
+        const batchCalls: Array<ReadonlyArray<AssetResource>> = [];
+        const seenBatches = yield* Queue.unbounded<ReadonlyArray<AssetResource>>();
+        const session = {
+          initialConfig: Effect.succeed({
+            assetsCreateUrlsBatch: true,
+            environment: { capabilities: { assetsCreateUrlsBatch: true } },
+          }),
+          client: {
+            [WS_METHODS.assetsCreateUrls]: ({
+              resources,
+            }: {
+              resources: ReadonlyArray<AssetResource>;
+            }) =>
+              Effect.gen(function* () {
+                batchCalls.push(resources);
+                yield* Queue.offer(seenBatches, resources);
+                return {
+                  results: resources.map((resource, index) =>
+                    resource._tag === "project-favicon" && resource.cwd === "/missing"
+                      ? {
+                          _tag: "error" as const,
+                          error: { _tag: "AssetWorkspaceContextNotFoundError", resource },
+                        }
+                      : {
+                          _tag: "ok" as const,
+                          value: {
+                            relativeUrl: `/api/assets/batch-${batchCalls.length}/item-${index}`,
+                            expiresAt: 4_000_000_000_000,
+                          },
+                        },
+                  ),
+                };
+              }),
+          },
+        } as unknown as RpcSession.RpcSession;
+
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target: new PrimaryConnectionTarget({
+            environmentId: envId,
+            label: "batch",
+            httpBaseUrl: "https://batch.example.test",
+            wsBaseUrl: "wss://batch.example.test",
+          }),
+          state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+            ...AVAILABLE_CONNECTION_STATE,
+            desired: true,
+            network: "online",
+            phase: "connected",
+            attempt: 1,
+            generation: 1,
+          }),
+          session: yield* SubscriptionRef.make(Option.some(session)),
+          prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+
+        const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_id, effect) =>
+          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+        const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
+          _id,
+          stream,
+        ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+        const registryLayer = Layer.succeed(
+          EnvironmentRegistry.EnvironmentRegistry,
+          EnvironmentRegistry.EnvironmentRegistry.of({
+            run,
+            followStream,
+          } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+        );
+
+        const runtime = Atom.runtime(registryLayer);
+        const atoms = createAssetEnvironmentAtoms(runtime);
+        const atomRegistry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => atomRegistry.dispose()));
+
+        const favA: AssetResource = { _tag: "project-favicon", cwd: "/repo-a" };
+        const favB: AssetResource = { _tag: "project-favicon", cwd: "/repo-b" };
+        const favMissing: AssetResource = { _tag: "project-favicon", cwd: "/missing" };
+        const mediaFile: AssetResource = {
+          _tag: "media-file",
+          threadId: ThreadId.make("t-1"),
+          path: "/repo-a/shot.png",
+        };
+
+        const atomA = atoms.createUrl({ environmentId: envId, input: { resource: favA } });
+        const atomB = atoms.createUrl({ environmentId: envId, input: { resource: favB } });
+        const atomM = atoms.createUrl({ environmentId: envId, input: { resource: favMissing } });
+        const atomF = atoms.createUrl({ environmentId: envId, input: { resource: mediaFile } });
+
+        const settled = yield* Deferred.make<void>();
+        const checkSettled = () => {
+          if (
+            atomRegistry.get(atomA)._tag !== "Initial" &&
+            atomRegistry.get(atomB)._tag !== "Initial" &&
+            atomRegistry.get(atomM)._tag !== "Initial" &&
+            atomRegistry.get(atomF)._tag !== "Initial"
+          ) {
+            Deferred.doneUnsafe(settled, Exit.void);
+          }
+        };
+        const unsubs = [
+          atomRegistry.subscribe(atomA, checkSettled),
+          atomRegistry.subscribe(atomB, checkSettled),
+          atomRegistry.subscribe(atomM, checkSettled),
+          atomRegistry.subscribe(atomF, checkSettled),
+        ];
+        const unmounts = [
+          atomRegistry.mount(atomA),
+          atomRegistry.mount(atomB),
+          atomRegistry.mount(atomM),
+          atomRegistry.mount(atomF),
+        ];
+        checkSettled();
+
+        yield* Queue.take(seenBatches);
+        yield* Queue.take(seenBatches);
+        yield* Deferred.await(settled);
+
+        // Orchestration-scoped favicons batch into one RPC; filesystem-scoped media-file batches separately.
+        expect(batchCalls).toHaveLength(2);
+        const orchBatch = batchCalls.find((call) =>
+          call.some((r) => r._tag === "project-favicon"),
+        )!;
+        const fsBatch = batchCalls.find((call) => call.some((r) => r._tag === "media-file"))!;
+        expect(orchBatch.map((r) => r._tag)).toEqual([
+          "project-favicon",
+          "project-favicon",
+          "project-favicon",
+        ]);
+        expect(fsBatch.map((r) => r._tag)).toEqual(["media-file"]);
+
+        expect(atomRegistry.get(atomA)._tag).toBe("Success");
+        expect(atomRegistry.get(atomB)._tag).toBe("Success");
+        expect(atomRegistry.get(atomM)._tag).toBe("Failure");
+        expect(atomRegistry.get(atomF)._tag).toBe("Success");
+
+        for (const unsub of unsubs) unsub();
+        for (const unmount of unmounts) unmount();
+      }),
+  );
 });

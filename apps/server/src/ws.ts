@@ -111,6 +111,7 @@ import {
   serverProviderDeltas,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
+  type AssetResource,
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
@@ -164,6 +165,7 @@ import {
   coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
+  hydrateDeferredShellThreadPages,
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
   shellStreamItemFromEnrichmentRefresh,
@@ -1214,6 +1216,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly requestCompletionMarker?: boolean;
     readonly omitIdleSubagents?: boolean;
     readonly omitOlderSettled?: boolean;
+    readonly prioritizeInitialShell?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1255,6 +1258,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         options: {
           omitIdleSubagents: input.omitIdleSubagents === true,
           omitOlderSettled: input.omitOlderSettled === true,
+          prioritizeInitialShell: input.prioritizeInitialShell === true,
         },
       });
       subagentThreadIds = forSubscriber.subagentThreadIds;
@@ -1265,6 +1269,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           projects: enriched.projects,
         } as OrchestrationV2ShellSnapshot,
         resolvedRepositoryIdentityRoots: enriched.resolvedRepositoryIdentityRoots,
+        deferredThreadIds: forSubscriber.deferredThreadIds,
       };
     });
     const projectItem = Effect.fn("ws.orchestrationV2.projectShellItem")(function* (
@@ -1391,12 +1396,35 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const initialSnapshotItems = (loaded: {
       readonly snapshot: OrchestrationV2ShellSnapshot;
       readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
+      readonly deferredThreadIds: ReadonlyArray<ThreadId>;
     }) =>
       rpcInitialItems(
         shellStreamItemsFromInitialSnapshot({
           snapshot: loaded.snapshot,
           resolvedRepositoryIdentityRoots: loaded.resolvedRepositoryIdentityRoots,
+          deferredHydration: loaded.deferredThreadIds.length > 0,
         }),
+      );
+    const deferredHydrationItems = (loaded: {
+      readonly snapshot: OrchestrationV2ShellSnapshot;
+      readonly deferredThreadIds: ReadonlyArray<ThreadId>;
+    }) =>
+      hydrateDeferredShellThreadPages({
+        sql,
+        threadIds: loaded.deferredThreadIds,
+        snapshotSequence: loaded.snapshot.snapshotSequence,
+        readThreads: (threadIds) =>
+          threadManagement.readShellSnapshot({ location: "active", threadIds }),
+      }).pipe(
+        Effect.succeed,
+        Stream.unwrap,
+        Stream.mapError(
+          (cause) =>
+            new OrchestrationV2GetShellSnapshotError({
+              message: "Failed to hydrate older active threads",
+              cause,
+            }),
+        ),
       );
     const initialEnrichmentItems = (loaded: {
       readonly snapshot: OrchestrationV2ShellSnapshot;
@@ -1417,7 +1445,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         const loaded = yield* loadSnapshot();
         return composeShellStreamWithEnrichment({
           initial: initialSnapshotItems(loaded),
-          tail: completionThenLive(loaded.snapshot.snapshotSequence),
+          tail: Stream.concat(
+            deferredHydrationItems(loaded),
+            completionThenLive(loaded.snapshot.snapshotSequence),
+          ),
           enrichment: enrichmentRefreshes,
         });
       }
@@ -1432,7 +1463,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               const loaded = yield* loadSnapshot();
               return composeShellStreamWithEnrichment({
                 initial: initialSnapshotItems(loaded),
-                tail: completionThenLive(loaded.snapshot.snapshotSequence),
+                tail: Stream.concat(
+                  deferredHydrationItems(loaded),
+                  completionThenLive(loaded.snapshot.snapshotSequence),
+                ),
                 enrichment: enrichmentRefreshes,
               });
             });
@@ -2067,6 +2101,8 @@ export const layerWsRpc = (
           threadContextSources: true,
           threadContextExplorer: true,
           shellOlderSettled: true,
+          assetsCreateUrlsBatch: true,
+          shellPriorityHydration: true,
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
           threadFind: true,
@@ -2145,6 +2181,81 @@ export const layerWsRpc = (
 
       const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
         return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
+      });
+
+      const createSingleAssetUrl = Effect.fnUntraced(function* (resource: AssetResource) {
+        const path = yield* Path.Path;
+        if (
+          resource._tag === "attachment" ||
+          resource._tag === "native-app-icon" ||
+          resource._tag === "environment-theme-background" ||
+          resource._tag === "tool-output-image" ||
+          resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
+          // A network path is served only from the thread's project, looked up below.
+          (resource._tag === "media-file" &&
+            path.isAbsolute(resource.path) &&
+            !isNetworkPath(resource.path))
+        ) {
+          return yield* issueAssetUrl({ resource });
+        }
+        if (resource._tag === "draft-workspace-file") {
+          return yield* issueAssetUrl({
+            resource,
+            workspaceRoot: resource.cwd,
+          });
+        }
+        if (resource._tag === "project-favicon") {
+          const project = yield* projectStore.findActiveByWorkspaceRoot(resource.cwd).pipe(
+            Effect.mapError(
+              (cause) =>
+                new AssetWorkspaceContextResolutionError({
+                  resource,
+                  cause,
+                }),
+            ),
+          );
+          if (Option.isNone(project)) {
+            return yield* new AssetWorkspaceContextNotFoundError({
+              resource,
+            });
+          }
+          // Clone projects precede their files; clients retry asset URLs after clone completion.
+          const clone = yield* projectCloneTracker.get(project.value.projectId);
+          return yield* issueAssetUrl({
+            resource,
+            ...(project.value.faviconPath ? { projectFaviconPath: project.value.faviconPath } : {}),
+            ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
+              ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
+              : {}),
+          });
+        }
+        const thread = yield* threadManagement.getThreadRecords(resource.threadId, []).pipe(
+          Effect.mapError(
+            (cause) =>
+              new AssetWorkspaceContextResolutionError({
+                resource,
+                cause,
+              }),
+          ),
+        );
+        const project = yield* projectService.getById(thread.thread.projectId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new AssetWorkspaceContextResolutionError({
+                resource,
+                cause,
+              }),
+          ),
+        );
+        if (Option.isNone(project)) {
+          return yield* new AssetWorkspaceContextNotFoundError({
+            resource,
+          });
+        }
+        return yield* issueAssetUrl({
+          resource,
+          workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
+        });
       });
 
       const handlers = ServerWsRpcGroup.of({
@@ -3495,85 +3606,37 @@ export const layerWsRpc = (
         [WS_METHODS.assetsCreateUrl]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
-            const path = yield* Path.Path;
-            if (
-              input.resource._tag === "attachment" ||
-              input.resource._tag === "native-app-icon" ||
-              input.resource._tag === "environment-theme-background" ||
-              input.resource._tag === "tool-output-image" ||
-              input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
-              // A network path is served only from the thread's project, looked up below.
-              (input.resource._tag === "media-file" &&
-                path.isAbsolute(input.resource.path) &&
-                !isNetworkPath(input.resource.path))
-            ) {
-              return yield* issueAssetUrl({ resource: input.resource });
-            }
-            if (input.resource._tag === "draft-workspace-file") {
-              return yield* issueAssetUrl({
-                resource: input.resource,
-                workspaceRoot: input.resource.cwd,
-              });
-            }
-            if (input.resource._tag === "project-favicon") {
-              const project = yield* projectStore
-                .findActiveByWorkspaceRoot(input.resource.cwd)
-                .pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new AssetWorkspaceContextResolutionError({
-                        resource: input.resource,
-                        cause,
-                      }),
-                  ),
-                );
-              if (Option.isNone(project)) {
-                return yield* new AssetWorkspaceContextNotFoundError({
-                  resource: input.resource,
-                });
-              }
-              // Clone projects precede their files; clients retry asset URLs after clone completion.
-              const clone = yield* projectCloneTracker.get(project.value.projectId);
-              return yield* issueAssetUrl({
-                resource: input.resource,
-                ...(project.value.faviconPath
-                  ? { projectFaviconPath: project.value.faviconPath }
-                  : {}),
-                ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
-                  ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
-                  : {}),
-              });
-            }
-            const thread = yield* threadManagement
-              .getThreadRecords(input.resource.threadId, [])
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new AssetWorkspaceContextResolutionError({
-                      resource: input.resource,
-                      cause,
-                    }),
-                ),
-              );
-            const project = yield* projectService.getById(thread.thread.projectId).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new AssetWorkspaceContextResolutionError({
-                    resource: input.resource,
-                    cause,
-                  }),
-              ),
-            );
-            if (Option.isNone(project)) {
-              return yield* new AssetWorkspaceContextNotFoundError({
-                resource: input.resource,
-              });
-            }
-            return yield* issueAssetUrl({
-              resource: input.resource,
-              workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
-            });
+            return yield* createSingleAssetUrl(input.resource);
           }),
+        [WS_METHODS.assetsCreateUrls]: Effect.fnUntraced(function* (input) {
+          const uniqueKeys: Array<string> = [];
+          const uniqueResources: Array<AssetResource> = [];
+          const keyToIndex = new Map<string, number>();
+          const itemIndices = input.resources.map((resource) => {
+            const key = JSON.stringify(resource);
+            const existing = keyToIndex.get(key);
+            if (existing !== undefined) return existing;
+            const nextIndex = uniqueKeys.length;
+            uniqueKeys.push(key);
+            uniqueResources.push(resource);
+            keyToIndex.set(key, nextIndex);
+            return nextIndex;
+          });
+          const uniqueResults = yield* Effect.forEach(
+            uniqueResources,
+            (resource) =>
+              createSingleAssetUrl(resource).pipe(
+                Effect.match({
+                  onFailure: (error) => ({ _tag: "error" as const, error }),
+                  onSuccess: (value) => ({ _tag: "ok" as const, value }),
+                }),
+              ),
+            { concurrency: 8 },
+          );
+          return {
+            results: itemIndices.map((index) => uniqueResults[index]!),
+          };
+        }),
         [WS_METHODS.assetsPersistChatAttachments]: (input) =>
           persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
         [WS_METHODS.subscribeVcsBranch]: (input) => vcsStatusBroadcaster.streamBranchStatus(input),

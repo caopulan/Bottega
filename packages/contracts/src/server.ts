@@ -753,6 +753,10 @@ export const ServerConfig = Schema.Struct({
    * `getOlderSettledThreads` serves them. Only servers that also advertise `shellThreadFamilies`.
    */
   shellOlderSettled: Schema.optionalKey(Schema.Boolean),
+  /** Answers `assets.createUrls` batched asset URL signing. */
+  assetsCreateUrlsBatch: Schema.optionalKey(Schema.Boolean),
+  /** Streams Tier-1 priority threads first on cold shell snapshots, then older active threads via `threads.hydrated`. */
+  shellPriorityHydration: Schema.optionalKey(Schema.Boolean),
   shellRevealInFileManager: Schema.optionalKey(Schema.Boolean),
   shellRevealInFileManagerKind: Schema.optionalKey(FileManagerRevealKind),
   threadResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),

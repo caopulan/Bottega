@@ -2731,6 +2731,17 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     kind: Schema.Literal("snapshot"),
     snapshot: OrchestrationV2ShellSnapshot,
     resolvedRepositoryIdentityRoots: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** True while older inactive unsettled threads are still streaming via `threads.hydrated`. */
+    deferredHydration: Schema.optionalKey(Schema.Boolean),
+  }),
+  /**
+   * Older inactive unsettled thread shells streamed newest-first after a prioritized Tier-1
+   * snapshot, before `synchronized` marks the cold sync complete.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("threads.hydrated"),
+    snapshotSequence: NonNegativeInt,
+    threads: Schema.Array(OrchestrationV2ThreadShell),
   }),
   Schema.Struct({
     kind: Schema.Literal("project.updated"),
@@ -4482,6 +4493,13 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
    * `getOlderSettledThreads`. Send only to servers that advertise `shellOlderSettled`.
    */
   omitOlderSettled: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Cold snapshots deliver Tier-1 priority threads (live, waiting, pinned, snoozed, and recent
+   * active/settled threads) first, then stream older inactive unsettled threads newest-first via
+   * `threads.hydrated` before `synchronized`. Send only to servers that advertise
+   * `shellPriorityHydration`.
+   */
+  prioritizeInitialShell: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
 
