@@ -5,6 +5,7 @@ import {
   type ExecutionEnvironmentDescriptor,
 } from "@renaissancemind/contracts";
 import * as HostProcess from "@renaissancemind/shared/HostProcess";
+import { MAX_SOCKET_ACK_WINDOW } from "@renaissancemind/shared/socketFrameParts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -321,6 +322,7 @@ export const make = Effect.gen(function* () {
       shellOlderSettled: true,
       htmlPreviewTheme: true,
       agentFeedback: false,
+      wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };
 
