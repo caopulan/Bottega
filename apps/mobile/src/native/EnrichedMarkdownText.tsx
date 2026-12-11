@@ -6,11 +6,13 @@ import {
 } from "@renaissancemind/shared/composerContextReferences";
 import {
   markdownForNativeRendering,
+  markdownReferenceDefinitions,
   markdownWithFileEmbeds,
   markdownForNativeParsing,
   markdownWithInlineFileLinks,
   markdownWithTableBreaks,
   markdownWithTextDirection,
+  withReferenceDefinitions,
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
@@ -298,15 +300,36 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown)),
     };
   }, [props.markdown, fileEmbedLabel]);
-  const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
-  const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
+  const segments = useMemo(() => splitMarkdownTables(markdown), [markdown]);
+  const referenceDefinitions = useMemo(
+    () => (segments.length > 1 ? markdownReferenceDefinitions(markdown) : []),
+    [segments.length, markdown],
+  );
+  const [parsedLinksBySegment, setParsedLinksBySegment] = useState<
+    Readonly<Record<string, ReadonlyArray<string>>>
+  >({});
+  const updateSegmentLinks = (segmentKey: string, links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
-    setParsedLinkUrls((previous) =>
-      previous.length === urls.length && previous.every((url, index) => url === urls[index])
-        ? previous
-        : urls,
-    );
+    setParsedLinksBySegment((previous) => {
+      const existing = previous[segmentKey];
+      if (
+        existing !== undefined &&
+        existing.length === urls.length &&
+        existing.every((url, index) => url === urls[index])
+      ) {
+        return previous;
+      }
+      return { ...previous, [segmentKey]: urls };
+    });
   };
+  const parsedLinkUrls = useMemo(() => {
+    const urls = new Set<string>();
+    for (const segment of segments) {
+      const key = `${segment.kind}:${segment.start}`;
+      for (const url of parsedLinksBySegment[key] ?? []) urls.add(url);
+    }
+    return [...urls];
+  }, [segments, parsedLinksBySegment]);
   const textLinkRegex = useMemo(
     () => enrichedTextLinkRegex(props.skills, props.models),
     [props.skills, props.models],
@@ -429,6 +452,13 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     () => ({ ...baseMarkdownStyle, linkVariants }),
     [baseMarkdownStyle, linkVariants],
   );
+  const tableMarkdownStyle = useMemo(
+    () => ({
+      ...markdownStyle,
+      table: { ...markdownStyle.table, marginTop: 0, marginBottom: 0 },
+    }),
+    [markdownStyle],
+  );
   const renderers = {
     image: renderImage
       ? (block: MarkdownImageBlock) => {
@@ -450,7 +480,13 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         accessibilityLabels,
         selectionMenuConfig,
         (code) => (
-          <MobileEnrichedMarkdownText {...props} markdown={maskMarkdownFrontmatter(code)} />
+          <MobileEnrichedMarkdownText
+            {...props}
+            markdown={maskMarkdownFrontmatter(code)}
+            marginTop={undefined}
+            marginBottom={undefined}
+            textAlign={undefined}
+          />
         ),
       ),
   };
@@ -472,6 +508,73 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           }
         : undefined;
 
+    const renderNativeSegment = (
+      segmentKey: string,
+      segmentMarkdown: string,
+      style: MarkdownStyle,
+      taskListOffset = 0,
+    ) => (
+      <EnrichedMarkdownText
+        key={segmentKey}
+        markdown={withReferenceDefinitions(segmentMarkdown, referenceDefinitions)}
+        markdownStyle={style}
+        writingDirection={props.writingDirection}
+        onLinksChange={(links) => updateSegmentLinks(segmentKey, links)}
+        renderers={renderers}
+        resolveImageSource={resolveNativeImageSource}
+        onImagePress={
+          props.onImagePress || props.onLinkPress
+            ? ({ url }) => (props.onImagePress ?? props.onLinkPress)?.(url)
+            : undefined
+        }
+        linkRecognition={linkRecognition}
+        containerStyle={{ flexShrink: 1, minWidth: 0 }}
+        flavor="github"
+        selectable
+        contextMenuItems={
+          props.onCiteText
+            ? [
+                {
+                  text: gt("Cite", { $context: "verb, quote selected text" }),
+                  icon: "quote.bubble",
+                  onPress: ({ text }) => props.onCiteText?.(text),
+                },
+              ]
+            : undefined
+        }
+        selectionClipboard={selectionClipboard}
+        onSelectionCopy={onSelectionCopy}
+        selectionMenuConfig={selectionMenuConfig}
+        selectionColor={props.textStyle.selectionColor}
+        selectionHandleColor={props.textStyle.selectionHandleColor}
+        md4cFlags={{
+          latexMath: mathRenderingEnabled,
+          hardSoftBreaks: props.preserveSoftBreaks ?? false,
+          admonitions: true,
+          preserveWindowsPaths: true,
+        }}
+        enableTaskListItemToggle={props.onTaskListItemPress !== undefined}
+        onTaskListItemPress={
+          props.onTaskListItemPress
+            ? (event) =>
+                props.onTaskListItemPress?.({
+                  ...event,
+                  index: event.index + taskListOffset,
+                })
+            : undefined
+        }
+        enableCodeBlockWrapToggle
+        spoilerOverlay="solid"
+        onLinkPress={
+          props.onLinkPress || props.onImagePress ? ({ url }) => onLinkPress(url) : undefined
+        }
+        onLinkLongPress={onLinkLongPress}
+        linkContextMenuItems={linkContextMenuItems}
+        linkPillContent={linkPillContent}
+        accessibilityLabels={accessibilityLabels}
+      />
+    );
+
     return (
       <View
         style={{
@@ -481,66 +584,27 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           marginBottom: props.marginBottom,
         }}
       >
-        {splitMarkdownTables(markdown).map((segment) =>
+        {segments.map((segment) =>
           segment.kind === "table" ? (
             <MarkdownTableView
               key={`table:${segment.start}`}
               table={segment.table}
               textStyle={props.textStyle}
-              renderCell={(cell) => <MobileEnrichedMarkdownText {...props} markdown={cell} />}
+              renderTable={() =>
+                renderNativeSegment(
+                  `table:${segment.start}`,
+                  segment.table.source,
+                  tableMarkdownStyle,
+                )
+              }
             />
           ) : (
-            <EnrichedMarkdownText
-              key={`markdown:${segment.start}`}
-              markdown={segment.markdown}
-              markdownStyle={markdownStyle}
-              writingDirection={props.writingDirection}
-              onLinksChange={onLinksChange}
-              renderers={renderers}
-              resolveImageSource={resolveNativeImageSource}
-              onImagePress={
-                props.onImagePress || props.onLinkPress
-                  ? ({ url }) => (props.onImagePress ?? props.onLinkPress)?.(url)
-                  : undefined
-              }
-              linkRecognition={linkRecognition}
-              containerStyle={{ flexShrink: 1, minWidth: 0 }}
-              flavor="github"
-              selectable
-              contextMenuItems={
-                props.onCiteText
-                  ? [
-                      {
-                        text: gt("Cite", { $context: "verb, quote selected text" }),
-                        icon: "quote.bubble",
-                        onPress: ({ text }) => props.onCiteText?.(text),
-                      },
-                    ]
-                  : undefined
-              }
-              selectionClipboard={selectionClipboard}
-              onSelectionCopy={onSelectionCopy}
-              selectionMenuConfig={selectionMenuConfig}
-              selectionColor={props.textStyle.selectionColor}
-              selectionHandleColor={props.textStyle.selectionHandleColor}
-              md4cFlags={{
-                latexMath: mathRenderingEnabled,
-                hardSoftBreaks: props.preserveSoftBreaks ?? false,
-                admonitions: true,
-                preserveWindowsPaths: true,
-              }}
-              enableTaskListItemToggle={props.onTaskListItemPress !== undefined}
-              onTaskListItemPress={props.onTaskListItemPress}
-              enableCodeBlockWrapToggle
-              spoilerOverlay="solid"
-              onLinkPress={
-                props.onLinkPress || props.onImagePress ? ({ url }) => onLinkPress(url) : undefined
-              }
-              onLinkLongPress={onLinkLongPress}
-              linkContextMenuItems={linkContextMenuItems}
-              linkPillContent={linkPillContent}
-              accessibilityLabels={accessibilityLabels}
-            />
+            renderNativeSegment(
+              `markdown:${segment.start}`,
+              segment.markdown,
+              markdownStyle,
+              segment.taskListOffset,
+            )
           ),
         )}
       </View>

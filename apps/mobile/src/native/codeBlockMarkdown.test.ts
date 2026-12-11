@@ -20,6 +20,8 @@ describe("codeFenceRenderer", () => {
     ["kotlin", true, { kind: "highlight", language: "kotlin" }],
     ["KOTLIN", true, { kind: "highlight", language: "kotlin" }],
     ["diff", true, { kind: "highlight", language: "diff" }],
+    ["markdown", true, { kind: "highlight", language: "markdown" }],
+    ["md", true, { kind: "highlight", language: "md" }],
     ["ts", true, { kind: "native" }],
     ["python", true, { kind: "native" }],
     ["", true, { kind: "native" }],

@@ -1,6 +1,7 @@
 import { resolveHighlightLanguage } from "../lib/highlightLanguage";
 
 // Fences enriched-markdown colours itself: cpp/highlight/CodeBlockLanguages.cpp entries with a default grammar.
+// `markdown` / `md` intentionally fall through to HighlightedCodeBlock so the rendered preview toggle is shown.
 const NATIVE_HIGHLIGHT_FENCES = new Set([
   "bash",
   "c",
@@ -13,8 +14,6 @@ const NATIVE_HIGHLIGHT_FENCES = new Set([
   "js",
   "json",
   "jsx",
-  "markdown",
-  "md",
   "py",
   "python",
   "rs",

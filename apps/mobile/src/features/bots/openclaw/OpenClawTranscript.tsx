@@ -33,6 +33,7 @@ import { Menu } from "../../../components/ui/Menu";
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { tryOpenWebLink } from "../../../lib/openExternalUrl";
+import { hasWideMarkdownBlock } from "../../../lib/wideMarkdownBlocks";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { resolveThreadLink } from "../../../state/entities";
@@ -124,6 +125,7 @@ function MessageContent({
           markdown={p.text}
           preserveSoftBreaks={role !== "assistant"}
           textStyle={(user ? styles.user : styles.assistant).nativeTextStyle}
+          onLinkPress={onLinkPress}
         />
       )
     ) : (
@@ -841,6 +843,7 @@ function UserMessageRow({
   styles,
   botLabel,
   attachmentTarget,
+  openLink,
   openSource,
   hideSourceLinks,
   options,
@@ -853,6 +856,7 @@ function UserMessageRow({
   time: string;
   styles: MarkdownStyleSets;
   botLabel?: string | undefined;
+  openLink: (href: string) => void;
   openSource: (thread: SourceThread) => void;
   hideSourceLinks: boolean;
   options: BotTranscriptOptions;
@@ -883,7 +887,11 @@ function UserMessageRow({
       ) : null}
       <UserMessageBubble
         color={styles.userBubble}
-        width={view.parts.some((part) => part.type !== "text") ? "85%" : undefined}
+        width={
+          view.parts.some((part) => part.type !== "text") || hasWideMarkdownBlock(message.text)
+            ? "85%"
+            : undefined
+        }
       >
         <View className="gap-2 px-3.5 py-2.5">
           {message.replyToId ? (
@@ -906,6 +914,7 @@ function UserMessageRow({
               parts={view.parts}
               role="user"
               styles={styles}
+              onLinkPress={openLink}
               attachmentTarget={attachmentTarget}
             />
           </CollapsibleUserMessageBody>
@@ -938,6 +947,7 @@ function BotTurnRow({
   attachmentTarget,
   onMention,
   onInspect,
+  openLink,
   openSource,
   hideSourceLinks,
   options,
@@ -952,6 +962,7 @@ function BotTurnRow({
   attachmentTarget?: BotAttachmentTarget | undefined;
   onMention?: ((participantId: string) => void) | undefined;
   onInspect?: (() => void) | undefined;
+  openLink: (href: string) => void;
   openSource: (thread: SourceThread) => void;
   hideSourceLinks: boolean;
   options: BotTranscriptOptions;
@@ -1080,6 +1091,7 @@ function BotTurnRow({
                 parts={segment.view.parts}
                 role="assistant"
                 styles={styles}
+                onLinkPress={openLink}
                 attachmentTarget={segment.message.attachmentTarget ?? attachmentTarget}
               />
             </View>
@@ -1253,6 +1265,7 @@ export function OpenClawTranscript({
                 options.focusMessageId !== undefined &&
                 message.sourceMessageId === options.focusMessageId
               }
+              openLink={openLink}
               openSource={openSource}
               hideSourceLinks={hideSourceLinks}
             />
@@ -1280,6 +1293,7 @@ export function OpenClawTranscript({
             }
             onMention={onMention}
             onInspect={onInspect}
+            openLink={openLink}
             openSource={openSource}
             hideSourceLinks={hideSourceLinks}
             renderTurnAttention={renderTurnAttention}

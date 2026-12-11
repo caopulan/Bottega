@@ -17,11 +17,17 @@ export interface MarkdownTableData {
 }
 
 export type MarkdownTableSegment =
-  | { readonly kind: "markdown"; readonly start: number; readonly markdown: string }
+  | {
+      readonly kind: "markdown";
+      readonly start: number;
+      readonly markdown: string;
+      readonly taskListOffset: number;
+    }
   | { readonly kind: "table"; readonly start: number; readonly table: MarkdownTableData };
 
 interface TableCellNode {
   readonly type: string;
+  readonly checked?: boolean | null;
   readonly value?: string;
   readonly alt?: string | null;
   readonly children?: ReadonlyArray<TableCellNode>;
@@ -78,38 +84,68 @@ function tableData(markdown: string, node: TableNode): MarkdownTableData {
   };
 }
 
+function countTaskListItems(node: RootContent | TableCellNode): number {
+  let count =
+    node.type === "listItem" && typeof (node as TableCellNode).checked === "boolean" ? 1 : 0;
+  if ("children" in node && Array.isArray(node.children)) {
+    for (const child of node.children as ReadonlyArray<RootContent>) {
+      count += countTaskListItems(child);
+    }
+  }
+  return count;
+}
+
 export function splitMarkdownTables(markdown: string): ReadonlyArray<MarkdownTableSegment> {
-  if (!markdown.includes("|")) return [{ kind: "markdown", start: 0, markdown }];
-  const tables: TableNode[] = [];
-  const visit = (node: RootContent | TableCellNode) => {
-    if (node.type === "table") {
-      tables.push(node as TableNode);
-      return;
+  if (!markdown.includes("|")) {
+    return [{ kind: "markdown", start: 0, markdown, taskListOffset: 0 }];
+  }
+  // Only split top-level tables; tables nested inside blockquotes or list items stay inside their container.
+  const root = parser.parse(markdown);
+  const topLevelTables: Array<{ readonly node: TableNode; readonly taskListOffset: number }> = [];
+  let taskItems = 0;
+  for (const child of root.children) {
+    if (child.type === "table") {
+      topLevelTables.push({ node: child as unknown as TableNode, taskListOffset: taskItems });
+    } else {
+      taskItems += countTaskListItems(child);
     }
-    if ("children" in node && Array.isArray(node.children)) {
-      for (const child of node.children as ReadonlyArray<RootContent>) visit(child);
-    }
-  };
-  visit(parser.parse(markdown));
-  if (tables.length === 0) return [{ kind: "markdown", start: 0, markdown }];
+  }
+  if (topLevelTables.length === 0) {
+    return [{ kind: "markdown", start: 0, markdown, taskListOffset: 0 }];
+  }
   const segments: MarkdownTableSegment[] = [];
   let offset = 0;
-  for (const table of tables.sort(
-    (left, right) => (left.position?.start.offset ?? 0) - (right.position?.start.offset ?? 0),
-  )) {
+  let segmentTaskOffset = 0;
+  for (const { node: table, taskListOffset } of topLevelTables) {
     const start = table.position?.start.offset ?? offset;
     const end = table.position?.end.offset ?? markdown.length;
     if (start > offset) {
       const before = markdown.slice(offset, start);
-      if (before.trim().length > 0)
-        segments.push({ kind: "markdown", start: offset, markdown: before });
+      if (before.trim().length > 0) {
+        segments.push({
+          kind: "markdown",
+          start: offset,
+          markdown: before,
+          taskListOffset: segmentTaskOffset,
+        });
+      }
     }
     segments.push({ kind: "table", start, table: tableData(markdown, table) });
     offset = end;
+    segmentTaskOffset = taskListOffset;
   }
   const rest = markdown.slice(offset);
-  if (rest.trim().length > 0) segments.push({ kind: "markdown", start: offset, markdown: rest });
-  return segments.length > 0 ? segments : [{ kind: "markdown", start: 0, markdown }];
+  if (rest.trim().length > 0) {
+    segments.push({
+      kind: "markdown",
+      start: offset,
+      markdown: rest,
+      taskListOffset: segmentTaskOffset,
+    });
+  }
+  return segments.length > 0
+    ? segments
+    : [{ kind: "markdown", start: 0, markdown, taskListOffset: 0 }];
 }
 
 function escapeCsv(value: string): string {
@@ -149,16 +185,59 @@ const WIDE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x30000, 0x3fffd],
 ];
 
-function monospaceWidth(text: string): number {
+function charDisplayWidth(segment: string): number {
+  const codePoint = segment.codePointAt(0)!;
+  const wide =
+    WIDE_SYMBOL.test(segment) ||
+    WIDE_RANGES.some(([start, end]) => codePoint >= start && codePoint <= end);
+  return wide ? 2 : 1;
+}
+
+export function monospaceWidth(text: string): number {
   let width = 0;
   for (const segment of Array.from(text)) {
-    const codePoint = segment.codePointAt(0)!;
-    const wide =
-      WIDE_SYMBOL.test(segment) ||
-      WIDE_RANGES.some(([start, end]) => codePoint >= start && codePoint <= end);
-    width += wide ? 2 : 1;
+    width += charDisplayWidth(segment);
   }
   return width;
+}
+
+export function wrapTableCellText(text: string, maxUnits: number): ReadonlyArray<string> {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return [""];
+  const limit = Math.max(2, maxUnits);
+  const lines: string[] = [];
+  let line = "";
+  let lineWidth = 0;
+  const flush = () => {
+    const out = line.trimEnd();
+    if (out.length > 0) lines.push(out);
+    line = "";
+    lineWidth = 0;
+  };
+  for (const segment of Array.from(trimmed)) {
+    const width = charDisplayWidth(segment);
+    if (lineWidth === 0 && segment === " ") continue;
+    if (lineWidth + width > limit && lineWidth > 0) {
+      const breakIndex = line.lastIndexOf(" ");
+      if (breakIndex > 0 && segment !== " ") {
+        lines.push(line.slice(0, breakIndex).trimEnd());
+        const carry = line.slice(breakIndex + 1);
+        line = carry + segment;
+        lineWidth = monospaceWidth(line);
+      } else {
+        flush();
+        if (segment !== " ") {
+          line = segment;
+          lineWidth = width;
+        }
+      }
+      continue;
+    }
+    line += segment;
+    lineWidth += width;
+  }
+  flush();
+  return lines.length > 0 ? lines : [""];
 }
 
 function pad(cell: MarkdownTableCell, width: number, align: "left" | "center" | "right"): string {
