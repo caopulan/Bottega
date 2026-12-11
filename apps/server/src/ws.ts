@@ -166,11 +166,12 @@ import {
   dedupeShellEnrichment,
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
+  guardShellChains,
   shellStreamItemFromEnrichmentRefresh,
   shellStreamItemFromThreadShell,
   shellStreamItemsFromInitialSnapshot,
   loadSubscriberShellSnapshot,
-  canResumeShellFrom,
+  planShellResume,
   resumeIdentityRoots,
   shellStreamItemsFromResumeSnapshot,
   shouldPublishShellApplicationEvent,
@@ -178,6 +179,7 @@ import {
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
+import { shellReplayFromChanges } from "./orchestration-v2/ShellChangeLog.ts";
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "./orchestration-v2/ProjectionStore.ts";
 import {
   coalesceLiveUpdatedEvents,
@@ -1337,7 +1339,6 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         Stream.groupedWithin(512, Duration.millis(50)),
         Stream.mapEffect((events) => projectShellItems(Array.from(events))),
         Stream.flatMap(Stream.fromIterable),
-        skipUnchangedThreadShells,
       );
 
     const liveFrom = (afterSequence: number) =>
@@ -1436,36 +1437,50 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
                 enrichment: enrichmentRefreshes,
               });
             });
-      const highWater = yield* applicationEvents.latestApplicationSequence;
-      if (!(yield* canResumeShellFrom(applicationEvents, input.afterSequence, highWater))) {
+      const resume = yield* planShellResume(
+        applicationEvents,
+        input.afterSequence,
+        yield* applicationEvents.latestApplicationSequence,
+      );
+      yield* Effect.annotateCurrentSpan({
+        "orchestration_v2.shell_resume": resume.kind,
+        ...(resume.kind === "changes" && {
+          "orchestration_v2.shell_resume_changes": resume.changes.length,
+        }),
+      });
+      if (resume.kind === "snapshot") {
         return yield* fromSnapshot;
       }
 
+      const highWater = resume.throughSequence;
       const projectMetadata = yield* Effect.forkChild(loadProjectMetadataSnapshot(highWater), {
         startImmediately: true,
       });
       subagentThreadIds = new Set(yield* threadManagement.listActiveSubagentThreadIds());
       let tail = completionThenLive(highWater);
       if (input.afterSequence < highWater) {
-        // Read before replying: the range is budgeted above, and a prune pass during the read
-        // publishes its boundary first, so the recheck below catches deleted rows.
-        const replayed = yield* applicationEvents
-          .readApplicationEvents({
-            afterSequence: input.afterSequence,
-            throughSequence: highWater,
-            // A row a newer build wrote (e.g. after a downgrade) must not fail every
-            // resubscribe. The live tail resumes from highWater regardless.
-            skipUnknownEventTypes: true,
-          })
-          .pipe(Stream.filter(filterSubagentTranscript), Stream.runCollect);
-        if (input.afterSequence < (yield* applicationEvents.prunedThroughSequence)) {
-          yield* Fiber.interrupt(projectMetadata);
-          return yield* fromSnapshot;
+        let replayed: ReadonlyArray<ShellApplicationEvent>;
+        if (resume.kind === "changes") {
+          replayed = shellReplayFromChanges(resume.changes, input.afterSequence, subagentThreadIds);
+        } else {
+          // Read before replying: the range is budgeted above, and a prune pass during the read
+          // publishes its boundary first, so the recheck below catches deleted rows.
+          const events = yield* applicationEvents
+            .readApplicationEvents({
+              afterSequence: input.afterSequence,
+              throughSequence: highWater,
+              // A row a newer build wrote (e.g. after a downgrade) must not fail every
+              // resubscribe. The live tail resumes from highWater regardless.
+              skipUnknownEventTypes: true,
+            })
+            .pipe(Stream.filter(filterSubagentTranscript), Stream.runCollect);
+          if (input.afterSequence < (yield* applicationEvents.prunedThroughSequence)) {
+            yield* Fiber.interrupt(projectMetadata);
+            return yield* fromSnapshot;
+          }
+          replayed = events.map(toShellApplicationEvent);
         }
-        tail = Stream.concat(
-          toShellStream(Stream.fromIterable(replayed.map(toShellApplicationEvent))),
-          tail,
-        );
+        tail = Stream.concat(toShellStream(Stream.fromIterable(replayed)), tail);
       }
       const loaded = yield* Fiber.join(projectMetadata);
       return composeShellStreamWithEnrichment({
@@ -1490,7 +1505,23 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       ),
     );
 
-    return stream.pipe(
+    // Trimmed snapshots leave out chains that a child waking later needs again.
+    const guarded =
+      input.omitIdleSubagents === true || input.omitOlderSettled === true
+        ? stream.pipe(
+            guardShellChains(
+              loadSnapshot().pipe(
+                Effect.map((loaded) => loaded.snapshot),
+                Effect.provideService(
+                  ProjectEnrichmentService.ProjectEnrichmentService,
+                  projectEnrichment,
+                ),
+              ),
+            ),
+          )
+        : stream;
+    return guarded.pipe(
+      skipUnchangedThreadShells,
       dedupeShellEnrichment,
       Stream.mapError(
         (cause) =>

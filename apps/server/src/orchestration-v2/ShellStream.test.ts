@@ -179,7 +179,7 @@ describe("omitIdleSubagentShells", () => {
       ...overrides,
     });
 
-  it("drops idle leaf children but keeps live ones and the middle of nested chains", () => {
+  it("drops idle children and dormant chains but keeps live ones and the chains above them", () => {
     const threads = [
       row("root", null),
       row("idle", "root"),
@@ -195,9 +195,12 @@ describe("omitIdleSubagentShells", () => {
       row("background", "root", {
         pendingBackgroundTasks: [{ kind: "subagent" } as never],
       }),
-      // Idle, but a woken grandchild walks through it to reach the root's badge.
+      // Idle, but the live grandchild walks through it to reach the root's badge.
       row("middle", "root"),
-      row("grandchild", "middle"),
+      row("grandchild", "middle", { activityRunStatus: "running" }),
+      // Nothing below it is live, so the whole chain waits for a wake to send it.
+      row("dormant", "root"),
+      row("dormant-child", "dormant"),
     ];
     expect(omitIdleSubagentShells(threads).map((thread) => thread.id)).toEqual([
       "root",
@@ -206,6 +209,7 @@ describe("omitIdleSubagentShells", () => {
       "asking",
       "background",
       "middle",
+      "grandchild",
     ]);
   });
 
@@ -675,7 +679,10 @@ describe("skipUnchangedThreadShells", () => {
   });
   type Step =
     | { readonly advanceMs: number }
-    | Exclude<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" | "synchronized" }>;
+    | Exclude<
+        OrchestrationV2ShellStreamItem,
+        { readonly kind: "synchronized" | "snapshot-required" }
+      >;
   const updated = (sequence: number, thread: OrchestrationV2ThreadShell): Step => ({
     kind: "thread.updated",
     sequence,

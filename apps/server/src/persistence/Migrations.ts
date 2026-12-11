@@ -175,6 +175,8 @@ import Migration0156 from "./Migrations/156_PrivateAlertCategories.ts";
 import Migration0158 from "./Migrations/158_ProjectExternalSync.ts";
 import Migration0157 from "./Migrations/157_CollaborationRunActivity.ts";
 import Migration0159 from "./Migrations/159_OpenClawThreadNotifications.ts";
+import Migration0160 from "./Migrations/160_DropCommandReceiptSequenceIndex.ts";
+import Migration0161 from "./Migrations/161_StripStoredToolOutputImageBytes.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -336,6 +338,8 @@ const migrationEntries = [
   [157, "CollaborationRunActivity", Migration0157],
   [158, "ProjectExternalSync", Migration0158],
   [159, "OpenClawThreadNotifications", Migration0159],
+  [160, "DropCommandReceiptSequenceIndex", Migration0160],
+  [161, "StripStoredToolOutputImageBytes", Migration0161],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
