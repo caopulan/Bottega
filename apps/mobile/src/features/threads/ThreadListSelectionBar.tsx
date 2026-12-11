@@ -484,7 +484,9 @@ function ThreadListSelectionBar(props: {
   const countLabel =
     selectedCount === 0
       ? gt("Select threads")
-      : gt("{count, plural, one {# selected} other {# selected}}", { count: selectedCount });
+      : gt("{count, plural, one {{count} selected} other {{count} selected}}", {
+          count: selectedCount,
+        });
 
   const secondaryButtonFace = (enabled: boolean) => (
     <View

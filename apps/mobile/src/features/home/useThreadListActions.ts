@@ -1023,9 +1023,12 @@ export function useThreadListActions(): {
         count === 1
           ? actionFailureTitle("settle")
           : m(
-              msg("Could not settle {count, plural, one {# thread} other {# threads}}", {
-                count,
-              }),
+              msg(
+                "Could not settle {count, plural, one {{count} thread} other {{count} threads}}",
+                {
+                  count,
+                },
+              ),
             ),
         failures[0]!,
       );
@@ -1078,9 +1081,12 @@ export function useThreadListActions(): {
         count === 1
           ? actionFailureTitle("unsettle")
           : m(
-              msg("Could not un-settle {count, plural, one {# thread} other {# threads}}", {
-                count,
-              }),
+              msg(
+                "Could not un-settle {count, plural, one {{count} thread} other {{count} threads}}",
+                {
+                  count,
+                },
+              ),
             ),
         failures[0]!,
       );
@@ -1166,9 +1172,12 @@ export function useThreadListActions(): {
         count === 1
           ? m(msg("Could not snooze thread"))
           : m(
-              msg("Could not snooze {count, plural, one {# thread} other {# threads}}", {
-                count,
-              }),
+              msg(
+                "Could not snooze {count, plural, one {{count} thread} other {{count} threads}}",
+                {
+                  count,
+                },
+              ),
             ),
         failures[0]!,
       );
@@ -1228,7 +1237,7 @@ export function useThreadListActions(): {
         count === 1
           ? m(msg("Could not wake thread"))
           : m(
-              msg("Could not wake {count, plural, one {# thread} other {# threads}}", {
+              msg("Could not wake {count, plural, one {{count} thread} other {{count} threads}}", {
                 count,
               }),
             ),
@@ -1301,7 +1310,7 @@ export function useThreadListActions(): {
         count === 1
           ? m(msg("Could not pin thread"))
           : m(
-              msg("Could not pin {count, plural, one {# thread} other {# threads}}", {
+              msg("Could not pin {count, plural, one {{count} thread} other {{count} threads}}", {
                 count,
               }),
             ),
@@ -1365,7 +1374,7 @@ export function useThreadListActions(): {
         count === 1
           ? m(msg("Could not unpin thread"))
           : m(
-              msg("Could not unpin {count, plural, one {# thread} other {# threads}}", {
+              msg("Could not unpin {count, plural, one {{count} thread} other {{count} threads}}", {
                 count,
               }),
             ),
@@ -1439,9 +1448,12 @@ export function useThreadListActions(): {
         count === 1
           ? m(msg("Could not regenerate title"))
           : m(
-              msg("Could not regenerate {count, plural, one {# title} other {# titles}}", {
-                count,
-              }),
+              msg(
+                "Could not regenerate {count, plural, one {{count} title} other {{count} titles}}",
+                {
+                  count,
+                },
+              ),
             ),
         failures[0]!,
       );
@@ -1489,9 +1501,12 @@ export function useThreadListActions(): {
         count === 1
           ? m(msg("Could not mark thread unread"))
           : m(
-              msg("Could not mark {count, plural, one {# thread} other {# threads}} unread", {
-                count,
-              }),
+              msg(
+                "Could not mark {count, plural, one {{count} thread} other {{count} threads}} unread",
+                {
+                  count,
+                },
+              ),
             ),
         failures[0]!,
       );
@@ -1543,9 +1558,12 @@ export function useThreadListActions(): {
         count === 1
           ? actionFailureTitle("archive")
           : m(
-              msg("Could not archive {count, plural, one {# thread} other {# threads}}", {
-                count,
-              }),
+              msg(
+                "Could not archive {count, plural, one {{count} thread} other {{count} threads}}",
+                {
+                  count,
+                },
+              ),
             ),
         failures[0]!,
       );
@@ -1581,7 +1599,7 @@ export function useThreadListActions(): {
         only !== null
           ? m(msg("Delete thread?"))
           : m(
-              msg("Delete {count, plural, one {# thread} other {# threads}}?", {
+              msg("Delete {count, plural, one {{count} thread} other {{count} threads}}?", {
                 count,
               }),
             ),
@@ -1594,7 +1612,7 @@ export function useThreadListActions(): {
             )
           : m(
               msg(
-                "{count, plural, one {This # thread will be permanently deleted, including its terminal history.} other {These # threads will be permanently deleted, including their terminal history.}}",
+                "{count, plural, one {This {count} thread will be permanently deleted, including its terminal history.} other {These {count} threads will be permanently deleted, including their terminal history.}}",
                 { count },
               ),
             ),
@@ -1650,9 +1668,12 @@ export function useThreadListActions(): {
               failureCount === 1
                 ? actionFailureTitle("delete")
                 : m(
-                    msg("Could not delete {count, plural, one {# thread} other {# threads}}", {
-                      count: failureCount,
-                    }),
+                    msg(
+                      "Could not delete {count, plural, one {{count} thread} other {{count} threads}}",
+                      {
+                        count: failureCount,
+                      },
+                    ),
                   ),
               failures[0]!,
             );
