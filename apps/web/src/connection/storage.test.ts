@@ -8,6 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { afterEach, vi } from "vite-plus/test";
@@ -61,6 +62,37 @@ describe("ConnectionStorage.makeCatalogStore", () => {
       });
 
       expect(yield* Effect.flip(store.read)).toBe(failure);
+    }),
+  );
+
+  it.effect("opens the desktop with a locked catalog without allowing it to be overwritten", () =>
+    Effect.gen(function* () {
+      const failure = new ConnectionTransientError({
+        reason: "remote-unavailable",
+        detail: "permission denied",
+      });
+      const readable = yield* Ref.make(false);
+      const writes: string[] = [];
+      const saved = { ...emptyCatalog, disabledEnvironmentIds: [EnvironmentId.make("remote")] };
+      const store = yield* ConnectionStorage.makeCatalogStore({
+        allowStartupWithoutCatalog: true,
+        read: Ref.get(readable).pipe(
+          Effect.flatMap((canRead) =>
+            canRead ? Effect.succeed(encodeCatalog(saved)) : Effect.fail(failure),
+          ),
+        ),
+        write: (raw) =>
+          Effect.sync(() => {
+            writes.push(raw);
+          }),
+      });
+
+      expect(yield* store.readForStartup).toEqual(emptyCatalog);
+      expect(yield* Effect.flip(store.update(() => emptyCatalog))).toBe(failure);
+      expect(writes).toEqual([]);
+
+      yield* Ref.set(readable, true);
+      expect(yield* store.read).toEqual(saved);
     }),
   );
 });
