@@ -248,6 +248,8 @@ export class ProjectService extends Context.Service<
     readonly listShells: (options?: {
       readonly projectIds?: ReadonlyArray<ProjectId>;
     }) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, ProjectOperationError>;
+    /** Monotonic counter bumped whenever projects or their workspace/tracked folders change. */
+    readonly topologyRevision: Effect.Effect<number>;
   }
 >()("bottega/project/ProjectService") {}
 
@@ -294,6 +296,7 @@ export const make = Effect.gen(function* () {
   const syncRegistryLock = yield* Semaphore.make(1);
   const projectLocks = yield* KeyedLock.make<ProjectId>();
   const workspaceLocks = yield* KeyedLock.make<string>();
+  let topologyRevision = 0;
 
   const toProject = (
     row: ProjectStore.ProjectRow,
@@ -558,6 +561,15 @@ export const make = Effect.gen(function* () {
               }),
             ),
           };
+        if (
+          result.committed &&
+          (planned.success.type === "project.created" ||
+            planned.success.type === "project.deleted" ||
+            planned.success.payload.workspaceRoot !== undefined ||
+            planned.success.payload.trackedFolders !== undefined)
+        ) {
+          topologyRevision += 1;
+        }
         if (result.committed && onCommitted !== undefined) yield* onCommitted;
         return { receipt: result.receipt };
       }
@@ -1560,6 +1572,7 @@ export const make = Effect.gen(function* () {
     listPage,
     getShell,
     listShells,
+    topologyRevision: Effect.sync(() => topologyRevision),
   });
 });
 

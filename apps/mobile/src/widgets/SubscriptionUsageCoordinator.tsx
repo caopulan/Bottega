@@ -10,7 +10,11 @@ import { environmentPresentations } from "../state/presentation";
 import { republishAgentActivityWidget } from "./publishAgentActivityWidget";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
-import { WorkspaceActivityCoordinator } from "./WorkspaceActivityCoordinator";
+import { useSubscriptionUsageWidgetInstalled } from "./subscriptionUsageWidgetPresence";
+import {
+  supportsLocalWorkspaceActivity,
+  WorkspaceActivityCoordinator,
+} from "./WorkspaceActivityCoordinator";
 import { createWidgetTheme } from "./widgetTheme";
 import type { MessageResolver } from "../i18n/messages";
 
@@ -38,7 +42,13 @@ function snapshotAtom(locale: string, resolve: MessageResolver) {
   return atom;
 }
 
-export function SubscriptionUsageCoordinator() {
+function SubscriptionUsagePublisher({
+  locale,
+  resolve,
+}: {
+  readonly locale: string;
+  readonly resolve: MessageResolver;
+}) {
   const {
     themeMode,
     themeAppearance,
@@ -46,8 +56,6 @@ export function SubscriptionUsageCoordinator() {
     isReady: appearanceReady,
   } = useAppearancePreferences();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const resolve = useMessages();
-  const locale = useLocale();
   const snapshot = useAtomValue(snapshotAtom(locale, resolve));
   const androidAppearance = Platform.OS === "android" ? themeAppearance : null;
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- publishes subscription usage and theme to the native home screen widget
@@ -72,6 +80,28 @@ export function SubscriptionUsageCoordinator() {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Android stores resolved colors; System appearance changes must republish them.
     androidAppearance,
   ]);
+  return null;
+}
+
+function WorkspaceActivityBridge({
+  locale,
+  resolve,
+}: {
+  readonly locale: string;
+  readonly resolve: MessageResolver;
+}) {
+  const { isReady: appearanceReady } = useAppearancePreferences();
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const snapshot = useAtomValue(snapshotAtom(locale, resolve));
+  return (
+    <WorkspaceActivityCoordinator snapshot={snapshot} ready={catalog.isReady && appearanceReady} />
+  );
+}
+
+export function SubscriptionUsageCoordinator() {
+  const resolve = useMessages();
+  const locale = useLocale();
+  const widgetInstalled = useSubscriptionUsageWidgetInstalled();
   const republishActivity = useEffectEvent(() => {
     republishAgentActivityWidget(resolve).catch((error: unknown) => {
       console.warn("Could not update agent activity widget", error);
@@ -85,7 +115,14 @@ export function SubscriptionUsageCoordinator() {
       locale,
     ],
   );
+  const workspaceActivityEnabled = supportsLocalWorkspaceActivity();
+  if (!widgetInstalled && !workspaceActivityEnabled) return null;
   return (
-    <WorkspaceActivityCoordinator snapshot={snapshot} ready={catalog.isReady && appearanceReady} />
+    <>
+      {widgetInstalled ? <SubscriptionUsagePublisher locale={locale} resolve={resolve} /> : null}
+      {workspaceActivityEnabled ? (
+        <WorkspaceActivityBridge locale={locale} resolve={resolve} />
+      ) : null}
+    </>
   );
 }

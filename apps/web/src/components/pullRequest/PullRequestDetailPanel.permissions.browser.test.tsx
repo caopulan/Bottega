@@ -39,7 +39,7 @@ vi.mock(import("./usePullRequestDetail"), async (original) => ({
   usePullRequestDetail: (() => ({
     canWriteSourceControl: permissions.checkout,
     detailQuery: { isPending: false, refresh: vi.fn() },
-    activityQuery: { isPending: false, refresh: vi.fn(), error: null },
+    activityQuery: { isPending: false, refresh: vi.fn(), error: null, dataUpdatedAt: 100 },
     activity: null,
     sharedSummary: shown.detail,
     coreDetail: shown.detail,
@@ -132,7 +132,13 @@ const detail: PullRequestDetailView = {
 
 const environmentId = EnvironmentId.make("environment");
 const draftId = DraftId.make("conflicts-draft");
-const panel = (attach = false, reference = detail, shortcutsEnabled = false, tabOnPage = false) => (
+const panel = (
+  attach = false,
+  reference = detail,
+  shortcutsEnabled = false,
+  tabOnPage = false,
+  revealUrl?: string,
+) => (
   <PullRequestDetailPanel
     environmentId={environmentId}
     reference={reference}
@@ -148,6 +154,7 @@ const panel = (attach = false, reference = detail, shortcutsEnabled = false, tab
       isDesktop: false,
     })}
     {...(attach ? { composerDraftTarget: draftId } : {})}
+    {...(revealUrl === undefined ? {} : { revealUrl })}
   />
 );
 
