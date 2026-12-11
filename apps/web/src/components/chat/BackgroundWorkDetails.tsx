@@ -3,10 +3,13 @@ import type {
   OrchestrationV2PendingBackgroundTask,
   ThreadId,
 } from "@renaissancemind/contracts";
+import type { SideThreadOpenIntent } from "@renaissancemind/client-runtime/side-thread";
 import type { ThreadStructure } from "@renaissancemind/client-runtime/state/shell";
 import { backgroundWorkThreadStatus } from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
+
+import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 
 import { Button, InlineButton } from "../ui/button";
 import {
@@ -25,9 +28,14 @@ export function BackgroundWorkDetails(props: {
   readonly threadId: ThreadId;
   readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
   readonly turnItems: ThreadStructure["turnItems"];
-  readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly onOpenThread: (
+    threadId: ThreadId,
+    environmentId?: EnvironmentId,
+    intent?: SideThreadOpenIntent,
+  ) => void;
 }) {
   const gt = useGT();
+  const trigger = useSideThreadTrigger();
   const kindLabel = (kind: string) => {
     switch (kind) {
       case "subagent":
@@ -103,10 +111,10 @@ export function BackgroundWorkDetails(props: {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => {
+                      {...trigger((intent) => {
                         setOpen(false);
-                        props.onOpenThread(childThreadId);
-                      }}
+                        props.onOpenThread(childThreadId, undefined, intent);
+                      })}
                     >
                       <T>Open subagent</T>
                     </Button>

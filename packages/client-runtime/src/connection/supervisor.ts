@@ -507,11 +507,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lease: ConnectedLease,
   ) =>
     lease.session.subscribeServerConfig().pipe(
-      Stream.filter(
-        (event): event is Extract<ServerConfigStreamEvent, { type: "snapshot" }> =>
-          event.type === "snapshot" && typeof event.config.environment?.label === "string",
-      ),
-      Stream.map((event) => event.config.environment.label),
+      Stream.filter((event) => event.type === "snapshot"),
+      Stream.map((event) => event.config.environment?.label),
+      Stream.filter((label): label is string => typeof label === "string"),
       Stream.changes,
       Stream.runForEach((label) =>
         follow(label).pipe(
