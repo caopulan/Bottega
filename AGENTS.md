@@ -74,9 +74,9 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 `evals/` checks how real models behave with Bottega's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
 
-## Pull requests
+## Commits and pull requests
 
-- Never make a PR unless the developer explicitly asks you to do so.
+- Commit verified changes locally before handing back (stage only files you changed; leave unrelated dirty files untouched). Do not push or open a PR unless the developer explicitly asks you to do so.
 - `origin` is not always GitHub. Check `git remote get-url origin` before your first forge command and use that forge's CLI and skill. See [Forge mirror](docs/operations/00_development.md#forge-mirror-optional).
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.

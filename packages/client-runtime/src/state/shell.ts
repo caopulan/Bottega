@@ -41,6 +41,7 @@ import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import type { DeferredShellSnapshot } from "./shellPullRequests.ts";
 import {
   applyShellStreamEventsWithStatus,
+  applyShellThreadsHydrated,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
@@ -220,6 +221,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     status: shellStatusForSnapshot(cachedSnapshot),
   });
   const awaitingCompletion = yield* Ref.make(false);
+  // True while a Tier-1 prioritized snapshot is still hydrating Tier-2 older active threads.
+  // Origin and disk persistence wait for `synchronized` so an incomplete shell is never cached.
+  const hydrationPending = yield* Ref.make(false);
   const activeSubscription = yield* Ref.make<ShellSubscription | null>(null);
   const synchronizedSession = yield* Ref.make<RpcSession | null>(null);
   const replaceActiveSubscription = (next: ShellSubscription | null) =>
@@ -344,8 +348,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     const fromHttp = pendingLinkIds !== undefined;
     const disconnected = initial.status === "empty" || initial.status === "cached";
     let waiting = yield* Ref.get(awaitingCompletion);
+    let pendingHydration = yield* Ref.get(hydrationPending);
     let next = initial;
     let receivedAuthoritativeSnapshot = false;
+    let completedDeferredHydration = false;
     let snapshotRequired = false;
     let deltas: Array<ShellStreamEvent> = [];
     const receivedAtMs = yield* Clock.currentTimeMillis;
@@ -410,7 +416,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         snapshotRequired = true;
         continue;
       }
-      if (item.kind !== "snapshot" && item.kind !== "synchronized") {
+      if (
+        item.kind !== "snapshot" &&
+        item.kind !== "synchronized" &&
+        item.kind !== "threads.hydrated"
+      ) {
         deltas.push(item);
         continue;
       }
@@ -419,9 +429,24 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       if (snapshotRequired) {
         break;
       }
+      if (item.kind === "threads.hydrated") {
+        if (Option.isSome(next.snapshot)) {
+          next = {
+            ...next,
+            snapshot: Option.some(applyShellThreadsHydrated(next.snapshot.value, item)),
+            status: waiting ? "synchronizing" : "live",
+            error: Option.none(),
+          };
+        }
+        continue;
+      }
       if (item.kind === "synchronized") {
         yield* Ref.set(synchronizedSession, sourceSession ?? null);
         waiting = false;
+        if (pendingHydration) {
+          pendingHydration = false;
+          completedDeferredHydration = true;
+        }
         if (Option.isSome(next.snapshot)) {
           next = {
             ...next,
@@ -459,7 +484,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ? undefined
           : { resolvedRepositoryIdentityRoots: item.resolvedRepositoryIdentityRoots },
       );
-      if (authoritative) receivedAuthoritativeSnapshot = true;
+      if (authoritative) {
+        receivedAuthoritativeSnapshot = true;
+        pendingHydration = item.deferredHydration === true;
+      }
       next = {
         snapshot: Option.some(nextSnapshot),
         status:
@@ -471,6 +499,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     }
     flushDeltas();
     yield* Ref.set(awaitingCompletion, waiting);
+    yield* Ref.set(hydrationPending, pendingHydration);
     let nextOrigin = yield* Ref.get(origin);
     if (snapshotRequired) {
       // The rows stay on screen but reload before the next resume; the cache keeps the old
@@ -478,26 +507,34 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       nextOrigin = undefined;
       yield* Ref.set(origin, nextOrigin);
       yield* Queue.offer(reloadRequests, undefined);
-    } else if (receivedAuthoritativeSnapshot) {
+    } else if (pendingHydration) {
+      // Withhold the resumable origin while Tier-2 rows are still streaming.
+      nextOrigin = undefined;
+      yield* Ref.set(origin, nextOrigin);
+    } else if (receivedAuthoritativeSnapshot || completedDeferredHydration) {
       nextOrigin =
         identity === null ? undefined : { ...identity, snapshotAt: yield* Clock.currentTimeMillis };
       yield* Ref.set(origin, nextOrigin);
     }
-    if (next === initial) return;
+    if (next === initial && !completedDeferredHydration) return;
     if (pendingLinkIds !== undefined && Option.isSome(next.snapshot)) {
       pendingLinkRows =
         pendingLinkIds.size === 0
           ? new Set()
           : new Set(next.snapshot.value.threads.filter((thread) => pendingLinkIds.has(thread.id)));
     }
-    if (Option.isSome(next.snapshot)) {
+    if (Option.isSome(next.snapshot) && !pendingHydration) {
       yield* Ref.set(
         latestLive,
         Option.some({ snapshot: next.snapshot.value, origin: nextOrigin }),
       );
     }
     yield* SubscriptionRef.set(state, next);
-    if (next.snapshot !== initial.snapshot && Option.isSome(next.snapshot)) {
+    if (
+      !pendingHydration &&
+      (next.snapshot !== initial.snapshot || completedDeferredHydration) &&
+      Option.isSome(next.snapshot)
+    ) {
       yield* Queue.offer(persistence, next.snapshot.value);
     }
   });
@@ -742,6 +779,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   );
 
   const verifiedConfigIdentity = new WeakMap<RpcSession, ShellOriginIdentity | null>();
+  const priorityHydrationSessions = new WeakSet<RpcSession>();
 
   yield* setSynchronizing;
   yield* Effect.forkScoped(
@@ -832,11 +870,19 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
             Effect.forkIn(stateScope),
           );
         } else {
-          identity = yield* session.initialConfig.pipe(
-            Effect.map((config) => shellIdentity(config.environment, config)),
-            Effect.orElseSucceed(() => null),
-          );
+          const liveConfig = yield* session.initialConfig.pipe(Effect.option);
+          identity = Option.match(liveConfig, {
+            onNone: () => null,
+            onSome: (config) => shellIdentity(config.environment, config),
+          });
           verifiedConfigIdentity.set(session, identity);
+          if (
+            Option.isSome(liveConfig) &&
+            (liveConfig.value.shellPriorityHydration === true ||
+              liveConfig.value.environment?.capabilities?.shellPriorityHydration === true)
+          ) {
+            priorityHydrationSessions.add(session);
+          }
         }
         const early = yield* useEarlyLoad(currentPrepared, true);
         const earlyExit = early === null ? null : yield* awaitEarlyLoad(early, identity);
@@ -911,6 +957,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         }
 
         const current = yield* SubscriptionRef.get(state);
+        const supportsPriorityHydration =
+          currentPrepared?.descriptor?.capabilities?.shellPriorityHydration === true ||
+          priorityHydrationSessions.has(session);
         const omission = {
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
           ...(omitOlderSettled ? { omitOlderSettled: true as const } : {}),
@@ -919,7 +968,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           acceptShellDeltas: true as const,
         };
         if (Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")) {
-          return { ...omission, requestCompletionMarker: true as const };
+          return {
+            ...omission,
+            ...(supportsPriorityHydration ? { prioritizeInitialShell: true as const } : {}),
+            requestCompletionMarker: true as const,
+          };
         }
         return {
           afterSequence: current.snapshot.value.snapshotSequence,

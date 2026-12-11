@@ -9,14 +9,19 @@ import { unified, type Processor } from "unified";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 
 export const THREAD_LINK_PROTOCOL = "bottega-thread";
+const LEGACY_THREAD_LINK_PROTOCOL = "t3-thread";
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
-const HOSTED_PREFIXES = [DEFAULT_HOSTED_APP_URL, "https://bottega.renaissancemind.ai"].map(
-  (origin) => `${origin}/threads/`,
-);
+const V1_PREFIXES = [V1_PREFIX, `${LEGACY_THREAD_LINK_PROTOCOL}://v1/`] as const;
+const V2_PREFIXES = [V2_PREFIX, `${LEGACY_THREAD_LINK_PROTOCOL}://v2/`] as const;
+const HOSTED_PREFIXES = [
+  DEFAULT_HOSTED_APP_URL,
+  "https://bottega.renaissancemind.ai",
+  "https://app.t3.codes",
+].map((origin) => `${origin}/threads/`);
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*";
 const HOSTED_LINK = `(?:${HOSTED_PREFIXES.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
-const THREAD_HREF = String.raw`bottega-thread:\/\/v[12]\/`;
+const THREAD_HREF = String.raw`(?:bottega|t3)-thread:\/\/v[12]\/`;
 // Unescaped brackets end a label, so consecutive unclosed brackets cannot restart a long scan.
 const LABEL = String.raw`(?:\\[^\n]|[^\\[\]\n])*`;
 const FLAT_LABEL = new RegExp(`^${LABEL}$`);
@@ -211,12 +216,14 @@ function parseHostedThreadLink(href: string, prefix: string): ThreadLink | null 
 export function parseThreadLinkHref(href: string): ThreadLink | null {
   const hostedPrefix = HOSTED_PREFIXES.find((prefix) => href.startsWith(prefix));
   if (hostedPrefix) return parseHostedThreadLink(href, hostedPrefix);
-  if (href.startsWith(V1_PREFIX)) {
-    const threadId = Option.getOrNull(decodeThreadId(href.slice(V1_PREFIX.length)));
+  const v1Prefix = V1_PREFIXES.find((prefix) => href.startsWith(prefix));
+  if (v1Prefix) {
+    const threadId = Option.getOrNull(decodeThreadId(href.slice(v1Prefix.length)));
     return threadId === null ? null : { environmentId: null, threadId };
   }
-  if (!href.startsWith(V2_PREFIX)) return null;
-  const path = href.slice(V2_PREFIX.length);
+  const v2Prefix = V2_PREFIXES.find((prefix) => href.startsWith(prefix));
+  if (!v2Prefix) return null;
+  const path = href.slice(v2Prefix.length);
   const slash = path.indexOf("/");
   if (slash < 0) return null;
   const environmentId = Option.getOrNull(decodeEnvironmentId(path.slice(0, slash)));
@@ -305,6 +312,7 @@ export function formatHostedThreadLink(
 export function hasThreadLinks(markdown: string): boolean {
   return (
     markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) ||
+    markdown.includes(`${LEGACY_THREAD_LINK_PROTOCOL}://v`) ||
     HOSTED_PREFIXES.some((prefix) => markdown.includes(prefix))
   );
 }

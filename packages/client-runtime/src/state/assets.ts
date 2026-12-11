@@ -1,4 +1,5 @@
 import {
+  ASSET_CREATE_URLS_MAX_BATCH,
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
   type AssetImageDimensions,
@@ -14,11 +15,14 @@ import {
   isProjectFaviconFallbackUrl,
 } from "@renaissancemind/shared/projectFavicon";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
@@ -31,9 +35,13 @@ const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;
 const ASSET_URL_IDLE_TTL_MS = 60 * 60_000;
 export const ASSET_URL_MAX_IN_FLIGHT = 6;
 
+const encodeAssetResourceKey = (resource: AssetResource): string => JSON.stringify(resource);
+
 // Family keys are built here from typed values. Re-decoding them against the wire schema would
 // throw in render on a resource the server is the one to reject, such as an over-long path.
-function parseAssetCollectionKey(key: string) {
+function parseAssetCollectionKey(
+  key: string,
+): readonly [EnvironmentId, ReadonlyArray<AssetResource>] {
   return JSON.parse(key) as readonly [EnvironmentId, ReadonlyArray<AssetResource>];
 }
 
@@ -224,18 +232,160 @@ export function createAssetEnvironmentAtoms<R, E>(
     readonly httpBaseUrl: string;
   } | null>,
 ) {
-  // A thread with hundreds of images asks for hundreds of URLs at once. Over a slow remote
-  // they would all wait on one socket and read as stalled, so each environment gets a few
-  // at a time. A query that is interrupted, such as by a new session, gives its slot back.
+  // A thread with hundreds of images or dozens of project favicons asks for many URLs on
+  // connect. Coalesce concurrent requests per environment and authorization scope bucket
+  // into a single `assets.createUrls` RPC when the server advertises batch signing; older
+  // servers fall back to bounded individual `assets.createUrl` calls.
   const mintLimits = new Map<EnvironmentId, Semaphore.Semaphore>();
-  const mint = (environmentId: EnvironmentId, input: AssetCreateUrlInput) => {
+  const getLimit = (environmentId: EnvironmentId) => {
     let limit = mintLimits.get(environmentId);
     if (limit === undefined) {
       limit = Semaphore.makeUnsafe(ASSET_URL_MAX_IN_FLIGHT);
       mintLimits.set(environmentId, limit);
     }
-    return request(WS_METHODS.assetsCreateUrl, input).pipe(limit.withPermit);
+    return limit;
   };
+
+  type AssetMintError = Effect.Error<ReturnType<typeof request<typeof WS_METHODS.assetsCreateUrl>>>;
+  type BatchEntry = {
+    readonly key: string;
+    readonly resource: AssetResource;
+    readonly deferred: Deferred.Deferred<AssetCreateUrlResult, AssetMintError>;
+    cancelled: boolean;
+  };
+  type PendingBatch = {
+    readonly entries: Array<BatchEntry>;
+    flushed: boolean;
+  };
+  const pendingBatches = new Map<string, PendingBatch>();
+
+  const assetScopeBucket = (resource: AssetResource): "fs" | "orch" =>
+    resource._tag === "workspace-file" ||
+    resource._tag === "media-file" ||
+    resource._tag === "draft-workspace-file" ||
+    (resource._tag === "native-app-icon" && resource.app._tag === "app-path")
+      ? "fs"
+      : "orch";
+
+  const flushBatch = Effect.fnUntraced(function* (
+    batchKey: string,
+    batch: PendingBatch,
+    environmentId: EnvironmentId,
+  ) {
+    if (batch.flushed) return;
+    batch.flushed = true;
+    if (pendingBatches.get(batchKey) === batch) {
+      pendingBatches.delete(batchKey);
+    }
+    const active = batch.entries.filter((entry) => !entry.cancelled);
+    if (active.length === 0) return;
+    const uniqueResources: Array<AssetResource> = [];
+    const keyToIndex = new Map<string, number>();
+    const entryIndices = active.map((entry) => {
+      const existing = keyToIndex.get(entry.key);
+      if (existing !== undefined) return existing;
+      const idx = uniqueResources.length;
+      uniqueResources.push(entry.resource);
+      keyToIndex.set(entry.key, idx);
+      return idx;
+    });
+    const exit = yield* request(WS_METHODS.assetsCreateUrls, {
+      resources: uniqueResources,
+    }).pipe(getLimit(environmentId).withPermit, Effect.exit);
+    if (Exit.isFailure(exit)) {
+      const failedExit = Exit.failCause<AssetMintError>(exit.cause);
+      for (const entry of active) {
+        Deferred.doneUnsafe(entry.deferred, failedExit);
+      }
+      return;
+    }
+    const results = exit.value.results;
+    for (let i = 0; i < active.length; i++) {
+      const entry = active[i]!;
+      const item = results[entryIndices[i]!];
+      if (item?._tag === "ok") {
+        Deferred.doneUnsafe(entry.deferred, Exit.succeed(item.value));
+      } else if (item?._tag === "error") {
+        Deferred.doneUnsafe(entry.deferred, Exit.fail(item.error));
+      } else {
+        Deferred.doneUnsafe(
+          entry.deferred,
+          Exit.die(new Error("Missing batched asset URL result from server.")),
+        );
+      }
+    }
+  });
+
+  const mint = Effect.fnUntraced(function* (
+    environmentId: EnvironmentId,
+    input: AssetCreateUrlInput,
+  ): Effect.fn.Return<
+    AssetCreateUrlResult,
+    AssetMintError,
+    EnvironmentSupervisor.EnvironmentSupervisor
+  > {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const currentSession =
+      supervisor.session !== undefined
+        ? yield* SubscriptionRef.get(supervisor.session)
+        : Option.none();
+    const initialConfigEffect = Option.isSome(currentSession)
+      ? currentSession.value.initialConfig
+      : undefined;
+    const supportsBatch =
+      initialConfigEffect !== undefined &&
+      Option.exists(
+        yield* Effect.option(initialConfigEffect),
+        (config) =>
+          config.assetsCreateUrlsBatch === true ||
+          config.environment?.capabilities?.assetsCreateUrlsBatch === true,
+      );
+    if (!supportsBatch) {
+      return yield* request(WS_METHODS.assetsCreateUrl, input).pipe(
+        getLimit(environmentId).withPermit,
+      );
+    }
+
+    const batchKey = `${environmentId}:${assetScopeBucket(input.resource)}`;
+    let batch = pendingBatches.get(batchKey);
+    let isBatchOwner = false;
+    if (
+      batch === undefined ||
+      batch.flushed ||
+      batch.entries.length >= ASSET_CREATE_URLS_MAX_BATCH
+    ) {
+      batch = { entries: [], flushed: false };
+      pendingBatches.set(batchKey, batch);
+      isBatchOwner = true;
+    }
+    const deferred = Deferred.makeUnsafe<AssetCreateUrlResult, AssetMintError>();
+    const entry: BatchEntry = {
+      key: encodeAssetResourceKey(input.resource),
+      resource: input.resource,
+      deferred,
+      cancelled: false,
+    };
+    batch.entries.push(entry);
+
+    if (isBatchOwner) {
+      const ownedBatch = batch;
+      yield* Effect.yieldNow.pipe(
+        Effect.andThen(flushBatch(batchKey, ownedBatch, environmentId)),
+        Effect.forkDetach,
+      );
+    } else if (batch.entries.length >= ASSET_CREATE_URLS_MAX_BATCH) {
+      const fullBatch = batch;
+      yield* flushBatch(batchKey, fullBatch, environmentId).pipe(Effect.forkDetach);
+    }
+
+    return yield* Deferred.await(deferred).pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          entry.cancelled = true;
+        }),
+      ),
+    );
+  });
   const execute = Effect.fn("assets.createUrl")(function* (input: AssetCreateUrlInput) {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const result = yield* mint(supervisor.target.environmentId, input).pipe(Effect.result);

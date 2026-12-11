@@ -132,6 +132,64 @@ it("recognizes the actual Bottega MCP notification envelope only for an attested
   expect(messages[2]?.origin).toMatchObject({ kind: "gateway", event: "webhook" });
 });
 
+it("recognizes legacy T3 and new Bottega webhook notification links and headers", () => {
+  const legacyHosted = [
+    "Hook: T3 / Release QA",
+    "",
+    "收到来自 T3 会话的通知，请用简洁中文转达或跟进处理：",
+    "",
+    "历史通知仍应显示来源会话。",
+    "",
+    "状态：已完成（completed）",
+    "来自：T3 / Release QA",
+    "线程 ID：worker",
+    "线程链接：https://app.t3.codes/threads/local/worker",
+  ].join("\n");
+  const legacyScheme = legacyHosted.replace(
+    "https://app.t3.codes/threads/local/worker",
+    "t3-thread://v1/worker",
+  );
+  const bottegaEnvelope = [
+    "Hook: Bottega / Release QA",
+    "",
+    "收到来自 Bottega 会话的通知，请用简洁中文转达或跟进处理：",
+    "",
+    "新格式通知同样显示来源会话。",
+    "",
+    "状态：重要进展（update）",
+    "来自：Bottega / Release QA",
+    "线程 ID：worker",
+    "线程链接：https://bottega.renaissancemind.ai/threads/local/worker",
+  ].join("\n");
+  const provenance = { kind: "internal_system", sourceTool: "hook" };
+  const { messages } = readRecordedHistory({
+    messages: [
+      { role: "user", content: legacyHosted, provenance },
+      { role: "user", content: legacyScheme, provenance },
+      { role: "user", content: bottegaEnvelope, provenance },
+    ],
+  });
+  expect(messages[0]?.origin).toEqual({
+    kind: "t3-notification",
+    status: "completed",
+    sender: "Release QA",
+    thread: { environmentId: "local", threadId: "worker", title: "Release QA" },
+  });
+  expect(messages[1]?.origin).toEqual({
+    kind: "t3-notification",
+    status: "completed",
+    sender: "Release QA",
+    thread: null,
+    unscopedThreadId: "worker",
+  });
+  expect(messages[2]?.origin).toEqual({
+    kind: "t3-notification",
+    status: "update",
+    sender: "Release QA",
+    thread: { environmentId: "local", threadId: "worker", title: "Release QA" },
+  });
+});
+
 it("recognizes a long externally wrapped T3 notification before truncating its body", () => {
   const text = "验收通过。\n" + "任务细节。".repeat(5000);
   const hook = [

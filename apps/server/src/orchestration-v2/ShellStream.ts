@@ -224,6 +224,8 @@ interface ShellTrimFacts {
 }
 
 const NEWEST_SETTLED_KEPT = 25;
+const NEWEST_ACTIVE_PRIORITY_KEPT = 25;
+const PRIORITY_HYDRATION_BATCH_SIZE = 25;
 
 function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   const subagentParentIds = new Set<string>();
@@ -405,6 +407,7 @@ export function omitOlderSettledShells(input: {
 interface ShellSubscriberOptions {
   readonly omitIdleSubagents: boolean;
   readonly omitOlderSettled: boolean;
+  readonly prioritizeInitialShell?: boolean;
 }
 
 function trimShellSnapshot(
@@ -463,6 +466,94 @@ function shellSubscriberThreadIds(
  * A subscriber's active shell snapshot, read like `loadShellSnapshotParts`. With an opt-in, the
  * store's index decides which shells to read, so threads the trims drop are never built.
  */
+
+/**
+ * Splits a subscriber's kept shell thread ids into Tier-1 immediate rows (live/waiting, pinned,
+ * active snoozed, remote-task parents, ancestors of kept children, settled rows, and the newest
+ * `NEWEST_ACTIVE_PRIORITY_KEPT` recent unsettled top-level threads) and Tier-2 deferred older
+ * inactive unsettled top-level threads ordered newest-first (`updatedAt DESC, id ASC`).
+ */
+export function partitionPriorityShellThreadIds(
+  index: ReadonlyArray<ActiveShellIndexEntry>,
+  keptThreadIds: ReadonlyArray<ThreadId>,
+  nowMs: number,
+  newestActiveKept = NEWEST_ACTIVE_PRIORITY_KEPT,
+): {
+  readonly immediateThreadIds: ReadonlyArray<ThreadId>;
+  readonly deferredThreadIds: ReadonlyArray<ThreadId>;
+} {
+  const keptSet = new Set<string>(keptThreadIds);
+  const keptEntries = index.filter((entry) => keptSet.has(entry.id));
+  const ancestorIds = hiddenChildAncestorIds(keptEntries);
+  const immediateSet = new Set<string>();
+  const normalUnsettled: Array<ActiveShellIndexEntry> = [];
+
+  for (const entry of keptEntries) {
+    const isUnsettledTopLevel =
+      isListedThreadLineage(entry.lineage) && entry.settledOverride !== "settled";
+    const isPriority =
+      !isUnsettledTopLevel ||
+      entry.mayBeLive ||
+      entry.pinnedAt !== null ||
+      (entry.snoozedUntil != null && DateTime.toEpochMillis(entry.snoozedUntil) > nowMs) ||
+      entry.hasRemoteTasks ||
+      ancestorIds.has(entry.id);
+    if (isPriority) {
+      immediateSet.add(entry.id);
+    } else {
+      normalUnsettled.push(entry);
+    }
+  }
+
+  // Sort non-priority unsettled threads newest-first so Tier-1 gets the most recent ones and
+  // Tier-2 hydrates the rest in descending recency order.
+  normalUnsettled.sort((left, right) => {
+    const diff = DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt);
+    return diff !== 0 ? diff : left.id.localeCompare(right.id);
+  });
+
+  for (const entry of normalUnsettled.slice(0, newestActiveKept)) {
+    immediateSet.add(entry.id);
+  }
+  const deferredThreadIds = normalUnsettled.slice(newestActiveKept).map((entry) => entry.id);
+  const immediateThreadIds = keptThreadIds.filter((threadId) => immediateSet.has(threadId));
+  return { immediateThreadIds, deferredThreadIds };
+}
+
+/** Streams deferred Tier-2 thread shells in newest-first chunks, yielding between batches so live RPCs never starve. */
+export function hydrateDeferredShellThreadPages<E1, E2>(input: {
+  readonly sql: SqlClient.SqlClient;
+  readonly threadIds: ReadonlyArray<ThreadId>;
+  readonly snapshotSequence: number;
+  readonly readThreads: (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E2>, E1>;
+  readonly batchSize?: number;
+}) {
+  if (input.threadIds.length === 0) return Stream.empty;
+  const size = Math.max(1, input.batchSize ?? PRIORITY_HYDRATION_BATCH_SIZE);
+  const chunks: Array<ReadonlyArray<ThreadId>> = [];
+  for (let offset = 0; offset < input.threadIds.length; offset += size) {
+    chunks.push(input.threadIds.slice(offset, offset + size));
+  }
+  return Stream.fromIterable(chunks).pipe(
+    Stream.mapEffect((chunk) =>
+      Effect.yieldNow.pipe(
+        Effect.andThen(
+          input.sql.withTransaction(input.readThreads(chunk)).pipe(NodeSqliteClient.readOnly),
+        ),
+        Effect.flatten,
+        Effect.map((decoded) => ({
+          kind: "threads.hydrated" as const,
+          snapshotSequence: input.snapshotSequence,
+          threads: decoded.threads,
+        })),
+      ),
+    ),
+    Stream.filter((item) => item.threads.length > 0),
+  );
+}
+
 export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriberShellSnapshot")(
   function* <E1, E2, E3, E4, E5>(input: {
     readonly sql: SqlClient.SqlClient;
@@ -474,15 +565,25 @@ export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriber
     readonly latestSequence: Effect.Effect<number, E5>;
     readonly options: ShellSubscriberOptions;
   }) {
-    const trims = input.options.omitIdleSubagents || input.options.omitOlderSettled;
+    const prioritize = input.options.prioritizeInitialShell === true;
+    const trims = input.options.omitIdleSubagents || input.options.omitOlderSettled || prioritize;
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
     const read = yield* input.sql
       .withTransaction(
         Effect.gen(function* () {
           const index = trims ? yield* input.listShellIndex : null;
+          const keptIds =
+            index === null ? undefined : shellSubscriberThreadIds(index, input.options);
+          const partitioned =
+            prioritize && index !== null && keptIds !== undefined
+              ? partitionPriorityShellThreadIds(index, keptIds, nowMs)
+              : null;
           return {
             index,
+            deferredThreadIds: partitioned?.deferredThreadIds ?? ([] as ReadonlyArray<ThreadId>),
             decodeThreads: yield* input.readThreads(
-              index === null ? undefined : shellSubscriberThreadIds(index, input.options),
+              partitioned !== null ? partitioned.immediateThreadIds : keptIds,
             ),
             projects: yield* input.listProjects,
             snapshotSequence: yield* input.latestSequence,
@@ -497,8 +598,9 @@ export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriber
     });
     const facts = shellTrimFacts(read.index ?? base.threads);
     return {
-      snapshot: trimShellSnapshot(base, facts, { ...input.options, now: yield* DateTime.now }),
+      snapshot: trimShellSnapshot(base, facts, { ...input.options, now }),
       subagentThreadIds: facts.subagentThreadIds,
+      deferredThreadIds: read.deferredThreadIds,
     };
   },
 );
@@ -798,10 +900,12 @@ function enrichmentSnapshotItem(
 export function shellStreamItemsFromInitialSnapshot(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
+  readonly deferredHydration?: boolean;
 }): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
   const authoritative = {
     kind: "snapshot" as const,
     snapshot: input.snapshot,
+    ...(input.deferredHydration === true ? { deferredHydration: true as const } : {}),
   };
   if (input.resolvedRepositoryIdentityRoots.length === 0) {
     return [authoritative];
@@ -961,6 +1065,15 @@ export function applyShellStreamWireOptions<E, R>(
                   ...(compactShell ? { compactShell: true as const } : {}),
                   ...(compactIds ? { idTable: true as const } : {}),
                 });
+                break;
+              }
+              case "threads.hydrated": {
+                if (acceptShellDeltas) {
+                  for (const thread of item.threads) {
+                    rememberSentThread(lastSent, thread, now);
+                  }
+                }
+                sent.push(item);
                 break;
               }
               case "project.updated":

@@ -2169,4 +2169,116 @@ describe("environment shell cold start", () => {
         yield* h.liveAt(12_000);
       }),
   );
+
+  it.effect(
+    "requests prioritizeInitialShell when advertised, renders Tier-1 immediately, merges threads.hydrated, and persists only after synchronized",
+    () =>
+      Effect.gen(function* () {
+        const savedSnapshots: Array<OrchestrationV2ShellSnapshot> = [];
+        const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+        const subscribeInputs: Array<Record<string, unknown>> = [];
+        const client = {
+          [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input: Record<string, unknown>) => {
+            subscribeInputs.push(input);
+            return Stream.fromQueue(events);
+          },
+        } as unknown as WsRpcProtocolClient;
+        const prioritySession: RpcSession.RpcSession = {
+          client,
+          initialConfig: Effect.succeed({
+            shellResumeCompletionMarker: true,
+            shellPriorityHydration: true,
+            environment: {
+              serverVersion: "1.0.0",
+              capabilities: { shellPriorityHydration: true },
+            },
+          } as never),
+          subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
+          ready: Effect.void,
+          probe: Effect.void,
+          inboundFrames: Effect.succeed(0),
+          closed: Effect.never,
+        };
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target: TARGET,
+          state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+          session: yield* SubscriptionRef.make(Option.some(prioritySession)),
+          prepared: yield* SubscriptionRef.make(Option.some(PREPARED)),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const cache = Persistence.EnvironmentCacheStore.of({
+          loadShell: () => Effect.succeedNone,
+          saveShell: (_envId, snapshot) =>
+            Effect.sync(() => {
+              savedSnapshots.push(snapshot);
+            }),
+          loadThread: () => Effect.succeedNone,
+          saveThread: () => Effect.void,
+          removeThread: () => Effect.void,
+          loadServerConfig: () => Effect.succeedNone,
+          saveServerConfig: () => Effect.void,
+          loadVcsRefs: () => Effect.succeedNone,
+          saveVcsRefs: () => Effect.void,
+          removeVcsRefs: () => Effect.void,
+          clearVcsRefs: () => Effect.void,
+          clear: () => Effect.void,
+        });
+        const state = yield* makeEnvironmentShellState().pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(Persistence.EnvironmentCacheStore, cache),
+          Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, {
+            load: () => Effect.succeedNone,
+          }),
+        );
+
+        const tier1Thread = { ...v2ThreadShell, id: ThreadId.make("tier-1-live") };
+        const tier2Thread = { ...v2ThreadShell, id: ThreadId.make("tier-2-older") };
+
+        // 1. Tier-1 snapshot arrives with deferredHydration: true -> renders immediately, does NOT persist incomplete shell.
+        yield* Queue.offer(events, {
+          kind: "snapshot",
+          deferredHydration: true,
+          snapshot: { ...v2ShellSnapshot, snapshotSequence: 10, threads: [tier1Thread] },
+        });
+        yield* SubscriptionRef.changes(state).pipe(
+          Stream.filter((s) =>
+            Option.exists(s.snapshot, (snap) => snap.threads.some((t) => t.id === tier1Thread.id)),
+          ),
+          Stream.runHead,
+        );
+        yield* TestClock.adjust("2 seconds");
+        expect(subscribeInputs[0]?.prioritizeInitialShell).toBe(true);
+        expect(savedSnapshots).toHaveLength(0);
+
+        // 2. Tier-2 hydrated batch merges into live state progressively.
+        yield* Queue.offer(events, {
+          kind: "threads.hydrated",
+          snapshotSequence: 10,
+          threads: [tier2Thread],
+        });
+        yield* SubscriptionRef.changes(state).pipe(
+          Stream.filter((s) =>
+            Option.exists(s.snapshot, (snap) => snap.threads.some((t) => t.id === tier2Thread.id)),
+          ),
+          Stream.runHead,
+        );
+        yield* TestClock.adjust("2 seconds");
+        expect(savedSnapshots).toHaveLength(0);
+
+        // 3. Synchronized completes hydration -> status becomes live and full snapshot persists.
+        yield* Queue.offer(events, { kind: "synchronized" });
+        yield* SubscriptionRef.changes(state).pipe(
+          Stream.filter((s) => s.status === "live"),
+          Stream.runHead,
+        );
+        yield* TestClock.adjust("2 seconds");
+        expect(savedSnapshots).toHaveLength(1);
+        expect(savedSnapshots[0]?.threads.map((t) => t.id)).toEqual([
+          tier1Thread.id,
+          tier2Thread.id,
+        ]);
+      }),
+  );
 });

@@ -21,6 +21,7 @@ import {
   applyShellStreamEvents,
   applyShellStreamEventsWithStatus,
   applyShellStreamThreadPatch,
+  applyShellThreadsHydrated,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
@@ -712,4 +713,29 @@ describe("decodeShellSnapshotDeferringPullRequests with compact wire", () => {
         expect(replacedWithEmpty.threads[0]?.pullRequests).toEqual([]);
       }),
   );
+});
+
+describe("applyShellThreadsHydrated", () => {
+  it("merges deferred threads without overwriting newer live updates", () => {
+    const tA = { ...v2ThreadShell, id: ThreadId.make("hydrate-a") };
+    const tB = { ...v2ThreadShell, id: ThreadId.make("hydrate-b") };
+    const seed = {
+      ...v2ShellSnapshot,
+      snapshotSequence: 10,
+      threads: [{ ...tA, title: "Live title" }],
+    };
+    const next = applyShellThreadsHydrated(seed, {
+      kind: "threads.hydrated",
+      snapshotSequence: 8,
+      threads: [
+        { ...tA, title: "Stale hydrated title" },
+        { ...tB, title: "Hydrated older active" },
+      ],
+    });
+    expect(next.snapshotSequence).toBe(10);
+    expect(next.threads.map((t) => [t.id, t.title])).toEqual([
+      [tA.id, "Live title"],
+      [tB.id, "Hydrated older active"],
+    ]);
+  });
 });

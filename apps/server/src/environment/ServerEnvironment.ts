@@ -324,6 +324,8 @@ export const make = Effect.gen(function* () {
       mcpHostedApproval: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
+      assetsCreateUrlsBatch: true,
+      shellPriorityHydration: true,
       htmlPreviewTheme: true,
       agentFeedback: false,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,

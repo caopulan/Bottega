@@ -1,7 +1,21 @@
 import { AuthOrchestrationReadScope, type PrivatePushCategory } from "@renaissancemind/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Persist only opaque notification identifiers.
+import * as NodeCrypto from "node:crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import { USAGE_RESET_TOLERANCE_MS, usageAlertKey } from "./OtherAlerts.ts";
+
+export type AlertDedupe =
+  | { readonly key: string; readonly expiresAt: number }
+  | { readonly usageResetAccount: string; readonly expiresAt: number };
+
+export function privateAlertKey(category: PrivatePushCategory, key: string) {
+  return NodeCrypto.createHash("sha256")
+    .update(category + ":" + key)
+    .digest("base64url");
+}
 
 interface Delivery {
   readonly device_id: string;
@@ -41,21 +55,39 @@ export const make = Effect.gen(function* () {
     now: number,
     category: PrivatePushCategory = "botMessages",
     botKey: string | null = null,
-    dedupe?: { readonly key: string; readonly expiresAt: number },
+    dedupe?: AlertDedupe,
   ) {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        if (dedupe) {
+        let dedupeKey: string | undefined;
+        if (dedupe && "usageResetAccount" in dedupe) {
+          // Existing rows hold the original reset estimate and its account-specific hash.
+          const account = dedupe.usageResetAccount;
+          dedupeKey = privateAlertKey(category, usageAlertKey(account, dedupe.expiresAt));
+          const candidates = yield* sql<{
+            key: string;
+            expires_at: number;
+          }>`SELECT key, expires_at FROM private_alert_dedupes
+            WHERE expires_at BETWEEN ${dedupe.expiresAt - USAGE_RESET_TOLERANCE_MS} AND ${dedupe.expiresAt + USAGE_RESET_TOLERANCE_MS}`;
+          if (
+            candidates.some(
+              (row) =>
+                row.key === privateAlertKey(category, usageAlertKey(account, row.expires_at)),
+            )
+          )
+            return 0;
+        } else if (dedupe) {
+          dedupeKey = privateAlertKey(category, dedupe.key);
           const existing =
-            yield* sql`SELECT 1 FROM private_alert_dedupes WHERE key = ${dedupe.key} AND expires_at > ${now}`;
+            yield* sql`SELECT 1 FROM private_alert_dedupes WHERE key = ${dedupeKey} AND expires_at > ${now}`;
           if (existing.length > 0) return 0;
         }
         const inserted = yield* sql`INSERT INTO private_bot_push_deliveries
         (device_id, session_id, message_key, payload, expires_at, next_attempt_at, category, bot_key)
         SELECT device_id, session_id, ${key}, ${payload}, ${expiresAt}, ${now}, ${category}, ${botKey}
         FROM (${recipients(now, category, botKey)}) WHERE true ON CONFLICT(device_id, message_key) DO NOTHING RETURNING message_key`;
-        if (inserted.length > 0 && dedupe)
-          yield* sql`INSERT INTO private_alert_dedupes (key, expires_at) VALUES (${dedupe.key}, ${dedupe.expiresAt}) ON CONFLICT(key) DO UPDATE SET expires_at = excluded.expires_at`;
+        if (inserted.length > 0 && dedupe && dedupeKey)
+          yield* sql`INSERT INTO private_alert_dedupes (key, expires_at) VALUES (${dedupeKey}, ${dedupe.expiresAt}) ON CONFLICT(key) DO UPDATE SET expires_at = excluded.expires_at`;
         return inserted.length;
       }),
     );
@@ -88,7 +120,7 @@ export const make = Effect.gen(function* () {
   });
   const prune = Effect.fn("PrivateAlertOutbox.prune")(function* (now: number) {
     yield* sql`DELETE FROM private_bot_push_deliveries WHERE expires_at <= ${now}`;
-    yield* sql`DELETE FROM private_alert_dedupes WHERE expires_at <= ${now}`;
+    yield* sql`DELETE FROM private_alert_dedupes WHERE expires_at <= ${now - USAGE_RESET_TOLERANCE_MS}`;
   });
   const nextWake = Effect.gen(function* () {
     const [row] = yield* sql<{ at: number | null }>`SELECT MIN(at) AS at FROM (

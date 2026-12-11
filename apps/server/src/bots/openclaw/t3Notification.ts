@@ -9,7 +9,10 @@ import * as Schema from "effect/Schema";
 
 const status = Schema.decodeUnknownOption(OpenClawNotificationStatus);
 const threadId = Schema.decodeUnknownOption(ThreadId);
-const heading = "收到来自 T3 会话的通知，请用简洁中文转达或跟进处理：";
+const headings = new Set([
+  "收到来自 T3 会话的通知，请用简洁中文转达或跟进处理：",
+  "收到来自 Bottega 会话的通知，请用简洁中文转达或跟进处理：",
+]);
 const labels = {
   completed: "已完成",
   blocked: "受阻",
@@ -26,7 +29,7 @@ export function readT3SessionNotification(text: string): {
   body: string;
 } | null {
   const lines = text.replace(/\r\n/g, "\n").trim().split("\n");
-  const start = lines.indexOf(heading);
+  const start = lines.findIndex((line) => headings.has(line));
   if (
     start < 0 ||
     start > 3 ||
@@ -40,9 +43,9 @@ export function readT3SessionNotification(text: string): {
   const match = /^状态：([^（）]+)（([a-z_]+)）$/u.exec(lines[trailer] ?? "");
   const decoded = status(match?.[2]);
   if (!match || Option.isNone(decoded) || labels[decoded.value] !== match[1]) return null;
-  const from = /^来自：(T3(?: \/ .+)?)$/u.exec(lines[trailer + 1] ?? "")?.[1];
-  if (!from) return null;
-  const sender = from === "T3" ? from : from.slice(5);
+  const fromMatch = /^来自：(T3|Bottega)(?: \/ (.+))?$/u.exec(lines[trailer + 1] ?? "");
+  if (!fromMatch) return null;
+  const sender = fromMatch[2] ?? fromMatch[1]!;
   let declaredThreadId: string | undefined;
   let href: string | undefined;
   for (const line of lines.slice(trailer + 2)) {

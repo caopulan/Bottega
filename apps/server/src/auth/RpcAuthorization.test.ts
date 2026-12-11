@@ -1175,3 +1175,55 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "requires filesystem permission for assets.createUrls whenever any resource needs it",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.assetsCreateUrls> =>
+            tag !== WS_METHODS.assetsCreateUrls,
+        ),
+      );
+      let handled = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.assetsCreateUrls, ({ resources }) =>
+              Effect.sync(() => {
+                handled++;
+                return {
+                  results: resources.map(() => ({
+                    _tag: "ok" as const,
+                    value: { relativeUrl: "/api/assets/tok/file", expiresAt: 1 },
+                  })),
+                };
+              }),
+            ),
+            RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          ),
+        ),
+      );
+      yield* client[WS_METHODS.assetsCreateUrls]({
+        resources: [
+          { _tag: "attachment", attachmentId: "image" },
+          { _tag: "project-favicon", cwd: "/repo" },
+        ],
+      });
+      expect(
+        yield* client[WS_METHODS.assetsCreateUrls]({
+          resources: [
+            { _tag: "project-favicon", cwd: "/repo" },
+            { _tag: "media-file", threadId: ThreadId.make("thread"), path: "/repo/image.png" },
+          ],
+        }).pipe(Effect.flip),
+      ).toMatchObject({
+        requiredScope: AuthOrchestrationReadScope,
+        requiredPermission: AuthFilesystemReadScope,
+      });
+      expect(handled).toBe(1);
+    }),
+);

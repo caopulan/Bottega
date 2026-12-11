@@ -43,6 +43,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as ApnsClient from "./ApnsClient.ts";
 import { botMessageNotification, type BotMainMessage } from "./BotMainMessage.ts";
+import { type AlertDedupe, privateAlertKey } from "./PrivateAlertOutbox.ts";
 import { fallbackProjectPushAvatar, makeProjectPushIconResolver } from "./ProjectPushIcon.ts";
 import * as PrivatePushStore from "./PrivatePushStore.ts";
 import {
@@ -75,7 +76,7 @@ export interface PrivateAlert {
   readonly body: string;
   readonly data: PrivateAlertNotificationData;
   readonly bot?: PrivatePushBotIdentity;
-  readonly dedupe?: { readonly key: string; readonly expiresAt: number };
+  readonly dedupe?: AlertDedupe;
 }
 
 export interface AgentNotificationResult {
@@ -746,9 +747,7 @@ const make = Effect.gen(function* () {
   const enqueueAlert = Effect.fn("PrivatePushService.enqueueAlert")(
     function* (input: PrivateAlert) {
       const now = yield* Clock.currentTimeMillis;
-      const key = NodeCrypto.createHash("sha256")
-        .update(input.category + ":" + input.key)
-        .digest("base64url");
+      const key = privateAlertKey(input.category, input.key);
       const alert = {
         title: Array.from(input.title).slice(0, 80).join(""),
         body: Array.from(input.body).slice(0, 300).join(""),
@@ -789,14 +788,7 @@ const make = Effect.gen(function* () {
         now,
         input.category,
         input.bot ? privatePushBotKey(input.bot) : null,
-        input.dedupe
-          ? {
-              ...input.dedupe,
-              key: NodeCrypto.createHash("sha256")
-                .update(input.category + ":" + input.dedupe.key)
-                .digest("base64url"),
-            }
-          : undefined,
+        input.dedupe,
       );
       if (count > 0) yield* Queue.offer(deliveryWake, undefined);
       return count;

@@ -30,6 +30,7 @@ import {
 } from "./routes.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
+import type { ExecutionEnvironmentDescriptor } from "@renaissancemind/contracts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 
 export type ConnectionDriverProgress =
@@ -201,7 +202,12 @@ export const make = Effect.gen(function* () {
 
   // The descriptor is public, so this sends no credential to whatever
   // answers at a saved LAN address on a different network.
-  const checkDescriptor = (httpBaseUrl: string, environmentId: string, keepsItsHost: boolean) =>
+  const checkDescriptor = (
+    httpBaseUrl: string,
+    environmentId: string,
+    keepsItsHost: boolean,
+    onMatched?: (descriptor: ExecutionEnvironmentDescriptor) => void,
+  ) =>
     fetchRemoteEnvironmentDescriptor({
       httpBaseUrl,
       timeoutMs: ROUTE_CHECK_TIMEOUT_MS,
@@ -212,20 +218,31 @@ export const make = Effect.gen(function* () {
       Effect.tap((descriptor) =>
         remote.rememberCheckedDescriptor(httpBaseUrl, descriptor, keepsItsHost),
       ),
-      Effect.map((descriptor): RouteCheck =>
-        Option.exists(descriptor, (value) => value.environmentId === environmentId)
-          ? "answered"
-          : "silent",
-      ),
+      Effect.map((descriptor): RouteCheck => {
+        if (Option.isSome(descriptor) && descriptor.value.environmentId === environmentId) {
+          onMatched?.(descriptor.value);
+          return "answered";
+        }
+        return "silent";
+      }),
       // A cached descriptor would answer for a host that cannot be reached.
       Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
 
-  const checkRoute = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
+  const checkRoute = (
+    entry: ConnectionCatalogEntry,
+    route: ConnectionRoute,
+    onMatched?: (descriptor: ExecutionEnvironmentDescriptor) => void,
+  ) => {
     const httpBaseUrl = routeHttpBaseUrl(route);
     if (httpBaseUrl === null) return Effect.succeed<RouteCheck>("unchecked");
-    return checkDescriptor(httpBaseUrl, entry.target.environmentId, routeKeepsItsHost(route)).pipe(
+    return checkDescriptor(
+      httpBaseUrl,
+      entry.target.environmentId,
+      routeKeepsItsHost(route),
+      onMatched,
+    ).pipe(
       Effect.withSpan("ConnectionDriver.checkRoute", {
         attributes: { "connection.target.kind": route.target._tag },
       }),
@@ -254,12 +271,27 @@ export const make = Effect.gen(function* () {
       "connection.route.count": connectionRoutes(entry).length,
     });
     yield* reportProgress({ stage: "preparing" });
+    // Scoped to this single connect attempt so plain HTTP routes skip the
+    // immediate duplicate descriptor fetch without caching across attempts.
+    const attemptDescriptors = new Map<string, ExecutionEnvironmentDescriptor>();
     return yield* connectOverRoutes(
       entry,
-      (route) => checkRoute(entry, route),
+      (route) => {
+        const httpBaseUrl = routeHttpBaseUrl(route);
+        return checkRoute(entry, route, (descriptor) => {
+          if (httpBaseUrl !== null) attemptDescriptors.set(httpBaseUrl, descriptor);
+        });
+      },
       Effect.fnUntraced(function* (route) {
         yield* reportProgress({ stage: "preparing" });
-        const prepared = yield* resolver.prepare(routeEntry(entry, route));
+        const httpBaseUrl = routeHttpBaseUrl(route);
+        const verifiedDescriptor =
+          httpBaseUrl === null ? undefined : attemptDescriptors.get(httpBaseUrl);
+        if (httpBaseUrl !== null) attemptDescriptors.delete(httpBaseUrl);
+        const prepared = yield* resolver.prepare(
+          routeEntry(entry, route),
+          verifiedDescriptor ? { verifiedDescriptor } : undefined,
+        );
         yield* reportProgress({ stage: "opening", prepared });
         const session = yield* sessions.connect(prepared);
         yield* reportProgress({ stage: "synchronizing", prepared, session });
@@ -286,13 +318,24 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const preflight = (entry: ConnectionCatalogEntry, route: ConnectionRoute) =>
-    preflightRoute(
+  const preflight = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
+    let verifiedDescriptor: ExecutionEnvironmentDescriptor | undefined;
+    return preflightRoute(
       sendsTokenInClear(connectionRoutes(entry), route)
         ? Effect.succeed("silent" as const)
-        : checkRoute(entry, route),
-      resolver.prepare(routeEntry(entry, route)),
+        : checkRoute(entry, route, (descriptor) => {
+            verifiedDescriptor = descriptor;
+          }),
+      Effect.suspend(() => {
+        const descriptor = verifiedDescriptor;
+        verifiedDescriptor = undefined;
+        return resolver.prepare(
+          routeEntry(entry, route),
+          descriptor ? { verifiedDescriptor: descriptor } : undefined,
+        );
+      }),
     ).pipe(Effect.withSpan("ConnectionDriver.preflight"));
+  };
 
   return ConnectionDriver.of({ connect, preflight, checkHost });
 });
