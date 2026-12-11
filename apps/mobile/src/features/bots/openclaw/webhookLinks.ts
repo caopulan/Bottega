@@ -20,7 +20,7 @@ export function webhookLinkFooter(markdown: string) {
       const start = node.position?.start.offset;
       if (start === undefined || node.position?.end.offset !== end || markdown[start] !== "[")
         break actions;
-      if (!/^(?:https?:|mailto:|tel:|t3-thread:)/iu.test(node.url)) break actions;
+      if (!/^(?:https?:|mailto:|tel:|(?:bottega|t3)-thread:)/iu.test(node.url)) break actions;
       const lineStart = markdown.lastIndexOf("\n", start - 1) + 1;
       if (markdown.slice(lineStart, start).trim()) break actions;
       links.push({ href: node.url, label: node.children[0].value, offset: start });

@@ -121,7 +121,7 @@ const withDescriptorServer = <A, E, R>(
   Effect.acquireUseRelease(
     Effect.callback<NodeHttp.Server>((resume) => {
       const server = NodeHttp.createServer((request, response) => {
-        if (request.url === "/.well-known/bottega/environment") {
+        if (request.url === "/.well-known/t3/environment") {
           response.writeHead(200, { "content-type": "application/json" });
           response.end(JSON.stringify(descriptor));
           return;
@@ -155,7 +155,7 @@ describe("bottega pair", () => {
               if (command.args[0] === "serve" && command.args[1] === "--bg") {
                 const target = String(command.args.at(-1));
                 const descriptor = yield* Effect.promise(async () =>
-                  (await fetch(new URL("/.well-known/bottega/environment", target))).json(),
+                  (await fetch(new URL("/.well-known/t3/environment", target))).json(),
                 );
                 expect(descriptor).toEqual(testDescriptor);
                 serving = true;
@@ -194,7 +194,7 @@ describe("bottega pair", () => {
                 if (String(input).startsWith(origin)) return fetch(input, init);
                 assert.equal(
                   String(input),
-                  "https://pair-test.tail.ts.net/.well-known/bottega/environment",
+                  "https://pair-test.tail.ts.net/.well-known/t3/environment",
                 );
                 return serving
                   ? Response.json(testDescriptor)
@@ -622,13 +622,10 @@ describe("bottega pair", () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(HostProcess.Platform, "darwin"),
           Effect.provideService(FetchHttpClient.Fetch, async (input) => {
-            if (String(input) === "http://127.0.0.2:3773/.well-known/bottega/environment") {
+            if (String(input) === "http://127.0.0.2:3773/.well-known/t3/environment") {
               return Response.json(testDescriptor);
             }
-            assert.equal(
-              String(input),
-              "https://pair-test.tail.ts.net/.well-known/bottega/environment",
-            );
+            assert.equal(String(input), "https://pair-test.tail.ts.net/.well-known/t3/environment");
             return new Response(null, { status: 503 });
           }),
           Effect.flip,
@@ -691,13 +688,10 @@ describe("bottega pair", () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(HostProcess.Platform, "linux"),
           Effect.provideService(FetchHttpClient.Fetch, async (input) => {
-            if (String(input) === "http://127.0.0.1:3773/.well-known/bottega/environment") {
+            if (String(input) === "http://127.0.0.1:3773/.well-known/t3/environment") {
               return Response.json(testDescriptor);
             }
-            assert.equal(
-              String(input),
-              "https://pair-test.tail.ts.net/.well-known/bottega/environment",
-            );
+            assert.equal(String(input), "https://pair-test.tail.ts.net/.well-known/t3/environment");
             return new Response(null, { status: 503 });
           }),
           Effect.flip,

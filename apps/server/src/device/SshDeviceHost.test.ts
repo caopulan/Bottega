@@ -72,6 +72,9 @@ it.effect("preserves installed status after probes and cleans failed agent activ
             ),
           );
           const mode = /const mode = "([^"]+)"/.exec(script)?.[1] ?? "";
+          if (mode) {
+            expect(script).toContain("path.join(os.homedir(), '.bottega', 'device')");
+          }
           modes.push(mode);
           owners.push(/const owner = "([^"]+)"/.exec(script)?.[1] ?? "");
           output = JSON.stringify({
@@ -315,6 +318,9 @@ it.effect("lists Android devices without probing the host again once it reports 
                 )
               : "";
           const mode = /const mode = "([^"]+)"/.exec(script)?.[1] ?? "";
+          if (mode) {
+            expect(script).toContain("path.join(os.homedir(), '.bottega', 'device')");
+          }
           modes.push(mode);
           output =
             mode === ""

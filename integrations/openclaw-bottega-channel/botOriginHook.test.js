@@ -9,6 +9,13 @@ const groupKey = `agent:main:t3:group:${"c".repeat(64)}`;
 NodeTest.test("injects host-authoritative botOrigin for Bottega launch and send tools", () => {
   for (const toolName of [
     "bottega_thread_launch",
+    "bottega__bottega_thread_launch",
+    "mcp__bottega__bottega_thread_send",
+    "bottega.bottegaThreadLaunch",
+    "bottega/bottegaThreadSend",
+    "t3_thread_launch",
+    "t3code__t3_thread_launch",
+    "mcp__t3code__t3_thread_send",
     "t3code__bottega_thread_launch",
     "mcp__t3code__bottega_thread_send",
     "t3code.t3ThreadLaunch",

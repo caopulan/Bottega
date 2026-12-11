@@ -29,6 +29,8 @@ it("bounds each request to its linked native turns and keeps opaque reasoning an
     frame("event_msg", { type: "task_started", turn_id: turn }) +
     frame("turn_context", { turn_id: turn }) +
     message("developer", "private setup") +
+    message("developer", "<bottega_runtime>runtime details</bottega_runtime>") +
+    message("developer", "<t3_code_tools>legacy tools</t3_code_tools>") +
     message("user", "<skill><name>fixture</name>instructions</skill>") +
     message("user", "read a file") +
     frame("response_item", {
@@ -82,6 +84,14 @@ it("bounds each request to its linked native turns and keeps opaque reasoning an
     step: 2,
     phase: "input",
     text: "mode = simulation",
+  });
+  expect(trace?.blocks.find((b) => b.title === "bottega_runtime")).toMatchObject({
+    kind: "instructions",
+    text: "<bottega_runtime>runtime details</bottega_runtime>",
+  });
+  expect(trace?.blocks.find((b) => b.title === "t3_code_tools")).toMatchObject({
+    kind: "instructions",
+    text: "<t3_code_tools>legacy tools</t3_code_tools>",
   });
   expect(trace?.blocks.find((b) => b.kind === "reasoning")).toMatchObject({ step: 2, text: null });
   if (!trace) throw new Error("Expected native context");

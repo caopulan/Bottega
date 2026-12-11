@@ -1231,7 +1231,7 @@ export function extractMcpToolCallIdentity(
     if (
       qualified?.[1] &&
       qualified[2] &&
-      /^editor_t3_?code_[0-9a-f]{8}$/.test(qualified[1]) &&
+      /^editor_(?:bottega|t3_?code)_[0-9a-f]{8}$/.test(qualified[1]) &&
       BOTTEGA_MCP_TOOL_NAMES.has(qualified[2])
     ) {
       return { server: "bottega", tool: qualified[2] };

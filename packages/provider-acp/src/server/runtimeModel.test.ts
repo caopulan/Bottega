@@ -1534,6 +1534,10 @@ describe("extractMcpToolCallIdentity", () => {
         }),
       );
 
+    expect(identityFor("mcp__editor_bottega_f6129534__html_render")).toEqual({
+      server: "bottega",
+      tool: "html_render",
+    });
     expect(identityFor("mcp__editor_t3_code_f6129534__html_render")).toEqual({
       server: "bottega",
       tool: "html_render",

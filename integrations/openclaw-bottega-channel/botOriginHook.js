@@ -1,5 +1,5 @@
 const BOTTEGA_THREAD_TOOL =
-  /(?:^|[.:/]|__)(?:bottega_thread_launch|bottega_thread_send|t3threadlaunch|t3threadsend)$/i;
+  /(?:^|[.:/]|__)(?:bottega_thread_launch|bottega_thread_send|bottegathreadlaunch|bottegathreadsend|t3_thread_launch|t3_thread_send|t3threadlaunch|t3threadsend)$/i;
 const COLLABORATION_GROUP_KEY = /^agent:[^:]+:t3:group:/;
 const INTERNAL_SESSION_SEGMENT = /:(?:cron|subagent|hook):/i;
 

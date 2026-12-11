@@ -1025,11 +1025,24 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const codexHomePath = yield* makeTempDir("bottega-codex-home-");
         const fileSystem = yield* FileSystem.FileSystem;
 
-        const worktreeCwd = path.join(claudeHomePath, ".t3", "worktrees", "t3code", "wt-1");
-        yield* fileSystem.makeDirectory(worktreeCwd, { recursive: true });
+        const bottegaWorktreeCwd = path.join(
+          claudeHomePath,
+          ".bottega",
+          "worktrees",
+          "bottega",
+          "wt-1",
+        );
+        const legacyWorktreeCwd = path.join(claudeHomePath, ".t3", "worktrees", "t3code", "wt-1");
+        yield* fileSystem.makeDirectory(bottegaWorktreeCwd, { recursive: true });
+        yield* fileSystem.makeDirectory(legacyWorktreeCwd, { recursive: true });
         yield* writeTranscript({
           filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
-          contents: claudeSessionLine(worktreeCwd),
+          contents: claudeSessionLine(bottegaWorktreeCwd),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "-slug", "b.jsonl"),
+          contents: claudeSessionLine(legacyWorktreeCwd),
           mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
         });
 

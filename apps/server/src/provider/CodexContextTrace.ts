@@ -262,9 +262,10 @@ async function readTurn(
         case "message": {
           const text = content(p.content);
           if (p.role === "developer" || p.role === "system") {
-            const tag = /^<(t3_code_(?:orchestration_\d+|runtime|tools|workspace))>/.exec(
-              text,
-            )?.[1];
+            const tag =
+              /^<((?:bottega|t3_code)_(?:orchestration_\d+|runtime|tools|workspace))>/.exec(
+                text,
+              )?.[1];
             add(
               "instructions",
               tag ?? String(p.role),
