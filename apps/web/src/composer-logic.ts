@@ -11,7 +11,7 @@ import {
 } from "@renaissancemind/shared/assistantCitations";
 import {
   detectComposerPullRequestTrigger,
-  isCurrencyAmountQuery,
+  detectComposerSkillTrigger,
   isPathWord,
 } from "@renaissancemind/shared/composerTrigger";
 import {
@@ -277,16 +277,8 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
   }
   const pullRequestTrigger = detectComposerPullRequestTrigger(token, cursor);
   if (pullRequestTrigger) return pullRequestTrigger;
-  const skillPrefix = /^\p{Sc}/u.exec(token);
-  if (skillPrefix) {
-    if (isCurrencyAmountQuery(token.slice(skillPrefix[0].length))) return null;
-    return {
-      kind: "skill",
-      query: token.slice(skillPrefix[0].length),
-      rangeStart: tokenStart,
-      rangeEnd: cursor,
-    };
-  }
+  const skillTrigger = detectComposerSkillTrigger(token, tokenStart, cursor);
+  if (skillTrigger !== undefined) return skillTrigger;
   if (!token.startsWith("@")) {
     return null;
   }
