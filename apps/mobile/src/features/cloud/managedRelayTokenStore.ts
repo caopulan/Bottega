@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import * as SecureStore from "expo-secure-store";
 
 const MANAGED_RELAY_TOKEN_CACHE_KEY = "bottega.cloud.relay-access-tokens";
+const LEGACY_MANAGED_RELAY_TOKEN_CACHE_KEY = "t3code.cloud.relay-access-tokens";
 const MANAGED_RELAY_TOKEN_CACHE_VERSION = 1;
 
 const ManagedRelayAccessTokenCacheEntrySchema = Schema.Struct({
@@ -53,7 +54,12 @@ function logStoreFailure(error: ManagedRelayTokenStoreError) {
 }
 
 const loadManagedRelayAccessTokens = Effect.tryPromise({
-  try: () => SecureStore.getItemAsync(MANAGED_RELAY_TOKEN_CACHE_KEY),
+  try: async () => {
+    const current = await SecureStore.getItemAsync(MANAGED_RELAY_TOKEN_CACHE_KEY);
+    if (current !== null) return { encoded: current, migratedFromLegacy: false };
+    const legacy = await SecureStore.getItemAsync(LEGACY_MANAGED_RELAY_TOKEN_CACHE_KEY);
+    return { encoded: legacy, migratedFromLegacy: legacy !== null };
+  },
   catch: (cause) =>
     new ManagedRelayTokenStoreError({
       operation: "read",
@@ -61,10 +67,26 @@ const loadManagedRelayAccessTokens = Effect.tryPromise({
       cause,
     }),
 }).pipe(
-  Effect.flatMap((encoded) =>
+  Effect.flatMap(({ encoded, migratedFromLegacy }) =>
     encoded === null
       ? Effect.succeed<ReadonlyArray<ManagedRelay.ManagedRelayAccessTokenCacheEntry>>([])
       : decodeManagedRelayAccessTokenCache(encoded).pipe(
+          Effect.tap(() =>
+            migratedFromLegacy
+              ? Effect.tryPromise({
+                  try: async () => {
+                    await SecureStore.setItemAsync(MANAGED_RELAY_TOKEN_CACHE_KEY, encoded);
+                    await SecureStore.deleteItemAsync(LEGACY_MANAGED_RELAY_TOKEN_CACHE_KEY);
+                  },
+                  catch: (cause) =>
+                    new ManagedRelayTokenStoreError({
+                      operation: "write",
+                      storageKey: MANAGED_RELAY_TOKEN_CACHE_KEY,
+                      cause,
+                    }),
+                }).pipe(Effect.ignore)
+              : Effect.void,
+          ),
           Effect.map((cache) => cache.entries),
           Effect.mapError(
             (cause) =>
@@ -107,7 +129,10 @@ const saveManagedRelayAccessTokens = (
   );
 
 const clearManagedRelayAccessTokens = Effect.tryPromise({
-  try: () => SecureStore.deleteItemAsync(MANAGED_RELAY_TOKEN_CACHE_KEY),
+  try: async () => {
+    await SecureStore.deleteItemAsync(MANAGED_RELAY_TOKEN_CACHE_KEY);
+    await SecureStore.deleteItemAsync(LEGACY_MANAGED_RELAY_TOKEN_CACHE_KEY).catch(() => {});
+  },
   catch: (cause) =>
     new ManagedRelayTokenStoreError({
       operation: "clear",

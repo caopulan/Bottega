@@ -10,7 +10,124 @@ import type { SQLiteDatabase } from "expo-sqlite";
 const IS_IOS = process.env.EXPO_OS === "ios";
 
 const DATABASE_NAME = "bottega-client.db";
+const LEGACY_DATABASE_NAME = "t3code-client.db";
 const DATABASE_SCHEMA_VERSION = 1;
+
+function parseJsonRecord(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function mergeLegacyPreferencesJson(
+  legacy: StoredPreferencesJson,
+  current: StoredPreferencesJson | null | undefined,
+): StoredPreferencesJson {
+  if (!current) return legacy;
+  const legacyRecord = parseJsonRecord(legacy.payload);
+  const currentRecord = parseJsonRecord(current.payload);
+  if (!legacyRecord) return current;
+  if (!currentRecord) return legacy;
+  return {
+    payload: JSON.stringify({ ...legacyRecord, ...currentRecord }),
+    updatedAt: Math.max(legacy.updatedAt, current.updatedAt),
+  };
+}
+
+async function hasLegacyDatabase(SQLite: typeof import("expo-sqlite")): Promise<boolean> {
+  try {
+    const { File, Paths } = await import("expo-file-system");
+    const directory = SQLite.defaultDatabaseDirectory;
+    const legacyFile =
+      typeof directory === "string" && directory.length > 0
+        ? new File(
+            directory.startsWith("file://") ? directory : `file://${encodeURI(directory)}`,
+            LEGACY_DATABASE_NAME,
+          )
+        : new File(Paths.document, "SQLite", LEGACY_DATABASE_NAME);
+    return legacyFile.exists;
+  } catch {
+    return false;
+  }
+}
+
+async function migrateLegacyDatabaseIfPresent(
+  SQLite: typeof import("expo-sqlite"),
+  database: SQLiteDatabase,
+): Promise<void> {
+  if (!(await hasLegacyDatabase(SQLite))) return;
+  try {
+    const legacyDatabase = await SQLite.openDatabaseAsync(LEGACY_DATABASE_NAME);
+    try {
+      const tables = await legacyDatabase.getAllAsync<{ readonly name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('client_preferences', 'client_cache')",
+      );
+      const hasPreferences = tables.some((table) => table.name === "client_preferences");
+      const hasCache = tables.some((table) => table.name === "client_cache");
+      const legacyPreferences = hasPreferences
+        ? await legacyDatabase.getFirstAsync<StoredPreferencesJson>(
+            "SELECT payload, updated_at AS updatedAt FROM client_preferences WHERE singleton = 1",
+          )
+        : null;
+      const legacyCacheRows = hasCache
+        ? await legacyDatabase.getAllAsync<{
+            readonly environment_id: string;
+            readonly kind: string;
+            readonly cache_key: string;
+            readonly schema_version: number;
+            readonly payload: string;
+            readonly updated_at: number;
+          }>(
+            "SELECT environment_id, kind, cache_key, schema_version, payload, updated_at FROM client_cache",
+          )
+        : [];
+      if (legacyPreferences !== null || legacyCacheRows.length > 0) {
+        await database.withExclusiveTransactionAsync(async (transaction) => {
+          if (legacyPreferences !== null) {
+            const currentPreferences = await transaction.getFirstAsync<StoredPreferencesJson>(
+              "SELECT payload, updated_at AS updatedAt FROM client_preferences WHERE singleton = 1",
+            );
+            const merged = mergeLegacyPreferencesJson(legacyPreferences, currentPreferences);
+            await transaction.runAsync(
+              `INSERT INTO client_preferences (singleton, payload, updated_at)
+               VALUES (1, ?, ?)
+               ON CONFLICT (singleton) DO UPDATE SET
+                 payload = excluded.payload,
+                 updated_at = excluded.updated_at`,
+              merged.payload,
+              merged.updatedAt,
+            );
+          }
+          for (const row of legacyCacheRows) {
+            await transaction.runAsync(
+              `INSERT OR IGNORE INTO client_cache
+                 (environment_id, kind, cache_key, schema_version, payload, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+              row.environment_id,
+              row.kind,
+              row.cache_key,
+              row.schema_version,
+              row.payload,
+              row.updated_at,
+            );
+          }
+        });
+      }
+    } finally {
+      await legacyDatabase.closeAsync().catch(() => {});
+    }
+    if (typeof SQLite.deleteDatabaseAsync === "function") {
+      await SQLite.deleteDatabaseAsync(LEGACY_DATABASE_NAME);
+    }
+  } catch (cause) {
+    console.warn("[mobile-database] legacy migration deferred", cause);
+  }
+}
 
 export const ClientCacheKind = Schema.Literals([
   "shell",
@@ -122,14 +239,16 @@ export class MobileDatabase extends Context.Service<
 >()("@renaissancemind/mobile/persistence/mobile-database/MobileDatabase") {}
 
 const makeAvailable = Effect.gen(function* () {
+  const SQLite = yield* Effect.tryPromise({
+    try: () => import("expo-sqlite"),
+    catch: databaseError("open"),
+  });
   const database = yield* Effect.acquireRelease(
     Effect.tryPromise({
-      try: async () => {
-        const SQLite = await import("expo-sqlite");
-        return IS_IOS && typeof SQLite.openDatabaseSync === "function"
+      try: async () =>
+        IS_IOS && typeof SQLite.openDatabaseSync === "function"
           ? SQLite.openDatabaseSync(DATABASE_NAME)
-          : SQLite.openDatabaseAsync(DATABASE_NAME);
-      },
+          : SQLite.openDatabaseAsync(DATABASE_NAME),
       catch: databaseError("open"),
     }),
     (openDatabase) =>
@@ -141,6 +260,7 @@ const makeAvailable = Effect.gen(function* () {
 
   yield* Effect.tryPromise({
     try: async () => {
+      let initialized = false;
       // A complete cache can reopen without taking the SQLite writer lock. Check the tables
       // too so a partial schema with a version marker is still repaired.
       if (IS_IOS && typeof database.getFirstSync === "function") {
@@ -153,15 +273,16 @@ const makeAvailable = Effect.gen(function* () {
         );
         if (current) {
           database.execSync("PRAGMA foreign_keys = ON");
-          return;
+          initialized = true;
         }
       }
-      await database.execAsync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-      const schema = await database.getFirstAsync<{ readonly user_version: number }>(
-        "PRAGMA user_version",
-      );
-      await database.withExclusiveTransactionAsync(async (transaction) => {
-        await transaction.execAsync(`
+      if (!initialized) {
+        await database.execAsync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+        const schema = await database.getFirstAsync<{ readonly user_version: number }>(
+          "PRAGMA user_version",
+        );
+        await database.withExclusiveTransactionAsync(async (transaction) => {
+          await transaction.execAsync(`
               CREATE TABLE IF NOT EXISTS client_cache (
                 environment_id TEXT NOT NULL,
                 kind TEXT NOT NULL,
@@ -181,10 +302,12 @@ const makeAvailable = Effect.gen(function* () {
                 updated_at INTEGER NOT NULL
               );
             `);
-      });
-      if ((schema?.user_version ?? 0) < DATABASE_SCHEMA_VERSION) {
-        await database.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
+        });
+        if ((schema?.user_version ?? 0) < DATABASE_SCHEMA_VERSION) {
+          await database.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
+        }
       }
+      await migrateLegacyDatabaseIfPresent(SQLite, database);
     },
     catch: databaseError("migrate"),
   });

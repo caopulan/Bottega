@@ -39,6 +39,10 @@ vi.mock("expo-secure-store", () => ({
     secureStore.set(key, value);
     return Promise.resolve();
   },
+  deleteItemAsync: (key: string) => {
+    secureStore.delete(key);
+    return Promise.resolve();
+  },
 }));
 
 vi.mock("expo", async () => {
@@ -64,6 +68,21 @@ describe("mobile DPoP", () => {
       const second = yield* loadOrCreateDpopProofKeyPair();
 
       expect(second.privateJwk).toEqual(first.privateJwk);
+    }).pipe(Effect.provide(Dpop.layer)),
+  );
+
+  it.effect("migrates a legacy t3code DPoP proof key to the bottega key", () =>
+    Effect.gen(function* () {
+      secureStore.clear();
+      const first = yield* loadOrCreateDpopProofKeyPair();
+      const encoded = secureStore.get("bottega.cloud.dpop-proof-key")!;
+      secureStore.clear();
+      secureStore.set("t3code.cloud.dpop-proof-key", encoded);
+
+      const migrated = yield* loadOrCreateDpopProofKeyPair();
+      expect(migrated.privateJwk).toEqual(first.privateJwk);
+      expect(secureStore.get("bottega.cloud.dpop-proof-key")).toBe(encoded);
+      expect(secureStore.has("t3code.cloud.dpop-proof-key")).toBe(false);
     }).pipe(Effect.provide(Dpop.layer)),
   );
 

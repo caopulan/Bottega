@@ -12,7 +12,19 @@ vi.mock("expo-secure-store", () => ({
   setItemAsync: vi.fn(),
 }));
 
-import { CONNECTION_CATALOG_KEY, LEGACY_CONNECTIONS_KEY, make } from "./catalog-store";
+import {
+  ConnectionCatalogDocument,
+  EMPTY_CONNECTION_CATALOG_DOCUMENT,
+} from "@renaissancemind/client-runtime/platform";
+import * as Schema from "effect/Schema";
+import {
+  CONNECTION_CATALOG_KEY,
+  LEGACY_CONNECTION_CATALOG_KEY,
+  LEGACY_CONNECTIONS_KEY,
+  LEGACY_T3CODE_CONNECTIONS_KEY,
+  make,
+} from "./catalog-store";
+import { migrateLegacyConnectionCatalog } from "./migration";
 import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 
 function makeStorage(initial: Readonly<Record<string, string>>) {
@@ -92,6 +104,75 @@ describe("mobile connection catalog storage", () => {
       yield* catalog.update((document) => document);
       expect(memory.values.has(CONNECTION_CATALOG_KEY)).toBe(true);
       expect(memory.values.has(LEGACY_CONNECTIONS_KEY)).toBe(false);
+    }),
+  );
+
+  it.effect(
+    "migrates a legacy t3code v1 catalog when the bottega catalog is missing or empty",
+    () =>
+      Effect.gen(function* () {
+        const encodeCatalogJson = Schema.encodeEffect(
+          Schema.fromJsonString(ConnectionCatalogDocument),
+        );
+        const seededCatalog = yield* migrateLegacyConnectionCatalog(
+          JSON.stringify({
+            connections: [
+              {
+                environmentId: "mac-studio",
+                environmentLabel: "Mac Studio",
+                pairingUrl: "http://192.168.1.10:3773/pair",
+                displayUrl: "http://192.168.1.10:3773",
+                httpBaseUrl: "http://192.168.1.10:3773",
+                wsBaseUrl: "ws://192.168.1.10:3773",
+                bearerToken: "secret-token",
+                authenticationMethod: "bearer",
+              },
+            ],
+          }),
+        );
+        const legacyDocument = yield* encodeCatalogJson(seededCatalog);
+        const emptyDocument = yield* encodeCatalogJson(EMPTY_CONNECTION_CATALOG_DOCUMENT);
+        const memory = makeStorage({
+          [CONNECTION_CATALOG_KEY]: emptyDocument,
+          [LEGACY_CONNECTION_CATALOG_KEY]: legacyDocument,
+        });
+        const catalog = yield* make().pipe(
+          Effect.provideService(MobileSecureStorage.MobileSecureStorage, memory.storage),
+        );
+
+        const loaded = yield* catalog.read;
+        expect(loaded.targets).toHaveLength(1);
+        expect(loaded.targets[0]?.environmentId).toBe("mac-studio");
+        expect(memory.values.has(CONNECTION_CATALOG_KEY)).toBe(true);
+        expect(memory.values.has(LEGACY_CONNECTION_CATALOG_KEY)).toBe(false);
+      }),
+  );
+
+  it.effect("migrates a legacy t3code.connections v0 catalog", () =>
+    Effect.gen(function* () {
+      const memory = makeStorage({
+        [LEGACY_T3CODE_CONNECTIONS_KEY]: JSON.stringify({
+          connections: [
+            {
+              environmentId: "legacy-v0",
+              environmentLabel: "Legacy V0",
+              pairingUrl: "https://legacy-v0.example.test/pair",
+              displayUrl: "https://legacy-v0.example.test",
+              httpBaseUrl: "https://legacy-v0.example.test",
+              wsBaseUrl: "wss://legacy-v0.example.test",
+              bearerToken: "token-v0",
+              authenticationMethod: "bearer",
+            },
+          ],
+        }),
+      });
+      const catalog = yield* make().pipe(
+        Effect.provideService(MobileSecureStorage.MobileSecureStorage, memory.storage),
+      );
+
+      expect((yield* catalog.read).targets).toHaveLength(1);
+      expect(memory.deleted).toEqual([LEGACY_T3CODE_CONNECTIONS_KEY]);
+      expect(memory.values.has(CONNECTION_CATALOG_KEY)).toBe(true);
     }),
   );
 });

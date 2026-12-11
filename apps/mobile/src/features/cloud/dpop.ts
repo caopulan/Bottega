@@ -76,6 +76,7 @@ export interface DpopProofKeyPair {
 }
 
 const DPOP_PROOF_KEY_STORAGE_KEY = "bottega.cloud.dpop-proof-key";
+const LEGACY_DPOP_PROOF_KEY_STORAGE_KEY = "t3code.cloud.dpop-proof-key";
 
 interface NativeDpopKeys {
   /** A 32-byte private scalar followed by its 65-byte uncompressed public point. */
@@ -145,10 +146,17 @@ export const generateDpopProofKeyPair = Effect.fn("dpop.generateDpopProofKeyPair
 
 export const loadOrCreateDpopProofKeyPair = Effect.fn("dpop.loadOrCreateDpopProofKeyPair")(
   function* (): Effect.fn.Return<DpopProofKeyPair, CloudDpopError> {
-    const stored = yield* Effect.tryPromise({
+    const currentStored = yield* Effect.tryPromise({
       try: () => SecureStore.getItemAsync(DPOP_PROOF_KEY_STORAGE_KEY),
       catch: cloudDpopError(m(msg("Could not read the DPoP proof key."))),
     });
+    const legacyStored = currentStored
+      ? null
+      : yield* Effect.tryPromise({
+          try: () => SecureStore.getItemAsync(LEGACY_DPOP_PROOF_KEY_STORAGE_KEY),
+          catch: cloudDpopError(m(msg("Could not read the DPoP proof key."))),
+        });
+    const stored = currentStored ?? legacyStored;
     if (stored) {
       const storedPrivateJwk = yield* decodeDpopPrivateJwkJson(stored).pipe(
         Effect.mapError(cloudDpopError(m(msg("Stored DPoP proof key is invalid.")))),
@@ -164,6 +172,15 @@ export const loadOrCreateDpopProofKeyPair = Effect.fn("dpop.loadOrCreateDpopProo
       });
       if (!matches) {
         return yield* new CloudDpopError({ message: m(msg("Stored DPoP proof key is invalid.")) });
+      }
+      if (!currentStored && legacyStored) {
+        yield* Effect.tryPromise({
+          try: async () => {
+            await SecureStore.setItemAsync(DPOP_PROOF_KEY_STORAGE_KEY, legacyStored);
+            await SecureStore.deleteItemAsync(LEGACY_DPOP_PROOF_KEY_STORAGE_KEY);
+          },
+          catch: cloudDpopError(m(msg("Could not store the DPoP proof key."))),
+        }).pipe(Effect.ignore);
       }
       return { privateJwk: storedPrivateJwk, publicJwk };
     }

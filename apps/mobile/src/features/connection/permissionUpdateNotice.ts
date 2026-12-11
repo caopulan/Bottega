@@ -12,6 +12,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
 
 const storageKey = "bottega.permission-update.v1";
+const legacyStorageKey = "t3code.permission-update.v1";
 
 const legacyPermissionEnvironmentsAtom = Atom.make((get) =>
   [...get(environmentPresentations.presentationsAtom).entries()].flatMap(
@@ -29,7 +30,15 @@ const legacyPermissionEnvironmentsAtom = Atom.make((get) =>
 async function loadDismissedEnvironmentIds(): Promise<Set<string>> {
   try {
     await whenProtectedDataAvailable();
-    const raw = await SecureStore.getItemAsync(storageKey);
+    let raw = await SecureStore.getItemAsync(storageKey);
+    if (raw === null) {
+      raw = await SecureStore.getItemAsync(legacyStorageKey);
+      if (raw !== null) {
+        void SecureStore.setItemAsync(storageKey, raw)
+          .then(() => SecureStore.deleteItemAsync(legacyStorageKey))
+          .catch(() => {});
+      }
+    }
     const value: unknown = raw === null ? [] : JSON.parse(raw);
     return new Set(
       Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [],
