@@ -12,6 +12,11 @@ import type {
   EnvironmentThreadShell,
 } from "@renaissancemind/client-runtime/state/shell";
 import { threadSearchMatchKey } from "@renaissancemind/client-runtime/state/thread-search";
+import {
+  exitThreadSelection,
+  IDLE_THREAD_SELECTION,
+  type ThreadSelectionState,
+} from "@renaissancemind/client-runtime/state/thread-selection";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
@@ -95,6 +100,7 @@ import {
 } from "../home/homeProjectFolders";
 import { useHomeProjectFolderPreferences } from "../home/useHomeProjectFolderPreferences";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { useThreadListSelection } from "./ThreadListSelectionBar";
 
 type SidebarListItem =
   | HomeSidebarListItem
@@ -155,15 +161,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const [collapsedRoomParents, setCollapsedRoomParents] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const threads = useAtomValueWhileVisible(
-    steadyNavigationThreadShellsAtom,
-    use(NativeWorkspaceTabActivityContext)?.active ?? true,
-  );
+  const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
+  const threads = useAtomValueWhileVisible(steadyNavigationThreadShellsAtom, tabActive);
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
+  const threadListActions = useThreadListActions();
   const {
     archiveThread,
     confirmDeleteThread,
@@ -177,7 +182,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     moveThread,
     renameThread,
     regenerateThreadTitle,
-  } = useThreadListActions();
+  } = threadListActions;
+  const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
   const pendingTasks = usePendingNewTasks();
   const launchingThreads = useLaunchingThreads(threads);
   const activeNewTask = useActiveNewTask();
@@ -281,11 +287,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
-  const settledResetKey = `${options.selectedEnvironmentId ?? "all"}:${props.searchQuery.trim()}`;
+  const listActive = tabActive && props.visible;
+  const settledResetKey = `${options.selectedEnvironmentId ?? "all"}:${selectedCustomGroupId ?? "all"}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
-  if (lastSettledResetKey !== settledResetKey) {
+  const resetSelection = lastSettledResetKey !== settledResetKey;
+  if (resetSelection) {
     setLastSettledResetKey(settledResetKey);
     setSettledVisibleCount(THREAD_LIST_V2_SETTLED_INITIAL_COUNT);
+  }
+  const effectiveSelection =
+    (resetSelection || !listActive) && selection.active ? exitThreadSelection() : selection;
+  if (effectiveSelection !== selection) {
+    setSelection(effectiveSelection);
   }
   const showMoreSettled = () =>
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
@@ -408,6 +421,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       selectedProjectRefs,
     ],
   );
+  const visibleThreads = homeListItems.flatMap((item) =>
+    item.type === "v2-thread" ? [item.item.thread] : [],
+  );
+  const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
+    useThreadListSelection({
+      selection: effectiveSelection,
+      onSelectionChange: setSelection,
+      visibleThreads,
+      active: listActive,
+      now,
+      listEnvironments,
+      rowPermissionsByEnvironmentId,
+      resolvedSnoozePresets,
+      queuedThreadKeys,
+      actions: threadListActions,
+      onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
+    });
   const listItems: readonly SidebarListItem[] =
     settledShelfExpanded && homeSidebarHiddenSettledCount(homeListItems) > 0
       ? [
@@ -478,6 +508,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     snoozeMenuLocale,
     activeNewTask,
     selectedThreadKey: selectedThreadKey ?? "",
+    selectionMode,
+    selectedThreadKeys,
     projectByKey,
     projectTitleByProjectKey,
     savedConnectionsById,
@@ -579,6 +611,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
         return (
           <ThreadListV2Row
+            selectionMode={selectionMode}
+            multiSelected={selectedThreadKeys.has(threadKey)}
+            onStartMultiSelect={startSelection}
+            onToggleMultiSelect={toggleSelection}
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
             botActivityRunning={botRunning}
@@ -874,7 +910,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
-          <ThreadUndoNotice visible={props.visible} />
+          <ThreadUndoNotice visible={props.visible} selectionBar={selectionBar} />
         </View>
       </>
     );
@@ -937,7 +973,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       </View>
       {projectNavigation}
       {header}
-      <ThreadUndoNotice visible={props.visible} />
+      <ThreadUndoNotice visible={props.visible} selectionBar={selectionBar} />
     </View>
   );
 }

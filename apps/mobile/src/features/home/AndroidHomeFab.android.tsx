@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from "react";
+import { use, useCallback, useRef, useState, type ComponentProps } from "react";
 import {
   useWindowDimensions,
   View,
@@ -12,7 +12,7 @@ import {
   type AndroidHomeFabLayout as SharedAndroidHomeFabLayout,
 } from "./AndroidHomeFab.shared";
 import { useWorkspaceState } from "../../state/workspace";
-import { FabScrollContext } from "./FabScrollContext";
+import { FabScrollContext, FabSuppressionContext } from "./FabScrollContext";
 import { updateFabScroll } from "./fab-scroll";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import {
@@ -58,14 +58,30 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
     scrollState.current = next;
   };
 
+  const parentAcquireSuppression = use(FabSuppressionContext);
+  const [suppressedCount, setSuppressedCount] = useState(0);
+  const acquireSuppression = useCallback(() => {
+    let released = false;
+    setSuppressedCount((count) => count + 1);
+    return () => {
+      if (released) return;
+      released = true;
+      setSuppressedCount((count) => Math.max(0, count - 1));
+    };
+  }, []);
+  const suppressionContext = props.disabled ? parentAcquireSuppression : acquireSuppression;
+
   // Remount only the FAB when its font or pane changes to clear the cached expanded width.
   // Floating navigation shares this row; Material split views put New thread in the rail.
   return (
     <View className="flex-1" onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}>
       <WorkspaceTabsContext value={context}>
-        <FabScrollContext value={onScroll}>{props.children}</FabScrollContext>
+        <FabScrollContext value={onScroll}>
+          <FabSuppressionContext value={suppressionContext}>{props.children}</FabSuppressionContext>
+        </FabScrollContext>
       </WorkspaceTabsContext>
       {!props.disabled &&
+      suppressedCount === 0 &&
       (!props.sidebar || floatingTabsEnabled) &&
       state.hasConnections &&
       layoutWidth !== null ? (
