@@ -33,6 +33,7 @@ import { BotStatusStrip } from "../BotStatusStrip";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../../layout/AdaptiveWorkspaceLayout";
 import { CollaborationFilesInspector } from "./CollaborationFilesInspector";
 import { BotSessionAvatars } from "../BotSessionAvatars";
+import { BotHostIcon } from "../BotHostIcon";
 import { BotComposerReplyBar } from "../openclaw/BotComposerReplyBar";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
@@ -227,16 +228,16 @@ function CollaborationAgentPickerMobile(props: {
                   size={21}
                 />
                 <View className="min-w-0 flex-1">
-                  <AppText numberOfLines={1} className="text-sm font-t3-medium">
-                    {entry.label}
-                  </AppText>
+                  <View className="flex-row items-center gap-1.5">
+                    <AppText numberOfLines={1} className="min-w-0 shrink text-sm font-t3-medium">
+                      {entry.label}
+                    </AppText>
+                    {entry.hostLabel && (
+                      <BotHostIcon env={entry.agent.environmentId} label={entry.hostLabel} />
+                    )}
+                  </View>
                   {checked && <RoomMemberModel agent={entry.agent} sessionKey={entry.sessionKey} />}
                 </View>
-                {entry.hostLabel ? (
-                  <AppText numberOfLines={1} className="text-xs text-foreground-muted">
-                    {entry.hostLabel}
-                  </AppText>
-                ) : null}
                 {alreadyJoined ? (
                   <AppText className="text-xs text-foreground-muted">{gt("In room")}</AppText>
                 ) : !entry.ready ? (
@@ -345,14 +346,14 @@ function MobileMembersSection(props: {
               size={28}
             />
             <View className="min-w-0 flex-1">
-              <AppText numberOfLines={1} className="font-t3-medium text-sm">
-                {collaborationMemberLabel(
-                  member,
-                  room.members,
-                  environments.find((item) => item.environmentId === member.agent.environmentId)
-                    ?.label,
+              <View className="flex-row items-center gap-1.5">
+                <AppText numberOfLines={1} className="min-w-0 shrink font-t3-medium text-sm">
+                  {collaborationMemberLabel(member, room.members, null)}
+                </AppText>
+                {member.agent.environmentId !== env && (
+                  <BotHostIcon env={member.agent.environmentId} />
                 )}
-              </AppText>
+              </View>
               <RoomMemberModel agent={member.agent} sessionKey={member.sessionKey} />
             </View>
             <View className="flex-row items-center gap-1.5">

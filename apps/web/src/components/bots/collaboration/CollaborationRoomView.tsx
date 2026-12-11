@@ -50,7 +50,6 @@ import { randomUUID } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -68,6 +67,7 @@ import {
 } from "../../WorkspaceBreadcrumb";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
 import { BotSessionAvatars } from "../BotSessionAvatars";
+import { BotHostIcon } from "../BotHostIcon";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
 import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 import { agentSearch, ClawNotice, useClawMutation } from "../openclaw/shared";
@@ -95,7 +95,6 @@ function CollaborationMembersManager(props: {
   const available = useAvailableCollaborationAgents(env);
   const gt = useGT();
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
-  const { environments } = useEnvironments();
   const [adding, setAdding] = useState(false);
   const [newAgents, setNewAgents] = useState<CollaborationAgentRef[]>([]);
   const [addRequestId, setAddRequestId] = useState(randomUUID);
@@ -193,13 +192,12 @@ function CollaborationMembersManager(props: {
                     identity={member.agent.agentId}
                   />
                   <div className="min-w-0">
-                    <div className="truncate font-medium text-foreground">
-                      {collaborationMemberLabel(
-                        member,
-                        room.members,
-                        environments.find(
-                          (item) => item.environmentId === member.agent.environmentId,
-                        )?.label,
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-medium text-foreground">
+                        {collaborationMemberLabel(member, room.members, null)}
+                      </span>
+                      {member.agent.environmentId !== env && (
+                        <BotHostIcon env={member.agent.environmentId} />
                       )}
                     </div>
                     <RoomMemberModel agent={member.agent} sessionKey={member.sessionKey} />

@@ -1,4 +1,3 @@
-import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
@@ -9,11 +8,11 @@ import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useEnvironment, useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../../ui/button";
+import { BotHostIcon } from "../BotHostIcon";
 import { ClawAvatar } from "./ClawAvatar";
 export { ClawAvatar } from "./ClawAvatar";
 import { OpenClawConnection } from "./OpenClawConnection";
@@ -92,7 +91,7 @@ function OpenClawProjectRow({
         identity={agent.agentId}
       />
       <span className="min-w-0 truncate font-medium">{agent.label}</span>
-      {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
+      {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
       {agent.status === "running" && <ClawActivity status="running" />}
     </Link>
   );
@@ -159,7 +158,7 @@ export function OpenClawDirectoryRows({
       >
         <ClawAvatar small />
         OpenClaw
-        {hostLabel && <span className="truncate text-xs text-muted-foreground">{hostLabel}</span>}
+        {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
       </Link>
     );
   }
@@ -176,17 +175,16 @@ export function OpenClawDirectoryRows({
   ));
 }
 
-export function OpenClawSidebarRows({ env, showHost }: { env: EnvironmentId; showHost: boolean }) {
+export function OpenClawSidebarRows({
+  env,
+  hostLabel,
+}: {
+  env: EnvironmentId;
+  hostLabel?: string | undefined;
+}) {
   const directory = useClawDirectory(env);
-  const host = useEnvironment(env);
-  const { environments } = useEnvironments();
   return directory.data ? (
-    <OpenClawDirectoryRows
-      env={env}
-      directory={directory.data}
-      compact
-      hostLabel={showHost && host ? openClawEnvironmentLabel(host, environments) : undefined}
-    />
+    <OpenClawDirectoryRows env={env} directory={directory.data} compact hostLabel={hostLabel} />
   ) : null;
 }
 

@@ -38,7 +38,6 @@ import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { resolveThreadLink } from "../../../state/entities";
 import { mobilePreferencesAtom } from "../../../state/preferences";
-import { useEnvironmentPresentation } from "../../../state/presentation";
 import { CollapsibleUserMessageBody } from "../../threads/CollapsibleUserMessageBody";
 import { CopyTextButton } from "../../threads/CopyTextButton";
 import { ThreadContextDivider } from "../../threads/thread-context-divider";
@@ -56,6 +55,7 @@ import {
   WorkLogRows,
 } from "../../threads/work-log-layout";
 import { BotSourceHeader } from "./BotSourceHeader";
+import { BotHostIcon } from "../BotHostIcon";
 import { useOpenClawNavigation } from "./controls";
 import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
 import { OpenClawMediaGroup } from "./OpenClawAttachment";
@@ -757,15 +757,6 @@ function EventNotice({
   );
 }
 
-function RemoteHost({ env }: { env: EnvironmentId }) {
-  const { presentation } = useEnvironmentPresentation(env);
-  return presentation?.entry.target.label ? (
-    <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
-      {presentation.entry.target.label}
-    </AppText>
-  ) : null;
-}
-
 function MessageActionRow({
   text,
   time,
@@ -1038,7 +1029,7 @@ function BotTurnRow({
           <AppText numberOfLines={1} className="shrink font-t3-semibold text-xs text-foreground">
             {author}
           </AppText>
-          {turn.remoteEnvironmentId ? <RemoteHost env={turn.remoteEnvironmentId} /> : null}
+          {turn.remoteEnvironmentId && <BotHostIcon env={turn.remoteEnvironmentId} />}
           {time ? (
             <AppText className="text-xs tabular-nums text-foreground-muted">{time}</AppText>
           ) : null}

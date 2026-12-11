@@ -15,11 +15,12 @@ function collaborationMentionPattern(tokens: Iterable<string>) {
 export function collaborationMemberLabel(
   member: CollaborationMember,
   members: readonly CollaborationMember[],
-  hostLabel?: string,
+  hostLabel: string | null = member.agent.environmentId,
 ): string {
   if (!members.some((other) => other.id !== member.id && other.name === member.name))
     return member.name;
-  return `${member.name} (${hostLabel ?? member.agent.environmentId}, ${member.agent.agentId})`;
+  const qualifier = hostLabel ? `${hostLabel}, ${member.agent.agentId}` : member.agent.agentId;
+  return `${member.name} (${qualifier})`;
 }
 
 export function makeCollaborationMentionFormatter(members: readonly CollaborationMember[]) {

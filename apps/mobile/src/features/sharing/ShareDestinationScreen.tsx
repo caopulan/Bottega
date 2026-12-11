@@ -23,6 +23,7 @@ import { useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 
 import { ProjectFavicon } from "../../components/ProjectFavicon";
+import { BotHostIcon } from "../bots/BotHostIcon";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText, AppTextInput } from "../../components/ui/AppText";
@@ -149,9 +150,12 @@ function SectionHeading({ title }: { readonly title: string }) {
   );
 }
 
+type BotHost = { env: EnvironmentId; label: string };
+
 function DestinationRow({
   leading,
   title,
+  botHost,
   subtitle,
   badge,
   disabled,
@@ -159,6 +163,7 @@ function DestinationRow({
 }: {
   readonly leading: React.ReactNode;
   readonly title: string;
+  readonly botHost?: BotHost | undefined;
   readonly subtitle?: string | undefined;
   readonly badge?: string | undefined;
   readonly disabled: boolean;
@@ -167,16 +172,22 @@ function DestinationRow({
   return (
     <RowPressable
       accessibilityRole="button"
-      accessibilityLabel={[title, subtitle].filter(Boolean).join(", ")}
+      accessibilityLabel={[title, botHost?.label, subtitle].filter(Boolean).join(", ")}
       disabled={disabled}
       onPress={onPress}
       className="min-h-[52px] flex-row items-center gap-3 rounded-xl px-3 py-2"
     >
       <View className="size-8 items-center justify-center">{leading}</View>
       <View className="min-w-0 flex-1 gap-0.5">
-        <AppText numberOfLines={1} className="text-sm font-t3-medium text-foreground">
-          {title}
-        </AppText>
+        <View className="flex-row items-center gap-1.5">
+          <AppText
+            numberOfLines={1}
+            className="min-w-0 shrink text-sm font-t3-medium text-foreground"
+          >
+            {title}
+          </AppText>
+          {botHost && <BotHostIcon {...botHost} />}
+        </View>
         {subtitle ? (
           <AppText numberOfLines={1} className="text-xs text-foreground-muted">
             {subtitle}
@@ -257,6 +268,7 @@ function EnvironmentBotTargets({
       : [];
 
   if (openClawAgents.length === 0 && rooms.length === 0) return null;
+  const botHost = environmentLabel ? { env, label: environmentLabel } : undefined;
 
   const statusLabels = {
     needs_you: gt("Needs you"),
@@ -269,12 +281,6 @@ function EnvironmentBotTargets({
     <>
       {bindingId
         ? openClawAgents.map((agent) => {
-            const subtitle = [
-              environmentLabel,
-              agent.status ? statusLabels[agent.status] : gt("Bot"),
-            ]
-              .filter(Boolean)
-              .join(" · ");
             return (
               <DestinationRow
                 key={`bot:${env}:${bindingId}:${agent.agentId}`}
@@ -287,7 +293,8 @@ function EnvironmentBotTargets({
                   />
                 }
                 title={agent.label}
-                subtitle={subtitle}
+                botHost={botHost}
+                subtitle={agent.status ? statusLabels[agent.status] : gt("Bot")}
                 disabled={disabled}
                 onPress={() =>
                   onSelect({
@@ -313,7 +320,6 @@ function EnvironmentBotTargets({
             )
           : null;
         const subtitle = [
-          environmentLabel,
           project?.title,
           gt("{count, plural, one {{count} bot} other {{count} bots}}", {
             count: room.members.length,
@@ -326,6 +332,7 @@ function EnvironmentBotTargets({
             key={`room:${env}:${room.id}`}
             leading={<BotSessionAvatars avatars={avatars} size={avatars.length > 1 ? 15 : 26} />}
             title={room.title}
+            botHost={botHost}
             subtitle={subtitle}
             disabled={disabled}
             onPress={() =>
@@ -349,7 +356,7 @@ function CurrentOpenClawBotRow({
   agentId,
   sessionKey,
   fallbackTitle,
-  environmentLabel,
+  botHost,
   disabled,
   onSelect,
 }: {
@@ -358,7 +365,7 @@ function CurrentOpenClawBotRow({
   readonly agentId: string;
   readonly sessionKey: string;
   readonly fallbackTitle?: string | undefined;
-  readonly environmentLabel?: string | undefined;
+  readonly botHost?: BotHost | undefined;
   readonly disabled: boolean;
   readonly onSelect: (choice: ShareDestinationChoice) => void;
 }) {
@@ -374,7 +381,8 @@ function CurrentOpenClawBotRow({
     <DestinationRow
       leading={<OpenClawAgentAvatar avatar={avatar} name={title} identity={agentId} size={28} />}
       title={title}
-      subtitle={[environmentLabel, gt("Bot")].filter(Boolean).join(" · ")}
+      botHost={botHost}
+      subtitle={gt("Bot")}
       badge={gt("Current")}
       disabled={disabled}
       onPress={() =>
@@ -428,6 +436,13 @@ export function ShareDestinationScreen({ route }: StaticScreenProps<ShareDestina
   );
 
   const activeTargetKey = activeTarget ? shareDestinationKey(activeTarget) : null;
+  const activeHostLabel = activeTarget
+    ? environmentLabelFor(activeTarget.environmentId)
+    : undefined;
+  const activeBotHost =
+    activeTarget && activeHostLabel
+      ? { env: activeTarget.environmentId, label: activeHostLabel }
+      : undefined;
   const activeThread =
     activeTarget?.kind === "thread"
       ? threads.find(
@@ -567,7 +582,7 @@ export function ShareDestinationScreen({ route }: StaticScreenProps<ShareDestina
                     agentId={activeTarget.agentId}
                     sessionKey={activeTarget.sessionKey}
                     fallbackTitle={activeTarget.title}
-                    environmentLabel={environmentLabelFor(activeTarget.environmentId)}
+                    botHost={activeBotHost}
                     disabled={delivering}
                     onSelect={(choice) => void handleSelect(choice)}
                   />
@@ -581,9 +596,8 @@ export function ShareDestinationScreen({ route }: StaticScreenProps<ShareDestina
                       />
                     }
                     title={activeTarget.title ?? gt("Bot room")}
-                    subtitle={[environmentLabelFor(activeTarget.environmentId), gt("Bot room")]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    botHost={activeBotHost}
+                    subtitle={gt("Bot room")}
                     badge={gt("Current")}
                     disabled={delivering}
                     onPress={() =>

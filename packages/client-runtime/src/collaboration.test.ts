@@ -349,6 +349,7 @@ describe("collaboration client helpers", () => {
     const second = member("m2", "Reviewer", "second");
     const members = [first, second];
     expect(collaborationMemberLabel(second, members, "Remote")).toBe("Reviewer (Remote, second)");
+    expect(collaborationMemberLabel(second, members, null)).toBe("Reviewer (second)");
     const selected = toggleCollaborationMentionIds([], [second.id]);
     expect(resolveCollaborationMentions("Please review", members, selected)).toEqual([second.id]);
     expect(toggleCollaborationMentionIds(selected, [second.id])).toEqual([]);

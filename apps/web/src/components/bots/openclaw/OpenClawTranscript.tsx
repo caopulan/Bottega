@@ -46,7 +46,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { useNowSecond } from "~/hooks/useNowSecond";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
-import { useEnvironment } from "~/state/environments";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
 import { AssistantMessageBody, AssistantMessageFrame } from "../../chat/AssistantMessageBody";
 import { MessageCopyButton } from "../../chat/MessageCopyButton";
@@ -65,6 +64,7 @@ import { Button } from "../../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
 import { Spinner } from "../../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { BotHostIcon } from "../BotHostIcon";
 import { BotSourceHeader } from "./BotSourceHeader";
 import { ClawAvatar } from "./ClawAvatar";
 import { OpenClawMediaGroup } from "./OpenClawAttachment";
@@ -780,15 +780,6 @@ function EventNotice({
   );
 }
 
-function RemoteHost({ env }: { env: EnvironmentId }) {
-  const host = useEnvironment(env);
-  return host?.label ? (
-    <span className="truncate rounded bg-muted px-1.5 py-0.5 text-2xs font-normal text-muted-foreground">
-      {host.label}
-    </span>
-  ) : null;
-}
-
 function UserMessageRow({
   view,
   message,
@@ -971,7 +962,7 @@ function BotTurnRow({
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-h-5 min-w-0 items-center gap-2 px-0.5">
           <span className="truncate text-xs font-semibold text-foreground/90">{author}</span>
-          {turn.remoteEnvironmentId ? <RemoteHost env={turn.remoteEnvironmentId} /> : null}
+          {turn.remoteEnvironmentId && <BotHostIcon env={turn.remoteEnvironmentId} />}
           {createdAt ? (
             <TimelineRowTimestamp
               alwaysVisible

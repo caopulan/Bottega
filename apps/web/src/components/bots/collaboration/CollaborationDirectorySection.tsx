@@ -37,6 +37,7 @@ import { Input } from "../../ui/input";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { BotSelect } from "../BotSelect";
 import { BotSessionAvatars } from "../BotSessionAvatars";
+import { BotHostIcon } from "../BotHostIcon";
 import { ClawNotice, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
 import {
@@ -261,10 +262,9 @@ export function CollaborationDirectorySection(props: {
 
 export function CollaborationSidebarRows(props: {
   readonly env: EnvironmentId;
-  readonly showHost: boolean;
   readonly hostLabel?: string | undefined;
 }) {
-  const { env, showHost, hostLabel } = props;
+  const { env, hostLabel } = props;
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const directory = useCollaborationDirectory(env);
@@ -319,11 +319,9 @@ export function CollaborationSidebarRows(props: {
             className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent aria-[current=page]:bg-accent"
           >
             <BotSessionAvatars avatars={collaborationRoomAvatars(room, agentAvatars)} />
-            <span className="min-w-0 flex-1 truncate font-medium">{room.title}</span>
-            {showHost && hostLabel && (
-              <span className="shrink-0 truncate text-xs text-muted-foreground">{hostLabel}</span>
-            )}
-            <span className="shrink-0 text-xs text-muted-foreground">
+            <span className="min-w-0 truncate font-medium">{room.title}</span>
+            {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
               {running ? gt("Running") : room.members.length}
             </span>
           </Link>

@@ -1,5 +1,6 @@
 import { Link, useMatch } from "@tanstack/react-router";
 import type { EnvironmentId } from "@renaissancemind/contracts";
+import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useAtom } from "@effect/atom-react";
@@ -53,16 +54,17 @@ export function BotSidebar() {
       </div>
       {open && (
         <div className="min-h-0 space-y-0.5 overflow-y-auto overscroll-contain">
-          {ids.map((env) => (
-            <div key={env}>
-              <OpenClawSidebarRows env={env} showHost={ids.length > 1} />
-              <CollaborationSidebarRows
-                env={env}
-                showHost={ids.length > 1}
-                hostLabel={environments.find((host) => host.environmentId === env)?.label}
-              />
-            </div>
-          ))}
+          {ids.map((env) => {
+            const host = environments.find((entry) => entry.environmentId === env);
+            const hostLabel =
+              ids.length > 1 && host ? openClawEnvironmentLabel(host, environments) : undefined;
+            return (
+              <div key={env}>
+                <OpenClawSidebarRows env={env} hostLabel={hostLabel} />
+                <CollaborationSidebarRows env={env} hostLabel={hostLabel} />
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

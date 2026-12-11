@@ -151,6 +151,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useBotEnvironmentIds, useBotPaletteCatalog } from "./bots/botEnvironments";
+import { BotHostIcon } from "./bots/BotHostIcon";
 import { BotSessionAvatars } from "./bots/BotSessionAvatars";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
@@ -2009,7 +2010,15 @@ function OpenCommandPaletteDialog(props: {
         "room" in target.search ? "room" : "agent",
       ],
       title:
-        botEnvironmentIds.length > 1 && host ? target.label + " · " + host.label : target.label,
+        botEnvironmentIds.length > 1 && host ? (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate">{target.label}</span>
+            <BotHostIcon env={target.env} label={host.label} />
+          </span>
+        ) : (
+          target.label
+        ),
+      searchTitle: target.label,
       icon: <BotSessionAvatars avatars={target.avatars} />,
       run: async () => {
         await navigate({ to: "/bots", search: target.search });

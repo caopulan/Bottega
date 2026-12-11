@@ -5,6 +5,7 @@ import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { OpenClawDirectoryAvatar } from "./OpenClawDirectoryAvatar";
+import { BotHostIcon } from "../BotHostIcon";
 import { Platform, Pressable, View } from "react-native";
 import { AsyncResult } from "effect/reactivity";
 import { mobilePreferencesAtom } from "../../../state/preferences";
@@ -82,7 +83,7 @@ function CompactAgentRow({
       <View className="flex-row items-center">
         <RowPressable
           accessibilityRole="button"
-          accessibilityLabel={[agent.label, status].filter(Boolean).join(", ")}
+          accessibilityLabel={[agent.label, environmentLabel, status].filter(Boolean).join(", ")}
           accessibilityState={{ selected }}
           className={`min-h-[44px] android:min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 ${selected ? "bg-thread-selected" : ""} ${frame ? "overflow-hidden" : ""}`}
           onPress={() => {
@@ -117,19 +118,17 @@ function CompactAgentRow({
             numberOfLines={1}
             className={
               drawer
-                ? "min-w-0 flex-1 text-sm font-t3-medium text-drawer-foreground"
-                : "min-w-0 flex-1 text-sm font-t3-medium"
+                ? "min-w-0 shrink text-sm font-t3-medium text-drawer-foreground"
+                : "min-w-0 shrink text-sm font-t3-medium"
             }
           >
             {agent.label}
           </AppText>
-          {environmentLabel && (
-            <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
-              {environmentLabel}
-            </AppText>
-          )}
+          {environmentLabel && <BotHostIcon env={env} label={environmentLabel} drawer={drawer} />}
           {agent.status === "running" && status && (
-            <AppText className="text-xs font-t3-medium text-foreground-muted">{status}</AppText>
+            <AppText className="ml-auto text-xs font-t3-medium text-foreground-muted">
+              {status}
+            </AppText>
           )}
         </RowPressable>
         {create && (

@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import { Badge } from "../../ui/badge";
 import { Input } from "../../ui/input";
+import { BotHostIcon } from "../BotHostIcon";
 import { ClawAvatar, OpenClawSetupButton } from "../openclaw/OpenClawDirectory";
 import { useAvailableCollaborationAgents, type AvailableCollaborationAgent } from "./shared";
 
@@ -120,15 +121,15 @@ export function CollaborationAgentPicker(props: {
                   name={entry.name}
                   identity={entry.agent.agentId}
                 />
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {entry.label}
+                <span className="min-w-0 flex-1">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate font-medium">{entry.label}</span>
+                    {entry.hostLabel && (
+                      <BotHostIcon env={entry.agent.environmentId} label={entry.hostLabel} />
+                    )}
+                  </span>
                   {checked && <RoomMemberModel agent={entry.agent} sessionKey={entry.sessionKey} />}
                 </span>
-                {entry.hostLabel && (
-                  <span className="shrink-0 truncate text-xs text-muted-foreground">
-                    {entry.hostLabel}
-                  </span>
-                )}
                 {alreadyJoined ? (
                   <Badge variant="secondary" size="sm">
                     {gt("In room")}

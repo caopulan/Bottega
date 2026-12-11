@@ -13,6 +13,7 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { useProjects } from "../../../state/entities";
 import { Notice, useOpenClawNavigation } from "../openclaw/controls";
 import { BotSessionAvatars } from "../BotSessionAvatars";
+import { BotHostIcon } from "../BotHostIcon";
 import { useMobileAvailableCollaborationAgents, useMobileCollaborationDirectory } from "./shared";
 import { donateCollaborationRoomShareSuggestion } from "../../sharing/share-suggestions";
 
@@ -132,18 +133,16 @@ export function CollaborationDirectoryRows(props: {
               numberOfLines={1}
               className={
                 drawer
-                  ? "min-w-0 flex-1 text-sm font-t3-medium text-drawer-foreground"
-                  : "min-w-0 flex-1 text-sm font-t3-medium"
+                  ? "min-w-0 shrink text-sm font-t3-medium text-drawer-foreground"
+                  : "min-w-0 shrink text-sm font-t3-medium"
               }
             >
               {room.title}
             </AppText>
             {environmentLabel ? (
-              <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
-                {environmentLabel}
-              </AppText>
+              <BotHostIcon env={env} label={environmentLabel} drawer={drawer} />
             ) : null}
-            <AppText className="text-xs text-foreground-muted">
+            <AppText className="ml-auto text-xs text-foreground-muted">
               {running ? gt("Running") : room.members.length}
             </AppText>
           </RowPressable>
