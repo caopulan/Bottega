@@ -1,11 +1,14 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import {
+  applyServerProviderCheckStamps,
   applyServerProviderDeltas,
+  applyUsageLimitSourceCheckStamps,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerProvider,
+  type UsageLimitSourceSnapshot,
   WsSubscribeServerConfigRpc,
   WS_METHODS,
 } from "@renaissancemind/contracts";
@@ -43,6 +46,7 @@ import { makeWsRpcProtocolClient, PING_TIMEOUT, type WsRpcProtocolClient } from 
 import { NETWORK_BLOCKING_HINT, UNRESPONSIVE_HOST_HINT } from "../errors/network.ts";
 import type {
   ConnectionAttemptError,
+  ConnectionTarget,
   ConnectionTransientError,
   PreparedConnection,
 } from "../connection/model.ts";
@@ -176,7 +180,7 @@ export interface RpcSessionOptions {
   readonly omitKeybindings?: boolean;
   readonly keybindingsOverridesOnly?: boolean;
   readonly sparseSettings?: boolean;
-  readonly environmentThemes?: boolean;
+  readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
   readonly usageLimitSources?: boolean;
   readonly usageLimitsCommand?: boolean;
   readonly providerCatalogsOnDemand?: boolean;
@@ -298,19 +302,33 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
   const keybindingsOverridesOnly =
     options.omitKeybindings !== true && options.keybindingsOverridesOnly === true;
-  const serverConfigInput: ServerConfigSubscriptionInput = {
-    ...(options.omitKeybindings === true ? { omitKeybindings: true } : {}),
-    ...(keybindingsOverridesOnly ? { keybindingsOverridesOnly: true } : {}),
-    ...(options.sparseSettings === true ? { sparseSettings: true } : {}),
-    ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
-    ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
-    ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
-    ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
-    ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
-    ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
-    ...(options.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
+  const serverConfigInputFor = (target: ConnectionTarget): ServerConfigSubscriptionInput => {
+    const environmentThemes =
+      typeof options.environmentThemes === "function"
+        ? options.environmentThemes(target)
+        : options.environmentThemes === true;
+    return {
+      ...(options.omitKeybindings === true ? { omitKeybindings: true } : {}),
+      ...(keybindingsOverridesOnly ? { keybindingsOverridesOnly: true } : {}),
+      ...(options.sparseSettings === true ? { sparseSettings: true } : {}),
+      ...(environmentThemes ? { environmentThemes: true } : {}),
+      ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
+      ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
+      ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
+      ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
+      ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
+      ...(options.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
+    };
   };
-  // Config state merges the snapshots it fetches back in, so no subscriber needs them broadcast.
+  // Config state merges fetched snapshots, discovery deltas, and check-stamp deltas back in,
+  // so no subscriber needs them broadcast. An explicit `false` opts a subscriber out.
+  const withSessionConfigDefaults = (
+    input: ServerConfigSubscriptionInput,
+  ): ServerConfigSubscriptionInput => ({
+    ...input,
+    discoveryDeltas: input.discoveryDeltas ?? true,
+    checkStampDeltas: input.checkStampDeltas ?? true,
+  });
   const withWireSubscriptionDefaults = (input: ServerConfigSubscriptionInput) => ({
     ...input,
     workspaceSnapshotsOnDemand: true,
@@ -323,6 +341,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       ? { settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST }
       : {}),
   });
+  const normalizedSubscriptionInput = (input: ServerConfigSubscriptionInput) =>
+    withWireSubscriptionDefaults(withSessionConfigDefaults(input));
   const pingInterval =
     options.pingInterval === undefined
       ? DEFAULT_PING_INTERVAL
@@ -330,12 +350,13 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const withoutDeltaOptions = (
     input: ServerConfigSubscriptionInput,
   ): ServerConfigSubscriptionInput => {
-    const { providerStatusDeltas: _deltas, ...rest } = input;
+    const { providerStatusDeltas: _deltas, checkStampDeltas: _checkStamps, ...rest } = input;
     return rest;
   };
-  const sessionWireSubscriptionInput = withWireSubscriptionDefaults(serverConfigInput);
 
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
+    const serverConfigInput = serverConfigInputFor(connection.target);
+    const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
     const via = connection.target._tag === "RelayConnectionTarget" ? "relay" : "direct";
     yield* Effect.annotateCurrentSpan({
       "connection.environment.id": connection.environmentId,
@@ -539,8 +560,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       input: ServerConfigSubscriptionInput,
     ): ServerConfigSubscription => {
       // Expand compact snapshots, keybindings, profiles, and settings first, then resolve
-      // provider deltas against this stream's wire lists alone so fetched catalogs never leak
-      // back in and missing lists recover once on the same socket without delta flags.
+      // provider and check-stamp deltas against this stream's own settings, provider, and
+      // usage-limit baselines so fetched catalogs never leak back in. A delta with no baseline
+      // entry recovers once on the same socket with a full subscription without delta flags.
+      const resolvedInput = withSessionConfigDefaults(input);
       const subscribeOnce = (
         requestInput: ServerConfigSubscriptionInput,
         canFallbackToFull: boolean,
@@ -549,6 +572,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           Effect.sync(() => {
             let wireProviders: ReadonlyArray<ServerProvider> = [];
             let wireSettings: ServerConfig["settings"] | undefined;
+            let wireUsageLimitSources: ReadonlyArray<UsageLimitSourceSnapshot> | undefined;
             let needsFullFallback = false;
             const resolved = protocolClient[WS_METHODS.subscribeServerConfig](
               withWireSubscriptionDefaults(requestInput),
@@ -571,6 +595,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                   wireProviders = expanded.payload.providers;
                   return expanded;
                 }
+                if (expanded.type === "usageLimitSourcesUpdated") {
+                  wireUsageLimitSources = expanded.payload.sources;
+                  return expanded;
+                }
                 if (expanded.type === "providerStatusDeltas") {
                   const rebuilt = applyServerProviderDeltas(
                     wireProviders,
@@ -587,6 +615,44 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                     payload: { providers: rebuilt },
                   };
                 }
+                if (expanded.type === "checkStampsUpdated") {
+                  const providerStamps = expanded.payload.providers;
+                  if (providerStamps !== undefined && providerStamps.length > 0) {
+                    const knownProviders = new Set(
+                      wireProviders.map((provider) => provider.instanceId),
+                    );
+                    if (
+                      canFallbackToFull &&
+                      providerStamps.some((stamp) => !knownProviders.has(stamp.instanceId))
+                    ) {
+                      needsFullFallback = true;
+                      return null;
+                    }
+                    wireProviders = applyServerProviderCheckStamps(wireProviders, providerStamps);
+                  }
+                  const sourceStamps = expanded.payload.usageLimitSources;
+                  if (sourceStamps !== undefined && sourceStamps.length > 0) {
+                    const knownSources =
+                      wireUsageLimitSources === undefined
+                        ? null
+                        : new Set(wireUsageLimitSources.map((source) => source.id));
+                    if (
+                      canFallbackToFull &&
+                      (knownSources === null ||
+                        sourceStamps.some((stamp) => !knownSources.has(stamp.id)))
+                    ) {
+                      needsFullFallback = true;
+                      return null;
+                    }
+                    if (wireUsageLimitSources !== undefined) {
+                      wireUsageLimitSources = applyUsageLimitSourceCheckStamps(
+                        wireUsageLimitSources,
+                        sourceStamps,
+                      );
+                    }
+                  }
+                  return expanded;
+                }
                 return expanded;
               }),
               Stream.takeWhile((event): event is ServerConfigStreamEvent => event !== null),
@@ -601,7 +667,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             );
           }),
         );
-      return subscribeOnce(input, input.providerStatusDeltas === true);
+      return subscribeOnce(
+        resolvedInput,
+        resolvedInput.providerStatusDeltas === true || resolvedInput.checkStampDeltas === true,
+      );
     };
     const serverConfigSource = openResolvedServerConfigStream(serverConfigInput).pipe(
       Stream.runForEach((event) =>
@@ -622,6 +691,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             if (Option.isNone(projection)) {
               return [Option.none<BufferedServerConfigEvent>(), current] as const;
             }
+            const previous = Option.getOrUndefined(current);
             const next = {
               projection: projection.value,
               revision: Option.match(current, {
@@ -629,13 +699,19 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 onSome: (state) => state.revision + 1,
               }),
               themesEvent:
-                event.type === "environmentThemesUpdated"
-                  ? event
-                  : Option.getOrUndefined(current)?.themesEvent,
+                event.type === "environmentThemesUpdated" ? event : previous?.themesEvent,
               sourcesEvent:
                 event.type === "usageLimitSourcesUpdated"
                   ? event
-                  : Option.getOrUndefined(current)?.sourcesEvent,
+                  : event.type === "checkStampsUpdated" &&
+                      event.payload.usageLimitSources !== undefined &&
+                      previous?.sourcesEvent !== undefined
+                    ? {
+                        version: 1 as const,
+                        type: "usageLimitSourcesUpdated" as const,
+                        payload: { sources: projection.value.config.usageLimitSources ?? [] },
+                      }
+                    : previous?.sourcesEvent,
             } satisfies ServerConfigReplayState;
             return [
               Option.some({ event, replay: next, revision: next.revision }),
@@ -795,7 +871,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       ),
     );
     const subscribeServerConfig = (input: ServerConfigSubscriptionInput = serverConfigInput) => {
-      const wireInput = withWireSubscriptionDefaults(input);
+      const wireInput = normalizedSubscriptionInput(input);
       return Stream.unwrap(
         validatedInitialConfig.pipe(
           Effect.as(
