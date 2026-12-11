@@ -71,7 +71,7 @@ The [upstream backlog](upstream-backlog.md) tracks official Nightly changes for 
 
 ## Desktop artifacts
 
-Unsigned local builds write to `release/`:
+Local desktop builds write to `release/`. On macOS, local builds use an ad hoc signature.
 
 ```sh
 vp run dist:desktop:dmg
