@@ -67,12 +67,13 @@ const steadyShells = createSteadyShellAtoms({
  */
 export const steadyShellsHoldingAtom = steadyShells.holdingAtom;
 export const visibleBotThreadProjects = Atom.make(new Set<string>()).pipe(Atom.keepAlive);
-const allNavigationThreads = createEnvironmentThreadShellAtoms({
+export const steadyThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectedEnvironmentIdsAtom,
   snapshotAtom: steadyShells.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
-}).navigationThreadShellsAtom;
+});
+const allNavigationThreads = steadyThreadShells.navigationThreadShellsAtom;
 export const steadyNavigationThreadShellsAtom = Atom.make(
   (get): Atom.Type<typeof allNavigationThreads> => {
     const visible = get(visibleBotThreadProjects);

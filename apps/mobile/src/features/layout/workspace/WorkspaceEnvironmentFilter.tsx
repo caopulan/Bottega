@@ -3,7 +3,6 @@ import {
   type EnvironmentConnectionPhase,
 } from "@renaissancemind/client-runtime/connection";
 import type { EnvironmentId } from "@renaissancemind/contracts";
-import { projectMonogram } from "@renaissancemind/shared/projectMonogram";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -14,7 +13,10 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
 import { ConnectionStatusDot } from "../../connection/ConnectionStatusDot";
-import { homeListFilterEnvironments } from "../../home/home-list-filter-menu";
+import {
+  environmentFilterMonogram,
+  homeListFilterEnvironments,
+} from "../../home/home-list-filter-menu";
 import { useHomeListOptions } from "../../home/home-list-options";
 
 const BUTTON_SIZE = 44;
@@ -90,7 +92,7 @@ function DeviceAvatar(props: { readonly environmentId: EnvironmentId; readonly l
     <EnvironmentAvatarIcon avatar={avatar} size={22} />
   ) : (
     <Text allowFontScaling={false} className="text-xs font-t3-bold text-foreground">
-      {projectMonogram(props.label)}
+      {environmentFilterMonogram(props.label)}
     </Text>
   );
 }

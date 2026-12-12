@@ -87,7 +87,12 @@ import {
   type ThreadOutboxCommandStage,
   type ThreadOutboxFailureAction,
 } from "./thread-outbox-model";
-import { environmentThreadShells, threadEnvironment, threadFamilies } from "./threads";
+import {
+  environmentThreadShells,
+  steadyThreadShells,
+  threadEnvironment,
+  threadFamilies,
+} from "./threads";
 import {
   appendComposerDraftAttachments,
   composerDraftsAtom,
@@ -713,8 +718,12 @@ const deliveryInputsAtom = Atom.make((get) => {
 // outcome is recorded, and that entry must still be collected when it does.
 const settledCreationOutcomeKeysAtom = Atom.make((get): ReadonlyArray<string> => {
   const outcomes = get(pendingThreadCreationOutcomesAtom);
-  const threads = get(environmentThreadShells.threadShellsAtom);
-  return Object.entries(outcomes).flatMap(([threadKey, outcome]) =>
+  // A reconnect can update the live thread before the list releases its cached rows.
+  // Retire a launch only when the snapshot used by the list can take its place.
+  const entries = Object.entries(outcomes);
+  if (!entries.some(([, outcome]) => outcome.kind === "delivered")) return [];
+  const threads = get(steadyThreadShells.threadShellsAtom);
+  return entries.flatMap(([threadKey, outcome]) =>
     outcome.kind === "delivered" &&
     threads.some(
       (thread) =>

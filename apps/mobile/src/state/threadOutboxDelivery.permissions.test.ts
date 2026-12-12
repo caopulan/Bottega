@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
   }),
   modelUnavailable: vi.fn(() => false),
   familyMount: vi.fn(() => () => {}),
+  listedShells: null as unknown as Atom.Writable<ReadonlyArray<unknown>>,
   threadShells: null as unknown as Atom.Writable<ReadonlyArray<unknown>>,
   manager: null as unknown as ReturnType<
     typeof import("./thread-outbox-manager").createThreadOutboxManager
@@ -99,6 +100,7 @@ vi.mock("./server", async () => {
 vi.mock("./threads", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const Effect = await import("effect/Effect");
+  state.listedShells = Atom.make<ReadonlyArray<unknown>>([]).pipe(Atom.keepAlive);
   state.threadShells = Atom.make<ReadonlyArray<unknown>>([state.thread]).pipe(Atom.keepAlive);
   return {
     threadEnvironment: {
@@ -108,6 +110,7 @@ vi.mock("./threads", async () => {
       setInteractionMode: state.command(Effect, state.interaction),
     },
     environmentThreadShells: { threadShellsAtom: state.threadShells },
+    steadyThreadShells: { threadShellsAtom: state.listedShells },
     threadFamilies: {
       mount: state.familyMount,
       familyAtom: () => Atom.make(AsyncResult.success({})),
@@ -185,6 +188,10 @@ import { environmentSession } from "./session";
 import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 
 const sendingMessageIds = () => Object.keys(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom));
+import {
+  pendingThreadCreationOutcomesAtom,
+  recordPendingThreadCreationOutcome,
+} from "./pending-thread-creation";
 import { createThreadOutboxDelivery } from "./threadOutboxDelivery";
 import { workspaceConnections } from "./workspace";
 
@@ -238,6 +245,8 @@ beforeEach(() => {
   state.modelUnavailable.mockReset().mockReturnValue(false);
   state.familyMount.mockReset().mockReturnValue(() => {});
   appAtomRegistry.set(state.threadShells, [state.thread]);
+  appAtomRegistry.set(state.listedShells, [state.thread]);
+  appAtomRegistry.set(pendingThreadCreationOutcomesAtom, {});
   appAtomRegistry.set(state.manager.queuedMessagesByThreadKeyAtom, {});
   appAtomRegistry.set(dispatchingQueuedMessageIdsAtom, {});
   appAtomRegistry.set(editingQueuedMessageIdsAtom, {});
@@ -259,6 +268,27 @@ beforeEach(() => {
       pendingAttachmentIds: [],
     }),
   );
+});
+
+it("keeps a delivered launch until the sidebar catches up to the live environment", () => {
+  const launch = message({
+    threadId: ThreadId.make("new-thread"),
+    creation: {
+      projectId: ProjectId.make("mcp:project"),
+      projectCwd: "/repo",
+      workspaceMode: "local",
+      branch: null,
+      worktreePath: null,
+    },
+  });
+  const row = { ...state.thread, id: launch.threadId, latestRun: { status: "running" } };
+  startDelivery();
+  recordPendingThreadCreationOutcome({ kind: "delivered", message: launch });
+  appAtomRegistry.set(state.threadShells, [state.thread, row]);
+  appAtomRegistry.set(state.listedShells, [{ ...row, environmentId: "primary" }]);
+  expect(Object.keys(appAtomRegistry.get(pendingThreadCreationOutcomesAtom))).toHaveLength(1);
+  appAtomRegistry.set(state.listedShells, [row]);
+  expect(appAtomRegistry.get(pendingThreadCreationOutcomesAtom)).toEqual({});
 });
 
 describe("queued PR checkout", () => {

@@ -8,6 +8,7 @@ import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorksp
 import { submittedThreadParams } from "./thread-route-state";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
 import { draftThreadShell } from "./draft-thread-shell";
+import { useRevealSubmittedThread } from "../home/home-list-options";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
@@ -190,17 +191,17 @@ export function NewTaskDraftScreen(props: {
       ? selectedProject
       : null,
   );
-  const selectedProjectLabel = (() => {
-    if (!selectedProject) return null;
-    const scope = projectScopes.find((candidate) =>
+  const revealSubmittedThread = useRevealSubmittedThread();
+  const selectedScope =
+    selectedProject &&
+    projectScopes.find((candidate) =>
       candidate.projectRefs.some(
         (ref) =>
           ref.environmentId === selectedProject.environmentId &&
           ref.projectId === selectedProject.id,
       ),
     );
-    return scope?.title ?? selectedProject.title;
-  })();
+  const selectedProjectLabel = selectedScope?.title ?? selectedProject?.title;
   const { onReconnectEnvironment } = useRemoteConnections();
   const environmentRuntime = useRemoteEnvironmentRuntime(selectedProject?.environmentId ?? null);
   const connectionState = environmentRuntime?.connectionState ?? "offline";
@@ -728,6 +729,13 @@ export function NewTaskDraftScreen(props: {
       );
       return null;
     }
+    revealSubmittedThread({
+      environmentId: message.environmentId,
+      customGroupId: selectedProject.customGroup?.id ?? null,
+      groupedCustomGroupId:
+        (selectedScope?.representative ?? selectedProject).customGroup?.id ?? null,
+      folderKey: selectedProject.isScratch ? null : (selectedScope?.key ?? null),
+    });
     promptInputRef.current?.blur();
     navigation.dispatch(
       CommonActions.setParams(
