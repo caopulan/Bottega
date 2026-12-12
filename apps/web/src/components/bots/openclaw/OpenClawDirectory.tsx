@@ -1,14 +1,29 @@
+import {
+  openClawAgentExpanded,
+  openClawDirectoryRows,
+} from "@renaissancemind/client-runtime/openClawChat";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
-import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
 import { sidebarStatusHasFlow } from "@renaissancemind/client-runtime/state/sidebar-presentation";
-import type { EnvironmentId, OpenClawDirectory } from "@renaissancemind/contracts";
-import { agentRowExpanded } from "./sidebarState";
+import {
+  openClawAllows,
+  type EnvironmentId,
+  type OpenClawDirectory,
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, SettingsIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  MessageCircleQuestionIcon,
+  SettingsIcon,
+} from "lucide-react";
 import { useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
+import { sidebarSessionSurfaceClassName } from "../../sidebar/SidebarSessionRowVisuals";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../../ui/button";
@@ -60,75 +75,153 @@ function OpenClawProjectRow({
           ? gt("New message")
           : null;
   const navigate = useNavigate();
-  const [manualExpanded, setManualExpanded] = useAtom(
-    agentRowExpanded(JSON.stringify([env, bindingId, agent.agentId])),
-  );
-  const expanded = manualExpanded ?? active;
   const target = { env, agent: { bindingId, agentId: agent.agentId } };
+  const [expanded, setExpanded] = useAtom(openClawAgentExpanded(env, target.agent));
+  const operateAllowed = useAtomValue(
+    serverEnvironment.openClawOperate.permissionAtom(env, { kind: "create" }),
+  );
+  const canCreate = operateAllowed && openClawAllows(scopes, "chat");
   const openSession = (key: string) => {
     void navigate({ to: "/bots", search: agentSearch(target, key) });
     if (isMobile) setOpenMobile(false);
   };
-  const row = (
-    <Link
-      ref={hasFrameFlow ? observeVisibleAnimation : undefined}
-      to="/bots"
-      search={agentSearch({ env, agent: { bindingId, agentId: agent.agentId } }, agent.sessionKey)}
-      onClick={compact && isMobile ? () => setOpenMobile(false) : undefined}
-      aria-current={active ? "page" : undefined}
-      aria-label={
-        statusLabel ? [agent.label, hostLabel, statusLabel].filter(Boolean).join(", ") : undefined
-      }
-      data-sidebar-row={frame ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
-      data-session-status={frame}
-      data-session-flow={hasFrameFlow ? "" : undefined}
-      className={`relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-2 hover:bg-accent aria-[current=page]:bg-accent ${compact ? "py-1 text-sm" : "py-2"}`}
-    >
-      <ClawAvatar
-        small={compact}
-        avatar={agent.avatar}
-        name={agent.name}
-        identity={agent.agentId}
-      />
-      <span className="min-w-0 truncate font-medium">{agent.label}</span>
-      {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
-      {agent.status === "running" && <ClawActivity status="running" />}
-    </Link>
-  );
-  if (!compact) return row;
+  if (!compact) {
+    return (
+      <Link
+        ref={hasFrameFlow ? observeVisibleAnimation : undefined}
+        to="/bots"
+        search={agentSearch(target, agent.sessionKey)}
+        aria-current={active ? "page" : undefined}
+        aria-label={
+          statusLabel ? [agent.label, hostLabel, statusLabel].filter(Boolean).join(", ") : undefined
+        }
+        data-sidebar-row={frame ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
+        data-session-status={frame}
+        data-session-flow={hasFrameFlow ? "" : undefined}
+        className="relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-2 py-2 hover:bg-accent aria-[current=page]:bg-accent"
+      >
+        <ClawAvatar avatar={agent.avatar} name={agent.name} identity={agent.agentId} />
+        <span className="min-w-0 truncate font-medium">{agent.label}</span>
+        {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
+        {agent.status === "running" && <ClawActivity status="running" />}
+      </Link>
+    );
+  }
+  const activeConversation = active ? (search?.conversation ?? agent.sessionKey) : undefined;
+  const isMainActive = activeConversation === agent.sessionKey;
+  const hasSelectedChild = active && !isMainActive && !expanded;
+  const indication =
+    agent.status === "running"
+      ? {
+          label: gt("Working", { $context: "thread status" }),
+          Icon: CircleDashedIcon,
+          color: "text-info-foreground",
+        }
+      : agent.status === "needs_you"
+        ? {
+            label: gt("Input", { $context: "thread status: needs user input" }),
+            Icon: MessageCircleQuestionIcon,
+            color: "text-indigo-600 dark:text-indigo-300",
+          }
+        : agent.status === "failed"
+          ? {
+              label: gt("Failed", { $context: "thread status" }),
+              Icon: CircleAlertIcon,
+              color: "text-destructive",
+            }
+          : agent.status === "unread"
+            ? {
+                label: gt("Done", { $context: "thread status" }),
+                Icon: CircleCheckIcon,
+                color: "text-success-foreground",
+              }
+            : null;
   return (
-    <div>
-      <div className="flex min-w-0 items-center">
-        {row}
-        <NewOpenClawConversationButton
-          target={target}
-          scopes={scopes}
-          onOpen={(key) => {
-            setManualExpanded(true);
-            openSession(key);
-          }}
-        />
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={gt("Bot chats") + " · " + agent.label}
-          aria-expanded={expanded}
-          onClick={() => setManualExpanded(!expanded)}
+    <div className="flex flex-col gap-px">
+      <div className="group/bot-folder relative flex min-w-0 items-center">
+        <span className="absolute inset-y-0 start-0 z-10 flex w-6 items-center justify-center">
+          <Button
+            size="icon-micro"
+            variant="ghost-muted"
+            aria-label={gt("Bot chats") + " · " + agent.label}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronDownIcon
+              aria-hidden
+              className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
+            />
+          </Button>
+        </span>
+        <Link
+          ref={hasFrameFlow ? observeVisibleAnimation : undefined}
+          to="/bots"
+          search={agentSearch(target, agent.sessionKey)}
+          onClick={isMobile ? () => setOpenMobile(false) : undefined}
+          aria-current={isMainActive ? "page" : undefined}
+          aria-label={
+            statusLabel
+              ? [agent.label, hostLabel, statusLabel].filter(Boolean).join(", ")
+              : undefined
+          }
+          data-sidebar-row={frame ? `openclaw:${env}:${bindingId}:${agent.agentId}` : undefined}
+          data-session-status={frame}
+          data-session-flow={hasFrameFlow ? "" : undefined}
+          className={cn(
+            sidebarSessionSurfaceClassName({
+              active: isMainActive,
+              selected: hasSelectedChild,
+            }),
+            "flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-(--control-radius) ps-6 pe-2.5",
+            canCreate && "pointer-coarse:pe-8",
+          )}
         >
-          {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
-        </Button>
+          <ClawAvatar
+            small
+            avatar={agent.avatar}
+            name={agent.name}
+            identity={agent.agentId}
+            className="size-4 rounded"
+          />
+          <span className="min-w-0 truncate text-start text-sm font-medium text-sidebar-foreground">
+            {agent.label}
+          </span>
+          {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
+          {indication && (
+            <span
+              className={cn(
+                "ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-medium transition-opacity",
+                indication.color,
+                canCreate &&
+                  "pointer-fine:group-hover/bot-folder:opacity-0 group-has-[[data-bot-new-chat]:focus-visible]/bot-folder:opacity-0",
+              )}
+            >
+              <indication.Icon aria-hidden className="size-3 shrink-0" />
+              {indication.label}
+            </span>
+          )}
+        </Link>
+        <span className="absolute inset-y-0 end-1 z-10 flex items-center opacity-0 focus-within:opacity-100 group-hover/bot-folder:opacity-100 pointer-coarse:opacity-100">
+          <NewOpenClawConversationButton
+            target={target}
+            scopes={scopes}
+            onOpen={(key) => {
+              setExpanded(true);
+              openSession(key);
+            }}
+          />
+        </span>
       </div>
       {expanded && (
-        <div className="ml-5 border-l border-sidebar-border pl-1.5">
-          <OpenClawSessionList
-            target={target}
-            botName={agent.name}
-            botAvatar={agent.avatar}
-            mainKey={agent.sessionKey}
-            selected={active ? (search?.conversation ?? agent.sessionKey) : undefined}
-            onOpen={openSession}
-          />
-        </div>
+        <OpenClawSessionList
+          sidebar
+          target={target}
+          botName={agent.name}
+          botAvatar={agent.avatar}
+          mainKey={agent.sessionKey}
+          selected={activeConversation}
+          onOpen={openSession}
+        />
       )}
     </div>
   );
@@ -154,10 +247,15 @@ export function OpenClawDirectoryRows({
       <Link
         to="/bots"
         search={{ env }}
-        className="flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent"
+        className={cn(
+          sidebarSessionSurfaceClassName({ active: false }),
+          "flex h-8 items-center gap-2.5 rounded-(--control-radius) ps-6 pe-2.5",
+        )}
       >
-        <ClawAvatar small />
-        OpenClaw
+        <ClawAvatar small className="size-4 rounded" />
+        <span className="min-w-0 truncate text-start text-sm font-medium text-sidebar-foreground">
+          OpenClaw
+        </span>
         {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
       </Link>
     );

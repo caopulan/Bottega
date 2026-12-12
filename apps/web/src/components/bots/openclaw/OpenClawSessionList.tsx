@@ -5,7 +5,11 @@ import {
   openClawSessionRows,
   selectOpenClawSessionPage,
 } from "@renaissancemind/client-runtime/openClawChat";
-import { nextSidebarHistoryLimit } from "@renaissancemind/client-runtime/state/sidebar-presentation";
+import {
+  nextSidebarHistoryLimit,
+  resolveSidebarSessionFrame,
+  sidebarStatusHasFlow,
+} from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
 import {
   openClawAllows,
@@ -13,16 +17,26 @@ import {
   type OpenClawDirectoryAgent,
   type OpenClawOrganizeConversation,
 } from "@renaissancemind/contracts";
-import { useGT } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PlusIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
+  PinIcon,
+  PlusIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { useState, type MouseEvent } from "react";
 
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn, randomUUID } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { readLocalApi } from "~/localApi";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { textDirection } from "~/textDirection";
 import {
   SidebarRelativeTimeLabel,
   sidebarSessionCompactClassName,
@@ -32,6 +46,7 @@ import {
 import { SidebarSessionHistoryActions } from "../../sidebar/SidebarSessionHistoryActions";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import {
   agentSearch,
@@ -62,8 +77,9 @@ export function NewOpenClawConversationButton({
   const label = gt("New conversation");
   return (
     <Button
+      data-bot-new-chat=""
       size="icon-xs"
-      variant="ghost"
+      variant="ghost-muted"
       aria-label={label}
       title={label}
       disabled={!create.online || create.busy}
@@ -81,6 +97,7 @@ export function NewOpenClawConversationButton({
 }
 
 export function OpenClawSessionList({
+  sidebar = false,
   target,
   botName,
   botAvatar,
@@ -90,6 +107,7 @@ export function OpenClawSessionList({
   panel,
   onOpen,
 }: {
+  sidebar?: boolean | undefined;
   target: AgentTarget;
   botName: string;
   botAvatar: OpenClawAgentAvatar | undefined;
@@ -112,12 +130,25 @@ export function OpenClawSessionList({
   const organize = useClawMutation(target.env, serverEnvironment.openClawOperate, {
     kind: "organize",
   });
-  if (!sessions.data) return <ClawNotice message={sessions.error || gt("Loading…")} />;
+  if (!sessions.data) {
+    const message = sessions.error || gt("Loading…");
+    return sidebar ? (
+      <p
+        role="status"
+        className="flex h-7 items-center ps-9 pe-2.5 text-xs text-sidebar-muted-foreground"
+      >
+        {message}
+      </p>
+    ) : (
+      <ClawNotice message={message} />
+    );
+  }
   const rows = openClawSessionRows(
     mainKey,
     sessions.data.sessions,
     mainStatus,
     sessions.data.sidebar,
+    { includeMain: !sidebar },
   );
   const canOrganize = organize.allowed && sessions.data.sidebar !== undefined;
   const page = selectOpenClawSessionPage({
@@ -127,6 +158,13 @@ export function OpenClawSessionList({
     nowMs: Date.parse(`${minute}:00Z`),
   });
   const { settled } = page;
+  if (sidebar && rows.length === 0 && !sessions.error && !organize.error) {
+    return (
+      <p className="flex h-7 items-center ps-9 pe-2.5 text-xs text-sidebar-muted-foreground">
+        <T>No threads yet</T>
+      </p>
+    );
+  }
   const avatars = [
     { id: target.agent.agentId, agentId: target.agent.agentId, name: botName, avatar: botAvatar },
   ];
@@ -135,7 +173,17 @@ export function OpenClawSessionList({
     const title = isMain
       ? gt("Main", { $context: "main OpenClaw conversation" })
       : row.title || gt("Untitled thread");
-    const status = row.active ? gt("Running") : row.unread ? gt("New message") : null;
+    const active = selected === row.key;
+    const frame = row.settled
+      ? undefined
+      : resolveSidebarSessionFrame({
+          status: row.active ? "working" : "ready",
+          unread: Boolean(row.unread),
+          woke: false,
+        });
+    const flow = sidebarStatusHasFlow(frame);
+    const canTriage = canOrganize && (!row.pinned || row.settled);
+    const actionLabel = row.settled ? gt("Un-settle thread") : gt("Settle thread");
     const showActions = (event: MouseEvent<HTMLElement>) => {
       const api = readLocalApi();
       if (!api || !canOrganize) return;
@@ -189,10 +237,10 @@ export function OpenClawSessionList({
     return (
       <div
         key={row.key}
-        className={cn(
-          sidebarSessionSurfaceClassName({ active: selected === row.key }),
-          "flex items-center",
-        )}
+        ref={flow ? observeVisibleAnimation : undefined}
+        data-session-status={frame}
+        data-session-flow={flow ? "" : undefined}
+        className={cn(sidebarSessionSurfaceClassName({ active }), "flex items-center")}
         onContextMenu={showActions}
       >
         <Link
@@ -200,9 +248,9 @@ export function OpenClawSessionList({
           search={agentSearch(target, row.key, panel)}
           title={title}
           onKeyDown={canOrganize ? openContextMenuFromKeyboard : undefined}
-          aria-current={selected === row.key ? "page" : undefined}
+          aria-current={active ? "page" : undefined}
           className={cn(
-            sidebarSessionCompactClassName("compact"),
+            sidebarSessionCompactClassName(sidebar ? "folder" : "compact"),
             "min-w-0 flex-1 rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           )}
           onClick={(event) => {
@@ -213,46 +261,75 @@ export function OpenClawSessionList({
           }}
         >
           <BotSessionAvatars avatars={avatars} />
-          <span className={sidebarSessionTitleClassName}>{title}</span>
+          <span dir={textDirection(title)} className={sidebarSessionTitleClassName}>
+            {title}
+          </span>
           {row.pinned && (
-            <PinIcon aria-label={gt("Pinned")} className="size-3 shrink-0 text-muted-foreground" />
+            <PinIcon
+              aria-label={gt("Pinned")}
+              className="size-3 shrink-0 text-muted-foreground/65"
+            />
           )}
           <span
             className={cn(
-              "shrink-0 text-xs tabular-nums",
-              row.active
-                ? "text-info-foreground"
-                : row.unread
-                  ? "text-success-foreground"
-                  : "text-secondary-label",
+              "ml-auto inline-flex h-6 min-w-8 shrink-0 items-center justify-end text-xs text-secondary-label tabular-nums transition-opacity",
+              canTriage &&
+                "pointer-fine:group-any-hover/sidebar-row:opacity-0 group-has-[[data-session-triage]:focus-visible]/sidebar-row:opacity-0",
             )}
           >
-            {status ?? (
+            {!row.settled && row.active ? (
+              <span className="inline-flex items-center gap-1 font-medium text-info-foreground">
+                <CircleDashedIcon aria-hidden className="size-3 shrink-0" />
+                {gt("Working", { $context: "thread status" })}
+              </span>
+            ) : !row.settled && row.unread ? (
+              <span className="inline-flex items-center gap-1 font-medium text-success-foreground">
+                <CircleCheckIcon aria-hidden className="size-3 shrink-0" />
+                {gt("Done", { $context: "thread status" })}
+              </span>
+            ) : (
               <SidebarRelativeTimeLabel
                 timestamp={row.updatedAt > 0 ? new Date(row.updatedAt).toJSON() : null}
               />
             )}
           </span>
         </Link>
-        {canOrganize && (
-          <span className="mr-1 shrink-0 opacity-0 group-any-hover/sidebar-row:opacity-100 group-focus-within/sidebar-row:opacity-100 [@media(any-hover:none)]:opacity-100">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("More actions for {label}", { label: title })}
-              aria-haspopup="menu"
-              disabled={!organize.online || organize.busy}
-              onClick={showActions}
+        {canTriage && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-session-triage=""
+                  aria-label={actionLabel}
+                  disabled={!organize.online || organize.busy}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void organize.submit(
+                      {
+                        kind: "organize",
+                        ...target.agent,
+                        sessionKey: row.key,
+                        action: row.settled ? "unsettle" : "settle",
+                      },
+                      !row.settled ? () => setShowSettled(false) : undefined,
+                    );
+                  }}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  className="pointer-events-none absolute inset-y-0 end-1.5 z-10 inline-flex cursor-pointer items-center rounded-md bg-transparent px-2 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100 disabled:opacity-40"
+                />
+              }
             >
-              <EllipsisIcon />
-            </Button>
-          </span>
+              {row.settled ? <Undo2Icon className="size-3.5" /> : <CheckIcon className="size-3" />}
+            </TooltipTrigger>
+            <TooltipPopup side="top">{actionLabel}</TooltipPopup>
+          </Tooltip>
         )}
       </div>
     );
   };
   return (
-    <nav aria-label={gt("Conversations")} className="grid min-w-0">
+    <nav aria-label={gt("Conversations")} className="flex min-w-0 flex-col gap-px">
       {page.threads.map(renderRow)}
       <SidebarSessionHistoryActions
         onShowMore={
@@ -266,19 +343,30 @@ export function OpenClawSessionList({
             type="button"
             aria-expanded={showSettled}
             onClick={() => setShowSettled(!showSettled)}
-            className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-sidebar-row-hover"
-          >
-            {showSettled ? (
-              <ChevronDownIcon className="size-3" />
-            ) : (
-              <ChevronRightIcon className="size-3" />
+            className={cn(
+              "flex h-8 cursor-pointer items-center gap-1.5 rounded-md pe-2.5 text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover",
+              sidebar ? "ps-9" : "px-2.5",
             )}
-            {gt("Settled", { $context: "sidebar section" })}
+          >
+            <ChevronDownIcon
+              aria-hidden
+              className={cn("size-3 shrink-0 transition-transform", !showSettled && "-rotate-90")}
+            />
+            <span>{gt("Settled", { $context: "sidebar section" })}</span>
+            <span className="ml-auto tabular-nums">{settled.length}</span>
           </button>
           {showSettled && settled.map(renderRow)}
         </>
       )}
-      <ClawNotice message={sessions.error || organize.error} />
+      {sidebar ? (
+        sessions.error || organize.error ? (
+          <p role="status" className="ps-9 pe-2.5 py-1 text-xs text-sidebar-muted-foreground">
+            {sessions.error || organize.error}
+          </p>
+        ) : null
+      ) : (
+        <ClawNotice message={sessions.error || organize.error} />
+      )}
     </nav>
   );
 }

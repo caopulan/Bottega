@@ -1,9 +1,11 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
-import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
+import {
+  openClawAgentExpanded,
+  openClawDirectoryRows,
+} from "@renaissancemind/client-runtime/openClawChat";
 import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
 import { OpenClawDirectoryAvatar } from "./OpenClawDirectoryAvatar";
 import { BotHostIcon } from "../BotHostIcon";
 import { Platform, Pressable, View } from "react-native";
@@ -13,10 +15,13 @@ import { AppText } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { cn } from "../../../lib/cn";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { Notice, useOpenClawNavigation } from "./controls";
 import { SidebarSessionFrame } from "../../threads/SidebarSessionFrame";
+import { selectedThreadRowColors } from "../../threads/thread-list-v2-row-appearance";
+import { useThreadListV2RowAppearance } from "../../threads/useThreadListV2RowAppearance";
 import { OpenClawSessionList, useNewOpenClawConversation } from "./OpenClawSessions";
 import {
   donateOpenClawBotShareSuggestion,
@@ -59,11 +64,10 @@ function CompactAgentRow({
 }) {
   const gt = useGT();
   const go = useOpenClawNavigation(env);
-  const [manualExpanded, setManualExpanded] = useState<boolean | undefined>(undefined);
-  const expanded = manualExpanded ?? selected;
   const target = { bindingId, agentId: agent.agentId };
+  const [expanded, setExpanded] = useAtom(openClawAgentExpanded(env, target));
   const create = useNewOpenClawConversation(env, target, scopes, (sessionKey, title) => {
-    setManualExpanded(true);
+    setExpanded(true);
     go({ ...target, view: "chat", sessionKey, title });
   });
   const selectedSession = useNavigationState((state) => {
@@ -78,14 +82,42 @@ function CompactAgentRow({
     }
     return route.params.sessionKey;
   });
+  const isMainSelected =
+    selected && (selectedSession === undefined || selectedSession === agent.sessionKey);
+  const rowSelected = isMainSelected || (!expanded && selected);
+  const { rowAppearance } = useThreadListV2RowAppearance(drawer, rowSelected);
+  const iconTint = drawer ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
   return (
-    <View>
+    <View className="gap-0.5">
       <View className="flex-row items-center">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Bot chats") + " · " + agent.label}
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+          hitSlop={4}
+          className="min-h-10 w-8 items-center justify-center"
+        >
+          <SymbolView
+            name="chevron.down"
+            size={12}
+            tintColorClassName={iconTint}
+            type="monochrome"
+            style={{ transform: [{ rotate: expanded ? "0deg" : "-90deg" }] }}
+          />
+        </Pressable>
         <RowPressable
           accessibilityRole="button"
           accessibilityLabel={[agent.label, environmentLabel, status].filter(Boolean).join(", ")}
-          accessibilityState={{ selected }}
-          className={`min-h-[44px] android:min-h-[48px] min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2 ${selected ? "bg-thread-selected" : ""} ${frame ? "overflow-hidden" : ""}`}
+          accessibilityState={{ selected: rowSelected }}
+          className={cn(
+            "min-h-10 min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-2",
+            rowAppearance.className,
+            rowSelected && "bg-thread-selected",
+            frame && "overflow-hidden",
+          )}
+          interactionClassName={rowAppearance.interactionClassName}
+          interactionOpacity={rowAppearance.interactionOpacity}
           onPress={() => {
             void donateOpenClawBotShareSuggestion({
               environmentId: env,
@@ -109,24 +141,25 @@ function CompactAgentRow({
           <OpenClawDirectoryAvatar
             avatar={agent.avatar}
             name={agent.name}
-            size={18}
+            size={16}
             environmentId={env}
             {...target}
             enabled={cacheAvatars}
           />
           <AppText
             numberOfLines={1}
-            className={
-              drawer
-                ? "min-w-0 shrink text-sm font-t3-medium text-drawer-foreground"
-                : "min-w-0 shrink text-sm font-t3-medium"
-            }
+            className={cn(
+              "min-w-0 shrink text-sm font-t3-medium",
+              rowSelected
+                ? selectedThreadRowColors.foregroundClassName
+                : rowAppearance.foregroundClassName,
+            )}
           >
             {agent.label}
           </AppText>
           {environmentLabel && <BotHostIcon env={env} label={environmentLabel} drawer={drawer} />}
           {agent.status === "running" && status && (
-            <AppText className="ml-auto text-xs font-t3-medium text-foreground-muted">
+            <AppText className="ml-auto text-xs font-t3-medium text-info-foreground">
               {status}
             </AppText>
           )}
@@ -137,33 +170,22 @@ function CompactAgentRow({
             accessibilityLabel={create.accessibilityLabel}
             disabled={create.disabled}
             onPress={create.onPress}
-            className="min-h-[44px] min-w-[44px] items-center justify-center"
+            hitSlop={4}
+            className="size-9 items-center justify-center rounded-full active:opacity-60"
           >
-            <SymbolView name={create.icon} size={16} tintColorClassName="accent-foreground-muted" />
+            <SymbolView name={create.icon} size={15} tintColorClassName={iconTint} />
           </Pressable>
         )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Bot chats") + " · " + agent.label}
-          accessibilityState={{ expanded }}
-          onPress={() => setManualExpanded(!expanded)}
-          className="min-h-[44px] min-w-[44px] items-center justify-center"
-        >
-          <SymbolView
-            name={expanded ? "chevron.down" : "chevron.right"}
-            size={12}
-            tintColorClassName="accent-foreground-muted"
-          />
-        </Pressable>
       </View>
       {expanded && (
-        <View className="pl-6">
+        <View className="pl-8">
           <OpenClawSessionList
             env={env}
             target={target}
             botName={agent.name}
             botAvatar={agent.avatar}
             mainKey={agent.sessionKey}
+            includeMain={false}
             selected={selected ? (selectedSession ?? agent.sessionKey) : undefined}
             drawer={drawer}
           />

@@ -2,6 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   OPENCLAW_TOOL_SECTIONS,
+  openClawAgentExpanded,
   openClawMainSessionKey,
   type OpenClawToolSection,
 } from "@renaissancemind/client-runtime/openClawChat";
@@ -49,7 +50,7 @@ import { OpenClawChatView } from "./OpenClawChat";
 import { ClawState, OpenClawConnection } from "./OpenClawConnection";
 import { OpenClawDashboard } from "./OpenClawDashboard";
 import { useSidebarVisibility } from "../../ui/sidebar";
-import { agentRowExpanded, botSectionExpanded } from "./sidebarState";
+import { botSectionExpanded } from "./sidebarState";
 import { ClawAvatar } from "./OpenClawDirectory";
 import { OpenClawFiles } from "./OpenClawManagement";
 import { OpenClawPanelTabs, openClawPanelShortcutContext } from "./OpenClawPanelTabs";
@@ -132,8 +133,8 @@ export function OpenClawWorkspace(
   const storageKey = JSON.stringify([env, agent.bindingId, agent.agentId]);
   const sidebarVisible = useSidebarVisibility();
   const sectionExpanded = useAtomValue(botSectionExpanded);
-  const rowExpanded = useAtomValue(agentRowExpanded(storageKey));
-  const sidebarShowsSessions = sidebarVisible && sectionExpanded && rowExpanded !== false;
+  const rowExpanded = useAtomValue(openClawAgentExpanded(env, agent));
+  const sidebarShowsSessions = sidebarVisible && sectionExpanded && rowExpanded;
   const [saved, save] = useLocalStorage(
     "bottega.openClawPanel.tabs:" + storageKey,
     initialPanelState,

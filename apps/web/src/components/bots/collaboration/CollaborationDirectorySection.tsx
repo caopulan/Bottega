@@ -3,9 +3,11 @@ import type { CollaborationSettings } from "@renaissancemind/contracts";
 import { RoomSettingsFields } from "./RoomControls";
 import {
   collaborationRoomAvatars,
+  collaborationRoomRunning,
   defaultCollaborationRoomTitle,
   filterCollaborationRooms,
 } from "@renaissancemind/client-runtime/collaboration";
+import { sidebarStatusHasFlow } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import type {
   CollaborationAgentRef,
   CollaborationRoom,
@@ -14,10 +16,12 @@ import type {
 } from "@renaissancemind/contracts";
 import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, UsersIcon } from "lucide-react";
+import { CircleDashedIcon, MessagesSquareIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
-import { randomUUID } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { textDirection } from "~/textDirection";
 import { readLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { settlePromise } from "@renaissancemind/client-runtime/state/runtime";
@@ -34,6 +38,10 @@ import {
   DialogTitle,
 } from "../../ui/dialog";
 import { Input } from "../../ui/input";
+import {
+  SidebarRelativeTimeLabel,
+  sidebarSessionSurfaceClassName,
+} from "../../sidebar/SidebarSessionRowVisuals";
 import { useSidebarMobile } from "../../ui/sidebar";
 import { BotSelect } from "../BotSelect";
 import { BotSessionAvatars } from "../BotSessionAvatars";
@@ -281,13 +289,16 @@ export function CollaborationSidebarRows(props: {
   if (rooms.length === 0) return null;
 
   return (
-    <div className="space-y-0.5 pt-0.5">
+    <div className="flex flex-col gap-px">
       {rooms.map((room: CollaborationRoom) => {
         const active = selected?.room === room.id && (!selected.env || selected.env === env);
-        const running = room.members.some((member) => member.state === "running");
+        const running = collaborationRoomRunning(room);
+        const frame = running ? "working" : undefined;
+        const flow = sidebarStatusHasFlow(frame);
         return (
           <Link
             key={room.id}
+            ref={flow ? observeVisibleAnimation : undefined}
             to="/bots"
             search={{ env, room: room.id }}
             onClick={isMobile ? () => setOpenMobile(false) : undefined}
@@ -315,14 +326,33 @@ export function CollaborationSidebarRows(props: {
                 }
               });
             }}
+            data-session-status={frame}
+            data-session-flow={flow ? "" : undefined}
             aria-current={active ? "page" : undefined}
-            className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent aria-[current=page]:bg-accent"
+            className={cn(
+              sidebarSessionSurfaceClassName({ active }),
+              "flex h-9 min-w-0 items-center gap-2.5 rounded-md ps-6 pe-2.5",
+            )}
           >
             <BotSessionAvatars avatars={collaborationRoomAvatars(room, agentAvatars)} />
-            <span className="min-w-0 truncate font-medium">{room.title}</span>
+            <span
+              dir={textDirection(room.title)}
+              className="min-w-0 truncate text-start text-sm font-medium text-sidebar-foreground"
+            >
+              {room.title}
+            </span>
             {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-              {running ? gt("Running") : room.members.length}
+            <span className="ml-auto inline-flex shrink-0 items-center justify-end text-xs text-secondary-label tabular-nums">
+              {running ? (
+                <span className="inline-flex items-center gap-1 font-medium text-info-foreground">
+                  <CircleDashedIcon aria-hidden className="size-3 shrink-0" />
+                  {gt("Working", { $context: "thread status" })}
+                </span>
+              ) : (
+                <SidebarRelativeTimeLabel
+                  timestamp={room.updatedAt > 0 ? new Date(room.updatedAt).toJSON() : null}
+                />
+              )}
             </span>
           </Link>
         );

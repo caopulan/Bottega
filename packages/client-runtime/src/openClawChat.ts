@@ -102,19 +102,25 @@ export function openClawSessionRows(
   sessions: typeof OpenClawSessions.Type.sessions,
   mainStatus?: OpenClawDirectoryAgent["mainStatus"],
   sidebar: typeof OpenClawSessions.Type.sidebar = [],
+  options?: { readonly includeMain?: boolean | undefined },
 ) {
+  const includeMain = options?.includeMain ?? true;
   const main = sessions.find((session) => session.key === mainKey);
   const preferences = new Map(sidebar.map((item) => [item.key, item]));
   return [
-    {
-      key: mainKey,
-      title: "main",
-      sessionId: main?.sessionId ?? null,
-      active: main?.active ?? mainStatus === "running",
-      unread: main?.unread ?? mainStatus === "unread",
-      updatedAt: main?.updatedAt ?? 0,
-      lastActivityAt: main?.lastActivityAt,
-    },
+    ...(includeMain
+      ? [
+          {
+            key: mainKey,
+            title: "main",
+            sessionId: main?.sessionId ?? null,
+            active: main?.active ?? mainStatus === "running",
+            unread: main?.unread ?? mainStatus === "unread",
+            updatedAt: main?.updatedAt ?? 0,
+            lastActivityAt: main?.lastActivityAt,
+          },
+        ]
+      : []),
     ...sessions.filter(
       (session) => session.key !== mainKey && isOpenClawIndependentChatKey(session.key),
     ),
@@ -136,6 +142,14 @@ export function openClawSessionRows(
         right.updatedAt - left.updatedAt ||
         left.key.localeCompare(right.key),
     );
+}
+
+const expandedByAgent = Atom.family((_key: string) => Atom.make(false).pipe(Atom.keepAlive));
+export function openClawAgentExpanded(
+  environmentId: EnvironmentId,
+  agent: typeof OpenClawAgentRef.Type,
+) {
+  return expandedByAgent(JSON.stringify([environmentId, agent.bindingId, agent.agentId]));
 }
 
 const historyLimitByAgent = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));

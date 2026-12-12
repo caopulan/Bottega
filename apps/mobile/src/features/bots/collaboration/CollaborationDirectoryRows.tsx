@@ -1,21 +1,98 @@
 import {
   collaborationRoomAvatars,
+  collaborationRoomRunning,
   filterCollaborationRooms,
 } from "@renaissancemind/client-runtime/collaboration";
-import type { EnvironmentId } from "@renaissancemind/contracts";
+import type { CollaborationRoom, EnvironmentId } from "@renaissancemind/contracts";
 import { useNavigationState } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
+import { cn } from "../../../lib/cn";
+import { relativeTime } from "../../../lib/time";
 import { useProjects } from "../../../state/entities";
+import { selectedThreadRowColors } from "../../threads/thread-list-v2-row-appearance";
+import { useThreadListV2RowAppearance } from "../../threads/useThreadListV2RowAppearance";
 import { Notice, useOpenClawNavigation } from "../openclaw/controls";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import { BotHostIcon } from "../BotHostIcon";
 import { useMobileAvailableCollaborationAgents, useMobileCollaborationDirectory } from "./shared";
 import { donateCollaborationRoomShareSuggestion } from "../../sharing/share-suggestions";
+
+function CompactCollaborationRoomRow({
+  env,
+  room,
+  avatars,
+  selected,
+  running,
+  drawer,
+  environmentLabel,
+  onPress,
+}: {
+  readonly env: EnvironmentId;
+  readonly room: CollaborationRoom;
+  readonly avatars: ReturnType<typeof collaborationRoomAvatars>;
+  readonly selected: boolean;
+  readonly running: boolean;
+  readonly drawer: boolean;
+  readonly environmentLabel?: string | undefined;
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { rowAppearance } = useThreadListV2RowAppearance(drawer, selected);
+  return (
+    <View className="pl-8">
+      <RowPressable
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        className={cn(
+          "min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2",
+          rowAppearance.className,
+          selected && "bg-thread-selected",
+        )}
+        interactionClassName={rowAppearance.interactionClassName}
+        interactionOpacity={rowAppearance.interactionOpacity}
+        onPress={onPress}
+      >
+        <BotSessionAvatars avatars={avatars} />
+        <AppText
+          numberOfLines={1}
+          className={cn(
+            "min-w-0 shrink text-sm font-t3-medium",
+            selected
+              ? selectedThreadRowColors.foregroundClassName
+              : rowAppearance.foregroundClassName,
+          )}
+        >
+          {room.title}
+        </AppText>
+        {environmentLabel ? (
+          <BotHostIcon env={env} label={environmentLabel} drawer={drawer} />
+        ) : null}
+        {(running || room.updatedAt > 0) && (
+          <AppText
+            className={cn(
+              "ml-auto text-xs",
+              running
+                ? "font-t3-medium text-info-foreground"
+                : selected
+                  ? selectedThreadRowColors.mutedForegroundClassName
+                  : rowAppearance.mutedForegroundClassName,
+            )}
+          >
+            {running
+              ? gt("Running")
+              : relativeTime(new Date(room.updatedAt).toJSON(), undefined, m)}
+          </AppText>
+        )}
+      </RowPressable>
+    </View>
+  );
+}
 
 export function CollaborationDirectoryRows(props: {
   readonly env: EnvironmentId;
@@ -81,7 +158,7 @@ export function CollaborationDirectoryRows(props: {
               (candidate) => candidate.environmentId === env && candidate.id === room.projectId,
             )
           : null;
-        const running = room.members.some((member) => member.state === "running");
+        const running = collaborationRoomRunning(room);
         const subtitle = [
           room.workerThreadId ? gt("Worker room") : null,
           project?.title ?? null,
@@ -117,35 +194,18 @@ export function CollaborationDirectoryRows(props: {
           );
         }
 
-        const selected = selectedRoomId === room.id;
         return (
-          <RowPressable
+          <CompactCollaborationRoomRow
             key={room.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            className={`min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-lg px-2 ${
-              selected ? "bg-thread-selected" : ""
-            }`}
+            env={env}
+            room={room}
+            avatars={avatars}
+            selected={selectedRoomId === room.id}
+            running={running}
+            drawer={drawer}
+            environmentLabel={environmentLabel}
             onPress={open}
-          >
-            <BotSessionAvatars avatars={avatars} />
-            <AppText
-              numberOfLines={1}
-              className={
-                drawer
-                  ? "min-w-0 shrink text-sm font-t3-medium text-drawer-foreground"
-                  : "min-w-0 shrink text-sm font-t3-medium"
-              }
-            >
-              {room.title}
-            </AppText>
-            {environmentLabel ? (
-              <BotHostIcon env={env} label={environmentLabel} drawer={drawer} />
-            ) : null}
-            <AppText className="ml-auto text-xs text-foreground-muted">
-              {running ? gt("Running") : room.members.length}
-            </AppText>
-          </RowPressable>
+          />
         );
       })}
     </View>

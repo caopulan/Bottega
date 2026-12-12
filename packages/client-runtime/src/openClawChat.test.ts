@@ -447,6 +447,12 @@ it("pins the same main conversation even when a page omits it or another chat is
     [child.key, "main", false],
   ]);
   expect(openClawSessionRows(key, [child]).map((s) => s.key)).toEqual([key, child.key]);
+  expect(
+    openClawSessionRows(key, [child, main], undefined, [], { includeMain: false }).map(
+      (s) => s.key,
+    ),
+  ).toEqual([child.key]);
+  expect(openClawSessionRows(key, [], undefined, [], { includeMain: false })).toEqual([]);
   expect(openClawSessionRows(key, []).map((s) => s.key)).toEqual([key]);
   expect(
     openClawSessionRows(key, [

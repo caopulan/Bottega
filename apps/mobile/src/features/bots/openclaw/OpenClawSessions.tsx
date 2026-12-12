@@ -218,6 +218,7 @@ export function OpenClawSessionList({
   botAvatar,
   mainKey,
   mainStatus,
+  includeMain = true,
   selected,
   drawer = false,
   onOpen,
@@ -228,6 +229,7 @@ export function OpenClawSessionList({
   botAvatar: OpenClawAgentAvatar | undefined;
   mainKey: string;
   mainStatus?: OpenClawDirectoryAgent["mainStatus"];
+  includeMain?: boolean;
   selected?: string | undefined;
   drawer?: boolean;
   onOpen?: (key: string, title: string) => void;
@@ -246,9 +248,23 @@ export function OpenClawSessionList({
   const organize = useOpenClawCommand(env, serverEnvironment.openClawOperate);
   const allowed = useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env));
   if (!q.data) return <Loading error={q.error} retry={q.refresh} />;
-  const rows = openClawSessionRows(mainKey, q.data.sessions, mainStatus, q.data.sidebar);
+  const rows = openClawSessionRows(mainKey, q.data.sessions, mainStatus, q.data.sidebar, {
+    includeMain,
+  });
   const page = selectOpenClawSessionPage({ rows, selected, historyLimit, nowMs });
   const { settled } = page;
+  if (!includeMain && rows.length === 0 && !q.error && !organize.error) {
+    return (
+      <AppText
+        className={cn(
+          "px-2 py-1.5 text-xs",
+          drawer ? "text-drawer-foreground-muted" : "text-foreground-muted",
+        )}
+      >
+        {gt("No threads yet")}
+      </AppText>
+    );
+  }
   const canOrganize = allowed && organize.online && q.data.sidebar !== undefined;
   const avatars = [
     { id: target.agentId, agentId: target.agentId, name: botName, avatar: botAvatar },

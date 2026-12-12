@@ -21,7 +21,7 @@ export function BotCreateMenu({ env, labeled = false }: { env: EnvironmentId; la
     <Menu>
       <MenuTrigger
         render={
-          <Button size={labeled ? "sm" : "icon-xs"} variant={labeled ? "outline" : "ghost"} />
+          <Button size={labeled ? "sm" : "icon-xs"} variant={labeled ? "outline" : "ghost-muted"} />
         }
         aria-label={gt("Bot actions")}
       >
