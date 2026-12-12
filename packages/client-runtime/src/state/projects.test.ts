@@ -13,6 +13,27 @@ describe("isScratchProject", () => {
     },
   );
 
+  it.each([
+    "/Users/dev/.bottega/scratch/",
+    "C:\\Users\\Dev\\.BOTTEGA\\Scratch\\",
+    "/home/dev/.t3/scratch",
+    "/home/dev/.t3-showai/scratch",
+    "/home/dev/.t3-chunqiu/scratch",
+  ])("recognises a managed scratch root before config arrives (%s)", (workspaceRoot) => {
+    expect(isScratchProject({ title: "No project", workspaceRoot }, null)).toBe(true);
+    expect(isScratchProject({ title: "Notes", workspaceRoot }, null)).toBe(false);
+  });
+
+  it("does not promote ordinary projects or folders inside scratch", () => {
+    for (const workspaceRoot of [
+      "/repo/scratch",
+      "/repo/.bottega/scratch/thread",
+      "/repo/.bottega/scratch-copy",
+    ]) {
+      expect(isScratchProject({ title: "No project", workspaceRoot }, undefined)).toBe(false);
+    }
+  });
+
   it("recognises a migrated scratch project alongside the current scratch root", () => {
     const scratchWorkspaceRoot = "/Users/dev/.t3-chunqiu/scratch";
     expect(

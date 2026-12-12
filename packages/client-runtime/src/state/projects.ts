@@ -153,9 +153,9 @@ export function isScratchProject(
     project.isScratch === true ||
     (scratchWorkspaceRoot != null &&
       findProjectByPath([project], scratchWorkspaceRoot) !== undefined) ||
-    // Migration keeps the old scratch path so existing threads can still use their files.
+    // Cached projects can precede server config. Migrated threads also keep their original roots.
     (project.title === "No project" &&
-      /[/\\]\.t3(?:-showai|-chunqiu)?[/\\]scratch$/.test(
+      /[/\\]\.(?:bottega|t3(?:-showai|-chunqiu)?)[/\\]scratch$/.test(
         normalizeProjectPathForComparison(project.workspaceRoot),
       ))
   );

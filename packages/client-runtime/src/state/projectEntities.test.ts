@@ -5,6 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import { createEnvironmentProjectAtoms } from "./projectEntities.ts";
+import { buildProjectGroups } from "./projectGrouping.ts";
+import { groupSidebarThreadsByProject } from "./sidebarPresentation.ts";
 import { v2Project, v2ShellSnapshot } from "./orchestrationV2TestFixtures.ts";
 
 const environmentId = EnvironmentId.make("local");
@@ -55,6 +57,60 @@ function makeHarness(withConfig = true) {
 }
 
 describe("project scratch identity", () => {
+  it("keeps active scratch threads above project folders while remote config reconnects", () => {
+    const { registry, projects, configAtom, snapshotAtom } = makeHarness();
+    try {
+      const remoteRoot = "/Users/dev/.bottega/scratch";
+      for (const [id, root] of [
+        [environmentId, "/home/dev/.t3/scratch"],
+        [remoteEnvironmentId, remoteRoot],
+      ] as const) {
+        const snapshot = registry.get(snapshotAtom(id));
+        registry.set(snapshotAtom(id), {
+          ...snapshot,
+          projects: snapshot.projects.map((project) =>
+            project.id === v2Project.id ? { ...project, workspaceRoot: root } : project,
+          ),
+        });
+      }
+      const pinned = { environmentId, projectId: v2Project.id, id: "pinned" };
+      const active = { environmentId: remoteEnvironmentId, projectId: v2Project.id, id: "active" };
+      const older = { ...active, id: "older" };
+      const ordinary = { ...active, projectId: ProjectId.make("ordinary") };
+      const initial = registry.get(projects.projectsAtom);
+      const groups = buildProjectGroups({
+        projects: initial,
+        groupScratchProjects: true,
+        settings: { sidebarProjectGroupingMode: "repository", sidebarProjectGroupingOverrides: {} },
+      }).map(({ representative, memberProjectRefs }) => ({
+        isScratch: representative.isScratch,
+        memberProjectRefs,
+      }));
+      const result = groupSidebarThreadsByProject({
+        groups,
+        pinnedThreads: [pinned],
+        activeThreads: [active, older, ordinary],
+        isActive: (row) => row !== older,
+        keepEmpty: () => false,
+      });
+      expect(result.rootPinnedThreads).toEqual([pinned]);
+      expect(result.rootActiveThreads).toEqual([active]);
+      expect(result.folders.map((folder) => folder.threads)).toEqual([[ordinary], [older]]);
+      expect(groups.filter((group) => group.isScratch)).toHaveLength(1);
+      for (const config of [
+        { scratchWorkspaceRoot: remoteRoot },
+        null,
+        {},
+        { scratchWorkspaceRoot: remoteRoot },
+      ]) {
+        registry.set(configAtom(remoteEnvironmentId), config);
+        expect(registry.get(projects.projectsAtom)).toBe(initial);
+      }
+    } finally {
+      registry.dispose();
+    }
+  });
+
   it("waits for enabled project configs and ignores a disabled environment with no config", () => {
     const { registry, projects, configAtom, catalogValueAtom } = makeHarness();
     try {

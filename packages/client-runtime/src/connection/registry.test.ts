@@ -2189,6 +2189,35 @@ describe("EnvironmentRegistry routes", () => {
     }),
   );
 
+  it.effect("persists a server rename across routes without changing other environments", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET, RELAY_TARGET, BEARER_TARGET],
+        [LAN_PROFILE, BEARER_PROFILE],
+        [
+          [LAN_TARGET.connectionId, BEARER_CREDENTIAL],
+          [BEARER_TARGET.connectionId, BEARER_CREDENTIAL],
+        ],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const id = LAN_TARGET.environmentId;
+        const label = "Studio laptop";
+        const entry = Option.getOrThrow(yield* registry.followServerLabel(id, label));
+        const expected = [
+          new BearerConnectionTarget({ ...LAN_TARGET, label }),
+          new RelayConnectionTarget({ ...RELAY_TARGET, label }),
+        ];
+        expect(connectionRoutes(entry).map((route) => route.target)).toEqual(expected);
+        const saved = yield* Ref.get(harness.storedTargets);
+        expect(routesOf(saved, id)).toEqual(expected);
+        expect(routesOf(saved, BEARER_TARGET.environmentId)).toEqual([BEARER_TARGET]);
+        expect(Option.isNone(yield* registry.followServerLabel(id, label))).toBe(true);
+        expect(yield* Ref.get(harness.storedTargets)).toBe(saved);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
   it.effect("re-pairing the same address replaces that route rather than adding another", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness(
