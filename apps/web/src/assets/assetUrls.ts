@@ -5,15 +5,20 @@ import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
+  isAssetUrlRefused,
   makeRevisionedAssetUrlFamily,
   resolveAssetUrl,
+  retainShownAssetUrl,
+  type ShownAssetUrl,
 } from "@renaissancemind/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@renaissancemind/client-runtime/state/runtime";
 import { AssetResource, EnvironmentId } from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useState } from "react";
 
 import { assetEnvironment } from "~/state/assets";
 import { useFilesystemReadAccess } from "~/state/filesystem";
+import { useEnvironmentPresentation } from "~/state/presentation";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
@@ -52,6 +57,28 @@ export function useAssetUrlState(
     ),
     ...(result.waiting ? { waiting: true } : {}),
   };
+}
+
+/**
+ * `state` for an image shown in place: once resolved, the URL stays through a dropped
+ * connection, so the loaded image stays on screen until the host refuses it.
+ */
+export function useShownImageAssetUrlState(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+  state: AssetUrlState,
+): AssetUrlState {
+  const connectionPhase = useEnvironmentPresentation(environmentId).presentation?.connection.phase;
+  const key = JSON.stringify([environmentId, resource]);
+  const [shown, setShown] = useState<ShownAssetUrl | null>(null);
+  const next = retainShownAssetUrl(
+    shown,
+    key,
+    state,
+    isAssetUrlRefused(state, connectionPhase, state.waiting === true),
+  );
+  if (next !== shown) setShown(next);
+  return state._tag === "Success" ? state : (next?.state ?? state);
 }
 
 export function useAssetUrlRefresh(

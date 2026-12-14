@@ -92,7 +92,7 @@ vi.mock("../../components/ui/NativePresentation", () => ({
   PresentationSource: harness.Passthrough,
 }));
 vi.mock("../../state/mediaActions", () => ({ useMediaActions: () => ({ actions: [] }) }));
-vi.mock("../../state/assets", () => ({ useAssetUrlState: vi.fn() }));
+vi.mock("../../state/assets", () => ({ useImageAssetUrlState: vi.fn() }));
 
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId } from "@renaissancemind/contracts";
@@ -102,7 +102,7 @@ import { parse } from "react-native-svg";
 
 import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal.types";
-import { useAssetUrlState } from "../../state/assets";
+import { useImageAssetUrlState } from "../../state/assets";
 import {
   MarkdownImageAvailableWidthContext,
   ThreadMarkdownImage,
@@ -122,7 +122,7 @@ it("keeps the tapped workspace image fragment on its gallery page", async () => 
     resource: { ...resource, path: "/repo/./blue.png" },
   } as const;
   const openPreview = vi.fn<(source: FilePreviewSource) => void>();
-  vi.mocked(useAssetUrlState).mockReturnValueOnce({
+  vi.mocked(useImageAssetUrlState).mockReturnValueOnce({
     _tag: "Success",
     url: "https://example.test/red.png",
     expiresAt: 0,

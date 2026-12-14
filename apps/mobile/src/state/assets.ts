@@ -8,12 +8,15 @@ import {
   createProjectFaviconUrlAtomFamily,
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
+  retainShownAssetUrl,
+  type ShownAssetUrl,
 } from "@renaissancemind/client-runtime/state/assets";
 import {
   executeAtomQuery,
   squashAtomCommandFailure,
 } from "@renaissancemind/client-runtime/state/runtime";
 import { msg, useMessages } from "gt-react-native";
+import { useState } from "react";
 import { m } from "../i18n/messages";
 import {
   AuthOrchestrationReadScope,
@@ -65,6 +68,37 @@ export function useAssetUrlState(
   resource: AssetResource | null,
   revision?: string | null,
 ): AssetUrlState {
+  return useDerivedAssetUrlState(environmentId, resource, revision, true);
+}
+
+/**
+ * {@link useAssetUrlState} for an image shown in place: once resolved, the URL stays through a
+ * dropped connection, so the loaded image stays on screen until the host refuses it.
+ */
+export function useImageAssetUrlState(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+  revision?: string | null,
+): AssetUrlState {
+  const state = useDerivedAssetUrlState(environmentId, resource, revision, false);
+  const key = JSON.stringify([environmentId, resource]);
+  const [shown, setShown] = useState<ShownAssetUrl | null>(null);
+  const next = retainShownAssetUrl(
+    shown,
+    key,
+    state,
+    state._tag === "Failure" && state.reason !== "disconnected",
+  );
+  if (next !== shown) setShown(next);
+  return state._tag === "Success" ? state : (next?.state ?? state);
+}
+
+function useDerivedAssetUrlState(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+  revision: string | null | undefined,
+  requiresConnection: boolean,
+): AssetUrlState {
   const fileAccessSession = useEnvironmentQuery(
     environmentId === null ? null : environmentSession.sessionStateAtom(environmentId),
   );
@@ -97,6 +131,7 @@ export function useAssetUrlState(
     );
   return deriveAssetUrlState({
     connectionPhase,
+    requiresConnection,
     shared: shared._tag === "Failure" && result.waiting ? { _tag: "Loading" } : shared,
   });
 }

@@ -23,7 +23,7 @@ import { MediaActionsMenu } from "../../components/MediaActionsMenu";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { useMediaActions } from "../../state/mediaActions";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
-import { useAssetUrlState } from "../../state/assets";
+import { useImageAssetUrlState } from "../../state/assets";
 import { WorkspaceMutationIdContext } from "./workspaceMutationIdContext";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { assetContentCacheKey } from "../../lib/assetImageSource";
@@ -292,7 +292,7 @@ export function ThreadMarkdownImage(props: {
   const gt = useGT();
   const withGallery = useFilePreviewGallery();
   const workspaceMutationId = useContext(WorkspaceMutationIdContext);
-  const assetUrl = useAssetUrlState(
+  const assetUrl = useImageAssetUrlState(
     props.environmentId,
     props.resource,
     props.revision ?? (props.resource._tag === "media-file" ? workspaceMutationId : undefined),

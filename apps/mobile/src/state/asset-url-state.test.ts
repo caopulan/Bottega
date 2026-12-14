@@ -28,9 +28,18 @@ describe("deriveAssetUrlState", () => {
     }
   });
 
-  it("does not hand out a resolved URL for a disconnected environment", () => {
+  // regression: #54948 an image that already loaded stays visible while the connection drops
+  it("keeps an already-resolved asset URL while the environment is reconnecting or offline", () => {
+    const shared = SUCCESS;
+    for (const connectionPhase of ["offline", "reconnecting"] as const) {
+      expect(deriveAssetUrlState({ connectionPhase, shared })).toEqual(shared);
+    }
+  });
+
+  it("reports disconnected to readers that fetch from the URL on demand", () => {
+    const shared = { _tag: "Success", url: "https://host.example/clip.mp4", expiresAt: 1 } as const;
     for (const connectionPhase of ["offline", "reconnecting", "error"] as const) {
-      expect(deriveAssetUrlState({ connectionPhase, shared: SUCCESS })).toEqual({
+      expect(deriveAssetUrlState({ connectionPhase, shared, requiresConnection: true })).toEqual({
         _tag: "Failure",
         reason: "disconnected",
       });
