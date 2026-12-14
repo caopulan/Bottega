@@ -315,6 +315,24 @@ describe("threadListV2RowAccessibilityLabel", () => {
 });
 
 describe("resolveThreadListV2SwipeActions", () => {
+  it("lets archive replace settle without overriding wake or restore", () => {
+    const input = {
+      variant: "card",
+      settlementSupported: true,
+      snoozeSupported: true,
+      snoozable: true,
+    } as const;
+    expect(resolveThreadListV2SwipeActions(input).primary).toBe("settle");
+    const archive = { ...input, archiveActive: true };
+    expect(resolveThreadListV2SwipeActions(archive)).toEqual({
+      primary: "archive",
+      secondary: "snooze",
+    });
+    expect(resolveThreadListV2SwipeActions({ ...archive, snoozed: true }).primary).toBe("unsnooze");
+    expect(resolveThreadListV2SwipeActions({ ...archive, variant: "slim" }).primary).toBe(
+      "unsettle",
+    );
+  });
   it("uses archive instead of settle for a pinned thread's primary swipe, while keeping unsettle on legacy settled pins", () => {
     expect(
       resolveThreadListV2SwipeActions({

@@ -68,19 +68,11 @@ const sourceLabels = {
   compaction: msg("Compaction summary"),
 } satisfies Record<OrchestrationV2ContextSources["sources"][number]["kind"], string>;
 
-export function presentContextDetails(
-  context: ReturnType<typeof activeThreadContext>,
-  providers: ReadonlyArray<ServerProvider>,
-  nextProvider: ProviderInstanceId | null,
-  saved: OrchestrationV2ContextSources | null,
+export function contextTokenRows(
+  usage: ReturnType<typeof activeThreadContext>["usage"],
   locale: string,
   m: MFunctionType = mFallback,
 ) {
-  function providerName(id: ProviderInstanceId) {
-    const provider = providers.find((entry) => entry.instanceId === id);
-    return provider ? resolveProviderInstanceDisplayName(provider) : id;
-  }
-  const usage = context.usage;
   const lastSample =
     usage?.lastUsedTokens != null ||
     usage?.lastInputTokens != null ||
@@ -88,7 +80,7 @@ export function presentContextDetails(
   const input = lastSample ? usage?.lastInputTokens : usage?.inputTokens;
   const output = lastSample ? usage?.lastOutputTokens : usage?.outputTokens;
   const number = new Intl.NumberFormat(locale);
-  const usageRows = [
+  return [
     { label: msg("Input tokens"), value: input, subset: false },
     {
       label: input == null ? msg("Cached input tokens") : msg("Of which cached"),
@@ -106,6 +98,23 @@ export function presentContextDetails(
       ? []
       : [{ label: m(row.label), value: number.format(row.value), subset: row.subset }],
   );
+}
+
+export function presentContextDetails(
+  context: ReturnType<typeof activeThreadContext>,
+  providers: ReadonlyArray<ServerProvider>,
+  nextProvider: ProviderInstanceId | null,
+  saved: OrchestrationV2ContextSources | null,
+  locale: string,
+  m: MFunctionType = mFallback,
+) {
+  function providerName(id: ProviderInstanceId) {
+    const provider = providers.find((entry) => entry.instanceId === id);
+    return provider ? resolveProviderInstanceDisplayName(provider) : id;
+  }
+  const usage = context.usage;
+  const number = new Intl.NumberFormat(locale);
+  const usageRows = contextTokenRows(usage, locale, m);
   const sources = saved?.providerThreadId === context.thread?.id ? saved : null;
   const handoff = sources?.lastHandoff;
   return {

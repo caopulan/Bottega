@@ -47,6 +47,7 @@ export function useThreadListV2ShelfPreferences() {
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    threadSwipeMode: loaded ? (preferencesResult.value.threadSwipeMode ?? "default") : "off",
     workingShelfExpanded,
     toggleSettledShelf,
     toggleSnoozedShelf,

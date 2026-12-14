@@ -423,6 +423,7 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    threadSwipeMode,
     workingShelfExpanded,
     toggleSettledShelf,
     toggleSnoozedShelf,
@@ -766,6 +767,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onSelectThread={selectThread}
         onOpenThreadPullRequests={handleOpenThreadPullRequests}
         onDeleteThread={handleDeleteThread}
+        threadSwipeMode={threadSwipeMode}
         onArchiveThread={props.onArchiveThread}
         onRenameThread={handleRenameThread}
         onRegenerateThreadTitle={handleRegenerateThreadTitle}
@@ -835,6 +837,7 @@ export function HomeScreen(props: HomeScreenProps) {
     selectionMode,
     selectedThreadKeys,
     threadSearchMatchByKey,
+    threadSwipeMode,
     workingShelfEnabled,
   };
 

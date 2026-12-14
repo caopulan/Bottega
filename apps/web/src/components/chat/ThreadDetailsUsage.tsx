@@ -21,7 +21,10 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import type { activeThreadContext } from "@renaissancemind/client-runtime/state/context-details";
+import {
+  type activeThreadContext,
+  contextTokenRows,
+} from "@renaissancemind/client-runtime/state/context-details";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
@@ -168,6 +171,14 @@ export function ThreadDetailsContext(
                   })}
                 </span>
               ) : null}
+              {contextTokenRows(usage, locale, m).map((row) => (
+                <span
+                  key={row.label}
+                  className={row.subset ? "ps-2 text-muted-foreground" : undefined}
+                >
+                  {row.label} · {row.value}
+                </span>
+              ))}
               {threshold !== null ? (
                 <span>{formatContextWindowCompactionMessage(threshold, m)}</span>
               ) : null}

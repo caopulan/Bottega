@@ -46,6 +46,9 @@ export function SettingsProjectGroupingRouteScreen() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
+  const swipeMode = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.threadSwipeMode ?? "default")
+    : null;
   const selectedMode = AsyncResult.isSuccess(preferencesResult)
     ? resolveMobileProjectGroupingSettings(preferencesResult.value).sidebarProjectGroupingMode
     : null;
@@ -76,6 +79,26 @@ export function SettingsProjectGroupingRouteScreen() {
           ))}
         </SettingsSection>
         <WorkingSectionSettings />
+        <SettingsSection title={gt("Swipe actions")}>
+          {(
+            [
+              ["default", gt("Default")],
+              ["archive", gt("Archive active threads instead of settling them")],
+              ["off", gt("Off")],
+            ] as const
+          ).map(([mode, label], index) => (
+            <SettingsChoiceRow
+              key={mode}
+              label={label}
+              selected={swipeMode === mode}
+              separated={index > 0}
+              disabled={!preferencesReady}
+              onPress={() => {
+                void savePreferences({ threadSwipeMode: mode });
+              }}
+            />
+          ))}
+        </SettingsSection>
         <NewThreadSettingsSection />
       </ScrollView>
     </SettingsScreen>

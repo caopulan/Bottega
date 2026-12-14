@@ -307,6 +307,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    threadSwipeMode,
     workingShelfExpanded,
     toggleSettledShelf,
     toggleSnoozedShelf,
@@ -517,6 +518,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listEnvironments,
     rowPermissionsByEnvironmentId,
     threadSearchMatchByKey,
+    threadSwipeMode,
     workingShelfEnabled,
   };
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
@@ -691,6 +693,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onSelectThread={handleSelectThread}
             onOpenThreadPullRequests={handleOpenThreadPullRequests}
             onDeleteThread={confirmDeleteThread}
+            threadSwipeMode={threadSwipeMode}
             onArchiveThread={archiveThread}
             onRenameThread={renameThread}
             onRegenerateThreadTitle={regenerateThreadTitle}

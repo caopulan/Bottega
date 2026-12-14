@@ -192,6 +192,7 @@ export interface Preferences {
   readonly externalSyncOverrides?: Readonly<Record<string, boolean>>;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly workingShelfEnabled?: boolean;
+  readonly threadSwipeMode?: "default" | "archive" | "off";
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -293,6 +294,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     externalSyncOverrides?: Readonly<Record<string, boolean>>;
     toolCallVisibility?: ToolCallVisibility;
     workingShelfEnabled?: boolean;
+    threadSwipeMode?: "default" | "archive" | "off";
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -474,6 +476,13 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (isToolCallVisibility(parsed.toolCallVisibility)) {
     preferences.toolCallVisibility = parsed.toolCallVisibility;
+  }
+  if (
+    parsed.threadSwipeMode === "default" ||
+    parsed.threadSwipeMode === "archive" ||
+    parsed.threadSwipeMode === "off"
+  ) {
+    preferences.threadSwipeMode = parsed.threadSwipeMode;
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;

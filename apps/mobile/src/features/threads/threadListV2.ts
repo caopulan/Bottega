@@ -154,6 +154,7 @@ export function resolveThreadListV2SnoozeMenuSelection(input: {
 }
 
 export function resolveThreadListV2SwipeActions(input: {
+  readonly archiveActive?: boolean;
   readonly variant: "card" | "slim";
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
@@ -170,7 +171,7 @@ export function resolveThreadListV2SwipeActions(input: {
   const primary = input.settlementSupported
     ? input.variant === "slim"
       ? "unsettle"
-      : input.pinned === true
+      : input.pinned === true || input.archiveActive === true
         ? "archive"
         : "settle"
     : "archive";
