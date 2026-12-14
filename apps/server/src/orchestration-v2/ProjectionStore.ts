@@ -10409,13 +10409,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
       options: ShellSnapshotOptions | undefined,
     ) {
+      const worktreePath = options?.worktreePath;
       const worktreeKey =
-        options?.worktreePath === undefined
-          ? undefined
-          : normalizeProjectPathForComparison(options.worktreePath);
+        worktreePath === undefined ? undefined : normalizeProjectPathForComparison(worktreePath);
       const targetThreadRows = (yield* selectShellThreadRows(undefined, options)).filter(
         (row) =>
-          worktreeKey === undefined ||
+          worktreePath === undefined ||
           (row.worktree_path !== null &&
             normalizeProjectPathForComparison(row.worktree_path) === worktreeKey),
       );

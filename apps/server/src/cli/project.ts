@@ -10,7 +10,7 @@ import {
 import { expandHomePath } from "@renaissancemind/provider-core/server/pathExpansion";
 import { splitsSurrogatePair } from "@renaissancemind/shared/assistantCitations";
 import * as HostProcess from "@renaissancemind/shared/HostProcess";
-import { normalizeProjectPathForComparison } from "@renaissancemind/shared/path";
+import { normalizeFileMetadataPath } from "@renaissancemind/shared/path";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -156,6 +156,15 @@ export class ProjectTooManyTrackedFoldersError extends Schema.TaggedError<Projec
   }
 }
 
+export class ProjectPathTrailingWhitespaceError extends Schema.TaggedError<ProjectPathTrailingWhitespaceError>()(
+  "ProjectPathTrailingWhitespaceError",
+  { operation: Schema.Literal("resolveProjectPath") },
+) {
+  override get message(): string {
+    return "Project paths cannot end in whitespace. Rename the folder before adding it.";
+  }
+}
+
 export const ProjectCommandError = Schema.Union([
   ProjectCommandIdGenerationError,
   ProjectLiveServerDeclaredResponseError,
@@ -165,6 +174,7 @@ export const ProjectCommandError = Schema.Union([
   ProjectNotFoundError,
   ProjectAlreadyExistsError,
   ProjectTooManyTrackedFoldersError,
+  ProjectPathTrailingWhitespaceError,
 ]);
 export type ProjectCommandError = typeof ProjectCommandError.Type;
 
@@ -223,7 +233,23 @@ const normalizeWorkspaceRootForProjectCommand = Effect.fn(
   "normalizeWorkspaceRootForProjectCommand",
 )(function* (workspaceRoot: string) {
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
-  return yield* workspacePaths.normalizeWorkspaceRoot(workspaceRoot);
+  let input = workspaceRoot;
+  if (input !== input.trimStart()) {
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+    if (path.parse(expandHomePath(input.trim(), home)).root !== "") {
+      input = input.trimStart();
+    }
+  }
+  // Windows drops trailing spaces from file names; POSIX keeps them, so "ws " is a sibling of "ws".
+  if (yield* HostProcess.isWindows) {
+    input = input.trimEnd();
+  }
+  const path = yield* Path.Path;
+  const resolved = path.resolve(expandHomePath(input, yield* HostProcess.HomeDirectory));
+  if (resolved !== resolved.trimEnd())
+    return yield* new ProjectPathTrailingWhitespaceError({ operation: "resolveProjectPath" });
+  return yield* workspacePaths.normalizeWorkspaceRoot(resolved);
 });
 
 // An exact match wins; otherwise Windows paths match in any letter case, as the server does.
@@ -234,8 +260,7 @@ const findByWorkspaceRoot = <P extends { readonly workspaceRoot: string }>(
   projects.find((project) => project.workspaceRoot === workspaceRoot) ??
   projects.find(
     (project) =>
-      normalizeProjectPathForComparison(project.workspaceRoot) ===
-      normalizeProjectPathForComparison(workspaceRoot),
+      normalizeFileMetadataPath(project.workspaceRoot) === normalizeFileMetadataPath(workspaceRoot),
   );
 
 const resolveProjectTitle = Effect.fn("resolveProjectTitle")(function* (
@@ -280,15 +305,16 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
     } satisfies ProjectMutationTarget;
   }
 
-  const normalizedWorkspaceRootResult = yield* Effect.result(
-    normalizeWorkspaceRootForProjectCommand(trimmedIdentifier),
-  );
-  // A stored workspace path still identifies its project after the directory is gone, so a
-  // relative or trailing-slash path resolves the same way it would while the directory exists.
-  const normalizedWorkspaceRoot =
-    normalizedWorkspaceRootResult._tag === "Success"
-      ? normalizedWorkspaceRootResult.success
-      : normalizedWorkspaceRootResult.failure.normalizedWorkspaceRoot;
+  // An absent directory still identifies its project, but a different physical path never does.
+  const result = yield* Effect.result(normalizeWorkspaceRootForProjectCommand(input.identifier));
+  let normalizedWorkspaceRoot: string;
+  if (result._tag === "Failure") {
+    const failure = result.failure;
+    if (failure._tag === "ProjectPathTrailingWhitespaceError") return yield* failure;
+    normalizedWorkspaceRoot = failure.normalizedWorkspaceRoot;
+  } else {
+    normalizedWorkspaceRoot = result.success;
+  }
 
   const exactWorkspaceMatch = findByWorkspaceRoot(activeProjects, normalizedWorkspaceRoot);
 
@@ -296,12 +322,10 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
   if (!resolved) {
     return yield* new ProjectNotFoundError({
       operation: "resolveProjectTarget",
-      identifier: trimmedIdentifier,
+      identifier: input.identifier,
       activeProjectCount: activeProjects.length,
       normalizedWorkspaceRoot,
-      ...(normalizedWorkspaceRootResult._tag === "Failure"
-        ? { cause: normalizedWorkspaceRootResult.failure }
-        : {}),
+      ...(result._tag === "Failure" ? { cause: result.failure } : {}),
     });
   }
 

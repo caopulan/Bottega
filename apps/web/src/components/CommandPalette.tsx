@@ -198,6 +198,7 @@ import {
   isExplicitRelativeProjectPath,
   isFilesystemBrowseQuery,
   isScratchProject,
+  isUnrepresentablePickedProjectPath,
   isUnsupportedWindowsProjectPath,
   resolveProjectPathForDispatch,
 } from "@renaissancemind/client-runtime/state/projects";
@@ -2327,9 +2328,22 @@ function OpenCommandPaletteDialog(props: {
   const handleAddProjectForEnvironment = async (input: {
     readonly environmentId: EnvironmentId;
     readonly rawCwd: string;
+    readonly picked?: boolean;
     readonly platform: string;
     readonly currentProjectCwd: string | null;
   }) => {
+    if (input.picked && isUnrepresentablePickedProjectPath(input.rawCwd, input.platform)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Failed to add project"),
+          description: gt(
+            "This folder's name ends in whitespace, which project paths cannot keep. Rename the folder, then choose it again.",
+          ),
+        }),
+      );
+      return;
+    }
     const environment = environments.find(
       (candidate) => candidate.environmentId === input.environmentId,
     );
@@ -2507,7 +2521,7 @@ function OpenCommandPaletteDialog(props: {
     setOpen(false);
   };
 
-  const submitBrowseFolder = async (rawCwd: string) => {
+  const submitBrowseFolder = async (rawCwd: string, picked = false) => {
     if (!browseEnvironmentId) return;
     if (workspaceFolder !== null) {
       if (
@@ -2565,6 +2579,7 @@ function OpenCommandPaletteDialog(props: {
     await handleAddProjectForEnvironment({
       environmentId: browseEnvironmentId,
       rawCwd,
+      picked,
       platform: browseEnvironmentPlatform,
       currentProjectCwd: currentProjectCwdForBrowse,
     });
@@ -3422,7 +3437,7 @@ function OpenCommandPaletteDialog(props: {
         if (selection.environmentId !== workspaceFolder.thread.environmentId) {
           setWorkspaceFolderError(gt("Choose a folder on the thread's machine."));
         } else {
-          await submitBrowseFolder(selection.linuxPath);
+          await submitBrowseFolder(selection.linuxPath, true);
         }
         return;
       }
@@ -3449,6 +3464,7 @@ function OpenCommandPaletteDialog(props: {
       await handleAddProjectForEnvironment({
         environmentId: selection.environmentId,
         rawCwd: selection.linuxPath,
+        picked: true,
         platform: "Linux",
         currentProjectCwd: null,
       });
@@ -3464,7 +3480,7 @@ function OpenCommandPaletteDialog(props: {
       );
       return;
     }
-    await submitBrowseFolder(pickedPath);
+    await submitBrowseFolder(pickedPath, true);
   };
 
   const handleOpenProjectFromFileManager = async () => {

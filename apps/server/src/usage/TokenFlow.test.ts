@@ -301,6 +301,167 @@ describe("Token Flow reports", () => {
 
 describe("Token Flow lifecycle", () => {
   it.effect(
+    "uses a scoped manager without enabling collection and only exchanges public request IDs",
+    () => {
+      const id = "btg_" + "a".repeat(22);
+      const secret = "tu_btg_" + "s".repeat(43);
+      const requestId = "r".repeat(43);
+      const manager = { id, label: "Account", expiresAt: "2100-01-01T00:00:00Z" };
+      let approved = false;
+      let disconnected = false;
+      const cli = cliLayer({
+        request: (server, endpoint, { body, bearer }) =>
+          Effect.sync(() => {
+            assert.equal(server, TokenFlowCli.defaultServer);
+            if (endpoint === "/api/bottega/start") {
+              assert.deepEqual(body, { name: "Office" });
+              assert.equal(bearer, undefined);
+              return { id, secret };
+            }
+            assert.equal(bearer, secret);
+            if (endpoint === "/api/bottega/status")
+              return approved ? manager : { id, pending: true };
+            if (endpoint === "/api/bottega/devices") {
+              assert.deepEqual(body, { requests: [requestId] });
+              return { approved: [requestId] };
+            }
+            assert.equal(endpoint, "/api/bottega/disconnect");
+            disconnected = true;
+            return { ok: true };
+          }),
+      });
+      const layer = TokenFlow.layerService.pipe(
+        Layer.provide(cli),
+        Layer.provide(ServerEnvironment.layer),
+        Layer.provide(ServerSecretStore.layer),
+        Layer.provide(Settings.layerTest({ environmentName: "Office" })),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "tf-manager-" })),
+        Layer.provide(Sqlite.layerMemory),
+        Layer.provide(runtime),
+      );
+      return Effect.gen(function* () {
+        const service = yield* TokenFlow.TokenFlow;
+        assert.deepEqual(yield* service.manage({ action: "managerStatus" }), {});
+        const pending = {
+          pendingManagerId: id,
+          verificationUrl: TokenFlowCli.defaultServer + "/bottega/verify?code=" + id,
+        };
+        assert.deepEqual(yield* service.manage({ action: "managerLogin" }), pending);
+        assert.deepEqual(yield* service.manage({ action: "managerStatus" }), pending);
+        approved = true;
+        assert.deepEqual(yield* service.manage({ action: "managerStatus" }), { manager });
+        assert.equal(
+          (yield* Effect.flip(
+            service.manage({
+              action: "approveDevices",
+              managerId: "btg_" + "b".repeat(22),
+              requests: [requestId],
+            }),
+          )).stage,
+          "account",
+        );
+        assert.deepEqual(
+          yield* service.manage({ action: "approveDevices", managerId: id, requests: [requestId] }),
+          { approved: [requestId] },
+        );
+        assert.deepEqual(yield* service.manage({ action: "disconnectManager", managerId: id }), {});
+        assert.isTrue(disconnected);
+        assert.deepEqual(yield* service.manage({ action: "managerStatus" }), {});
+        assert.isFalse((yield* service.status).enabled);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "installs only on selection, retries a failed credential write and keeps existing logins",
+    () => {
+      const managerId = "btg_" + "a".repeat(22);
+      const requestId = "r".repeat(43);
+      let installed = false;
+      let polls = 0;
+      let attempts = 0;
+      let config: TokenFlowCli.State["config"] = null;
+      const cli = cliLayer({
+        installation: Effect.sync(() => ({
+          managed: installed,
+          compatible: installed,
+          version: installed ? "0.2.98" : null,
+        })),
+        install: Effect.sync(() => {
+          installed = true;
+        }),
+        state: Effect.sync(() => ({
+          config,
+          summary: null,
+          background: { checkedAt: "1970-01-01T00:00:00Z" },
+        })),
+        request: (_server, endpoint, { body, bearer }) =>
+          Effect.sync(() => {
+            assert.equal(bearer, undefined);
+            if (endpoint === "/api/device/start") {
+              assert.equal(body?.device_name, "Ubuntu");
+              assert.equal(body?.bottega_manager, managerId);
+              return {
+                device_code: "private",
+                request_id: requestId,
+                expires_at: "2100-01-01T00:00:00Z",
+              };
+            }
+            assert.equal(endpoint, "/api/device/poll");
+            assert.deepEqual(body, { device_code: "private" });
+            polls++;
+            return { status: "approved", device_id: "unique", token: "private-token" };
+          }),
+        invoke: (action, params) =>
+          Effect.gen(function* () {
+            assert.equal(action, "authorize");
+            assert.equal(params?.token, "private-token");
+            assert.equal(params?.deviceId, "unique");
+            if (++attempts === 1) return yield* new TokenFlowError({ stage: "cli" });
+            config = { deviceName: "Ubuntu", deviceToken: "private-token" };
+          }),
+      });
+      const layer = TokenFlow.layerService.pipe(
+        Layer.provide(cli),
+        Layer.provide(ServerEnvironment.layer),
+        Layer.provide(ServerSecretStore.layer),
+        Layer.provide(Settings.layerTest({ environmentName: "Ubuntu" })),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "tf-target-" })),
+        Layer.provide(Sqlite.layerMemory),
+        Layer.provide(runtime),
+      );
+      return Effect.gen(function* () {
+        const service = yield* TokenFlow.TokenFlow;
+        assert.isFalse((yield* service.status).managed);
+        const prepare = { action: "prepareDevice", managerId } as const;
+        const finish = { action: "finishDevice", requestId } as const;
+        assert.deepEqual(yield* service.manage(prepare), { requestId });
+        assert.isTrue(installed);
+        assert.isFalse((yield* service.status).enabled);
+        assert.equal(
+          (yield* Effect.flip(service.manage({ ...finish, requestId: "x".repeat(43) }))).stage,
+          "account",
+        );
+        assert.equal((yield* Effect.flip(service.manage(finish))).stage, "cli");
+        assert.deepEqual(yield* service.manage(prepare), { requestId });
+        assert.deepEqual(yield* service.manage(finish), {});
+        yield* TestClock.adjust("1 second");
+        assert.equal((yield* service.status).account, "device");
+        assert.deepEqual(yield* service.manage(prepare), { alreadyLinked: true });
+        assert.equal(polls, 1);
+        assert.equal(attempts, 2);
+        yield* service.manage({ action: "disable" });
+        assert.deepEqual(yield* service.manage(prepare), { alreadyLinked: true });
+        assert.isFalse((yield* service.status).enabled);
+        config = { apiToken: "external-key" };
+        assert.deepEqual(yield* service.manage(prepare), { alreadyLinked: true });
+        config = { serverUrl: "https://other.example" };
+        assert.equal((yield* Effect.flip(service.manage(prepare))).stage, "account");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
     "keeps device secrets on the server, reuses the active collector, and still allows a manual sync",
     () => {
       let config: NonNullable<TokenFlowCli.State["config"]> = { deviceName: "Lab" };
