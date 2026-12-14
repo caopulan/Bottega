@@ -1411,7 +1411,7 @@ it.effect("restarts the turn for an image when native steering takes text only",
 );
 
 it.effect.each(["complete", "stop-before-end"] as const)(
-  "starts a steer that missed the turn in its place on the saved next-turn selection: %s",
+  "starts a late steer on the next selection unless Stop held the queue: %s",
   (timing) =>
     Effect.gen(function* () {
       const { events, started, steered, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
@@ -1484,15 +1484,16 @@ it.effect.each(["complete", "stop-before-end"] as const)(
         yield* Fiber.join(settled);
         yield* worker.drain();
         if (timing === "stop-before-end") {
+          yield* orchestrator.resumeQueuedRuns;
+          yield* worker.drain();
+          assert.equal(started.length, 1);
+          assert.deepEqual(steered, []);
           const queued = (yield* orchestrator.getThreadProjection(threadId)).runs
             .filter((run) => run.status === "queued")
             .toSorted((left, right) => (left.queuePosition ?? 0) - (right.queuePosition ?? 0));
           assert.deepEqual(
             queued.map((run) => [run.userMessageId, run.queueHeld === true]),
-            [
-              [MessageId.make("message:steer"), false],
-              [MessageId.make("message:queued-later"), false],
-            ],
+            [[MessageId.make("message:queued-later"), true]],
           );
           return;
         }
