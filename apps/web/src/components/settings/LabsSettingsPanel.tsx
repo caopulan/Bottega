@@ -6,6 +6,7 @@ import {
 import { T, useGT } from "gt-react";
 
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
+import { useThreadGroupsEnabled } from "../SidebarThreadGroups";
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
@@ -29,6 +30,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
+        <ThreadGroupsRow />
         <BoringSidebarRow />
         <LinkedEnvironmentsRow />
         <BotsRow />
@@ -39,6 +41,28 @@ export function LabsSettingsPanel() {
         <FastWorktreeCheckoutRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function ThreadGroupsRow() {
+  const searchableSetting = useSearchableSetting();
+  const [enabled, setEnabled] = useThreadGroupsEnabled();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("thread-groups")}
+      devicePreference
+      description={gt(
+        "Group threads across projects and machines in the sidebar. Groups are saved on this device and follow your filters.",
+      )}
+      control={
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) => setEnabled(checked)}
+          aria-label={gt("Thread groups")}
+        />
+      }
+    />
   );
 }
 
