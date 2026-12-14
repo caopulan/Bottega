@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-20T23:50:00Z",
+  "updatedAt": "2026-12-11T20:15:27Z",
   "compatibility": [
     {
       "driver": "codex",
@@ -134,6 +134,7 @@
   "currentModels": {
     "codex": [
       "gpt-6-astra",
+      "gpt-6.3-astra",
       "gpt-6.1-sol",
       "gpt-6-luna",
       "gpt-daybreak-blue-latest",
@@ -159,6 +160,7 @@
           "status": "current",
           "adapter": { "codex": { "minVersion": "0.153.0" } }
         },
+        { "slug": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "status": "current" },
         {
           "slug": "gpt-6-astra",
           "name": "GPT-6 Astra",

@@ -92,6 +92,17 @@ describe("applyCatalogDefault", () => {
     );
   });
 
+  it("keeps the provider default when only a custom entry has the requested slug", () => {
+    const models = [
+      model({ slug: "discovered", isDefault: true }),
+      model({ slug: "custom", isCustom: true }),
+    ];
+    assert.deepStrictEqual(
+      ModelCatalog.applyCatalogDefault(models, { models: [], defaultChatModel: "custom" }),
+      models,
+    );
+  });
+
   it("resolves the catalog default to a qualified discovered model", () => {
     const catalog: ModelCatalog.ProviderCatalog = {
       models: [],
