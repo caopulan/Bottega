@@ -233,7 +233,12 @@ import {
 } from "./ws.ts";
 
 const snapshotConfig = (fields: Partial<ServerConfig>) =>
-  ({ availableEditors: [], settings: {}, ...fields }) as unknown as ServerConfig;
+  ({
+    environment: { label: "Config test" },
+    availableEditors: [],
+    settings: {},
+    ...fields,
+  }) as unknown as ServerConfig;
 
 const settingsUpdated = (settings: object): ServerConfigStreamEvent => ({
   version: 1,
@@ -266,6 +271,7 @@ it.effect("resends late editors without rolling back updates already sent", () =
     assert.equal(first?.type, "settingsUpdated");
     assert.equal(second?.type, "snapshot");
     if (second?.type === "snapshot") {
+      assert.equal(second.config.environment.label, "Config test");
       assert.deepEqual(second.config.availableEditors, ["file-manager"]);
       assert.equal(second.config.shellRevealInFileManagerKind, "file-explorer");
       assert.deepEqual(second.config.settings, { enableProviderUpdateChecks: false } as never);
