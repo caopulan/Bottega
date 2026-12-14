@@ -241,6 +241,23 @@ export function formatHourShort(
   return formatHour(zonedHourFormat, instant, hour12);
 }
 
+export function formatUsageTimestamp(
+  instant: string,
+  timeZone: string | undefined,
+  hour12: boolean,
+  locale: string,
+): string {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return instant;
+  return dateTimeFormatter(formatLocale(locale), {
+    ...(timeZone === undefined ? {} : { timeZone }),
+    month: "short",
+    day: "numeric",
+    ...hourOptions(hour12),
+    minute: "2-digit",
+  }).format(date);
+}
+
 export function formatDateTimeShort(
   instant: string,
   timeZone?: string,

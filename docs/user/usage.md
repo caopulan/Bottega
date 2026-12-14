@@ -64,6 +64,37 @@ saved totals first, then updates them when Cursor's API responds.
 If recent work is missing or a new model shows no cost, refresh to rescan session history and
 update model pricing.
 
+## Use Token Flow
+
+Open **Settings → Token Flow** and choose the environment that runs your agents. Enable the existing
+CLI or choose **Install CLI and enable**. Installation needs Node.js 20 or newer and npm on that
+environment. Bottega keeps its own installation separate from your system CLI. The Token Flow
+desktop app is optional.
+
+Open **Usage → Token Flow** to see daily tokens, estimated cost, cache reads and output. The dates
+use the selected environment’s time zone. **Local** shows what the CLI collected there.
+**Account** shows the linked account across devices. These views can overlap, so keep their totals
+separate. Each uses Token Flow’s own sources and prices, which can differ from the other Usage tabs.
+
+**Projects** and **Sessions** cover local Codex history. Choose a project to see just its sessions.
+Bottega matches Codex session IDs to threads first, then checks the nearest enclosing project
+folder. A child session outside a project folder can inherit its parent thread’s project. Unmatched
+folders stay separate. Project paths and session names stay out of Token Flow cloud sync.
+
+If the CLI is already signed in, enabling the integration starts syncing. Otherwise you can use
+local reports or choose **Sign in to Token Flow**, approve the device in your browser and choose
+**Check approval**. Device sign-in keeps the Token Flow name in sync with the Bottega environment
+name. With an API key, Token Flow identifies the device by name, so Bottega leaves that name alone
+to avoid counting history twice.
+
+While the Bottega server runs, it checks for new usage every 10 minutes and defers to an active
+Token Flow collector. **Sync now** starts a collection immediately. Reports are cached for a minute.
+If a refresh fails, a cached report shows its last update time.
+
+**Pause automatic sync** and **Sign out** also affect the CLI and Token Flow app on this environment.
+**Disable integration** stops only Bottega’s collection. **Remove CLI** removes only the copy Bottega
+installed and keeps your login and data.
+
 ## Set custom model prices
 
 On web or desktop, open the environment dropdown on **Usage**, then choose **Model prices** to add,
@@ -242,8 +273,8 @@ expired readings for refresh.
 ## Keyboard shortcuts
 
 On web and desktop, open Usage from the command palette. While on Usage,
-press `C`, `T`, or `L` for Cost, Tokens, or Limits while not typing in a field.
+press `C`, `T`, `L`, or `F` for Cost, Tokens, Limits, or Token Flow while not typing in a field.
 Use `Ctrl+Shift+1/2/3/4` (`Cmd+Shift+1/2/3/4` on macOS) for the past
-24 hours, 7 days, 30 days, or 90 days. Period shortcuts do nothing on Limits.
+24 hours, 7 days, 30 days, or 90 days. Token Flow uses today for the first period. Period shortcuts do nothing on Limits.
 Press `Escape` to return to the previous page. Customize these shortcuts in
 **Settings → Keybindings**.

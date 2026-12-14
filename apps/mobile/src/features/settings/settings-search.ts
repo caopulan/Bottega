@@ -78,6 +78,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("microphone order", { $context: "settings search keyword" }),
     msg("bluetooth", { $context: "settings search keyword" }),
   ],
+  SettingsTokenFlow: [msg("usage dashboard CLI install sync tokens projects sessions")],
   SettingsScheduledTasks: [
     msg("automations", { $context: "settings search keyword" }),
     msg("schedule", { $context: "settings search keyword" }),

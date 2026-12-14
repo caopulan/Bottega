@@ -351,6 +351,13 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsEnvironments"),
       },
       {
+        key: "tokenFlow",
+        kind: "action",
+        title: gt("Token Flow"),
+        searchTerms: ["tokenflow", "usage", "sync", "CLI"],
+        run: () => openSettings(navigation, "SettingsUsage", { tab: "tokenFlow" }),
+      },
+      {
         key: "scheduledTasks",
         kind: "action",
         title: gt("Scheduled tasks"),

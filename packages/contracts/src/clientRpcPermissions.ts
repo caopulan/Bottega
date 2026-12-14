@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
   AuthAccessWriteScope,
+  AuthDiagnosticsReadScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
@@ -69,6 +70,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
+  [WS_METHODS.tokenFlowManage]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
@@ -177,6 +179,13 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.tokenFlowManage)
+    return [
+      AuthEnvironmentMaintainScope,
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+      AuthDiagnosticsReadScope,
+    ];
   if (method === WS_METHODS.projectsMutate && input !== undefined)
     return requiredScopesForProjectMutation(decodeSyncProjectMutation(input));
   if (method === WS_METHODS.serverUpdateSettings && input !== undefined) {

@@ -292,6 +292,7 @@ export const make = Effect.gen(function* () {
       environmentIcon: true,
       environmentAvatar: true,
       environmentName: true,
+      tokenFlow: true,
       projectCloneTracking: true,
       projectOrganization: true,
       projectCustomGroups: true,

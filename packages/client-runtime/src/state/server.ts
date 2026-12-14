@@ -1,3 +1,4 @@
+import { localizeTokenFlowError } from "./tokenFlow.ts";
 import {
   errorI18nMessage,
   type MarkedText,
@@ -1830,6 +1831,23 @@ export function createServerEnvironmentAtoms<R, E>(
     },
   });
 
+  const tokenFlowStatus = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:token-flow:status",
+    tag: WS_METHODS.tokenFlowStatus,
+    execute: (input) =>
+      request(WS_METHODS.tokenFlowStatus, input).pipe(Effect.mapError(localizeTokenFlowError)),
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 15_000,
+    idleTtlMs: 0,
+  });
+  const tokenFlowRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.map(tokenFlowStatus({ environmentId, input: {} }), (result) => {
+      const status = AsyncResult.getOrElse(result, () => null);
+      return status
+        ? [status.account, status.lastSyncAt, status.scannedAt, status.running].join(":")
+        : "";
+    }),
+  );
   const openClawDirectory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:openClaw.directory",
     tag: WS_METHODS.openClawDirectory,
@@ -2617,6 +2635,25 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) =>
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
+    }),
+    tokenFlowStatus,
+    tokenFlowReport: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:token-flow:report",
+      tag: WS_METHODS.tokenFlowReport,
+      execute: (input) =>
+        request(WS_METHODS.tokenFlowReport, input).pipe(Effect.mapError(localizeTokenFlowError)),
+      refreshTrigger: ({ environmentId }) => tokenFlowRevision(environmentId),
+      staleTimeMs: 30_000,
+      refreshIntervalMs: 60_000,
+      idleTtlMs: 0,
+    }),
+    manageTokenFlow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:token-flow:manage",
+      tag: WS_METHODS.tokenFlowManage,
+      execute: (input) =>
+        requestGuarded(WS_METHODS.tokenFlowManage, input).pipe(
+          Effect.mapError(localizeTokenFlowError),
+        ),
     }),
     refreshUsageRates: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-usage-rates",

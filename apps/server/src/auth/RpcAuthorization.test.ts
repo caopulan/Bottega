@@ -58,6 +58,30 @@ it("requires library access for ShowAI tabs and the regular preview grant to ope
 });
 
 describe("RPC authorization scopes", () => {
+  it("protects Token Flow usage, project details and CLI changes separately", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.tokenFlowStatus)).toBe(AuthDiagnosticsReadScope);
+    for (const view of ["local", "cloud"]) {
+      expect(
+        RpcAuthorization.requiredScopesForRpcCall(WS_METHODS.tokenFlowReport, { view }),
+      ).toEqual([AuthDiagnosticsReadScope]);
+    }
+    for (const view of ["projects", "sessions"]) {
+      expect(
+        RpcAuthorization.requiredScopesForRpcCall(WS_METHODS.tokenFlowReport, { view }),
+      ).toEqual([AuthDiagnosticsReadScope, AuthFilesystemReadScope, AuthOrchestrationReadScope]);
+    }
+    const manage = [
+      AuthEnvironmentMaintainScope,
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+      AuthDiagnosticsReadScope,
+    ];
+    expect(clientRpcRequiredScopes(WS_METHODS.tokenFlowManage, {})).toEqual(manage);
+    expect(
+      RpcAuthorization.requiredScopesForRpcCall(WS_METHODS.tokenFlowManage, { action: "enable" }),
+    ).toEqual(manage);
+  });
+
   it("requires source reads, local launch authority, and separate marker and temporary file write grants", () => {
     const projectId = ProjectId.make("external-sync-auth");
     for (const [method, payload, scopes] of [

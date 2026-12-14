@@ -24,6 +24,11 @@ afterEach(() => {
 });
 
 describe("Usage page preferences", () => {
+  it("keeps the Token Flow tab and its time range", () => {
+    saveUsagePagePreferences({ metric: "tokenFlow", windowDays: 90 });
+    expect(readUsagePagePreferences()).toEqual({ metric: "tokenFlow", windowDays: 90 });
+  });
+
   it("round-trips hidden providers and reads older saves without them", () => {
     saveUsagePagePreferences({ metric: "cost", windowDays: 7, hiddenProviders: ["codex", "kimi"] });
     expect(readUsagePagePreferences().hiddenProviders).toEqual(["codex", "kimi"]);

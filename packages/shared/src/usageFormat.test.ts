@@ -6,6 +6,7 @@ import {
   formatDateTimeShort,
   formatHourShort,
   formatTokens,
+  formatUsageTimestamp,
   makeWindow,
   usageSourceMessages,
 } from "./usageFormat.ts";
@@ -27,6 +28,12 @@ function malformedSource(count: number, overrides: Partial<UsageSource> = {}): U
     ...overrides,
   };
 }
+
+it("preserves minutes when displaying the last sync in the server time zone", () => {
+  expect(formatUsageTimestamp("2026-12-13T16:37:00.000Z", "Asia/Shanghai", false, "en")).toBe(
+    "Dec 14, 00:37",
+  );
+});
 
 describe("usage source messages", () => {
   it("combines different skipped-record counts into one warning", () => {

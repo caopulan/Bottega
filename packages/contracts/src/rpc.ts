@@ -443,6 +443,14 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
+import {
+  TokenFlowStatus,
+  TokenFlowReportInput,
+  TokenFlowReport,
+  TokenFlowCommand,
+  TokenFlowResult,
+  TokenFlowError,
+} from "./tokenFlow.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
   PrivatePushApnsConfigInput,
@@ -729,6 +737,9 @@ export const WS_METHODS = {
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
+  tokenFlowStatus: "tokenFlow.status",
+  tokenFlowReport: "tokenFlow.report",
+  tokenFlowManage: "tokenFlow.manage",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -1358,6 +1369,23 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const tokenFlowErrors = Schema.Union([EnvironmentAuthorizationError, TokenFlowError]);
+const WsTokenFlowStatusRpc = Rpc.make(WS_METHODS.tokenFlowStatus, {
+  payload: Schema.Struct({}),
+  success: TokenFlowStatus,
+  error: tokenFlowErrors,
+});
+const WsTokenFlowReportRpc = Rpc.make(WS_METHODS.tokenFlowReport, {
+  payload: TokenFlowReportInput,
+  success: TokenFlowReport,
+  error: tokenFlowErrors,
+});
+const WsTokenFlowManageRpc = Rpc.make(WS_METHODS.tokenFlowManage, {
+  payload: TokenFlowCommand,
+  success: TokenFlowResult,
+  error: tokenFlowErrors,
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -3023,6 +3051,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
+  WsTokenFlowStatusRpc,
+  WsTokenFlowReportRpc,
+  WsTokenFlowManageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

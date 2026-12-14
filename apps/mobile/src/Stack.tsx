@@ -115,6 +115,7 @@ import {
   SettingsSourceControlProviderRouteScreen,
 } from "./features/settings/SettingsSourceControlDetailRouteScreens";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
+import { SettingsTokenFlowRouteScreen } from "./features/settings/SettingsTokenFlowRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
@@ -144,7 +145,7 @@ import {
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitCards";
-import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
+import { SettingsUsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { OpenClawWorkspaceScreen } from "./features/bots/openclaw/OpenClawWorkspace";
 import { ThreadCollaborationSheet } from "./features/bots/collaboration/CollaborationRoomScreen";
 import { BotWorkspaceScreen } from "./features/bots/BotsScreen";
@@ -203,6 +204,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
+  SettingsTokenFlow: msg("Token Flow"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
@@ -380,6 +382,11 @@ const SETTINGS_SCREENS = {
     linking: "settings/follow-ups",
     options: settingsPage(),
   }),
+  SettingsTokenFlow: createNativeStackScreen({
+    screen: SettingsTokenFlowRouteScreen,
+    linking: "settings/token-flow",
+    options: settingsPage(),
+  }),
   SettingsScheduledTasks: createNativeStackScreen({
     screen: SettingsScheduledTasksRouteScreen,
     linking: "settings/scheduled-tasks",
@@ -436,7 +443,7 @@ const SETTINGS_SCREENS = {
     options: settingsPage(),
   }),
   SettingsUsage: createNativeStackScreen({
-    screen: UsageRouteScreen,
+    screen: SettingsUsageRouteScreen,
     linking: "settings/usage",
     options: settingsPage(),
   }),

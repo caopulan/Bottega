@@ -1,4 +1,5 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { TokenFlowPanel } from "./TokenFlowPanel";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import {
@@ -6,7 +7,12 @@ import {
   USAGE_CONTRACT_VERSION,
   type UsageProviderKind,
 } from "@renaissancemind/contracts";
-import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
+import {
+  type RouteProp,
+  type StaticScreenProps,
+  useIsFocused,
+  useRoute,
+} from "@react-navigation/native";
 import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
@@ -56,11 +62,12 @@ import { UsageLimitsSection } from "./UsageLimitCards";
 import type { UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
-type UsageView = UsageChartMetric | "limits";
+type UsageView = UsageChartMetric | "limits" | "tokenFlow";
 const VIEW_OPTIONS = [
   { value: "cost", label: msg("Cost", { $context: "usage view tab" }) },
   { value: "tokens", label: msg("Tokens", { $context: "usage view tab" }) },
   { value: "limits", label: msg("Limits", { $context: "usage view tab, subscription limits" }) },
+  { value: "tokenFlow", label: msg("Token Flow") },
 ] as const satisfies readonly { value: UsageView; label: string }[];
 
 const WINDOW_OPTIONS = [
@@ -98,31 +105,50 @@ export function UsageRouteScreen(props: { readonly workspace?: boolean }) {
   return <UsageScreen workspace={props.workspace} tabParam={route.params?.tab} />;
 }
 
+export function SettingsUsageRouteScreen({
+  route,
+}: StaticScreenProps<{ tab?: string; environmentId?: EnvironmentId } | undefined>) {
+  return (
+    <UsageScreen
+      key={route.params?.environmentId}
+      tabParam={route.params?.tab}
+      environmentId={route.params?.environmentId}
+    />
+  );
+}
+
+function initialUsageView(tab: string | undefined): UsageView {
+  return tab === "tokenFlow" ? "tokenFlow" : tab === "usage" ? "cost" : "limits";
+}
+
 function UsageScreen(props: {
+  readonly environmentId?: EnvironmentId | undefined;
   readonly workspace?: boolean;
   readonly tabParam: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
-  const windowOptions = WINDOW_OPTIONS.map((option) => ({
-    ...option,
-    label: m(option.label),
-    accessibilityLabel: m(option.accessibilityLabel),
-  }));
   const insets = useSafeAreaInsets();
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const [selection, setSelection] = useState(() => ({
     params: props.tabParam,
-    view: (props.tabParam === "usage" ? "cost" : "limits") as UsageView,
+    view: initialUsageView(props.tabParam),
   }));
   if (selection.params !== props.tabParam) {
     setSelection({
       params: props.tabParam,
-      view: props.tabParam === "usage" ? "cost" : "limits",
+      view: initialUsageView(props.tabParam),
     });
   }
   const { view } = selection;
+  const tokenFlow = view === "tokenFlow";
+  const windowOptions = WINDOW_OPTIONS.map((option) => ({
+    ...option,
+    label: tokenFlow && option.value === 1 ? gt("Today") : m(option.label),
+    accessibilityLabel:
+      tokenFlow && option.value === 1 ? gt("Today") : m(option.accessibilityLabel),
+  }));
   const setView = (view: UsageView) => setSelection({ params: props.tabParam, view });
   const [measuredWidth, setWidth] = useState(0);
   // A workspace pane knows its width in the render that resizes it; measuring lags a frame.
@@ -135,11 +161,13 @@ function UsageScreen(props: {
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
-    useState<ReadonlySet<EnvironmentId> | null>(null);
+    useState<ReadonlySet<EnvironmentId> | null>(() =>
+      props.environmentId ? new Set([props.environmentId]) : null,
+    );
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
-    !headerOnly,
+    !headerOnly && !tokenFlow,
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(
@@ -242,7 +270,9 @@ function UsageScreen(props: {
       ...environments.map((environment) => ({
         id: environment.environmentId,
         title: environment.label,
-        subtitle: usageEnvironmentStatus(environment, refreshingUsage, m),
+        subtitle: tokenFlow
+          ? (environment.error ?? "")
+          : usageEnvironmentStatus(environment, refreshingUsage, m),
         selected:
           selectedEnvironmentIds === null || selectedEnvironmentIds.has(environment.environmentId),
         onPress: () => selectEnvironment(environment.environmentId),
@@ -309,7 +339,35 @@ function UsageScreen(props: {
               entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
               className="gap-6"
             >
-              {showingLimits ? (
+              {tokenFlow ? (
+                <>
+                  {wide ? null : (
+                    <SegmentedControl
+                      options={windowOptions}
+                      selected={windowDays}
+                      onSelect={selectWindow}
+                      size="compact"
+                    />
+                  )}
+                  {!selectedEnvironments.length && (
+                    <Text className="text-foreground-muted">
+                      {gt("Select an environment to see usage.")}
+                    </Text>
+                  )}
+                  {isFocused &&
+                    selectedEnvironments.map((environment) => (
+                      <TokenFlowPanel
+                        key={environment.environmentId}
+                        environment={environment}
+                        days={
+                          windowDays === 1 || windowDays === 7 || windowDays === 90
+                            ? windowDays
+                            : 30
+                        }
+                      />
+                    ))}
+                </>
+              ) : showingLimits ? (
                 <UsageLimitsSection
                   now={limits.now}
                   failedLabels={limits.failedLabels}

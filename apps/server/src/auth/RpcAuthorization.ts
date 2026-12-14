@@ -141,6 +141,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetProcessResourceHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetResourceTelemetryHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,
+  [WS_METHODS.tokenFlowStatus]: AuthDiagnosticsReadScope,
+  [WS_METHODS.tokenFlowReport]: AuthDiagnosticsReadScope,
+  [WS_METHODS.tokenFlowManage]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
@@ -362,6 +365,15 @@ export const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {
+  if (
+    method === WS_METHODS.tokenFlowReport &&
+    typeof payload === "object" &&
+    payload !== null &&
+    "view" in payload &&
+    (payload.view === "sessions" || payload.view === "projects")
+  ) {
+    return [AuthDiagnosticsReadScope, AuthFilesystemReadScope, AuthOrchestrationReadScope];
+  }
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
   }

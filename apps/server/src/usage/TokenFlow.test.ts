@@ -1,0 +1,360 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { TokenFlowError, type ServerSettings } from "@renaissancemind/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as Settings from "../serverSettings.ts";
+import * as TokenFlow from "./TokenFlow.ts";
+import * as TokenFlowCli from "./TokenFlowCli.ts";
+import * as TokenFlowReports from "./TokenFlowReports.ts";
+
+const runtime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+const cliLayer = (overrides: Partial<TokenFlowCli.TokenFlowCli["Service"]>) =>
+  Layer.succeed(
+    TokenFlowCli.TokenFlowCli,
+    TokenFlowCli.TokenFlowCli.of({
+      installation: Effect.succeed({ managed: false, compatible: true, version: "0.2.98" }),
+      state: Effect.succeed({ config: null, background: null, summary: null }),
+      install: Effect.die("Unexpected installation"),
+      uninstall: Effect.die("Unexpected removal"),
+      invalidate: Effect.void,
+      request: () => Effect.die("Unexpected network request"),
+      invoke: () => Effect.die("Unexpected CLI command"),
+      ...overrides,
+    }),
+  );
+
+const at = "2026-12-14T08:00:00Z";
+const session = {
+  sessionId: "native",
+  title: "Old title",
+  projectPath: "/work/repo/sub/task",
+  models: ["gpt-5"],
+  lastUsedAt: at,
+  totalTokens: 100,
+  cachedInputTokens: 15,
+  outputTokens: 20,
+  costUsd: "0.000004",
+  unpricedTokens: 0,
+};
+
+describe("Token Flow reports", () => {
+  it.effect(
+    "uses native IDs before the nearest project root and pages a single cached session scan",
+    () => {
+      let reads = 0;
+      const cli = cliLayer({
+        invoke: (action) =>
+          Effect.sync(() => {
+            assert.equal(action, "session-usage");
+            reads++;
+            return {
+              agent: "codex",
+              scannedAt: at,
+              skippedLogs: 1,
+              sessions: [
+                session,
+                {
+                  ...session,
+                  sessionId: "child",
+                  parentSessionId: "native",
+                  projectPath: "/tmp/job",
+                  title: "Child",
+                },
+                ...Array.from({ length: 26 }, (_, i) => ({ ...session, sessionId: "local-" + i })),
+                {
+                  ...session,
+                  sessionId: null,
+                  projectPath: null,
+                  costUsd: null,
+                  unpricedTokens: 100,
+                },
+              ],
+            };
+          }),
+      });
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES ('repo','Repo','/work/repo','[]',${at},${at}),('sub','Sub','/work/repo/sub','[]',${at},${at})`;
+        yield* sql`INSERT INTO orchestration_v2_projection_threads
+        (thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+        VALUES ('thread','repo','Bottega title','codex','auto','default',${at},${at},'{}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_provider_threads
+        (provider_thread_id,thread_id,provider,driver,status,updated_at,payload_json)
+        VALUES ('provider','thread','codex','codex','idle',${at},'{"nativeThreadRef":{"nativeId":"native"}}')`;
+        const reports = yield* TokenFlowReports.TokenFlowReports;
+        const overview = yield* reports.read({ view: "projects", days: 30, offset: 0 });
+        assert.deepEqual(
+          overview.rows.map((r) => [r.name, r.sessionCount, r.cost]),
+          [
+            ["Sub", 26, 0.000104],
+            ["Repo", 2, 0.000008],
+            [null, 1, null],
+          ],
+        );
+        assert.equal(overview.tokens, 2900);
+        assert.isTrue(overview.unpriced);
+        assert.equal(overview.skippedLogs, 1);
+        const linked = yield* reports.read({
+          view: "sessions",
+          days: 30,
+          offset: 0,
+          project: "id:repo",
+        });
+        assert.equal(linked.rows[0]?.name, "Bottega title");
+        assert.equal(linked.rows[1]?.name, "Child");
+        assert.equal(linked.tokens, 200);
+        const page = yield* reports.read({
+          view: "sessions",
+          days: 30,
+          offset: 25,
+          project: "id:sub",
+        });
+        assert.equal(page.rows.length, 1);
+        assert.equal(page.count, 26);
+        assert.equal(page.tokens, 2600);
+        assert.equal(page.cached, 390);
+        assert.equal(reads, 1);
+      }).pipe(
+        Effect.provide(
+          TokenFlowReports.layer.pipe(
+            Layer.provide(cli),
+            Layer.provideMerge(Sqlite.layerMemory),
+            Layer.provide(runtime),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "coalesces concurrent dashboard loads and never carries stale results across accounts",
+    () => {
+      let token = "first";
+      let calls = 0;
+      let offline = false;
+      let revoked = false;
+      const cli = cliLayer({
+        state: Effect.sync(() => ({
+          config: { deviceToken: token },
+          summary: null,
+          background: null,
+        })),
+        request: (_server, url, options) =>
+          Effect.gen(function* () {
+            assert.equal(options.bearer, token);
+            calls++;
+            if (revoked) return yield* new TokenFlowError({ stage: "account" });
+            if (offline) return yield* new TokenFlowError({ stage: "report" });
+            if (url.includes("/heatmap")) return { days: [] };
+            return {
+              totals: {
+                total_tokens: "894",
+                cached_input_tokens: "55",
+                output_tokens: "88",
+                total_cost_usd: "0",
+                unpriced_buckets: "1",
+              },
+              models: [],
+              devices: [],
+            };
+          }),
+      });
+      return Effect.gen(function* () {
+        const reports = yield* TokenFlowReports.TokenFlowReports;
+        const read = reports.read({ view: "cloud", days: 7, offset: 0 });
+        const [a, b] = yield* Effect.all([read, read], { concurrency: 2 });
+        assert.deepEqual(a, b);
+        assert.equal(a.tokens, 894);
+        assert.isNull(a.cost);
+        assert.equal(calls, 2);
+        offline = true;
+        yield* TestClock.adjust("61 seconds");
+        assert.isTrue((yield* read).stale);
+        token = "second";
+        assert.equal((yield* Effect.flip(read)).stage, "account");
+        offline = false;
+        assert.equal((yield* read).tokens, 894);
+        yield* reports.expire;
+        revoked = true;
+        assert.equal((yield* Effect.flip(read)).stage, "account");
+      }).pipe(
+        Effect.provide(
+          TokenFlowReports.layer.pipe(
+            Layer.provide(cli),
+            Layer.provide(Sqlite.layerMemory),
+            Layer.provide(runtime),
+          ),
+        ),
+      );
+    },
+  );
+});
+
+describe("Token Flow lifecycle", () => {
+  it.effect(
+    "keeps device secrets on the server, reuses the active collector, and still allows a manual sync",
+    () => {
+      let config: NonNullable<TokenFlowCli.State["config"]> = { deviceName: "Lab" };
+      let polls = 0;
+      const actions: string[] = [];
+      const cli = cliLayer({
+        state: Effect.sync(() => ({
+          config,
+          summary: null,
+          background: { checkedAt: "1970-01-01T00:00:00Z" },
+        })),
+        invoke: (action, params) =>
+          Effect.sync(() => {
+            actions.push(action);
+            if (action === "authorize" && typeof params?.token === "string")
+              config = { ...config, deviceToken: params.token };
+            if (action === "logout") config = { deviceName: "Lab" };
+          }),
+        request: (_server, endpoint, options) =>
+          Effect.sync(() => {
+            if (endpoint === "/api/device/start") {
+              assert.equal(options.body?.device_name, "Lab");
+              return {
+                device_code: "private-code",
+                user_code: "PUBLIC CODE",
+                expires_at: "2100-01-01T00:00:00Z",
+              };
+            }
+            assert.equal(endpoint, "/api/device/poll");
+            assert.equal(options.body?.device_code, "private-code");
+            return ++polls === 1
+              ? { status: "pending" }
+              : { status: "approved", token: "private-token", device_id: "device" };
+          }),
+      });
+      const layer = TokenFlow.layerService.pipe(
+        Layer.provide(cli),
+        Layer.provide(ServerEnvironment.layer),
+        Layer.provide(
+          Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
+        ),
+        Layer.provide(Settings.layerTest({ environmentName: "Lab" })),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "token-flow-auth-" })),
+        Layer.provide(Sqlite.layerMemory),
+        Layer.provide(runtime),
+      );
+      return Effect.gen(function* () {
+        const service = yield* TokenFlow.TokenFlow;
+        yield* service.manage({ action: "enable" });
+        assert.deepEqual(yield* service.manage({ action: "login" }), {
+          verificationUrl: "https://tokenflow.renaissancemind.ai/device/verify?code=PUBLIC%20CODE",
+        });
+        assert.deepEqual(yield* service.manage({ action: "confirm" }), { pending: true });
+        assert.deepEqual(yield* service.manage({ action: "confirm" }), {});
+        yield* TestClock.adjust("1 second");
+        assert.equal((yield* service.status).account, "device");
+        assert.deepEqual(actions, ["authorize"]);
+        yield* service.manage({ action: "sync" });
+        yield* TestClock.adjust("1 second");
+        yield* service.manage({ action: "logout" });
+        assert.deepEqual(actions, ["authorize", "sync", "logout"]);
+        assert.equal((yield* service.status).account, "local");
+        assert.equal((yield* Effect.flip(service.manage({ action: "confirm" }))).stage, "account");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "only runs after opt-in, follows live device renames and respects shared pause and API key identity",
+    () =>
+      Effect.gen(function* () {
+        const changes = yield* Queue.unbounded<ServerSettings>();
+        const events = yield* Queue.unbounded<string>();
+        let config: NonNullable<TokenFlowCli.State["config"]> = {
+          deviceToken: "private",
+          deviceName: "Old",
+        };
+        const cli = cliLayer({
+          state: Effect.sync(() => ({ config, summary: null, background: null })),
+          invoke: (action, params) =>
+            Effect.gen(function* () {
+              if (typeof params?.deviceName === "string")
+                config = { ...config, deviceName: params.deviceName };
+              if (typeof params?.paused === "boolean")
+                config = { ...config, autoSyncPaused: params.paused };
+              yield* Queue.offer(events, action);
+              return {};
+            }),
+        });
+        const settings = Layer.effect(
+          Settings.ServerSettingsService,
+          Effect.gen(function* () {
+            const service = yield* Settings.ServerSettingsService;
+            return { ...service, subscribeChanges: Effect.succeed(Stream.fromQueue(changes)) };
+          }),
+        ).pipe(Layer.provide(Settings.layerTest({ environmentName: "Lab" })));
+        const layer = TokenFlow.layerService.pipe(
+          Layer.provide(cli),
+          Layer.provide(ServerEnvironment.layer),
+          Layer.provide(
+            Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
+          ),
+          Layer.provideMerge(settings),
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "token-flow-test-" })),
+          Layer.provide(Sqlite.layerMemory),
+          Layer.provideMerge(runtime),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* TokenFlow.TokenFlow;
+          const serverSettings = yield* Settings.ServerSettingsService;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const marker = path.join(
+            (yield* ServerConfig.ServerConfig).stateDir,
+            "token-flow-enabled",
+          );
+          assert.isFalse((yield* service.status).enabled);
+          assert.equal(
+            (yield* Effect.flip(service.report({ view: "local", days: 7, offset: 0 }))).stage,
+            "disabled",
+          );
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(yield* Queue.size(events), 0);
+          yield* service.manage({ action: "enable" });
+          assert.isTrue(yield* fs.exists(marker));
+          assert.equal(yield* Queue.take(events), "configure");
+          assert.equal(yield* Queue.take(events), "sync");
+          assert.equal(config.deviceName, "Lab");
+          assert.notProperty(yield* service.status, "deviceToken");
+          yield* serverSettings.updateSettings({ environmentName: "Desk" });
+          yield* Queue.offer(changes, yield* serverSettings.getSettings);
+          assert.equal(yield* Queue.take(events), "configure");
+          assert.equal(config.deviceName, "Desk");
+          yield* service.manage({ action: "pause" });
+          assert.equal(yield* Queue.take(events), "configure");
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(yield* Queue.size(events), 0);
+          config = { apiToken: "api", deviceName: "Stable", autoSyncPaused: true };
+          yield* service.manage({ action: "resume" });
+          assert.equal(yield* Queue.take(events), "configure");
+          assert.equal(yield* Queue.take(events), "sync");
+          assert.equal(config.deviceName, "Stable");
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(yield* Queue.take(events), "sync");
+          yield* service.manage({ action: "disable" });
+          assert.isFalse(yield* fs.exists(marker));
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(yield* Queue.size(events), 0);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+});
