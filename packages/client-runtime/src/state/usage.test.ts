@@ -11,7 +11,12 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
-import { refreshUsage, refreshUsageLimits } from "./usage.ts";
+import {
+  refreshUsage,
+  refreshUsageLimits,
+  toggleUsageProvider,
+  withoutUsageProviders,
+} from "./usage.ts";
 
 const input = {
   sinceDay: UsageDay.make("2026-09-05"),
@@ -211,4 +216,14 @@ describe("limits refresh cooldown", () => {
     expect(await manual).toBe("old limits");
     expect(newCheck).not.toHaveBeenCalled();
   });
+});
+
+it("filters providers without changing the stored summary or losing offline environments", () => {
+  const all = [{ summary }, { summary: null }];
+  const hidden = toggleUsageProvider(new Set(), "codex");
+  expect(hidden.has("codex")).toBe(true);
+  const visible = withoutUsageProviders(all, hidden);
+  expect(visible[0]?.summary).not.toBe(summary);
+  expect(visible[1]).toBe(all[1]);
+  expect(withoutUsageProviders(all, toggleUsageProvider(hidden, null))).toBe(all);
 });

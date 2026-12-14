@@ -260,7 +260,10 @@ const layerPersistenceTest = Layer.merge(
           try: () => saveAgentAwarenessRegistrationRecord(record),
           catch: storageFailure,
         }),
-      clearAgentAwarenessRegistrationRecord: unexpectedStorage(),
+      clearAgentAwarenessRegistrationRecord: Effect.tryPromise({
+        try: () => clearAgentAwarenessRegistrationRecord(),
+        catch: storageFailure,
+      }),
       loadRecentThreadShortcuts: unexpectedStorage(),
       saveRecentThreadShortcuts: unexpectedStorage,
     }),
@@ -343,6 +346,24 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     publishWidgetMock.mockClear();
     widgetMocks.dismissEnded.mockReset();
     environmentConfigsMock.configs.clear();
+  });
+
+  it("keeps completion pushes by default and lets a device opt out without losing approvals", () => {
+    const input = {
+      deviceId: "phone",
+      label: "Phone",
+      iosMajorVersion: 18,
+      pushToken: "apns-token",
+      notificationsEnabled: true,
+    };
+    const defaults = makeRelayDeviceRegistrationRequest({ ...input, preferences: {} }).preferences;
+    expect(defaults.notifyOnCompletion).toBe(true);
+    expect(
+      makeRelayDeviceRegistrationRequest({
+        ...input,
+        preferences: { notificationsOnlyWhenNeeded: true },
+      }).preferences,
+    ).toEqual({ ...defaults, notifyOnCompletion: false });
   });
 
   it("disables push features in Personal Team relay registrations", () => {

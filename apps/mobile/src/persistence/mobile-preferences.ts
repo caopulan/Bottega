@@ -158,6 +158,8 @@ export interface Preferences {
   readonly privatePushAlertsEnabled?: boolean;
   readonly privatePushCategories?: PrivatePushCategories;
   readonly privatePushCategoriesRevision?: number;
+  /** Push only approvals, questions and failures; finished turns stay quiet. */
+  readonly notificationsOnlyWhenNeeded?: boolean;
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
@@ -263,6 +265,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     privatePushAlertsEnabled?: boolean;
     privatePushCategories?: PrivatePushCategories;
     privatePushCategoriesRevision?: number;
+    notificationsOnlyWhenNeeded?: boolean;
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
@@ -349,6 +352,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.privatePushCategoriesRevision = parsed.privatePushCategoriesRevision;
   if (typeof parsed.privatePushAlertsEnabled === "boolean") {
     preferences.privatePushAlertsEnabled = parsed.privatePushAlertsEnabled;
+  }
+  if (typeof parsed.notificationsOnlyWhenNeeded === "boolean") {
+    preferences.notificationsOnlyWhenNeeded = parsed.notificationsOnlyWhenNeeded;
   }
   if (
     typeof parsed.themeId === "string" &&

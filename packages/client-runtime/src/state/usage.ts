@@ -1,7 +1,9 @@
-import type {
-  EnvironmentId,
-  UsageModelFilter,
-  UsageSummaryInput,
+import {
+  UsageProviderKind,
+  type UsageSummary,
+  type EnvironmentId,
+  type UsageModelFilter,
+  type UsageSummaryInput,
 } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";
@@ -97,4 +99,38 @@ export async function refreshUsage({
       }
     }),
   );
+}
+
+export function withoutUsageProviders<E extends { readonly summary: UsageSummary | null }>(
+  environments: readonly E[],
+  hiddenProviders: ReadonlySet<UsageProviderKind>,
+): readonly E[] {
+  if (hiddenProviders.size === 0) return environments;
+  return environments.map((environment) =>
+    environment.summary === null
+      ? environment
+      : {
+          ...environment,
+          summary: {
+            ...environment.summary,
+            buckets: environment.summary.buckets.filter(
+              (bucket) => !hiddenProviders.has(bucket.provider),
+            ),
+            sources: environment.summary.sources.filter(
+              (source) => !hiddenProviders.has(source.fingerprint.provider),
+            ),
+          },
+        },
+  );
+}
+
+export function toggleUsageProvider(
+  hidden: ReadonlySet<UsageProviderKind>,
+  provider: UsageProviderKind | null,
+) {
+  if (provider === null) return new Set(hidden.size === 0 ? UsageProviderKind.literals : []);
+  const next = new Set(hidden);
+  if (next.has(provider)) next.delete(provider);
+  else next.add(provider);
+  return next;
 }

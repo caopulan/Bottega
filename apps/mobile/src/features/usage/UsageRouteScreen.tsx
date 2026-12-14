@@ -23,6 +23,7 @@ import {
   isModelCostUnknown,
   type DailyTotals,
   type MergedUsage,
+  splitOutputTokens,
 } from "@renaissancemind/shared/usageMerge";
 import {
   enumerateDays,
@@ -60,7 +61,13 @@ import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitCards";
 import type { UsageChartMetric } from "./usageChartData";
-import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
+import { toggleUsageProvider } from "@renaissancemind/client-runtime/state/usage";
+import {
+  PROVIDER_ORDER,
+  PROVIDER_LABEL,
+  useProviderColors,
+  useUsageMixColors,
+} from "./usageProviders";
 
 type UsageView = UsageChartMetric | "limits" | "tokenFlow";
 const VIEW_OPTIONS = [
@@ -164,10 +171,14 @@ function UsageScreen(props: {
     useState<ReadonlySet<EnvironmentId> | null>(() =>
       props.environmentId ? new Set([props.environmentId]) : null,
     );
+  const [hiddenProviders, setHiddenProviders] = useState<ReadonlySet<UsageProviderKind>>(
+    () => new Set(),
+  );
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
     !headerOnly && !tokenFlow,
+    tokenFlow || view === "limits" ? undefined : hiddenProviders,
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(
@@ -254,6 +265,16 @@ function UsageScreen(props: {
     const id = EnvironmentId.make(value);
     setSelectedEnvironmentIds((selected) => toggleUsageEnvironment(selected, environments, id));
   };
+  const providerMenu = {
+    title: gt("Filter usage providers"),
+    icon: "chart.bar.xaxis" as const,
+    items: [null, ...PROVIDER_ORDER].map((provider) => ({
+      id: `provider:${provider ?? "all"}`,
+      title: provider === null ? gt("All providers") : PROVIDER_LABEL[provider],
+      selected: provider === null ? hiddenProviders.size === 0 : !hiddenProviders.has(provider),
+      onPress: () => setHiddenProviders((hidden) => toggleUsageProvider(hidden, provider)),
+    })),
+  };
   const environmentMenu = {
     title: gt("Filter usage environments"),
     icon:
@@ -283,7 +304,13 @@ function UsageScreen(props: {
   return (
     <SettingsScreen
       title={gt("Usage", { $context: "screen title" })}
-      menus={showEnvironmentFilter ? [environmentMenu] : undefined}
+      menus={
+        showEnvironmentFilter
+          ? showingLimits || tokenFlow
+            ? [environmentMenu]
+            : [environmentMenu, providerMenu]
+          : undefined
+      }
       workspaceRoot={props.workspace}
     >
       {headerOnly ? null : (
@@ -459,7 +486,7 @@ function UsageScreen(props: {
                           isPast24Hours={isPast24Hours}
                           columns={width >= 900 ? 6 : wide ? 3 : 2}
                         />
-                        <CostSection merged={merged} wide={wide} />
+                        <CostSection merged={merged} wide={wide} tokens={metric === "tokens"} />
                         <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
                       </UsageUpdating>
                     </>
@@ -776,28 +803,48 @@ function TotalsSection(props: {
   );
 }
 
-function CostSection(props: { readonly merged: MergedUsage; readonly wide: boolean }) {
+function CostSection(props: {
+  readonly tokens: boolean;
+  readonly merged: MergedUsage;
+  readonly wide: boolean;
+}) {
   const { categoryCost, speedCost } = props.merged;
+  const { tokens, merged } = props;
+  const { thinking, otherOutput } = splitOutputTokens(merged);
   const colors = useUsageMixColors();
   const gt = useGT();
   const byType = [
     {
       label: gt("Input", { $context: "input tokens" }),
-      value: categoryCost.input,
+      value: tokens ? merged.uncachedInputTokens : categoryCost.input,
       color: colors.input,
     },
-    { label: gt("Cache read"), value: categoryCost.cacheRead, color: colors.cacheRead },
-    { label: gt("Cache write"), value: categoryCost.cacheWrite, color: colors.cacheWrite },
     {
-      label: gt("Output", { $context: "output tokens" }),
-      value: categoryCost.output,
+      label: gt("Cache read"),
+      value: tokens ? merged.cachedInputTokens : categoryCost.cacheRead,
+      color: colors.cacheRead,
+    },
+    {
+      label: gt("Cache write"),
+      value: tokens ? merged.cacheCreationTokens : categoryCost.cacheWrite,
+      color: colors.cacheWrite,
+    },
+    {
+      label: gt("Thinking"),
+      value: tokens ? thinking : 0,
+      color: colors.other,
+    },
+    {
+      label:
+        tokens && thinking > 0 ? gt("Other output") : gt("Output", { $context: "output tokens" }),
+      value: tokens ? otherOutput : categoryCost.output,
       color: colors.output,
     },
     // Reported cost with no rates to split it, or from older servers. Below a
     // cent it is rounding, not usage.
     {
       label: gt("Other", { $context: "cost category" }),
-      value: categoryCost.unsplit >= 0.005 ? categoryCost.unsplit : 0,
+      value: !tokens && categoryCost.unsplit >= 0.005 ? categoryCost.unsplit : 0,
       color: colors.other,
     },
   ];
@@ -821,12 +868,18 @@ function CostSection(props: { readonly merged: MergedUsage; readonly wide: boole
   if (props.merged.costUsd <= 0) return null;
 
   return (
-    <SettingsSection title={gt("Cost", { $context: "section heading" })}>
+    <SettingsSection
+      title={
+        tokens
+          ? gt("Tokens", { $context: "usage view tab" })
+          : gt("Cost", { $context: "section heading" })
+      }
+    >
       <View className={props.wide ? "flex-row" : undefined}>
         <View className={props.wide ? "min-w-0 flex-1" : undefined}>
-          <ShareBar label={gt("By type")} segments={byType} />
+          <ShareBar label={gt("By type")} segments={byType} tokens={tokens} />
         </View>
-        {speedCost.fast + speedCost.ultrafast > 0 ? (
+        {!tokens && speedCost.fast + speedCost.ultrafast > 0 ? (
           <View
             className={
               props.wide
@@ -847,6 +900,7 @@ function CostSection(props: { readonly merged: MergedUsage; readonly wide: boole
 }
 
 function ShareBar(props: {
+  readonly tokens?: boolean;
   readonly label: string;
   readonly segments: readonly { label: string; value: number; color: string }[];
   readonly aside?: string;
@@ -876,7 +930,9 @@ function ShareBar(props: {
           <View key={segment.label} className="flex-row items-center gap-1.5">
             <View className="size-2 rounded-sm" style={{ backgroundColor: segment.color }} />
             <Text className="text-sm text-foreground-muted">{segment.label}</Text>
-            <Text className="text-sm tabular-nums text-foreground">{formatUsd(segment.value)}</Text>
+            <Text className="text-sm tabular-nums text-foreground">
+              {props.tokens ? formatTokens(segment.value) : formatUsd(segment.value)}
+            </Text>
           </View>
         ))}
       </View>

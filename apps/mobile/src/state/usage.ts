@@ -1,7 +1,9 @@
+import { withoutUsageProviders } from "@renaissancemind/client-runtime/state/usage";
 import {
   AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
+  type UsageProviderKind,
   type UsageSummary,
   type UsageSummaryInput,
 } from "@renaissancemind/contracts";
@@ -113,6 +115,7 @@ export function useUsage(
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
   /** Off, it lists the environments without loading their usage. */
   load = true,
+  hiddenProviders?: ReadonlySet<UsageProviderKind>,
 ): UsageView {
   const windowKey = useMemo(
     () =>
@@ -149,13 +152,15 @@ export function useUsage(
       ),
     [markedEnvironments, messages],
   );
-  const selectedEnvironments = useMemo(
-    () =>
+  const selectedEnvironments = useMemo(() => {
+    const selected =
       selectedEnvironmentIds === null
         ? environments
-        : environments.filter(({ environmentId }) => selectedEnvironmentIds.has(environmentId)),
-    [environments, selectedEnvironmentIds],
-  );
+        : environments.filter(({ environmentId }) => selectedEnvironmentIds.has(environmentId));
+    return hiddenProviders === undefined
+      ? selected
+      : withoutUsageProviders(selected, hiddenProviders);
+  }, [environments, selectedEnvironmentIds, hiddenProviders]);
 
   const refresh = useCallback(
     (nextInput?: UsageSummaryInput) =>
