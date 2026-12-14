@@ -46,7 +46,7 @@ const item = Schema.Struct({
 });
 const ledger = Schema.Struct({
   version: Schema.Literal(1),
-  upstream: Schema.Literal("caopulan/bottega"),
+  upstream: Schema.Literals(["caopulan/bottega", "pingdotgg/t3code"]),
   reviewedThrough: Schema.Struct({ tag: Schema.NonEmptyString, commit: sha }),
   coverage: Schema.NonEmptyString,
   items: Schema.Array(item),
