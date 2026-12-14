@@ -17,7 +17,7 @@ import {
 } from "@renaissancemind/client-runtime/state/token-flow";
 import { formatUsageTimestamp, formatTokens, formatUsd } from "@renaissancemind/shared/usageFormat";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -29,6 +29,7 @@ import { useEnvironmentScope } from "../../state/session";
 import type { EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { TokenFlowDashboard } from "./TokenFlowDashboard";
 
 type Days = TokenFlowReportInput["days"];
 
@@ -164,6 +165,9 @@ function Dashboard({
     }),
   );
   const data = query.data;
+  const [failed, setFailed] = useState(false);
+  const showFallback = useCallback(() => setFailed(true), []);
+  const showDashboard = data?.dashboard !== undefined && !failed;
   const peak = Math.max(1, ...(data?.trend ?? []).map((d) => d.tokens));
   const heading =
     view === "projects" ? gt("Projects") : view === "sessions" ? gt("Sessions") : gt("Models");
@@ -248,22 +252,6 @@ function Dashboard({
         query.isPending && <Text className="text-foreground-muted">{gt("Loading usage…")}</Text>
       ) : (
         <>
-          <View className="flex-row flex-wrap rounded-2xl bg-grouped-card p-2">
-            {tokenFlowFigures(data, locale, m).map((item) => (
-              <View key={item.label} className="w-1/2 p-2">
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {item.label}
-                </Text>
-                <Text
-                  adjustsFontSizeToFit
-                  numberOfLines={1}
-                  className="font-t3-semibold text-xl text-foreground tabular-nums"
-                >
-                  {item.value}
-                </Text>
-              </View>
-            ))}
-          </View>
           <Text textRole="footnote" className="text-foreground-muted">
             {[
               formatUsageTimestamp(data.updatedAt, data.timeZone, false, locale),
@@ -285,7 +273,27 @@ function Dashboard({
               {gt("Some tokens have no price and are excluded from cost.")}
             </Text>
           )}
-          {data.trend.length > 1 && (
+          {showDashboard ? (
+            <TokenFlowDashboard report={data} onFailure={showFallback} />
+          ) : (
+            <View className="flex-row flex-wrap rounded-2xl bg-grouped-card p-2">
+              {tokenFlowFigures(data, locale, m).map((item) => (
+                <View key={item.label} className="w-1/2 p-2">
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {item.label}
+                  </Text>
+                  <Text
+                    adjustsFontSizeToFit
+                    numberOfLines={1}
+                    className="font-t3-semibold text-xl text-foreground tabular-nums"
+                  >
+                    {item.value}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+          {!showDashboard && data.trend.length > 1 && (
             <SettingsSection title={gt("Daily tokens")}>
               <View className="h-24 flex-row items-end gap-px p-3">
                 {data.trend.map((day) => (

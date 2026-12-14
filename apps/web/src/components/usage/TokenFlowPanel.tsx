@@ -35,6 +35,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { resolveHour12 } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { TokenFlowDashboard } from "./TokenFlowDashboard";
 
 type Days = TokenFlowReportInput["days"];
 
@@ -174,6 +175,9 @@ function Dashboard({
     m,
   );
   const data = query.data;
+  const [failed, setFailed] = useState(false);
+  const showFallback = () => setFailed(true);
+  const showDashboard = data?.dashboard !== undefined && !failed;
   const heading =
     view === "sessions" ? gt("Sessions") : view === "projects" ? gt("Projects") : gt("Models");
   return (
@@ -243,16 +247,6 @@ function Dashboard({
         )
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-4 rounded-xl border bg-muted/20 p-4 sm:grid-cols-4">
-            {tokenFlowFigures(data, locale, m).map((item) => (
-              <div key={item.label}>
-                <dt className="text-xs text-muted-foreground">{item.label}</dt>
-                <dd className="mt-1 text-lg font-semibold tracking-tight tabular-nums wrap-anywhere sm:text-xl">
-                  {item.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
           {data.stale && (
             <p role="status" className="text-sm text-muted-foreground">
               {gt("Refresh failed. Showing the last saved report.")}
@@ -268,7 +262,21 @@ function Dashboard({
               {gt("Some tokens have no price and are excluded from cost.")}
             </p>
           )}
-          {data.trend.length > 1 && <DailyTrend report={data} />}
+          {showDashboard ? (
+            <TokenFlowDashboard report={data} onFailure={showFallback} />
+          ) : (
+            <dl className="grid grid-cols-2 gap-4 rounded-xl border bg-muted/20 p-4 sm:grid-cols-4">
+              {tokenFlowFigures(data, locale, m).map((item) => (
+                <div key={item.label}>
+                  <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                  <dd className="mt-1 text-lg font-semibold tracking-tight tabular-nums wrap-anywhere sm:text-xl">
+                    {item.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {!showDashboard && data.trend.length > 1 && <DailyTrend report={data} />}
           {view === "cloud" && data.devices.length > 0 && (
             <Breakdown
               timeZone={data.timeZone}

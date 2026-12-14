@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { TokenFlowError, type ServerSettings } from "@renaissancemind/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -141,6 +142,95 @@ describe("Token Flow reports", () => {
   );
 
   it.effect(
+    "keeps chart totals independent of model pages and groups UTC hours on the reporting device",
+    () => {
+      const models = Array.from({ length: 29 }, (_, index) => ({
+        model: "model-" + index,
+        agent: ["claude", "gemini", "opencode"][index] ?? "codex",
+        total_tokens: ["157", "115", "160"][index] ?? "112",
+        input_tokens: "100",
+        cached_input_tokens: "40",
+        cache_creation_tokens: index === 0 || index === 2 ? "5" : "0",
+        output_tokens: "12",
+        reasoning_output_tokens: index === 0 ? "0" : "3",
+        total_cost_usd: "0.000001",
+        unpriced_buckets: "0",
+      }));
+      const cli = cliLayer({
+        invoke: (action, params) =>
+          Effect.sync(() => {
+            assert.equal(action, "dashboard");
+            const url = new URL(String(params?.path), "https://tokenflow.local");
+            const end = String(url.searchParams.get("to"));
+            const start = String(url.searchParams.get("from"));
+            if (url.pathname.endsWith("/heatmap")) {
+              assert.equal(Date.parse(end) - Date.parse(start), 364 * 86_400_000);
+              return {
+                days: [start, end].map((date) => ({
+                  date,
+                  total_tokens: "3344",
+                  total_cost_usd: "0.000029",
+                })),
+              };
+            }
+            assert.equal(end, start);
+            if (url.pathname.endsWith("/hourly")) {
+              return {
+                hours: [
+                  { hour: "2026-12-13T23", total_tokens: "3344", total_cost_usd: "0.000029" },
+                  { hour: "invalid", total_tokens: "100", total_cost_usd: "0" },
+                ],
+              };
+            }
+            return {
+              totals: {
+                ...models[0],
+                total_tokens: "3344",
+                total_cost_usd: "0.000029",
+                reasoning_output_tokens: "84",
+                output_tokens: "348",
+              },
+              models,
+              devices: [],
+            };
+          }),
+      });
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(at));
+        const reports = yield* TokenFlowReports.TokenFlowReports;
+        const first = yield* reports.read({ view: "local", days: 1, offset: 0 });
+        const next = yield* reports.read({ view: "local", days: 1, offset: 25 });
+        assert.equal(next.rows.length, 4);
+        assert.deepEqual(next.dashboard, first.dashboard);
+        const chart = first.dashboard;
+        assert.isDefined(chart);
+        assert.equal(chart.input, 2990);
+        assert.equal(chart.output, 354);
+        assert.equal(chart.input + chart.output, first.tokens);
+        assert.equal(chart.reasoning, 84);
+        assert.equal(chart.models.length, 8);
+        assert.equal(chart.models.at(-1)?.name, null);
+        assert.equal(chart.models.at(-1)?.cost, 0.000022);
+        assert.equal(chart.agents[0]?.tokens, 2912);
+        assert.equal(first.trend.length, 1);
+        assert.equal(chart.history.length, 1);
+        const date = DateTime.toDateUtc(DateTime.makeUnsafe("2026-12-13T23:00:00Z"));
+        assert.equal(chart.hourly?.tokens.byWeekday[date.getDay()]?.[date.getHours()], 3344);
+        assert.equal(chart.hourly?.cost.activeDays, 1);
+        assert.equal(chart.hourly?.tokens.daysByHour[date.getHours()], 1);
+      }).pipe(
+        Effect.provide(
+          TokenFlowReports.layer.pipe(
+            Layer.provide(cli),
+            Layer.provide(Sqlite.layerMemory),
+            Layer.provide(runtime),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
     "coalesces concurrent dashboard loads and never carries stale results across accounts",
     () => {
       let token = "first";
@@ -157,9 +247,11 @@ describe("Token Flow reports", () => {
           Effect.gen(function* () {
             assert.equal(options.bearer, token);
             calls++;
-            if (revoked) return yield* new TokenFlowError({ stage: "account" });
+            if (revoked && url.includes("/hourly"))
+              return yield* new TokenFlowError({ stage: "account" });
             if (offline) return yield* new TokenFlowError({ stage: "report" });
             if (url.includes("/heatmap")) return { days: [] };
+            if (url.includes("/hourly")) return yield* new TokenFlowError({ stage: "report" });
             return {
               totals: {
                 total_tokens: "894",
@@ -180,7 +272,8 @@ describe("Token Flow reports", () => {
         assert.deepEqual(a, b);
         assert.equal(a.tokens, 894);
         assert.isNull(a.cost);
-        assert.equal(calls, 2);
+        assert.isUndefined(a.dashboard?.hourly);
+        assert.equal(calls, 3);
         offline = true;
         yield* TestClock.adjust("61 seconds");
         assert.isTrue((yield* read).stale);
@@ -190,6 +283,8 @@ describe("Token Flow reports", () => {
         assert.equal((yield* read).tokens, 894);
         yield* reports.expire;
         revoked = true;
+        assert.equal((yield* Effect.flip(read)).stage, "account");
+        offline = true;
         assert.equal((yield* Effect.flip(read)).stage, "account");
       }).pipe(
         Effect.provide(

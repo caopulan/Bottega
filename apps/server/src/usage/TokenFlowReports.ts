@@ -11,6 +11,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -21,6 +22,9 @@ const encodeIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.
 const Numeric = Schema.Union([Schema.Finite, Schema.NumberFromString]);
 const amounts = {
   total_tokens: Numeric,
+  input_tokens: Schema.optionalKey(Numeric),
+  cache_creation_tokens: Schema.optionalKey(Numeric),
+  reasoning_output_tokens: Schema.optionalKey(Numeric),
   cached_input_tokens: Numeric,
   output_tokens: Numeric,
   total_cost_usd: Numeric,
@@ -34,6 +38,11 @@ const Summary = Schema.Struct({
 const Trend = Schema.Struct({
   days: Schema.Array(
     Schema.Struct({ date: Schema.String, total_tokens: Numeric, total_cost_usd: Numeric }),
+  ),
+});
+const Hourly = Schema.Struct({
+  hours: Schema.Array(
+    Schema.Struct({ hour: Schema.String, total_tokens: Numeric, total_cost_usd: Numeric }),
   ),
 });
 const Sessions = Schema.Struct({
@@ -87,6 +96,89 @@ function sum(rows: readonly Figures[]): Figures {
   return { tokens, cached, output, cost: priced || !rows.length ? micro / 1e6 : null, unpriced };
 }
 const byUsage = (a: Figures, b: Figures) => b.tokens - a.tokens || (b.cost ?? 0) - (a.cost ?? 0);
+
+// The dashboard includes cache reads in Codex/Gemini input. Some CLI versions report cache writes separately.
+function totalInput(row: (typeof Summary.Type)["models"][number]) {
+  const input = row.input_tokens;
+  if (input === undefined) return Math.max(0, row.total_tokens - row.output_tokens);
+  const cached = row.cached_input_tokens;
+  const includesReads = (row.agent === "codex" || row.agent === "gemini") && cached <= input;
+  const base = input + (includesReads ? 0 : cached);
+  const writes = row.cache_creation_tokens ?? 0;
+  if (row.total_tokens === base + row.output_tokens) return base;
+  if (row.total_tokens === base + writes + row.output_tokens) return base + writes;
+  return base + (row.agent === "claude" ? 0 : writes);
+}
+
+function dimensions(data: typeof Summary.Type) {
+  const reasoning = data.totals.reasoning_output_tokens ?? 0;
+  if (!data.models.length) {
+    return {
+      input: Math.max(0, data.totals.total_tokens - data.totals.output_tokens),
+      output: data.totals.output_tokens,
+      reasoning,
+    };
+  }
+  let input = 0;
+  let output = 0;
+  for (const model of data.models) {
+    const prompt = totalInput(model);
+    input += prompt;
+    // Reasoning can be a subset of output (Codex) or a separate billable dimension (Gemini).
+    const separate = Math.max(0, model.total_tokens - prompt - model.output_tokens);
+    output += model.output_tokens + Math.min(separate, model.reasoning_output_tokens ?? 0);
+  }
+  return { input, output, reasoning };
+}
+
+function shares<T extends (typeof Summary.Type)["totals"]>(
+  rows: ReadonlyArray<T>,
+  label: (row: T) => string,
+) {
+  const ranked = Array.from(Map.groupBy(rows, label), ([name, items]) => ({
+    name,
+    tokens: items.reduce((n, row) => n + row.total_tokens, 0),
+    cost: items.reduce((n, row) => n + Math.round(row.total_cost_usd * 1e6), 0),
+    unpriced: items.reduce((n, row) => n + row.unpriced_buckets, 0),
+  })).sort((a, b) => b.cost - a.cost || b.tokens - a.tokens);
+  // Keep the chart independent of the current table page, including the long tail in the total.
+  const rest = ranked.length > 8 ? ranked.splice(7) : [];
+  const slices = rest.length
+    ? [
+        ...ranked,
+        {
+          name: null,
+          tokens: rest.reduce((n, row) => n + row.tokens, 0),
+          cost: rest.reduce((n, row) => n + row.cost, 0),
+          unpriced: rest.reduce((n, row) => n + row.unpriced, 0),
+        },
+      ]
+    : ranked;
+  return slices.map((row) => ({ ...row, cost: row.cost / 1e6 }));
+}
+
+function hourlyMetric(hours: typeof Hourly.Type.hours, metric: "total_tokens" | "total_cost_usd") {
+  const active = new Set<string>();
+  const days = Array.from({ length: 24 }, () => new Set<string>());
+  const byWeekday = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
+  for (const slot of hours) {
+    const value = slot[metric];
+    if (value <= 0) continue;
+    // CLI buckets are UTC. Use the reporting environment's local day even on a remote client.
+    const instant = DateTime.make(slot.hour + ":00:00Z");
+    if (Option.isNone(instant)) continue;
+    const date = DateTime.toDateUtc(instant.value);
+    const row = byWeekday[date.getDay()];
+    const hour = date.getHours();
+    const hourDays = days[hour];
+    if (!row || !hourDays) continue;
+    const day = date.toDateString();
+    active.add(day);
+    hourDays.add(day);
+    row[hour] = (row[hour] ?? 0) + value;
+  }
+  return { activeDays: active.size, daysByHour: days.map((set) => set.size), byWeekday };
+}
 type Snapshot = Omit<TokenFlowReport, "count" | "stale"> & { projects?: readonly TokenFlowRow[] };
 type Cached = { at: number; value: Snapshot };
 
@@ -235,24 +327,35 @@ const make = Effect.gen(function* () {
   ) {
     const server = TokenFlowCli.tokenFlowServer(state);
     const bearer = state.config?.apiToken || state.config?.deviceToken;
-    const read = (endpoint: string) => {
+    const read = (endpoint: string, start = from) => {
       const url =
         "/api/usage/" +
         endpoint +
         "?" +
-        new URLSearchParams({ from, to, time_zone: timeZone }).toString();
+        new URLSearchParams({ from: start, to, time_zone: timeZone }).toString();
       if (!cloud) return cli.invoke("dashboard", { path: url });
       return server && bearer
         ? cli.request(server, url, { bearer })
         : Effect.fail(new TokenFlowError({ stage: "account" }));
     };
-    const [data, trend] = yield* Effect.all(
+    const year = DateTime.formatIsoDate(DateTime.subtract(DateTime.makeUnsafe(to), { days: 364 }));
+    const [data, trend, rhythm] = yield* Effect.all(
       [
         read("summary").pipe(Effect.flatMap(Schema.decodeUnknownEffect(Summary))),
-        read("heatmap").pipe(Effect.flatMap(Schema.decodeUnknownEffect(Trend))),
+        read("heatmap", year).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Trend))),
+        read("hourly").pipe(Effect.flatMap(Schema.decodeUnknownEffect(Hourly)), Effect.result),
       ],
-      { concurrency: 2 },
+      { concurrency: 3 },
     );
+    // Older Token Flow servers may lack the hourly endpoint. Never swallow an account revocation.
+    if (
+      rhythm._tag === "Failure" &&
+      TokenFlowCli.isTokenFlowError(rhythm.failure) &&
+      rhythm.failure.stage === "account"
+    ) {
+      return yield* rhythm.failure;
+    }
+    const hourly = rhythm._tag === "Success" ? rhythm.success : undefined;
     return {
       ...figures(data.totals),
       timeZone,
@@ -266,11 +369,31 @@ const make = Effect.gen(function* () {
         .map((row) => ({ name: row.device_name, detail: null, ...figures(row) }))
         .sort(byUsage)
         .slice(0, TOKEN_FLOW_PAGE_SIZE),
-      trend: trend.days.map((day) => ({
-        date: day.date,
-        tokens: day.total_tokens,
-        cost: day.total_cost_usd,
-      })),
+      dashboard: {
+        from,
+        to,
+        ...dimensions(data),
+        models: shares(data.models, (row) => row.agent + " / " + row.model),
+        agents: shares(data.models, (row) => row.agent),
+        devices: shares(data.devices, (row) => row.device_name),
+        deviceCount: data.devices.length,
+        history: trend.days
+          .filter((day) => day.date < from && day.date >= year && day.total_tokens > 0)
+          .map((day) => [day.date, day.total_tokens, day.total_cost_usd] as const),
+        ...(hourly && {
+          hourly: {
+            tokens: hourlyMetric(hourly.hours, "total_tokens"),
+            cost: hourlyMetric(hourly.hours, "total_cost_usd"),
+          },
+        }),
+      },
+      trend: trend.days
+        .filter((day) => day.date >= from && day.date <= to)
+        .map((day) => ({
+          date: day.date,
+          tokens: day.total_tokens,
+          cost: day.total_cost_usd,
+        })),
     };
   });
 

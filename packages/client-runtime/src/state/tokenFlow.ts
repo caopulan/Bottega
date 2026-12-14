@@ -60,6 +60,16 @@ export function tokenFlowViews(linked: boolean, details: boolean, resolve: MFunc
   return options;
 }
 
+export function tokenFlowDashboardMessage(data: TokenFlowReport, language: string, dark: boolean) {
+  const { tokens, cached, output, cost, timeZone, trend, dashboard } = data;
+  return {
+    kind: "tokenFlowReport",
+    language,
+    dark,
+    report: { tokens, cached, output, cost, timeZone, trend, dashboard },
+  };
+}
+
 export function tokenFlowFigures(data: TokenFlowReport, locale: string, resolve: MFunctionType) {
   return [
     { label: resolve(msg("Tokens")), value: formatCount(data.tokens, locale) },

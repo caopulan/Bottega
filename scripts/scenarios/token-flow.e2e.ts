@@ -11,12 +11,20 @@ if (process.argv[2] === "--version") {
 }
 const request = await new Promise(resolve => process.stdin.once("data", data => resolve(JSON.parse(data))));
 const scannedAt = new Date(Math.floor(Date.now()/60000)*60000).toISOString();
-const totals = { total_tokens:"3281130", cached_input_tokens:"2190288",output_tokens:"60120",total_cost_usd:"3.725067",unpriced_buckets:"0" };
+const totals = { total_tokens:"3281130", input_tokens:"3221010",cached_input_tokens:"2190288",output_tokens:"60120",reasoning_output_tokens:"0",total_cost_usd:"3.725067",unpriced_buckets:"0" };
 let result = {};
 if (request.action === "state") result = {config:{deviceName:"Scenario"},summary:{scannedAt},background:null};
-if (request.action === "dashboard") result = request.params.path.includes("summary") ?
-  {totals,models:[{agent:"codex",model:"gpt-5.4",...totals}],devices:[]} :
-  {days:Array.from({length:30},(_,i)=>({date:new Date(Date.now()-(29-i)*86400000).toISOString().slice(0,10),total_tokens:String(93471 + (i%7)*5600 + (i===29?1000:0)),total_cost_usd:i===29?"0.245067":"0.12"}))};
+if (request.action === "dashboard") {
+  const api = new URL(request.params.path, "https://tokenflow.local");
+  const end = Date.parse(api.searchParams.get("to"));
+  const days = Array.from({length:30},(_,i)=>({
+    date:new Date(end-(29-i)*86400000).toISOString().slice(0,10),
+    total_tokens:String(93471+(i%7)*5600+(i===29?1000:0)),total_cost_usd:i===29?"0.245067":"0.12"
+  }));
+  if (api.pathname.endsWith("/summary")) result = {totals,models:[{agent:"codex",model:"gpt-5.4",...totals}],devices:[{device_name:"Scenario",...totals}]};
+  if (api.pathname.endsWith("/heatmap")) result = {days};
+  if (api.pathname.endsWith("/hourly")) result = {hours:days.map((day,i)=>({...day,hour:day.date+"T"+String(10+i%10)}))};
+}
 if (request.action === "session-usage") result = {agent:"codex",scannedAt,skippedLogs:0,sessions:
   ["Cache invalidation","Device names","Account settings"].map((title,i)=>({
     title,projectPath:i===2 ? "/work/Mobile" : "/work/Collector",sessionId:"codex-"+i,models:["gpt-5.4"],lastUsedAt:scannedAt,
@@ -28,7 +36,7 @@ console.log(JSON.stringify({type:"result",result}));
 test(
   "Token Flow drills from a project into just its Codex sessions",
   WEB,
-  async ({ t3, app, screen }) => {
+  async ({ t3, app, screen, browser }) => {
     await t3.project("demo");
     await runPromise(
       Effect.gen(function* () {
@@ -52,8 +60,15 @@ test(
     await app.screenshot("token-flow-enabled");
     await screen.getByText("Open dashboard", { exact: true }).tap();
     await screen.getByText("gpt-5.4", { exact: true }).waitFor();
-    await expect(screen.getByText("3,281,130", { exact: true })).toBeVisible();
+    const dashboard = browser.frameLocator('iframe[title="Token Flow"]');
+    await expect(dashboard.locator("#totalTokens")).toHaveAttribute("title", "3,281,130");
+    await expect(dashboard.locator("#dailyTrend canvas")).toBeVisible();
+    await expect(dashboard.locator("#punchCard canvas")).toBeVisible();
     await app.screenshot("token-flow-overview");
+    await dashboard.locator("#activityViewWeekly").tap();
+    await expect(dashboard.locator("#activityViewWeekly")).toHaveAttribute("aria-pressed", "true");
+    await dashboard.locator("#modelShareViewPie").tap();
+    await expect(dashboard.locator("#modelShareViewPie")).toHaveAttribute("aria-pressed", "true");
     await screen.getByRole("button", "Projects", { exact: true }).tap();
     await screen.getByText("Collector", { exact: true }).tap();
     await screen.getByText("Cache invalidation", { exact: true }).waitFor();

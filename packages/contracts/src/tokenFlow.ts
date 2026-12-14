@@ -63,8 +63,34 @@ const TokenFlowRow = Schema.Struct({
 });
 export type TokenFlowRow = typeof TokenFlowRow.Type;
 
+const Share = Schema.Struct({
+  name: Schema.NullOr(Schema.String),
+  tokens: NonNegativeInt,
+  cost: Schema.Finite,
+  unpriced: NonNegativeInt,
+});
+const HourlyMetric = Schema.Struct({
+  activeDays: NonNegativeInt,
+  daysByHour: Schema.Array(NonNegativeInt),
+  byWeekday: Schema.Array(Schema.Array(Schema.Finite)),
+});
+const Dashboard = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  input: NonNegativeInt,
+  output: NonNegativeInt,
+  reasoning: NonNegativeInt,
+  agents: Schema.Array(Share),
+  models: Schema.Array(Share),
+  devices: Schema.Array(Share),
+  deviceCount: NonNegativeInt,
+  history: Schema.Array(Schema.Tuple([Schema.String, NonNegativeInt, Schema.Finite])),
+  hourly: Schema.optionalKey(Schema.Struct({ tokens: HourlyMetric, cost: HourlyMetric })),
+});
+
 export const TokenFlowReport = Schema.Struct({
   ...figures,
+  dashboard: Schema.optionalKey(Dashboard),
   rows: Schema.Array(TokenFlowRow),
   count: NonNegativeInt,
   devices: Schema.Array(TokenFlowRow),
