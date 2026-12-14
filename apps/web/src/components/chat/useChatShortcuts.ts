@@ -1,7 +1,12 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@renaissancemind/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
-import { resolveChatShortcutCommand, type ShortcutMatchContext } from "../../keybindings";
+import { isEditableFocused } from "../../lib/editableFocus";
+import {
+  resolveChatShortcutCommand,
+  resolveShortcutCommand,
+  type ShortcutMatchContext,
+} from "../../keybindings";
 import { isTerminalCloseConfirmPending } from "../../lib/terminalCloseConfirm";
 import {
   preventRepeatedTerminalCloseShortcut,
@@ -148,6 +153,28 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       }
       return cachedShortcutContext;
     };
+
+    if (
+      !event.isComposing &&
+      !event.defaultPrevented &&
+      window.getSelection()?.isCollapsed === false &&
+      resolveShortcutCommand(event, keybindings, { readContext: getShortcutContext }) ===
+        "chat.citeSelection" &&
+      !isEditableFocused(event.target) &&
+      !getShortcutContext().terminalFocus &&
+      !getShortcutContext().previewFocus &&
+      !getShortcutContext().modelPickerOpen
+    ) {
+      const cite = document.querySelector<HTMLButtonElement>(
+        'button[data-assistant-cite-action="cite"]:enabled',
+      );
+      if (cite) {
+        event.preventDefault();
+        event.stopPropagation();
+        cite.click();
+        return;
+      }
+    }
 
     if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
       const shortcutContext = getShortcutContext();

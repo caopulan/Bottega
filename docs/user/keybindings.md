@@ -169,6 +169,12 @@ update an older server to enable it. Select **Retry** if a search fails. It defa
 `mod+f` outside terminals and previews. Press **Enter** or **Shift+Enter** to move between matches,
 and **Escape** to close find.
 
+## Quote selected text
+
+Assign a shortcut to `chat.citeSelection` in **Settings → Keybindings**. Select text in an
+assistant reply and press your shortcut to put the quote in the composer. The command has no
+default shortcut. The **Cite** button works with or without a shortcut.
+
 ## Find on a browser page
 
 `preview.find` (`mod+f` while a browser has focus) searches the open page in the desktop app. It

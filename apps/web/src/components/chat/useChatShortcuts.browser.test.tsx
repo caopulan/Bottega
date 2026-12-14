@@ -76,6 +76,7 @@ function Chat(props: {
     enabled: true,
     keybindings: [
       ctrl("f", "chat.find"),
+      ctrl("q", "chat.citeSelection", true),
       ctrl("m", "modelPicker.toggle", true),
       ctrl("x", "thread.stop", true),
       ...compileResolvedKeybindingsConfig([
@@ -113,6 +114,42 @@ function Chat(props: {
 
 // router: false because the chat shortcuts and the launcher stand-in never navigate.
 const options = { router: false } as const;
+
+it("routes the configured cite command to a visible selection and respects IME composition", async () => {
+  const cite = vi.fn();
+  await using screen = await render(
+    <>
+      <Chat composerKeys={[]} />
+      <p>Selected reply</p>
+      <button type="button" data-assistant-cite-action="cite" onClick={cite}>
+        Cite
+      </button>
+    </>,
+    options,
+  );
+  const select = () =>
+    window.getSelection()?.selectAllChildren(screen.container.querySelector("p")!);
+  const press = (isComposing: boolean) =>
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "q",
+        code: "KeyQ",
+        shiftKey: true,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+        isComposing,
+      }),
+    );
+  select();
+  press(true);
+  expect(cite).not.toHaveBeenCalled();
+  expect(press(false)).toBe(false);
+  expect(cite).toHaveBeenCalledTimes(1);
+  window.getSelection()?.removeAllRanges();
+  press(false);
+  expect(cite).toHaveBeenCalledTimes(1);
+});
 
 it("leaves the launcher's letters to the launcher, in either case", async () => {
   const composerKeys: string[] = [];

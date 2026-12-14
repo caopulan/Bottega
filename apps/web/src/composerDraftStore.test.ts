@@ -7,6 +7,7 @@ import {
   type EnvironmentShellState,
   type EnvironmentShellStatus,
 } from "@renaissancemind/client-runtime/state/shell";
+import { buildFileReviewComment } from "./reviewCommentContext";
 import { makeThreadProjectionFixture } from "./test-fixtures";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -2684,6 +2685,27 @@ describe("composerDraftStore inline context references", () => {
 
   beforeEach(() => {
     resetComposerDraftStore();
+  });
+
+  it("quotes selected file lines without requiring a review comment", () => {
+    const store = useComposerDraftStore.getState();
+    const quote = buildFileReviewComment({
+      id: "quote",
+      filePath: "src/lib.ts",
+      startLine: 3,
+      endLine: 2,
+      text: "",
+      contents: "first\nsecond\nthird\nlast",
+    });
+    store.setPrompt(threadRef, "Explain");
+    store.addReviewComment(threadRef, quote);
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.prompt).toContain("lib.ts L2 to L3");
+    expect(draft?.reviewComments).toMatchObject([
+      { filePath: "src/lib.ts", rangeLabel: "L2 to L3", text: "", diff: "second\nthird" },
+    ]);
+    store.removeReviewComment(threadRef, "quote");
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("Explain");
   });
 
   it("appends a link when a review comment is added and strips it on removal", () => {

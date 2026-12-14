@@ -194,6 +194,7 @@ export function AssistantSelectionToolbar({
   return createPortal(
     <Button
       ref={toolbarRef}
+      data-assistant-cite-action={backgroundThread ? undefined : "cite"}
       type="button"
       size="xs"
       variant="glass"
