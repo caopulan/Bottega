@@ -316,7 +316,10 @@ export function useThreadListV2(input: {
       excludedParkedProjectKeys,
     ],
   );
-  useOlderSettledShelfGrowth(olderSettledShelf, layout.listedSettledThreads);
+  const olderSettledFailed = useOlderSettledShelfGrowth(
+    olderSettledShelf,
+    layout.listedSettledThreads,
+  );
   const contentOnlyThreadKeys = useKeySet([...layout.contentOnlyThreadKeys].sort().join("\n"));
   const pendingTasks = useMemo(() => {
     const scopedProjectKeys =
@@ -375,6 +378,7 @@ export function useThreadListV2(input: {
     items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    olderSettledFailed,
     parkedHistoryRows,
     unloadedHistoryCounts,
   };

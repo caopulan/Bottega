@@ -85,10 +85,10 @@ export function useOlderSettledShelf(input: {
 
 /** A failed page was already counted when it was first asked for, so retrying it shows no more. */
 export function showMoreOlderSettled(
-  shelf: { readonly failed: boolean; readonly retry: () => void },
+  shelf: { readonly retry: () => void },
+  failed: boolean,
   showMore: () => void,
 ) {
-  const { failed } = shelf;
   shelf.retry();
   if (!failed) showMore();
 }
@@ -109,6 +109,7 @@ export function useOlderSettledShelfGrowth(
   useEffect(() => {
     if (wanted !== pages) grow(wanted);
   }, [wanted, pages, grow]);
+  return shelf.failed && listedSettledThreads.length < shelf.visibleCount;
 }
 
 /**

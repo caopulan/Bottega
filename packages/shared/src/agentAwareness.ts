@@ -57,7 +57,7 @@ export function subagentAwaitsUser(
     thread.lineage.relationshipToParent === "subagent" &&
     !isProviderNativeSubagentThread(thread) &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
-    thread.activityRunStatus != null
+    (thread.activityRunStatus != null || kind === "user_input")
   );
 }
 

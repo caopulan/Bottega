@@ -469,6 +469,7 @@ export function HomeScreen(props: HomeScreenProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    olderSettledFailed,
     parkedHistoryRows,
     unloadedHistoryCounts,
   } = useThreadListV2({
@@ -1010,10 +1011,12 @@ export function HomeScreen(props: HomeScreenProps) {
                       hiddenCount={homeSidebarHiddenSettledCount(homeListItems)}
                       {...(olderSettledShelf.loading
                         ? { state: "loading" as const }
-                        : olderSettledShelf.failed
+                        : olderSettledFailed
                           ? { state: "failed" as const }
                           : {})}
-                      onPress={() => showMoreOlderSettled(olderSettledShelf, showMoreSettled)}
+                      onPress={() =>
+                        showMoreOlderSettled(olderSettledShelf, olderSettledFailed, showMoreSettled)
+                      }
                     />
                   ) : null
                 }

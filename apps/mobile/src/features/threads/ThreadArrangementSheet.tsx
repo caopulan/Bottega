@@ -232,7 +232,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     };
   }, [threads, configs, now, queuedThreadKeys, pendingOrder, workingShelfEnabled]);
   const listedSettled = sections.settled.filter(olderSettledShelf.isListed);
-  useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
+  const olderSettledFailed = useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
   const visibleSettled = listedSettled.slice(0, settledVisibleCount);
   const settledCount = sections.settled.length + olderSettledShelf.unloadedCount(threads);
   const planners = useMemo(() => {
@@ -548,7 +548,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                             disabled={olderSettledShelf.loading}
                             className="flex-1 justify-center self-stretch"
                             onPress={() =>
-                              showMoreOlderSettled(olderSettledShelf, () =>
+                              showMoreOlderSettled(olderSettledShelf, olderSettledFailed, () =>
                                 setSettledVisibleCount(
                                   (count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT,
                                 ),
@@ -558,7 +558,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                             <Text className="text-sm text-foreground-muted">
                               {olderSettledShelf.loading
                                 ? gt("Loading", { $context: "older threads are loading" })
-                                : olderSettledShelf.failed
+                                : olderSettledFailed
                                   ? gt("Could not load older threads. Retry")
                                   : gt(
                                       "{count, plural, one {Show more ({count} settled hidden)} other {Show more ({count} settled hidden)}}",

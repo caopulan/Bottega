@@ -97,6 +97,7 @@ export function useOlderSettledShelfGrowth(
   useEffect(() => {
     if (wanted !== pages) grow(wanted);
   }, [wanted, pages, grow]);
+  return shelf.failed && listedCount < shelf.visibleCount;
 }
 
 /** Mounts just the omitted settled pages that can still fall inside a recent activity window. */
