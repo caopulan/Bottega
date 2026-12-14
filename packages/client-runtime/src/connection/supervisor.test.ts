@@ -297,7 +297,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
         ),
     );
 
-    yield* reportProgress({ stage: "synchronizing", prepared });
+    yield* reportProgress({ stage: "synchronizing", prepared, session });
     yield* session.ready;
     return { prepared, session } satisfies ConnectionDriver.RouteConnection;
   });
@@ -357,6 +357,12 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
         sequence: event.sequence + 1,
         reason,
       })),
+    closeSession: Effect.fn("TestConnectionHarness.closeSession")(function* (
+      sessionNumber: number,
+    ) {
+      const sessions = yield* Ref.get(closedSessions);
+      yield* Deferred.fail(sessions[sessionNumber - 1]!, transient("Session closed."));
+    }),
     closeLatestSession: Effect.fn("TestConnectionHarness.closeLatestSession")(function* (
       exit: Exit.Exit<never, ConnectionTransientError> = Exit.fail(transient("Session closed.")),
     ) {
@@ -1483,6 +1489,72 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("restarts a pending iOS tailnet connection when Wi-Fi changes to cellular", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepareReplacementOnResume: true,
+        prepare: (_, target) => Effect.succeed(preparedFor(target)),
+        ready: (n) => (n === 1 ? Effect.never : Effect.void),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(TAILNET_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.stage === "synchronizing");
+      yield* harness.wake("network-changed");
+      yield* TestClock.adjust("1 millis");
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "connected",
+        generation: 1,
+      });
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect.each(["timeout", "probe failure", "socket close"] as const)(
+    "finishes an in-flight iOS tailnet reconnect after the old socket's %s",
+    (loss) =>
+      Effect.gen(function* () {
+        const oldClosed = yield* Deferred.make<never, ConnectionTransientError>();
+        const replacementReady = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          prepareReplacementOnResume: true,
+          prepare: (_, target) => Effect.succeed(preparedFor(target)),
+          probe: () => (loss === "probe failure" ? Deferred.await(oldClosed) : Effect.never),
+          ready: (n) => (n === 2 ? Deferred.await(replacementReady) : Effect.void),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(TAILNET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        yield* harness.wake("application-active-long");
+        yield* TestClock.adjust("500 millis");
+        expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+        expect(Option.isNone(yield* SubscriptionRef.get(supervisor.openingSession!))).toBe(true);
+        if (loss === "socket close") yield* harness.closeSession(1);
+        if (loss === "probe failure") yield* Deferred.fail(oldClosed, transient());
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+        expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+          phase: "connecting",
+          stage: "synchronizing",
+          generation: 2,
+        });
+        expect(Option.isNone(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
+        expect(Option.isSome(yield* SubscriptionRef.get(supervisor.openingSession!))).toBe(true);
+        yield* Deferred.succeed(replacementReady, undefined);
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+        expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+        expect(Option.isNone(yield* SubscriptionRef.get(supervisor.openingSession!))).toBe(true);
+        yield* supervisor.disconnect;
+        yield* awaitState(supervisor.state, (state) => state.phase === "available");
+        expect(yield* Ref.get(harness.releaseCount)).toBe(2);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect(
     "keeps a healthy high-latency iOS tailnet session without a duplicate dial on a brief resume",
     () =>
@@ -1528,26 +1600,114 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("disconnecting during an iOS handover closes both sockets", () =>
+  it.effect.each(["121 millis", "2 seconds"] as const)(
+    "disconnecting %s into an iOS handover closes both sockets",
+    (elapsed) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          prepareReplacementOnResume: true,
+          prepare: (_, target) => Effect.succeed({ ...PREPARED_CONNECTION, target }),
+          probe: () => Effect.never,
+          ready: (n) => (n === 2 ? Effect.never : Effect.void),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(
+          { ...LAN_ROUTE, enabled: true },
+          { initiallyDesired: true },
+        ).pipe(Effect.provide(harness.dependencies));
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        yield* harness.wake("application-active-long");
+        yield* TestClock.adjust(elapsed);
+        expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+        yield* supervisor.disconnect;
+        yield* awaitState(supervisor.state, (state) => state.phase === "available");
+        expect(yield* Ref.get(harness.releaseCount)).toBe(2);
+        expect(Option.isNone(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect.each([
+    {
+      reason: "switching networks during a short resume",
+      wake: "application-active-probe",
+      before: 1000,
+      after: 2500,
+      switchPath: true,
+      stage: null,
+    },
+    {
+      reason: "switching networks during a long resume",
+      wake: "application-active-long",
+      before: 500,
+      after: 1000,
+      switchPath: true,
+      stage: null,
+    },
+    {
+      reason: "switching networks after the old probe expires",
+      wake: "application-active-long",
+      before: 2000,
+      after: 1,
+      switchPath: true,
+      stage: "preparing",
+    },
+    {
+      reason: "reaching the setup deadline",
+      wake: "application-active-long",
+      before: 2000,
+      after: 13120,
+      switchPath: false,
+      stage: "preparing",
+    },
+  ] as const)(
+    "abandons a stalled iOS replacement on $reason",
+    ({ wake, before, after, switchPath, stage }) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          prepareReplacementOnResume: true,
+          prepare: (n, target) => (n === 2 ? Effect.never : Effect.succeed(preparedFor(target))),
+          probe: () => Effect.never,
+          initialConfig: () => Effect.succeed(PROBE_CAPABLE_CONFIG),
+          checkHost: () => Effect.succeed("answered"),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(TAILNET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        yield* harness.wake(wake);
+        yield* TestClock.adjust(before);
+        expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+        expect((yield* SubscriptionRef.get(supervisor.state)).stage).toBe(stage);
+        if (switchPath) yield* harness.wake("network-changed");
+        yield* TestClock.adjust(after);
+        expect(yield* Ref.get(harness.prepareCount)).toBe(3);
+        expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+          phase: "connected",
+          generation: 2,
+        });
+        expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("stops when the promoted iOS replacement needs authentication", () =>
     Effect.gen(function* () {
+      const auth = yield* Deferred.make<void, ConnectionBlockedError>();
       const harness = yield* makeHarness({
         prepareReplacementOnResume: true,
-        prepare: (_, target) => Effect.succeed({ ...PREPARED_CONNECTION, target }),
+        prepare: (_, target) => Effect.succeed(preparedFor(target)),
         probe: () => Effect.never,
-        ready: (n) => (n === 2 ? Effect.never : Effect.void),
+        ready: (n) => (n === 2 ? Deferred.await(auth) : Effect.void),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(
-        { ...LAN_ROUTE, enabled: true },
-        { initiallyDesired: true },
-      ).pipe(Effect.provide(harness.dependencies));
+      const supervisor = yield* EnvironmentSupervisor.make(TAILNET_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-long");
-      yield* TestClock.adjust("121 millis");
-      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
-      yield* supervisor.disconnect;
-      yield* awaitState(supervisor.state, (state) => state.phase === "available");
+      yield* TestClock.adjust("2 seconds");
+      yield* Deferred.fail(auth, blocked());
+      yield* TestClock.adjust("20 seconds");
+      expect((yield* SubscriptionRef.get(supervisor.state)).phase).toBe("blocked");
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
       expect(yield* Ref.get(harness.releaseCount)).toBe(2);
-      expect(Option.isNone(yield* SubscriptionRef.get(supervisor.session))).toBe(true);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
