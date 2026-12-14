@@ -293,6 +293,23 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(surface.hasSelection()).toBe(false);
   });
 
+  it("searches across rows without sending input or replacing the selection until reveal", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.write("First 查询\r\nsecond 查询");
+    harness.flushFrame();
+    surface.selectAll();
+    const before = surface.getSelection();
+    const matches = surface.findMatches("查询");
+    expect(matches).toHaveLength(2);
+    expect(surface.getSelection()).toEqual(before);
+    expect(surface.findMatches("FIRST")).toHaveLength(1);
+    expect(surface.findMatches("")).toEqual([]);
+    surface.revealMatch(matches[1]!, "查询");
+    expect(surface.getSelection()).toBe("查询");
+    expect(harness.onData).not.toHaveBeenCalled();
+  });
+
   it("shows IME preedit at the cursor and sends only the committed text", async () => {
     vi.stubGlobal("navigator", { platform: "Linux x86_64" });
     const harness = createHarness();
