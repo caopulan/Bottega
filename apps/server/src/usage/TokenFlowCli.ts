@@ -11,7 +11,7 @@ import * as ProcessRunner from "../processRunner.ts";
 
 export const isTokenFlowError = Schema.is(TokenFlowError);
 const packageSpec = "@renaissancemind/tokenflow@0.2.98";
-const defaultServer = "https://tokenflow.renaissancemind.ai";
+export const defaultServer = "https://tokenflow.renaissancemind.ai";
 const State = Schema.Struct({
   config: Schema.NullOr(
     Schema.Struct({
@@ -58,7 +58,7 @@ export class TokenFlowCli extends Context.Service<
     readonly request: (
       server: string,
       endpoint: string,
-      options: { bearer?: string; body?: Record<string, string> },
+      options: { bearer?: string; body?: Record<string, string | readonly string[]> },
     ) => Effect.Effect<unknown, TokenFlowError>;
   }
 >()("bottega/usage/TokenFlowCli") {}
@@ -201,7 +201,7 @@ const make = Effect.gen(function* () {
   const request = Effect.fn("TokenFlowCli.request")(function* (
     server: string,
     endpoint: string,
-    options: { bearer?: string; body?: Record<string, string> },
+    options: { bearer?: string; body?: Record<string, string | readonly string[]> },
   ) {
     const url = server + endpoint;
     const req = options.body

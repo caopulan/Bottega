@@ -1,3 +1,4 @@
+import { TokenFlowLocalCommand } from "./tokenFlow.ts";
 import { isOpenClawSessionFileMethod } from "./openClaw.ts";
 import { isShowAiTabId } from "./showAi.ts";
 import * as Schema from "effect/Schema";
@@ -172,6 +173,7 @@ const decodeSettingsUpdate = Schema.decodeUnknownSync(
     }),
   ),
 );
+const isTokenFlowLocalCommand = Schema.is(TokenFlowLocalCommand);
 const decodeSyncMarker = Schema.decodeUnknownSync(ProjectsSyncMarkerInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 
@@ -185,6 +187,12 @@ export function clientRpcRequiredScopes(
       AuthSettingsWriteScope,
       AuthProvidersManageScope,
       AuthDiagnosticsReadScope,
+      ...(typeof input === "object" &&
+      input !== null &&
+      "action" in input &&
+      !isTokenFlowLocalCommand(input)
+        ? [AuthAccessWriteScope]
+        : []),
     ];
   if (method === WS_METHODS.projectsMutate && input !== undefined)
     return requiredScopesForProjectMutation(decodeSyncProjectMutation(input));

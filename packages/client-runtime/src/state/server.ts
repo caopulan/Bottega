@@ -1840,6 +1840,78 @@ export function createServerEnvironmentAtoms<R, E>(
     refreshIntervalMs: 15_000,
     idleTtlMs: 0,
   });
+  const readTokenFlowManager = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:token-flow:read-manager",
+    tag: WS_METHODS.tokenFlowManage,
+  });
+  const managerStatus = Effect.fn("TokenFlow.managerStatus")(function* () {
+    const { target } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const registry = yield* AtomRegistry.AtomRegistry;
+    return yield* readTokenFlowManager
+      .run(registry, {
+        environmentId: target.environmentId,
+        input: { action: "managerStatus" },
+      })
+      .pipe(
+        Effect.mapError(localizeTokenFlowError),
+        Effect.matchCause({
+          onSuccess: (authorization) => ({ authorization, managerError: null }),
+          onFailure: (managerError) => ({ authorization: null, managerError }),
+        }),
+      );
+  });
+  const tokenFlowManager = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:token-flow:manager",
+    execute: managerStatus,
+    refreshIntervalMs: 3_000,
+    isFinal: (value) => !value.authorization?.pendingManagerId,
+    idleTtlMs: 0,
+  });
+  const manageTokenFlow = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:token-flow:manage",
+    tag: WS_METHODS.tokenFlowManage,
+    execute: (input) =>
+      requestGuarded(WS_METHODS.tokenFlowManage, input).pipe(
+        Effect.mapError(localizeTokenFlowError),
+      ),
+    onSettled: ({ environmentId, input }, registry) =>
+      Effect.sync(() => {
+        if (
+          input.action === "managerLogin" ||
+          input.action === "disconnectManager" ||
+          input.action === "approveDevices"
+        ) {
+          registry.refresh(tokenFlowManager({ environmentId, input: {} }));
+        } else if (input.action === "finishDevice" || input.action === "prepareDevice") {
+          registry.refresh(tokenFlowStatus({ environmentId, input: {} }));
+        }
+      }),
+  });
+  const tokenFlowDevices = Atom.family((key: string) => {
+    const ids: EnvironmentId[] = JSON.parse(key);
+    return Atom.make(
+      (get) =>
+        new Map(
+          ids.map((environmentId) => {
+            if (!get(manageTokenFlow.permissionAtom(environmentId, { action: "managerStatus" })))
+              return [environmentId, null] as const;
+            const manager = get(tokenFlowManager({ environmentId, input: {} }));
+            const cli = get(tokenFlowStatus({ environmentId, input: {} }));
+            return [
+              environmentId,
+              {
+                ...AsyncResult.getOrElse(manager, () => ({
+                  authorization: null,
+                  managerError: manager._tag === "Failure" ? manager.cause : null,
+                })),
+                status: AsyncResult.getOrElse(cli, () => null),
+                failed: cli._tag === "Failure",
+              },
+            ] as const;
+          }),
+        ),
+    );
+  });
   const tokenFlowRevision = Atom.family((environmentId: EnvironmentId) =>
     Atom.map(tokenFlowStatus({ environmentId, input: {} }), (result) => {
       const status = AsyncResult.getOrElse(result, () => null);
@@ -2647,14 +2719,9 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshIntervalMs: 60_000,
       idleTtlMs: 0,
     }),
-    manageTokenFlow: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:token-flow:manage",
-      tag: WS_METHODS.tokenFlowManage,
-      execute: (input) =>
-        requestGuarded(WS_METHODS.tokenFlowManage, input).pipe(
-          Effect.mapError(localizeTokenFlowError),
-        ),
-    }),
+    manageTokenFlow,
+    tokenFlowDevices,
+    tokenFlowManager,
     refreshUsageRates: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-usage-rates",
       tag: WS_METHODS.serverRefreshUsageRates,

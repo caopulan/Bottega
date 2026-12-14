@@ -77,6 +77,18 @@ describe("RPC authorization scopes", () => {
       AuthDiagnosticsReadScope,
     ];
     expect(clientRpcRequiredScopes(WS_METHODS.tokenFlowManage, {})).toEqual(manage);
+    for (const action of [
+      "managerLogin",
+      "managerStatus",
+      "disconnectManager",
+      "prepareDevice",
+      "approveDevices",
+      "finishDevice",
+    ]) {
+      expect(
+        RpcAuthorization.requiredScopesForRpcCall(WS_METHODS.tokenFlowManage, { action }),
+      ).toEqual([...manage, AuthAccessWriteScope]);
+    }
     expect(
       RpcAuthorization.requiredScopesForRpcCall(WS_METHODS.tokenFlowManage, { action: "enable" }),
     ).toEqual(manage);

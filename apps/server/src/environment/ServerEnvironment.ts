@@ -294,6 +294,7 @@ export const make = Effect.gen(function* () {
       environmentAvatar: true,
       environmentName: true,
       tokenFlow: true,
+      tokenFlowDevices: true,
       projectCloneTracking: true,
       projectOrganization: true,
       projectCustomGroups: true,

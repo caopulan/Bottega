@@ -903,7 +903,11 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(
-    TokenFlow.layer.pipe(Layer.provide(layerServerEnvironment), Layer.provide(layerServerSettings)),
+    TokenFlow.layer.pipe(
+      Layer.provide(layerServerEnvironment),
+      Layer.provide(layerServerSettings),
+      Layer.provide(ServerSecretStore.layer),
+    ),
   ),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

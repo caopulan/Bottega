@@ -21,11 +21,17 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TokenFlowCli from "./TokenFlowCli.ts";
+import * as TokenFlowManager from "./TokenFlowManager.ts";
 import * as TokenFlowReports from "./TokenFlowReports.ts";
 
 const Login = Schema.Struct({
   device_code: Schema.NonEmptyString,
   user_code: Schema.NonEmptyString,
+  expires_at: Schema.String,
+});
+const Enrollment = Schema.Struct({
+  device_code: Schema.NonEmptyString,
+  request_id: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{43}$/)),
   expires_at: Schema.String,
 });
 const Approval = Schema.Union([
@@ -64,11 +70,21 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const cli = yield* TokenFlowCli.TokenFlowCli;
   const reports = yield* TokenFlowReports.TokenFlowReports;
+  const manageDevices = yield* TokenFlowManager.make;
   const lock = yield* Semaphore.make(1);
   let enabled = yield* fs.exists(marker).pipe(Effect.orElseSucceed(() => false));
   let running = false;
   let failed = false;
-  let pending: { server: string; code: string; name: string; expires: number } | undefined;
+  let pending:
+    | {
+        server: string;
+        code: string;
+        name: string;
+        expires: number;
+        enrollment?: { managerId: string; requestId: string };
+        approval?: Extract<typeof Approval.Type, { status: "approved" }>;
+      }
+    | undefined;
   const deviceName = environment.getDescriptor.pipe(
     Effect.map((d) => d.label.trim().slice(0, 120)),
   );
@@ -140,9 +156,17 @@ const make = Effect.gen(function* () {
     );
     yield* Effect.forkIn(task, scope);
   });
-  const changeSettings = Effect.fn("TokenFlow.changeSettings")(function* ({
-    action,
-  }: TokenFlowCommand): Effect.fn.Return<TokenFlowResult, TokenFlowError> {
+  const enable = Effect.gen(function* () {
+    yield* fs
+      .writeFileString(marker, "1\n")
+      .pipe(Effect.mapError(() => new TokenFlowError({ stage: "settings" })));
+    enabled = true;
+    yield* run("automatic");
+  });
+  const changeSettings = Effect.fn("TokenFlow.changeSettings")(function* (
+    command: TokenFlowCommand,
+  ): Effect.fn.Return<TokenFlowResult, TokenFlowError> {
+    const { action } = command;
     if (action === "disable" || action === "uninstall") {
       yield* fs
         .remove(marker, { force: true })
@@ -154,16 +178,14 @@ const make = Effect.gen(function* () {
       if (action === "uninstall") yield* cli.uninstall;
       return {};
     }
-    if (action === "enable") {
+    if (action === "enable" || action === "prepareDevice") {
       if (!(yield* cli.installation).compatible) yield* cli.install;
-      yield* fs
-        .writeFileString(marker, "1\n")
-        .pipe(Effect.mapError(() => new TokenFlowError({ stage: "settings" })));
-      enabled = true;
-      yield* run("automatic");
-      return {};
-    }
-    if (!enabled) return yield* new TokenFlowError({ stage: "disabled" });
+      if (action === "enable") {
+        yield* enable;
+        return {};
+      }
+    } else if (!enabled && action !== "finishDevice")
+      return yield* new TokenFlowError({ stage: "disabled" });
     yield* cli.invalidate;
     if (action === "pause" || action === "resume") {
       yield* cli.invoke("configure", { paused: action === "pause" });
@@ -179,8 +201,36 @@ const make = Effect.gen(function* () {
     }
     const state = yield* cli.state;
     const server = TokenFlowCli.tokenFlowServer(state);
-    if (!server || state.config?.deviceToken || state.config?.apiToken)
+    if (state.config?.deviceToken || state.config?.apiToken) {
+      pending = undefined;
+      if (action === "prepareDevice" || action === "finishDevice") return { alreadyLinked: true };
       return yield* new TokenFlowError({ stage: "account" });
+    }
+    if (!server) return yield* new TokenFlowError({ stage: "account" });
+    if (action === "prepareDevice") {
+      if (server !== TokenFlowCli.defaultServer)
+        return yield* new TokenFlowError({ stage: "account" });
+      const now = yield* Clock.currentTimeMillis;
+      if (pending?.enrollment?.managerId === command.managerId && pending.expires > now)
+        return { requestId: pending.enrollment.requestId };
+      const name = yield* deviceName;
+      const start = yield* cli
+        .request(server, "/api/device/start", {
+          body: { device_name: name, platform, bottega_manager: command.managerId },
+        })
+        .pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Enrollment)),
+          Effect.mapError(() => new TokenFlowError({ stage: "account" })),
+        );
+      pending = {
+        server,
+        code: start.device_code,
+        name,
+        expires: Date.parse(start.expires_at),
+        enrollment: { managerId: command.managerId, requestId: start.request_id },
+      };
+      return { requestId: start.request_id };
+    }
     if (action === "login") {
       const name = yield* deviceName;
       const start = yield* cli
@@ -197,16 +247,21 @@ const make = Effect.gen(function* () {
     if (
       !pending ||
       pending.server !== server ||
+      (action === "finishDevice"
+        ? pending.enrollment?.requestId !== command.requestId
+        : !!pending.enrollment) ||
       !(pending.expires > (yield* Clock.currentTimeMillis))
     )
       return yield* new TokenFlowError({ stage: "account" });
-    const approval = yield* cli
-      .request(server, "/api/device/poll", { body: { device_code: pending.code } })
-      .pipe(
+    const approval =
+      pending.approval ??
+      (yield* cli.request(server, "/api/device/poll", { body: { device_code: pending.code } }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Approval)),
         Effect.mapError(() => new TokenFlowError({ stage: "account" })),
-      );
+      ));
     if (approval.status === "pending") return { pending: true };
+    // Poll consumes the private code. Retry a failed CLI write without minting a second device.
+    pending.approval = approval;
     yield* cli.invoke("authorize", {
       serverUrl: server,
       deviceName: pending.name,
@@ -215,11 +270,23 @@ const make = Effect.gen(function* () {
     });
     pending = undefined;
     yield* invalidate;
-    yield* run("automatic");
+    if (action === "finishDevice" && state.config?.autoSyncPaused) {
+      yield* cli.invoke("configure", { paused: false });
+      yield* cli.invalidate;
+    }
+    if (action === "finishDevice" && !enabled) yield* enable;
+    else yield* run("automatic");
     return {};
   }, lock.withPermits(1));
 
   const manage = Effect.fn("TokenFlow.manage")(function* (command: TokenFlowCommand) {
+    if (
+      command.action === "managerLogin" ||
+      command.action === "managerStatus" ||
+      command.action === "disconnectManager" ||
+      command.action === "approveDevices"
+    )
+      return yield* manageDevices(command, yield* deviceName);
     if (command.action !== "sync") return yield* changeSettings(command);
     if (!enabled) return yield* new TokenFlowError({ stage: "disabled" });
     yield* run("manual");

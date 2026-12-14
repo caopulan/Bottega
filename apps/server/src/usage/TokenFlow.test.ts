@@ -380,7 +380,7 @@ describe("Token Flow lifecycle", () => {
       let installed = false;
       let polls = 0;
       let attempts = 0;
-      let config: TokenFlowCli.State["config"] = null;
+      let config: TokenFlowCli.State["config"] = { autoSyncPaused: true };
       const cli = cliLayer({
         installation: Effect.sync(() => ({
           managed: installed,
@@ -414,11 +414,16 @@ describe("Token Flow lifecycle", () => {
           }),
         invoke: (action, params) =>
           Effect.gen(function* () {
+            if (action === "configure") {
+              assert.deepEqual(params, { paused: false });
+              config = { ...config, autoSyncPaused: false };
+              return;
+            }
             assert.equal(action, "authorize");
             assert.equal(params?.token, "private-token");
             assert.equal(params?.deviceId, "unique");
             if (++attempts === 1) return yield* new TokenFlowError({ stage: "cli" });
-            config = { deviceName: "Ubuntu", deviceToken: "private-token" };
+            config = { ...config, deviceName: "Ubuntu", deviceToken: "private-token" };
           }),
       });
       const layer = TokenFlow.layerService.pipe(
@@ -447,6 +452,7 @@ describe("Token Flow lifecycle", () => {
         assert.deepEqual(yield* service.manage(finish), {});
         yield* TestClock.adjust("1 second");
         assert.equal((yield* service.status).account, "device");
+        assert.isFalse((yield* service.status).paused);
         assert.deepEqual(yield* service.manage(prepare), { alreadyLinked: true });
         assert.equal(polls, 1);
         assert.equal(attempts, 2);

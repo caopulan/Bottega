@@ -1,8 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@renaissancemind/contracts";
 import {
   isTokenFlowVerificationUrl,
+  tokenFlowDeviceKey,
+  tokenFlowEnrollment,
+  tokenFlowDeviceRows,
+  linkTokenFlowDevices,
+  type TokenFlowDevicePanel,
+  type TokenFlowDeviceResults,
   tokenFlowActivity,
   tokenFlowSettings,
   type TokenFlowAction,
@@ -12,20 +18,29 @@ import { useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { ensureLocalApi } from "../../localApi";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
+import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
 export function TokenFlowSettings() {
   const { environment } = useSettingsScope();
+  const { environments } = useEnvironments();
+  const states = useAtomValue(serverEnvironment.tokenFlowDevices(tokenFlowDeviceKey(environments)));
+  const panel = tokenFlowEnrollment(environments, states, environment?.environmentId);
   const gt = useGT();
   return (
     <SettingsPageContainer>
-      <SettingsSection id="token-flow" title={gt("Token Flow")}>
+      {panel && <TokenFlowDevices key={panel.manager?.id ?? panel.hostId} panel={panel} />}
+      <SettingsSection
+        id={panel ? "token-flow-local" : "token-flow"}
+        title={panel && environment ? environment.label : gt("Token Flow")}
+      >
         {!environment ? (
           <SettingsRow title={gt("Connect an environment to manage Token Flow.")} />
         ) : !environment.serverConfig?.environment.capabilities.tokenFlow ? (
@@ -34,6 +49,7 @@ export function TokenFlowSettings() {
           <EnvironmentSettings
             key={environment.environmentId}
             environmentId={environment.environmentId}
+            supportsDevices={!!panel}
           />
         )}
       </SettingsSection>
@@ -41,7 +57,167 @@ export function TokenFlowSettings() {
   );
 }
 
-function EnvironmentSettings({ environmentId }: { environmentId: EnvironmentId }) {
+function TokenFlowDevices({ panel }: { panel: TokenFlowDevicePanel }) {
+  const { hostId, hostLabel, manager, pendingId, url } = panel;
+  const gt = useGT();
+  const m = useMessages();
+  const manage = useAtomCommand(serverEnvironment.manageTokenFlow, { reportFailure: false });
+  const refresh = useAtomRefresh(
+    serverEnvironment.tokenFlowManager({ environmentId: hostId, input: {} }),
+  );
+  const [selected, setSelected] = useState<readonly EnvironmentId[]>([]);
+  const [results, setResults] = useState<TokenFlowDeviceResults>(new Map());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const rows = tokenFlowDeviceRows(panel, selected, results, m);
+  const checked = rows.filter((row) => row.checked).map((row) => row.environmentId);
+  const toggle = (id: EnvironmentId, check: boolean) => {
+    setSelected((current) => (check ? [...current, id] : current.filter((value) => value !== id)));
+  };
+  const connect = async () => {
+    if (!manager || !checked.length || busy) return;
+    setBusy(true);
+    setError(null);
+    const changes = await linkTokenFlowDevices(hostId, manager.id, checked, manage);
+    setResults((previous) => new Map([...previous, ...changes]));
+    setSelected(
+      checked.filter((id) => {
+        const outcome = changes.get(id);
+        return outcome !== "existing" && outcome !== "enabled";
+      }),
+    );
+    setBusy(false);
+  };
+  const open = async (link: string) => {
+    const opened =
+      isTokenFlowVerificationUrl(link) &&
+      (await ensureLocalApi()
+        .shell.openExternal(link)
+        .then(
+          () => true,
+          () => false,
+        ));
+    if (!opened) setError(gt("Could not open the sign-in page."));
+  };
+  const authorize = async (revoke?: string) => {
+    setBusy(true);
+    setError(null);
+    const reply = await manage({
+      environmentId: hostId,
+      input: revoke
+        ? { action: "disconnectManager", managerId: revoke }
+        : { action: "managerLogin" },
+    });
+    setBusy(false);
+    if (reply._tag === "Failure") setError(formatEnvironmentQueryError(reply.cause, m));
+    else if (reply.value.verificationUrl) await open(reply.value.verificationUrl);
+  };
+  const description = manager
+    ? gt("Managed by {host} · Expires {date}", {
+        host: hostLabel,
+        date: manager.expiresAt.slice(0, 10),
+      })
+    : pendingId
+      ? gt("Waiting for approval in your browser.")
+      : gt(
+          "Sign in once on {host} to add devices for 90 days. Choose where to install the CLI and sync usage.",
+          { host: hostLabel },
+        );
+  const revokePrompt = gt("Revoke access to add devices? Connected devices will keep syncing.");
+  const action = panel.error
+    ? gt("Retry")
+    : manager
+      ? gt("Revoke access")
+      : pendingId
+        ? gt("Cancel")
+        : gt("Sign in to Token Flow");
+  const accountError = error ?? (panel.error ? formatEnvironmentQueryError(panel.error, m) : null);
+  const accountAction = async () => {
+    if (panel.error) {
+      refresh();
+      return;
+    }
+    if (manager && !(await requestConfirmDialog(revokePrompt, { variant: "destructive" }))) return;
+    await authorize(manager?.id ?? pendingId);
+  };
+  return (
+    <SettingsSection id="token-flow" title={gt("Sync devices")}>
+      <SettingsRow
+        title={manager?.label ?? gt("Token Flow account")}
+        description={description}
+        control={
+          <Button
+            size="sm"
+            variant={manager || pendingId ? "outline" : "default"}
+            disabled={busy || panel.loading}
+            onClick={() => void accountAction()}
+          >
+            {panel.loading || (busy && !manager) ? gt("Working…") : action}
+          </Button>
+        }
+      />
+      {pendingId && url && (
+        <SettingsRow
+          title={
+            <Button variant="link" onClick={() => void open(url)}>
+              {gt("Sign in to Token Flow")}
+            </Button>
+          }
+        />
+      )}
+      {accountError && (
+        <SettingsRow
+          title={
+            <span role="alert" className="text-destructive">
+              {accountError}
+            </span>
+          }
+        />
+      )}
+      {manager && (
+        <>
+          {rows.map((row) => (
+            <SettingsRow
+              key={row.environmentId}
+              title={<label htmlFor={"tf-" + row.environmentId}>{row.label}</label>}
+              description={row.error ? formatEnvironmentQueryError(row.error, m) : row.hint}
+              control={
+                <Checkbox
+                  id={"tf-" + row.environmentId}
+                  aria-label={row.label}
+                  disabled={busy || row.disabled}
+                  checked={row.linked || row.checked}
+                  onCheckedChange={(value) => toggle(row.environmentId, value)}
+                />
+              }
+            />
+          ))}
+          {rows.some((row) => !row.disabled) && (
+            <SettingsRow
+              title={gt("Automatic sync")}
+              description={gt(
+                "Only selected devices will install the CLI and sync usage. Prompts and replies stay local.",
+              )}
+              control={
+                <Button size="sm" disabled={busy || !checked.length} onClick={() => void connect()}>
+                  {busy ? gt("Working…") : gt("Enable sync on selected devices")}
+                </Button>
+              }
+            />
+          )}
+        </>
+      )}
+    </SettingsSection>
+  );
+}
+
+function EnvironmentSettings({
+  environmentId,
+  supportsDevices,
+}: {
+  environmentId: EnvironmentId;
+  supportsDevices: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((s) => s.timestampFormat);
@@ -149,7 +325,7 @@ function EnvironmentSettings({ environmentId }: { environmentId: EnvironmentId }
           }
         />
       )}
-      {tokenFlowSettings(status, !!verification, m).map((row) => (
+      {tokenFlowSettings(status, !!verification, m, supportsDevices).map((row) => (
         <SettingsRow
           key={row.action}
           title={row.title}

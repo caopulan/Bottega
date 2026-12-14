@@ -54,9 +54,13 @@ test(
     await setup.tap();
     const enable = screen.getByRole("button", "Enable Token Flow", { exact: true });
     await enable.waitFor();
+    await screen.getByRole("button", "Sign in to Token Flow", { exact: true }).waitFor();
     await app.screenshot("token-flow-settings");
     await enable.tap();
     await screen.getByText("Local only", { exact: false }).waitFor();
+    await expect(
+      screen.getByRole("button", "Connect this device only", { exact: true }),
+    ).toBeVisible();
     await app.screenshot("token-flow-enabled");
     await screen.getByText("Open dashboard", { exact: true }).tap();
     await screen.getByText("gpt-5.4", { exact: true }).waitFor();

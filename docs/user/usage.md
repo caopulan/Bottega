@@ -66,10 +66,26 @@ update model pricing.
 
 ## Use Token Flow
 
-Open **Settings → Token Flow** and choose the environment that runs your agents. Enable the existing
-CLI or choose **Install CLI and enable**. Installation needs Node.js 20 or newer and npm on that
-environment. Bottega keeps its own installation separate from your system CLI. The Token Flow
-desktop app is optional.
+Open **Settings → Token Flow**. For local reports, select the environment that runs your agents
+and enable its existing CLI or choose **Install CLI and enable**. Installation needs Node.js 20 or
+newer and npm on that environment. Bottega keeps its copy separate from the system CLI. The
+Token Flow desktop app is optional.
+
+To sync several computers to your Token Flow account, use **Sync devices**.
+
+1. Select a trusted host and choose **Sign in to Token Flow**. Approve the host in your browser.
+   Administrators of that host can add devices for 90 days.
+2. Return to Bottega. Select the online computers to connect and choose **Enable sync on selected
+   devices**. Each installs the CLI if needed, gets its own credential and starts syncing.
+   Existing sign-ins are kept. Enable collection separately for an already signed-in CLI.
+3. To add another computer later, connect it to Bottega and select it here while the authorized
+   host is online. You can retry failed devices separately.
+
+**Revoke access** stops the host from adding devices. You can also revoke access from
+[Token Flow](https://tokenflow.renaissancemind.ai/bottega/verify) if the host is unavailable.
+Already connected devices keep syncing, even when the authorization expires. Sign out on an
+individual device to disconnect it. Batch setup requires updated Bottega servers with administrative
+access and the hosted Token Flow service.
 
 Open **Usage → Token Flow** to see daily tokens, estimated cost, cache reads and output. The dates
 use the selected environment’s time zone. **Local** shows what the CLI collected there.
@@ -81,9 +97,8 @@ Bottega matches Codex session IDs to threads first, then checks the nearest encl
 folder. A child session outside a project folder can inherit its parent thread’s project. Unmatched
 folders stay separate. Project paths and session names stay out of Token Flow cloud sync.
 
-If the CLI is already signed in, enabling the integration starts syncing. Otherwise you can use
-local reports or choose **Sign in to Token Flow**, approve the device in your browser and choose
-**Check approval**. Device sign-in keeps the Token Flow name in sync with the Bottega environment
+For individual sign-in, enable the CLI, choose **Connect this device only**, approve the device
+in your browser and choose **Check approval**. Device sign-in keeps the Token Flow name in sync with the Bottega environment
 name. With an API key, Token Flow identifies the device by name, so Bottega leaves that name alone
 to avoid counting history twice.
 

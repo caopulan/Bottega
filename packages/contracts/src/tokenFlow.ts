@@ -16,7 +16,7 @@ export const TokenFlowStatus = Schema.Struct({
 });
 export type TokenFlowStatus = typeof TokenFlowStatus.Type;
 
-export const TokenFlowCommand = Schema.Struct({
+export const TokenFlowLocalCommand = Schema.Struct({
   action: Schema.Literals([
     "enable",
     "disable",
@@ -29,9 +29,35 @@ export const TokenFlowCommand = Schema.Struct({
     "logout",
   ]),
 });
+export type TokenFlowLocalCommand = typeof TokenFlowLocalCommand.Type;
+
+const ManagerId = Schema.String.check(Schema.isPattern(/^btg_[a-zA-Z0-9_-]{22}$/));
+const DeviceRequest = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{43}$/));
+export const TokenFlowManager = Schema.Struct({
+  id: ManagerId,
+  label: Schema.NonEmptyString,
+  expiresAt: Schema.String,
+});
+export const TokenFlowCommand = Schema.Union([
+  TokenFlowLocalCommand,
+  Schema.Struct({ action: Schema.Literals(["managerLogin", "managerStatus"]) }),
+  Schema.Struct({ action: Schema.Literal("disconnectManager"), managerId: ManagerId }),
+  Schema.Struct({ action: Schema.Literal("prepareDevice"), managerId: ManagerId }),
+  Schema.Struct({
+    action: Schema.Literal("approveDevices"),
+    managerId: ManagerId,
+    requests: Schema.Array(DeviceRequest).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+  }),
+  Schema.Struct({ action: Schema.Literal("finishDevice"), requestId: DeviceRequest }),
+]);
 export type TokenFlowCommand = typeof TokenFlowCommand.Type;
 
 export const TokenFlowResult = Schema.Struct({
+  manager: Schema.optionalKey(TokenFlowManager),
+  pendingManagerId: Schema.optionalKey(ManagerId),
+  requestId: Schema.optionalKey(DeviceRequest),
+  approved: Schema.optionalKey(Schema.Array(DeviceRequest)),
+  alreadyLinked: Schema.optionalKey(Schema.Boolean),
   verificationUrl: Schema.optionalKey(Schema.String),
   pending: Schema.optionalKey(Schema.Boolean),
 });

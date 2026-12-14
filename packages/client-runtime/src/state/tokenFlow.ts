@@ -1,6 +1,6 @@
 import {
   TokenFlowError,
-  type TokenFlowCommand,
+  type TokenFlowLocalCommand,
   type TokenFlowReport,
   type TokenFlowReportInput,
   type TokenFlowStatus,
@@ -11,7 +11,16 @@ import { withI18nMessage } from "../errors/translatable.ts";
 import { msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-export type TokenFlowAction = TokenFlowCommand["action"];
+export {
+  tokenFlowDeviceKey,
+  tokenFlowEnrollment,
+  tokenFlowDeviceRows,
+  linkTokenFlowDevices,
+  type TokenFlowDevicePanel,
+  type TokenFlowDeviceResults,
+} from "./tokenFlowDevices.ts";
+
+export type TokenFlowAction = TokenFlowLocalCommand["action"];
 export type TokenFlowSelection = Omit<TokenFlowReportInput, "days"> & { projectName?: string };
 
 const isTokenFlowError = Schema.is(TokenFlowError);
@@ -38,7 +47,7 @@ export function isTokenFlowVerificationUrl(value: string) {
     return (
       !url.username &&
       !url.password &&
-      url.pathname.endsWith("/device/verify") &&
+      (url.pathname.endsWith("/device/verify") || url.pathname === "/bottega/verify") &&
       (url.protocol === "https:" ||
         (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
     );
@@ -95,6 +104,7 @@ export function tokenFlowSettings(
   status: TokenFlowStatus,
   authorizing: boolean,
   resolve: MFunctionType,
+  supportsDevices = false,
 ) {
   const rows: {
     action: TokenFlowAction;
@@ -154,7 +164,9 @@ export function tokenFlowSettings(
         title: resolve(msg("Token Flow account")),
         label: authorizing
           ? resolve(msg("Restart sign-in"))
-          : resolve(msg("Sign in to Token Flow")),
+          : supportsDevices
+            ? resolve(msg("Connect this device only"))
+            : resolve(msg("Sign in to Token Flow")),
         description: resolve(msg("Approve this device in your browser, then check approval here.")),
       });
     } else
