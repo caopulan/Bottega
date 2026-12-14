@@ -34,7 +34,10 @@ import {
 } from "@renaissancemind/client-runtime/operations/projects";
 import { sourceControlClients } from "@renaissancemind/client-runtime/source-control-clients";
 import { connectionStatusText } from "@renaissancemind/client-runtime/connection";
-import { resolveThreadReferenceCopyTarget } from "@renaissancemind/client-runtime/thread-reference";
+import {
+  resolveThreadReferenceCopyTarget,
+  threadChipCopyTarget,
+} from "@renaissancemind/client-runtime/thread-reference";
 import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
@@ -1675,6 +1678,27 @@ function OpenCommandPaletteDialog(props: {
     }
   }
 
+  if (
+    activeThread &&
+    pathname !== "/pull-requests" &&
+    activeThreadReferenceCopyTarget?.kind !== "thread"
+  ) {
+    const target = threadChipCopyTarget(
+      scopeThreadRef(activeThread.environmentId, activeThread.id),
+      activeThread.title,
+      configuredHostedAppUrl(),
+      messages,
+    );
+    actionItems.push({
+      kind: "action",
+      value: "action:copy-thread-link",
+      searchTerms: ["copy", "thread", "link", "reference"],
+      title: gt("Copy thread link"),
+      description: target.description,
+      icon: <LinkIcon className={ITEM_ICON_CLASS} />,
+      run: () => copyThreadReference(target),
+    });
+  }
   if (activeThreadReferenceCopyTarget !== null) {
     actionItems.push({
       kind: "action",
@@ -1682,7 +1706,7 @@ function OpenCommandPaletteDialog(props: {
       searchTerms:
         activeThreadReferenceCopyTarget.kind === "pull-request"
           ? ["copy", "pull request", "link", "reference"]
-          : ["copy", "thread", "thread id", "reference"],
+          : ["copy", "thread", "thread id", "reference", "link"],
       title:
         activeThreadReferenceCopyTarget.kind === "pull-request"
           ? gt("Copy PR link")
