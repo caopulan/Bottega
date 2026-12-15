@@ -5,6 +5,7 @@ import {
   type OpenClawConfigure,
 } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
+import { makeDirectoryAvatarResolver } from "../../privatePush/BotPushAvatar.ts";
 import { makeConversations, type ChatInputHost } from "./conversations.ts";
 import { makeSessionControls } from "./sessionControls.ts";
 import { makeManagement } from "./management.ts";
@@ -45,6 +46,7 @@ export function makeOpenClawOperations(
   scopes: () => readonly string[],
   inputHost?: ChatInputHost,
 ) {
+  const directoryAvatar = makeDirectoryAvatarResolver();
   type RosterAgent = Awaited<ReturnType<typeof readRoster>>["agents"][number];
   const listedAvatar = (agent: RosterAgent | undefined) =>
     identityAvatar(agent?.identity?.avatarUrl, agent?.identity?.avatar, agent?.identity?.emoji);
@@ -69,7 +71,7 @@ export function makeOpenClawOperations(
           options?.avatars === "roster"
             ? listedAvatar(a)
             : options?.avatars
-              ? await agentAvatar(a.id, a)
+              ? await directoryAvatar(await agentAvatar(a.id, a))
               : undefined;
         return {
           id: a.id,

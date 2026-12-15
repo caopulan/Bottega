@@ -82,6 +82,10 @@ const encoderSource = `
     const input = workerData.svg
       ? Transformer.fromSvg(workerData.svg, "#ffffff")
       : new Transformer(workerData.bytes);
+    if (workerData.directory) {
+      const webp = await input.rotate().resize({width: 128, height: 128, fit: ResizeFit.Inside}).webp(84);
+      return webp.toString("base64");
+    }
     const image = await input.rotate().resize({width: 96, height: 96, fit: ResizeFit.Inside}).png();
     const background = Transformer.fromRgbaPixels(Buffer.alloc(96 * 96 * 4, 255), 96, 96);
     const square = await background.composite(image, {}).png();
@@ -93,10 +97,23 @@ const encoderSource = `
   thumbnail().then(data => parentPort.postMessage(data), () => parentPort.postMessage(null));
 `;
 
-async function encode(bytes: Buffer, mime: string): Promise<PrivateBotPushAvatar> {
+interface ImageTarget<A> {
+  readonly directory: boolean;
+  readonly empty: A;
+  readonly image: (base64: string) => A;
+}
+
+async function encode<A>(bytes: Buffer, mime: string, target: ImageTarget<A>): Promise<A> {
   const dim = readImageDimensions(bytes);
   const svg = !dim && mime === "image/svg+xml" ? boundedSvg(bytes) : undefined;
-  if (!svg && (!dim || dim.width * dim.height > 16_000_000)) return NO_AVATAR;
+  if (!svg && (!dim || dim.width * dim.height > 16_000_000)) return target.empty;
+  // The still-image codec would discard additional APNG and WebP frames.
+  if (
+    target.directory &&
+    ((mime === "image/png" && bytes.includes("acTL")) ||
+      (mime === "image/webp" && bytes.includes("ANIM")))
+  )
+    return target.empty;
   const worker = new NodeWorkerThreads.Worker(encoderSource, {
     eval: true,
     execArgv: [],
@@ -104,15 +121,16 @@ async function encode(bytes: Buffer, mime: string): Promise<PrivateBotPushAvatar
       codec: require.resolve("@napi-rs/image"),
       bytes: svg ? undefined : bytes,
       svg,
+      directory: target.directory,
       budget: PRIVATE_BOT_AVATAR_JPEG_MAX_BYTES,
     },
   });
   return new Promise((resolve) => {
     const finish = (base64?: unknown) => {
       timeout.removeEventListener("abort", expired);
-      resolve(typeof base64 === "string" ? { kind: "image", jpegBase64: base64 } : NO_AVATAR);
+      resolve(typeof base64 === "string" ? target.image(base64) : target.empty);
     };
-    const timeout = AbortSignal.timeout(2_000);
+    const timeout = AbortSignal.timeout(target.directory ? 500 : 2_000);
     const expired = () => {
       void worker.terminate();
       finish();
@@ -229,50 +247,78 @@ async function readRemote(
   }
 }
 
-export function makePushImageEncoder() {
-  const contents = new Map<string, Promise<PrivateBotPushAvatar>>();
+function makeImageEncoder<A>(target: ImageTarget<A>) {
+  const contents = new Map<string, Promise<A>>();
   let busy = 0;
   const waiting: Array<() => void> = [];
-  const render = async (bytes: Buffer, mime: string): Promise<PrivateBotPushAvatar> => {
+  const render = async (bytes: Buffer, mime: string): Promise<A> => {
     if (busy >= 2) {
-      if (waiting.length >= 8) return NO_AVATAR;
+      if (waiting.length >= 8) return target.empty;
       await new Promise<void>((resolve) => waiting.push(resolve));
     } else {
       busy++;
     }
     try {
-      return await encode(bytes, mime);
+      return await encode(bytes, mime, target);
     } finally {
       const next = waiting.shift();
       if (next) next();
       else busy--;
     }
   };
-  const encodeBytes = (bytes: Buffer, mime: string): Promise<PrivateBotPushAvatar> => {
-    if (bytes.length === 0 || bytes.length > MAX_INPUT_BYTES) return Promise.resolve(NO_AVATAR);
+  const encodeBytes = (bytes: Buffer, mime: string): Promise<A> => {
+    if (bytes.length === 0 || bytes.length > MAX_INPUT_BYTES) return Promise.resolve(target.empty);
     const digest = NodeCrypto.createHash("sha256").update(bytes).digest("base64url");
     const cached = contents.get(digest);
     if (cached) return cached;
     const result = render(bytes, mime)
-      .catch(() => NO_AVATAR)
+      .catch(() => target.empty)
       .then((avatar) => {
-        if (avatar.kind === "none" && contents.get(digest) === result) contents.delete(digest);
+        if (avatar === target.empty && contents.get(digest) === result) contents.delete(digest);
         return avatar;
       });
     return remember(contents, digest, result);
   };
-  const encodeDataUrl = (uri: string): Promise<PrivateBotPushAvatar> => {
-    if (uri.length > Math.ceil(MAX_INPUT_BYTES / 3) * 4 + 64) return Promise.resolve(NO_AVATAR);
+  const encodeDataUrl = (uri: string): Promise<A> => {
+    if (uri.length > Math.ceil(MAX_INPUT_BYTES / 3) * 4 + 64) return Promise.resolve(target.empty);
     const comma = uri.indexOf(",");
-    if (comma < 0) return Promise.resolve(NO_AVATAR);
+    if (comma < 0) return Promise.resolve(target.empty);
     const meta = /^data:(image\/(?:png|jpeg|gif|webp|svg\+xml));base64$/i.exec(uri.slice(0, comma));
-    if (!meta) return Promise.resolve(NO_AVATAR);
+    if (!meta) return Promise.resolve(target.empty);
     const bytes = Buffer.from(uri.slice(comma + 1), "base64");
     return bytes.length <= MAX_INPUT_BYTES
       ? encodeBytes(bytes, meta[1]!.toLowerCase())
-      : Promise.resolve(NO_AVATAR);
+      : Promise.resolve(target.empty);
   };
   return { encodeBytes, encodeDataUrl };
+}
+
+export function makePushImageEncoder() {
+  return makeImageEncoder<PrivateBotPushAvatar>({
+    directory: false,
+    empty: NO_AVATAR,
+    image: (jpegBase64) => ({ kind: "image", jpegBase64 }),
+  });
+}
+
+export function makeDirectoryAvatarResolver() {
+  const { encodeDataUrl } = makeImageEncoder<OpenClawAgentAvatar | undefined>({
+    directory: true,
+    empty: undefined,
+    image: (base64) => ({ kind: "image", url: "data:image/webp;base64," + base64 }),
+  });
+  return async (avatar: OpenClawAgentAvatar | undefined) => {
+    if (
+      avatar?.kind !== "image" ||
+      avatar.url.length <= 32 * 1024 ||
+      !/^data:image\/(?:png|jpeg|webp);base64,/i.test(avatar.url)
+    )
+      return avatar;
+    const thumbnail = await encodeDataUrl(avatar.url);
+    return thumbnail?.kind === "image" && thumbnail.url.length < avatar.url.length
+      ? thumbnail
+      : avatar;
+  };
 }
 
 export function makeBotPushAvatarResolver() {
