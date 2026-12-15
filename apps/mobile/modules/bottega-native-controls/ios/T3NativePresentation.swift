@@ -91,14 +91,150 @@ final class T3ContextSheetSizeView: ExpoView {
   }
 }
 
-func presentFileShare(
-  url: URL,
-  title: String,
-  source: UIView?,
+struct T3PresentationCallbacks {
+  var isCancelled: (() -> Bool)?
+  var configure: ((UIViewController) -> Void)?
+  var onPresented: (() -> Void)?
+  var onFailure: (Error) -> Void
+}
+
+struct T3FileShareItem {
+  let url: URL
+  let title: String
+  let mimeType: String?
+}
+
+struct T3ShareStaging {
+  let file: URL
+  let cleanupDirectory: URL?
+}
+
+private func deferPresentationIfTransitioning(
+  _ viewController: UIViewController,
   presenter: UIViewController,
+  animated: Bool,
+  attemptsRemaining: Int,
+  resolvePresenter: @escaping () -> UIViewController?,
+  callbacks: T3PresentationCallbacks
+) -> Bool {
+  guard attemptsRemaining > 0 else { return false }
+  let retry = {
+    presentWhenReady(
+      viewController,
+      animated: animated,
+      attemptsRemaining: attemptsRemaining - 1,
+      resolvePresenter: resolvePresenter,
+      callbacks: callbacks
+    )
+  }
+  let activeCoordinator =
+    presenter.presentedViewController?.transitionCoordinator
+    ?? presenter.transitionCoordinator
+    ?? presenter.navigationController?.transitionCoordinator
+  if let coordinator = activeCoordinator,
+    coordinator.animate(alongsideTransition: nil, completion: { _ in
+      DispatchQueue.main.async(execute: retry)
+    }) {
+    return true
+  }
+  if presenter.presentedViewController != nil || presenter.isBeingPresented || presenter.isBeingDismissed {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: retry)
+    return true
+  }
+  return false
+}
+
+func presentWhenReady(
+  _ viewController: UIViewController,
+  animated: Bool,
+  attemptsRemaining: Int = 12,
+  resolvePresenter: @escaping () -> UIViewController?,
+  callbacks: T3PresentationCallbacks
+) {
+  if callbacks.isCancelled?() == true { return }
+  guard let presenter = resolvePresenter(), presenter.viewIfLoaded?.window != nil else {
+    callbacks.onFailure(NSError(
+      domain: "T3NativePresentation",
+      code: 2,
+      userInfo: [NSLocalizedDescriptionKey: "The presenting screen is no longer open."]
+    ))
+    return
+  }
+  // Wait for dismissing menus/alerts or in-flight stack pushes so UIKit does not drop present().
+  if deferPresentationIfTransitioning(
+    viewController,
+    presenter: presenter,
+    animated: animated,
+    attemptsRemaining: attemptsRemaining,
+    resolvePresenter: resolvePresenter,
+    callbacks: callbacks
+  ) {
+    return
+  }
+  if callbacks.isCancelled?() == true { return }
+  callbacks.configure?(presenter)
+  presenter.present(viewController, animated: animated) {
+    callbacks.onPresented?()
+  }
+  if viewController.presentingViewController == nil {
+    callbacks.onFailure(NSError(
+      domain: "T3NativePresentation",
+      code: 4,
+      userInfo: [NSLocalizedDescriptionKey: "Could not present the viewer right now. Please try again."]
+    ))
+  }
+}
+
+private func prepareShareableFileURL(_ item: T3FileShareItem) -> T3ShareStaging {
+  let currentExtension = item.url.pathExtension
+  if T3FileTypeInference.isPlausibleExtension(currentExtension) {
+    T3NativeFilePresentation.applyReadableProtection(at: item.url)
+    return T3ShareStaging(file: item.url, cleanupDirectory: nil)
+  }
+  let candidateTitle = item.title.isEmpty ? item.url.lastPathComponent : item.title
+  let resolvedName = T3FileTypeInference.resolvedFilename(
+    title: candidateTitle,
+    urlExtension: currentExtension,
+    detectedType: nil,
+    mimeType: item.mimeType
+  )
+  guard !(resolvedName as NSString).pathExtension.isEmpty else {
+    T3NativeFilePresentation.applyReadableProtection(at: item.url)
+    return T3ShareStaging(file: item.url, cleanupDirectory: nil)
+  }
+  let cachesRoot = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+    ?? FileManager.default.temporaryDirectory).resolvingSymlinksInPath()
+  let directory = cachesRoot
+    .appendingPathComponent("t3-native-shares", isDirectory: true)
+    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+  do {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    T3NativeFilePresentation.applyReadableProtection(at: directory)
+    let staged = directory.appendingPathComponent(resolvedName)
+    try FileManager.default.copyItem(at: item.url, to: staged)
+    T3NativeFilePresentation.applyReadableProtection(at: staged)
+    return T3ShareStaging(file: URL(fileURLWithPath: staged.path), cleanupDirectory: directory)
+  } catch {
+    try? FileManager.default.removeItem(at: directory)
+    return T3ShareStaging(file: item.url, cleanupDirectory: nil)
+  }
+}
+
+private func visibleShareAnchor(_ source: UIView?) -> UIView? {
+  guard let source, let window = source.window, !source.isHidden, source.alpha > 0.01,
+    source.bounds.width > 0, source.bounds.height > 0,
+    window.bounds.intersects(source.convert(source.bounds, to: window))
+  else { return nil }
+  return source
+}
+
+func presentFileShare(
+  item: T3FileShareItem,
+  resolveSource: @escaping () -> UIView?,
+  resolvePresenter: @escaping () -> UIViewController?,
   promise: Promise
 ) throws {
-  guard url.isFileURL, FileManager.default.isReadableFile(atPath: url.path) else {
+  guard item.url.isFileURL, FileManager.default.isReadableFile(atPath: item.url.path) else {
     throw NSError(
       domain: "T3NativePresentation",
       code: 1,
@@ -106,26 +242,59 @@ func presentFileShare(
     )
   }
 
-  guard let origin = source ?? presenter.view else {
-    throw NSError(
-      domain: "T3NativePresentation",
-      code: 2,
-      userInfo: [NSLocalizedDescriptionKey: "The presenting screen is no longer open."]
-    )
+  let prepared = prepareShareableFileURL(item)
+  var settled = false
+  func settle(_ error: Error?) {
+    guard !settled else { return }
+    settled = true
+    if let cleanupDirectory = prepared.cleanupDirectory {
+      DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
+        try? FileManager.default.removeItem(at: cleanupDirectory)
+      }
+    }
+    if let error {
+      promise.reject(error)
+    } else {
+      promise.resolve(nil)
+    }
   }
 
-  let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-  activity.title = title
-  activity.overrideUserInterfaceStyle = source?.traitCollection.userInterfaceStyle
-    ?? presenter.traitCollection.userInterfaceStyle
-  activity.completionWithItemsHandler = { _, _, _, _ in promise.resolve(nil) }
-  if presenter.traitCollection.userInterfaceIdiom == .pad {
-    activity.popoverPresentationController?.sourceView = origin
-    activity.popoverPresentationController?.sourceRect = source?.bounds
-      ?? CGRect(x: origin.bounds.midX, y: origin.bounds.midY, width: 1, height: 1)
-  } else {
-    // Let UIKit adapt the remote share scene to the phone, not an anchored popover.
-    activity.modalPresentationStyle = .automatic
-  }
-  presenter.present(activity, animated: true)
+  let activity = UIActivityViewController(activityItems: [prepared.file], applicationActivities: nil)
+  activity.title = item.title
+  activity.completionWithItemsHandler = { _, _, _, _ in settle(nil) }
+
+  presentWhenReady(
+    activity,
+    animated: true,
+    resolvePresenter: resolvePresenter,
+    callbacks: T3PresentationCallbacks(
+      configure: { presenter in
+        let validSource = visibleShareAnchor(resolveSource())
+        activity.overrideUserInterfaceStyle = validSource?.traitCollection.userInterfaceStyle
+          ?? presenter.traitCollection.userInterfaceStyle
+        if presenter.traitCollection.userInterfaceIdiom != .phone,
+          let popover = activity.popoverPresentationController {
+          if let validSource {
+            popover.sourceView = validSource
+            popover.sourceRect = validSource.bounds
+          } else {
+            popover.sourceView = presenter.view
+            popover.sourceRect = CGRect(
+              x: presenter.view.bounds.midX,
+              y: presenter.view.bounds.midY,
+              width: 1,
+              height: 1
+            )
+            popover.permittedArrowDirections = []
+          }
+        } else {
+          // Let UIKit adapt the remote share scene to the phone, not an anchored popover.
+          activity.modalPresentationStyle = .automatic
+        }
+      },
+      onFailure: { error in
+        settle(error)
+      }
+    )
+  )
 }

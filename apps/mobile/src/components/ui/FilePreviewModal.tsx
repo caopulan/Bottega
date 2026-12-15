@@ -23,6 +23,7 @@ const NativeControls = requireNativeModule<{
     name: string,
     sourceIdentifier: string,
     identifier: string,
+    mimeType: string | null,
   ): Promise<void>;
   presentFiles(
     uris: readonly (string | null)[],
@@ -74,12 +75,13 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
         identifier,
       );
     } else {
-      const { uri, name, sourceIdentifier } = presented;
+      const { uri, name, sourceIdentifier, mimeType } = presented;
       presentation = NativeControls.presentFile(
         uri,
         name ?? m(msg("Preview", { $context: "noun, preview window title" })),
         sourceIdentifier ?? "",
         identifier,
+        mimeType ?? null,
       );
     }
     onPresent(() => NativeControls.isFilePreviewFinished(identifier));

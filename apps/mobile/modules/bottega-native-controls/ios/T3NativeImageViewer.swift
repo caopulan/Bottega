@@ -35,7 +35,12 @@ final class T3NativeImageViewer: NSObject {
     super.init()
   }
 
-  func present(urls: [URL?], titles: [String], selectedIndex: Int, from presenter: UIViewController) {
+  func present(
+    urls: [URL?],
+    titles: [String],
+    selectedIndex: Int,
+    resolvePresenter: @escaping () -> UIViewController?
+  ) {
     self.urls = urls
     self.titles = titles
     files = Array(repeating: nil, count: urls.count)
@@ -52,7 +57,17 @@ final class T3NativeImageViewer: NSObject {
     for (index, placeholder) in placeholders.enumerated() {
       if let placeholder { viewer.setImage(placeholder, at: index, full: false) }
     }
-    presenter.present(T3ImageViewerNavigation(viewer: viewer), animated: false) { viewer.animateIn() }
+    let navigation = T3ImageViewerNavigation(viewer: viewer)
+    presentWhenReady(
+      navigation,
+      animated: false,
+      resolvePresenter: resolvePresenter,
+      callbacks: T3PresentationCallbacks(
+        isCancelled: { [weak self] in self == nil || self?.finished == true },
+        onPresented: { viewer.animateIn() },
+        onFailure: { [weak self] _ in self?.finish() }
+      )
+    )
     for index in urls.indices { load(index, retry: false) }
   }
 
@@ -69,7 +84,7 @@ final class T3NativeImageViewer: NSObject {
 
   func dismiss() {
     guard !finished else { return }
-    guard let controller else { finish(); return }
+    guard let controller, controller.presentingViewController != nil else { finish(); return }
     controller.close()
   }
 

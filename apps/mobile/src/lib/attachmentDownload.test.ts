@@ -61,7 +61,12 @@ vi.mock("expo-file-system", () => {
   return { Directory, File, Paths: { cache: "file:///cache" } };
 });
 
-vi.mock("expo", () => ({ requireNativeModule: () => ({ openFile: mocks.open }) }));
+vi.mock("expo", () => ({
+  requireNativeModule: () => ({
+    openFile: mocks.open,
+    shareFileFromSource: mocks.shareFromSource,
+  }),
+}));
 
 vi.mock("expo-sharing", () => ({
   isAvailableAsync: mocks.available,
@@ -99,7 +104,9 @@ beforeEach(() => {
   mocks.download.mockImplementation(async (_url: string, file: { uri: string }) => file);
   mocks.copy.mockResolvedValue(undefined);
   mocks.share.mockResolvedValue(undefined);
-  mocks.shareFromSource.mockResolvedValue(undefined);
+  mocks.shareFromSource.mockImplementation((uri: string, options: unknown) =>
+    mocks.share(uri, options),
+  );
   mocks.available.mockResolvedValue(true);
   let sequence = 0;
   mocks.uuid.mockImplementation(
@@ -122,6 +129,14 @@ describe("downloadAndShareAttachment", () => {
       input.url,
       expect.objectContaining({ uri: expect.stringMatching(/\/report\.pdf$/) }),
       { signal: controller.signal },
+    );
+    expect(mocks.shareFromSource).toHaveBeenCalledWith(
+      expect.stringMatching(/^file:\/\/\/cache\/.+\/report\.pdf$/),
+      {
+        mimeType: "application/pdf",
+        dialogTitle: "report.pdf",
+      },
+      "",
     );
     expect(mocks.share).toHaveBeenCalledWith(
       expect.stringMatching(/^file:\/\/\/cache\/.+\/report\.pdf$/),
@@ -342,5 +357,26 @@ describe("attachment preview files", () => {
     await task;
     expect(mocks.share).not.toHaveBeenCalled();
     expect(mocks.deleted).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("shareFileFromSource (iOS native bridge)", () => {
+  it("forwards dialog title, source identifier, and MIME type to T3NativeControls", async () => {
+    mocks.shareFromSource.mockResolvedValueOnce(undefined);
+    const { shareFileFromSource } = await import("./shareFileFromSource.ios");
+    await shareFileFromSource(
+      "file:///cache/quarterly-report",
+      {
+        dialogTitle: "Quarterly Report",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      },
+      "",
+    );
+    expect(mocks.shareFromSource).toHaveBeenCalledWith(
+      "file:///cache/quarterly-report",
+      "Quarterly Report",
+      "",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
   });
 });

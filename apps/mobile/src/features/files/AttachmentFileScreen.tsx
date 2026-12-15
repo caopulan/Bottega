@@ -72,11 +72,6 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     if (navigation.canGoBack()) navigation.goBack();
   };
   const { uri, resource } = document;
-  // A file only the native viewer can show opens it as soon as the file resolves.
-  if (nativeViewer === "pending" && uri) {
-    setNativeViewer("open");
-    setNativeOpen(true);
-  }
   // Mint a fresh URL: cached URLs may expire in the background before Quick Look or ACTION_VIEW opens.
   const nativeSource = ((): FilePreviewSource | null => {
     const kind = nativeKind ?? "document";
@@ -85,6 +80,10 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     if (environmentId) return { ...base, environmentId, resource };
     return uri ? { ...base, uri } : null;
   })();
+  if (nativeViewer === "pending" && nativeSource && !document.error) {
+    setNativeViewer("open");
+    setNativeOpen(true);
+  }
   const handleNativeOpenError = (error: unknown) => {
     pendingNativeError.current = nativeViewerErrorMessage(error);
   };
@@ -150,7 +149,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
           onPress: () => copyTextWithHaptic(content.text),
         } as const)
       : null,
-    uri
+    uri || environmentId
       ? ({
           id: "share",
           title: sharing ? gt("Opening share sheet…") : gt("Save or share"),
@@ -159,7 +158,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
           onPress: () => void share(),
         } as const)
       : null,
-    uri
+    nativeSource
       ? ({
           id: "open-viewer",
           title: gt("Open in file viewer"),

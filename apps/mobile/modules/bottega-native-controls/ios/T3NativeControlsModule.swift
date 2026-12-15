@@ -139,9 +139,18 @@ public final class T3NativeControlsModule: Module {
       )
     }.runOnQueue(.main)
 
-    AsyncFunction("presentFile") { (url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) in
-      try self.presentFile(url: url, title: title, sourceIdentifier: sourceIdentifier,
-                           identifier: identifier, promise: promise)
+    AsyncFunction("presentFile") { (url: URL, title: String, sourceIdentifier: String, identifier: String, mimeType: String?, promise: Promise) in
+      let file = try self.makeFilePresentation(
+        sourceIdentifier: sourceIdentifier,
+        identifier: identifier,
+        promise: promise
+      )
+      file.present(
+        url: url,
+        title: title,
+        mimeType: mimeType,
+        resolvePresenter: { [weak self] in self?.appContext?.utilities?.currentViewController() }
+      )
     }.runOnQueue(.main)
 
     // A nil URL is still resolving in JS and arrives later through updateFile.
@@ -154,7 +163,7 @@ public final class T3NativeControlsModule: Module {
       // A viewer still animating closed must not block the next one, as Quick Look's error alert did.
       self.imageViewer?.finishImmediately()
       guard self.filePresentation == nil, self.videoPresentation == nil,
-        let presenter = self.appContext?.utilities?.currentViewController()
+        self.appContext?.utilities?.currentViewController() != nil
       else { throw URLError(.cannotLoadFromNetwork) }
       let viewer = T3NativeImageViewer(
         identifier: identifier, sources: self.presentationSources, sourceIdentifiers: sourceIdentifiers,
@@ -165,7 +174,12 @@ public final class T3NativeControlsModule: Module {
         }
       )
       self.imageViewer = viewer
-      viewer.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
+      viewer.present(
+        urls: urls,
+        titles: titles,
+        selectedIndex: selectedIndex,
+        resolvePresenter: { [weak self] in self?.appContext?.utilities?.currentViewController() }
+      )
     }.runOnQueue(.main)
 
     // A tap can reach JS before the old viewer's close does; this tells it whether that viewer is gone.
@@ -225,8 +239,12 @@ public final class T3NativeControlsModule: Module {
       }
     }
 
-    AsyncFunction("shareFileFromSource") { (url: URL, title: String, identifier: String, promise: Promise) in
-      try self.shareFile(url: url, title: title, sourceIdentifier: identifier, promise: promise)
+    AsyncFunction("shareFileFromSource") { (url: URL, title: String, identifier: String, mimeType: String?, promise: Promise) in
+      try self.shareFile(
+        item: T3FileShareItem(url: url, title: title, mimeType: mimeType),
+        sourceIdentifier: identifier,
+        promise: promise
+      )
     }.runOnQueue(.main)
 
     // Photos names the asset itself, so iOS ignores the Android display name.
@@ -403,13 +421,6 @@ public final class T3NativeControlsModule: Module {
     filePreviewActivity.withLock { finishedFilePreview = identifier }
   }
 
-  private func presentFile(url: URL, title: String, sourceIdentifier: String,
-                           identifier: String, promise: Promise) throws {
-    let file = try makeFilePresentation(sourceIdentifier: sourceIdentifier, identifier: identifier, promise: promise)
-    guard let presenter = appContext?.utilities?.currentViewController() else { file.dismiss(); return }
-    file.present(url: url, title: title, from: presenter)
-  }
-
   private func dismissFilePresentation(identifier: String) {
     if filePresentation?.identifier == identifier { filePresentation?.dismiss() }
     if imageViewer?.identifier == identifier { imageViewer?.dismiss() }
@@ -444,8 +455,12 @@ public final class T3NativeControlsModule: Module {
     }
   }
 
-  private func shareFile(url: URL, title: String, sourceIdentifier: String, promise: Promise) throws {
-    guard let presenter = appContext?.utilities?.currentViewController() else {
+  private func shareFile(
+    item: T3FileShareItem,
+    sourceIdentifier: String,
+    promise: Promise
+  ) throws {
+    guard appContext?.utilities?.currentViewController() != nil else {
       throw NSError(
         domain: "T3NativePresentation",
         code: 2,
@@ -453,10 +468,9 @@ public final class T3NativeControlsModule: Module {
       )
     }
     try presentFileShare(
-      url: url,
-      title: title,
-      source: presentationSources.view(for: sourceIdentifier),
-      presenter: presenter,
+      item: item,
+      resolveSource: { [weak self] in self?.presentationSources.view(for: sourceIdentifier) },
+      resolvePresenter: { [weak self] in self?.appContext?.utilities?.currentViewController() },
       promise: promise
     )
   }

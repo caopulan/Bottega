@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@renaissancemind/contracts";
+import { documentPreviewUrl } from "@renaissancemind/shared/filePreview";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
@@ -90,6 +91,10 @@ export function AttachmentDocumentBody(props: {
   if (!document.uri) return null;
   if (document.kind === "epub")
     return <EpubFilePreview key={document.uri} uri={document.uri} name={props.name} />;
+  if (document.kind === "ipynb" || props.nativeViewer === "unavailable") {
+    const previewUri = documentPreviewUrl(document.uri, props.name);
+    if (previewUri) return <WorkspaceFileWebPreview uri={previewUri} />;
+  }
   if (document.kind === "audio") {
     return <AudioFilePreview key={document.revision} uri={document.uri} onRetry={document.retry} />;
   }

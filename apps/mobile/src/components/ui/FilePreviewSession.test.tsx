@@ -26,6 +26,13 @@ const harness = vi.hoisted(() => ({
   previews: [] as unknown[],
   mounts: 0,
   presentationFinished: false,
+  nativeControls: {
+    presentFile: vi.fn(),
+    presentFiles: vi.fn(),
+    updateFile: vi.fn(),
+    dismissFile: vi.fn(),
+    isFilePreviewFinished: vi.fn(),
+  },
 }));
 
 vi.mock("../../state/assets", () => ({
@@ -76,7 +83,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { get: () => AsyncResult.success(grant) },
 }));
-vi.mock("expo", () => ({ requireNativeModule: vi.fn() }));
+vi.mock("expo", () => ({ requireNativeModule: vi.fn(() => harness.nativeControls) }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-haptics", () => ({ notificationAsync: vi.fn() }));
 vi.mock("react-native", () => ({
@@ -111,6 +118,7 @@ vi.mock("react-native-image-viewing", () => ({
   },
 }));
 
+import { FilePreviewModal as IosFilePreviewModal } from "./FilePreviewModal";
 import { FilePreviewModal as AndroidFilePreviewModal } from "./FilePreviewModal.android";
 import type { FilePreviewItem, FilePreviewViewerProps } from "./FilePreviewModal.types";
 import { FilePreviewSession } from "./FilePreviewSession";
@@ -441,4 +449,39 @@ it.each([
     kind: "image",
     images: [{ uri: `data:image/svg+xml;base64,${previewSvgBase64}` }],
   });
+});
+
+it("passes the document MIME type to iOS Quick Look presentation", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  harness.nativeControls.presentFile.mockReset().mockReturnValue(new Promise<void>(() => {}));
+  harness.nativeControls.dismissFile.mockReset().mockResolvedValue(undefined);
+  harness.nativeControls.isFilePreviewFinished.mockReset().mockReturnValue(false);
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const onRequestClose = vi.fn();
+  const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  await act(async () =>
+    root.render(
+      <IosFilePreviewModal
+        source={{
+          kind: "document",
+          uri: "file:///cache/quarterly-report",
+          name: "Quarterly Report",
+          mimeType: docxMime,
+        }}
+        onRequestClose={onRequestClose}
+      />,
+    ),
+  );
+
+  expect(harness.nativeControls.presentFile).toHaveBeenCalledWith(
+    "file:///cache/quarterly-report",
+    "Quarterly Report",
+    "",
+    expect.any(String),
+    docxMime,
+  );
+  await act(async () => root.unmount());
+  expect(harness.nativeControls.dismissFile).toHaveBeenCalledOnce();
 });

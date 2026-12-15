@@ -14,7 +14,7 @@ import {
 } from "@renaissancemind/shared/delimitedPreview";
 import type { AssetResource, EnvironmentId } from "@renaissancemind/contracts";
 import { readFilePreviewResponse } from "@renaissancemind/client-runtime/file-preview";
-import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@renaissancemind/shared/filePreview";
+import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@renaissancemind/shared/filePreview";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import * as Effect from "effect/Effect";
@@ -26,7 +26,10 @@ import type { FileBackedComposerAttachment } from "./composerImages";
 import { localAttachmentPreviewAtom, localAttachmentPreviewState } from "./localAttachmentPreview";
 import { downloadAndShareAttachment, shareLocalAttachment } from "./attachmentDownload";
 import { refreshAssetUrl, useFreshAssetUrl, useRefreshAssetUrl } from "../state/assets";
-import { attachmentDocumentPresentation } from "./attachmentDocumentPresentation";
+import {
+  attachmentDocumentPresentation,
+  resolveAttachmentDocumentKind,
+} from "./attachmentDocumentPresentation";
 
 const isLocalUri = (uri: string) => /^(file|content):/.test(uri);
 
@@ -104,11 +107,12 @@ export function useAttachmentDocument(input: {
   readonly attachment: FileBackedComposerAttachment | null;
 }) {
   const resolve = useMessages();
-  const richKind = filePreviewKind(input);
-  const kind =
-    richKind === "epub" && !input.attachment && input.environmentId
-      ? "epub"
-      : filePreviewKind(input, { richDocuments: false });
+  const kind = resolveAttachmentDocumentKind({
+    name: input.name,
+    mimeType: input.mimeType,
+    hasEnvironment: input.environmentId !== null,
+    hasLocalAttachment: input.attachment !== null,
+  });
   const delimiter = filePreviewDelimiter(input);
   const shareController = useRef<AbortController | null>(null);
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- aborts the in-flight attachment share download when the component unmounts
@@ -165,7 +169,7 @@ export function useAttachmentDocument(input: {
         resolve(msg("The attachment is unavailable.")))
       : null;
   const share = async () => {
-    if (!uri || sharing) return;
+    if ((!uri && !environmentId) || sharing) return;
     setSharing(true);
     const controller = new AbortController();
     shareController.current = controller;
@@ -174,8 +178,15 @@ export function useAttachmentDocument(input: {
       signal: controller.signal,
     };
     const result = await settlePromise(async () => {
-      if (isLocalUri(uri)) await shareLocalAttachment({ ...request, uri });
-      else await downloadAndShareAttachment({ ...request, url: (await refresh()) ?? uri });
+      if (uri && isLocalUri(uri)) {
+        await shareLocalAttachment({ ...request, uri });
+        return;
+      }
+      const targetUrl = (await refresh()) ?? uri;
+      if (!targetUrl) {
+        throw new Error(m(msg("Reconnect to this environment and try again.")));
+      }
+      await downloadAndShareAttachment({ ...request, url: targetUrl });
     });
     if (shareController.current === controller) shareController.current = null;
     if (controller.signal.aborted) return;

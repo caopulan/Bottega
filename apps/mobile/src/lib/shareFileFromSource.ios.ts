@@ -2,7 +2,12 @@ import { requireNativeModule } from "expo";
 import type { SharingOptions } from "expo-sharing";
 
 const NativeControls = requireNativeModule<{
-  shareFileFromSource(uri: string, title: string, sourceIdentifier: string): Promise<void>;
+  shareFileFromSource(
+    uri: string,
+    title: string,
+    sourceIdentifier: string,
+    mimeType: string | null,
+  ): Promise<void>;
 }>("T3NativeControls");
 
 export function shareFileFromSource(
@@ -10,5 +15,10 @@ export function shareFileFromSource(
   options: SharingOptions,
   sourceIdentifier: string,
 ) {
-  return NativeControls.shareFileFromSource(uri, options.dialogTitle ?? "", sourceIdentifier);
+  return NativeControls.shareFileFromSource(
+    uri,
+    options.dialogTitle ?? "",
+    sourceIdentifier,
+    options.mimeType ?? null,
+  );
 }

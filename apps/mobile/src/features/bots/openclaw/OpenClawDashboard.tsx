@@ -185,7 +185,10 @@ function PanelWebView({
       textZoom={100}
       originWhitelist={["*"]}
       onShouldStartLoadWithRequest={(request) =>
-        request.url === documentUrl || request.url === "about:blank"
+        request.url === documentUrl ||
+        request.url === "about:blank" ||
+        request.url === "about:srcdoc" ||
+        request.isTopFrame === false
       }
       onContentProcessDidTerminate={retry}
       onRenderProcessGone={retry}

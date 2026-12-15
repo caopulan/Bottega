@@ -1,4 +1,22 @@
-import type { FilePreviewKind } from "@renaissancemind/shared/filePreview";
+import { filePreviewKind, type FilePreviewKind } from "@renaissancemind/shared/filePreview";
+
+export function resolveAttachmentDocumentKind(input: {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly hasEnvironment: boolean;
+  readonly hasLocalAttachment: boolean;
+}): FilePreviewKind {
+  const richKind = filePreviewKind(input);
+  if (
+    (richKind === "epub" || richKind === "ipynb") &&
+    !input.hasLocalAttachment &&
+    input.hasEnvironment
+  ) {
+    return richKind;
+  }
+  if (richKind === "rtf") return "unsupported";
+  return filePreviewKind(input, { richDocuments: false });
+}
 
 export function attachmentDocumentPresentation(input: {
   kind: FilePreviewKind;
