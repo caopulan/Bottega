@@ -48,6 +48,8 @@ export interface RouteConnection {
   readonly session: RpcSession.RpcSession;
 }
 
+export type OpenPreparedRoute = Effect.Effect<RouteConnection, ConnectionAttemptError, Scope.Scope>;
+
 export interface EnvironmentConnectionLease extends RouteConnection {
   /** Saved routes whose host refused this device's credential before another route connected. */
   readonly refusedRouteIds: ReadonlyArray<string>;
@@ -76,6 +78,7 @@ export class ConnectionDriver extends Context.Service<
     readonly preflight: (
       entry: ConnectionCatalogEntry,
       route: ConnectionRoute,
+      onPrepared?: (open: OpenPreparedRoute) => void,
     ) => Effect.Effect<RoutePreflight>;
     /** Asks the host behind a live session to answer a fresh request on the session's own origin. */
     readonly checkHost: (prepared: PreparedConnection) => Effect.Effect<RouteCheck>;
@@ -260,6 +263,34 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  const openPrepared = Effect.fnUntraced(function* (
+    prepared: PreparedConnection,
+    reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
+  ) {
+    yield* reportProgress({ stage: "opening", prepared });
+    const session = yield* sessions.connect(prepared);
+    yield* reportProgress({ stage: "synchronizing", prepared, session });
+    yield* session.ready;
+    // The server closes a socket when its session expires, unless the same key renewed it.
+    if (prepared.httpAuthorization?._tag === "Dpop") {
+      yield* remote
+        .renewDpopBeforeExpiry({
+          expectedEnvironmentId: prepared.environmentId,
+          expiresAtEpochMs: prepared.httpAuthorization.expiresAtEpochMs,
+          ...(prepared.httpAuthorization.directConnection
+            ? { directConnection: prepared.httpAuthorization.directConnection }
+            : {}),
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not renew the connection's credential.", { error }),
+          ),
+          Effect.forkScoped,
+        );
+    }
+    return { prepared, session } satisfies RouteConnection;
+  });
+
   const connect = Effect.fn("ConnectionDriver.connect")(function* (
     entry: ConnectionCatalogEntry,
     reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
@@ -292,33 +323,12 @@ export const make = Effect.gen(function* () {
           routeEntry(entry, route),
           verifiedDescriptor ? { verifiedDescriptor } : undefined,
         );
-        yield* reportProgress({ stage: "opening", prepared });
-        const session = yield* sessions.connect(prepared);
-        yield* reportProgress({ stage: "synchronizing", prepared, session });
-        yield* session.ready;
-        // The server closes a socket when its session expires, unless the same key renewed it.
-        if (prepared.httpAuthorization?._tag === "Dpop") {
-          yield* remote
-            .renewDpopBeforeExpiry({
-              expectedEnvironmentId: prepared.environmentId,
-              expiresAtEpochMs: prepared.httpAuthorization.expiresAtEpochMs,
-              ...(prepared.httpAuthorization.directConnection
-                ? { directConnection: prepared.httpAuthorization.directConnection }
-                : {}),
-            })
-            .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("Could not renew the connection's credential.", { error }),
-              ),
-              Effect.forkScoped,
-            );
-        }
-        return { prepared, session } satisfies RouteConnection;
+        return yield* openPrepared(prepared, reportProgress);
       }),
     );
   });
 
-  const preflight = (entry: ConnectionCatalogEntry, route: ConnectionRoute) => {
+  const preflight: ConnectionDriver["Service"]["preflight"] = (entry, route, onPrepared) => {
     let verifiedDescriptor: ExecutionEnvironmentDescriptor | undefined;
     return preflightRoute(
       sendsTokenInClear(connectionRoutes(entry), route)
@@ -329,10 +339,16 @@ export const make = Effect.gen(function* () {
       Effect.suspend(() => {
         const descriptor = verifiedDescriptor;
         verifiedDescriptor = undefined;
-        return resolver.prepare(
-          routeEntry(entry, route),
-          descriptor ? { verifiedDescriptor: descriptor } : undefined,
-        );
+        return resolver
+          .prepare(
+            routeEntry(entry, route),
+            descriptor ? { verifiedDescriptor: descriptor } : undefined,
+          )
+          .pipe(
+            Effect.tap((prepared) =>
+              Effect.sync(() => onPrepared?.(openPrepared(prepared, () => Effect.void))),
+            ),
+          );
       }),
     ).pipe(Effect.withSpan("ConnectionDriver.preflight"));
   };

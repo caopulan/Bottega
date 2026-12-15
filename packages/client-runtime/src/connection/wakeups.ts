@@ -53,6 +53,7 @@ export class ConnectionWakeups extends Context.Service<
   {
     readonly changes: Stream.Stream<ConnectionWakeup>;
     readonly prepareReplacementOnResume?: boolean;
+    readonly prepareDirectRouteUpgrade?: boolean;
   }
 >()("@renaissancemind/client-runtime/connection/wakeups/ConnectionWakeups") {}
 

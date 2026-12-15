@@ -328,6 +328,17 @@ describe("ConnectionDriver", () => {
         expect(rememberedFlags).toEqual([false, false]);
         expect(descriptorFetches).toBe(2);
         expect(seenVerified.map((d) => d?.environmentId)).toEqual([environmentId, environmentId]);
+
+        const upgrades: ConnectionDriver.OpenPreparedRoute[] = [];
+        expect(yield* driver.preflight(httpEntry, httpEntry, (open) => upgrades.push(open))).toBe(
+          "ready",
+        );
+        expect(upgrades).toHaveLength(1);
+        const upgrade = yield* Effect.scoped(upgrades[0]!);
+        expect(upgrade.prepared.target).toBe(httpEntry.target);
+        expect(descriptorFetches).toBe(3);
+        expect(seenVerified).toHaveLength(3);
+        expect(seenVerified[2]?.environmentId).toBe(environmentId);
       }),
   );
 });

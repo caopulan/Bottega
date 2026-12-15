@@ -207,6 +207,7 @@ function recordLogs(logs: Array<unknown>, annotations?: Array<unknown>) {
 const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?: {
   readonly networkStatus?: NetworkStatus;
   readonly prepareReplacementOnResume?: boolean;
+  readonly prepareDirectRouteUpgrade?: boolean;
   readonly prepare?: (
     attempt: number,
     target: ConnectionTarget,
@@ -260,9 +261,10 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
   const connectRoute = Effect.fn("TestConnectionDriver.connectRoute")(function* (
     target: ConnectionTarget,
     reportProgress: (progress: ConnectionDriver.ConnectionDriverProgress) => Effect.Effect<void>,
+    ticket?: PreparedConnection,
   ) {
     yield* reportProgress({ stage: "preparing" });
-    const prepared = yield* prepare(target);
+    const prepared = ticket ?? (yield* prepare(target));
     yield* reportProgress({ stage: "opening", prepared });
 
     const attempt = yield* Ref.updateAndGet(sessionCount, (count) => count + 1);
@@ -322,6 +324,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
       ConnectionWakeups.ConnectionWakeups,
       ConnectionWakeups.ConnectionWakeups.of({
         prepareReplacementOnResume: options?.prepareReplacementOnResume ?? false,
+        prepareDirectRouteUpgrade: options?.prepareDirectRouteUpgrade ?? false,
         changes: SubscriptionRef.changes(wakeups).pipe(
           Stream.drop(1),
           Stream.map((event) => event.reason),
@@ -332,13 +335,24 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
       ConnectionDriver.ConnectionDriver,
       ConnectionDriver.ConnectionDriver.of({
         connect,
-        preflight: (_entry, route) =>
+        preflight: (_entry, route, onPrepared) =>
           options?.preflight?.(route) ??
-          checkRoute(route).pipe(
-            Effect.map((check): ConnectionDriver.RoutePreflight =>
-              check === "answered" ? "ready" : check,
-            ),
-          ),
+          (options?.prepareDirectRouteUpgrade
+            ? ConnectionDriver.preflightRoute(
+                checkRoute(route),
+                prepare(route.target).pipe(
+                  Effect.tap((ticket) =>
+                    Effect.sync(() =>
+                      onPrepared?.(connectRoute(route.target, () => Effect.void, ticket)),
+                    ),
+                  ),
+                ),
+              )
+            : checkRoute(route).pipe(
+                Effect.map((check): ConnectionDriver.RoutePreflight =>
+                  check === "answered" ? "ready" : check,
+                ),
+              )),
         checkHost: (prepared) =>
           options?.checkHost?.(prepared) ??
           Effect.succeed<ConnectionDriver.RouteCheck>("unchecked"),
@@ -1460,6 +1474,115 @@ describe("EnvironmentSupervisor", () => {
         yield* awaitState(supervisor.state, (state) => state.phase === "available");
         expect(yield* Ref.get(harness.releaseCount)).toBe(2);
       }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  const beginDirectUpgrade = Effect.fnUntraced(function* (
+    ready: Effect.Effect<void, ConnectionAttemptError>,
+  ) {
+    const available = yield* Ref.make(false);
+    const harness = yield* makeHarness({
+      prepareDirectRouteUpgrade: true,
+      prepareReplacementOnResume: true,
+      checkRoute: (route) =>
+        Ref.get(available).pipe(
+          Effect.map((reachable) =>
+            route.target === LAN_TARGET && !reachable ? "silent" : "answered",
+          ),
+        ),
+      prepare: (_, target) => Effect.succeed(preparedFor(target)),
+      ready: (attempt) => (attempt === 2 ? ready : Effect.void),
+    });
+    const supervisor = yield* EnvironmentSupervisor.make(
+      { ...LAN_ROUTE, alternateRoutes: [TAILNET_ENTRY], enabled: true },
+      { initiallyDesired: true },
+    ).pipe(Effect.provide(harness.dependencies));
+    yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+    const incumbent = yield* SubscriptionRef.get(supervisor.session);
+    expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target).toBe(
+      TAILNET_TARGET,
+    );
+    yield* Ref.set(available, true);
+    yield* TestClock.adjust("60 seconds");
+    return { harness, supervisor, incumbent, available };
+  });
+
+  it.effect("uses the direct upgrade ticket once and leaves the old session live until ready", () =>
+    Effect.gen(function* () {
+      const ready = yield* Deferred.make<void>();
+      const { harness, supervisor, incumbent } = yield* beginDirectUpgrade(Deferred.await(ready));
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+      expect(yield* Ref.get(harness.releaseCount)).toBe(0);
+      yield* Deferred.succeed(ready, undefined);
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 2,
+      );
+      expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target).toBe(
+        LAN_TARGET,
+      );
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+      yield* supervisor.disconnect;
+      yield* awaitState(supervisor.state, (state) => state.phase === "available");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("keeps the incumbent and cools down a failed direct upgrade", () =>
+    Effect.gen(function* () {
+      const { harness, supervisor, incumbent } = yield* beginDirectUpgrade(
+        Effect.fail(transient()),
+      );
+      yield* TestClock.adjust("60 seconds");
+      expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "connected",
+        generation: 1,
+      });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("discards a direct upgrade when the phone changes networks during sync", () =>
+    Effect.gen(function* () {
+      const ready = yield* Deferred.make<void>();
+      const { harness, supervisor, incumbent, available } = yield* beginDirectUpgrade(
+        Deferred.await(ready),
+      );
+      yield* Ref.set(available, false);
+      yield* harness.wake("network-changed");
+      yield* TestClock.adjust("1 millis");
+      yield* Deferred.succeed(ready, undefined);
+      yield* TestClock.adjust("1 millis");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+      expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "connected",
+        generation: 1,
+      });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("releases a stalled direct upgrade without taking the incumbent offline", () =>
+    Effect.gen(function* () {
+      const { harness, supervisor, incumbent } = yield* beginDirectUpgrade(Effect.never);
+      yield* TestClock.adjust("60 seconds");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("cancels an unfinished direct upgrade on disconnect", () =>
+    Effect.gen(function* () {
+      const { harness, supervisor } = yield* beginDirectUpgrade(Effect.never);
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      yield* supervisor.disconnect;
+      yield* awaitState(supervisor.state, (state) => state.phase === "available");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(2);
+      expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(Option.none());
+    }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("retains a responding iOS socket and closes the provisional connection", () =>

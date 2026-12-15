@@ -120,6 +120,7 @@ const networkPathChanges = Stream.callback<"network-changed">((queue) =>
 
 const layerWakeups = Wakeups.layer({
   prepareReplacementOnResume: Platform.OS === "ios",
+  prepareDirectRouteUpgrade: Platform.OS === "ios",
   changes: Stream.mergeAll(
     [
       Stream.callback<

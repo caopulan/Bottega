@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -117,7 +118,15 @@ interface PendingRetryTrace {
 
 type ConnectedLeaseSignal = SupervisorSignal | { readonly _tag: "RequestUnanswered" };
 
+interface DirectUpgrade {
+  readonly _tag: "DirectUpgrade";
+  readonly route: ConnectionRoute;
+  readonly open: ConnectionDriver.OpenPreparedRoute;
+  readonly pathGeneration: number;
+}
+
 type ConnectedLease = ConnectionDriver.EnvironmentConnectionLease & {
+  readonly upgrades?: Queue.Queue<DirectUpgrade>;
   readonly activeRoute: ConnectionRoute | undefined;
   readonly generation: number;
   readonly applyReportedEndpoints?: (
@@ -372,8 +381,30 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         ),
       )
     : Effect.succeed(false);
+  const canPrepareUpgrade = wakeups.prepareDirectRouteUpgrade
+    ? currentRoutes.pipe(
+        Effect.map((routes) =>
+          routes.every((route) => {
+            const profile = Option.getOrNull(route.profile);
+            return (
+              route.target._tag === "BearerConnectionTarget" &&
+              profile?._tag === "BearerConnectionProfile" &&
+              profile.authorization !== "t3-connect"
+            );
+          }),
+        ),
+      )
+    : Effect.succeed(false);
   const preferredRouteId = yield* Ref.make(Option.none<string>());
   const routeCooldowns = yield* Ref.make<ReadonlyMap<string, bigint>>(new Map());
+  const coolDownRoute = (routeId: string) =>
+    Clock.monotonicTimeNanos.pipe(
+      Effect.flatMap((now) =>
+        Ref.update(routeCooldowns, (current) =>
+          new Map(current).set(routeId, now + BigInt(BETTER_ROUTE_COOLDOWN_MS) * 1_000_000n),
+        ),
+      ),
+    );
   // Outlives sessions so a reconnect shows a refusal seen earlier; a route leaves once it connects.
   const refusedRoutes = yield* Ref.make(NO_REFUSED_ROUTES);
   // The generation keeps a check that started before a reset from recording
@@ -600,9 +631,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         const id = connectionRouteId(route.target);
         return (cooldowns.get(id) ?? 0n) <= now && (silent.routes.get(id)?.until ?? 0n) <= now;
       });
+    const preparedRoutes = new Map<ConnectionRoute, ConnectionDriver.OpenPreparedRoute>();
     const results = yield* Effect.forEach(
       better,
-      (route: ConnectionRoute) => driver.preflight(latest, route),
+      (route: ConnectionRoute) =>
+        driver.preflight(
+          latest,
+          route,
+          lease.upgrades ? (open) => preparedRoutes.set(route, open) : undefined,
+        ),
       { concurrency: "unbounded" },
     );
     yield* Ref.update(silentRoutes, (previous) => {
@@ -619,10 +656,19 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     yield* recordRefusedRoutes(lease, better, results);
     const index = results.indexOf("ready");
     if (index === -1) return;
-    yield* signal({
-      _tag: "BetterRouteAvailable",
-      routeId: connectionRouteId(better[index]!.target),
-    });
+    const route = better[index]!;
+    const open = preparedRoutes.get(route);
+    if (lease.upgrades) {
+      if (!open) return;
+      yield* Queue.offer(lease.upgrades, {
+        _tag: "DirectUpgrade",
+        route,
+        open,
+        pathGeneration: silent.generation,
+      });
+      return;
+    }
+    yield* signal({ _tag: "BetterRouteAvailable", routeId: connectionRouteId(route.target) });
   });
 
   const checkHttpOriginForLease = Effect.fnUntraced(function* (lease: ConnectedLease) {
@@ -1206,12 +1252,76 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         awaitingAtFrames = (yield* lease.session.awaitingReply) ? frames : undefined;
       }
     });
+    const watch = Effect.raceAllFirst([takeSignal, requestUnanswered, lease.session.closed]);
+    const waitForEvent = lease.upgrades
+      ? Effect.raceFirst(watch, Queue.take(lease.upgrades))
+      : watch;
+    // A preflight already obtained a single-use ticket. Keep its scope separate until the
+    // preferred socket validates its first config, and keep servicing the incumbent meanwhile.
+    const tryUpgrade = (candidate: DirectUpgrade) => {
+      const id = connectionRouteId(candidate.route.target);
+      const stillPreferred = Effect.gen(function* () {
+        const current = yield* Ref.get(intent);
+        if (
+          !current.desired ||
+          current.network === "offline" ||
+          candidate.pathGeneration !== (yield* Ref.get(silentRoutes)).generation ||
+          !(yield* isLiveLease(lease)) ||
+          !(yield* canPrepareUpgrade)
+        )
+          return false;
+        if (((yield* Ref.get(routeCooldowns)).get(id) ?? 0n) > (yield* Clock.monotonicTimeNanos))
+          return false;
+        const routes = usableRoutes(yield* Ref.get(currentEntry));
+        const activeId = connectionRouteId(lease.prepared.target);
+        const activeIndex = routes.findIndex(
+          (route) => connectionRouteId(route.target) === activeId,
+        );
+        const index = routes.findIndex((route) => connectionRouteId(route.target) === id);
+        return (
+          index >= 0 &&
+          index < activeIndex &&
+          Equal.equals(routes[index]!.profile, candidate.route.profile)
+        );
+      });
+      const skipped = { _tag: "UpgradeSkipped" } as const;
+      return Effect.acquireUseRelease(
+        Scope.fork(parent),
+        (scope) =>
+          Effect.raceFirst(
+            watch,
+            Effect.gen(function* () {
+              if (!(yield* stillPreferred)) return skipped;
+              const result = yield* candidate.open.pipe(
+                Scope.provide(scope),
+                Effect.timeoutOption(establishmentTimeout),
+                Effect.exit,
+              );
+              if (!(yield* stillPreferred)) return skipped;
+              if (Exit.isFailure(result) || Option.isNone(result.value)) {
+                if (Exit.isFailure(result) && !Cause.hasInterruptsOnly(result.cause))
+                  yield* logUnexpectedFailure("attempt", result.cause);
+                yield* coolDownRoute(id);
+                return skipped;
+              }
+              return {
+                _tag: "Upgraded" as const,
+                scope,
+                lease: { ...result.value.value, refusedRouteIds: NO_REFUSED_ROUTES },
+              };
+            }),
+          ),
+        (scope, result) =>
+          Exit.isSuccess(result) && result.value._tag === "Upgraded"
+            ? Effect.void
+            : Scope.close(scope, result).pipe(Effect.forkIn(parent), Effect.asVoid),
+      );
+    };
     for (;;) {
-      const next: ConnectedLeaseSignal = yield* Effect.raceAllFirst([
-        takeSignal,
-        requestUnanswered,
-        lease.session.closed,
-      ]);
+      const event = yield* waitForEvent;
+      const next = event._tag === "DirectUpgrade" ? yield* tryUpgrade(event) : event;
+      if (next._tag === "Upgraded") return { scope: next.scope, lease: next.lease };
+      if (next._tag === "UpgradeSkipped") continue;
       const end = yield* connectedLeaseEnd(next, lease);
       if (end !== undefined) {
         return end === "reset";
@@ -1462,11 +1572,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     if (Option.isSome(switchingTo)) {
       const landed = connectionRouteId(active.lease.prepared.target);
       if (landed !== switchingTo.value) {
-        const until =
-          (yield* Clock.monotonicTimeNanos) + BigInt(BETTER_ROUTE_COOLDOWN_MS) * 1_000_000n;
-        yield* Ref.update(routeCooldowns, (current) =>
-          new Map(current).set(switchingTo.value, until),
-        );
+        yield* coolDownRoute(switchingTo.value);
       }
     }
     let activeGeneration = nextGeneration;
@@ -1494,6 +1600,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         ...active.lease,
         activeRoute,
         generation: activeGeneration,
+        ...((yield* canPrepareUpgrade) ? { upgrades: yield* Queue.sliding<DirectUpgrade>(1) } : {}),
       };
       const learner =
         options?.learnRoutes !== undefined && activeRoute !== undefined
