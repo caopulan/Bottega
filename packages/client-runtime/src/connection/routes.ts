@@ -145,6 +145,16 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
   }
 }
 
+export function isPairedTailnetRoute(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return (
+    route.target._tag === "BearerConnectionTarget" &&
+    profile?._tag === "BearerConnectionProfile" &&
+    profile.authorization !== "t3-connect" &&
+    connectionRouteKind(route) === "tailnet"
+  );
+}
+
 /**
  * Whether the route's address reaches the same machine on every network: TLS
  * proves who answers, and loopback cannot move. Any other plain http address,

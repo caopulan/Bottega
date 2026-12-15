@@ -47,6 +47,7 @@ import {
   entryWithLabel,
   entryWithRoutes,
   insertRoute,
+  isPairedTailnetRoute,
   usableRoutes,
   type ReportedEndpoint,
 } from "./routes.ts";
@@ -618,6 +619,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
   });
 
+  let previousWins: { lease: number; path: number; routes: Set<string> } | undefined;
   const checkBetterRoutes = Effect.fnUntraced(function* (lease: ConnectedLease) {
     const latest = yield* Ref.get(currentEntry);
     const current = yield* routeIndex(lease);
@@ -632,6 +634,33 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         return (cooldowns.get(id) ?? 0n) <= now && (silent.routes.get(id)?.until ?? 0n) <= now;
       });
     const preparedRoutes = new Map<ConnectionRoute, ConnectionDriver.OpenPreparedRoute>();
+    // Compare like-for-like discovery requests. A single lucky reply is not
+    // enough to displace a working socket, even at a higher-priority address.
+    const baseline =
+      lease.upgrades &&
+      lease.activeRoute &&
+      isPairedTailnetRoute(lease.activeRoute) &&
+      better.some(isPairedTailnetRoute)
+        ? yield* Effect.forkChild(Effect.timed(driver.checkHost(lease.prepared)))
+        : undefined;
+    const wins = new Set<string>();
+    const faster = (route: ConnectionRoute) => {
+      if (!baseline || !isPairedTailnetRoute(route)) return undefined;
+      const id = connectionRouteId(route.target);
+      return (ms: number) =>
+        Effect.gen(function* () {
+          const [duration, status] = yield* Fiber.join(baseline);
+          const activeMs = Duration.toMillis(duration);
+          if (status !== "silent" && activeMs - ms < Math.max(100, activeMs * 0.25)) return false;
+          wins.add(id);
+          return (
+            previousWins?.lease === lease.generation &&
+            previousWins.path === silent.generation &&
+            previousWins.routes.has(id) &&
+            (yield* Ref.get(silentRoutes)).generation === silent.generation
+          );
+        });
+    };
     const results = yield* Effect.forEach(
       better,
       (route: ConnectionRoute) =>
@@ -639,9 +668,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           latest,
           route,
           lease.upgrades ? (open) => preparedRoutes.set(route, open) : undefined,
+          faster(route),
         ),
       { concurrency: "unbounded" },
     );
+    previousWins = { lease: lease.generation, path: silent.generation, routes: wins };
     yield* Ref.update(silentRoutes, (previous) => {
       if (previous.generation !== silent.generation) return previous;
       const routes = new Map(previous.routes);

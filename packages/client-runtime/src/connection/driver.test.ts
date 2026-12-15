@@ -246,6 +246,79 @@ describe("ConnectionDriver", () => {
   );
 
   it.effect(
+    "shares the descriptor deadline across paired routes without restarting silent reads",
+    () =>
+      Effect.gen(function* () {
+        const environmentId = EnvironmentId.make("slow-remote");
+        const route = (connectionId: string) => ({
+          target: new BearerConnectionTarget({ environmentId, label: "Remote", connectionId }),
+          profile: Option.some(
+            new BearerConnectionProfile({
+              environmentId,
+              label: "Remote",
+              connectionId,
+              network: "tailscale",
+              httpBaseUrl: `https://${connectionId}.example.test`,
+              wsBaseUrl: `wss://${connectionId}.example.test/ws`,
+            }),
+          ),
+        });
+        let prepares = 0;
+        let wrongHost = false;
+        const fakeFetch: typeof fetch = (_, init) =>
+          wrongHost
+            ? Promise.resolve(
+                Response.json({
+                  environmentId: "different-remote",
+                  label: "Other",
+                  platform: { os: "darwin", arch: "arm64", machine: "laptop" },
+                  serverVersion: "0.1.46",
+                  orchestrationProtocolVersion: 2,
+                  capabilities: { repositoryIdentity: true },
+                }),
+              )
+            : new Promise((_, reject) => {
+                init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+                  once: true,
+                });
+              });
+        const driver = yield* ConnectionDriver.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ConnectionResolver.ConnectionResolver)({
+                prepare: () => {
+                  prepares++;
+                  return Effect.never;
+                },
+              }),
+              Layer.mock(RpcSession.RpcSessionFactory)({}),
+              Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({
+                rememberCheckedDescriptor: () => Effect.void,
+              }),
+              FetchHttpClient.layer.pipe(
+                Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fakeFetch)),
+              ),
+            ),
+          ),
+        );
+        const connect = driver
+          .connect(
+            { ...route("first"), enabled: true, alternateRoutes: [route("other")] },
+            () => Effect.void,
+          )
+          .pipe(Effect.scoped, Effect.flip);
+        const result = yield* Effect.forkChild(connect);
+        yield* TestClock.adjust("10 seconds");
+        expect(prepares).toBe(0);
+        const exit = result.pollUnsafe();
+        expect(exit && Exit.isSuccess(exit) && exit.value.reason).toBe("timeout");
+        wrongHost = true;
+        expect((yield* connect).reason).toBe("configuration");
+        expect(prepares).toBe(0);
+      }),
+  );
+
+  it.effect(
     "forwards a plain HTTP route check descriptor once to prepare without cross-attempt caching",
     () =>
       Effect.gen(function* () {

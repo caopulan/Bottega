@@ -189,6 +189,7 @@ const layerWakeups = Layer.effect(
     Stream.share({ capacity: "unbounded" }),
     Effect.map((changes) => ({
       changes,
+      prepareDirectRouteUpgrade: true,
       prepareReplacementOnResume:
         typeof window !== "undefined" && window.desktopBridge?.onSystemResume !== undefined,
     })),

@@ -335,7 +335,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
       ConnectionDriver.ConnectionDriver,
       ConnectionDriver.ConnectionDriver.of({
         connect,
-        preflight: (_entry, route, onPrepared) =>
+        preflight: (_entry, route, onPrepared, shouldPrepare) =>
           options?.preflight?.(route) ??
           (options?.prepareDirectRouteUpgrade
             ? ConnectionDriver.preflightRoute(
@@ -347,6 +347,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
                     ),
                   ),
                 ),
+                shouldPrepare,
               )
             : checkRoute(route).pipe(
                 Effect.map((check): ConnectionDriver.RoutePreflight =>
@@ -2597,6 +2598,58 @@ describe("EnvironmentSupervisor", () => {
 });
 
 describe("EnvironmentSupervisor routes", () => {
+  it.effect("keeps the faster tailnet session until the preferred address consistently wins", () =>
+    Effect.gen(function* () {
+      const remote = (connectionId: string) => ({
+        target: new BearerConnectionTarget({ ...TAILNET_TARGET, connectionId }),
+        profile: Option.some(
+          new BearerConnectionProfile({
+            connectionId,
+            environmentId: TARGET.environmentId,
+            label: TARGET.label,
+            network: "tailscale",
+            httpBaseUrl: `https://${connectionId}.example.test`,
+            wsBaseUrl: `wss://${connectionId}.example.test/ws`,
+          }),
+        ),
+      });
+      const preferred = remote("preferred");
+      const fast = remote("fast");
+      let preferredMs = 460;
+      let activeMs = 150;
+      const answer = (ms: number) => Effect.sleep(ms).pipe(Effect.as("answered" as const));
+      const harness = yield* makeHarness({
+        prepareDirectRouteUpgrade: true,
+        checkRoute: (route) => answer(route.target === preferred.target ? preferredMs : activeMs),
+        checkHost: () => answer(activeMs),
+        prepare: (_, target) => Effect.succeed(preparedFor(target)),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(
+        { ...preferred, enabled: true, alternateRoutes: [fast] },
+        { initiallyDesired: true },
+      ).pipe(Effect.provide(harness.dependencies));
+      yield* TestClock.adjust("1 second");
+      const active = SubscriptionRef.get(supervisor.prepared).pipe(
+        Effect.map((p) => Option.getOrThrow(p).target),
+      );
+      expect(yield* active).toBe(fast.target);
+      yield* TestClock.adjust("60 seconds");
+      preferredMs = 120;
+      activeMs = 600;
+      yield* TestClock.adjust("60 seconds");
+      // A marginal win breaks the streak. Don't spend a ticket on it.
+      preferredMs = 510;
+      yield* TestClock.adjust("60 seconds");
+      preferredMs = 120;
+      yield* TestClock.adjust("60 seconds");
+      expect(yield* active).toBe(fast.target);
+      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
+      yield* TestClock.adjust("60 seconds");
+      expect(yield* active).toBe(preferred.target);
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("connects over relay before a slow LAN reachability check times out", () =>
     Effect.gen(function* () {
       const checkingLan = yield* Deferred.make<void>();
