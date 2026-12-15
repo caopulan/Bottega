@@ -1,17 +1,27 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-import { createBotReplyLookup } from "@renaissancemind/client-runtime/openClawTranscript";
+import {
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
+} from "@renaissancemind/client-runtime/state/runtime";
 import { RoomMemberModel, RoomTurnAttention } from "./RoomActivity";
 import {
   collaborationAgentKey,
   collaborationRoomAvatars,
+  createCollaborationOptimisticSend,
   defaultCollaborationRoomTitle,
   findWorkerCollaborationRoom,
   collaborationMemberLabel,
+  loadCollaborationEarlierHistory,
+  loadCollaborationHistoryUntilMessage,
   MAX_COLLABORATION_MEMBERS,
+  presentCollaborationRoom,
   roomDiscussionTimeline,
   canStopCollaborationRoom,
+  type CollaborationHistoryState,
+  type CollaborationOptimisticSend,
 } from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
@@ -24,9 +34,7 @@ import { useGT } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  ArrowDownIcon,
   ArrowUpRightIcon,
-  ChevronLeftIcon,
   FolderIcon,
   FolderTreeIcon,
   MessagesSquareIcon,
@@ -34,18 +42,17 @@ import {
   PencilIcon,
   PlayIcon,
   RefreshCwIcon,
+  RotateCcwIcon,
   TerminalIcon,
   Trash2Icon,
   UserPlusIcon,
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
-import { observeResize } from "~/lib/observeResize";
 import { randomUUID } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
@@ -55,9 +62,11 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server"
 import { useRightPanelStore } from "~/rightPanelStore";
 import { ChatHeaderBar } from "../../chat/ChatHeaderBar";
 import { RightPanelMaximizeControl, WorkspacePanelToggle } from "../../chat/PanelLayoutControls";
+import { ScrollToEndButton } from "../../chat/TimelineOverlays";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { Spinner } from "../../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import {
   WorkspaceBreadcrumb,
@@ -69,12 +78,14 @@ import { ClawAvatar } from "../openclaw/OpenClawDirectory";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import { BotHostIcon } from "../BotHostIcon";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
+import { useBotTranscriptScroll } from "../openclaw/useBotTranscriptScroll";
 import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 import { agentSearch, ClawNotice, useClawMutation } from "../openclaw/shared";
 import { CollaborationAgentPicker } from "./CollaborationAgentPicker";
 import { CollaborationWorkspacePanel } from "./CollaborationWorkspacePanel";
 import {
   CollaborationMentionComposer,
+  type CollaborationComposerSendPayload,
   type CollaborationMentionComposerHandle,
 } from "./CollaborationMentionComposer";
 import { WorkerProposal } from "./CollaborationProposals";
@@ -306,8 +317,6 @@ function CollaborationRoomConversation(props: {
   const navigate = useNavigate();
   const directory = useCollaborationDirectory(env);
   const gt = useGT();
-  const [pages, setPages] = useState<number[]>([]);
-  const before = pages.at(-1);
 
   const live = useEnvironmentQuery(
     serverEnvironment.collaborationRoom({
@@ -315,80 +324,276 @@ function CollaborationRoomConversation(props: {
       input: { roomId, limit: 80, live: true },
     }),
   );
-  const history = useEnvironmentQuery(
-    before !== undefined
-      ? serverEnvironment.collaborationRoom({
-          environmentId: env,
-          input: { roomId, before, limit: 80 },
-        })
-      : null,
-  );
-  const current = before !== undefined ? history : live;
-  const snapshot = live.data;
-  const shown = current.data;
+  const [historyState, setHistoryState] = useState<CollaborationHistoryState | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyRef = useRef<CollaborationHistoryState | null>(null);
+  const loadingEarlierRef = useRef(false);
+  const historyAbortRef = useRef<AbortController | null>(null);
 
-  const scrolling = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const [replyLookup] = useState(createBotReplyLookup);
+  const [optimisticSends, setOptimisticSends] = useState<readonly CollaborationOptimisticSend[]>(
+    [],
+  );
+  const attachmentReleasesRef = useRef<Record<string, { sent: boolean; release: () => void }>>({});
+
+  const presented = live.data
+    ? presentCollaborationRoom(live.data, historyState, optimisticSends)
+    : null;
+  const shown = presented?.snapshot ?? null;
+  const acknowledgedKey = presented?.acknowledgedRequestIds.join("\n") ?? "";
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release staged upload holds once the room snapshot echoes the sent message
+  useEffect(() => {
+    if (!acknowledgedKey) return;
+    for (const id of acknowledgedKey.split("\n")) {
+      const held = attachmentReleasesRef.current[id];
+      if (held) {
+        held.release();
+        delete attachmentReleasesRef.current[id];
+      }
+    }
+  }, [acknowledgedKey]);
+
   const [replyFocus, setReplyFocus] = useState<string | null>(null);
   const [replyStatus, setReplyStatus] = useState<string | null>(null);
-  const readReplyPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
+  const replyFocusTimerRef = useRef<number | null>(null);
+  const readHistoryPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
-  useEffect(() => replyLookup.cancel, [replyLookup]);
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- clean up in-flight history requests, highlight timers, and delivered attachment holds on unmount
+  useEffect(
+    () => () => {
+      historyAbortRef.current?.abort();
+      if (replyFocusTimerRef.current !== null) window.clearTimeout(replyFocusTimerRef.current);
+      for (const held of Object.values(attachmentReleasesRef.current)) {
+        if (held.sent) held.release();
+      }
+      attachmentReleasesRef.current = {};
+    },
+    [],
+  );
+
+  const loadEarlier = async () => {
+    const liveSnapshot = live.data;
+    if (loadingEarlierRef.current || !liveSnapshot) return;
+    const activeHistory =
+      historyRef.current?.roomId === liveSnapshot.room.id ? historyRef.current : null;
+    const cursor = activeHistory ? activeHistory.earlier : liveSnapshot.earlier;
+    if (cursor === null) return;
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    setHistoryError(null);
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    const outcome = await loadCollaborationEarlierHistory({
+      history: activeHistory,
+      snapshot: liveSnapshot,
+      signal: controller.signal,
+      readPage: async (before, signal) => {
+        const result = await readHistoryPage(
+          { environmentId: env, input: { roomId, before, limit: 80 } },
+          signal ? { signal } : undefined,
+        );
+        return result._tag === "Success" ? result.value : null;
+      },
+    }).catch(() => ({ status: "failed" as const }));
+    if (historyAbortRef.current === controller) {
+      historyAbortRef.current = null;
+      loadingEarlierRef.current = false;
+      setLoadingEarlier(false);
+    }
+    if (outcome.status === "loaded") {
+      if (outcome.state !== historyRef.current) {
+        scroll.capturePrependAnchor();
+        historyRef.current = outcome.state;
+        setHistoryState(outcome.state);
+      }
+    } else if (outcome.status === "failed") {
+      setHistoryError(gt("Could not load earlier activity."));
+    }
+  };
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const scroll = useBotTranscriptScroll({
+    scrollRef,
+    contentRef,
+    scopeKey: JSON.stringify([env, roomId]),
+    hasData: shown !== null,
+    hasMore: shown?.earlier !== null && shown?.earlier !== undefined,
+    loadingEarlier,
+    historyError,
+    leadingItemId:
+      shown?.messages[0]?.id ?? (shown?.earlier != null ? String(shown.earlier) : null),
+    onLoadEarlier: () => {
+      void loadEarlier();
+    },
+  });
+
+  const flashReplyFocus = (id: string) => {
+    if (replyFocusTimerRef.current !== null) window.clearTimeout(replyFocusTimerRef.current);
+    setReplyFocus(id);
+    replyFocusTimerRef.current = window.setTimeout(() => {
+      setReplyFocus((current) => (current === id ? null : current));
+    }, 2200);
+  };
+
   const revealReply = async (id: string) => {
     if (shown?.messages.some((message) => message.id === id)) {
-      following.current = false;
-      replyLookup.cancel();
+      scroll.stopFollowing();
       setReplyStatus(null);
-      scrolling.current
+      scrollRef.current
         ?.querySelector<HTMLElement>('[data-bot-source="' + CSS.escape(id) + '"]')
-        ?.scrollIntoView({ block: "center", behavior: "instant" });
-      setReplyFocus(id);
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+      flashReplyFocus(id);
       return;
     }
+    const liveSnapshot = live.data;
+    if (!liveSnapshot) return;
     setReplyStatus(gt("Finding original message…"));
     setReplyFocus(null);
-    const found = await replyLookup.find(shown?.earlier, async (cursor, signal) => {
-      const result = await readReplyPage(
-        { environmentId: env, input: { roomId, before: cursor, limit: 80 } },
-        { signal },
-      );
-      if (result._tag !== "Success") return null;
-      return {
-        found: result.value.messages.some((message) => message.id === id),
-        earlier: result.value.earlier,
-      };
-    });
-    if (found === "cancelled") return;
-    if (!found?.length) {
+    historyAbortRef.current?.abort();
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    const outcome = await loadCollaborationHistoryUntilMessage({
+      targetMessageId: id,
+      history: historyRef.current,
+      snapshot: liveSnapshot,
+      signal: controller.signal,
+      readPage: async (before, signal) => {
+        const result = await readHistoryPage(
+          { environmentId: env, input: { roomId, before, limit: 80 } },
+          signal ? { signal } : undefined,
+        );
+        return result._tag === "Success" ? result.value : null;
+      },
+    }).catch(() => ({ status: "missing" as const, state: historyRef.current }));
+    if (historyAbortRef.current === controller) {
+      historyAbortRef.current = null;
+      loadingEarlierRef.current = false;
+      setLoadingEarlier(false);
+    }
+    if (outcome.status === "cancelled") return;
+    if (outcome.state !== historyRef.current) {
+      historyRef.current = outcome.state;
+      setHistoryState(outcome.state);
+    }
+    if (outcome.status === "missing") {
       setReplyStatus(gt("Original message is unavailable."));
       return;
     }
     setReplyStatus(null);
-    setPages((previous) => [...previous, ...found]);
-    following.current = false;
-    setReplyFocus(id);
+    scroll.stopFollowing();
+    flashReplyFocus(id);
   };
+  const snapshot = live.data;
   const room = snapshot?.room;
 
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
+  const executeCommand = useAtomCommand(serverEnvironment.collaborationCommand, {
+    reportFailure: false,
+  });
   const mentionComposer = useRef<CollaborationMentionComposerHandle>(null);
 
-  const transcript = useRef<HTMLDivElement>(null);
+  const dispatchOptimisticSend = async (entry: CollaborationOptimisticSend) => {
+    const result = await executeCommand({
+      environmentId: env,
+      input: {
+        kind: "send",
+        roomId: entry.roomId,
+        requestId: entry.requestId,
+        text: entry.text,
+        mentions: entry.mentions,
+        ...(entry.attachments.length > 0 && { attachments: entry.attachments }),
+        ...(entry.replyToId && { replyToId: entry.replyToId }),
+        ...(entry.expectedSettingsVersion !== undefined && {
+          expectedSettingsVersion: entry.expectedSettingsVersion,
+        }),
+      },
+    });
+    if (result._tag === "Success") {
+      const held = attachmentReleasesRef.current[entry.requestId];
+      if (held) held.sent = true;
+      setOptimisticSends((previous) =>
+        previous.map((item) =>
+          item.requestId === entry.requestId ? { ...item, status: "sent", error: null } : item,
+        ),
+      );
+      return;
+    }
+    const errorText = isAtomCommandOutcomeUnknown(result)
+      ? gt("Connection interrupted. Check the latest state before retrying.")
+      : String(squashAtomCommandFailure(result));
+    setOptimisticSends((previous) =>
+      previous.map((item) =>
+        item.requestId === entry.requestId ? { ...item, status: "failed", error: errorText } : item,
+      ),
+    );
+  };
 
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- keep the live collaboration room scrolled to the latest message while following
-  useLayoutEffect(() => {
-    const scroll = scrolling.current;
-    const body = transcript.current;
-    if (before !== undefined || !scroll || !body) return;
-    const follow = () => {
-      if (following.current) scroll.scrollTop = scroll.scrollHeight;
+  const handleDispatchSend = (payload: CollaborationComposerSendPayload) => {
+    const currentSnapshot = live.data;
+    if (!currentSnapshot) return;
+    attachmentReleasesRef.current[payload.requestId] = {
+      sent: false,
+      release: payload.releaseAttachments,
     };
-    follow();
-    return observeResize(body, follow);
-  }, [before, scrolling]);
+    setReply(null);
+    const baselineMaxOrdinal = currentSnapshot.messages.reduce(
+      (highest, message) => Math.max(highest, message.ordinal),
+      0,
+    );
+    const entry = createCollaborationOptimisticSend({
+      requestId: payload.requestId,
+      roomId: currentSnapshot.room.id,
+      text: payload.text,
+      mentions: payload.mentions,
+      attachments: payload.attachments,
+      replyToId: payload.replyToId,
+      replyPreview: payload.replyPreview,
+      expectedSettingsVersion: payload.expectedSettingsVersion,
+      baselineMaxOrdinal,
+    });
+    const acknowledged = new Set(presented?.acknowledgedRequestIds ?? []);
+    setOptimisticSends((previous) => [
+      ...previous.filter((item) => !acknowledged.has(item.requestId)),
+      entry,
+    ]);
+    scroll.scrollToEnd(false);
+    void dispatchOptimisticSend(entry);
+  };
+
+  const retryOptimisticSend = (requestId: string) => {
+    const entry = optimisticSends.find(
+      (item) => item.requestId === requestId && item.status === "failed",
+    );
+    if (!entry) return;
+    if (!command.online) {
+      setOptimisticSends((previous) =>
+        previous.map((item) =>
+          item.requestId === requestId ? { ...item, error: gt("Environment offline") } : item,
+        ),
+      );
+      return;
+    }
+    const retried: CollaborationOptimisticSend = { ...entry, status: "sending", error: null };
+    setOptimisticSends((previous) =>
+      previous.map((item) => (item.requestId === requestId ? retried : item)),
+    );
+    void dispatchOptimisticSend(retried);
+  };
+
+  const dismissOptimisticSend = (requestId: string) => {
+    const held = attachmentReleasesRef.current[requestId];
+    if (held) {
+      held.release();
+      delete attachmentReleasesRef.current[requestId];
+    }
+    setOptimisticSends((previous) => previous.filter((item) => item.requestId !== requestId));
+  };
 
   const available = useAvailableCollaborationAgents(env);
   const avatars = new Map(
@@ -398,9 +603,29 @@ function CollaborationRoomConversation(props: {
     }),
   );
   const [reply, setReply] = useState<BotTimelineMessage | null>(null);
-  const groups = shown ? roomDiscussionTimeline(shown, before === undefined) : [];
-  if (before === undefined && shown?.liveReplies?.length && groups.at(-1)?.kind !== "messages")
+  const groups = shown ? roomDiscussionTimeline(shown, true) : [];
+  if (shown?.liveReplies?.length && groups.at(-1)?.kind !== "messages")
     groups.push({ kind: "messages", messages: [] });
+  const allQuoteMessages = shown
+    ? collaborationTranscriptMessages(
+        shown.messages,
+        env,
+        undefined,
+        shown.room.members,
+        presented?.optimisticMeta,
+      )
+    : undefined;
+  const roomWorking = Boolean(
+    room?.members.some((member) => member.state === "running") ||
+    (snapshot?.liveReplies?.length ?? 0) > 0 ||
+    (presented?.optimisticActiveMemberIds.length ?? 0) > 0,
+  );
+  const activeMembers = [
+    ...new Set([
+      ...(snapshot?.liveReplies?.map((item) => item.author.memberId) ?? []),
+      ...(presented?.optimisticActiveMemberIds ?? []),
+    ]),
+  ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -528,137 +753,136 @@ function CollaborationRoomConversation(props: {
         </div>
       )}
 
-      <div
-        ref={scrolling}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both"
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          following.current = element.scrollHeight - element.clientHeight - element.scrollTop < 80;
-        }}
-      >
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <div
-          ref={transcript}
-          className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2.5 px-3 py-3 sm:px-4"
+          ref={scrollRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both"
+          onScroll={scroll.onScroll}
+          onWheel={scroll.onWheel}
         >
-          <div className="flex items-center justify-between gap-1">
-            {shown?.earlier !== null && shown?.earlier !== undefined && (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => {
-                  if (shown.earlier !== null) {
-                    setPages([...pages, shown.earlier]);
-                    scrolling.current?.scrollTo({ top: 0 });
+          <div
+            ref={contentRef}
+            className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2.5 px-3 py-3 sm:px-4"
+          >
+            {loadingEarlier && shown ? (
+              <div
+                role="status"
+                className="flex min-h-6 items-center justify-center gap-1.5 text-xs text-muted-foreground"
+              >
+                <Spinner size="sm" aria-hidden="true" />
+                <span>{gt("Loading…")}</span>
+              </div>
+            ) : historyError ? (
+              <div
+                role="alert"
+                className="flex min-h-6 flex-wrap items-center justify-center gap-1.5 text-xs text-destructive"
+              >
+                <span>{historyError}</span>
+                <Button type="button" size="xs" variant="ghost" onClick={() => void loadEarlier()}>
+                  <RotateCcwIcon />
+                  {gt("Retry")}
+                </Button>
+              </div>
+            ) : null}
+
+            <ClawNotice message={replyStatus} />
+            <ClawNotice
+              message={live.error || (!shown && live.isPending ? gt("Loading…") : null)}
+            />
+
+            {groups.map((part, index) =>
+              part.kind === "proposal" ? (
+                <div
+                  key={part.proposal.id}
+                  data-bot-anchor={`proposal:${part.proposal.id}`}
+                  className="min-w-0"
+                >
+                  <WorkerProposal env={env} proposal={part.proposal} canDecide={!room?.archived} />
+                </div>
+              ) : (
+                <OpenClawTranscript
+                  environmentId={env}
+                  focusMessageId={replyFocus}
+                  quoteMessages={allQuoteMessages}
+                  onRevealMessage={(id) =>
+                    void revealReply(id).catch(() =>
+                      setReplyStatus(gt("Original message is unavailable.")),
+                    )
                   }
-                }}
-              >
-                <ChevronLeftIcon />
-                {gt("Earlier messages")}
-              </Button>
+                  key={part.messages[0]?.id ?? "live"}
+                  participantAvatars={avatars}
+                  onRetryMessage={retryOptimisticSend}
+                  onDismissMessage={dismissOptimisticSend}
+                  onReply={
+                    !room?.archived && command.allowed
+                      ? (message) => {
+                          setReply(message);
+                          const member = message.participantId
+                            ? room?.members.find((m) => m.id === message.participantId)
+                            : undefined;
+                          mentionComposer.current?.focusReply(member);
+                        }
+                      : undefined
+                  }
+                  onStopMember={
+                    !room?.archived && command.allowed && command.online && !command.busy
+                      ? (memberId) =>
+                          void command.submit({
+                            kind: "stop",
+                            roomId,
+                            memberId,
+                            requestId: randomUUID(),
+                          })
+                      : undefined
+                  }
+                  renderTurnAttention={(turn) => {
+                    if (!turn.streamingMessage || !turn.participantId) return null;
+                    const member = room?.members.find((m) => m.id === turn.participantId);
+                    if (!member) return null;
+                    return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
+                  }}
+                  onInspect={scroll.stopFollowing}
+                  messages={collaborationTranscriptMessages(
+                    part.messages,
+                    env,
+                    index === groups.length - 1 ? shown?.liveReplies : undefined,
+                    shown?.room.members ?? [],
+                    presented?.optimisticMeta,
+                  )}
+                  hideSourceLinks={hideWorkerLink}
+                  onMention={(id) => {
+                    const member = room?.members.find((m) => m.id === id);
+                    if (member) mentionComposer.current?.mention(member);
+                  }}
+                />
+              ),
             )}
-            {before !== undefined && (
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  following.current = true;
-                  setPages(pages.slice(0, -1));
-                }}
-              >
-                <ArrowDownIcon />
-                {gt("Newer messages")}
-              </Button>
+
+            {shown && shown.messages.length === 0 && !shown.liveReplies?.length && (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                {room?.workerThreadId
+                  ? gt(
+                      "No messages yet. Worker results and proposed instructions will appear here.",
+                    )
+                  : gt("No messages yet. Mention a bot or send a message to begin.")}
+              </p>
             )}
           </div>
-
-          <ClawNotice message={replyStatus} />
-          <ClawNotice
-            message={current.error || (!shown && current.isPending ? gt("Loading…") : null)}
-          />
-
-          {groups.map((part, index) =>
-            part.kind === "proposal" ? (
-              <WorkerProposal
-                key={part.proposal.id}
-                env={env}
-                proposal={part.proposal}
-                canDecide={!room?.archived && before === undefined}
-              />
-            ) : (
-              <OpenClawTranscript
-                environmentId={env}
-                focusMessageId={replyFocus}
-                onRevealMessage={(id) =>
-                  void revealReply(id).catch(() =>
-                    setReplyStatus(gt("Original message is unavailable.")),
-                  )
-                }
-                key={part.messages[0]?.id ?? "live"}
-                participantAvatars={avatars}
-                onReply={
-                  !room?.archived && command.allowed
-                    ? (message) => {
-                        setPages([]);
-                        setReply(message);
-                        const member = message.participantId
-                          ? room?.members.find((m) => m.id === message.participantId)
-                          : undefined;
-                        mentionComposer.current?.focusReply(member);
-                      }
-                    : undefined
-                }
-                onStopMember={
-                  !room?.archived && command.allowed && command.online && !command.busy
-                    ? (memberId) =>
-                        void command.submit({
-                          kind: "stop",
-                          roomId,
-                          memberId,
-                          requestId: randomUUID(),
-                        })
-                    : undefined
-                }
-                renderTurnAttention={(turn) => {
-                  if (!turn.streamingMessage || !turn.participantId) return null;
-                  const member = room?.members.find((m) => m.id === turn.participantId);
-                  if (!member) return null;
-                  return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
-                }}
-                onInspect={() => {
-                  following.current = false;
-                }}
-                messages={collaborationTranscriptMessages(
-                  part.messages,
-                  env,
-                  before === undefined && index === groups.length - 1
-                    ? shown?.liveReplies
-                    : undefined,
-                  shown?.room.members ?? [],
-                )}
-                hideSourceLinks={hideWorkerLink}
-                onMention={(id) => {
-                  const member = room?.members.find((m) => m.id === id);
-                  if (member) mentionComposer.current?.mention(member);
-                }}
-              />
-            ),
-          )}
-
-          {shown && shown.messages.length === 0 && before === undefined && (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              {room?.workerThreadId
-                ? gt("No messages yet. Worker results and proposed instructions will appear here.")
-                : gt("No messages yet. Mention a bot or send a message to begin.")}
-            </p>
-          )}
         </div>
+        {scroll.showScrollToEnd ? (
+          <ScrollToEndButton
+            bottom={8}
+            summary={roomWorking ? gt("Working…") : null}
+            onScrollToEnd={() => scroll.scrollToEnd(true)}
+          />
+        ) : null}
       </div>
 
       {room && (
         <CollaborationMentionComposer
           ref={mentionComposer}
           participantAvatars={avatars}
-          activeMembers={snapshot?.liveReplies?.map((reply) => reply.author.memberId) ?? []}
+          activeMembers={activeMembers}
           canStop={canStopCollaborationRoom(
             room,
             env,
@@ -673,11 +897,7 @@ function CollaborationRoomConversation(props: {
           env={env}
           room={room}
           available={!live.error}
-          onSent={() => {
-            setReply(null);
-            setPages([]);
-            following.current = true;
-          }}
+          onDispatchSend={handleDispatchSend}
         />
       )}
     </div>

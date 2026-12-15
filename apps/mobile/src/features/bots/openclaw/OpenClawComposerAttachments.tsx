@@ -3,7 +3,11 @@ import {
   openClawAttachmentDraft,
   type OpenClawAttachmentChoice,
 } from "@renaissancemind/client-runtime/openClawChat";
-import { type EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@renaissancemind/contracts";
+import {
+  type ChatAttachment,
+  type EnvironmentId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+} from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Image, Pressable, ScrollView, View } from "react-native";
@@ -102,6 +106,30 @@ export function useOpenClawAttachments(
     }
   };
 
+  const take = () => {
+    const current = appAtomRegistry.get(atom);
+    if (!current.length) {
+      return { attachments: [] as readonly ChatAttachment[], release: () => {} };
+    }
+    change({ kind: "clear" });
+    let released = false;
+    return {
+      attachments: current.flatMap((row) => (row.state === "ready" ? [row.attachment] : [])),
+      release: () => {
+        if (released) return;
+        released = true;
+        for (const row of current) {
+          if (row.state === "ready") {
+            void releasePendingAttachmentUploads(env, [row.attachment.id]).catch(() => undefined);
+          }
+          if (row.preview) {
+            void removePersistedComposerAttachmentFile(row.preview).catch(() => undefined);
+          }
+        }
+      },
+    };
+  };
+
   return {
     attachments: rows.flatMap((row) => (row.state === "ready" ? [row.attachment] : [])),
     hasRows: rows.length > 0,
@@ -109,6 +137,7 @@ export function useOpenClawAttachments(
     error,
     clearError: () => setError(""),
     clear: () => rows.forEach(remove),
+    take,
     strip:
       rows.length > 0 ? (
         <ScrollView

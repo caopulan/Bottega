@@ -4,25 +4,41 @@ import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import {
   botMessageAuthorName,
   collaborationTranscriptMessages,
-  createBotReplyLookup,
   summarizeBotQuoteText,
   type BotTimelineMessage,
 } from "@renaissancemind/client-runtime/openClawTranscript";
 import {
-  canStopCollaborationRoom,
-  roomSendIdentity,
   acknowledgeRoomSend,
+  canStopCollaborationRoom,
+  collaborationAgentKey,
+  collaborationMemberLabel,
+  collaborationMentionIdsForDraft,
+  collaborationRoomAvatars,
+  collaborationRoomDraft,
+  createCollaborationOptimisticSend,
+  defaultCollaborationRoomTitle,
+  editCollaborationRoomDraft,
+  findWorkerCollaborationRoom,
+  loadCollaborationEarlierHistory,
+  loadCollaborationHistoryUntilMessage,
+  MAX_COLLABORATION_MEMBERS,
+  newCollaborationSettings,
+  presentCollaborationRoom,
+  roomDiscussionTimeline,
+  roomSendIdentity,
+  type CollaborationHistoryState,
+  type CollaborationOptimisticSend,
 } from "@renaissancemind/client-runtime/collaboration";
+import {
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
+} from "@renaissancemind/client-runtime/state/runtime";
 import { RoomMemberModel, RoomTurnAttention } from "./RoomActivity";
 import {
   AuthPreviewOperateScope,
   collaborationRecipients,
   type CollaborationSettings,
 } from "@renaissancemind/contracts";
-import {
-  roomDiscussionTimeline,
-  newCollaborationSettings,
-} from "@renaissancemind/client-runtime/collaboration";
 import {
   RoomSettingsSheet,
   RoomSettingsFields,
@@ -38,20 +54,10 @@ import { BotComposerReplyBar } from "../openclaw/BotComposerReplyBar";
 import { OpenClawAgentAvatar } from "../openclaw/OpenClawAgentAvatar";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
 import { donateCollaborationRoomShareSuggestion } from "../../sharing/share-suggestions";
+import { useBotTranscriptScroll } from "../openclaw/useBotTranscriptScroll";
 import { useBotTranscriptViewport } from "../openclaw/useBotTranscriptViewport";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import {
-  collaborationAgentKey,
-  collaborationRoomAvatars,
-  collaborationRoomDraft,
-  defaultCollaborationRoomTitle,
-  editCollaborationRoomDraft,
-  findWorkerCollaborationRoom,
-  collaborationMemberLabel,
-  collaborationMentionIdsForDraft,
-  MAX_COLLABORATION_MEMBERS,
-} from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
   CollaborationMember,
@@ -90,6 +96,7 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { ControlPill } from "../../../components/ui/ControlPill";
 import { IconButton } from "../../../components/ui/IconButton";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
@@ -101,6 +108,7 @@ import { useProjects, useThreadShell } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { ThreadHeader } from "../../threads/ThreadHeader";
 import { useEnvironmentScope } from "../../../state/session";
@@ -788,11 +796,7 @@ export function CollaborationRoomChatView(props: {
   const directory = useMobileCollaborationDirectory(env);
   const channelNotice = useMobileChannelNotice(directory.data?.channel);
 
-  const [before, setBefore] = useState<number | undefined>();
   const editor = useRef<ComposerEditorHandle>(null);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const atEnd = useRef(true);
-  const viewport = useBotTranscriptViewport(scroll);
   const [reply, setReply] = useState<BotTimelineMessage | null>(null);
   const scopeKey = JSON.stringify([env, roomId]);
 
@@ -802,57 +806,167 @@ export function CollaborationRoomChatView(props: {
       input: { roomId, limit: 60, live: true },
     }),
   );
-  const history = useEnvironmentQuery(
-    before !== undefined
-      ? serverEnvironment.collaborationRoom({
-          environmentId: env,
-          input: { roomId, before, limit: 60 },
-        })
-      : null,
-  );
-  const current = before !== undefined ? history : live;
-  const snapshot = live.data;
-  const shown = current.data;
+  const [historyState, setHistoryState] = useState<CollaborationHistoryState | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyRef = useRef<CollaborationHistoryState | null>(null);
+  const loadingEarlierRef = useRef(false);
+  const historyAbortRef = useRef<AbortController | null>(null);
 
-  const [replyLookup] = useState(createBotReplyLookup);
+  const [optimisticSends, setOptimisticSends] = useState<readonly CollaborationOptimisticSend[]>(
+    [],
+  );
+  const attachmentReleasesRef = useRef<Record<string, { sent: boolean; release: () => void }>>({});
+
+  const snapshot = live.data;
+  const presented = snapshot
+    ? presentCollaborationRoom(snapshot, historyState, optimisticSends)
+    : null;
+  const shown = presented?.snapshot ?? null;
+  const acknowledgedKey = presented?.acknowledgedRequestIds.join("\n") ?? "";
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release staged upload holds once the room snapshot echoes the sent message
+  useEffect(() => {
+    if (!acknowledgedKey) return;
+    for (const id of acknowledgedKey.split("\n")) {
+      const held = attachmentReleasesRef.current[id];
+      if (held) {
+        held.release();
+        delete attachmentReleasesRef.current[id];
+      }
+    }
+  }, [acknowledgedKey]);
+
   const [replyFocus, setReplyFocus] = useState<string | null>(null);
   const [replyStatus, setReplyStatus] = useState<string | null>(null);
-  const readReplyPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
+  const replyFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readHistoryPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
-  useEffect(() => replyLookup.cancel, [replyLookup]);
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- clean up in-flight history requests, highlight timers, and delivered attachment holds on unmount
+  useEffect(
+    () => () => {
+      historyAbortRef.current?.abort();
+      if (replyFocusTimerRef.current !== null) clearTimeout(replyFocusTimerRef.current);
+      for (const held of Object.values(attachmentReleasesRef.current)) {
+        if (held.sent) held.release();
+      }
+      attachmentReleasesRef.current = {};
+    },
+    [],
+  );
+
+  const loadEarlier = async () => {
+    const liveSnapshot = live.data;
+    if (loadingEarlierRef.current || !liveSnapshot) return;
+    const activeHistory =
+      historyRef.current?.roomId === liveSnapshot.room.id ? historyRef.current : null;
+    const cursor = activeHistory ? activeHistory.earlier : liveSnapshot.earlier;
+    if (cursor === null) return;
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    setHistoryError(null);
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    const outcome = await loadCollaborationEarlierHistory({
+      history: activeHistory,
+      snapshot: liveSnapshot,
+      signal: controller.signal,
+      readPage: async (before, signal) => {
+        const result = await readHistoryPage(
+          { environmentId: env, input: { roomId, before, limit: 60 } },
+          signal ? { signal } : undefined,
+        );
+        return result._tag === "Success" ? result.value : null;
+      },
+    }).catch(() => ({ status: "failed" as const }));
+    if (historyAbortRef.current === controller) {
+      historyAbortRef.current = null;
+      loadingEarlierRef.current = false;
+      setLoadingEarlier(false);
+    }
+    if (outcome.status === "loaded") {
+      if (outcome.state !== historyRef.current) {
+        historyRef.current = outcome.state;
+        setHistoryState(outcome.state);
+      }
+    } else if (outcome.status === "failed") {
+      setHistoryError(gt("Could not load earlier activity."));
+    }
+  };
+
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const viewport = useBotTranscriptViewport(scrollRef);
+  const scroll = useBotTranscriptScroll({
+    scrollRef,
+    viewport,
+    scopeKey,
+    hasData: shown !== null,
+    hasMore: shown?.earlier !== null && shown?.earlier !== undefined,
+    loadingEarlier,
+    historyError,
+    leadingItemId:
+      shown?.messages[0]?.id ?? (shown?.earlier != null ? String(shown.earlier) : null),
+    onLoadEarlier: () => {
+      void loadEarlier();
+    },
+  });
+
+  const flashReplyFocus = (id: string) => {
+    if (replyFocusTimerRef.current !== null) clearTimeout(replyFocusTimerRef.current);
+    setReplyFocus(id);
+    replyFocusTimerRef.current = setTimeout(() => {
+      setReplyFocus((current) => (current === id ? null : current));
+    }, 2200);
+  };
+
   const revealReply = async (id: string) => {
     if (shown?.messages.some((message) => message.id === id)) {
-      atEnd.current = false;
-      replyLookup.cancel();
+      scroll.stopFollowing();
       setReplyStatus(null);
       viewport.reveal(id);
-      setReplyFocus(id);
+      flashReplyFocus(id);
       return;
     }
+    const liveSnapshot = live.data;
+    if (!liveSnapshot) return;
     setReplyStatus(gt("Finding original message…"));
     setReplyFocus(null);
-    const found = await replyLookup.find(shown?.earlier, async (cursor, signal) => {
-      const result = await readReplyPage(
-        { environmentId: env, input: { roomId, before: cursor, limit: 60 } },
-        { signal },
-      );
-      if (result._tag !== "Success") return null;
-      return {
-        found: result.value.messages.some((message) => message.id === id),
-        earlier: result.value.earlier,
-      };
-    });
-    if (found === "cancelled") return;
-    if (!found?.length) {
+    historyAbortRef.current?.abort();
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    const outcome = await loadCollaborationHistoryUntilMessage({
+      targetMessageId: id,
+      history: historyRef.current,
+      snapshot: liveSnapshot,
+      signal: controller.signal,
+      readPage: async (before, signal) => {
+        const result = await readHistoryPage(
+          { environmentId: env, input: { roomId, before, limit: 60 } },
+          signal ? { signal } : undefined,
+        );
+        return result._tag === "Success" ? result.value : null;
+      },
+    }).catch(() => ({ status: "missing" as const, state: historyRef.current }));
+    if (historyAbortRef.current === controller) {
+      historyAbortRef.current = null;
+      loadingEarlierRef.current = false;
+      setLoadingEarlier(false);
+    }
+    if (outcome.status === "cancelled") return;
+    if (outcome.state !== historyRef.current) {
+      historyRef.current = outcome.state;
+      setHistoryState(outcome.state);
+    }
+    if (outcome.status === "missing") {
       setReplyStatus(gt("Original message is unavailable."));
       return;
     }
     setReplyStatus(null);
-    setBefore(found.at(-1));
-    atEnd.current = false;
-    setReplyFocus(id);
+    scroll.stopFollowing();
+    flashReplyFocus(id);
   };
   const room = snapshot?.room;
 
@@ -862,6 +976,9 @@ export function CollaborationRoomChatView(props: {
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const canCommand = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
   const command = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
+  const executeCommand = useAtomCommand(serverEnvironment.collaborationCommand, {
+    reportFailure: false,
+  });
   const trigger =
     selection.start === selection.end ? detectComposerMenuTrigger(text, selection.end) : null;
   const mentionItems =
@@ -891,18 +1008,31 @@ export function CollaborationRoomChatView(props: {
       return avatar ? [[m.id, avatar] as const] : [];
     }),
   );
-  const groups = shown ? roomDiscussionTimeline(shown, before === undefined) : [];
-  if (before === undefined && shown?.liveReplies?.length && groups.at(-1)?.kind !== "messages")
+  const groups = shown ? roomDiscussionTimeline(shown, true) : [];
+  if (shown?.liveReplies?.length && groups.at(-1)?.kind !== "messages")
     groups.push({ kind: "messages", messages: [] });
+  const allQuoteMessages = shown
+    ? collaborationTranscriptMessages(
+        shown.messages,
+        env,
+        undefined,
+        shown.room.members,
+        presented?.optimisticMeta,
+      )
+    : undefined;
+  const optimisticActiveSet = new Set(presented?.optimisticActiveMemberIds ?? []);
+  const roomWorking = Boolean(
+    room?.members.some((member) => member.state === "running") ||
+    (snapshot?.liveReplies?.length ?? 0) > 0 ||
+    optimisticActiveSet.size > 0,
+  );
   const media = useOpenClawAttachments(
     env,
     roomId,
     !!room?.settings && canCommand && command.online && !room.archived,
   );
 
-  const canCompose = Boolean(
-    canCommand && command.online && room && !room.archived && !live.error && before === undefined,
-  );
+  const canCompose = Boolean(canCommand && command.online && room && !room.archived && !live.error);
 
   const insertRecord = (record: ReturnType<typeof openClawComposerRecord>) => {
     const rangeStart = trigger?.kind === "path" ? trigger.rangeStart : selection.start;
@@ -926,16 +1056,7 @@ export function CollaborationRoomChatView(props: {
   };
 
   const insertMember = (member: CollaborationMember) => {
-    if (
-      !canCommand ||
-      !command.online ||
-      !room ||
-      room.archived ||
-      live.error ||
-      member.mode === "paused" ||
-      command.busy
-    )
-      return;
+    if (!canCompose || !room || member.mode === "paused") return;
     insertRecord(
       openClawComposerRecord({
         label: collaborationMemberLabel(member, room.members),
@@ -951,9 +1072,63 @@ export function CollaborationRoomChatView(props: {
   const mentions = room
     ? collaborationMentionIdsForDraft(text, records, room.members, draft?.mentionIds ?? [])
     : [];
+
+  const dispatchOptimisticSend = async (entry: CollaborationOptimisticSend) => {
+    const result = await executeCommand({
+      environmentId: env,
+      input: {
+        kind: "send",
+        roomId: entry.roomId,
+        requestId: entry.requestId,
+        text: entry.text,
+        mentions: entry.mentions,
+        ...(entry.attachments.length > 0 && { attachments: entry.attachments }),
+        ...(entry.replyToId && { replyToId: entry.replyToId }),
+        ...(entry.expectedSettingsVersion !== undefined && {
+          expectedSettingsVersion: entry.expectedSettingsVersion,
+        }),
+      },
+    });
+    if (result._tag === "Success") {
+      const held = attachmentReleasesRef.current[entry.requestId];
+      if (held) held.sent = true;
+      acknowledgeRoomSend(scopeKey, entry.requestId);
+      setOptimisticSends((previous) =>
+        previous.map((item) =>
+          item.requestId === entry.requestId ? { ...item, status: "sent", error: null } : item,
+        ),
+      );
+      if (room) {
+        void donateCollaborationRoomShareSuggestion({
+          environmentId: env,
+          roomId: room.id,
+          title: room.title,
+        }).catch(() => undefined);
+      }
+      return;
+    }
+    const errorText = isAtomCommandOutcomeUnknown(result)
+      ? gt("Connection interrupted. Check the latest state before retrying.")
+      : String(squashAtomCommandFailure(result));
+    setOptimisticSends((previous) =>
+      previous.map((item) =>
+        item.requestId === entry.requestId ? { ...item, status: "failed", error: errorText } : item,
+      ),
+    );
+  };
+
   const sendMessage = () => {
     const trimmed = openClawComposerText(text).trim();
-    if (!canCompose || !room || (!trimmed && !media.attachments.length) || media.busy) return;
+    const currentSnapshot = live.data;
+    if (
+      !canCompose ||
+      !room ||
+      !currentSnapshot ||
+      (!trimmed && !media.attachments.length) ||
+      media.busy
+    )
+      return;
+    const replyToId = reply?.sourceMessageId ?? reply?.id;
     const requestId = roomSendIdentity(
       scopeKey,
       {
@@ -961,45 +1136,76 @@ export function CollaborationRoomChatView(props: {
         revision: room.settingsVersion,
         mentions,
         uploads: media.attachments,
-        quote: reply?.sourceMessageId ?? reply?.id,
+        quote: replyToId,
       },
       uuidv4,
     );
-
+    const taken = media.take();
+    attachmentReleasesRef.current[requestId] = {
+      sent: false,
+      release: taken.release,
+    };
+    const replyPreview = reply ? summarizeBotQuoteText(reply, gt("Earlier message")) : undefined;
     const draftRequest = draft?.requestId;
-    void command.run(
-      {
-        kind: "send",
-        roomId: room.id,
-        requestId,
-        text: trimmed,
-        mentions,
-        ...(media.attachments.length && { attachments: media.attachments }),
-        ...(reply && { replyToId: reply.sourceMessageId ?? reply.id }),
-        ...(room.settingsVersion !== undefined && {
-          expectedSettingsVersion: room.settingsVersion,
-        }),
-      },
-      () => {
-        media.clear();
-        setReply(null);
-        acknowledgeRoomSend(scopeKey, requestId);
-        if (draftRequest) setDraft({ draft: null, expectedRequest: draftRequest });
-        setSelection({ start: 0, end: 0 });
-        atEnd.current = true;
-        void donateCollaborationRoomShareSuggestion({
-          environmentId: env,
-          roomId: room.id,
-          title: room.title,
-        }).catch(() => undefined);
-      },
+    setReply(null);
+    setDraft({
+      draft: null,
+      ...(draftRequest ? { expectedRequest: draftRequest } : {}),
+    });
+    setSelection({ start: 0, end: 0 });
+    const baselineMaxOrdinal = currentSnapshot.messages.reduce(
+      (highest, message) => Math.max(highest, message.ordinal),
+      0,
     );
+    const entry = createCollaborationOptimisticSend({
+      requestId,
+      roomId: room.id,
+      text: trimmed,
+      mentions,
+      attachments: taken.attachments,
+      replyToId,
+      replyPreview,
+      expectedSettingsVersion: room.settingsVersion,
+      baselineMaxOrdinal,
+    });
+    const acknowledged = new Set(presented?.acknowledgedRequestIds ?? []);
+    setOptimisticSends((previous) => [
+      ...previous.filter((item) => !acknowledged.has(item.requestId)),
+      entry,
+    ]);
+    scroll.scrollToEnd(false);
+    void dispatchOptimisticSend(entry);
   };
 
-  const followLatest = () => {
-    viewport.refresh();
-    if (atEnd.current && before === undefined) scroll.current?.scrollToEnd({ animated: false });
+  const retryOptimisticSend = (requestId: string) => {
+    const entry = optimisticSends.find(
+      (item) => item.requestId === requestId && item.status === "failed",
+    );
+    if (!entry) return;
+    if (!command.online) {
+      setOptimisticSends((previous) =>
+        previous.map((item) =>
+          item.requestId === requestId ? { ...item, error: gt("Environment offline") } : item,
+        ),
+      );
+      return;
+    }
+    const retried: CollaborationOptimisticSend = { ...entry, status: "sending", error: null };
+    setOptimisticSends((previous) =>
+      previous.map((item) => (item.requestId === requestId ? retried : item)),
+    );
+    void dispatchOptimisticSend(retried);
   };
+
+  const dismissOptimisticSend = (requestId: string) => {
+    const held = attachmentReleasesRef.current[requestId];
+    if (held) {
+      held.release();
+      delete attachmentReleasesRef.current[requestId];
+    }
+    setOptimisticSends((previous) => previous.filter((item) => item.requestId !== requestId));
+  };
+
   return (
     <KeyboardAvoidingView
       automaticOffset
@@ -1007,164 +1213,180 @@ export function CollaborationRoomChatView(props: {
       behavior="padding"
       className="min-h-0 flex-1"
     >
-      <ScreenScrollView
-        ref={scroll}
-        className="flex-1"
-        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-        keyboardShouldPersistTaps="handled"
-        contentInsetAdjustmentBehavior="never"
-        contentContainerClassName="gap-3 px-4 pb-3"
-        contentContainerStyle={{ paddingTop: headerOverlap + 12 }}
-        scrollIndicatorInsets={{ top: headerOverlap }}
-        scrollEventThrottle={64}
-        onScroll={({ nativeEvent: event }) => {
-          const latest = viewport.onScroll(event);
-          if (latest !== null) atEnd.current = latest;
-        }}
-        onLayout={followLatest}
-        onContentSizeChange={followLatest}
-      >
-        <Notice text={replyStatus} />
-        <Notice text={channelNotice} />
+      <View className="relative min-h-0 flex-1">
+        <ScreenScrollView
+          ref={scrollRef}
+          className="flex-1"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior="never"
+          contentContainerClassName="gap-3 px-4 pb-3"
+          contentContainerStyle={{ paddingTop: headerOverlap + 12 }}
+          scrollIndicatorInsets={{ top: headerOverlap }}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          scrollEventThrottle={16}
+          onScrollBeginDrag={scroll.onScrollBeginDrag}
+          onScrollEndDrag={scroll.onScrollEndDrag}
+          onScroll={scroll.onScroll}
+          onLayout={scroll.onLayout}
+          onContentSizeChange={scroll.onContentSizeChange}
+        >
+          <Notice text={replyStatus} />
+          <Notice text={channelNotice} />
 
-        {!shown && current.isPending ? (
-          <Loading error={current.error} retry={current.refresh} />
-        ) : current.error ? (
-          <Notice text={current.error} />
-        ) : null}
+          {!shown && live.isPending ? (
+            <Loading error={live.error} retry={live.refresh} />
+          ) : live.error ? (
+            <Notice text={live.error} />
+          ) : null}
 
-        {room?.archived && (
-          <View className="gap-2 rounded-xl border border-border bg-subtle p-3">
-            <Notice
-              text={gt("This room is archived. Restore it to message bots or change members.")}
-            />
-            {canCommand && (
-              <Button
-                label={gt("Restore room")}
-                disabled={command.busy || !command.online}
-                onPress={() =>
-                  void command.run({
-                    kind: "archive",
-                    roomId: room.id,
-                    archived: false,
-                  })
-                }
-              />
-            )}
-          </View>
-        )}
-
-        {shown && (
-          <>
-            {shown.earlier !== null && (
-              <Button
-                label={gt("Earlier messages")}
-                onPress={() => {
-                  setBefore(shown.earlier ?? undefined);
-                  scroll.current?.scrollTo({ y: 0, animated: false });
-                }}
-              />
-            )}
-            {before !== undefined && (
-              <Button
-                label={gt("Latest messages")}
-                onPress={() => {
-                  atEnd.current = true;
-                  setBefore(undefined);
-                }}
-              />
-            )}
-
-            {shown.messages.length === 0 && before === undefined && (
+          {room?.archived && (
+            <View className="gap-2 rounded-xl border border-border bg-subtle p-3">
               <Notice
-                text={
-                  room?.workerThreadId
-                    ? gt(
-                        "No messages yet. Worker results and proposed instructions will appear here.",
-                      )
-                    : gt("No messages yet. Mention a bot or send a message to begin.")
-                }
+                text={gt("This room is archived. Restore it to message bots or change members.")}
               />
-            )}
+              {canCommand && (
+                <Button
+                  label={gt("Restore room")}
+                  disabled={command.busy || !command.online}
+                  onPress={() =>
+                    void command.run({
+                      kind: "archive",
+                      roomId: room.id,
+                      archived: false,
+                    })
+                  }
+                />
+              )}
+            </View>
+          )}
 
-            {groups.map((part, index) =>
-              part.kind === "proposal" ? (
-                <WorkerProposal
-                  key={part.proposal.id}
-                  env={env}
-                  proposal={part.proposal}
-                  canDecide={!room?.archived && before === undefined}
-                />
-              ) : (
-                <OpenClawTranscript
-                  focusMessageId={replyFocus}
-                  onRevealMessage={(id) =>
-                    void revealReply(id).catch(() =>
-                      setReplyStatus(gt("Original message is unavailable.")),
-                    )
+          {shown && (
+            <>
+              {loadingEarlier ? (
+                <View className="items-center py-1">
+                  <AppActivityIndicator
+                    size="small"
+                    accessibilityLabel={gt("Loading…")}
+                    colorClassName="accent-foreground-muted"
+                  />
+                </View>
+              ) : historyError ? (
+                <View className="flex-row flex-wrap items-center justify-center gap-2 py-1">
+                  <AppText className="text-xs text-danger-foreground">{historyError}</AppText>
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    label={gt("Retry")}
+                    onPress={() => void loadEarlier()}
+                  />
+                </View>
+              ) : null}
+
+              {shown.messages.length === 0 && !roomWorking && (
+                <Notice
+                  text={
+                    room?.workerThreadId
+                      ? gt(
+                          "No messages yet. Worker results and proposed instructions will appear here.",
+                        )
+                      : gt("No messages yet. Mention a bot or send a message to begin.")
                   }
-                  key={part.messages[0]?.id ?? "live"}
-                  participantAvatars={avatars}
-                  viewport={viewport}
-                  onReply={
-                    canCommand && command.online && !room?.archived
-                      ? (message) => {
-                          setBefore(undefined);
-                          setReply(message);
-                          const member = message.participantId
-                            ? room?.members.find((m) => m.id === message.participantId)
-                            : undefined;
-                          if (
-                            room &&
-                            member &&
-                            member.mode !== "paused" &&
-                            !collaborationRecipients(room, mentions).includes(member.id)
-                          ) {
-                            insertMember(member);
+                />
+              )}
+
+              {groups.map((part, index) =>
+                part.kind === "proposal" ? (
+                  <WorkerProposal
+                    key={part.proposal.id}
+                    env={env}
+                    proposal={part.proposal}
+                    canDecide={!room?.archived}
+                  />
+                ) : (
+                  <OpenClawTranscript
+                    focusMessageId={replyFocus}
+                    quoteMessages={allQuoteMessages}
+                    onRevealMessage={(id) =>
+                      void revealReply(id).catch(() =>
+                        setReplyStatus(gt("Original message is unavailable.")),
+                      )
+                    }
+                    onRetryMessage={retryOptimisticSend}
+                    onDismissMessage={dismissOptimisticSend}
+                    key={part.messages[0]?.id ?? "live"}
+                    participantAvatars={avatars}
+                    viewport={viewport}
+                    onReply={
+                      canCommand && command.online && !room?.archived
+                        ? (message) => {
+                            setReply(message);
+                            const member = message.participantId
+                              ? room?.members.find((m) => m.id === message.participantId)
+                              : undefined;
+                            if (
+                              room &&
+                              member &&
+                              member.mode !== "paused" &&
+                              !collaborationRecipients(room, mentions).includes(member.id)
+                            ) {
+                              insertMember(member);
+                            } else {
+                              editor.current?.focus();
+                            }
                           }
-                        }
-                      : undefined
-                  }
-                  onStopMember={
-                    canCommand && command.online && !command.busy && !room?.archived
-                      ? (memberId) =>
-                          void command.run({
-                            kind: "stop",
-                            roomId,
-                            memberId,
-                            requestId: uuidv4(),
-                          })
-                      : undefined
-                  }
-                  renderTurnAttention={(turn) => {
-                    if (!turn.streamingMessage || !turn.participantId) return null;
-                    const member = room?.members.find((m) => m.id === turn.participantId);
-                    if (!member) return null;
-                    return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
-                  }}
-                  onInspect={() => {
-                    atEnd.current = false;
-                  }}
-                  environmentId={env}
-                  messages={collaborationTranscriptMessages(
-                    part.messages,
-                    env,
-                    before === undefined && index === groups.length - 1
-                      ? shown.liveReplies
-                      : undefined,
-                    shown.room.members,
-                  )}
-                  hideSourceLinks={hideWorkerLink}
-                  onMention={(id) => {
-                    const member = room?.members.find((m) => m.id === id);
-                    if (member) insertMember(member);
-                  }}
-                />
-              ),
-            )}
-          </>
-        )}
-      </ScreenScrollView>
+                        : undefined
+                    }
+                    onStopMember={
+                      canCommand && command.online && !command.busy && !room?.archived
+                        ? (memberId) =>
+                            void command.run({
+                              kind: "stop",
+                              roomId,
+                              memberId,
+                              requestId: uuidv4(),
+                            })
+                        : undefined
+                    }
+                    renderTurnAttention={(turn) => {
+                      if (!turn.streamingMessage || !turn.participantId) return null;
+                      const member = room?.members.find((m) => m.id === turn.participantId);
+                      if (!member) return null;
+                      return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
+                    }}
+                    onInspect={scroll.stopFollowing}
+                    environmentId={env}
+                    messages={collaborationTranscriptMessages(
+                      part.messages,
+                      env,
+                      index === groups.length - 1 ? shown.liveReplies : undefined,
+                      shown.room.members,
+                      presented?.optimisticMeta,
+                    )}
+                    hideSourceLinks={hideWorkerLink}
+                    onMention={(id) => {
+                      const member = room?.members.find((m) => m.id === id);
+                      if (member) insertMember(member);
+                    }}
+                  />
+                ),
+              )}
+            </>
+          )}
+        </ScreenScrollView>
+        {scroll.showScrollToEnd ? (
+          <View pointerEvents="box-none" className="absolute inset-x-0 bottom-2 items-center">
+            <ControlPill
+              accessibilityLabel={gt("Scroll to end")}
+              icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+              label={roomWorking ? gt("Working…") : undefined}
+              variant={roomWorking ? "pill" : "circle"}
+              className="border border-border bg-grouped-card shadow-sm"
+              onPress={() => scroll.scrollToEnd(true)}
+            />
+          </View>
+        ) : null}
+      </View>
 
       <View
         className="gap-2 px-3 pt-1.5"
@@ -1179,8 +1401,9 @@ export function CollaborationRoomChatView(props: {
                   name: collaborationMemberLabel(member, room.members),
                   status: roomBotPresence(
                     member,
-                    snapshot?.liveReplies?.some((reply) => reply.author.memberId === member.id) ??
-                      false,
+                    (snapshot?.liveReplies?.some((reply) => reply.author.memberId === member.id) ??
+                      false) ||
+                      optimisticActiveSet.has(member.id),
                   ),
                   avatar: (
                     <OpenClawAgentAvatar
@@ -1192,7 +1415,6 @@ export function CollaborationRoomChatView(props: {
                   ),
                   selected: mentions.includes(member.id),
                   ...(canCompose &&
-                    !command.busy &&
                     member.mode !== "paused" && {
                       mention: () => insertMember(member),
                     }),
@@ -1272,7 +1494,7 @@ export function CollaborationRoomChatView(props: {
                   ? gt("Restore room to send messages…")
                   : gt("Message room or @mention a bot…")
               }
-              editable={canCompose && !command.busy}
+              editable={canCompose}
               onChangeText={(value) => {
                 const referenced = new Set(
                   collectComposerContextReferences(value).map((entry) => entry.contextId),
@@ -1289,23 +1511,14 @@ export function CollaborationRoomChatView(props: {
               onSelectionChange={setSelection}
               onSubmit={sendMessage}
             />
-            {command.busy ? (
-              <View className="size-11 items-center justify-center">
-                <AppActivityIndicator
-                  accessibilityLabel={gt("Sending…")}
-                  colorClassName="accent-foreground-muted"
-                />
-              </View>
-            ) : (
-              <ComposerActionButton
-                accessibilityLabel={gt("Send")}
-                size={chrome.usesLargeControls ? "large" : "regular"}
-                icon="arrow.up"
-                variant="primary"
-                disabled={!canCompose || media.busy || (!text.trim() && !media.attachments.length)}
-                onPress={sendMessage}
-              />
-            )}
+            <ComposerActionButton
+              accessibilityLabel={gt("Send")}
+              size={chrome.usesLargeControls ? "large" : "regular"}
+              icon="arrow.up"
+              variant="primary"
+              disabled={!canCompose || media.busy || (!text.trim() && !media.attachments.length)}
+              onPress={sendMessage}
+            />
           </View>
         </ComposerSurface>
       </View>

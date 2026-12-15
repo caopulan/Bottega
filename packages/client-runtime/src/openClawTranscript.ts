@@ -37,6 +37,14 @@ const toolStatuses = {
   skipped: msg("Skipped"),
 };
 
+export type BotOptimisticDeliveryState =
+  | { readonly status: "sending" }
+  | {
+      readonly status: "failed";
+      readonly error: string | null;
+      readonly requestId: string;
+    };
+
 export type BotTranscriptMode = "compact" | "expanded" | "hidden";
 export interface BotTranscriptOptions {
   readonly focusMessageId?: string | null | undefined;
@@ -44,41 +52,12 @@ export interface BotTranscriptOptions {
   readonly participantAvatars?: ReadonlyMap<string, OpenClawAgentAvatar> | undefined;
   readonly activeRunIds?: readonly string[] | undefined;
   readonly activityMode?: BotTranscriptMode | undefined;
+  readonly quoteMessages?: readonly BotTimelineMessage[] | undefined;
   readonly onRevealMessage?: ((id: string) => void) | undefined;
   readonly onReply?: ((message: BotTimelineMessage) => void) | undefined;
   readonly onStopMember?: ((memberId: string) => void) | undefined;
-}
-
-export function createBotReplyLookup() {
-  let controller: AbortController | null = null;
-  return {
-    cancel: () => controller?.abort(),
-    async find<C extends string | number>(
-      earlier: C | null | undefined,
-      readPage: (
-        cursor: C,
-        signal: AbortSignal,
-      ) => Promise<{ found: boolean; earlier: C | null } | null>,
-    ): Promise<readonly C[] | "cancelled" | null> {
-      controller?.abort();
-      const active = new AbortController();
-      controller = active;
-      const cursors = new Set<C>();
-      let cursor = earlier;
-      while (cursor != null && !cursors.has(cursor)) {
-        cursors.add(cursor);
-        const page = await readPage(cursor, active.signal).catch((error: unknown) => {
-          if (active.signal.aborted) return null;
-          throw error;
-        });
-        if (active.signal.aborted) return "cancelled";
-        if (!page) return null;
-        if (page.found) return [...cursors];
-        cursor = page.earlier;
-      }
-      return null;
-    },
-  };
+  readonly onRetryMessage?: ((requestId: string) => void) | undefined;
+  readonly onDismissMessage?: ((requestId: string) => void) | undefined;
 }
 
 export type BotMediaSource = {
@@ -253,6 +232,7 @@ export type BotTimelineMessage = OpenClawChatMessage & {
   readonly canStop?: boolean;
   readonly attachmentTarget?: BotAttachmentTarget;
   readonly uploads?: { environmentId: EnvironmentId; files: readonly ChatAttachment[] };
+  readonly delivery?: BotOptimisticDeliveryState | undefined;
 };
 
 export function summarizeBotQuoteText(
@@ -642,11 +622,17 @@ function collaborationWorkStepMessage(
   };
 }
 
+export interface CollaborationOptimisticMessageMeta {
+  readonly delivery: BotOptimisticDeliveryState;
+  readonly replyPreview?: string | undefined;
+}
+
 export function collaborationTranscriptMessages(
   messages: readonly CollaborationMessage[],
   environmentId: EnvironmentId,
   liveReplies: readonly CollaborationLiveReply[] = [],
   members: readonly CollaborationMember[] = [],
+  optimisticMeta?: ReadonlyMap<string, CollaborationOptimisticMessageMeta>,
 ): BotTimelineMessage[] {
   const formatMentions = makeCollaborationMentionFormatter(members);
   const seen = new Set<string>();
@@ -654,13 +640,16 @@ export function collaborationTranscriptMessages(
     const { author, id, at } = message;
     seen.add(id);
     const text = formatMentions(message.text);
+    const meta = optimisticMeta?.get(id);
     const base = {
       id,
       at,
       text,
-      sourceMessageId: id,
+      ...(!meta && { sourceMessageId: id }),
       ...(message.replyToId && { replyToId: message.replyToId }),
+      ...(meta?.replyPreview && { replyPreview: meta.replyPreview }),
       ...(message.uploads?.length && { uploads: { environmentId, files: message.uploads } }),
+      ...(meta && { delivery: meta.delivery }),
     };
     if (author.kind === "system" || message.kind === "notice") {
       return [

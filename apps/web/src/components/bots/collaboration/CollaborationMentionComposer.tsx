@@ -2,7 +2,7 @@ import { roomBotPresence } from "@renaissancemind/client-runtime/botWork";
 import { BotStatusStrip } from "../BotStatusStrip";
 import { RoomStopButton } from "./RoomControls";
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
-import type { OpenClawAgentAvatar } from "@renaissancemind/contracts";
+import type { ChatAttachment, OpenClawAgentAvatar } from "@renaissancemind/contracts";
 import {
   roomSendIdentity,
   acknowledgeRoomSend,
@@ -57,8 +57,8 @@ import {
   composerSuggestionOptionId,
   type ComposerCommandItem,
 } from "../../chat/ComposerCommandMenu";
-import { Spinner } from "../../ui/spinner";
-import { ClawNotice, useClawMutation } from "../openclaw/shared";
+import { ClawNotice } from "../openclaw/shared";
+import { useEnvironment } from "~/state/environments";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
@@ -73,12 +73,23 @@ export interface CollaborationMentionComposerHandle {
   focusReply(member?: CollaborationMember | undefined): void;
 }
 
+export interface CollaborationComposerSendPayload {
+  readonly requestId: string;
+  readonly text: string;
+  readonly mentions: readonly string[];
+  readonly attachments: readonly ChatAttachment[];
+  readonly releaseAttachments: () => void;
+  readonly replyToId?: string | undefined;
+  readonly replyPreview?: string | undefined;
+  readonly expectedSettingsVersion?: number | undefined;
+}
+
 export function CollaborationMentionComposer({
   env,
   room,
   available,
   ref,
-  onSent,
+  onDispatchSend,
   reply,
   cancelReply,
   onRevealReply,
@@ -90,7 +101,7 @@ export function CollaborationMentionComposer({
   readonly room: CollaborationRoom;
   readonly available: boolean;
   readonly ref?: Ref<CollaborationMentionComposerHandle>;
-  readonly onSent: () => void;
+  readonly onDispatchSend: (payload: CollaborationComposerSendPayload) => void;
   readonly reply: BotTimelineMessage | null;
   readonly cancelReply: () => void;
   readonly onRevealReply?: ((id: string) => void) | undefined;
@@ -103,7 +114,8 @@ export function CollaborationMentionComposer({
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const softwareKeyboard = useSoftwareKeyboardOpen();
   const resolvedTheme = useTheme().resolvedTheme;
-  const command = useClawMutation(env, serverEnvironment.collaborationCommand);
+  const online = useEnvironment(env)?.connection.phase === "connected";
+  const allowed = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [selection, setSelection] = useState({ collapsed: 0, expanded: 0 });
@@ -116,7 +128,7 @@ export function CollaborationMentionComposer({
   const media = useOpenClawAttachments(
     env,
     room.id,
-    !!room.settings && available && command.online && command.allowed && !room.archived,
+    !!room.settings && available && online && allowed && !room.archived,
   );
   const scopeKey = JSON.stringify([env, room.id]);
   const sendText = openClawComposerText(text).trim();
@@ -228,12 +240,12 @@ export function CollaborationMentionComposer({
       (!sendText && !media.attachments.length) ||
       media.busy ||
       !available ||
-      !command.allowed ||
-      !command.online ||
-      command.busy ||
+      !allowed ||
+      !online ||
       room.archived
     )
       return;
+    const replyTargetId = reply?.sourceMessageId ?? reply?.id;
     const requestId = roomSendIdentity(
       scopeKey,
       {
@@ -241,35 +253,29 @@ export function CollaborationMentionComposer({
         revision: room.settingsVersion,
         mentions,
         uploads: media.attachments,
-        quote: reply?.sourceMessageId ?? reply?.id,
+        quote: replyTargetId,
       },
       randomUUID,
     );
-
-    const draftRequest = draft?.requestId;
-    void command.submit(
-      {
-        kind: "send",
-        roomId: room.id,
-        requestId,
-        text: sendText,
-        mentions,
-        ...(media.attachments.length && { attachments: media.attachments }),
-        ...(reply && { replyToId: reply.sourceMessageId ?? reply.id }),
-        ...(room.settingsVersion !== undefined && {
-          expectedSettingsVersion: room.settingsVersion,
-        }),
-      },
-      () => {
-        if (draftRequest) setDraft({ draft: null, expectedRequest: draftRequest });
-        setSelection({ collapsed: 0, expanded: 0 });
-        setDismissed(null);
-        setHighlighted(null);
-        media.clear();
-        acknowledgeRoomSend(scopeKey, requestId);
-        onSent();
-      },
-    );
+    const taken = media.take();
+    const replyPreview = reply ? summarizeBotQuoteText(reply, gt("Earlier message")) : undefined;
+    if (draft?.requestId) setDraft({ draft: null, expectedRequest: draft.requestId });
+    setSelection({ collapsed: 0, expanded: 0 });
+    setDismissed(null);
+    setHighlighted(null);
+    acknowledgeRoomSend(scopeKey, requestId);
+    onDispatchSend({
+      requestId,
+      text: sendText,
+      mentions,
+      attachments: taken.attachments,
+      releaseAttachments: taken.release,
+      ...(replyTargetId && { replyToId: replyTargetId }),
+      ...(replyPreview && { replyPreview }),
+      ...(room.settingsVersion !== undefined && {
+        expectedSettingsVersion: room.settingsVersion,
+      }),
+    });
   };
 
   return (
@@ -291,10 +297,9 @@ export function CollaborationMentionComposer({
               ),
               selected: mentions.includes(member.id),
               ...(available &&
-                command.allowed &&
-                command.online &&
+                allowed &&
+                online &&
                 !room.archived &&
-                !command.busy &&
                 member.mode !== "paused" && { mention: () => insert(member) }),
             }))}
           />
@@ -317,7 +322,7 @@ export function CollaborationMentionComposer({
       >
         <ComposerSurface.Shell>
           <ComposerSurface.Host>
-            {command.error || media.error ? (
+            {media.error ? (
               <ComposerBanner.Attachment>
                 <ComposerBanner.Root variant="error">
                   <ComposerBanner.Row>
@@ -326,18 +331,16 @@ export function CollaborationMentionComposer({
                     </ComposerBanner.Icon>
                     <ComposerBanner.Content>
                       <span role="alert" className="truncate text-error-foreground">
-                        {command.error || media.error}
+                        {media.error}
                       </span>
                     </ComposerBanner.Content>
-                    {media.error && !command.error ? (
-                      <ComposerBanner.Actions>
-                        <ComposerBanner.Dismiss
-                          type="button"
-                          aria-label={gt("Dismiss")}
-                          onClick={media.clearError}
-                        />
-                      </ComposerBanner.Actions>
-                    ) : null}
+                    <ComposerBanner.Actions>
+                      <ComposerBanner.Dismiss
+                        type="button"
+                        aria-label={gt("Dismiss")}
+                        onClick={media.clearError}
+                      />
+                    </ComposerBanner.Actions>
                   </ComposerBanner.Row>
                 </ComposerBanner.Root>
               </ComposerBanner.Attachment>
@@ -383,7 +386,7 @@ export function CollaborationMentionComposer({
                   richTextEnabled
                   contextRecords={contextRecords}
                   skills={[]}
-                  disabled={!available || !command.allowed || command.busy || room.archived}
+                  disabled={!available || !allowed || room.archived}
                   placeholder={
                     room.archived
                       ? gt("Restore room to send messages…")
@@ -456,16 +459,12 @@ export function CollaborationMentionComposer({
                     aria-label={gt("Send")}
                     disabled={
                       !available ||
-                      !command.allowed ||
-                      !command.online ||
-                      command.busy ||
+                      !allowed ||
+                      !online ||
                       media.busy ||
                       (!sendText && !media.attachments.length)
                     }
-                    aria-busy={command.busy || undefined}
-                  >
-                    {command.busy ? <Spinner size="sm" aria-hidden="true" /> : null}
-                  </ComposerSendButton>
+                  />
                 </div>
               </div>
             </ComposerSurface.Main>

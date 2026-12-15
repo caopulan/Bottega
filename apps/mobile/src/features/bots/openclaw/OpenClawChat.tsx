@@ -1,20 +1,29 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
+  createOpenClawOptimisticSend,
   editOpenClawDraft,
+  loadOpenClawEarlierHistory,
+  loadOpenClawHistoryUntilMessage,
   openClawChatDraft,
   openClawChatViewOptions,
   openClawComposerCommandMatches,
   openClawComposerSubmission,
   openClawTurnControls,
   prepareOpenClawDraft,
+  presentOpenClawChat,
   type OpenClawComposerCommand,
+  type OpenClawHistoryState,
+  type OpenClawOptimisticSend,
 } from "@renaissancemind/client-runtime/openClawChat";
 import {
   botMessageAuthorName,
-  createBotReplyLookup,
   summarizeBotQuoteText,
 } from "@renaissancemind/client-runtime/openClawTranscript";
 import { type ActiveTurnComposerAction } from "@renaissancemind/client-runtime/state/composer-dispatch";
+import {
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
+} from "@renaissancemind/client-runtime/state/runtime";
 import {
   openClawAllows,
   type EnvironmentId,
@@ -41,6 +50,7 @@ import {
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { ControlPill } from "../../../components/ui/ControlPill";
 import * as Dialog from "../../../components/ui/Dialog";
 import { Menu } from "../../../components/ui/Menu";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
@@ -81,6 +91,7 @@ import { OpenClawQueue } from "./OpenClawQueue";
 import { OpenClawSessionControls } from "./OpenClawSessionControls";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 import { Field, Loading, Notice, useOpenClawCommand, useOpenClawNavigation } from "./controls";
+import { useBotTranscriptScroll } from "./useBotTranscriptScroll";
 import { useBotTranscriptViewport } from "./useBotTranscriptViewport";
 
 type Session = typeof OpenClawSessionRef.Type;
@@ -206,61 +217,177 @@ export function OpenClawChatView({
   const bottom = useComposerBottomInset();
   const chrome = useComposerChrome();
   const headerOverlap = useBarOverlap();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const atEnd = useRef(true);
-  const viewport = useBotTranscriptViewport(scroll);
-  const [before, setBefore] = useState<string | undefined>();
-  const [atLatest, setAtLatest] = useState(true);
+  const inputRef = useRef<ComponentRef<typeof AppTextInput>>(null);
   const q = useEnvironmentQuery(
     available
       ? serverEnvironment.openClawChat({
           environmentId: env,
-          input: { ...target, limit: 60, ...(before ? { before } : {}) },
+          input: { ...target, limit: 60 },
         })
       : null,
   );
-  const c = q.data;
-  const cmd = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const liveChat = q.data;
+  const [historyState, setHistoryState] = useState<OpenClawHistoryState | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyRef = useRef<OpenClawHistoryState | null>(null);
+  const loadingEarlierRef = useRef(false);
+  const historyAbortRef = useRef<AbortController | null>(null);
 
-  const [replyLookup] = useState(createBotReplyLookup);
-  const [replyFocus, setReplyFocus] = useState<string | null>(null);
-  const [replyStatus, setReplyStatus] = useState<string | null>(null);
-  const readReplyPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
+  const [optimisticSends, setOptimisticSends] = useState<readonly OpenClawOptimisticSend[]>([]);
+  const attachmentReleasesRef = useRef<Record<string, { sent: boolean; release: () => void }>>({});
+
+  const presented = liveChat
+    ? presentOpenClawChat(liveChat, historyState, optimisticSends, env)
+    : null;
+  const c = presented?.chat;
+  const acknowledgedKey = presented?.acknowledgedRequestIds.join("\n") ?? "";
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release uploaded attachment holds once the server snapshot echoes the optimistic message
+  useEffect(() => {
+    if (!acknowledgedKey) return;
+    for (const id of acknowledgedKey.split("\n")) {
+      const held = attachmentReleasesRef.current[id];
+      if (held) {
+        held.release();
+        delete attachmentReleasesRef.current[id];
+      }
+    }
+  }, [acknowledgedKey]);
+
+  const cmd = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const executeOperate = useAtomCommand(serverEnvironment.openClawOperate, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release the active history lookup when its conversation unmounts
-  useEffect(() => replyLookup.cancel, [replyLookup]);
+
+  const [replyFocus, setReplyFocus] = useState<string | null>(null);
+  const [replyStatus, setReplyStatus] = useState<string | null>(null);
+  const replyFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readHistoryPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
+    reportFailure: false,
+  });
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- clean up in-flight history requests, highlight timers, and delivered attachment holds on unmount
+  useEffect(
+    () => () => {
+      historyAbortRef.current?.abort();
+      if (replyFocusTimerRef.current !== null) clearTimeout(replyFocusTimerRef.current);
+      for (const held of Object.values(attachmentReleasesRef.current)) {
+        if (held.sent) held.release();
+      }
+      attachmentReleasesRef.current = {};
+    },
+    [],
+  );
+
+  const loadEarlier = async () => {
+    if (loadingEarlierRef.current || !liveChat) return;
+    const activeHistory =
+      historyRef.current?.sessionId === liveChat.sessionId ? historyRef.current : null;
+    const cursor = activeHistory ? activeHistory.earlier : liveChat.earlier;
+    if (!cursor) return;
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    setHistoryError(null);
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    const outcome = await loadOpenClawEarlierHistory({
+      history: activeHistory,
+      live: liveChat,
+      signal: controller.signal,
+      readPage: async (before, signal) => {
+        const result = await readHistoryPage(
+          { environmentId: env, input: { ...target, before, limit: 60 } },
+          signal ? { signal } : undefined,
+        );
+        return result._tag === "Success" ? result.value : null;
+      },
+    }).catch(() => ({ status: "failed" as const }));
+    if (historyAbortRef.current === controller) {
+      historyAbortRef.current = null;
+      loadingEarlierRef.current = false;
+      setLoadingEarlier(false);
+    }
+    if (outcome.status === "loaded") {
+      if (outcome.state !== historyRef.current) {
+        historyRef.current = outcome.state;
+        setHistoryState(outcome.state);
+      }
+    } else if (outcome.status === "failed") {
+      setHistoryError(gt("Could not load earlier activity."));
+    }
+  };
+
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const viewport = useBotTranscriptViewport(scrollRef);
+  const scroll = useBotTranscriptScroll({
+    scrollRef,
+    viewport,
+    scopeKey: JSON.stringify([scopeKey, liveChat?.sessionId ?? null]),
+    hasData: c !== undefined,
+    hasMore: Boolean(c?.earlier),
+    loadingEarlier,
+    historyError,
+    leadingItemId: c?.messages[0]?.id ?? c?.earlier ?? null,
+    onLoadEarlier: () => {
+      void loadEarlier();
+    },
+  });
+
+  const flashReplyFocus = (id: string) => {
+    if (replyFocusTimerRef.current !== null) clearTimeout(replyFocusTimerRef.current);
+    setReplyFocus(id);
+    replyFocusTimerRef.current = setTimeout(() => {
+      setReplyFocus((current) => (current === id ? null : current));
+    }, 2200);
+  };
+
   const revealReply = async (id: string) => {
     if (c?.messages.some((message) => message.sourceMessageId === id)) {
-      atEnd.current = false;
-      replyLookup.cancel();
+      scroll.stopFollowing();
       setReplyStatus(null);
       viewport.reveal(id);
-      setReplyFocus(id);
+      flashReplyFocus(id);
       return;
     }
+    if (!liveChat) return;
     setReplyStatus(gt("Finding original message…"));
     setReplyFocus(null);
-    const found = await replyLookup.find(c?.earlier, async (cursor, signal) => {
-      const result = await readReplyPage(
-        { environmentId: env, input: { ...target, before: cursor, limit: 60 } },
-        { signal },
-      );
-      if (result._tag !== "Success" || result.value.sessionId !== c?.sessionId) return null;
-      return {
-        found: result.value.messages.some((message) => message.sourceMessageId === id),
-        earlier: result.value.earlier,
-      };
-    });
-    if (found === "cancelled") return;
-    if (!found?.length) {
+    historyAbortRef.current?.abort();
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    const outcome = await loadOpenClawHistoryUntilMessage({
+      targetSourceMessageId: id,
+      history: historyRef.current,
+      live: liveChat,
+      signal: controller.signal,
+      readPage: async (before, signal) => {
+        const result = await readHistoryPage(
+          { environmentId: env, input: { ...target, before, limit: 60 } },
+          signal ? { signal } : undefined,
+        );
+        return result._tag === "Success" ? result.value : null;
+      },
+    }).catch(() => ({ status: "missing" as const, state: historyRef.current }));
+    if (historyAbortRef.current === controller) {
+      historyAbortRef.current = null;
+      loadingEarlierRef.current = false;
+      setLoadingEarlier(false);
+    }
+    if (outcome.status === "cancelled") return;
+    if (outcome.state !== historyRef.current) {
+      historyRef.current = outcome.state;
+      setHistoryState(outcome.state);
+    }
+    if (outcome.status === "missing") {
       setReplyStatus(gt("Original message is unavailable."));
       return;
     }
     setReplyStatus(null);
-    setBefore(found[found.length - 1]);
-    atEnd.current = false;
-    setReplyFocus(id);
+    scroll.stopFollowing();
+    flashReplyFocus(id);
   };
   const allowed =
     useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env)) && available && cmd.online;
@@ -271,15 +398,14 @@ export function OpenClawChatView({
     viewing &&
     foreground &&
     allowed &&
-    !before &&
-    atLatest &&
+    scroll.atLatest &&
     !q.error &&
     openClawAllows(scopes, "readReceipt")
-      ? c?.readMarker
+      ? liveChat?.readMarker
       : undefined;
   const markedUnreadAt = marker?.markedUnreadAt;
   const activityAt = marker?.activityAt;
-  const sessionId = c?.sessionId;
+  const sessionId = liveChat?.sessionId;
   const { agentId, bindingId, sessionKey } = target;
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- acknowledge the visible chat only while this screen is in the foreground
   useEffect(() => {
@@ -301,21 +427,26 @@ export function OpenClawChatView({
   const media = useOpenClawAttachments(
     env,
     scopeKey,
-    !!c?.inputCapabilities?.attachments && chat && !cmd.busy && !before,
+    !!liveChat?.inputCapabilities?.attachments && chat,
     () => {
       const current = appAtomRegistry.get(draftAtom);
       changeDraft({
-        draft: { text: "", sessionId: c?.sessionId ?? null, ...current, requestId: uuidv4() },
+        draft: {
+          text: "",
+          sessionId: liveChat?.sessionId ?? null,
+          ...current,
+          requestId: uuidv4(),
+        },
       });
     },
-    c?.inputCapabilities,
+    liveChat?.inputCapabilities,
   );
   const editText = (value: string) => {
     const current = appAtomRegistry.get(draftAtom);
     const next = {
       ...current,
       text: value,
-      sessionId: current ? current.sessionId : (c?.sessionId ?? null),
+      sessionId: current ? current.sessionId : (liveChat?.sessionId ?? null),
       requestId: uuidv4(),
     };
     changeDraft({
@@ -328,7 +459,7 @@ export function OpenClawChatView({
     label: botLabel,
     readDraftMessage: () => appAtomRegistry.get(draftAtom)?.text ?? "",
     selection,
-    disabled: !chat || cmd.busy || !!before,
+    disabled: !chat,
     hidden: !viewing,
     onChangeDraftMessage: editText,
     onChangeSelection: setSelection,
@@ -387,19 +518,22 @@ export function OpenClawChatView({
       if (draft) changeDraft({ draft: null, expectedRequest: draft.requestId });
     }
   };
-  const delivery = prepareOpenClawDraft(draft, c, media.attachments);
+  const delivery = prepareOpenClawDraft(draft, liveChat, media.attachments);
+  const liveControls = openClawTurnControls(liveChat);
   const { runId, running, canSteer, canResume } = openClawTurnControls(c);
   const hasContent = Boolean(draft?.text.trim() || media.attachments.length);
-  const showStop = runId !== null && !hasContent;
+  const showStop = liveControls.runId !== null && !hasContent;
   const showResume = canResume && !hasContent;
-  const writable = chat && !q.error && !before;
+  const writable = chat && !q.error;
   const destination = { ...target, ...(sessionId && { sessionId }) };
-  const stopTarget = runId && JSON.stringify([scopeKey, sessionId, runId]);
+  const stopTarget =
+    liveControls.runId && JSON.stringify([scopeKey, sessionId, liveControls.runId]);
   const confirmedStopTarget = useRef<string | null>(null);
   const stop = useStableCallback((expected: string) => {
-    if (!writable || cmd.busy || !runId || stopTarget !== expected) return;
+    const activeRunId = liveControls.runId;
+    if (!writable || cmd.busy || !activeRunId || stopTarget !== expected) return;
     confirmedStopTarget.current = expected;
-    void cmd.run({ ...destination, kind: "stop", runId });
+    void cmd.run({ ...destination, kind: "stop", runId: activeRunId });
   });
   const requestStop = () => {
     if (!stopTarget || !writable || cmd.busy) return;
@@ -429,29 +563,23 @@ export function OpenClawChatView({
     },
     messages,
   );
-  const send = (followUp?: ActiveTurnComposerAction) => {
-    if (voice.blocksSubmission) return;
-    const shortcut = commands.find((command) => draft?.text.trim() === "/" + command);
-    if (shortcut) {
-      runCommand(shortcut);
-      return;
-    }
-    if (!writable || media.busy || delivery?.kind !== "send") return;
-    const mode = running
-      ? canSteer
-        ? (followUp ?? sendPresentation.action ?? "queue")
-        : "queue"
-      : "auto";
-    const command = openClawComposerSubmission(
-      target,
-      delivery,
-      mode,
-      c?.inputCapabilities?.queue === true,
-    );
-    void cmd.run(command, () => {
-      media.clear();
-      changeDraft({ draft: null, expectedRequest: delivery.requestId });
-      atEnd.current = true;
+  const dispatchOptimisticSend = async (entry: OpenClawOptimisticSend) => {
+    const result = await executeOperate({ environmentId: env, input: entry.submission });
+    if (result._tag === "Success") {
+      const held = attachmentReleasesRef.current[entry.requestId];
+      if (held) held.sent = true;
+      setOptimisticSends((previous) =>
+        previous.map((item) =>
+          item.requestId === entry.requestId
+            ? {
+                ...item,
+                status: "sent",
+                runId: result.value.runId ?? item.runId,
+                error: null,
+              }
+            : item,
+        ),
+      );
       void donateOpenClawBotShareSuggestion({
         environmentId: env,
         bindingId: target.bindingId,
@@ -460,12 +588,90 @@ export function OpenClawChatView({
         title: botLabel,
         avatar: botAvatar,
       }).catch(() => undefined);
-    });
+      return;
+    }
+    const errorText = isAtomCommandOutcomeUnknown(result)
+      ? gt("Connection interrupted. Check the latest state before retrying.")
+      : String(squashAtomCommandFailure(result));
+    setOptimisticSends((previous) =>
+      previous.map((item) =>
+        item.requestId === entry.requestId ? { ...item, status: "failed", error: errorText } : item,
+      ),
+    );
   };
-
-  const followLatest = () => {
-    viewport.refresh();
-    if (atEnd.current && !before) scroll.current?.scrollToEnd({ animated: false });
+  const send = (followUp?: ActiveTurnComposerAction) => {
+    if (voice.blocksSubmission) return;
+    const shortcut = commands.find((command) => draft?.text.trim() === "/" + command);
+    if (shortcut) {
+      runCommand(shortcut);
+      return;
+    }
+    if (!writable || !liveChat || media.busy || delivery?.kind !== "send") return;
+    const mode = liveControls.running
+      ? liveControls.canSteer
+        ? (followUp ?? sendPresentation.action ?? "queue")
+        : "queue"
+      : "auto";
+    const submission = openClawComposerSubmission(
+      target,
+      delivery,
+      mode,
+      liveChat.inputCapabilities?.queue === true,
+    );
+    const taken = media.take();
+    attachmentReleasesRef.current[delivery.requestId] = {
+      sent: false,
+      release: taken.release,
+    };
+    const replySnapshot = draft?.reply;
+    changeDraft({ draft: null, expectedRequest: delivery.requestId });
+    setSelection({ start: 0, end: 0 });
+    const entry = createOpenClawOptimisticSend({
+      requestId: delivery.requestId,
+      sessionId: liveChat.sessionId,
+      kind: submission.kind === "outbox" ? "outbox" : "message",
+      submission,
+      text: delivery.text,
+      attachments: taken.attachments,
+      reply: replySnapshot,
+      baselineMessageIds: new Set(liveChat.messages.map((message) => message.id)),
+      baselinePendingIds: new Set((liveChat.pendingInputs ?? []).map((item) => item.id)),
+      startsRun: submission.kind !== "outbox" && (!liveControls.running || mode === "steer"),
+    });
+    const acknowledged = new Set(presented?.acknowledgedRequestIds ?? []);
+    setOptimisticSends((previous) => [
+      ...previous.filter((item) => !acknowledged.has(item.requestId)),
+      entry,
+    ]);
+    scroll.scrollToEnd(false);
+    void dispatchOptimisticSend(entry);
+  };
+  const retryOptimisticSend = (requestId: string) => {
+    const entry = optimisticSends.find(
+      (item) => item.requestId === requestId && item.status === "failed",
+    );
+    if (!entry) return;
+    if (!cmd.online) {
+      setOptimisticSends((previous) =>
+        previous.map((item) =>
+          item.requestId === requestId ? { ...item, error: gt("Environment offline") } : item,
+        ),
+      );
+      return;
+    }
+    const retried: OpenClawOptimisticSend = { ...entry, status: "sending", error: null };
+    setOptimisticSends((previous) =>
+      previous.map((item) => (item.requestId === requestId ? retried : item)),
+    );
+    void dispatchOptimisticSend(retried);
+  };
+  const dismissOptimisticSend = (requestId: string) => {
+    const held = attachmentReleasesRef.current[requestId];
+    if (held) {
+      held.release();
+      delete attachmentReleasesRef.current[requestId];
+    }
+    setOptimisticSends((previous) => previous.filter((item) => item.requestId !== requestId));
   };
 
   const controlSize = chrome.usesLargeControls ? "large" : "regular";
@@ -477,127 +683,135 @@ export function OpenClawChatView({
       enabled={Platform.OS === "ios"}
       behavior="padding"
     >
-      <ScreenScrollView
-        ref={scroll}
-        className="flex-1"
-        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-        keyboardShouldPersistTaps="handled"
-        contentInsetAdjustmentBehavior="never"
-        contentContainerClassName="gap-3 px-4 pb-3"
-        contentContainerStyle={{ paddingTop: headerOverlap + 12 }}
-        scrollIndicatorInsets={{ top: headerOverlap }}
-        scrollEventThrottle={64}
-        onScroll={({ nativeEvent: e }) => {
-          const latest = viewport.onScroll(e);
-          if (latest !== null) {
-            atEnd.current = latest;
-            setAtLatest(latest);
-          }
-        }}
-        onLayout={followLatest}
-        onContentSizeChange={followLatest}
-      >
-        <Notice text={connectionNotice} />
-        {available && !c && <Loading error={q.error} retry={q.refresh} />}
-        {c && (
-          <>
-            {c.earlier && (
-              <Button
-                label={gt("Earlier messages")}
-                onPress={() => {
-                  setBefore(c.earlier ?? undefined);
-                  scroll.current?.scrollTo({ y: 0, animated: false });
-                }}
-              />
-            )}
-            {before && (
-              <Button
-                label={gt("Latest messages")}
-                onPress={() => {
-                  atEnd.current = true;
-                  setBefore(undefined);
-                }}
-              />
-            )}
-            {!c.messages.length && !c.active && <Notice text={gt("No messages yet.")} />}
-            <OpenClawTranscript
-              focusMessageId={replyFocus}
-              onRevealMessage={(id) =>
-                void revealReply(id).catch(() =>
-                  setReplyStatus(gt("Original message is unavailable.")),
-                )
-              }
-              onInspect={() => {
-                atEnd.current = false;
-              }}
-              environmentId={env}
-              messages={c.messages}
-              attachmentTarget={{ ...target, environmentId: env }}
-              botLabel={botLabel}
-              botAvatar={botAvatar}
-              viewport={viewport}
-              activeRunIds={!before && runId ? [runId] : undefined}
-              activityMode={view.activityMode}
-              onReply={(message) => {
-                if (!message.sourceMessageId) return;
-                if (before !== undefined) setBefore(undefined);
-                const userLabel = gt("You", { $context: "author of the user's own message" });
-                changeDraft({
-                  draft: {
-                    text: "",
-                    sessionId: c?.sessionId ?? null,
-                    ...draft,
-                    requestId: uuidv4(),
-                    reply: {
-                      id: message.sourceMessageId,
-                      author: botMessageAuthorName(message, userLabel, botLabel),
-                      preview: summarizeBotQuoteText(message, gt("Earlier message")),
+      <View className="relative min-h-0 flex-1">
+        <ScreenScrollView
+          ref={scrollRef}
+          className="flex-1"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior="never"
+          contentContainerClassName="gap-3 px-4 pb-3"
+          contentContainerStyle={{ paddingTop: headerOverlap + 12 }}
+          scrollIndicatorInsets={{ top: headerOverlap }}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          scrollEventThrottle={16}
+          onScrollBeginDrag={scroll.onScrollBeginDrag}
+          onScrollEndDrag={scroll.onScrollEndDrag}
+          onScroll={scroll.onScroll}
+          onLayout={scroll.onLayout}
+          onContentSizeChange={scroll.onContentSizeChange}
+        >
+          <Notice text={connectionNotice} />
+          {available && !c && <Loading error={q.error} retry={q.refresh} />}
+          {c && (
+            <>
+              {loadingEarlier ? (
+                <View className="items-center py-1">
+                  <AppActivityIndicator
+                    size="small"
+                    accessibilityLabel={gt("Loading…")}
+                    colorClassName="accent-foreground-muted"
+                  />
+                </View>
+              ) : historyError ? (
+                <View className="flex-row flex-wrap items-center justify-center gap-2 py-1">
+                  <AppText className="text-xs text-danger-foreground">{historyError}</AppText>
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    label={gt("Retry")}
+                    onPress={() => void loadEarlier()}
+                  />
+                </View>
+              ) : null}
+              {!c.messages.length && !c.active && <Notice text={gt("No messages yet.")} />}
+              <OpenClawTranscript
+                focusMessageId={replyFocus}
+                onRevealMessage={(id) =>
+                  void revealReply(id).catch(() =>
+                    setReplyStatus(gt("Original message is unavailable.")),
+                  )
+                }
+                onInspect={scroll.stopFollowing}
+                environmentId={env}
+                messages={c.messages}
+                attachmentTarget={{ ...target, environmentId: env }}
+                botLabel={botLabel}
+                botAvatar={botAvatar}
+                viewport={viewport}
+                activeRunIds={runId ? [runId] : undefined}
+                activityMode={view.activityMode}
+                onRetryMessage={retryOptimisticSend}
+                onDismissMessage={dismissOptimisticSend}
+                onReply={(message) => {
+                  if (!message.sourceMessageId) return;
+                  const userLabel = gt("You", { $context: "author of the user's own message" });
+                  changeDraft({
+                    draft: {
+                      text: "",
+                      sessionId: liveChat?.sessionId ?? null,
+                      ...draft,
+                      requestId: uuidv4(),
+                      reply: {
+                        id: message.sourceMessageId,
+                        author: botMessageAuthorName(message, userLabel, botLabel),
+                        preview: summarizeBotQuoteText(message, gt("Earlier message")),
+                      },
                     },
-                  },
-                });
-              }}
-              liveReplies={before ? undefined : c.liveReplies}
+                  });
+                  inputRef.current?.focus();
+                }}
+                liveReplies={c.liveReplies}
+              />
+              {c.questions.map((question) => (
+                <QuestionForm
+                  key={question.id}
+                  question={question}
+                  disabled={!canAnswer || cmd.busy}
+                  submit={(answers, id) =>
+                    void cmd.run({
+                      ...destination,
+                      kind: "question",
+                      id: question.id,
+                      requestId: id,
+                      answers,
+                    })
+                  }
+                />
+              ))}
+              {c.approvals.map((approval) => (
+                <OpenClawApprovalCard
+                  key={approval.kind + approval.id}
+                  approval={approval}
+                  disabled={!canApprove || cmd.busy || !cmd.online}
+                  onDecide={(decision) =>
+                    void cmd.run({
+                      ...destination,
+                      kind: "approval",
+                      approvalKind: approval.kind,
+                      id: approval.id,
+                      decision,
+                      ...(approval.runId && { runId: approval.runId }),
+                    })
+                  }
+                />
+              ))}
+            </>
+          )}
+        </ScreenScrollView>
+        {scroll.showScrollToEnd ? (
+          <View pointerEvents="box-none" className="absolute inset-x-0 bottom-2 items-center">
+            <ControlPill
+              accessibilityLabel={gt("Scroll to end")}
+              icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+              label={running ? gt("Working…") : undefined}
+              variant={running ? "pill" : "circle"}
+              className="border border-border bg-grouped-card shadow-sm"
+              onPress={() => scroll.scrollToEnd(true)}
             />
-            {!before && (
-              <>
-                {c.questions.map((question) => (
-                  <QuestionForm
-                    key={question.id}
-                    question={question}
-                    disabled={!canAnswer || cmd.busy}
-                    submit={(answers, id) =>
-                      void cmd.run({
-                        ...destination,
-                        kind: "question",
-                        id: question.id,
-                        requestId: id,
-                        answers,
-                      })
-                    }
-                  />
-                ))}
-                {c.approvals.map((approval) => (
-                  <OpenClawApprovalCard
-                    key={approval.kind + approval.id}
-                    approval={approval}
-                    disabled={!canApprove || cmd.busy || !cmd.online}
-                    onDecide={(decision) =>
-                      void cmd.run({
-                        ...destination,
-                        kind: "approval",
-                        approvalKind: approval.kind,
-                        id: approval.id,
-                        decision,
-                        ...(approval.runId && { runId: approval.runId }),
-                      })
-                    }
-                  />
-                ))}
-              </>
-            )}
-          </>
-        )}
-      </ScreenScrollView>
+          </View>
+        ) : null}
+      </View>
 
       <View
         className="gap-2 px-3 pt-1.5"
@@ -606,7 +820,7 @@ export function OpenClawChatView({
         <Notice text={replyStatus} />
         <Notice text={cmd.online ? cmd.error || media.error : gt("Environment offline")} />
 
-        {c && sessionId && !before && (
+        {c && sessionId && (
           <OpenClawQueue
             chat={c}
             disabled={!chat || cmd.busy}
@@ -702,6 +916,7 @@ export function OpenClawChatView({
             {media.strip}
             <View className="px-4 pt-1">
               <AppTextInput
+                ref={inputRef}
                 appearance="plain"
                 className="min-h-10 max-h-32 py-1.5"
                 multiline
@@ -711,7 +926,7 @@ export function OpenClawChatView({
                 placeholder={gt("Message")}
                 onChangeText={editText}
                 onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
-                editable={!cmd.busy && !voice.freezesEditor}
+                editable={!voice.freezesEditor}
               />
             </View>
 
@@ -810,7 +1025,7 @@ export function OpenClawChatView({
                       size={controlSize}
                       state={voice.state}
                       isAvailable={voice.isAvailable}
-                      disabled={!chat || cmd.busy}
+                      disabled={!chat}
                       onStart={voice.start}
                       onCancel={voice.cancel}
                     />
@@ -831,13 +1046,6 @@ export function OpenClawChatView({
                         disabled={!writable || cmd.busy}
                         onPress={resume}
                       />
-                    ) : cmd.busy ? (
-                      <View className="size-[44px] items-center justify-center">
-                        <AppActivityIndicator
-                          accessibilityLabel={gt("Sending…")}
-                          colorClassName="accent-foreground-muted"
-                        />
-                      </View>
                     ) : (
                       <ComposerSendAction
                         accessibilityLabel={sendPresentation.label}

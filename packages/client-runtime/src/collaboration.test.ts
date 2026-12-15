@@ -10,20 +10,27 @@ import { openClawComposerRecord } from "@renaissancemind/shared/openClawComposer
 import { formatComposerContextReference } from "@renaissancemind/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 import {
-  defaultCollaborationRoomTitle,
   collaborationAgentAvatars,
+  collaborationMemberLabel,
+  collaborationMentionIdsForDraft,
   collaborationRoomAvatars,
+  defaultCollaborationRoomTitle,
   editCollaborationRoomDraft,
   filterCollaborationRooms,
-  collaborationMentionIdsForDraft,
   findWorkerCollaborationRoom,
   linkedBotConversationRunning,
-  toggleCollaborationMentionIds,
-  collaborationMemberLabel,
+  loadCollaborationEarlierHistory,
+  loadCollaborationHistoryUntilMessage,
+  mergeCollaborationMessages,
+  mergeCollaborationRoomHistory,
   partitionCollaborationProposals,
-  resolveCollaborationMentions,
+  prependCollaborationHistoryPage,
+  presentCollaborationRoom,
   projectBotConversationsFromDirectories,
   projectSidebarBotSessions,
+  resolveCollaborationMentions,
+  toggleCollaborationMentionIds,
+  type CollaborationOptimisticSend,
 } from "./collaboration.ts";
 
 const env = EnvironmentId.make("env-local");
@@ -403,5 +410,135 @@ describe("collaboration client helpers", () => {
         requestId: "req-2",
       }),
     ).toBe(first);
+  });
+
+  it("merges Collaboration room history pages by ordinal and loads intermediate pages for quote lookup", async () => {
+    const msg = (ordinal: number, text = `msg-${ordinal}`) => ({
+      id: `m-${ordinal}`,
+      roomId: "r-hist",
+      ordinal,
+      at: ordinal * 100,
+      author: { kind: "user" as const, name: "You" },
+      kind: "chat" as const,
+      text,
+      mentions: [],
+    });
+    const snapshot = {
+      room: room({ id: "r-hist", members: [member("m1", "Planner")] }),
+      messages: [msg(5), msg(6)],
+      liveReplies: [],
+      proposals: [],
+      earlier: 5,
+    };
+
+    expect(
+      mergeCollaborationMessages([msg(4), msg(5)], [msg(3), msg(6)]).map((m) => m.ordinal),
+    ).toEqual([3, 4, 5, 6]);
+
+    const prepended = prependCollaborationHistoryPage(null, snapshot, 5, {
+      messages: [msg(3), msg(4)],
+      earlier: 3,
+    });
+    expect(prepended.added).toBe(2);
+    expect(
+      mergeCollaborationRoomHistory(snapshot, prepended.state).messages.map((m) => m.ordinal),
+    ).toEqual([3, 4, 5, 6]);
+
+    const pages = new Map([
+      [3, { messages: [msg(3)], earlier: 2 }],
+      [2, { messages: [msg(1), msg(2)], earlier: null }],
+    ]);
+    const loaded = await loadCollaborationEarlierHistory({
+      history: prepended.state,
+      snapshot,
+      readPage: async (cursor) => pages.get(cursor) ?? null,
+    });
+    expect(loaded.status).toBe("loaded");
+    if (loaded.status === "loaded") {
+      expect(
+        mergeCollaborationRoomHistory(snapshot, loaded.state).messages.map((m) => m.ordinal),
+      ).toEqual([1, 2, 3, 4, 5, 6]);
+    }
+
+    const found = await loadCollaborationHistoryUntilMessage({
+      targetMessageId: "m-1",
+      history: null,
+      snapshot: { ...snapshot, earlier: 5 },
+      readPage: async (cursor) =>
+        cursor === 5 ? { messages: [msg(3), msg(4)], earlier: 3 } : (pages.get(cursor) ?? null),
+    });
+    expect(found.status).toBe("found");
+    if (found.status === "found") {
+      expect(
+        mergeCollaborationRoomHistory(snapshot, found.state).messages.map((m) => m.ordinal),
+      ).toEqual([1, 2, 3, 4, 5, 6]);
+    }
+  });
+
+  it("projects immediate optimistic Collaboration room sends, active bot presence, and ordinal-based reconciliation", () => {
+    const planner = member("m1", "Planner", "planner");
+    const snapshot = {
+      room: room({ id: "r-opt", members: [planner] }),
+      messages: [
+        {
+          id: "m-1",
+          roomId: "r-opt",
+          ordinal: 1,
+          at: 100,
+          author: { kind: "user" as const, name: "You" },
+          kind: "chat" as const,
+          text: "Ping",
+          mentions: ["m1"],
+        },
+      ],
+      liveReplies: [],
+      proposals: [],
+      earlier: null,
+    };
+    const send: CollaborationOptimisticSend = {
+      requestId: "req-room-1",
+      roomId: "r-opt",
+      text: "Ping",
+      mentions: ["m1"],
+      attachments: [],
+      expectedSettingsVersion: 1,
+      createdAt: 200,
+      baselineMaxOrdinal: 1,
+      status: "sending",
+      error: null,
+    };
+
+    // Must not falsely match older m-1 with identical text "Ping" at ordinal 1 <= baselineMaxOrdinal.
+    const pending = presentCollaborationRoom(snapshot, null, [send]);
+    expect(pending.acknowledgedRequestIds).toEqual([]);
+    expect(pending.optimisticActiveMemberIds).toEqual(["m1"]);
+    expect(pending.snapshot.messages.map((m) => m.id)).toEqual(["m-1", "optimistic:req-room-1"]);
+    expect(pending.optimisticMeta.get("optimistic:req-room-1")).toEqual({
+      delivery: { status: "sending" },
+    });
+
+    // Reconciles once the new message arrives at ordinal 2 > baselineMaxOrdinal.
+    const echoed = presentCollaborationRoom(
+      {
+        ...snapshot,
+        messages: [
+          ...snapshot.messages,
+          {
+            id: "m-2",
+            roomId: "r-opt",
+            ordinal: 2,
+            at: 205,
+            author: { kind: "user" as const, name: "You" },
+            kind: "chat" as const,
+            text: "Ping",
+            mentions: ["m1"],
+          },
+        ],
+      },
+      null,
+      [send],
+    );
+    expect(echoed.acknowledgedRequestIds).toEqual(["req-room-1"]);
+    expect(echoed.snapshot.messages.map((m) => m.id)).toEqual(["m-1", "m-2"]);
   });
 });

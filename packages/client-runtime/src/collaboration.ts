@@ -1,9 +1,15 @@
 import { Atom } from "effect/reactivity";
+import { deadlineAfter } from "./clock.ts";
 import * as DateTime from "effect/DateTime";
 import { openClawComposerTargets } from "@renaissancemind/shared/openClawComposer";
 import { scopedThreadKey } from "./environment/scoped.ts";
-import { defaultCollaborationSettings, openClawAgentDisplayName } from "@renaissancemind/contracts";
+import {
+  collaborationRecipients,
+  defaultCollaborationSettings,
+  openClawAgentDisplayName,
+} from "@renaissancemind/contracts";
 import type {
+  ChatAttachment,
   CollaborationAgentRef,
   CollaborationLiveReply,
   CollaborationSettings,
@@ -27,6 +33,7 @@ import type { EnvironmentThreadShell } from "./state/models.ts";
 import { isRecentSidebarActivity, type SidebarThreadStatus } from "./state/sidebarPresentation.ts";
 import { sortActiveThreadsByOrderKey, sortSettledThreads } from "./state/threadSort.ts";
 import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./state/threadInbox.ts";
+import type { CollaborationOptimisticMessageMeta } from "./openClawTranscript.ts";
 
 export {
   collaborationMemberLabel,
@@ -649,5 +656,292 @@ export function reduceCollaborationRoom(
   return {
     ...current,
     liveReplies: update.liveReplies.filter((reply) => !recorded.has(reply.id)),
+  };
+}
+
+export interface CollaborationHistoryState {
+  readonly roomId: string;
+  readonly retainedMessages: readonly CollaborationMessage[];
+  readonly earlier: number | null;
+  readonly visitedCursors: readonly number[];
+}
+
+export interface CollaborationHistoryPage {
+  readonly messages: readonly CollaborationMessage[];
+  readonly earlier: number | null;
+}
+
+export function mergeCollaborationMessages(
+  older: readonly CollaborationMessage[],
+  newer: readonly CollaborationMessage[],
+): readonly CollaborationMessage[] {
+  if (older.length === 0) return newer;
+  if (newer.length === 0) return older;
+  const byId = new Map<string, CollaborationMessage>();
+  for (const message of older) byId.set(message.id, message);
+  for (const message of newer) byId.set(message.id, message);
+  return [...byId.values()].sort(
+    (left, right) =>
+      left.ordinal - right.ordinal || left.at - right.at || left.id.localeCompare(right.id),
+  );
+}
+
+export function mergeCollaborationRoomHistory(
+  snapshot: CollaborationRoomSnapshot,
+  history: CollaborationHistoryState | null | undefined,
+): {
+  readonly messages: readonly CollaborationMessage[];
+  readonly earlier: number | null;
+} {
+  if (!history || history.roomId !== snapshot.room.id) {
+    return { messages: snapshot.messages, earlier: snapshot.earlier };
+  }
+  return {
+    messages: mergeCollaborationMessages(history.retainedMessages, snapshot.messages),
+    earlier: history.earlier,
+  };
+}
+
+export function prependCollaborationHistoryPage(
+  history: CollaborationHistoryState | null | undefined,
+  snapshot: CollaborationRoomSnapshot,
+  cursor: number,
+  page: CollaborationHistoryPage,
+): { readonly state: CollaborationHistoryState; readonly added: number } {
+  const activeHistory = history?.roomId === snapshot.room.id ? history : null;
+  const before = mergeCollaborationMessages(
+    activeHistory?.retainedMessages ?? [],
+    snapshot.messages,
+  );
+  const retainedMessages = mergeCollaborationMessages(page.messages, before);
+  const priorVisited = activeHistory?.visitedCursors ?? [];
+  const visitedCursors = priorVisited.includes(cursor) ? priorVisited : [...priorVisited, cursor];
+  const earlier =
+    page.earlier !== null && !visitedCursors.includes(page.earlier) ? page.earlier : null;
+  return {
+    state: {
+      roomId: snapshot.room.id,
+      retainedMessages,
+      earlier,
+      visitedCursors,
+    },
+    added: Math.max(0, retainedMessages.length - before.length),
+  };
+}
+
+const COLLABORATION_EMPTY_PAGE_CONTINUATION_LIMIT = 5;
+const COLLABORATION_REPLY_LOOKUP_PAGE_LIMIT = 50;
+
+export async function loadCollaborationEarlierHistory(input: {
+  readonly history: CollaborationHistoryState | null | undefined;
+  readonly snapshot: CollaborationRoomSnapshot;
+  readonly readPage: (
+    cursor: number,
+    signal?: AbortSignal,
+  ) => Promise<CollaborationHistoryPage | null>;
+  readonly signal?: AbortSignal | undefined;
+}): Promise<
+  | { readonly status: "loaded"; readonly state: CollaborationHistoryState | null }
+  | { readonly status: "cancelled" }
+  | { readonly status: "failed" }
+> {
+  let current = input.history?.roomId === input.snapshot.room.id ? input.history : null;
+  let cursor = current ? current.earlier : input.snapshot.earlier;
+  if (cursor === null) return { status: "loaded", state: current };
+  for (let hop = 0; hop < COLLABORATION_EMPTY_PAGE_CONTINUATION_LIMIT && cursor !== null; hop++) {
+    const page = await input.readPage(cursor, input.signal).catch((error: unknown) => {
+      if (input.signal?.aborted) return null;
+      throw error;
+    });
+    if (input.signal?.aborted) return { status: "cancelled" };
+    if (!page) return { status: "failed" };
+    const merged = prependCollaborationHistoryPage(current, input.snapshot, cursor, page);
+    current = merged.state;
+    if (merged.added > 0 || current.earlier === null) {
+      return { status: "loaded", state: current };
+    }
+    cursor = current.earlier;
+  }
+  return { status: "loaded", state: current };
+}
+
+export async function loadCollaborationHistoryUntilMessage(input: {
+  readonly targetMessageId: string;
+  readonly history: CollaborationHistoryState | null | undefined;
+  readonly snapshot: CollaborationRoomSnapshot;
+  readonly readPage: (
+    cursor: number,
+    signal?: AbortSignal,
+  ) => Promise<CollaborationHistoryPage | null>;
+  readonly signal?: AbortSignal | undefined;
+}): Promise<
+  | { readonly status: "found"; readonly state: CollaborationHistoryState | null }
+  | { readonly status: "missing"; readonly state: CollaborationHistoryState | null }
+  | { readonly status: "cancelled" }
+> {
+  let current = input.history?.roomId === input.snapshot.room.id ? input.history : null;
+  if (
+    mergeCollaborationRoomHistory(input.snapshot, current).messages.some(
+      (message) => message.id === input.targetMessageId,
+    )
+  ) {
+    return { status: "found", state: current };
+  }
+  let cursor = current ? current.earlier : input.snapshot.earlier;
+  for (let step = 0; step < COLLABORATION_REPLY_LOOKUP_PAGE_LIMIT && cursor !== null; step++) {
+    const page = await input.readPage(cursor, input.signal).catch((error: unknown) => {
+      if (input.signal?.aborted) return null;
+      throw error;
+    });
+    if (input.signal?.aborted) return { status: "cancelled" };
+    if (!page) return { status: "missing", state: current };
+    const merged = prependCollaborationHistoryPage(current, input.snapshot, cursor, page);
+    current = merged.state;
+    if (
+      page.messages.some((message) => message.id === input.targetMessageId) ||
+      mergeCollaborationRoomHistory(input.snapshot, current).messages.some(
+        (message) => message.id === input.targetMessageId,
+      )
+    ) {
+      return { status: "found", state: current };
+    }
+    cursor = current.earlier;
+  }
+  return { status: "missing", state: current };
+}
+
+export interface CollaborationOptimisticSend {
+  readonly requestId: string;
+  readonly roomId: string;
+  readonly text: string;
+  readonly mentions: readonly string[];
+  readonly attachments: readonly ChatAttachment[];
+  readonly replyToId?: string | undefined;
+  readonly replyPreview?: string | undefined;
+  readonly expectedSettingsVersion?: number | undefined;
+  readonly createdAt: number;
+  readonly baselineMaxOrdinal: number;
+  readonly status: "sending" | "sent" | "failed";
+  readonly error: string | null;
+}
+
+export function createCollaborationOptimisticSend(input: {
+  readonly requestId: string;
+  readonly roomId: string;
+  readonly text: string;
+  readonly mentions: readonly string[];
+  readonly attachments: readonly ChatAttachment[];
+  readonly replyToId?: string | undefined;
+  readonly replyPreview?: string | undefined;
+  readonly expectedSettingsVersion?: number | undefined;
+  readonly baselineMaxOrdinal: number;
+}): CollaborationOptimisticSend {
+  return {
+    ...input,
+    createdAt: deadlineAfter(0),
+    status: "sending",
+    error: null,
+  };
+}
+
+export interface PresentedCollaborationRoom {
+  readonly snapshot: CollaborationRoomSnapshot;
+  readonly optimisticMeta: ReadonlyMap<string, CollaborationOptimisticMessageMeta>;
+  readonly optimisticActiveMemberIds: readonly string[];
+  readonly acknowledgedRequestIds: readonly string[];
+}
+
+export function presentCollaborationRoom(
+  snapshot: CollaborationRoomSnapshot,
+  history: CollaborationHistoryState | null | undefined,
+  optimisticSends: readonly CollaborationOptimisticSend[],
+): PresentedCollaborationRoom {
+  const merged = mergeCollaborationRoomHistory(snapshot, history);
+  if (optimisticSends.length === 0) {
+    return {
+      snapshot: { ...snapshot, messages: merged.messages, earlier: merged.earlier },
+      optimisticMeta: new Map(),
+      optimisticActiveMemberIds: [],
+      acknowledgedRequestIds: [],
+    };
+  }
+
+  const claimedMessageIds = new Set<string>();
+  const acknowledgedRequestIds: string[] = [];
+  const optimisticMessages: CollaborationMessage[] = [];
+  const optimisticMeta = new Map<string, CollaborationOptimisticMessageMeta>();
+  const optimisticActiveMemberIds = new Set<string>();
+  const maxOrdinal = merged.messages.reduce(
+    (highest, message) => Math.max(highest, message.ordinal),
+    0,
+  );
+
+  for (const [index, entry] of optimisticSends.entries()) {
+    if (entry.roomId !== snapshot.room.id) {
+      acknowledgedRequestIds.push(entry.requestId);
+      continue;
+    }
+    const match = merged.messages.find(
+      (message) =>
+        message.ordinal > entry.baselineMaxOrdinal &&
+        !claimedMessageIds.has(message.id) &&
+        message.author.kind === "user" &&
+        message.text.trim() === entry.text.trim() &&
+        (message.replyToId ?? undefined) === entry.replyToId &&
+        (message.uploads?.length ?? 0) === entry.attachments.length,
+    );
+    if (match) {
+      claimedMessageIds.add(match.id);
+      acknowledgedRequestIds.push(entry.requestId);
+      continue;
+    }
+
+    const id = `optimistic:${entry.requestId}`;
+    optimisticMessages.push({
+      id,
+      roomId: snapshot.room.id,
+      ordinal: maxOrdinal + index + 1,
+      at: entry.createdAt,
+      author: { kind: "user", name: "You" },
+      kind: "chat",
+      text: entry.text,
+      mentions: entry.mentions,
+      ...(entry.attachments.length > 0 && { uploads: entry.attachments }),
+      ...(entry.replyToId && { replyToId: entry.replyToId }),
+    });
+    optimisticMeta.set(id, {
+      delivery:
+        entry.status === "failed"
+          ? {
+              status: "failed",
+              error: entry.error,
+              requestId: entry.requestId,
+            }
+          : { status: "sending" },
+      ...(entry.replyPreview && { replyPreview: entry.replyPreview }),
+    });
+    if (entry.status !== "failed") {
+      for (const memberId of collaborationRecipients(
+        snapshot.room,
+        entry.mentions,
+        entry.expectedSettingsVersion !== undefined,
+      )) {
+        optimisticActiveMemberIds.add(memberId);
+      }
+    }
+  }
+
+  return {
+    snapshot: {
+      ...snapshot,
+      messages:
+        optimisticMessages.length > 0
+          ? [...merged.messages, ...optimisticMessages]
+          : merged.messages,
+      earlier: merged.earlier,
+    },
+    optimisticMeta,
+    optimisticActiveMemberIds: [...optimisticActiveMemberIds],
+    acknowledgedRequestIds,
   };
 }

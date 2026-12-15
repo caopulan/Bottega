@@ -22,18 +22,26 @@ import {
 } from "./openClawTranscript.ts";
 import {
   editOpenClawDraft,
+  loadOpenClawEarlierHistory,
+  loadOpenClawHistoryUntilMessage,
   makeOpenClawComposerRequests,
+  mergeOpenClawChatHistory,
+  openClawAttachmentDraft,
   openClawChatDraft,
   openClawComposerSubmission,
   openClawDirectMessage,
   openClawDirectoryRows,
   openClawMainSessionKey,
-  openClawSessionRows,
   openClawQueuedInputs,
+  openClawSessionRows,
   openClawTurnControls,
-  selectOpenClawSessionPage,
+  overlayOpenClawLiveMessages,
   prepareOpenClawDraft,
+  prependOpenClawHistoryPage,
+  presentOpenClawChat,
   reduceOpenClawChat,
+  selectOpenClawSessionPage,
+  type OpenClawOptimisticSend,
 } from "./openClawChat.ts";
 import { nextSidebarHistoryLimit } from "./state/sidebarPresentation.ts";
 
@@ -971,4 +979,226 @@ it("cleans Markdown, code fences, and links into concise single-line quote summa
       "Earlier message",
     ),
   ).toBe("dashboard.html");
+});
+
+it("merges OpenClaw scroll-up history pages without duplicates or gaps as live messages advance", async () => {
+  const msg = (id: string, text = id): OpenClawChatMessage => ({
+    id,
+    sourceMessageId: `src-${id}`,
+    role: "user",
+    at: Number(id.replace(/\D/g, "")) || 1,
+    text,
+  });
+
+  const initialLive = {
+    sessionId: "s-1",
+    messages: [msg("m5"), msg("m6")],
+    earlier: "2",
+  };
+
+  expect(
+    overlayOpenClawLiveMessages([msg("m3"), msg("m4"), msg("m5")], [msg("m5"), msg("m6")]).map(
+      (m) => m.id,
+    ),
+  ).toEqual(["m3", "m4", "m5", "m6"]);
+
+  const firstPrepend = prependOpenClawHistoryPage(null, initialLive, "2", {
+    sessionId: "s-1",
+    messages: [msg("m3"), msg("m4"), msg("m5")],
+    earlier: "4",
+  });
+  expect(firstPrepend.added).toBe(2);
+  expect(
+    mergeOpenClawChatHistory(initialLive, firstPrepend.state).messages.map((m) => m.id),
+  ).toEqual(["m3", "m4", "m5", "m6"]);
+
+  // Simulate live window sliding forward so m5 drops out of live.messages while retained history keeps m3..m5.
+  const advancedLive = {
+    sessionId: "s-1",
+    messages: [msg("m6"), msg("m7"), msg("m8")],
+    earlier: "3",
+  };
+  expect(
+    mergeOpenClawChatHistory(advancedLive, firstPrepend.state).messages.map((m) => m.id),
+  ).toEqual(["m3", "m4", "m5", "m6", "m7", "m8"]);
+
+  // Simulate an offset shift where cursor "4" returns only already-retained messages [m4, m5], then hops to "6" -> [m1, m2, m3].
+  const pages = new Map([
+    ["4", { sessionId: "s-1", messages: [msg("m4"), msg("m5")], earlier: "6" }],
+    ["6", { sessionId: "s-1", messages: [msg("m1"), msg("m2"), msg("m3")], earlier: null }],
+  ]);
+  const loaded = await loadOpenClawEarlierHistory({
+    history: firstPrepend.state,
+    live: advancedLive,
+    readPage: async (cursor) => pages.get(cursor) ?? null,
+  });
+  expect(loaded.status).toBe("loaded");
+  if (loaded.status === "loaded") {
+    const merged = mergeOpenClawChatHistory(advancedLive, loaded.state);
+    expect(merged.messages.map((m) => m.id)).toEqual([
+      "m1",
+      "m2",
+      "m3",
+      "m4",
+      "m5",
+      "m6",
+      "m7",
+      "m8",
+    ]);
+    expect(merged.earlier).toBeNull();
+  }
+
+  // Session switch drops stale retained history cleanly.
+  expect(
+    mergeOpenClawChatHistory(
+      { sessionId: "s-2", messages: [msg("n1")], earlier: null },
+      firstPrepend.state,
+    ).messages.map((m) => m.id),
+  ).toEqual(["n1"]);
+});
+
+it("loads intermediate OpenClaw history pages continuously until a quoted target message is found", async () => {
+  const msg = (id: string): OpenClawChatMessage => ({
+    id,
+    sourceMessageId: `src-${id}`,
+    role: "assistant",
+    at: 10,
+    text: `Body ${id}`,
+  });
+  const live = {
+    sessionId: "s-quote",
+    messages: [msg("m5"), msg("m6")],
+    earlier: "2",
+  };
+  const pages = new Map([
+    ["2", { sessionId: "s-quote", messages: [msg("m3"), msg("m4")], earlier: "4" }],
+    ["4", { sessionId: "s-quote", messages: [msg("m1"), msg("m2")], earlier: null }],
+  ]);
+  const outcome = await loadOpenClawHistoryUntilMessage({
+    targetSourceMessageId: "src-m1",
+    history: null,
+    live,
+    readPage: async (cursor) => pages.get(cursor) ?? null,
+  });
+  expect(outcome.status).toBe("found");
+  if (outcome.status === "found") {
+    expect(mergeOpenClawChatHistory(live, outcome.state).messages.map((m) => m.id)).toEqual([
+      "m1",
+      "m2",
+      "m3",
+      "m4",
+      "m5",
+      "m6",
+    ]);
+  }
+});
+
+it("projects immediate optimistic OpenClaw sends, working live replies, failed retries, and attachment reconciliation", () => {
+  const env = EnvironmentId.make("env-1");
+  const baseChat: typeof OpenClawChat.Type = {
+    sessionKey: "agent:research:main",
+    sessionId: "s-1",
+    earlier: null,
+    active: false,
+    activeRunIds: [],
+    liveReplies: [],
+    messages: [{ id: "existing", role: "assistant", at: 100, text: "Ready" }],
+    approvals: [],
+    questions: [],
+    outbox: [],
+    pendingInputs: [],
+  };
+  const attachment = {
+    type: "image" as const,
+    id: ChatAttachmentId.make("att-1"),
+    name: "diagram.png",
+    mimeType: "image/png",
+    sizeBytes: 128,
+  };
+  const optimisticSend: OpenClawOptimisticSend = {
+    requestId: "req-1",
+    sessionId: "s-1",
+    kind: "message",
+    submission: {
+      kind: "send",
+      bindingId: "gw",
+      agentId: "research",
+      sessionKey: "agent:research:main",
+      sessionId: "s-1",
+      requestId: "req-1",
+      text: "Check this diagram",
+      attachments: [attachment],
+    },
+    text: "Check this diagram",
+    attachments: [attachment],
+    createdAt: 200,
+    baselineMessageIds: new Set(["existing"]),
+    baselinePendingIds: new Set(),
+    status: "sending",
+    runId: "run-99",
+    error: null,
+    startsRun: true,
+  };
+
+  const pending = presentOpenClawChat(baseChat, null, [optimisticSend], env);
+  expect(pending.acknowledgedRequestIds).toEqual([]);
+  expect(pending.chat.active).toBe(true);
+  expect(pending.chat.liveReplies).toEqual([{ runId: "run-99", text: "", startedAt: 200 }]);
+  expect(pending.chat.messages.map((m) => m.id)).toEqual(["existing", "optimistic:req-1"]);
+  expect(pending.chat.messages[1]?.delivery).toEqual({ status: "sending" });
+
+  // Server echoes user message with "[Image: diagram.png]" appended in message.text while presentation.parts holds text + image.
+  const echoedChat: typeof OpenClawChat.Type = {
+    ...baseChat,
+    active: true,
+    activeRunIds: ["run-99"],
+    liveReplies: [{ runId: "run-99", text: "Looking at it…" }],
+    messages: [
+      ...baseChat.messages,
+      {
+        id: "server-user-1",
+        role: "user",
+        at: 205,
+        text: "Check this diagram\n[Image: diagram.png]",
+        presentation: {
+          kind: "content",
+          parts: [
+            { type: "text", text: "Check this diagram" },
+            { type: "image", name: "diagram.png", mimeType: "image/png" },
+          ],
+        },
+      },
+    ],
+  };
+  const reconciled = presentOpenClawChat(echoedChat, null, [optimisticSend], env);
+  expect(reconciled.acknowledgedRequestIds).toEqual(["req-1"]);
+  expect(reconciled.chat.messages.map((m) => m.id)).toEqual(["existing", "server-user-1"]);
+  expect(reconciled.chat.liveReplies).toEqual([{ runId: "run-99", text: "Looking at it…" }]);
+
+  // Failed optimistic send surfaces retry/dismiss metadata and stops synthesizing a working live reply.
+  const failed = presentOpenClawChat(
+    baseChat,
+    null,
+    [{ ...optimisticSend, status: "failed", error: "Gateway unreachable" }],
+    env,
+  );
+  expect(failed.chat.active).toBe(false);
+  expect(failed.chat.liveReplies).toEqual([]);
+  expect(failed.chat.messages[1]?.delivery).toEqual({
+    status: "failed",
+    error: "Gateway unreachable",
+    requestId: "req-1",
+  });
+
+  // Attachment draft clear action resets without affecting other scopes.
+  const registry = AtomRegistry.make();
+  const draftAtom = openClawAttachmentDraft("scope-clear-test");
+  registry.set(draftAtom, {
+    kind: "add",
+    row: { id: "k1", name: "a.png", state: "uploading" },
+  });
+  expect(registry.get(draftAtom).length).toBe(1);
+  registry.set(draftAtom, { kind: "clear" });
+  expect(registry.get(draftAtom)).toEqual([]);
+  registry.dispose();
 });

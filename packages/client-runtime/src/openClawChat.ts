@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import type { projectBotDispatchBlock } from "@renaissancemind/shared/openClawComposer";
 import { deriveAvailableInstanceId } from "./providerInstanceIds.ts";
 import { Atom } from "effect/reactivity";
+import { deadlineAfter } from "./clock.ts";
 import {
   mergeOpenClawLiveActivity,
   isOpenClawIndependentChatKey,
@@ -11,6 +12,7 @@ import {
 import type {
   ChatAttachment,
   OpenClawAgentRef,
+  OpenClawChatMessage,
   OpenClawDirectoryAgent,
   OpenClawChat,
   OpenClawChatUpdate,
@@ -20,6 +22,7 @@ import type {
   ThreadId,
   OpenClawSessionRef,
 } from "@renaissancemind/contracts";
+import type { BotTimelineMessage } from "./openClawTranscript.ts";
 import type { ComposerDispatchMode } from "./state/composerDispatch.ts";
 import {
   isRecentSidebarActivity,
@@ -218,7 +221,8 @@ export const openClawChatViewOptions = Atom.family((_key: string) =>
 );
 type AttachmentChange =
   | { kind: "add" | "replace"; row: AttachmentChoice }
-  | { kind: "remove"; id: string };
+  | { kind: "remove"; id: string }
+  | { kind: "clear" };
 const emptyAttachmentDraft: readonly AttachmentChoice[] = [];
 const attachmentDrafts = Atom.make<ReadonlyMap<string, readonly AttachmentChoice[]>>(
   new Map(),
@@ -229,6 +233,13 @@ export const openClawAttachmentDraft = Atom.family((key: string) =>
     (ctx, change: AttachmentChange) => {
       const current = ctx.get(attachmentDrafts);
       const rows = current.get(key) ?? emptyAttachmentDraft;
+      if (change.kind === "clear") {
+        if (!rows.length) return;
+        const next = new Map(current);
+        next.delete(key);
+        ctx.set(attachmentDrafts, next);
+        return;
+      }
       if (
         change.kind !== "add" &&
         !rows.some((row) => row.id === (change.kind === "remove" ? change.id : change.row.id))
@@ -499,4 +510,426 @@ export function openClawEnvironmentLabel(
     (other) => other.environmentId !== host.environmentId && other.label === host.label,
   );
   return duplicate ? host.label + " · " + host.environmentId.slice(0, 6) : host.label;
+}
+
+export interface OpenClawHistoryState {
+  readonly sessionId: string | null;
+  readonly retainedMessages: readonly OpenClawChatMessage[];
+  readonly earlier: string | null;
+  readonly visitedCursors: readonly string[];
+}
+
+export interface OpenClawHistoryPage {
+  readonly sessionId: string | null;
+  readonly messages: readonly OpenClawChatMessage[];
+  readonly earlier: string | null;
+}
+
+export function overlayOpenClawLiveMessages(
+  retained: readonly OpenClawChatMessage[],
+  liveMessages: readonly OpenClawChatMessage[],
+): readonly OpenClawChatMessage[] {
+  if (retained.length === 0) return liveMessages;
+  if (liveMessages.length === 0) return retained;
+  const retainedIndexById = new Map(retained.map((message, index) => [message.id, index]));
+  for (let j = 0; j < liveMessages.length; j++) {
+    const k = retainedIndexById.get(liveMessages[j]!.id);
+    if (k !== undefined) {
+      const prefixEnd = Math.max(0, k - j);
+      return prefixEnd === 0 ? liveMessages : [...retained.slice(0, prefixEnd), ...liveMessages];
+    }
+  }
+  return [...retained, ...liveMessages];
+}
+
+export function mergeOpenClawChatHistory(
+  live: Pick<LiveChat, "sessionId" | "messages" | "earlier">,
+  history: OpenClawHistoryState | null | undefined,
+): {
+  readonly messages: readonly OpenClawChatMessage[];
+  readonly earlier: string | null;
+} {
+  if (!history || history.sessionId !== live.sessionId) {
+    return { messages: live.messages, earlier: live.earlier };
+  }
+  return {
+    messages: overlayOpenClawLiveMessages(history.retainedMessages, live.messages),
+    earlier: history.earlier,
+  };
+}
+
+export function prependOpenClawHistoryPage(
+  history: OpenClawHistoryState | null | undefined,
+  live: Pick<LiveChat, "sessionId" | "messages" | "earlier">,
+  cursor: string,
+  page: OpenClawHistoryPage,
+): { readonly state: OpenClawHistoryState | null; readonly added: number } {
+  if (page.sessionId !== live.sessionId) {
+    return { state: history ?? null, added: 0 };
+  }
+  const activeHistory = history?.sessionId === live.sessionId ? history : null;
+  const base = overlayOpenClawLiveMessages(activeHistory?.retainedMessages ?? [], live.messages);
+  const baseIds = new Set(base.map((message) => message.id));
+  const cut = page.messages.findIndex((message) => baseIds.has(message.id));
+  const prefix = cut < 0 ? page.messages : page.messages.slice(0, cut);
+  const retainedMessages = prefix.length > 0 ? [...prefix, ...base] : base;
+  const priorVisited = activeHistory?.visitedCursors ?? [];
+  const visitedCursors = priorVisited.includes(cursor) ? priorVisited : [...priorVisited, cursor];
+  const earlier =
+    page.earlier !== null && !visitedCursors.includes(page.earlier) ? page.earlier : null;
+  return {
+    state: {
+      sessionId: live.sessionId,
+      retainedMessages,
+      earlier,
+      visitedCursors,
+    },
+    added: prefix.length,
+  };
+}
+
+const OPENCLAW_EMPTY_PAGE_CONTINUATION_LIMIT = 5;
+const OPENCLAW_REPLY_LOOKUP_PAGE_LIMIT = 50;
+
+export async function loadOpenClawEarlierHistory(input: {
+  readonly history: OpenClawHistoryState | null | undefined;
+  readonly live: Pick<LiveChat, "sessionId" | "messages" | "earlier">;
+  readonly readPage: (cursor: string, signal?: AbortSignal) => Promise<OpenClawHistoryPage | null>;
+  readonly signal?: AbortSignal | undefined;
+}): Promise<
+  | { readonly status: "loaded"; readonly state: OpenClawHistoryState | null }
+  | { readonly status: "cancelled" }
+  | { readonly status: "failed" }
+> {
+  let current = input.history?.sessionId === input.live.sessionId ? input.history : null;
+  let cursor = current ? current.earlier : input.live.earlier;
+  if (!cursor) return { status: "loaded", state: current };
+  for (let hop = 0; hop < OPENCLAW_EMPTY_PAGE_CONTINUATION_LIMIT && cursor !== null; hop++) {
+    const page = await input.readPage(cursor, input.signal).catch((error: unknown) => {
+      if (input.signal?.aborted) return null;
+      throw error;
+    });
+    if (input.signal?.aborted) return { status: "cancelled" };
+    if (!page || page.sessionId !== input.live.sessionId) return { status: "failed" };
+    const merged = prependOpenClawHistoryPage(current, input.live, cursor, page);
+    current = merged.state;
+    if (merged.added > 0 || !current?.earlier) {
+      return { status: "loaded", state: current };
+    }
+    cursor = current.earlier;
+  }
+  return { status: "loaded", state: current };
+}
+
+export async function loadOpenClawHistoryUntilMessage(input: {
+  readonly targetSourceMessageId: string;
+  readonly history: OpenClawHistoryState | null | undefined;
+  readonly live: Pick<LiveChat, "sessionId" | "messages" | "earlier">;
+  readonly readPage: (cursor: string, signal?: AbortSignal) => Promise<OpenClawHistoryPage | null>;
+  readonly signal?: AbortSignal | undefined;
+}): Promise<
+  | { readonly status: "found"; readonly state: OpenClawHistoryState | null }
+  | { readonly status: "missing"; readonly state: OpenClawHistoryState | null }
+  | { readonly status: "cancelled" }
+> {
+  let current = input.history?.sessionId === input.live.sessionId ? input.history : null;
+  if (
+    mergeOpenClawChatHistory(input.live, current).messages.some(
+      (message) => message.sourceMessageId === input.targetSourceMessageId,
+    )
+  ) {
+    return { status: "found", state: current };
+  }
+  let cursor = current ? current.earlier : input.live.earlier;
+  for (let step = 0; step < OPENCLAW_REPLY_LOOKUP_PAGE_LIMIT && cursor !== null; step++) {
+    const page = await input.readPage(cursor, input.signal).catch((error: unknown) => {
+      if (input.signal?.aborted) return null;
+      throw error;
+    });
+    if (input.signal?.aborted) return { status: "cancelled" };
+    if (!page || page.sessionId !== input.live.sessionId) {
+      return { status: "missing", state: current };
+    }
+    const merged = prependOpenClawHistoryPage(current, input.live, cursor, page);
+    current = merged.state;
+    if (
+      page.messages.some((message) => message.sourceMessageId === input.targetSourceMessageId) ||
+      mergeOpenClawChatHistory(input.live, current).messages.some(
+        (message) => message.sourceMessageId === input.targetSourceMessageId,
+      )
+    ) {
+      return { status: "found", state: current };
+    }
+    cursor = current?.earlier ?? null;
+  }
+  return { status: "missing", state: current };
+}
+
+export interface OpenClawOptimisticSend {
+  readonly requestId: string;
+  readonly sessionId: string | null;
+  readonly kind: "message" | "outbox";
+  readonly submission: typeof OpenClawOperate.Type;
+  readonly text: string;
+  readonly attachments: readonly ChatAttachment[];
+  readonly reply?:
+    | {
+        readonly id: string;
+        readonly preview: string;
+        readonly author?: string | undefined;
+      }
+    | undefined;
+  readonly createdAt: number;
+  readonly baselineMessageIds: ReadonlySet<string>;
+  readonly baselinePendingIds: ReadonlySet<string>;
+  readonly status: "sending" | "sent" | "failed";
+  readonly runId: string | null;
+  readonly error: string | null;
+  readonly startsRun: boolean;
+}
+
+export function createOpenClawOptimisticSend(input: {
+  readonly requestId: string;
+  readonly sessionId: string | null;
+  readonly kind: "message" | "outbox";
+  readonly submission: typeof OpenClawOperate.Type;
+  readonly text: string;
+  readonly attachments: readonly ChatAttachment[];
+  readonly reply?:
+    | {
+        readonly id: string;
+        readonly preview: string;
+        readonly author?: string | undefined;
+      }
+    | undefined;
+  readonly baselineMessageIds: ReadonlySet<string>;
+  readonly baselinePendingIds: ReadonlySet<string>;
+  readonly startsRun: boolean;
+}): OpenClawOptimisticSend {
+  return {
+    ...input,
+    createdAt: deadlineAfter(0),
+    status: "sending",
+    runId: null,
+    error: null,
+  };
+}
+
+function normalizeOpenClawMessageText(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.length <= 32_000 ? trimmed : trimmed.slice(0, 31_999) + "…";
+}
+
+function openClawUserMessageBody(message: OpenClawChatMessage): string {
+  const parts = message.presentation?.kind === "content" ? message.presentation.parts : undefined;
+  return parts?.some((part) => part.type !== "text")
+    ? parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+    : message.text;
+}
+
+function openClawMessageHasMedia(message: OpenClawChatMessage): boolean {
+  return (
+    message.presentation?.kind === "content" &&
+    message.presentation.parts.some((part) => part.type !== "text")
+  );
+}
+
+function openClawOptimisticMessageMatches(
+  candidate: OpenClawChatMessage,
+  entry: OpenClawOptimisticSend,
+): boolean {
+  if (candidate.role !== "user" || candidate.origin || candidate.source) return false;
+  if (entry.runId !== null && candidate.runId !== undefined && candidate.runId === entry.runId) {
+    return true;
+  }
+  if (entry.reply && candidate.replyToId && candidate.replyToId !== entry.reply.id) {
+    return false;
+  }
+  const expectedText = normalizeOpenClawMessageText(entry.text);
+  const actualText = normalizeOpenClawMessageText(openClawUserMessageBody(candidate));
+  if (expectedText !== actualText) return false;
+  if (!expectedText && entry.attachments.length > 0) {
+    return openClawMessageHasMedia(candidate);
+  }
+  return true;
+}
+
+export interface PresentedOpenClawChat {
+  readonly chat: Omit<LiveChat, "messages" | "earlier"> & {
+    readonly messages: readonly BotTimelineMessage[];
+    readonly earlier: string | null;
+  };
+  readonly acknowledgedRequestIds: readonly string[];
+}
+
+export function presentOpenClawChat(
+  live: LiveChat,
+  history: OpenClawHistoryState | null | undefined,
+  optimisticSends: readonly OpenClawOptimisticSend[],
+  environmentId: EnvironmentId,
+): PresentedOpenClawChat {
+  const merged = mergeOpenClawChatHistory(live, history);
+  if (optimisticSends.length === 0) {
+    return {
+      chat: { ...live, messages: merged.messages, earlier: merged.earlier },
+      acknowledgedRequestIds: [],
+    };
+  }
+
+  const outboxIds = new Set((live.outbox ?? []).map((item) => item.id));
+  const claimedMessageIds = new Set<string>();
+  const claimedPendingIds = new Set<string>();
+  const acknowledgedRequestIds: string[] = [];
+  const optimisticMessages: BotTimelineMessage[] = [];
+  const optimisticOutbox: NonNullable<LiveChat["outbox"]>[number][] = [];
+  let optimisticRun: { readonly runId: string; readonly startedAt: number } | null = null;
+
+  const findMatchingLiveMessage = (entry: OpenClawOptimisticSend) => {
+    const match = live.messages.find(
+      (message) =>
+        !entry.baselineMessageIds.has(message.id) &&
+        !claimedMessageIds.has(message.id) &&
+        openClawOptimisticMessageMatches(message, entry),
+    );
+    if (match) {
+      claimedMessageIds.add(match.id);
+      return match;
+    }
+    const pending = (live.pendingInputs ?? []).find(
+      (item) =>
+        item.state === "queued" &&
+        !entry.baselinePendingIds.has(item.id) &&
+        !claimedPendingIds.has(item.id) &&
+        ((entry.runId !== null && item.runId === entry.runId) ||
+          (Boolean(entry.text.trim()) &&
+            normalizeOpenClawMessageText(item.text) === normalizeOpenClawMessageText(entry.text))),
+    );
+    if (pending) {
+      claimedPendingIds.add(pending.id);
+      return pending;
+    }
+    return null;
+  };
+
+  for (const entry of optimisticSends) {
+    if (entry.sessionId !== null && live.sessionId !== null && entry.sessionId !== live.sessionId) {
+      acknowledgedRequestIds.push(entry.requestId);
+      continue;
+    }
+
+    if (entry.kind === "outbox") {
+      if (outboxIds.has(entry.requestId) || findMatchingLiveMessage(entry) !== null) {
+        acknowledgedRequestIds.push(entry.requestId);
+        continue;
+      }
+      if (entry.status === "failed") {
+        optimisticMessages.push({
+          id: `optimistic:${entry.requestId}`,
+          role: "user",
+          at: entry.createdAt,
+          text: entry.text,
+          ...(entry.reply && {
+            replyToId: entry.reply.id,
+            replyPreview: entry.reply.preview,
+          }),
+          ...(entry.attachments.length > 0 && {
+            uploads: { environmentId, files: entry.attachments },
+          }),
+          delivery: {
+            status: "failed",
+            error: entry.error,
+            requestId: entry.requestId,
+          },
+        });
+      } else {
+        optimisticOutbox.push({
+          id: entry.requestId,
+          sessionId: entry.sessionId ?? live.sessionId ?? "",
+          text: entry.text,
+          revision: 0,
+          state: "sending",
+          attachments: entry.attachments,
+          ...(entry.reply && { replyToId: entry.reply.id }),
+        });
+      }
+      continue;
+    }
+
+    const matched = findMatchingLiveMessage(entry);
+    if (matched !== null) {
+      acknowledgedRequestIds.push(entry.requestId);
+      if (entry.startsRun && entry.status === "sending" && optimisticRun === null) {
+        optimisticRun = {
+          runId: entry.runId ?? `optimistic-run:${entry.requestId}`,
+          startedAt: entry.createdAt,
+        };
+      }
+      continue;
+    }
+
+    optimisticMessages.push({
+      id: `optimistic:${entry.requestId}`,
+      role: "user",
+      at: entry.createdAt,
+      text: entry.text,
+      ...(entry.reply && {
+        replyToId: entry.reply.id,
+        replyPreview: entry.reply.preview,
+      }),
+      ...(entry.attachments.length > 0 && {
+        uploads: { environmentId, files: entry.attachments },
+      }),
+      delivery:
+        entry.status === "failed"
+          ? {
+              status: "failed",
+              error: entry.error,
+              requestId: entry.requestId,
+            }
+          : { status: "sending" },
+    });
+
+    if (entry.startsRun && entry.status !== "failed" && optimisticRun === null) {
+      const runAlreadyPersisted =
+        entry.runId !== null &&
+        live.messages.some((m) => m.runId === entry.runId && m.role !== "user");
+      if (!runAlreadyPersisted) {
+        optimisticRun = {
+          runId: entry.runId ?? `optimistic-run:${entry.requestId}`,
+          startedAt: entry.createdAt,
+        };
+      }
+    }
+  }
+
+  const needsOptimisticLiveReply =
+    optimisticRun !== null && live.activeRunIds.length === 0 && live.liveReplies.length === 0;
+
+  return {
+    chat: {
+      ...live,
+      messages:
+        optimisticMessages.length > 0
+          ? [...merged.messages, ...optimisticMessages]
+          : merged.messages,
+      earlier: merged.earlier,
+      ...(optimisticOutbox.length > 0 && {
+        outbox: [...(live.outbox ?? []), ...optimisticOutbox],
+      }),
+      ...(needsOptimisticLiveReply && optimisticRun !== null
+        ? {
+            active: true,
+            activeRunIds: [optimisticRun.runId],
+            liveReplies: [
+              {
+                runId: optimisticRun.runId,
+                text: "",
+                startedAt: optimisticRun.startedAt,
+              },
+            ],
+          }
+        : {}),
+    },
+    acknowledgedRequestIds,
+  };
 }

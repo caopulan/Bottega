@@ -2,6 +2,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../../test/render";
 import { OpenClawTranscript } from "./OpenClawTranscript";
+import { useBotTranscriptScroll } from "./useBotTranscriptScroll";
+import { useRef, useState } from "react";
 import {
   EnvironmentId,
   ProjectId,
@@ -607,4 +609,154 @@ it("renders concurrent room Bots with live intermediate activity and per-Bot sto
   await expect.element(screen.getByText("Verifying timezone offsets")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Stop Reviewer" }));
   expect(stopped).toEqual(["reviewer"]);
+});
+
+it("auto-loads earlier bot history on scroll-up and preserves the visible message position without jumping", async () => {
+  const makeBatch = (start: number, end: number) =>
+    Array.from({ length: end - start + 1 }, (_, index) => {
+      const n = start + index;
+      return {
+        id: `msg-${n}`,
+        sourceMessageId: `src-${n}`,
+        role: (n % 2 === 0 ? "assistant" : "user") as "assistant" | "user",
+        at: n * 1000,
+        text: `Message number ${n} with enough vertical height to overflow the viewport cleanly.`,
+      };
+    });
+
+  let resolvePage: (() => void) | null = null;
+  let loadCalls = 0;
+
+  function Harness() {
+    const [messages, setMessages] = useState(() => makeBatch(11, 24));
+    const [hasMore, setHasMore] = useState(true);
+    const [loadingEarlier, setLoadingEarlier] = useState(false);
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+
+    const scroll = useBotTranscriptScroll({
+      scrollRef,
+      contentRef,
+      scopeKey: "bot-scroll-test",
+      hasData: true,
+      hasMore,
+      loadingEarlier,
+      historyError: null,
+      leadingItemId: messages[0]?.id ?? null,
+      onLoadEarlier: () => {
+        if (loadingEarlier || !hasMore) return;
+        loadCalls += 1;
+        setLoadingEarlier(true);
+        resolvePage = () => {
+          scroll.capturePrependAnchor();
+          setMessages((current) => [...makeBatch(1, 10), ...current]);
+          setHasMore(false);
+          setLoadingEarlier(false);
+        };
+      },
+    });
+
+    return (
+      <div data-scroll-to-end-visible={String(scroll.showScrollToEnd)}>
+        <div
+          ref={scrollRef}
+          data-testid="bot-scroll-viewport"
+          style={{ height: "220px", overflowY: "auto" }}
+          onScroll={scroll.onScroll}
+          onWheel={scroll.onWheel}
+        >
+          <div ref={contentRef} style={{ padding: "12px" }}>
+            {loadingEarlier ? <div style={{ height: "28px" }}>Loading…</div> : null}
+            <OpenClawTranscript messages={messages} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  await using screen = await render(<Harness />);
+  const viewport = screen.getByTestId("bot-scroll-viewport").element() as HTMLDivElement;
+
+  await vi.waitFor(() => {
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight + 100);
+    expect(viewport.scrollTop).toBeGreaterThan(50);
+  });
+
+  // Scroll upward near the top edge (even to scrollTop = 0, where browsers stop native overflow anchoring).
+  viewport.scrollTop = 0;
+  viewport.dispatchEvent(new Event("scroll", { bubbles: true }));
+
+  await vi.waitFor(() => {
+    expect(loadCalls).toBe(1);
+    expect(resolvePage).not.toBeNull();
+    expect(screen.container.querySelector("[data-scroll-to-end-visible='true']")).not.toBeNull();
+  });
+
+  const firstVisibleAnchor = screen.container.querySelector<HTMLElement>(
+    '[data-bot-anchor="msg-11"]',
+  );
+  expect(firstVisibleAnchor).not.toBeNull();
+  const offsetBefore =
+    firstVisibleAnchor!.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+
+  resolvePage!();
+
+  await expect.element(screen.getByText(/Message number 1 /)).toBeInTheDocument();
+  const offsetAfter =
+    firstVisibleAnchor!.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+  expect(Math.abs(offsetAfter - offsetBefore)).toBeLessThan(1.5);
+  expect(viewport.scrollTop).toBeGreaterThan(100);
+});
+
+it("renders optimistic sending/failed user bubbles with Retry and Dismiss and resolves cross-group quoteMessages", async () => {
+  const retried: string[] = [];
+  const dismissed: string[] = [];
+
+  await using screen = await render(
+    <OpenClawTranscript
+      quoteMessages={[
+        {
+          id: "earlier-group-msg",
+          sourceMessageId: "src-earlier",
+          role: "assistant",
+          senderLabel: "Planner",
+          at: 1000,
+          text: "Proposed migration checklist",
+        },
+      ]}
+      onRetryMessage={(id) => retried.push(id)}
+      onDismissMessage={(id) => dismissed.push(id)}
+      messages={[
+        {
+          id: "optimistic:req-1",
+          role: "user",
+          at: 2000,
+          text: "Looks good, proceeding now",
+          replyToId: "src-earlier",
+          delivery: { status: "sending" },
+        },
+        {
+          id: "optimistic:req-2",
+          role: "user",
+          at: 3000,
+          text: "Trigger deployment pipeline",
+          delivery: {
+            status: "failed",
+            error: "Gateway connection reset",
+            requestId: "req-2",
+          },
+        },
+      ]}
+    />,
+  );
+
+  await expect.element(screen.getByText("Looks good, proceeding now")).toBeVisible();
+  await expect.element(screen.getByText(/Proposed migration checklist/)).toBeVisible();
+  await expect.element(screen.getByText("Gateway connection reset")).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retried).toEqual(["req-2"]);
+
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(dismissed).toEqual(["req-2"]);
 });

@@ -29,6 +29,7 @@ import { createContext, use, useLayoutEffect, useRef, useState, type ComponentRe
 import { Pressable, ScrollView, View } from "react-native";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { Menu } from "../../../components/ui/Menu";
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
@@ -861,7 +862,10 @@ function UserMessageRow({
   const author = botMessageAuthorName(message, userLabel, botLabel || "OpenClaw");
   const source =
     message.origin?.kind === "t3-session" && !hideSourceLinks ? message.origin.thread : null;
-  const canReply = Boolean(!message.streaming && options.onReply && message.sourceMessageId);
+  const delivery = message.delivery;
+  const canReply = Boolean(
+    !delivery && !message.streaming && options.onReply && message.sourceMessageId,
+  );
   const register = (node: ComponentRef<typeof View> | null) =>
     node && viewport && message.sourceMessageId
       ? viewport.message(message.sourceMessageId, node)
@@ -912,7 +916,29 @@ function UserMessageRow({
         </View>
       </UserMessageBubble>
       {source ? <SourceSessionAction thread={source} onOpen={openSource} /> : null}
-      {!message.streaming ? (
+      {delivery?.status === "failed" ? (
+        <View className="flex-row flex-wrap items-center justify-end gap-1.5 pt-0.5">
+          <AppText numberOfLines={2} className="max-w-64 text-xs text-danger-foreground">
+            {delivery.error || gt("Failed")}
+          </AppText>
+          {options.onRetryMessage ? (
+            <Button
+              size="compact"
+              tone="secondary"
+              label={gt("Retry")}
+              onPress={() => options.onRetryMessage?.(delivery.requestId)}
+            />
+          ) : null}
+          {options.onDismissMessage ? (
+            <Button
+              size="compact"
+              tone="text"
+              label={gt("Dismiss")}
+              onPress={() => options.onDismissMessage?.(delivery.requestId)}
+            />
+          ) : null}
+        </View>
+      ) : !message.streaming ? (
         <MessageActionRow
           text={message.text}
           time={time}
@@ -922,7 +948,7 @@ function UserMessageRow({
         />
       ) : null}
     </View>,
-    !message.streaming,
+    !message.streaming && !delivery,
     message.text,
     gt("Reply"),
     gt("Copy message"),
@@ -1186,8 +1212,9 @@ export function OpenClawTranscript({
     }
   }, [options.focusMessageId, messages, viewport]);
 
+  const quotePool = options.quoteMessages ?? messages;
   const sources = new Map(
-    messages.filter((row) => row.sourceMessageId).map((row) => [row.sourceMessageId!, row]),
+    quotePool.filter((row) => row.sourceMessageId).map((row) => [row.sourceMessageId!, row]),
   );
   const items = openClawConversationTurns(
     timelineWithLiveReplies(messages, liveReplies, options.activeRunIds),

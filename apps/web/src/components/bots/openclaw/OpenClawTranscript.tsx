@@ -36,11 +36,13 @@ import {
   MessagesSquareIcon,
   PaperclipIcon,
   ReplyIcon,
+  RotateCcwIcon,
   SquareIcon,
   TargetIcon,
   TerminalIcon,
   WebhookIcon,
   WrenchIcon,
+  XIcon,
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useNowSecond } from "~/hooks/useNowSecond";
@@ -725,7 +727,10 @@ function EventNotice({
     </span>
   );
   return (
-    <article className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/75 bg-card/90 shadow-2xs">
+    <article
+      data-bot-anchor={message.id}
+      className="@container w-full min-w-0 overflow-hidden rounded-xl border border-border/75 bg-card/90 shadow-2xs"
+    >
       <MessageAuthorHeading>
         {[showType ? view.label : null, view.sender].filter(Boolean).join(" · ")}
       </MessageAuthorHeading>
@@ -810,8 +815,11 @@ function UserMessageRow({
   const source =
     message.origin?.kind === "t3-session" && !hideSourceLinks ? message.origin.thread : null;
 
+  const delivery = message.delivery;
+
   return (
     <div
+      data-bot-anchor={message.id}
       data-bot-source={message.sourceMessageId}
       className={cn(
         "group/timeline-row flex min-w-0 flex-col items-end gap-1 rounded-2xl transition-colors",
@@ -821,7 +829,12 @@ function UserMessageRow({
       {message.senderLabel ? (
         <span className="px-1 text-2xs font-medium text-muted-foreground">{author}</span>
       ) : null}
-      <UserMessageBubble className="rounded-tr-md shadow-2xs">
+      <UserMessageBubble
+        className={cn(
+          "rounded-tr-md shadow-2xs",
+          delivery?.status === "failed" && "ring-1 ring-destructive/50",
+        )}
+      >
         <MessageAuthorHeading>{author}</MessageAuthorHeading>
         {message.replyToId ? (
           <EmbeddedQuoteCard
@@ -842,17 +855,51 @@ function UserMessageRow({
           attachmentTarget={attachmentTarget}
         />
       </UserMessageBubble>
-      <MessageActionsBar
-        text={message.text}
-        createdAt={createdAt}
-        timestampFormat={timestampFormat}
-        author={author}
-        align="end"
-        onReply={
-          options.onReply && message.sourceMessageId ? () => options.onReply?.(message) : undefined
-        }
-        trailing={source ? <SourceSessionLink thread={source} /> : undefined}
-      />
+      {delivery?.status === "failed" ? (
+        <div
+          role="alert"
+          className="flex min-h-6 flex-wrap items-center justify-end gap-1.5 text-xs text-destructive"
+        >
+          <AlertCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="max-w-80 truncate">{delivery.error || gt("Failed")}</span>
+          {options.onRetryMessage ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() => options.onRetryMessage?.(delivery.requestId)}
+            >
+              <RotateCcwIcon />
+              {gt("Retry")}
+            </Button>
+          ) : null}
+          {options.onDismissMessage ? (
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt("Dismiss")}
+              onClick={() => options.onDismissMessage?.(delivery.requestId)}
+            >
+              <XIcon />
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <MessageActionsBar
+          text={message.text}
+          createdAt={createdAt}
+          timestampFormat={timestampFormat}
+          author={author}
+          align="end"
+          onReply={
+            !delivery && options.onReply && message.sourceMessageId
+              ? () => options.onReply?.(message)
+              : undefined
+          }
+          trailing={source ? <SourceSessionLink thread={source} /> : undefined}
+        />
+      )}
     </div>
   );
 }
@@ -927,6 +974,7 @@ function BotTurnRow({
 
   return (
     <div
+      data-bot-anchor={primary.id}
       data-bot-source={primary.sourceMessageId ?? turn.sourceMessageIds[0]}
       className={cn(
         "group/timeline-row grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-2.5 rounded-2xl transition-colors",
@@ -1022,7 +1070,12 @@ function BotTurnRow({
                 ? segment.message.sourceMessageId
                 : undefined;
             return (
-              <div key={segment.message.id} data-bot-source={distinctSourceId} className="min-w-0">
+              <div
+                key={segment.message.id}
+                data-bot-anchor={segment.message.id}
+                data-bot-source={distinctSourceId}
+                className="min-w-0"
+              >
                 <MessageContent
                   parts={segment.view.parts}
                   role="assistant"
@@ -1103,10 +1156,19 @@ export function OpenClawTranscript({
   const highlightTimer = useRef<number | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
+  const quotePool = options.quoteMessages ?? messages;
   const sources = new Map(
-    messages.filter((row) => row.sourceMessageId).map((row) => [row.sourceMessageId!, row]),
+    quotePool.filter((row) => row.sourceMessageId).map((row) => [row.sourceMessageId!, row]),
   );
   const focused = useRef<string | null>(null);
+
+  const flashHighlight = (id: string) => {
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
+    setHighlightedId(id);
+    highlightTimer.current = window.setTimeout(() => {
+      setHighlightedId((current) => (current === id ? null : current));
+    }, 2200);
+  };
 
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- cancel pending highlight timeout when the transcript unmounts
   useEffect(
@@ -1132,14 +1194,6 @@ export function OpenClawTranscript({
       row.scrollIntoView({ block: "center", behavior: "instant" });
     }
   }, [options.focusMessageId, messages]);
-
-  const flashHighlight = (id: string) => {
-    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
-    setHighlightedId(id);
-    highlightTimer.current = window.setTimeout(() => {
-      setHighlightedId((current) => (current === id ? null : current));
-    }, 2200);
-  };
 
   const reveal = (id: string) => {
     const node = root.current?.querySelector<HTMLElement>(
@@ -1170,27 +1224,28 @@ export function OpenClawTranscript({
           const { message, view } = item;
           const createdAt = message.at > 0 ? new Date(message.at).toJSON() : null;
           return (
-            <TimelineSystemDivider
-              key={message.id}
-              label={view.title}
-              detail={
-                <>
-                  {view.detail}
-                  {createdAt && (
-                    <span className="ml-1 text-muted-foreground">
-                      {" · "}
-                      <TimelineRowTimestamp
-                        alwaysVisible
-                        createdAt={createdAt}
-                        timestampFormat={timestampFormat}
-                      />
-                    </span>
-                  )}
-                </>
-              }
-              wrapDetail
-              tone={view.failed ? "danger" : "neutral"}
-            />
+            <div key={message.id} data-bot-anchor={message.id} className="min-w-0">
+              <TimelineSystemDivider
+                label={view.title}
+                detail={
+                  <>
+                    {view.detail}
+                    {createdAt && (
+                      <span className="ml-1 text-muted-foreground">
+                        {" · "}
+                        <TimelineRowTimestamp
+                          alwaysVisible
+                          createdAt={createdAt}
+                          timestampFormat={timestampFormat}
+                        />
+                      </span>
+                    )}
+                  </>
+                }
+                wrapDetail
+                tone={view.failed ? "danger" : "neutral"}
+              />
+            </div>
           );
         }
         if (item.kind === "event") {
