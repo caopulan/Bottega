@@ -4,7 +4,11 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
-import { AVAILABLE_CONNECTION_STATE, PrimaryConnectionTarget } from "../connection/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  ConnectionTransientError,
+  PrimaryConnectionTarget,
+} from "../connection/model.ts";
 import {
   createEnvironmentPresentationAtoms,
   createEnvironmentSummaryAtoms,
@@ -88,6 +92,70 @@ describe("environment summary subscriptions", () => {
       expect(h.registry.get(h.environmentIdsAtom)).toEqual([]);
       expect(h.registry.get(h.identitiesAtom)).toEqual([]);
       expect(h.registry.get(h.environmentsAtom)).toEqual([]);
+    } finally {
+      stop();
+      h.registry.dispose();
+    }
+  });
+
+  it("retains an existing Bot list during reconnect without reporting the host online", () => {
+    const h = harness();
+    const stop = h.registry.mount(h.botSidebarEnvironmentIdsAtom);
+    const visible = () => h.registry.get(h.botSidebarEnvironmentIdsAtom);
+    const bots = {
+      ...config(),
+      openClawBots: true,
+      settings: { ...config().settings, botsEnabled: true },
+    };
+    const phase = (phase: "connected" | "backoff" | "connecting" | "blocked" | "offline") =>
+      h.registry.set(h.state, AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase }));
+    try {
+      h.registry.set(h.configs(FIRST), bots);
+      phase("connecting");
+      expect(visible()).toEqual([]);
+      phase("connected");
+      expect(visible()).toEqual([FIRST]);
+      phase("offline");
+      expect(visible()).toEqual([FIRST]);
+      phase("backoff");
+      expect(h.registry.get(h.connectedEnvironmentIdsAtom)).toEqual([]);
+      expect(visible()).toEqual([FIRST]);
+      h.registry.set(h.configs(SECOND), bots);
+      phase("connecting");
+      expect(visible()).toEqual([FIRST]);
+      h.registry.set(h.configs(FIRST), config());
+      expect(visible()).toEqual([]);
+      phase("connected");
+      expect(visible()).toEqual([SECOND]);
+      h.registry.set(
+        h.state,
+        AsyncResult.success({
+          ...AVAILABLE_CONNECTION_STATE,
+          phase: "backoff",
+          lastFailure: new ConnectionTransientError({
+            reason: "approval-pending",
+            detail: "Waiting for approval.",
+          }),
+        }),
+      );
+      expect(visible()).toEqual([]);
+      phase("connected");
+      expect(visible()).toEqual([SECOND]);
+      phase("blocked");
+      expect(visible()).toEqual([]);
+      phase("connecting");
+      expect(visible()).toEqual([]);
+      phase("connected");
+      expect(visible()).toEqual([SECOND]);
+      h.registry.set(h.catalog, {
+        isReady: true,
+        entries: new Map([[SECOND, { ...entry(SECOND), enabled: false }]]),
+      });
+      expect(visible()).toEqual([]);
+      h.registry.set(h.catalog, { isReady: true, entries: new Map([[SECOND, entry(SECOND)]]) });
+      expect(visible()).toEqual([SECOND]);
+      h.registry.set(h.catalog, { isReady: true, entries: new Map([[FIRST, entry(FIRST)]]) });
+      expect(visible()).toEqual([]);
     } finally {
       stop();
       h.registry.dispose();

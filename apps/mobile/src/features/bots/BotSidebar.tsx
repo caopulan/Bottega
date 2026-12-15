@@ -1,16 +1,18 @@
 import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
-import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contracts";
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
-import { useServerConfigs } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
-import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import {
+  botSidebarEnvironmentIdsAtom,
+  connectedEnvironmentIdsAtom,
+} from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
@@ -18,28 +20,34 @@ import { CollaborationDirectoryRows } from "./collaboration/CollaborationDirecto
 import { OpenClawDirectoryRows } from "./openclaw/OpenClawDirectoryRows";
 import { OpenClawBotMenu } from "./OpenClawBotMenu";
 
-function GatewayStatus({ env }: { env: EnvironmentId }) {
+function GatewayStatus({
+  env,
+  status,
+}: {
+  env: EnvironmentId;
+  status: "offline" | "connecting" | "connected";
+}) {
   const gt = useGT();
   const { data } = useEnvironmentQuery(
     serverEnvironment.openClawDirectory({ environmentId: env, input: {} }),
   );
-  if (!data) return null;
+  const state = status === "connected" ? (data?.state ?? "connecting") : status;
   const label = {
     ready: gt("Connected"),
     pairing: gt("Device approval required"),
     offline: gt("Offline"),
     connecting: gt("Connecting…"),
     unconfigured: gt("Not connected"),
-  }[data.state];
+  }[state];
   return (
     <View
       accessible
       accessibilityLabel={label}
       className={cn(
         "size-2 rounded-full",
-        data.state === "ready"
+        state === "ready"
           ? "bg-success"
-          : data.state === "pairing"
+          : state === "pairing"
             ? "bg-warning"
             : "bg-foreground-muted",
       )}
@@ -56,17 +64,23 @@ export function BotSidebar({
 }) {
   const gt = useGT();
   const connected = useAtomValue(connectedEnvironmentIdsAtom);
-  const configs = useServerConfigs();
-  const ids = connected.filter((id) => offersOpenClawBots(configs.get(id)));
+  const ids = useAtomValue(botSidebarEnvironmentIdsAtom);
   const { environments } = useEnvironments();
   const routeEnvironment = useNavigationState((state) => {
     const params = state.routes[state.index]?.params;
     return params && "environmentId" in params ? params.environmentId : null;
   });
-  const env = ids.find((id) => id === routeEnvironment) ?? ids[0];
+  const env =
+    ids.find((id) => id === routeEnvironment) ?? ids.find((id) => connected.includes(id)) ?? ids[0];
   const [open, setOpen] = useState(true);
   const selectTab = useSelectWorkspaceTab();
   if (!env) return null;
+  const online = connected.includes(env);
+  const status = online
+    ? "connected"
+    : environments.find((entry) => entry.environmentId === env)?.connection.phase === "offline"
+      ? "offline"
+      : "connecting";
   const muted = sidebar ? "text-drawer-foreground-muted" : "text-foreground-muted";
   return (
     <View
@@ -98,17 +112,24 @@ export function BotSidebar({
           className="min-h-11 flex-1 flex-row items-center gap-2"
         >
           <AppText className={cn("text-xs font-t3-semibold", muted)}>{gt("Bots")}</AppText>
-          <GatewayStatus env={env} />
+          <GatewayStatus env={env} status={status} />
         </Pressable>
-        <OpenClawBotMenu env={env} sidebar={sidebar} />
+        {online && <OpenClawBotMenu env={env} sidebar={sidebar} />}
       </View>
       {(open || !!search.trim()) &&
         ids.map((id) => {
+          const live = connected.includes(id);
           const host = environments.find((entry) => entry.environmentId === id);
           const label =
             ids.length > 1 && host ? openClawEnvironmentLabel(host, environments) : undefined;
           return (
-            <View key={id} className="gap-0.5 px-2">
+            <View
+              key={id}
+              className={cn("gap-0.5 px-2", !live && "opacity-50")}
+              pointerEvents={live ? "auto" : "none"}
+              accessibilityElementsHidden={!live}
+              importantForAccessibility={live ? "auto" : "no-hide-descendants"}
+            >
               <OpenClawDirectoryRows
                 env={id}
                 query={search}

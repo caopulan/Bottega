@@ -336,8 +336,12 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const observer = yield* EnvironmentRpcSubscriptionObserver;
+      const directory =
+        tag === WS_METHODS.openClawDirectory || tag === WS_METHODS.collaborationDirectory;
       const openingSession =
-        options?.includeOpeningSession === true ? supervisor.openingSession : undefined;
+        directory || options?.includeOpeningSession === true
+          ? supervisor.openingSession
+          : undefined;
       const readSession = () =>
         openingSession === undefined
           ? SubscriptionRef.get(supervisor.session)
@@ -508,7 +512,21 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                     }),
                   ),
                 );
-              return subscribeToSession();
+              const stream = subscribeToSession();
+              if (!directory || openingSession === undefined) return stream;
+              // Both directories take empty input. Request them alongside config, but never
+              // expose data or an error from a route that loses during identity validation.
+              const published = SubscriptionRef.changes(supervisor.session).pipe(
+                Stream.filter((current) => Option.getOrNull(current) === session),
+                Stream.runHead,
+                Effect.asVoid,
+              );
+              return stream.pipe(
+                Stream.onFirst(() => published),
+                Stream.tapCause((cause) =>
+                  Cause.hasInterruptsOnly(cause) ? Effect.void : published,
+                ),
+              );
             },
           }),
         ),

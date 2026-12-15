@@ -278,6 +278,58 @@ describe("environment RPC", () => {
     }),
   );
 
+  it.effect("starts Bot directories during sync but publishes only the winning session", () =>
+    Effect.gen(function* () {
+      const { activeSession, supervisor } = yield* makeHarness();
+      const openingSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+        Option.none(),
+      );
+      const calls = yield* Queue.unbounded<string>();
+      const observed = yield* Queue.unbounded<string>();
+      const directory = (id: string) => {
+        const source = (method: string) => {
+          Queue.offerUnsafe(calls, `${id}:${method}`);
+          if (id === "losing" && method === "rooms")
+            return Stream.fail(new Error("Rejected route."));
+          return Stream.make({ detail: id, channel: { detail: id } }).pipe(
+            Stream.concat(Stream.never),
+          );
+        };
+        return session({
+          [WS_METHODS.openClawDirectory]: () => source("bots"),
+          [WS_METHODS.collaborationDirectory]: () => source("rooms"),
+        } as unknown as WsRpcProtocolClient);
+      };
+      const losing = directory("losing");
+      const winning = directory("winning");
+      const fiber = yield* Stream.merge(
+        subscribe(WS_METHODS.openClawDirectory, {}).pipe(Stream.map((value) => value.detail)),
+        subscribe(WS_METHODS.collaborationDirectory, {}).pipe(
+          Stream.map((value) => value.channel.detail),
+        ),
+      ).pipe(
+        Stream.runForEach((value) => Queue.offer(observed, String(value))),
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, {
+          ...supervisor,
+          openingSession,
+        }),
+        Effect.forkChild,
+      );
+
+      yield* SubscriptionRef.set(openingSession, Option.some(losing));
+      expect((yield* Queue.takeN(calls, 2)).toSorted()).toEqual(["losing:bots", "losing:rooms"]);
+      expect(yield* Queue.size(observed)).toBe(0);
+      yield* SubscriptionRef.set(openingSession, Option.some(winning));
+      expect((yield* Queue.takeN(calls, 2)).toSorted()).toEqual(["winning:bots", "winning:rooms"]);
+      expect(yield* Queue.size(observed)).toBe(0);
+      yield* SubscriptionRef.set(activeSession, Option.some(winning));
+      yield* SubscriptionRef.set(openingSession, Option.none());
+      expect(yield* Queue.takeN(observed, 2)).toEqual(["winning", "winning"]);
+      yield* Fiber.interrupt(fiber);
+      expect(yield* Queue.size(calls)).toBe(0);
+    }),
+  );
+
   it.effect("keeps durable subscriptions alive when a failed opening route closes its client", () =>
     Effect.gen(function* () {
       const subscriptions: string[] = [];

@@ -1,5 +1,6 @@
 import type { MarkedText } from "../errors/translatable.ts";
 import {
+  offersOpenClawBots,
   resolveEnvironmentMachineKind,
   type EnvironmentMachineKind,
   type EnvironmentId,
@@ -358,6 +359,26 @@ export function createEnvironmentSummaryAtoms(input: {
       ? previous
       : next;
   });
+  const botSidebarEnvironmentIdsAtom = Atom.make((get) => {
+    // The expanded session list loses its subscription as soon as its row unmounts.
+    const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentId>>());
+    const next = get(environmentIdsAtom).filter((id) => {
+      const host = get(input.presentationAtom(id));
+      if (!host?.entry.enabled || !offersOpenClawBots(host.serverConfig)) return false;
+      const { phase, awaitingApproval } = host.connection;
+      if (phase === "connected") return true;
+      return (
+        !awaitingApproval &&
+        (phase === "connecting" || phase === "reconnecting" || phase === "offline") &&
+        previous?.includes(id) === true
+      );
+    });
+    return previous !== null &&
+      previous.length === next.length &&
+      next.every((id, index) => id === previous[index])
+      ? previous
+      : next;
+  }).pipe(Atom.withLabel("bot-sidebar-environments"));
   const machineByIdAtom = Atom.make((get) => {
     const next = new Map(
       get(environmentIdsAtom).map(
@@ -391,6 +412,7 @@ export function createEnvironmentSummaryAtoms(input: {
   return {
     environmentIdsAtom,
     connectedEnvironmentIdsAtom,
+    botSidebarEnvironmentIdsAtom,
     identitiesAtom,
     environmentsAtom,
     machineByIdAtom,
