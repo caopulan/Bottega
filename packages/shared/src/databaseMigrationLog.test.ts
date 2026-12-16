@@ -12,6 +12,7 @@ describe("databaseMigrationProgress", () => {
     ["", null],
     [START, null],
     [`${STEP} (2 of 7)\n  progress: 2 of 7\n`, { current: 2, total: 7 }],
+    [`${STEP} (2 of 7, long step)\n  progress: 2 of 7\n`, { current: 2, total: 7, long: true }],
     [`${STEP} (2 of 7`, null],
     [`${STEP} (8 of 7)\n`, null],
     [`${STEP} progress="1 of 7"\n${STEP} progress="2 of 7"`, { current: 2, total: 7 }],

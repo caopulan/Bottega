@@ -1106,24 +1106,27 @@ const make = Effect.gen(function* () {
 
   // Closing the session makes the desktop destroy its webview, which drops an unload still in
   // progress, and `runBeforeUnload` resolves before it runs. So wait for the page's `pagehide`.
-  const unloadDesktopPage = async (page: Page) => {
+  // A CDP binding, not `exposeFunction`: Playwright creates that one's disposable under the page,
+  // and when the desktop destroys the webview first, the orphaned create throws uncaught.
+  const unloadDesktopPage = async ({ page, cdp }: ServerTab) => {
     const unloaded = Promise.withResolvers<void>();
     const timeout = setTimeout(unloaded.resolve, PAGE_CLOSE_GRACE_MS);
     const binding = `__t3PreviewUnloaded${NodeCrypto.randomUUID().replaceAll("-", "")}`;
+    const onBinding = ({ name }: { name: string }) => {
+      if (name === binding) unloaded.resolve();
+    };
+    cdp.on("Runtime.bindingCalled", onBinding);
     void (async () => {
-      await page.exposeFunction(binding, unloaded.resolve);
-      await page.evaluate((name) => {
-        const target = globalThis as unknown as {
-          addEventListener: (type: string, listener: () => void) => void;
-        };
-        target.addEventListener("pagehide", () =>
-          Reflect.apply(Reflect.get(target, name), target, []),
-        );
-      }, binding);
+      await cdp.send("Runtime.addBinding", { name: binding });
+      const { exceptionDetails } = await cdp.send("Runtime.evaluate", {
+        expression: `addEventListener("pagehide", () => ${binding}(""))`,
+      });
+      if (exceptionDetails) throw new Error(exceptionDetails.text);
       await page.close({ runBeforeUnload: true });
     })().catch(unloaded.resolve);
     await unloaded.promise;
     clearTimeout(timeout);
+    cdp.off("Runtime.bindingCalled", onBinding);
   };
 
   const unloadingTabs = new WeakMap<ServerTab, Promise<void>>();
@@ -1153,31 +1156,31 @@ const make = Effect.gen(function* () {
         },
         { concurrency: "unbounded" },
       );
-      yield* Effect.promise(() =>
-        Promise.all(
-          snapshots.map((snapshot) => {
-            const key = tabKey(snapshot.threadId, snapshot.tabId);
-            const tab = tabs.get(key);
-            if (!tab) {
-              const opening = pendingTabs.get(key);
-              if (!opening) return;
-              closedPendingTabs.add(key);
-              if (!opening.promise) return;
-              const settled = Promise.withResolvers<void>();
-              const timeout = setTimeout(settled.resolve, PAGE_CLOSE_GRACE_MS);
-              void opening.promise.finally(settled.resolve).catch(constVoid);
-              return settled.promise.finally(() => clearTimeout(timeout));
-            }
-            void tab.control.close().catch(constVoid);
-            if (!tab.desktop || tab.dialog !== null) return;
-            const pending = unloadingTabs.get(tab);
-            if (pending) return pending;
-            tab.closing = true;
-            const unloading = unloadDesktopPage(tab.page);
-            unloadingTabs.set(tab, unloading);
-            return unloading;
-          }),
-        ),
+      yield* Effect.forEach(
+        snapshots.map((snapshot) => {
+          const key = tabKey(snapshot.threadId, snapshot.tabId);
+          const tab = tabs.get(key);
+          if (!tab) {
+            const opening = pendingTabs.get(key);
+            if (!opening) return;
+            closedPendingTabs.add(key);
+            if (!opening.promise) return;
+            const settled = Promise.withResolvers<void>();
+            const timeout = setTimeout(settled.resolve, PAGE_CLOSE_GRACE_MS);
+            void opening.promise.finally(settled.resolve).catch(constVoid);
+            return settled.promise.finally(() => clearTimeout(timeout));
+          }
+          void tab.control.close().catch(constVoid);
+          if (!tab.desktop || tab.dialog !== null) return;
+          const pending = unloadingTabs.get(tab);
+          if (pending) return pending;
+          tab.closing = true;
+          const unloading = unloadDesktopPage(tab);
+          unloadingTabs.set(tab, unloading);
+          return unloading;
+        }),
+        (closing) => (closing === undefined ? Effect.void : Effect.promise(() => closing)),
+        { concurrency: "unbounded", discard: true },
       );
     }),
   );
@@ -1565,7 +1568,7 @@ const make = Effect.gen(function* () {
     if (closedPendingTabs.delete(key)) {
       if (desktop) {
         tab.closing = true;
-        await unloadDesktopPage(page).catch(constVoid);
+        await unloadDesktopPage(tab).catch(constVoid);
       }
       await control.close().catch(constVoid);
       throw new ServerBrowserTabNotFoundError({ threadId: tab.threadId, tabId: tab.tabId });

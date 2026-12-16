@@ -165,4 +165,16 @@ describe("pdfFindMatchRuns", () => {
     expect(pdfFindMatchRuns(["a b", "c"], "")).toEqual([false, false]);
     expect(pdfFindMatchRuns(["a b", "c"], "zzz")).toEqual([false, false]);
   });
+
+  it("joins Chinese and Japanese words wrapped across lines without a space", () => {
+    expect(pdfFindIncludes("季度\n报告", "季度报告")).toBe(true);
+    expect(pdfFindIncludes("四半期\nレポート", "四半期レポート")).toBe(true);
+    expect(pdfFindIncludes("季度 报告", "季度报告")).toBe(false);
+    expect(pdfFindMatchRuns(["前文", "季度", "\n", "报告"], "季度报告")).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
 });

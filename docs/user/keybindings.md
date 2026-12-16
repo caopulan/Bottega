@@ -196,6 +196,9 @@ shortcut; assign one in **Settings → Keybindings**.
 `thread.regenerateTitle` generates a new title for the focused thread, like
 **Regenerate title** in the thread menu. It has no default shortcut.
 
+`thread.toggleRead` marks the focused thread's latest result read or unread. It has no
+default shortcut; assign one in **Settings → Keybindings**.
+
 `thread.undo` (`mod+z` by default) reverses the actions shown in the notice at the
 bottom of the sidebar, such as unpin, settle, snooze, archive, or discarding a
 draft. Consecutive
@@ -206,6 +209,12 @@ field gets its own undo back. Terminals always keep their native shortcut.
 
 `navigation.back` (`mod+[` by default) and `navigation.forward` (`mod+]`) move
 through the pages you have visited, like a browser's back and forward buttons.
+
+`thread.recent.next` (`ctrl+tab`) and `thread.recent.previous` (`ctrl+shift+tab`) switch
+between recently used threads in this window. A quick press returns to the previous thread;
+hold `Ctrl` to see the list, press `Tab` to move, and release to open (`Escape` cancels). On
+by default in the desktop app only, because browsers reserve `Ctrl+Tab`; in a browser, bind
+another `Ctrl` shortcut. A binding without `Ctrl` switches straight to the previous thread.
 
 `chat.new` may ask you to choose a project when there is more than one.
 `chat.newLocal` skips that chooser. Both use your

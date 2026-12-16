@@ -30,6 +30,9 @@ client ID cannot connect.
 
 ## Get the MCP URL
 
+On a headless host, run `bottega mcp url` to print the running server's MCP
+endpoint (or `bottega mcp url --json` for JSON output).
+
 In **Settings → Environments**, open a saved environment's menu and choose
 **Copy MCP URL**. The URL is the environment's address followed by `/mcp`, for
 example:
