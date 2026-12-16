@@ -280,8 +280,207 @@ async function ensureCompiledMacHelper(stateDir: string): Promise<string> {
 
 interface RunningHelper {
   readonly port: number;
+  readonly helperPid: number | null;
   readonly token: string;
   readonly child: NodeChildProcess.ChildProcess;
+}
+
+function resolveAppBundleFromBinary(binaryPath: string): string | null {
+  const macosDir = NodePath.dirname(binaryPath);
+  const contentsDir = NodePath.dirname(macosDir);
+  const appDir = NodePath.dirname(contentsDir);
+  if (
+    NodePath.basename(macosDir) === "MacOS" &&
+    NodePath.basename(contentsDir) === "Contents" &&
+    appDir.endsWith(".app")
+  ) {
+    return appDir;
+  }
+  return null;
+}
+
+function parseReadyLine(
+  output: string,
+): { readonly port: number; readonly pid: number | null } | null {
+  const match = /BOTTEGA_SURFACE_HOST_READY port=(\d+)(?: pid=(\d+))?/.exec(output);
+  if (!match?.[1]) return null;
+  return {
+    port: Number(match[1]),
+    pid: match[2] ? Number(match[2]) : null,
+  };
+}
+
+async function spawnDirectHelper(binaryPath: string, token: string): Promise<RunningHelper> {
+  const child = NodeChildProcess.spawn(binaryPath, [], {
+    env: {
+      ...process.env,
+      BOTTEGA_SURFACE_HOST_TOKEN: token,
+      BOTTEGA_SURFACE_HOST_PORT: "0",
+      BOTTEGA_SURFACE_PARENT_PID: String(process.pid),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const ready = await new Promise<{ readonly port: number; readonly pid: number | null }>(
+    (resolve, reject) => {
+      let stderr = "";
+      let stdoutBuf = "";
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`Surface host helper timed out during startup. ${stderr}`));
+      }, 15_000);
+
+      child.stdout?.on("data", (chunk: Buffer) => {
+        stdoutBuf += chunk.toString("utf8");
+        const parsed = parseReadyLine(stdoutBuf);
+        if (parsed) {
+          clearTimeout(timer);
+          resolve(parsed);
+        }
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString("utf8");
+      });
+      child.once("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.once("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Surface host exited early (code ${code}): ${stderr}`));
+      });
+    },
+  );
+
+  return {
+    port: ready.port,
+    helperPid: ready.pid ?? child.pid ?? null,
+    token,
+    child,
+  };
+}
+
+// LaunchServices attributes macOS TCC Screen Recording and Accessibility prompts to
+// Bottega Surface Host.app itself even when the Bottega server runs under sshd or a terminal.
+async function spawnLaunchServicesHelper(
+  appDir: string,
+  stateDir: string,
+  token: string,
+): Promise<RunningHelper> {
+  const runDir = NodePath.join(stateDir, "tools", "surface-host-macos", "run");
+  await NodeFS.promises.mkdir(runDir, { recursive: true });
+  const nonce = NodeCrypto.randomBytes(6).toString("hex");
+  const outPath = NodePath.join(runDir, `ready-${nonce}.out`);
+  const errPath = NodePath.join(runDir, `ready-${nonce}.err`);
+  await NodeFS.promises.writeFile(outPath, "", "utf8");
+  await NodeFS.promises.writeFile(errPath, "", "utf8");
+
+  const cleanupFiles = () => {
+    void NodeFS.promises.unlink(outPath).catch(() => undefined);
+    void NodeFS.promises.unlink(errPath).catch(() => undefined);
+  };
+
+  const child = NodeChildProcess.spawn(
+    "/usr/bin/open",
+    [
+      "-n",
+      "-g",
+      "-W",
+      "--stdout",
+      outPath,
+      "--stderr",
+      errPath,
+      "--env",
+      `BOTTEGA_SURFACE_HOST_TOKEN=${token}`,
+      "--env",
+      "BOTTEGA_SURFACE_HOST_PORT=0",
+      "--env",
+      `BOTTEGA_SURFACE_PARENT_PID=${String(process.pid)}`,
+      "-a",
+      appDir,
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
+
+  try {
+    const ready = await new Promise<{ readonly port: number; readonly pid: number | null }>(
+      (resolve, reject) => {
+        let openStderr = "";
+        let settled = false;
+
+        const finish = (
+          fn: () => void,
+          timer: ReturnType<typeof setTimeout>,
+          poller: ReturnType<typeof setInterval>,
+        ) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearInterval(poller);
+          fn();
+        };
+
+        const poller = setInterval(() => {
+          void NodeFS.promises
+            .readFile(outPath, "utf8")
+            .then((text) => {
+              const parsed = parseReadyLine(text);
+              if (parsed) {
+                finish(() => resolve(parsed), timer, poller);
+              }
+            })
+            .catch(() => undefined);
+        }, 60);
+
+        const timer = setTimeout(() => {
+          finish(
+            () => {
+              child.kill("SIGKILL");
+              reject(new Error(`LaunchServices surface host timed out. ${openStderr}`));
+            },
+            timer,
+            poller,
+          );
+        }, 15_000);
+
+        child.stderr?.on("data", (chunk: Buffer) => {
+          openStderr += chunk.toString("utf8");
+        });
+        child.once("error", (err) => {
+          finish(() => reject(err), timer, poller);
+        });
+        child.once("exit", (code) => {
+          void NodeFS.promises
+            .readFile(errPath, "utf8")
+            .catch(() => "")
+            .then((helperErr) => {
+              finish(
+                () =>
+                  reject(
+                    new Error(
+                      `LaunchServices open exited early (code ${code}): ${openStderr} ${helperErr}`.trim(),
+                    ),
+                  ),
+                timer,
+                poller,
+              );
+            });
+        });
+      },
+    );
+
+    cleanupFiles();
+    child.once("exit", cleanupFiles);
+    return {
+      port: ready.port,
+      helperPid: ready.pid,
+      token,
+      child,
+    };
+  } catch (err) {
+    cleanupFiles();
+    throw err;
+  }
 }
 
 function targetQueryParams(
@@ -333,8 +532,15 @@ export const layer = Layer.effect(
       const current = running;
       running = null;
       starting = null;
-      if (current && !current.child.killed) {
-        current.child.kill("SIGTERM");
+      if (current) {
+        if (current.helperPid !== null && current.helperPid > 0) {
+          try {
+            process.kill(current.helperPid, "SIGTERM");
+          } catch {}
+        }
+        if (!current.child.killed) {
+          current.child.kill("SIGTERM");
+        }
       }
     };
 
@@ -362,47 +568,14 @@ export const layer = Layer.effect(
       const promise = (async () => {
         const binaryPath = await ensureCompiledMacHelper(config.stateDir);
         const token = NodeCrypto.randomBytes(32).toString("hex");
-        const child = NodeChildProcess.spawn(binaryPath, [], {
-          env: {
-            ...process.env,
-            BOTTEGA_SURFACE_HOST_TOKEN: token,
-            BOTTEGA_SURFACE_HOST_PORT: "0",
-            BOTTEGA_SURFACE_PARENT_PID: String(process.pid),
-          },
-          stdio: ["ignore", "pipe", "pipe"],
-        });
+        const appBundlePath = resolveAppBundleFromBinary(binaryPath);
+        const started = appBundlePath
+          ? await spawnLaunchServicesHelper(appBundlePath, config.stateDir, token).catch(() =>
+              spawnDirectHelper(binaryPath, token),
+            )
+          : await spawnDirectHelper(binaryPath, token);
 
-        const port = await new Promise<number>((resolve, reject) => {
-          let stderr = "";
-          let stdoutBuf = "";
-          const timer = setTimeout(() => {
-            child.kill("SIGKILL");
-            reject(new Error(`Surface host helper timed out during startup. ${stderr}`));
-          }, 15_000);
-
-          child.stdout?.on("data", (chunk: Buffer) => {
-            stdoutBuf += chunk.toString("utf8");
-            const match = /BOTTEGA_SURFACE_HOST_READY port=(\d+)/.exec(stdoutBuf);
-            if (match?.[1]) {
-              clearTimeout(timer);
-              resolve(Number(match[1]));
-            }
-          });
-          child.stderr?.on("data", (chunk: Buffer) => {
-            stderr += chunk.toString("utf8");
-          });
-          child.once("error", (err) => {
-            clearTimeout(timer);
-            reject(err);
-          });
-          child.once("exit", (code) => {
-            clearTimeout(timer);
-            reject(new Error(`Surface host exited early (code ${code}): ${stderr}`));
-          });
-        });
-
-        const started: RunningHelper = { port, token, child };
-        child.once("exit", () => {
+        started.child.once("exit", () => {
           if (running === started) running = null;
         });
         running = started;

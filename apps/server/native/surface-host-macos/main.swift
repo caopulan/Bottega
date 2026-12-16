@@ -24,7 +24,8 @@ final class SurfaceHostAppDelegate: NSObject, NSApplicationDelegate {
                 self?.updatePrivacyStatusItem(activeCount: count)
             }
             srv.start { actualPort in
-                FileHandle.standardOutput.write(Data("BOTTEGA_SURFACE_HOST_READY port=\(actualPort)\n".utf8))
+                let readyLine = "BOTTEGA_SURFACE_HOST_READY port=\(actualPort) pid=\(getpid())\n"
+                FileHandle.standardOutput.write(Data(readyLine.utf8))
             }
             self.server = srv
         } catch {
