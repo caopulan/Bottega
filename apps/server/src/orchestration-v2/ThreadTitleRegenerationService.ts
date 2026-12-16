@@ -56,6 +56,8 @@ type Outcome =
   | { readonly status: "failed"; readonly message: string };
 
 const MAX_FAILURE_MESSAGE_LENGTH = 300;
+// Bounds all initial-title attempts; runners otherwise wait minutes each, keeping the shimmer on.
+const INITIAL_TITLE_TIMEOUT = "45 seconds";
 const isTextGenerationError = Schema.is(TextGenerationError);
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 
@@ -241,6 +243,21 @@ const make = Effect.gen(function* () {
         times: input.kind.type === "initial" ? 2 : 0,
         schedule: Schedule.exponential("2 seconds"),
       }),
+      (effect) =>
+        input.kind.type === "initial"
+          ? effect.pipe(
+              Effect.timeoutOrElse({
+                duration: INITIAL_TITLE_TIMEOUT,
+                orElse: () =>
+                  Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateThreadTitle",
+                      detail: "Thread title generation timed out.",
+                    }),
+                  ),
+              }),
+            )
+          : effect,
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.interrupt

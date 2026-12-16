@@ -17,16 +17,21 @@ import {
   resolveGroupVisualMetadata,
   type ProjectGroup,
 } from "@renaissancemind/client-runtime/state/project-grouping";
-import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
+import {
+  type EnvironmentProject,
+  shellSnapshotSequence,
+} from "@renaissancemind/client-runtime/state/shell";
 import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { projectEnvironment } from "../../state/projects";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects } from "../../state/entities";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentShell } from "../../state/shell";
+import { environmentThreadShells } from "../../state/threads";
 import {
   clearComposerDraft,
   composerDraftsAtom,
@@ -156,7 +161,6 @@ function ProjectOverviewContent(props: {
   });
   const [draftName, setDraftName] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const threads = useThreadShells();
   const allProjects = useProjects();
   const customGroups = buildCustomProjectGroups(allProjects);
   const allMembers = props.group.members.map((member) => member.project);
@@ -277,6 +281,7 @@ function ProjectOverviewContent(props: {
   const removeMembers = (members: readonly EnvironmentProject[]) => {
     if (!checkRemovalAccess(members) || !startRemoval()) return;
     const projectKey = props.projectKey;
+    const threads = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
     const plan = planProjectRemoval(
       {
         members: members.map((member) => ({
@@ -290,6 +295,10 @@ function ProjectOverviewContent(props: {
         displayName,
         threads,
         unloadedThreadCount: readUnloadedThreadCount(members, threads),
+        snapshotSequence: (environmentId) =>
+          shellSnapshotSequence(
+            appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),
+          ),
       },
       m,
     );
@@ -307,7 +316,11 @@ function ProjectOverviewContent(props: {
             if (!checkRemovalAccess([member])) return;
             const result = await deleteProject({
               environmentId: member.environmentId,
-              input: { projectId: member.id, force: true },
+              input: {
+                projectId: member.id,
+                force: true,
+                ...plan.confirmedThreads(member),
+              },
             });
             if (result._tag === "Failure") {
               if (!isAtomCommandInterrupted(result)) {

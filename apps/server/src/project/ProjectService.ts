@@ -5,6 +5,7 @@ import {
   type SyncPolicy,
   type ExternalSyncGroupId,
   CommandId,
+  isListedThreadLineage,
   type OrchestrationProjectShell,
   PROJECT_IMAGE_ICON_MAX_DATA_URL_LENGTH,
   PROJECT_TRACKED_FOLDERS_MAX,
@@ -94,6 +95,8 @@ export interface ProjectDeleteInput {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly force?: boolean;
+  readonly expectedThreadIds?: ReadonlyArray<ThreadId>;
+  readonly snapshotSequence?: number;
 }
 
 export interface ProjectCustomGroupSetInput {
@@ -1218,6 +1221,28 @@ export const make = Effect.gen(function* () {
     );
     if (projectThreads.length > 0 && input.force !== true) {
       return yield* new ProjectNotEmptyError({ projectId });
+    }
+    // A thread the client did not list was either counted unloaded at its snapshot or changed since.
+    // Subagent and side-chat threads are left out: clients neither hold nor count them.
+    if (input.expectedThreadIds !== undefined && input.snapshotSequence !== undefined) {
+      const expected = new Set(input.expectedThreadIds);
+      for (const thread of snapshot.threads) {
+        if (expected.has(thread.id) || !isListedThreadLineage(thread.lineage)) continue;
+        const sequence = yield* eventSink
+          .latestSequence({ threadId: thread.id })
+          .pipe(
+            Effect.mapError(
+              (cause) => new ProjectOperationError({ operation: "list-threads", projectId, cause }),
+            ),
+          );
+        if (sequence > input.snapshotSequence) {
+          return yield* new ProjectInvalidError({
+            projectId,
+            detail:
+              "The project has new threads since removal was confirmed. Review them and try again.",
+          });
+        }
+      }
     }
     // Delete children durably before the project so a failed cascade can be retried.
     yield* Effect.forEach(

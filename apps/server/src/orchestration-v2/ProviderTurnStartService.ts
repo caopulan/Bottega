@@ -1653,6 +1653,16 @@ export const layer: Layer.Layer<
           const history = yield* projectionStore.getTurnStartHistory(input.threadId);
           const boundary = contextBoundaryOrdinal({ runs: projection.runs, turnItems: history });
           const from = Math.max(1, boundary);
+          const includedRunIds = new Set<OrchestrationV2Run["id"]>();
+          for (const source of projection.runs) {
+            if (
+              source.ordinal >= boundary &&
+              source.ordinal < run.ordinal &&
+              source.status !== "rolled_back"
+            ) {
+              includedRunIds.add(source.id);
+            }
+          }
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
             targetRunId: run.id,
@@ -1672,15 +1682,7 @@ export const layer: Layer.Layer<
                   )
                 : []),
               ...history.filter((item) =>
-                item.runId === null
-                  ? boundary === 0
-                  : projection.runs.some(
-                      (source) =>
-                        source.id === item.runId &&
-                        source.ordinal >= boundary &&
-                        source.ordinal < run.ordinal &&
-                        source.status !== "rolled_back",
-                    ),
+                item.runId === null ? boundary === 0 : includedRunIds.has(item.runId),
               ),
             ],
             createdAt,
