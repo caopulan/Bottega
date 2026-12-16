@@ -6295,5 +6295,10 @@
   "ad208e3e32c85029": "Hide all",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "920e5e1ecc65d131": "Queue",
+  "f16732ca84ce9294": "Waits for the current turn to finish, then starts a new turn.",
+  "db372ca1745275fa": "Steer or start",
+  "f176841f32adda9c": "Steers the current turn when it can take new input. Otherwise works like Queue, which starts a new turn when the thread is idle.",
+  "7f62a49b219003ce": "Delivery"
 }

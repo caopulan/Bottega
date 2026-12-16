@@ -229,6 +229,11 @@ export interface EffectOutboxV2Shape {
   readonly get: (
     effectId: string,
   ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
+  /** With a message id, only the steers that deliver that message. */
+  readonly listUnsettledSteerEffectIds: (
+    threadId: ThreadId,
+    messageId?: MessageId,
+  ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
@@ -529,6 +534,26 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             Effect.mapError(
               (cause) =>
                 new EffectOutboxError({ operation: "has-unsettled-checkpoint-capture", cause }),
+            ),
+          ),
+      ),
+      listUnsettledSteerEffectIds: Effect.fn("EffectOutbox.listUnsettledSteerEffectIds")(
+        (threadId, messageId) =>
+          sql<{ readonly effect_id: string }>`
+            SELECT effect_id
+            FROM orchestration_v2_effect_outbox
+            WHERE thread_id = ${threadId}
+              AND status IN ('pending', 'running')
+              AND effect_type = 'provider-turn.steer'
+              ${messageId === undefined ? sql`` : sql`AND json_extract(payload_json, '$.messageId') = ${messageId}`}
+            ORDER BY created_at ASC, effect_id ASC
+          `,
+        (effect) =>
+          effect.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.map((rows) => rows.map(({ effect_id }) => effect_id)),
+            Effect.mapError(
+              (cause) => new EffectOutboxError({ operation: "list-unsettled-steers", cause }),
             ),
           ),
       ),

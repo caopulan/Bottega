@@ -180,6 +180,7 @@ import Migration0159 from "./Migrations/159_OpenClawThreadNotifications.ts";
 import Migration0160 from "./Migrations/160_DropCommandReceiptSequenceIndex.ts";
 import Migration0161 from "./Migrations/161_StripStoredToolOutputImageBytes.ts";
 import Migration0162 from "./Migrations/162_ScheduledTaskGateScript.ts";
+import Migration0163 from "./Migrations/163_ScheduledTaskSendMode.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -344,6 +345,7 @@ const migrationEntries = [
   [160, "DropCommandReceiptSequenceIndex", Migration0160],
   [161, "StripStoredToolOutputImageBytes", Migration0161],
   [162, "ScheduledTaskGateScript", Migration0162],
+  [163, "ScheduledTaskSendMode", Migration0163],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

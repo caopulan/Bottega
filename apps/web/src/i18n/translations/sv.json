@@ -13843,5 +13843,11 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "920e5e1ecc65d131": "Köa",
+  "f16732ca84ce9294": "Väntar tills den aktuella omgången är klar och startar sedan en ny omgång.",
+  "db372ca1745275fa": "Styr om eller starta",
+  "f176841f32adda9c": "Styr om den aktuella omgången när den kan ta emot ny inmatning. Annars fungerar det som ”Köa”, som startar en ny omgång när tråden är inaktiv.",
+  "fbc459a7d34b4986": "I kö",
+  "7f62a49b219003ce": "Leverans"
 }

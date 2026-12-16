@@ -13845,5 +13845,11 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "920e5e1ecc65d131": "Queue",
+  "f16732ca84ce9294": "Waits for the current turn to finish, then starts a new turn.",
+  "db372ca1745275fa": "Steer or start",
+  "f176841f32adda9c": "Steers the current turn when it can take new input. Otherwise works like Queue, which starts a new turn when the thread is idle.",
+  "fbc459a7d34b4986": "Queued",
+  "7f62a49b219003ce": "Delivery"
 }

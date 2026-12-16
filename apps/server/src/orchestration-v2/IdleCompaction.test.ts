@@ -549,6 +549,7 @@ describe("IdleCompactionService", () => {
               enabled: true,
               schedule: { type: "interval", everyMs: test.nextRunInMs },
               projectId: data.thread.projectId,
+              sendMode: "queue",
               threadId,
               threadMode: "threadMode" in test ? test.threadMode : "continue",
               workspaceStrategy: { type: "root" },
