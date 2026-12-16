@@ -423,6 +423,8 @@ export async function openSurfaceWindow(input: {
   if (child) {
     openedWebChildWindows.set(key, child);
     child.focus();
+  } else {
+    window.location.assign(routePath);
   }
 }
 
