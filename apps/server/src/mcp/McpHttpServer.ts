@@ -23,6 +23,7 @@ import {
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
+  RemoteSurfaceError,
   type RunId,
   RuntimeMode,
   OrchestrationV2LinkedSender,
@@ -36,6 +37,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as SurfaceService from "../surfaces/SurfaceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -114,6 +116,12 @@ import {
   DeviceScreenshotToolkit,
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
+import * as SurfaceHandlers from "./toolkits/surfaces/handlers.ts";
+import {
+  RemoteAppInspectTool,
+  SurfaceInspectToolkit,
+  SurfaceStandardToolkit,
+} from "./toolkits/surfaces/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import * as PrivatePushService from "../privatePush/PrivatePushService.ts";
 import { NotificationToolkit } from "./toolkits/message/notificationTools.ts";
@@ -1032,6 +1040,32 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
 
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
+const isRemoteSurfaceError = Schema.is(RemoteSurfaceError);
+
+const registerSurfaceInspect = Effect.fn("McpHttpServer.registerSurfaceInspect")(function* () {
+  const surfaces = yield* SurfaceService.SurfaceService;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const built = yield* decodeAsAdvertised(SurfaceInspectToolkit);
+  yield* registerImageTool(
+    RemoteAppInspectTool,
+    (payload) =>
+      built
+        .handle("remote_app_inspect", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(SurfaceService.SurfaceService, surfaces),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      ),
+    "inspect",
+    (error) => {
+      if (isRemoteSurfaceError(error) || isOrchestratorMcpFailure(error)) {
+        return error.message;
+      }
+      return parameterValidationMessage(error) ?? "Remote surface inspect failed.";
+    },
+  );
+});
 
 const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(function* () {
   const htmlRender = yield* HtmlRender.HtmlRender;
@@ -1545,6 +1579,21 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+const layerSurfaceStandardToolkitRegistration = toolkitRegistration(
+  SurfaceStandardToolkit,
+  SurfaceHandlers.layerStandard,
+);
+
+const layerSurfaceInspectRegistration = imageToolRegistration(
+  registerSurfaceInspect(),
+  SurfaceHandlers.layerInspect,
+);
+
+export const layerSurfaceToolkit = Layer.mergeAll(
+  layerSurfaceStandardToolkitRegistration,
+  layerSurfaceInspectRegistration,
+);
+
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`
  * around `callTool` as the auth middleware does for each /mcp request.
@@ -1591,6 +1640,7 @@ export const layerTools = Layer.mergeAll(
   layerPullRequestsToolkit,
   layerIssuesToolkit,
   layerDeviceToolkit,
+  layerSurfaceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
   layerNotificationToolkit,

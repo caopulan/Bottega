@@ -96,6 +96,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { openRemoteSurfaceLauncher } from "../state/remoteSurfaces";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -2190,6 +2191,34 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  const remoteSurfaceEnvId = activeThread?.environmentId ?? primaryEnvironmentId;
+  if (remoteSurfaceEnvId) {
+    actionItems.push({
+      kind: "action",
+      value: "action:remote-surface-open",
+      searchTerms: [
+        "remote app",
+        "remote screen",
+        "screen share",
+        "remote desktop",
+        "wechat",
+        "relay",
+        "surface",
+        "linked machine",
+      ],
+      title: gt("Open Remote App or Screen…"),
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openRemoteSurfaceLauncher({
+          environmentId: remoteSurfaceEnvId,
+          threadRef: activeThread
+            ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+            : null,
+        });
       },
     });
   }

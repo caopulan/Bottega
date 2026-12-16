@@ -41,6 +41,7 @@ import type { threadPullRequestPanelTarget } from "../pullRequest/pullRequestDet
 import { readLoadedDeviceState } from "../../state/device";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { openDeviceSetupDialog } from "./ChatOverlayHosts";
+import { openRemoteSurfaceLauncher } from "../../state/remoteSurfaces";
 import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
@@ -190,6 +191,14 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().open(activeThreadRef, "device");
   };
   const addDeviceSurfaceStable = useStableCallback(addDeviceSurface);
+  const addRemoteSurface = () => {
+    if (!activeThreadRef) return;
+    openRemoteSurfaceLauncher({
+      environmentId: activeThreadRef.environmentId,
+      threadRef: activeThreadRef,
+    });
+  };
+  const addRemoteSurfaceStable = useStableCallback(addRemoteSurface);
   const openFileSurface = (relativePath: string) => {
     if (!activeThreadRef || !activeProject) return;
     useRightPanelStore.getState().openFile(activeThreadRef, relativePath);
@@ -360,6 +369,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     shortcuts,
     activateRightPanelSurfaceStable,
     addDeviceSurfaceStable,
+    addRemoteSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,
     addPullRequestSurfaceStable,

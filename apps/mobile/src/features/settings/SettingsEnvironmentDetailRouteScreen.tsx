@@ -7,6 +7,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
   type EnvironmentId,
   type ServerProvider,
 } from "@renaissancemind/contracts";
@@ -30,6 +31,8 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentPresentations } from "../../state/presentation";
+import { useEnvironmentQuery } from "../../state/query";
+import { remoteSurfaceEnvironment } from "../../state/remoteSurfaces";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -379,6 +382,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     />
                   ) : null}
                 </SettingsSection>
+                {capabilities?.remoteSurfaces ? (
+                  <RemoteSurfaceEnvironmentSection
+                    environmentId={environmentId}
+                    connected={connected}
+                    canRead={canRead}
+                    onOpenLauncher={() =>
+                      navigation.navigate("RemoteSurface", {
+                        environmentId: String(environmentId),
+                      })
+                    }
+                  />
+                ) : null}
                 <SettingsSection title={gt("Providers")}>
                   <SettingsActionRow
                     icon="arrow.clockwise"
@@ -486,5 +501,86 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
         )}
       </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+function RemoteSurfaceEnvironmentSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly connected: boolean;
+  readonly canRead: boolean;
+  readonly onOpenLauncher: () => void;
+}) {
+  const gt = useGT();
+  const canConfigure = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const state = useEnvironmentQuery(
+    props.connected && props.canRead
+      ? remoteSurfaceEnvironment.state({ environmentId: props.environmentId, input: {} })
+      : null,
+  );
+  const configure = useAtomCommand(remoteSurfaceEnvironment.configure);
+  const [saving, setSaving] = useState(false);
+
+  const policy = state.data?.policy;
+  const activeSessions = (state.data?.sessions ?? []).filter(
+    (session) => session.status !== "ended" && session.status !== "failed",
+  );
+
+  const updatePolicy = async (patch: Parameters<typeof configure>[0]["input"]) => {
+    if (!canConfigure || saving) return;
+    setSaving(true);
+    await configure({ environmentId: props.environmentId, input: patch });
+    setSaving(false);
+  };
+
+  return (
+    <SettingsSection title={gt("Remote Apps & Screen")}>
+      <SettingsActionRow
+        icon="desktopcomputer"
+        label={gt("Open Remote App or Screen…")}
+        disabled={!props.connected || !props.canRead || policy?.enabled === false}
+        onPress={props.onOpenLauncher}
+      />
+      {policy ? (
+        <>
+          <SettingsSwitchRow
+            icon="eye"
+            label={gt("Enable Remote Apps & Screen")}
+            subtitle={gt(
+              "Stream and control desktop apps and displays across connected and linked machines.",
+            )}
+            disabled={!canConfigure || saving}
+            value={policy.enabled}
+            onValueChange={(enabled) => void updatePolicy({ enabled })}
+          />
+          <SettingsSwitchRow
+            icon="robot"
+            label={gt("Allow AI to inspect open surfaces")}
+            subtitle={gt(
+              "Agents can capture screenshots and redacted accessibility nodes on open sessions.",
+            )}
+            disabled={!canConfigure || saving || !policy.enabled}
+            value={policy.allowAgentInspect}
+            onValueChange={(allowAgentInspect) => void updatePolicy({ allowAgentInspect })}
+          />
+          <SettingsSwitchRow
+            icon="keyboard"
+            label={gt("Allow AI to control open surfaces")}
+            subtitle={gt("Agents can click and type when no human is actively controlling.")}
+            disabled={!canConfigure || saving || !policy.enabled}
+            value={policy.allowAgentAct}
+            onValueChange={(allowAgentAct) => void updatePolicy({ allowAgentAct })}
+          />
+          {activeSessions.length > 0 ? (
+            <SettingsActionRow
+              icon="stop.fill"
+              label={gt("Stop all active sessions ({count})", { count: activeSessions.length })}
+              disabled={!canConfigure || saving}
+              loading={saving}
+              onPress={() => void updatePolicy({ stopAllSessions: true })}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </SettingsSection>
   );
 }

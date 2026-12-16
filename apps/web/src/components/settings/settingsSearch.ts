@@ -1515,6 +1515,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
+    id: "remote-surfaces",
+    title: msg("Remote Apps & Screen"),
+    to: "/settings/connections",
+    targetId: "remote-surfaces",
+    searchTerms: [
+      msg(
+        "remote app screen desktop relay stream window display screen recording accessibility allowlist",
+      ),
+    ],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",

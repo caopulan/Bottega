@@ -1,0 +1,577 @@
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Native helper build and child supervision use Node child_process and crypto hashes on the host OS.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+import * as HostProcess from "@renaissancemind/shared/HostProcess";
+
+import {
+  type ExecutionEnvironmentPlatformOs,
+  type RemoteSurfaceAction,
+  type RemoteSurfaceAppSummary,
+  type RemoteSurfaceAxNode,
+  type RemoteSurfaceDisplaySummary,
+  type RemoteSurfaceInputMode,
+  type RemoteSurfacePermissionKind,
+  type RemoteSurfacePermissionState,
+  type RemoteSurfaceTarget,
+  RemoteSurfaceUnavailableError,
+  type RemoteSurfaceWindowSummary,
+} from "@renaissancemind/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientRequest } from "effect/http";
+
+import * as ServerConfig from "../config.ts";
+
+const isUnavailableError = Schema.is(RemoteSurfaceUnavailableError);
+
+export interface SurfaceHostCatalogData {
+  readonly permissions: RemoteSurfacePermissionState;
+  readonly apps: ReadonlyArray<RemoteSurfaceAppSummary>;
+  readonly windows: ReadonlyArray<RemoteSurfaceWindowSummary>;
+  readonly displays: ReadonlyArray<RemoteSurfaceDisplaySummary>;
+}
+
+export interface SurfaceHostSnapshotData {
+  readonly width: number;
+  readonly height: number;
+  readonly pngBase64: string | null;
+  readonly windowTitle: string;
+  readonly truncated: boolean;
+  readonly nodes: ReadonlyArray<RemoteSurfaceAxNode>;
+}
+
+export interface SurfaceHostEndpoint {
+  readonly httpOrigin: string;
+  readonly wsOrigin: string;
+  readonly token: string;
+}
+
+export class SurfaceHost extends Context.Service<
+  SurfaceHost,
+  {
+    readonly hostPlatform: ExecutionEnvironmentPlatformOs;
+    readonly supported: boolean;
+    readonly unavailableReason: string | undefined;
+    readonly permissions: Effect.Effect<
+      RemoteSurfacePermissionState,
+      RemoteSurfaceUnavailableError
+    >;
+    readonly requestPermission: (
+      permission: RemoteSurfacePermissionKind,
+    ) => Effect.Effect<void, RemoteSurfaceUnavailableError>;
+    readonly catalog: (options?: {
+      readonly query?: string | undefined;
+      readonly includeInstalled?: boolean | undefined;
+      readonly includeIcons?: boolean | undefined;
+    }) => Effect.Effect<SurfaceHostCatalogData, RemoteSurfaceUnavailableError>;
+    readonly launchApp: (
+      appIdOrName: string,
+    ) => Effect.Effect<
+      { readonly appId: string; readonly name: string },
+      RemoteSurfaceUnavailableError
+    >;
+    readonly snapshot: (input: {
+      readonly target: RemoteSurfaceTarget;
+      readonly activeWindowId?: string | null | undefined;
+      readonly includeImage: boolean;
+      readonly includeAccessibility: boolean;
+    }) => Effect.Effect<SurfaceHostSnapshotData, RemoteSurfaceUnavailableError>;
+    readonly act: (input: {
+      readonly target: RemoteSurfaceTarget;
+      readonly activeWindowId?: string | null | undefined;
+      readonly inputMode: RemoteSurfaceInputMode;
+      readonly action: RemoteSurfaceAction;
+    }) => Effect.Effect<
+      { readonly ok: boolean; readonly appliedMode: "ax" | "hid" | "directed" },
+      RemoteSurfaceUnavailableError
+    >;
+    readonly writeClipboard: (input: {
+      readonly target: RemoteSurfaceTarget;
+      readonly activeWindowId?: string | null | undefined;
+      readonly inputMode: RemoteSurfaceInputMode;
+      readonly text?: string | undefined;
+      readonly pngBase64?: string | undefined;
+      readonly filePaths?: ReadonlyArray<string> | undefined;
+      readonly triggerPaste: boolean;
+    }) => Effect.Effect<boolean, RemoteSurfaceUnavailableError>;
+    readonly stopAllStreams: Effect.Effect<void>;
+    readonly endpoint: Effect.Effect<SurfaceHostEndpoint, RemoteSurfaceUnavailableError>;
+  }
+>()("bottega/surfaces/MacSurfaceHost/SurfaceHost") {}
+
+const SWIFT_SOURCE_FILES = [
+  "Models.swift",
+  "Encoder.swift",
+  "Catalog.swift",
+  "CaptureSession.swift",
+  "InputBridge.swift",
+  "Server.swift",
+  "main.swift",
+] as const;
+
+const HELPER_BUNDLE_ID = "com.bottega.surface-host";
+const HELPER_APP_NAME = "Bottega Surface Host.app";
+const HELPER_BIN_NAME = "BottegaSurfaceHost";
+
+const INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>${HELPER_BUNDLE_ID}</string>
+  <key>CFBundleName</key>
+  <string>Bottega Surface Host</string>
+  <key>CFBundleDisplayName</key>
+  <string>Bottega Surface Host</string>
+  <key>CFBundleExecutable</key>
+  <string>${HELPER_BIN_NAME}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+`;
+
+function resolveNativeSourceDir(): string | null {
+  const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+  const candidates = [
+    NodePath.resolve(here, "../../native/surface-host-macos"),
+    NodePath.resolve(here, "../native/surface-host-macos"),
+    NodePath.resolve(process.cwd(), "apps/server/native/surface-host-macos"),
+  ];
+  for (const dir of candidates) {
+    if (NodeFS.existsSync(NodePath.join(dir, "main.swift"))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+function resolvePrebuiltBinary(): string | null {
+  const envBin = process.env.BOTTEGA_SURFACE_HOST_BIN?.trim();
+  if (envBin && NodeFS.existsSync(envBin)) return envBin;
+  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  if (resourcesPath) {
+    const packaged = NodePath.join(
+      resourcesPath,
+      HELPER_APP_NAME,
+      "Contents",
+      "MacOS",
+      HELPER_BIN_NAME,
+    );
+    if (NodeFS.existsSync(packaged)) return packaged;
+  }
+  return null;
+}
+
+async function ensureCompiledMacHelper(stateDir: string): Promise<string> {
+  const prebuilt = resolvePrebuiltBinary();
+  if (prebuilt) return prebuilt;
+
+  const sourceDir = resolveNativeSourceDir();
+  if (!sourceDir) {
+    throw new Error("Native macOS surface host sources were not found.");
+  }
+
+  const hash = NodeCrypto.createHash("sha256");
+  hash.update(INFO_PLIST);
+  const sourcePaths: string[] = [];
+  for (const name of SWIFT_SOURCE_FILES) {
+    const full = NodePath.join(sourceDir, name);
+    sourcePaths.push(full);
+    hash.update(name);
+    hash.update(await NodeFS.promises.readFile(full));
+  }
+  const digest = hash.digest("hex").slice(0, 16);
+
+  const installRoot = NodePath.join(stateDir, "tools", "surface-host-macos", "current");
+  const appDir = NodePath.join(installRoot, HELPER_APP_NAME);
+  const contentsDir = NodePath.join(appDir, "Contents");
+  const macosDir = NodePath.join(contentsDir, "MacOS");
+  const binaryPath = NodePath.join(macosDir, HELPER_BIN_NAME);
+  const sentinelPath = NodePath.join(installRoot, ".source-digest");
+
+  try {
+    const existingDigest = (await NodeFS.promises.readFile(sentinelPath, "utf8")).trim();
+    if (existingDigest === digest && NodeFS.existsSync(binaryPath)) {
+      return binaryPath;
+    }
+  } catch {}
+
+  await NodeFS.promises.mkdir(macosDir, { recursive: true });
+  await NodeFS.promises.writeFile(NodePath.join(contentsDir, "Info.plist"), INFO_PLIST, "utf8");
+
+  const tempBinary = `${binaryPath}.tmp-${process.pid}`;
+  await new Promise<void>((resolve, reject) => {
+    const proc = NodeChildProcess.spawn(
+      "swiftc",
+      [
+        "-O",
+        "-framework",
+        "AppKit",
+        "-framework",
+        "ScreenCaptureKit",
+        "-framework",
+        "VideoToolbox",
+        "-framework",
+        "CoreMedia",
+        "-framework",
+        "CoreVideo",
+        "-framework",
+        "CoreImage",
+        "-framework",
+        "CoreGraphics",
+        "-framework",
+        "ApplicationServices",
+        "-framework",
+        "ImageIO",
+        "-framework",
+        "UniformTypeIdentifiers",
+        "-framework",
+        "Network",
+        ...sourcePaths,
+        "-o",
+        tempBinary,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stderr = "";
+    proc.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+    proc.on("error", (err) => reject(new Error(`swiftc could not run: ${err.message}`)));
+    proc.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`swiftc exited with code ${code}: ${stderr.slice(0, 800)}`));
+    });
+  });
+
+  await NodeFS.promises.chmod(tempBinary, 0o755);
+  await NodeFS.promises.rename(tempBinary, binaryPath);
+
+  await new Promise<void>((resolve) => {
+    const sign = NodeChildProcess.spawn(
+      "codesign",
+      ["--force", "--sign", "-", "--identifier", HELPER_BUNDLE_ID, appDir],
+      { stdio: "ignore" },
+    );
+    sign.on("error", () => resolve());
+    sign.on("close", () => resolve());
+  });
+
+  await NodeFS.promises.writeFile(sentinelPath, digest, "utf8");
+  return binaryPath;
+}
+
+interface RunningHelper {
+  readonly port: number;
+  readonly token: string;
+  readonly child: NodeChildProcess.ChildProcess;
+}
+
+function targetQueryParams(
+  target: RemoteSurfaceTarget,
+  activeWindowId?: string | null | undefined,
+): { readonly kind: string; readonly id: string } {
+  if (activeWindowId && target.kind === "app") {
+    return { kind: "window", id: activeWindowId };
+  }
+  switch (target.kind) {
+    case "app":
+      return { kind: "app", id: target.appId };
+    case "window":
+      return { kind: "window", id: target.windowId };
+    case "display":
+      return { kind: "display", id: target.displayId };
+  }
+}
+
+function detectPlatformOs(platform: string): ExecutionEnvironmentPlatformOs {
+  if (platform === "darwin") return "darwin";
+  if (platform === "win32") return "windows";
+  if (platform === "linux") return "linux";
+  return "unknown";
+}
+
+const DEFAULT_UNAVAILABLE_PERMISSIONS: RemoteSurfacePermissionState = {
+  screenRecording: "unknown",
+  accessibility: "unknown",
+  guiSessionAvailable: false,
+};
+
+export const layer = Layer.effect(
+  SurfaceHost,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const http = yield* HttpClient.HttpClient;
+    const hostPlatform = detectPlatformOs(yield* HostProcess.Platform);
+    const supported = hostPlatform === "darwin";
+    const unavailableReason = supported
+      ? undefined
+      : "Remote app and screen hosting is currently implemented for macOS 14+ hosts.";
+
+    let running: RunningHelper | null = null;
+    let starting: Promise<RunningHelper> | null = null;
+    let shuttingDown = false;
+
+    const stopChild = () => {
+      const current = running;
+      running = null;
+      starting = null;
+      if (current && !current.child.killed) {
+        current.child.kill("SIGTERM");
+      }
+    };
+
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        shuttingDown = true;
+        stopChild();
+      }),
+    );
+
+    const ensureRunning = async (): Promise<RunningHelper> => {
+      if (!supported) {
+        throw new RemoteSurfaceUnavailableError({
+          reason: unavailableReason ?? "Remote surfaces are unsupported on this host.",
+        });
+      }
+      if (shuttingDown) {
+        throw new RemoteSurfaceUnavailableError({ reason: "Surface host is shutting down." });
+      }
+      if (running && running.child.exitCode === null && !running.child.killed) {
+        return running;
+      }
+      if (starting) return starting;
+
+      const promise = (async () => {
+        const binaryPath = await ensureCompiledMacHelper(config.stateDir);
+        const token = NodeCrypto.randomBytes(32).toString("hex");
+        const child = NodeChildProcess.spawn(binaryPath, [], {
+          env: {
+            ...process.env,
+            BOTTEGA_SURFACE_HOST_TOKEN: token,
+            BOTTEGA_SURFACE_HOST_PORT: "0",
+            BOTTEGA_SURFACE_PARENT_PID: String(process.pid),
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+
+        const port = await new Promise<number>((resolve, reject) => {
+          let stderr = "";
+          let stdoutBuf = "";
+          const timer = setTimeout(() => {
+            child.kill("SIGKILL");
+            reject(new Error(`Surface host helper timed out during startup. ${stderr}`));
+          }, 15_000);
+
+          child.stdout?.on("data", (chunk: Buffer) => {
+            stdoutBuf += chunk.toString("utf8");
+            const match = /BOTTEGA_SURFACE_HOST_READY port=(\d+)/.exec(stdoutBuf);
+            if (match?.[1]) {
+              clearTimeout(timer);
+              resolve(Number(match[1]));
+            }
+          });
+          child.stderr?.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString("utf8");
+          });
+          child.once("error", (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+          child.once("exit", (code) => {
+            clearTimeout(timer);
+            reject(new Error(`Surface host exited early (code ${code}): ${stderr}`));
+          });
+        });
+
+        const started: RunningHelper = { port, token, child };
+        child.once("exit", () => {
+          if (running === started) running = null;
+        });
+        running = started;
+        return started;
+      })();
+
+      starting = promise;
+      try {
+        return await promise;
+      } finally {
+        if (starting === promise) starting = null;
+      }
+    };
+
+    const wrapPromise = <T>(operation: string, fn: () => Promise<T>) =>
+      Effect.tryPromise({
+        try: fn,
+        catch: (cause) =>
+          isUnavailableError(cause)
+            ? cause
+            : new RemoteSurfaceUnavailableError({
+                reason: `${operation} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+                cause,
+              }),
+      });
+
+    const callJson = Effect.fn("MacSurfaceHost.callJson")(function* <T>(
+      operation: string,
+      path: string,
+      init?: { readonly method?: "GET" | "POST"; readonly body?: unknown },
+    ): Effect.fn.Return<T, RemoteSurfaceUnavailableError> {
+      const helper = yield* wrapPromise(operation, () => ensureRunning());
+      const url = `http://127.0.0.1:${helper.port}${path}`;
+      const baseReq = (
+        init?.method === "POST" ? HttpClientRequest.post(url) : HttpClientRequest.get(url)
+      ).pipe(HttpClientRequest.bearerToken(helper.token));
+      const req =
+        init?.body !== undefined
+          ? yield* HttpClientRequest.bodyJson(baseReq, init.body).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new RemoteSurfaceUnavailableError({
+                    reason: `${operation} body serialization failed.`,
+                    cause,
+                  }),
+              ),
+            )
+          : baseReq;
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const response = yield* http.execute(req).pipe(
+            Effect.mapError(
+              (cause) =>
+                new RemoteSurfaceUnavailableError({
+                  reason: `${operation} request failed: ${cause.message}`,
+                  cause,
+                }),
+            ),
+          );
+          if (response.status < 200 || response.status >= 300) {
+            const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+            return yield* new RemoteSurfaceUnavailableError({
+              reason: `Surface host HTTP ${response.status}: ${text}`,
+            });
+          }
+          const data = yield* response.json.pipe(
+            Effect.mapError(
+              (cause) =>
+                new RemoteSurfaceUnavailableError({
+                  reason: `${operation} returned invalid JSON.`,
+                  cause,
+                }),
+            ),
+          );
+          return data as T;
+        }),
+      );
+    });
+
+    return SurfaceHost.of({
+      hostPlatform,
+      supported,
+      unavailableReason,
+      permissions: supported
+        ? callJson<RemoteSurfacePermissionState>("Reading surface permissions", "/health")
+        : Effect.succeed(DEFAULT_UNAVAILABLE_PERMISSIONS),
+      requestPermission: Effect.fn("SurfaceHost.requestPermission")((permission) =>
+        callJson("Requesting macOS permission", "/permissions/request", {
+          method: "POST",
+          body: { permission },
+        }).pipe(Effect.asVoid),
+      ),
+      catalog: Effect.fn("SurfaceHost.catalog")((options) => {
+        const params = new URLSearchParams();
+        if (options?.query) params.set("query", options.query);
+        if (options?.includeInstalled) params.set("includeInstalled", "1");
+        if (options?.includeIcons === false) params.set("includeIcons", "0");
+        const suffix = params.size > 0 ? `?${params.toString()}` : "";
+        return callJson<SurfaceHostCatalogData>(
+          "Listing host apps and displays",
+          `/catalog${suffix}`,
+        );
+      }),
+      launchApp: Effect.fn("SurfaceHost.launchApp")((appIdOrName) =>
+        callJson<{ readonly appId: string; readonly name: string }>(
+          "Launching application",
+          "/apps/launch",
+          {
+            method: "POST",
+            body: { appId: appIdOrName },
+          },
+        ),
+      ),
+      snapshot: Effect.fn("SurfaceHost.snapshot")((input) => {
+        const resolved = targetQueryParams(input.target, input.activeWindowId);
+        const params = new URLSearchParams({
+          kind: resolved.kind,
+          id: resolved.id,
+          includeImage: input.includeImage ? "1" : "0",
+          includeAx: input.includeAccessibility ? "1" : "0",
+        });
+        return callJson<SurfaceHostSnapshotData>(
+          "Capturing surface snapshot",
+          `/snapshot?${params.toString()}`,
+        );
+      }),
+      act: Effect.fn("SurfaceHost.act")((input) => {
+        const resolved = targetQueryParams(input.target, input.activeWindowId);
+        return callJson<{
+          readonly ok: boolean;
+          readonly appliedMode: "ax" | "hid" | "directed";
+        }>("Performing surface action", "/act", {
+          method: "POST",
+          body: {
+            ...input.action,
+            targetKind: resolved.kind,
+            targetId: resolved.id,
+            inputMode: input.inputMode,
+          },
+        });
+      }),
+      writeClipboard: Effect.fn("SurfaceHost.writeClipboard")((input) => {
+        const resolved = targetQueryParams(input.target, input.activeWindowId);
+        return callJson<{ readonly ok: boolean }>("Writing surface clipboard", "/clipboard", {
+          method: "POST",
+          body: {
+            targetKind: resolved.kind,
+            targetId: resolved.id,
+            inputMode: input.inputMode,
+            text: input.text,
+            pngBase64: input.pngBase64,
+            filePaths: input.filePaths,
+            triggerPaste: input.triggerPaste,
+          },
+        }).pipe(Effect.map((result) => result.ok === true));
+      }),
+      stopAllStreams: Effect.suspend(() =>
+        running
+          ? callJson("Stopping streams", "/stop-all", { method: "POST" }).pipe(Effect.ignore)
+          : Effect.void,
+      ),
+      endpoint: wrapPromise("Resolving surface host endpoint", async () => {
+        const helper = await ensureRunning();
+        return {
+          httpOrigin: `http://127.0.0.1:${helper.port}`,
+          wsOrigin: `ws://127.0.0.1:${helper.port}`,
+          token: helper.token,
+        };
+      }),
+    });
+  }),
+);

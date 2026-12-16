@@ -31,6 +31,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
+import { openRemoteSurfaceLauncher } from "~/state/remoteSurfaces";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import {
   peerLinkEnvironment,
@@ -186,16 +187,32 @@ function LinkedEnvironmentRow({
           </p>
           <p className="truncate text-xs text-muted-foreground/80">{link.urls.join(", ")}</p>
         </div>
-        {canUnlink ? (
+        {(link.access === "full-access" && health.kind === "reachable") || canUnlink ? (
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
-            <Button
-              size="xs"
-              variant="destructive-outline"
-              disabled={busy}
-              onClick={() => void forget()}
-            >
-              {busy ? gt("Forgetting…") : gt("Forget")}
-            </Button>
+            {link.access === "full-access" && health.kind === "reachable" ? (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() =>
+                  openRemoteSurfaceLauncher({
+                    environmentId,
+                    targetEnvironmentId: link.environmentId,
+                  })
+                }
+              >
+                <T>Open App / Screen</T>
+              </Button>
+            ) : null}
+            {canUnlink ? (
+              <Button
+                size="xs"
+                variant="destructive-outline"
+                disabled={busy}
+                onClick={() => void forget()}
+              >
+                {busy ? gt("Forgetting…") : gt("Forget")}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>

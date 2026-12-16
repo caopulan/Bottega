@@ -323,24 +323,32 @@ function resolveSecondaryWindowBounds(input: {
   readonly mode: DesktopAppWindowMode;
   readonly anchorBounds: DisplayBounds | null;
   readonly screenPoint?: { readonly x: number; readonly y: number } | undefined;
+  readonly preferredSize?: { readonly width: number; readonly height: number } | undefined;
   readonly displays: readonly DisplayBounds[];
   readonly cascadeStep: number;
 }): DesktopAppSettings.DesktopWindowBounds | { readonly width: number; readonly height: number } {
   const defaultSize =
-    input.mode === "focused"
-      ? DesktopAppSettings.DEFAULT_FOCUSED_WINDOW_SIZE
-      : input.anchorBounds !== null
-        ? {
-            width: Math.max(
-              DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
-              Math.round(input.anchorBounds.width),
-            ),
-            height: Math.max(
-              DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
-              Math.round(input.anchorBounds.height),
-            ),
-          }
-        : DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
+    input.preferredSize !== undefined
+      ? {
+          width: Math.max(360, Math.round(input.preferredSize.width)),
+          height: Math.max(280, Math.round(input.preferredSize.height)),
+        }
+      : input.mode === "surface"
+        ? { width: 1080, height: 760 }
+        : input.mode === "focused"
+          ? DesktopAppSettings.DEFAULT_FOCUSED_WINDOW_SIZE
+          : input.anchorBounds !== null
+            ? {
+                width: Math.max(
+                  DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
+                  Math.round(input.anchorBounds.width),
+                ),
+                height: Math.max(
+                  DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
+                  Math.round(input.anchorBounds.height),
+                ),
+              }
+            : DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
 
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -382,7 +390,7 @@ function resolveSecondaryWindowBounds(input: {
     const offset =
       SECONDARY_WINDOW_CASCADE_OFFSET_PX * (((Math.max(1, input.cascadeStep) - 1) % 6) + 1);
     const rawX =
-      input.mode === "focused"
+      input.mode === "focused" || input.mode === "surface"
         ? Math.round(input.anchorBounds.x + input.anchorBounds.width - width - 32 + offset / 2)
         : Math.round(input.anchorBounds.x + offset);
     const rawY = Math.round(input.anchorBounds.y + offset);
@@ -696,6 +704,7 @@ export const make = Effect.gen(function* () {
     readonly savedBounds?: DesktopAppSettings.DesktopWindowBounds | null | undefined;
     readonly savedMaximized?: boolean | undefined;
     readonly screenPoint?: { readonly x: number; readonly y: number } | undefined;
+    readonly preferredSize?: { readonly width: number; readonly height: number } | undefined;
   }
 
   const createWindow = Effect.fn("desktop.window.createWindow")(function* (
@@ -754,6 +763,7 @@ export const make = Effect.gen(function* () {
             mode: initialMode,
             anchorBounds,
             screenPoint: spec?.screenPoint,
+            preferredSize: spec?.preferredSize,
             displays: displayBounds,
             cascadeStep: (secondaryCascadeCount += 1),
           });
@@ -768,8 +778,8 @@ export const make = Effect.gen(function* () {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     const window = yield* electronWindow.create({
       ...initialBounds,
-      minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
-      minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
+      minWidth: initialMode === "surface" ? 360 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
+      minHeight: initialMode === "surface" ? 280 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
       show: false,
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
@@ -1522,7 +1532,10 @@ export const make = Effect.gen(function* () {
       primarySession
         ? {
             isPrimary: true,
-            mode: primarySession.mode === "focused" ? "workspace" : primarySession.mode,
+            mode:
+              primarySession.mode === "focused" || primarySession.mode === "surface"
+                ? "workspace"
+                : primarySession.mode,
             routePath: primarySession.routePath,
             projectScopeKeys: primarySession.projectScopeKeys,
             customGroupId: primarySession.customGroupId,
@@ -1708,11 +1721,15 @@ export const make = Effect.gen(function* () {
     request: DesktopWindowOpenRequest,
   ): Effect.fn.Return<DesktopWindowOpenResult, DesktopWindowError> {
     const normalizedRoutePath = normalizeWindowRoutePath(request.routePath);
-    if (request.mode === "focused" && request.forceNew !== true && normalizedRoutePath !== "/") {
+    if (
+      (request.mode === "focused" || request.mode === "surface") &&
+      request.forceNew !== true &&
+      normalizedRoutePath !== "/"
+    ) {
       const existingFocused = [...managedWindows.values()].find(
         (entry) =>
           !entry.window.isDestroyed() &&
-          entry.mode === "focused" &&
+          entry.mode === request.mode &&
           entry.routePath === normalizedRoutePath,
       );
       if (existingFocused !== undefined) {
@@ -1728,6 +1745,7 @@ export const make = Effect.gen(function* () {
       customGroupId: request.customGroupId ?? null,
       alwaysOnTop: request.alwaysOnTop === true,
       screenPoint: request.screenPoint,
+      preferredSize: request.preferredSize,
     }).pipe(Effect.flatMap(requireWindow));
     const entry = managedWindowsByBrowserWindow.get(created);
     yield* persistWindowSessionSnapshot;
@@ -1864,7 +1882,7 @@ export const make = Effect.gen(function* () {
         entry.mode = mode;
         // Expanding a compact focused window into a full workspace widens it cleanly if narrow.
         if (
-          previousMode === "focused" &&
+          (previousMode === "focused" || previousMode === "surface") &&
           mode === "workspace" &&
           typeof entry.window.setBounds === "function"
         ) {

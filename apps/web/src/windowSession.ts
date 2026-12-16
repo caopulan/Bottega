@@ -81,7 +81,7 @@ function parseUrlWindowBootstrap(): {
     const params = new URLSearchParams(window.location.search);
     const rawMode = params.get("windowMode");
     const mode: DesktopAppWindowMode | null =
-      rawMode === "focused" || rawMode === "workspace" ? rawMode : null;
+      rawMode === "focused" || rawMode === "surface" || rawMode === "workspace" ? rawMode : null;
     const rawScope = params.get("projectScope");
     const projectScopeKeys = rawScope
       ? rawScope
@@ -108,7 +108,8 @@ function readStoredWebWindowSession(): StoredWebWindowSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredWebWindowSession>;
     if (typeof parsed.windowId !== "string" || parsed.windowId.length === 0) return null;
-    const mode: DesktopAppWindowMode = parsed.mode === "focused" ? "focused" : "workspace";
+    const mode: DesktopAppWindowMode =
+      parsed.mode === "focused" || parsed.mode === "surface" ? parsed.mode : "workspace";
     const initialProjectScopeKeys = Array.isArray(parsed.initialProjectScopeKeys)
       ? parsed.initialProjectScopeKeys.filter(
           (k): k is string => typeof k === "string" && k.length > 0,
@@ -206,6 +207,10 @@ export const useWindowSessionStore = create<WindowSessionStoreState>(() =>
 export function buildThreadWindowRoutePath(threadRef: ScopedThreadRef): string {
   const params = buildThreadRouteParams(threadRef);
   return `/${encodeURIComponent(params.environmentId)}/${encodeURIComponent(params.threadId)}`;
+}
+
+function buildSurfaceWindowRoutePath(environmentId: EnvironmentId, sessionId: string): string {
+  return `/surface/${encodeURIComponent(environmentId)}/${encodeURIComponent(sessionId)}`;
 }
 
 export function selectPeerWindowForThread(
@@ -380,6 +385,41 @@ export async function openFocusedThreadWindow(
   const top = options?.screenPoint ? Math.max(0, Math.round(options.screenPoint.y - 24)) : 90;
   const features = `popup=yes,width=560,height=720,left=${left},top=${top}`;
   const child = window.open(url, options?.forceNew ? "_blank" : `bottega-focused:${key}`, features);
+  if (child) {
+    openedWebChildWindows.set(key, child);
+    child.focus();
+  }
+}
+
+export async function openSurfaceWindow(input: {
+  readonly environmentId: EnvironmentId;
+  readonly sessionId: string;
+  readonly preferredSize?: { readonly width: number; readonly height: number };
+  readonly alwaysOnTop?: boolean;
+  readonly forceNew?: boolean;
+}): Promise<void> {
+  const routePath = buildSurfaceWindowRoutePath(input.environmentId, input.sessionId);
+  const key = `surface:${input.environmentId}:${input.sessionId}`;
+  const desktopWindows = window.desktopBridge?.windows;
+  if (desktopWindows) {
+    const result = await desktopWindows.open({
+      mode: "surface",
+      routePath,
+      ...(input.preferredSize ? { preferredSize: input.preferredSize } : {}),
+      ...(input.alwaysOnTop !== undefined ? { alwaysOnTop: input.alwaysOnTop } : {}),
+      ...(input.forceNew !== undefined ? { forceNew: input.forceNew } : {}),
+    });
+    if (result.reused) {
+      postPresenceMessage({ type: "pulse", targetWindowId: result.windowId });
+    }
+    return;
+  }
+
+  const url = buildWebWindowUrl({ mode: "surface", routePath });
+  const width = input.preferredSize ? Math.max(420, Math.round(input.preferredSize.width)) : 1080;
+  const height = input.preferredSize ? Math.max(340, Math.round(input.preferredSize.height)) : 760;
+  const features = `popup=yes,width=${width},height=${height},left=140,top=90`;
+  const child = window.open(url, input.forceNew ? "_blank" : `bottega-${key}`, features);
   if (child) {
     openedWebChildWindows.set(key, child);
     child.focus();

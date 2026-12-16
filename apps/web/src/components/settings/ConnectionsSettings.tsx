@@ -58,6 +58,7 @@ import {
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
+import { RemoteSurfacesSettings } from "./RemoteSurfacesSettings";
 import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -111,6 +112,7 @@ import {
   useEnvironmentSessionState,
 } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
+import { useServerConfigs } from "~/state/entities";
 import {
   desktopNetworkAccessStateAtom,
   refreshDesktopNetworkAccessState,
@@ -282,6 +284,7 @@ function ConnectionsSettingsContent({
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const desktopBridge = window.desktopBridge;
   const { environments } = useEnvironments();
+  const serverConfigs = useServerConfigs();
   const primaryEnvironment = usePrimaryEnvironment();
   const peerLinkHosts = usePeerLinkHosts();
   const removeEnvironment = useAtomCommand(environmentCatalog.remove, { reportFailure: false });
@@ -2019,6 +2022,19 @@ function ConnectionsSettingsContent({
             />
           ))
         : null}
+      {loadBalancingEnvironments
+        .filter(
+          (env) =>
+            serverConfigs.get(env.environmentId)?.environment.capabilities.remoteSurfaces === true,
+        )
+        .map((environment, index, all) => (
+          <RemoteSurfacesSettings
+            key={`remote-surfaces:${environment.environmentId}`}
+            environmentId={environment.environmentId}
+            environmentLabel={all.length > 1 ? environment.label : null}
+            isSearchTarget={index === 0}
+          />
+        ))}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
     </SettingsPageContainer>
