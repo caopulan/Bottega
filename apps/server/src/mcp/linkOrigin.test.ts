@@ -13,6 +13,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  withMessageSenderNote,
 } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -102,6 +103,22 @@ const layerLaunches = Layer.effect(
             ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
             createdBy: input.createdBy,
             creationSource: input.creationSource,
+            ...(input.initialMessage === undefined
+              ? {}
+              : {
+                  initialMessage: {
+                    messageId: input.initialMessage.messageId!,
+                    text: input.initialMessage.text,
+                    attachments: input.initialMessage.attachments,
+                    ...(input.initialMessage.senderThreadId === undefined
+                      ? {}
+                      : { senderThreadId: input.initialMessage.senderThreadId }),
+                    ...(input.initialMessage.linkedSender === undefined
+                      ? {}
+                      : { linkedSender: input.initialMessage.linkedSender }),
+                    workspaceStrategy: input.workspaceStrategy,
+                  },
+                }),
           })
           .pipe(
             Effect.flatMap(() => threads.getThreadProjection(input.threadId!)),
@@ -370,6 +387,28 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       assert.deepEqual((yield* projections.getThreadShell(task))?.delegatedFrom, delegatedFrom);
       const claimed = yield* launch(claudeCode, "Claims a parent", { delegatedFrom });
       assert.equal((yield* projections.getThreadShell(claimed))?.delegatedFrom, undefined);
+    }),
+  );
+
+  it.effect("names the linked thread that delegated a task in its first message", () =>
+    Effect.gen(function* () {
+      const sender = {
+        environmentId: EnvironmentId.make("environment-laptop"),
+        threadId: ThreadId.make("thread:laptop-parent"),
+        title: "Laptop parent",
+      };
+      const delegating = { ...laptop, client: { ...laptop.client!, senderThread: sender } };
+      const task = yield* launch(delegating, "Delegated with a brief", {
+        delegatedFrom: sender,
+        message: "Do the work.",
+      });
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const [first] = (yield* threads.getThreadProjection(task)).messages;
+      assert.isDefined(first);
+      assert.equal(
+        withMessageSenderNote(first!, first!.text),
+        '[Bottega: the agent in Bottega thread "thread:laptop-parent" on linked environment "environment-laptop" sent this message, not the user.]\n\nDo the work.',
+      );
     }),
   );
 

@@ -46,6 +46,17 @@ describe("KeepAwake.inhibitorCommand", () => {
   });
 });
 
+it.effect("runs waiting on user input hold provider updates without inhibiting sleep", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_v2_projection_runs
+      (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+      VALUES ('run-waiting', 'thread-1', 1, 'codex', 'waiting', '2026-09-01T00:00:00.000Z', '{}')`;
+    expect(yield* KeepAwake.hasActiveWork).toBe(false);
+    expect(yield* KeepAwake.hasProviderWork).toBe(true);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("a provider thread with background tasks still running keeps the machine awake", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -96,5 +107,6 @@ it.effect("a provider thread with background tasks still running keeps the machi
       },
     ]);
     expect(yield* KeepAwake.hasActiveWork).toBe(true);
+    expect(yield* KeepAwake.hasProviderWork).toBe(true);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
