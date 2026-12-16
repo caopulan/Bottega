@@ -107,7 +107,8 @@ Skills for every project go in `~/.gemini/config/skills` or
 `~/.gemini/antigravity-cli/skills`. Antigravity does not read `~/.agents/skills`
 on its own; to share a folder like that one, list it in `~/.gemini/config/skills.json`
 (or a project's `.agents/skills.json`), and Bottega shows the skills it declares,
-honoring `inherits`, `include_only`, and `exclude`.
+honoring `inherits`, `include_only`, and `exclude`. Global rules in `~/.gemini/AGENTS.md`,
+`~/.gemini/GEMINI.md`, and `~/.gemini/config/rules` apply to every Antigravity thread.
 
 Antigravity receives images and audio directly, and reads PDFs and text files as
 documents. Other attachments, including videos, are passed as a saved file path for

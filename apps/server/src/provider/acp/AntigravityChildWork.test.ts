@@ -15,6 +15,7 @@ import {
   readAntigravityChildWork,
   readAntigravityDetachedChildrenAtWork,
   readAntigravityPendingReply,
+  transcriptToSubagentEntries,
 } from "./AntigravityChildWork.ts";
 import { sanitizeAntigravityToolPayload } from "./AntigravityProtocol.ts";
 import {
@@ -538,7 +539,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           rootSessionId: ROOT,
           toolCallIds: ["call_alive", "call_killed"],
         }),
-      ).toEqual(["call_alive"]);
+      ).toEqual({ atWork: ["call_alive"], parked: [], ended: ["call_killed"] });
     }),
   );
 
@@ -588,7 +589,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           rootSessionId: ROOT,
           toolCallIds: ["call_idle"],
         }),
-      ).toEqual([]);
+      ).toEqual({ atWork: [], parked: [], ended: [] });
     }),
   );
 
@@ -642,11 +643,11 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
 
       const callId = `call_launch_${CHILD.slice(0, 4)}`;
       expect(
-        yield* readAntigravityChildrenAtWork({
+        (yield* readAntigravityChildrenAtWork({
           profileDirectory: profile,
           rootSessionId: ROOT,
           toolCallIds: [callId, `call_launch_${done.slice(0, 4)}`],
-        }),
+        })).atWork,
       ).toEqual([callId]);
       expect(
         yield* readAntigravityDetachedChildrenAtWork({
@@ -654,7 +655,13 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           rootSessionId: ROOT,
         }),
       ).toEqual([
-        { nativeTaskId: callId, childSessionId: CHILD, title: LAUNCH.role, prompt: LAUNCH.prompt },
+        {
+          nativeTaskId: callId,
+          childSessionId: CHILD,
+          title: LAUNCH.role,
+          prompt: LAUNCH.prompt,
+          parked: false,
+        },
       ]);
     }),
   );
@@ -746,11 +753,11 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
 
         // shard-1 is parked on mentions and retired is killed; only shard-2 keeps call_batch active.
         expect(
-          yield* readAntigravityChildrenAtWork({
+          (yield* readAntigravityChildrenAtWork({
             profileDirectory: profile,
             rootSessionId: ROOT,
             toolCallIds: ["call_batch", "call_retired"],
-          }),
+          })).atWork,
         ).toEqual(["call_batch"]);
 
         // Once shard-2 posts a board notification to the coordinator inbox, its live members.json
@@ -793,11 +800,11 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           }),
         );
         expect(
-          yield* readAntigravityChildrenAtWork({
+          (yield* readAntigravityChildrenAtWork({
             profileDirectory: profile,
             rootSessionId: ROOT,
             toolCallIds: ["call_batch", "call_retired", "call_classic"],
-          }),
+          })).atWork,
         ).toEqual(["call_batch"]);
 
         // Parking shard-2 (`anything`) or killing it removes call_batch from atWork.
@@ -820,11 +827,11 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           }),
         );
         expect(
-          yield* readAntigravityChildrenAtWork({
+          (yield* readAntigravityChildrenAtWork({
             profileDirectory: profile,
             rootSessionId: ROOT,
             toolCallIds: ["call_batch", "call_retired", "call_classic"],
-          }),
+          })).atWork,
         ).toEqual([]);
 
         const batchChildren = yield* read(profile, "call_batch");
@@ -871,12 +878,12 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
 
         // Roster-only working matches work even when subagents/ does not exist.
         expect(
-          yield* readAntigravityChildrenAtWork({
+          (yield* readAntigravityChildrenAtWork({
             profileDirectory: profile,
             rootSessionId: ROOT,
             toolCallIds: ["call_worker_1"],
-            childSessionIds: new Map([["call_worker_1", workingWorker]]),
-          }),
+            childSessionIds: new Map([["call_worker_1", [workingWorker]]]),
+          })).atWork,
         ).toEqual(["call_worker_1"]);
 
         // Add an active classic invoke_subagent child; 64 roster entries must not displace it.
@@ -903,24 +910,24 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           }),
         );
         expect(
-          yield* readAntigravityChildrenAtWork({
+          (yield* readAntigravityChildrenAtWork({
             profileDirectory: profile,
             rootSessionId: ROOT,
             toolCallIds: ["call_worker_1", "call_classic"],
-            childSessionIds: new Map([["call_worker_1", workingWorker]]),
-          }),
+            childSessionIds: new Map([["call_worker_1", [workingWorker]]]),
+          })).atWork,
         ).toEqual(["call_worker_1", "call_classic"]);
 
         // A malformed coordinator inbox message fails closed for classic children only,
         // without discarding already-confirmed working members from members.json.
         yield* writeFile([ROOT, ".system_generated", "messages", "corrupt.json"], "{not valid");
         expect(
-          yield* readAntigravityChildrenAtWork({
+          (yield* readAntigravityChildrenAtWork({
             profileDirectory: profile,
             rootSessionId: ROOT,
             toolCallIds: ["call_worker_1", "call_classic"],
-            childSessionIds: new Map([["call_worker_1", workingWorker]]),
-          }),
+            childSessionIds: new Map([["call_worker_1", [workingWorker]]]),
+          })).atWork,
         ).toEqual(["call_worker_1"]);
       }),
   );
@@ -1065,5 +1072,218 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         yield* fs.symlink(external, transcriptPath);
         expect(yield* pending()).toBe(false);
       }),
+  );
+
+  it("does not project a swarm worker's opening board wake and assignment as follow-up user messages", () => {
+    const brief = "Assigned slice: files 1-10. Fix the lint errors.";
+    const transcript = [
+      {
+        step_index: 0,
+        source: "SYSTEM",
+        type: "SYSTEM_MESSAGE",
+        status: "DONE",
+        created_at: "2026-12-15T03:14:10Z",
+        content:
+          "The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-15T03:14:10Z sender=system priority=MESSAGE_PRIORITY_HIGH content=[swarm] new board message #1\n</SYSTEM_MESSAGE>",
+      },
+      {
+        step_index: 1,
+        source: "SYSTEM",
+        type: "SYSTEM_MESSAGE",
+        status: "DONE",
+        created_at: "2026-12-15T03:14:10Z",
+        content: `The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-15T03:14:10Z sender=${ROOT} priority=MESSAGE_PRIORITY_HIGH content=You have just started. Your assignment (recorded on the board as #1 for @worker-1):\n\n${brief}\n</SYSTEM_MESSAGE>`,
+      },
+      {
+        step_index: 2,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-15T03:14:11Z",
+        content: "Done.",
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n");
+
+    const entries = transcriptToSubagentEntries(transcript, { prompt: brief, finalize: true });
+    expect(entries.filter((entry) => entry.kind === "user_message")).toEqual([]);
+  });
+
+  it("skips a swarm worker's assignment that orders the task before the brief", () => {
+    const brief = "Do not read or modify any files.";
+    const task = "Reply ONE.";
+    const envelope = (sender: string, body: string) =>
+      `The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-15T04:02:35Z sender=${sender} priority=MESSAGE_PRIORITY_HIGH content=${body}\n</SYSTEM_MESSAGE>`;
+    const transcript = [
+      {
+        step_index: 0,
+        type: "SYSTEM_MESSAGE",
+        content: envelope("system", "[swarm] new board message #1"),
+      },
+      {
+        step_index: 1,
+        type: "SYSTEM_MESSAGE",
+        content: envelope(
+          ROOT,
+          `You have just started. Your assignment (recorded on the board as #1 for @worker-1):\n\nAssigned slice: ${task}\n\n${brief}`,
+        ),
+      },
+      { step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", content: "ONE" },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n");
+
+    const [launch] =
+      antigravitySubagentLaunches({ action: "add", brief, tasks: [task, "Reply TWO."] }) ?? [];
+    const entries = transcriptToSubagentEntries(transcript, {
+      prompt: launch?.prompt ?? "",
+      finalize: true,
+    });
+    expect(entries.map((entry) => entry.kind)).toEqual(["assistant_message"]);
+  });
+
+  it.effect("does not wait on a canceled swarm worker still marked working after restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const makeSwarmProfile = (input: {
+        readonly withStopNotice: boolean;
+        readonly wokenAfterStop?: boolean;
+      }) =>
+        Effect.gen(function* () {
+          const profile = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-swarm-stopped-" });
+          const write = (segments: ReadonlyArray<string>, body: string) => {
+            const file = path.join(profile, "antigravity-acp", "brain", ...segments);
+            return fs
+              .makeDirectory(path.dirname(file), { recursive: true })
+              .pipe(Effect.andThen(fs.writeFileString(file, body)));
+          };
+          yield* write(
+            [ROOT, ".system_generated", "subagents", `${CHILD}.json`],
+            JSON.stringify({
+              conversationId: CHILD,
+              subagentDescriptor: { typeName: "self", role: "self" },
+              state: "SUBAGENT_STATE_ALIVE",
+            }),
+          );
+          yield* write(
+            [ROOT, ".system_generated", "swarm", "members.json"],
+            JSON.stringify({
+              members: {
+                monitor: { conversation_id: CHILD, phase: "RUNNING", wake_mode: "working" },
+              },
+            }),
+          );
+          const childMessages: Array<Record<string, unknown>> = [
+            {
+              id: "launch",
+              sender: ROOT,
+              recipient: CHILD,
+              priority: "MESSAGE_PRIORITY_HIGH",
+              timestamp: "2026-12-06T23:13:53.264Z",
+              content: "Monitor swarm",
+              sourceMetadata: {
+                tool: {
+                  conversationId: ROOT,
+                  toolCall: {
+                    id: "call_child",
+                    name: "swarm",
+                    argumentsJson: JSON.stringify({
+                      action: "add",
+                      name: "monitor",
+                      brief: "Monitor swarm",
+                    }),
+                  },
+                },
+              },
+            },
+            ...(input.wokenAfterStop
+              ? [
+                  {
+                    id: "task-wake",
+                    sender: `${CHILD}/task-2`,
+                    recipient: CHILD,
+                    priority: "MESSAGE_PRIORITY_HIGH",
+                    timestamp: "2026-12-06T23:15:02Z",
+                    content: "Background task task-2 finished.",
+                  },
+                ]
+              : []),
+          ];
+          for (const message of childMessages) {
+            yield* write(
+              [CHILD, ".system_generated", "messages", `${String(message.id)}.json`],
+              JSON.stringify(message),
+            );
+          }
+          yield* write(
+            [CHILD, ".system_generated", "messages", "read.json"],
+            JSON.stringify(Object.fromEntries(childMessages.map((m) => [String(m.id), true]))),
+          );
+          yield* write(
+            [CHILD, ".system_generated", "logs", "transcript.jsonl"],
+            [
+              {
+                step_index: 0,
+                type: "SYSTEM_MESSAGE",
+                status: "DONE",
+                created_at: "2026-12-06T23:13:53Z",
+                content: "Monitor swarm",
+              },
+              {
+                step_index: 1,
+                type: "PLANNER_RESPONSE",
+                status: "CANCELED",
+                created_at: "2026-12-06T23:14:10Z",
+              },
+            ]
+              .map((s) => `${JSON.stringify(s)}\n`)
+              .join(""),
+          );
+          if (input.withStopNotice) {
+            yield* write(
+              [ROOT, ".system_generated", "messages", "stop-notice.json"],
+              JSON.stringify({
+                id: "stop-notice",
+                recipient: ROOT,
+                sender: "system",
+                priority: "MESSAGE_PRIORITY_LOW",
+                timestamp: "2026-12-06T23:14:17.452478Z",
+                content:
+                  "[Notice] All your subagents and background tasks have been stopped due to server restart. If you want a subagent to continue working, it needs to be revived by sending it a new message. If resuming work, please check on status and restart as needed.",
+              }),
+            );
+          }
+          return profile;
+        });
+
+      const unconfirmed = yield* makeSwarmProfile({ withStopNotice: false });
+      expect(
+        (yield* readAntigravityChildrenAtWork({
+          profileDirectory: unconfirmed,
+          rootSessionId: ROOT,
+          toolCallIds: ["call_child"],
+        })).atWork,
+      ).toEqual(["call_child"]);
+
+      const stale = yield* makeSwarmProfile({ withStopNotice: true });
+      expect(
+        (yield* readAntigravityChildrenAtWork({
+          profileDirectory: stale,
+          rootSessionId: ROOT,
+          toolCallIds: ["call_child"],
+        })).atWork,
+      ).toEqual([]);
+
+      const woken = yield* makeSwarmProfile({ withStopNotice: true, wokenAfterStop: true });
+      expect(
+        (yield* readAntigravityChildrenAtWork({
+          profileDirectory: woken,
+          rootSessionId: ROOT,
+          toolCallIds: ["call_child"],
+        })).atWork,
+      ).toEqual(["call_child"]);
+    }),
   );
 });

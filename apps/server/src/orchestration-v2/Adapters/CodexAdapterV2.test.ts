@@ -75,6 +75,7 @@ import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
 import * as ProviderAdapter from "@renaissancemind/provider-core/server/ProviderAdapter";
+import { PROMPT_SUGGESTION_INSTRUCTION } from "@renaissancemind/provider-core/server/promptSuggestion";
 import type * as ProviderContinuationRequests from "@renaissancemind/provider-core/server/ProviderContinuationRequests";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -3604,7 +3605,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             params: {
               threadId: nativeThreadId,
               expectedTurnId: nativeTurnId,
-              prompt: CodexAdapterV2.CODEX_PROMPT_SUGGESTION_PROMPT,
+              prompt: PROMPT_SUGGESTION_INSTRUCTION,
               effort: "low",
             },
           },
@@ -3713,7 +3714,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               params: {
                 threadId: nativeThreadId,
                 expectedTurnId: nativeTurnId,
-                prompt: CodexAdapterV2.CODEX_PROMPT_SUGGESTION_PROMPT,
+                prompt: PROMPT_SUGGESTION_INSTRUCTION,
                 effort: "low",
               },
             },

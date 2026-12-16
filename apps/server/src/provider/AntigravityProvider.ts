@@ -43,6 +43,7 @@ import {
 import { resolveUsageLimitsAfterProbe } from "@renaissancemind/provider-core/server/usageLimits";
 
 import { antigravityThinkingConfig } from "./acp/AntigravityAcpSupport.ts";
+import { ANTIGRAVITY_BUILTIN_SKILL_SCOPE } from "./Drivers/AntigravitySkills.ts";
 
 const EMPTY_MODEL_CAPABILITIES = createModelCapabilities({ optionDescriptors: [] });
 const MAX_WORKSPACE_SNAPSHOTS = 32;
@@ -135,6 +136,18 @@ function nativeCommands(
       },
     ];
   });
+}
+
+/** Offer a bundled skill only when agy lists it, since agy leaves most of them inactive. */
+function offeredSkills(
+  skills: ServerProvider["skills"],
+  slashCommands: ServerProvider["slashCommands"],
+): ServerProvider["skills"] {
+  return skills.filter(
+    (skill) =>
+      skill.scope !== ANTIGRAVITY_BUILTIN_SKILL_SCOPE ||
+      slashCommands.some((command) => command.name === skill.name),
+  );
 }
 
 function isMissingInstallation(error: EffectAcpErrors.AcpError | ProviderSetupError): boolean {
@@ -430,6 +443,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const { message: _previousMessage, ...draft } = state.draft;
       const workspaces = draft.workspaceSnapshots ?? [];
       const workspace = cwd ? workspaces.find((entry) => entry.cwd === cwd) : undefined;
+      const skills = cwd ? discoveredSkills.get(cwd) : undefined;
+      const commands = workspace?.slashCommands ?? draft.slashCommands;
       const next = {
         authRevision: state.authRevision + 1,
         draft: {
@@ -453,8 +468,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
                   {
                     cwd,
                     checkedAt: updatedAt,
-                    slashCommands: workspace?.slashCommands ?? draft.slashCommands,
-                    skills: workspace?.skills ?? discoveredSkills.get(cwd) ?? [],
+                    slashCommands: commands,
+                    skills: skills ? offeredSkills(skills, commands) : (workspace?.skills ?? []),
                   },
                 ].slice(-MAX_WORKSPACE_SNAPSHOTS),
               }
@@ -485,6 +500,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     if (!settings.enabled) return;
     const slashCommands = nativeCommands(commands);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const skills = cwd ? discoveredSkills.get(cwd) : undefined;
     yield* SubscriptionRef.update(metadata, (state) => {
       if (state.draft.auth.status === "unauthenticated") return state;
       return {
@@ -500,10 +516,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
                     cwd,
                     checkedAt: updatedAt,
                     slashCommands,
-                    skills:
-                      state.draft.workspaceSnapshots?.find((entry) => entry.cwd === cwd)?.skills ??
-                      discoveredSkills.get(cwd) ??
-                      [],
+                    skills: skills
+                      ? offeredSkills(skills, slashCommands)
+                      : (state.draft.workspaceSnapshots?.find((entry) => entry.cwd === cwd)
+                          ?.skills ?? []),
                   },
                 ].slice(-MAX_WORKSPACE_SNAPSHOTS),
               }
@@ -558,7 +574,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
               draft: {
                 ...state.draft,
                 workspaceSnapshots: state.draft.workspaceSnapshots.map((entry) =>
-                  entry.cwd === cwd ? { ...entry, skills } : entry,
+                  entry.cwd === cwd
+                    ? { ...entry, skills: offeredSkills(skills, entry.slashCommands) }
+                    : entry,
                 ),
               },
             }
@@ -567,7 +585,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     }
     const snapshot = yield* getSnapshot;
     const workspace = snapshot.workspaceSnapshots?.find((entry) => entry.cwd === cwd);
-    const resolvedSkills = skills ?? workspace?.skills ?? discoveredSkills.get(cwd) ?? [];
+    const resolvedSkills = offeredSkills(
+      skills ?? workspace?.skills ?? discoveredSkills.get(cwd) ?? [],
+      workspace?.slashCommands ?? snapshot.slashCommands,
+    );
     return workspace
       ? { ...snapshot, slashCommands: workspace.slashCommands, skills: resolvedSkills }
       : { ...snapshot, skills: resolvedSkills };
