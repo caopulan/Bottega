@@ -4,12 +4,13 @@ import type {
   RemoteSurfacePermissionState,
 } from "@renaissancemind/contracts";
 import { T, useGT, Var } from "gt-react";
-import { EyeIcon, LockIcon, ShieldAlertIcon } from "lucide-react";
+import { CheckCircle2Icon, EyeIcon, LockIcon, RefreshCwIcon, ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import { remoteSurfaceEnvironment } from "../../state/remoteSurfaces";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 
 export function SurfacePermissionBlockingCard(props: {
   readonly environmentId: EnvironmentId;
@@ -19,11 +20,16 @@ export function SurfacePermissionBlockingCard(props: {
 }) {
   const gt = useGT();
   const requestPermission = useAtomCommand(remoteSurfaceEnvironment.requestPermission);
+  const catalogCmd = useAtomCommand(remoteSurfaceEnvironment.catalog);
   const [requesting, setRequesting] = useState<RemoteSurfacePermissionKind | null>(null);
+  const [rechecking, setRechecking] = useState(false);
+  const [openedOnRemote, setOpenedOnRemote] = useState<RemoteSurfacePermissionKind | null>(null);
+
+  const isRemoteMachine = props.targetEnvironmentId !== props.environmentId;
 
   const handleRequest = async (permission: RemoteSurfacePermissionKind) => {
     setRequesting(permission);
-    await requestPermission({
+    const result = await requestPermission({
       environmentId: props.environmentId,
       input: {
         targetEnvironmentId: props.targetEnvironmentId,
@@ -31,6 +37,60 @@ export function SurfacePermissionBlockingCard(props: {
       },
     });
     setRequesting(null);
+    if (result._tag === "Success") {
+      setOpenedOnRemote(permission);
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title:
+            permission === "screen-recording"
+              ? gt("Opened Screen Recording Settings on {machine}", { machine: props.targetLabel })
+              : gt("Opened Accessibility Settings on {machine}", { machine: props.targetLabel }),
+          description: isRemoteMachine
+            ? gt(
+                "System Settings opened on that remote Mac's screen. Toggle Bottega Surface Host there once, and streaming will start here automatically.",
+              )
+            : gt(
+                "Enable Bottega Surface Host in System Settings, and streaming will start automatically.",
+              ),
+        }),
+      );
+    } else {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Could not open System Settings"),
+          description: gt("Verify that {machine} is reachable.", { machine: props.targetLabel }),
+        }),
+      );
+    }
+  };
+
+  const handleRecheck = async () => {
+    setRechecking(true);
+    const result = await catalogCmd({
+      environmentId: props.environmentId,
+      input: {
+        targetEnvironmentId: props.targetEnvironmentId,
+        includeInstalled: false,
+        includeIcons: false,
+      },
+    });
+    setRechecking(false);
+    if (result._tag === "Success" && result.value.permissions.screenRecording !== "granted") {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: gt("Still waiting for Screen Recording on {machine}", {
+            machine: props.targetLabel,
+          }),
+          description: gt(
+            "Enable Bottega Surface Host under System Settings → Privacy & Security → Screen Recording on {machine}.",
+            { machine: props.targetLabel },
+          ),
+        }),
+      );
+    }
   };
 
   if (props.permissions.screenLocked) {
@@ -72,6 +132,18 @@ export function SurfacePermissionBlockingCard(props: {
           </T>
         </p>
       </div>
+      {openedOnRemote !== null ? (
+        <div className="flex max-w-md items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-left text-xs">
+          <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-foreground" />
+          <p className="text-muted-foreground leading-relaxed">
+            <T>
+              System Settings is now open on <Var>{props.targetLabel}</Var>&apos;s desktop. Toggle{" "}
+              <span className="font-medium text-foreground">Bottega Surface Host</span> on that Mac
+              once, then streaming will connect here automatically.
+            </T>
+          </p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Button
           size="sm"
@@ -94,6 +166,15 @@ export function SurfacePermissionBlockingCard(props: {
               : gt("Also Allow Remote Input")}
           </Button>
         ) : null}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={rechecking}
+          onClick={() => void handleRecheck()}
+        >
+          <RefreshCwIcon className="size-3.5" />
+          {rechecking ? gt("Checking…") : gt("Re-check")}
+        </Button>
       </div>
     </div>
   );

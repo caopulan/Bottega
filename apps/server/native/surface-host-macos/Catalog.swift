@@ -27,15 +27,21 @@ enum SurfaceCatalogService {
 
     static func requestPermission(kind: String) {
         if kind == "screen-recording" {
-            _ = CGRequestScreenCaptureAccess()
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                 NSWorkspace.shared.open(url)
             }
+            // CGRequestScreenCaptureAccess blocks for ~30s while the macOS modal alert is open;
+            // run it off the request path so the HTTP RPC returns immediately.
+            DispatchQueue.global(qos: .userInitiated).async {
+                _ = CGRequestScreenCaptureAccess()
+            }
         } else if kind == "accessibility" {
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                 NSWorkspace.shared.open(url)
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(options)
             }
         }
     }

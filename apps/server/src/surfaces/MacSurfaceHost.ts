@@ -20,6 +20,7 @@ import {
   RemoteSurfaceUnavailableError,
   type RemoteSurfaceWindowSummary,
 } from "@renaissancemind/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -527,6 +528,8 @@ export const layer = Layer.effect(
     let running: RunningHelper | null = null;
     let starting: Promise<RunningHelper> | null = null;
     let shuttingDown = false;
+    let pendingScreenPermissionWatchUntil = 0;
+    let lastRespawnCheckAt = 0;
 
     const stopChild = () => {
       const current = running;
@@ -655,29 +658,78 @@ export const layer = Layer.effect(
       );
     });
 
+    // SkyLight caches CGPreflightScreenCaptureAccess() == false for the lifetime of a process;
+    // respawning the idle helper picks up newly granted Screen Recording toggles without restarting Bottega.
+    const maybeRefreshScreenPermissionProcess = Effect.fn(
+      "MacSurfaceHost.maybeRefreshScreenPermissionProcess",
+    )(function* <T extends { readonly screenRecording: string }>(
+      current: T,
+      refetch: Effect.Effect<T, RemoteSurfaceUnavailableError>,
+    ): Effect.fn.Return<T, RemoteSurfaceUnavailableError> {
+      if (current.screenRecording === "granted") {
+        pendingScreenPermissionWatchUntil = 0;
+        return current;
+      }
+      const now = yield* Clock.currentTimeMillis;
+      if (now >= pendingScreenPermissionWatchUntil || now - lastRespawnCheckAt < 4_000) {
+        return current;
+      }
+      lastRespawnCheckAt = now;
+      stopChild();
+      const refreshed = yield* refetch;
+      if (refreshed.screenRecording === "granted") {
+        pendingScreenPermissionWatchUntil = 0;
+      }
+      return refreshed;
+    });
+
     return SurfaceHost.of({
       hostPlatform,
       supported,
       unavailableReason,
       permissions: supported
-        ? callJson<RemoteSurfacePermissionState>("Reading surface permissions", "/health")
+        ? Effect.gen(function* () {
+            const first = yield* callJson<RemoteSurfacePermissionState>(
+              "Reading surface permissions",
+              "/health",
+            );
+            return yield* maybeRefreshScreenPermissionProcess(
+              first,
+              callJson<RemoteSurfacePermissionState>("Reading surface permissions", "/health"),
+            );
+          })
         : Effect.succeed(DEFAULT_UNAVAILABLE_PERMISSIONS),
-      requestPermission: Effect.fn("SurfaceHost.requestPermission")((permission) =>
-        callJson("Requesting macOS permission", "/permissions/request", {
+      requestPermission: Effect.fn("SurfaceHost.requestPermission")(function* (permission) {
+        if (permission === "screen-recording") {
+          pendingScreenPermissionWatchUntil = (yield* Clock.currentTimeMillis) + 10 * 60_000;
+        }
+        yield* callJson("Requesting macOS permission", "/permissions/request", {
           method: "POST",
           body: { permission },
-        }).pipe(Effect.asVoid),
-      ),
-      catalog: Effect.fn("SurfaceHost.catalog")((options) => {
+        });
+      }),
+      catalog: Effect.fn("SurfaceHost.catalog")(function* (options) {
         const params = new URLSearchParams();
         if (options?.query) params.set("query", options.query);
         if (options?.includeInstalled) params.set("includeInstalled", "1");
         if (options?.includeIcons === false) params.set("includeIcons", "0");
         const suffix = params.size > 0 ? `?${params.toString()}` : "";
-        return callJson<SurfaceHostCatalogData>(
+        const fetchCatalog = callJson<SurfaceHostCatalogData>(
           "Listing host apps and displays",
           `/catalog${suffix}`,
         );
+        const first = yield* fetchCatalog;
+        if (first.permissions.screenRecording === "granted") {
+          pendingScreenPermissionWatchUntil = 0;
+          return first;
+        }
+        const now = yield* Clock.currentTimeMillis;
+        if (now < pendingScreenPermissionWatchUntil && now - lastRespawnCheckAt >= 4_000) {
+          lastRespawnCheckAt = now;
+          stopChild();
+          return yield* fetchCatalog;
+        }
+        return first;
       }),
       launchApp: Effect.fn("SurfaceHost.launchApp")((appIdOrName) =>
         callJson<{ readonly appId: string; readonly name: string }>(

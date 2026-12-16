@@ -67,7 +67,8 @@ export interface PeerSurfaceRpcEnvelope {
     | "close"
     | "requestPermission"
     | "snapshot"
-    | "act";
+    | "act"
+    | "getSession";
   readonly remainingHops: ReadonlyArray<EnvironmentId>;
   readonly payload: unknown;
 }
@@ -335,77 +336,6 @@ export const layer = Layer.effect(
       }),
     );
 
-    const refreshLocalWindowsLoop = Effect.gen(function* () {
-      const localAppRecords = [...sessions.values()].filter(
-        (rec) =>
-          rec.session.hopPath.length === 0 &&
-          rec.session.target.kind === "app" &&
-          rec.session.status !== "ended",
-      );
-      if (localAppRecords.length === 0 || !host.supported) return;
-
-      const cat = yield* host
-        .catalog({ includeInstalled: false, includeIcons: false })
-        .pipe(Effect.option);
-      if (cat._tag === "None") return;
-      cachedPermissions = cat.value.permissions;
-      let changed = false;
-      for (const rec of localAppRecords) {
-        if (rec.session.target.kind !== "app") continue;
-        const appId = rec.session.target.appId.toLowerCase();
-        const matchingWindows = cat.value.windows.filter((w) => w.appId.toLowerCase() === appId);
-        const prevIds = rec.session.windows.map((w) => `${w.windowId}:${w.title}`).join("|");
-        const nextIds = matchingWindows.map((w) => `${w.windowId}:${w.title}`).join("|");
-        const nextActive =
-          rec.session.activeWindowId &&
-          matchingWindows.some((w) => w.windowId === rec.session.activeWindowId)
-            ? rec.session.activeWindowId
-            : (matchingWindows[0]?.windowId ?? null);
-        const viewOnly = cat.value.permissions.accessibility !== "granted";
-        const nextStatus =
-          cat.value.permissions.screenRecording !== "granted"
-            ? ("needs_permission" as const)
-            : ("streaming" as const);
-        if (
-          prevIds !== nextIds ||
-          nextActive !== rec.session.activeWindowId ||
-          viewOnly !== rec.session.viewOnly ||
-          nextStatus !== rec.session.status
-        ) {
-          const activeWin =
-            matchingWindows.find((w) => w.windowId === nextActive) ?? matchingWindows[0];
-          rec.session = {
-            ...rec.session,
-            permissions: cat.value.permissions,
-            windows: matchingWindows,
-            activeWindowId: nextActive,
-            viewOnly,
-            status: nextStatus,
-            ...(activeWin
-              ? {
-                  geometry: {
-                    width: Math.max(1, Math.round(activeWin.bounds.width)),
-                    height: Math.max(1, Math.round(activeWin.bounds.height)),
-                    scaleFactor: activeWin.scaleFactor,
-                    revision: rec.session.geometry.revision + 1,
-                  },
-                }
-              : {}),
-          };
-          changed = true;
-        }
-      }
-      if (changed) {
-        yield* publishState;
-      }
-    });
-
-    yield* refreshLocalWindowsLoop.pipe(
-      Effect.ignoreCause,
-      Effect.repeat(Schedule.spaced(Duration.millis(2_500))),
-      Effect.forkScoped,
-    );
-
     const resolveNextPeer = Effect.fn("SurfaceService.resolveNextPeer")(function* (
       nextHopId: EnvironmentId,
     ) {
@@ -478,6 +408,164 @@ export const layer = Layer.effect(
         }),
       );
     });
+
+    const applyUpdatedPermissionsToTargetSessions = (
+      targetEnvId: EnvironmentId,
+      nextPermissions: RemoteSurfacePermissionState,
+    ): boolean => {
+      let changed = false;
+      const nextViewOnly = nextPermissions.accessibility !== "granted";
+      const nextStatus =
+        nextPermissions.screenRecording !== "granted"
+          ? ("needs_permission" as const)
+          : ("streaming" as const);
+      for (const rec of sessions.values()) {
+        if (rec.session.status === "ended") continue;
+        if (rec.session.targetEnvironmentId !== targetEnvId) continue;
+        if (
+          rec.session.status !== nextStatus ||
+          rec.session.viewOnly !== nextViewOnly ||
+          rec.session.permissions.screenRecording !== nextPermissions.screenRecording ||
+          rec.session.permissions.accessibility !== nextPermissions.accessibility ||
+          Boolean(rec.session.permissions.screenLocked) !== Boolean(nextPermissions.screenLocked)
+        ) {
+          rec.session = {
+            ...rec.session,
+            permissions: nextPermissions,
+            viewOnly: nextViewOnly,
+            status: nextStatus,
+          };
+          changed = true;
+        }
+      }
+      return changed;
+    };
+
+    const refreshSessionsOnce = Effect.gen(function* () {
+      const activeRecords = [...sessions.values()].filter((rec) => rec.session.status !== "ended");
+      if (activeRecords.length === 0) return;
+
+      let changed = false;
+      const localRecords = activeRecords.filter((rec) => rec.session.hopPath.length === 0);
+      if (localRecords.length > 0 && host.supported) {
+        const cat = yield* host
+          .catalog({ includeInstalled: false, includeIcons: false })
+          .pipe(Effect.option);
+        if (cat._tag === "Some") {
+          cachedPermissions = cat.value.permissions;
+          const viewOnly = cat.value.permissions.accessibility !== "granted";
+          const nextStatus =
+            cat.value.permissions.screenRecording !== "granted"
+              ? ("needs_permission" as const)
+              : ("streaming" as const);
+
+          for (const rec of localRecords) {
+            if (rec.session.target.kind === "app") {
+              const appId = rec.session.target.appId.toLowerCase();
+              const matchingWindows = cat.value.windows.filter(
+                (w) => w.appId.toLowerCase() === appId,
+              );
+              const prevIds = rec.session.windows.map((w) => `${w.windowId}:${w.title}`).join("|");
+              const nextIds = matchingWindows.map((w) => `${w.windowId}:${w.title}`).join("|");
+              const nextActive =
+                rec.session.activeWindowId &&
+                matchingWindows.some((w) => w.windowId === rec.session.activeWindowId)
+                  ? rec.session.activeWindowId
+                  : (matchingWindows[0]?.windowId ?? null);
+
+              if (
+                prevIds !== nextIds ||
+                nextActive !== rec.session.activeWindowId ||
+                viewOnly !== rec.session.viewOnly ||
+                nextStatus !== rec.session.status ||
+                Boolean(rec.session.permissions.screenLocked) !==
+                  Boolean(cat.value.permissions.screenLocked)
+              ) {
+                const activeWin =
+                  matchingWindows.find((w) => w.windowId === nextActive) ?? matchingWindows[0];
+                rec.session = {
+                  ...rec.session,
+                  permissions: cat.value.permissions,
+                  windows: matchingWindows,
+                  activeWindowId: nextActive,
+                  viewOnly,
+                  status: nextStatus,
+                  ...(activeWin
+                    ? {
+                        geometry: {
+                          width: Math.max(1, Math.round(activeWin.bounds.width)),
+                          height: Math.max(1, Math.round(activeWin.bounds.height)),
+                          scaleFactor: activeWin.scaleFactor,
+                          revision: rec.session.geometry.revision + 1,
+                        },
+                      }
+                    : {}),
+                };
+                changed = true;
+              }
+            } else if (
+              viewOnly !== rec.session.viewOnly ||
+              nextStatus !== rec.session.status ||
+              Boolean(rec.session.permissions.screenLocked) !==
+                Boolean(cat.value.permissions.screenLocked)
+            ) {
+              rec.session = {
+                ...rec.session,
+                permissions: cat.value.permissions,
+                viewOnly,
+                status: nextStatus,
+              };
+              changed = true;
+            }
+          }
+        }
+      }
+
+      const relayedRecords = activeRecords.filter(
+        (rec) => rec.session.hopPath.length > 0 && Boolean(rec.session.upstreamSessionId),
+      );
+      for (const rec of relayedRecords) {
+        const upstreamOpt = yield* callPeerRpc<RemoteSurfaceSession>(
+          rec.session.hopPath,
+          "getSession",
+          { sessionId: rec.session.upstreamSessionId },
+        ).pipe(Effect.option);
+        if (upstreamOpt._tag === "None") continue;
+        const up = upstreamOpt.value;
+        const prevWinKey = rec.session.windows.map((w) => `${w.windowId}:${w.title}`).join("|");
+        const nextWinKey = up.windows.map((w) => `${w.windowId}:${w.title}`).join("|");
+        if (
+          up.status !== rec.session.status ||
+          up.viewOnly !== rec.session.viewOnly ||
+          up.activeWindowId !== rec.session.activeWindowId ||
+          prevWinKey !== nextWinKey ||
+          up.geometry.width !== rec.session.geometry.width ||
+          up.geometry.height !== rec.session.geometry.height ||
+          Boolean(up.permissions.screenLocked) !== Boolean(rec.session.permissions.screenLocked)
+        ) {
+          rec.session = {
+            ...rec.session,
+            status: up.status,
+            permissions: up.permissions,
+            viewOnly: up.viewOnly,
+            windows: up.windows,
+            activeWindowId: up.activeWindowId,
+            geometry: up.geometry,
+          };
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        yield* publishState;
+      }
+    });
+
+    yield* refreshSessionsOnce.pipe(
+      Effect.ignoreCause,
+      Effect.repeat(Schedule.spaced(Duration.millis(2_500))),
+      Effect.forkScoped,
+    );
 
     const peers: SurfaceService["Service"]["peers"] = Effect.fn("SurfaceService.peers")(
       function* (options) {
@@ -668,6 +756,9 @@ export const layer = Layer.effect(
             ...input,
             targetEnvironmentId: undefined,
           });
+          if (applyUpdatedPermissionsToTargetSessions(remote.environmentId, remote.permissions)) {
+            yield* publishState;
+          }
           return {
             ...remote,
             label: route.label,
@@ -699,6 +790,9 @@ export const layer = Layer.effect(
           includeIcons: input.includeIcons,
         });
         cachedPermissions = data.permissions;
+        if (applyUpdatedPermissionsToTargetSessions(selfId, data.permissions)) {
+          yield* publishState;
+        }
 
         const apps =
           policy.exposureMode === "allowlist"
@@ -1136,12 +1230,14 @@ export const layer = Layer.effect(
         yield* callPeerRpc(route.hopPath, "requestPermission", {
           permission: input.permission,
         });
+        yield* refreshSessionsOnce.pipe(Effect.ignoreCause);
         return;
       }
       yield* host.requestPermission(input.permission);
       const refreshed = yield* host.permissions.pipe(Effect.option);
       if (refreshed._tag === "Some") {
         cachedPermissions = refreshed.value;
+        applyUpdatedPermissionsToTargetSessions(selfId, refreshed.value);
         yield* publishState;
       }
     });
@@ -1345,6 +1441,10 @@ export const layer = Layer.effect(
               ? { agentThreadId: payload.agentThreadId as ThreadId }
               : undefined,
           );
+        case "getSession": {
+          const rec = yield* getRecord(String(payload.sessionId ?? ""));
+          return rec.session;
+        }
       }
     });
 

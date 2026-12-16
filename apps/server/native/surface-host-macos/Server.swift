@@ -135,7 +135,7 @@ final class LoopbackWsClient {
                 return
             case 0x09:
                 sendFrame(opcode: 0x0A, payload: payload)
-            case 0x01:
+            case 0x01, 0x02:
                 handleTextControl(payload)
             default:
                 break
@@ -149,7 +149,11 @@ final class LoopbackWsClient {
 
         switch type {
         case "ack":
-            if let seq = msg["sequence"] as? UInt32 ?? (msg["sequence"] as? Int).map({ UInt32(max(0, $0)) }) {
+            let rawSeq = (msg["seq"] as? UInt32)
+                ?? (msg["seq"] as? Int).map({ UInt32(max(0, $0)) })
+                ?? (msg["sequence"] as? UInt32)
+                ?? (msg["sequence"] as? Int).map({ UInt32(max(0, $0)) })
+            if let seq = rawSeq {
                 let q = (msg["decodeQueueSize"] as? Int) ?? 0
                 capture.acknowledge(sequence: seq, decodeQueueSize: q)
             }
@@ -170,7 +174,7 @@ final class LoopbackWsClient {
                UInt32(expectedRev) != geo.revision {
                 return
             }
-            let phase = (msg["phase"] as? String) ?? "move"
+            let phase = (msg["action"] as? String) ?? (msg["phase"] as? String) ?? "move"
             let u = (msg["u"] as? Double) ?? 0.5
             let v = (msg["v"] as? Double) ?? 0.5
             let button = (msg["button"] as? String) ?? "left"
@@ -205,7 +209,7 @@ final class LoopbackWsClient {
             )
         case "key":
             let geo = capture.refreshLiveGeometry()
-            let phase = (msg["phase"] as? String) ?? "tap"
+            let phase = (msg["action"] as? String) ?? (msg["phase"] as? String) ?? "tap"
             let key = (msg["key"] as? String) ?? ""
             let mods = (msg["modifiers"] as? [String]) ?? []
             inputTracker.handleKey(
@@ -458,10 +462,10 @@ final class SurfaceHostHttpServer {
         case ("POST", "/permissions/request"):
             let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
             let kind = (obj?["permission"] as? String) ?? "screen-recording"
-            await MainActor.run {
+            sendHttpJson(conn: conn, status: "200 OK", object: ["ok": true])
+            DispatchQueue.main.async {
                 SurfaceCatalogService.requestPermission(kind: kind)
             }
-            sendHttpJson(conn: conn, status: "200 OK", object: ["ok": true])
 
         case ("POST", "/apps/launch"):
             let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]

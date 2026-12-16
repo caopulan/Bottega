@@ -13118,10 +13118,18 @@
       "v": "v"
     }
   ],
+  "0f6c218d77611788": "Opened Screen Recording Settings on {machine}",
+  "19b1b4c641badd9a": "Opened Accessibility Settings on {machine}",
+  "3e6617f31ae66eac": "System Settings opened on that remote Mac's screen. Toggle Bottega Surface Host there once, and streaming will start here automatically.",
+  "ab3e1d2b95a507aa": "Enable Bottega Surface Host in System Settings, and streaming will start automatically.",
+  "0a09c7bda2652db4": "Verify that {machine} is reachable.",
+  "df1947eb96cc1ecc": "Still waiting for Screen Recording on {machine}",
+  "a2e8e7e3000ad89d": "Enable Bottega Surface Host under System Settings → Privacy & Security → Screen Recording on {machine}.",
   "f79fbb24a727777d": "Opening System Settings…",
   "49e4cee8a2dae780": "Open Screen Recording Settings",
   "e422d48106594d07": "Opening Accessibility…",
   "bdf1c00ab8fd4700": "Also Allow Remote Input",
+  "f4c6526c9cc1669b": "Re-check",
   "3f7097eefdf29b29": "Enable Input",
   "7521a2a61610cf13": [
     {
@@ -13148,6 +13156,22 @@
       "v": "v"
     },
     " can stream. Streaming starts automatically as soon as access is enabled."
+  ],
+  "028dc2a169f50cef": [
+    "System Settings is now open on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s desktop. Toggle",
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": "Bottega Surface Host"
+    },
+    " on that Mac once, then streaming will connect here automatically."
   ],
   "bb322da72533dad1": [
     "View-only: grant Accessibility on ",

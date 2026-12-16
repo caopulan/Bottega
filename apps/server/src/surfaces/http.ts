@@ -395,7 +395,9 @@ const handlePeerStream = Effect.fn("SurfaceHttp.peerStream")(function* (
   const upstreamSessionId = admitted.params.get("sessionId")?.trim() ?? "";
   if (!upstreamSessionId) return refusal(400, "missing_session_id");
   const codec = admitted.params.get("codec") === "jpeg" ? ("jpeg" as const) : ("avc" as const);
-  const remainingHops = parseHopIds(admitted.params.get("hops"));
+  const remainingHops = parseHopIds(
+    admitted.params.get("remainingHops") ?? admitted.params.get("hops"),
+  );
 
   const resolved = yield* surfaceService
     .resolvePeerStreamUpstream({
@@ -470,7 +472,9 @@ const handlePeerFiles = Effect.fn("SurfaceHttp.peerFiles")(function* (
   const fileName = admitted.params.get("fileName")?.trim() || "transfer.bin";
   const triggerPaste =
     admitted.params.get("paste") === "1" || admitted.params.get("paste") === "true";
-  const remainingHops = parseHopIds(admitted.params.get("hops"));
+  const remainingHops = parseHopIds(
+    admitted.params.get("remainingHops") ?? admitted.params.get("hops"),
+  );
   if (!upstreamSessionId) {
     return withLinkExpiry(refusal(400, "missing_session_id"), admitted.linkExpiresAt);
   }

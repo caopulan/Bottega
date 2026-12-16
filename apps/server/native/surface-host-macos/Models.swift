@@ -18,13 +18,17 @@ enum BinaryFrameHeader {
 
     static func pack(
         kind: BinaryFrameKind,
-        flags: UInt16 = 0,
-        streamId: UInt32 = 1,
-        streamEpoch: UInt32,
         sequence: UInt32,
-        geometryRevision: UInt32,
         timestampUs: UInt64,
-        baseSequence: UInt32 = 0,
+        geometryRevision: UInt32,
+        width: Int,
+        height: Int,
+        scaleFactor: Double,
+        flags: UInt16 = 0,
+        dirtyX: UInt16 = 0,
+        dirtyY: UInt16 = 0,
+        dirtyWidth: UInt16 = 0,
+        dirtyHeight: UInt16 = 0,
         payload: Data
     ) -> Data {
         var out = Data(capacity: byteLength + payload.count)
@@ -40,18 +44,25 @@ enum BinaryFrameHeader {
             var be = v.bigEndian
             withUnsafeBytes(of: &be) { out.append(contentsOf: $0) }
         }
+        let clampedW = UInt16(clamping: max(0, width))
+        let clampedH = UInt16(clamping: max(0, height))
+        let scaleMilli = UInt16(clamping: max(500, Int((scaleFactor * 1000.0).rounded())))
+
         appendU16(magic)
         out.append(version)
         out.append(kind.rawValue)
-        appendU16(flags)
-        appendU16(UInt16(byteLength))
-        appendU32(streamId)
-        appendU32(streamEpoch)
         appendU32(sequence)
-        appendU32(geometryRevision)
         appendU64(timestampUs)
+        appendU32(geometryRevision)
+        appendU16(clampedW)
+        appendU16(clampedH)
+        appendU16(scaleMilli)
+        appendU16(flags)
+        appendU16(dirtyX)
+        appendU16(dirtyY)
+        appendU16(dirtyWidth)
+        appendU16(dirtyHeight)
         appendU32(UInt32(payload.count))
-        appendU32(baseSequence)
         out.append(payload)
         return out
     }

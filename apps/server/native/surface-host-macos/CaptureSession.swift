@@ -44,6 +44,12 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
     }
 
     func start() async throws {
+        if targetKind == "synthetic",
+           ProcessInfo.processInfo.environment["BOTTEGA_SURFACE_SYNTHETIC_TEST"] == "1" {
+            startSyntheticTestFrames()
+            return
+        }
+
         let shareable = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         let filter: SCContentFilter
 
@@ -109,6 +115,63 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
 
         if preferJpeg {
             emitStreamConfig(codec: "jpeg", avcC: nil)
+        }
+    }
+
+    private func startSyntheticTestFrames() {
+        liveBounds = CGRect(x: 0, y: 0, width: 640, height: 400)
+        scaleFactor = 2.0
+        codedWidth = 640
+        codedHeight = 400
+        if !preferJpeg {
+            let encoder = HardwareAvcEncoder(width: codedWidth, height: codedHeight)
+            encoder?.onEncodedFrame = { [weak self] avcc, isKey, codec, avcC in
+                self?.emitAvcFrame(avcc: avcc, isKey: isKey, codec: codec, avcC: avcC)
+            }
+            avcEncoder = encoder
+        }
+        for frameIdx in 0..<12 {
+            workQueue.asyncAfter(deadline: .now() + .milliseconds(frameIdx * 35)) { [weak self] in
+                guard let self, !self.closed else { return }
+                var pb: CVPixelBuffer?
+                let attrs: [CFString: Any] = [
+                    kCVPixelBufferCGImageCompatibilityKey: true,
+                    kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:]
+                ]
+                guard CVPixelBufferCreate(
+                    kCFAllocatorDefault,
+                    self.codedWidth,
+                    self.codedHeight,
+                    kCVPixelFormatType_32BGRA,
+                    attrs as CFDictionary,
+                    &pb
+                ) == kCVReturnSuccess, let pixelBuffer = pb else { return }
+                CVPixelBufferLockBaseAddress(pixelBuffer, [])
+                if let base = CVPixelBufferGetBaseAddress(pixelBuffer) {
+                    let bpr = CVPixelBufferGetBytesPerRow(pixelBuffer)
+                    let ptr = base.assumingMemoryBound(to: UInt8.self)
+                    for y in 0..<self.codedHeight {
+                        for x in 0..<self.codedWidth {
+                            let off = y * bpr + x * 4
+                            ptr[off + 0] = UInt8((x + frameIdx * 17) & 0xFF)
+                            ptr[off + 1] = UInt8((y + frameIdx * 9) & 0xFF)
+                            ptr[off + 2] = 220
+                            ptr[off + 3] = 255
+                        }
+                    }
+                }
+                CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+                self.latestPixelBuffer = pixelBuffer
+                let inFlight = self.sequence >= self.lastAckedSequence ? (self.sequence - self.lastAckedSequence) : 0
+                if inFlight >= self.maxInFlightWindow && frameIdx > 0 { return }
+                if self.preferJpeg || self.avcEncoder == nil {
+                    self.emitJpegFrame(pixelBuffer)
+                } else {
+                    self.avcEncoder?.encode(pixelBuffer, forceKeyframe: frameIdx == 0)
+                }
+                self.scheduleIdleLosslessPolish()
+            }
         }
     }
 
@@ -249,16 +312,19 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
                   self.idlePolishedForSeq != self.sequence,
                   targetSeq <= self.sequence else { return }
             let baseSeq = self.sequence
+            let w = CVPixelBufferGetWidth(buf)
+            let h = CVPixelBufferGetHeight(buf)
             guard let png = StillImageEncoder.pngData(from: buf), png.count <= 6_000_000 else { return }
             self.idlePolishedForSeq = self.sequence
             let nowUs = UInt64(ProcessInfo.processInfo.systemUptime * 1_000_000)
             let packet = BinaryFrameHeader.pack(
                 kind: .stillFrame,
-                streamEpoch: self.streamEpoch,
                 sequence: baseSeq,
-                geometryRevision: self.geometryRevision,
                 timestampUs: nowUs,
-                baseSequence: baseSeq,
+                geometryRevision: self.geometryRevision,
+                width: w,
+                height: h,
+                scaleFactor: self.scaleFactor,
                 payload: png
             )
             self.sendBinaryFrame?(packet)
@@ -267,26 +333,17 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
         workQueue.asyncAfter(deadline: .now() + .milliseconds(340), execute: task)
     }
 
-    private func emitStreamConfig(codec: String, avcC: Data?) {
-        let cfg = StreamConfigPayload(
-            codec: codec,
-            avcDescriptionBase64: avcC?.base64EncodedString(),
-            codedWidth: codedWidth,
-            codedHeight: codedHeight,
-            pointWidth: max(1, Int(liveBounds.width.rounded())),
-            pointHeight: max(1, Int(liveBounds.height.rounded())),
-            scaleFactor: scaleFactor,
-            geometryRevision: geometryRevision
-        )
-        guard let json = try? JSONEncoder().encode(cfg) else { return }
+    private func emitStreamConfig(codec _: String, avcC: Data?) {
         let nowUs = UInt64(ProcessInfo.processInfo.systemUptime * 1_000_000)
         let packet = BinaryFrameHeader.pack(
             kind: .config,
-            streamEpoch: streamEpoch,
             sequence: sequence,
-            geometryRevision: geometryRevision,
             timestampUs: nowUs,
-            payload: json
+            geometryRevision: geometryRevision,
+            width: codedWidth,
+            height: codedHeight,
+            scaleFactor: scaleFactor,
+            payload: avcC ?? Data()
         )
         sentConfigForEpoch = streamEpoch
         sendBinaryFrame?(packet)
@@ -302,11 +359,13 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
             let nowUs = UInt64(ProcessInfo.processInfo.systemUptime * 1_000_000)
             let packet = BinaryFrameHeader.pack(
                 kind: isKey ? .videoKey : .videoDelta,
-                flags: isKey ? 1 : 0,
-                streamEpoch: self.streamEpoch,
                 sequence: self.sequence,
-                geometryRevision: self.geometryRevision,
                 timestampUs: nowUs,
+                geometryRevision: self.geometryRevision,
+                width: self.codedWidth,
+                height: self.codedHeight,
+                scaleFactor: self.scaleFactor,
+                flags: isKey ? 1 : 0,
                 payload: avcc
             )
             self.sendBinaryFrame?(packet)
@@ -314,6 +373,8 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
     }
 
     private func emitJpegFrame(_ pixelBuffer: CVPixelBuffer) {
+        let w = CVPixelBufferGetWidth(pixelBuffer)
+        let h = CVPixelBufferGetHeight(pixelBuffer)
         guard let jpeg = StillImageEncoder.jpegData(from: pixelBuffer) else { return }
         if sentConfigForEpoch != streamEpoch {
             emitStreamConfig(codec: "jpeg", avcC: nil)
@@ -322,11 +383,13 @@ final class SurfaceCaptureSession: NSObject, SCStreamDelegate, SCStreamOutput {
         let nowUs = UInt64(ProcessInfo.processInfo.systemUptime * 1_000_000)
         let packet = BinaryFrameHeader.pack(
             kind: .jpegFrame,
-            flags: 1,
-            streamEpoch: streamEpoch,
             sequence: sequence,
-            geometryRevision: geometryRevision,
             timestampUs: nowUs,
+            geometryRevision: geometryRevision,
+            width: w,
+            height: h,
+            scaleFactor: scaleFactor,
+            flags: 1,
             payload: jpeg
         )
         sendBinaryFrame?(packet)
