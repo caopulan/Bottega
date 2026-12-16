@@ -17,7 +17,11 @@ import {
 } from "@renaissancemind/client-runtime/openClawChat";
 import {
   botMessageAuthorName,
+  findOpenClawTranscriptMatches,
+  formatOpenClawQuotedSelection,
+  openClawConversationTurns,
   summarizeBotQuoteText,
+  timelineWithLiveReplies,
 } from "@renaissancemind/client-runtime/openClawTranscript";
 import { resolveComposerDispatchMode } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import {
@@ -27,18 +31,28 @@ import {
 import type {
   OpenClawAgentAvatar,
   OpenClawChat,
+  OpenClawProgressCard,
   OpenClawQuestion,
 } from "@renaissancemind/contracts";
 import { openClawAllows } from "@renaissancemind/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   CircleAlertIcon,
+  CircleDotIcon,
+  CircleIcon,
+  ListChecksIcon,
   MessageCircleQuestionIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
+  SearchIcon,
   SlidersHorizontalIcon,
+  XIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { composerRequiresModifier, composerSubmissionIntentForKey } from "~/composer-logic";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -46,7 +60,7 @@ import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { useTheme } from "~/hooks/useTheme";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
-import { isMacPlatform, randomUUID } from "~/lib/utils";
+import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   TextFieldSpeechControls,
@@ -58,6 +72,7 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server"
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { ComposerBanner } from "../../chat/ComposerBanner";
+import { AssistantMessageBody } from "../../chat/AssistantMessageBody";
 import {
   ComposerCommandMenu,
   composerSuggestionOptionId,
@@ -75,14 +90,17 @@ import {
   Menu,
   MenuGroup,
   MenuGroupLabel,
+  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
   MenuRadioItemIndicator,
+  MenuSeparator,
   MenuTrigger,
 } from "../../ui/menu";
 import { Spinner } from "../../ui/spinner";
 import { Textarea } from "../../ui/textarea";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { BotComposerReplyBanner } from "./BotComposerReplyBanner";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
@@ -287,14 +305,169 @@ export function ClawAttention({
   );
 }
 
+function OpenClawProgressCardBanner({
+  target,
+  card,
+  disabled,
+}: {
+  target: Target;
+  card: OpenClawProgressCard;
+  disabled: boolean;
+}) {
+  const gt = useGT();
+  const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
+  const [expanded, setExpanded] = useState(false);
+  const [dismissedRevision, setDismissedRevision] = useState<number | null>(null);
+  const steps = card.steps ?? [];
+  const seenStepKeys = new Map<string, number>();
+  const keyedSteps = steps.map((entry) => {
+    const baseKey = `${entry.status}:${entry.step}`;
+    const occurrence = (seenStepKeys.get(baseKey) ?? 0) + 1;
+    seenStepKeys.set(baseKey, occurrence);
+    return { ...entry, key: `${baseKey}:${occurrence}` };
+  });
+  const completedCount = steps.filter((entry) => entry.status === "completed").length;
+  const activeStep =
+    steps.find((entry) => entry.status === "in_progress") ??
+    steps.find((entry) => entry.status === "pending");
+  const summaryText =
+    activeStep?.step || summarizeBotQuoteText({ text: card.markdown ?? "" }, gt("Task progress"));
+
+  if (dismissedRevision === card.revision) {
+    return (
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          onClick={() => setDismissedRevision(null)}
+        >
+          <ListChecksIcon />
+          {steps.length > 0
+            ? gt("Progress ({completed}/{total})", {
+                completed: completedCount,
+                total: steps.length,
+              })
+            : gt("Show progress")}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <ComposerBanner.Root detached density="comfortable" className="w-full">
+      <ComposerBanner.Row>
+        <ComposerBanner.Icon>
+          <ListChecksIcon />
+        </ComposerBanner.Icon>
+        <ComposerBanner.Content>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-start focus:outline-none"
+          >
+            {steps.length > 0 ? (
+              <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-2xs font-medium text-muted-foreground tabular-nums">
+                {completedCount}/{steps.length}
+              </span>
+            ) : null}
+            <span className="truncate font-medium text-foreground">{summaryText}</span>
+          </button>
+        </ComposerBanner.Content>
+        <ComposerBanner.Actions>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            disabled={disabled || action.busy}
+            aria-label={gt("Refresh progress")}
+            title={gt("Refresh progress")}
+            onClick={() =>
+              void action.submit({
+                kind: "refreshProgress",
+                ...target.agent,
+                sessionKey: target.sessionKey,
+                requestId: randomUUID(),
+              })
+            }
+          >
+            <RefreshCwIcon />
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={expanded ? gt("Collapse progress") : gt("Expand progress")}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ComposerBanner.ToggleIcon expanded={expanded} />
+          </Button>
+          <ComposerBanner.Dismiss
+            type="button"
+            aria-label={gt("Dismiss")}
+            onClick={() => setDismissedRevision(card.revision)}
+          />
+        </ComposerBanner.Actions>
+      </ComposerBanner.Row>
+      {expanded ? (
+        <ComposerBanner.Scroll>
+          <ComposerBanner.Body className="grid gap-2 pe-3 pb-1.5 text-xs">
+            {keyedSteps.length > 0 ? (
+              <ul className="grid gap-1">
+                {keyedSteps.map((entry) => (
+                  <li key={entry.key} className="flex min-w-0 items-start gap-2">
+                    {entry.status === "completed" ? (
+                      <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success" />
+                    ) : entry.status === "in_progress" ? (
+                      <CircleDotIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                    ) : (
+                      <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/60" />
+                    )}
+                    <span
+                      className={cn(
+                        "min-w-0 break-words",
+                        entry.status === "completed"
+                          ? "text-muted-foreground line-through"
+                          : entry.status === "in_progress"
+                            ? "font-medium text-foreground"
+                            : "text-foreground/85",
+                      )}
+                    >
+                      {entry.step}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {card.markdown ? (
+              <div className="border-t border-border/50 pt-1.5 text-muted-foreground">
+                <AssistantMessageBody
+                  text={card.markdown}
+                  cwd={undefined}
+                  environmentId={target.env}
+                  parseRawHtml={false}
+                />
+              </div>
+            ) : null}
+          </ComposerBanner.Body>
+        </ComposerBanner.Scroll>
+      ) : null}
+    </ComposerBanner.Root>
+  );
+}
+
 export function OpenClawChatView(
   target: Target & {
     viewing: boolean;
     botLabel: string;
     botAvatar?: OpenClawAgentAvatar | undefined;
+    onOpenFilesPanel?: (() => void) | undefined;
   },
 ) {
   const gt = useGT();
+  const resolve = useMessages();
+  const toolVisibility = useClientSettings((settings) => settings.toolCallVisibility);
   const { resolvedTheme } = useTheme();
   const composerFloatingLayerProps = useComposerMenuProps();
   const commandListId = useId();
@@ -342,14 +515,52 @@ export function OpenClawChatView(
     reportFailure: false,
   });
   const [replyFocus, setReplyFocus] = useState<string | null>(null);
+  const [anchorFocus, setAnchorFocus] = useState<string | null>(null);
   const [replyStatus, setReplyStatus] = useState<string | null>(null);
   const replyFocusTimerRef = useRef<number | null>(null);
+  const anchorFocusTimerRef = useRef<number | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
+
+  const openFindBar = useEffectEvent(() => {
+    setFindOpen(true);
+    window.requestAnimationFrame(() => {
+      findInputRef.current?.focus();
+      findInputRef.current?.select();
+    });
+  });
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- handle Cmd/Ctrl+F in-chat search shortcut while this OpenClaw chat is active
+  useEffect(() => {
+    if (!target.viewing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const cmd = resolveShortcutCommand(event, keybindings, {
+        context: { chatFindOpen: findOpen },
+      });
+      const isFindKey =
+        cmd === "chat.find" ||
+        ((event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.key.toLowerCase() === "f");
+      if (isFindKey) {
+        event.preventDefault();
+        openFindBar();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [target.viewing, keybindings, findOpen]);
 
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- clean up in-flight history requests, highlight timers, and delivered attachment holds on unmount
   useEffect(
     () => () => {
       historyAbortRef.current?.abort();
       if (replyFocusTimerRef.current !== null) window.clearTimeout(replyFocusTimerRef.current);
+      if (anchorFocusTimerRef.current !== null) window.clearTimeout(anchorFocusTimerRef.current);
       for (const held of Object.values(attachmentReleasesRef.current)) {
         if (held.sent) held.release();
       }
@@ -745,6 +956,66 @@ export function OpenClawChatView(
     composerRequiresModifier: composerRequiresModifier(sendShortcut, text),
   };
   const composerError = action.error || media.error;
+  const userAuthorLabel = gt("You", { $context: "author of the user's own message" });
+  const conversationItems = chat
+    ? openClawConversationTurns(
+        timelineWithLiveReplies(chat.messages, streaming, runId ? [runId] : undefined),
+        toolVisibility,
+        resolve,
+        view.activityMode,
+      )
+    : [];
+  const findMatches =
+    findOpen && findQuery.trim() ? findOpenClawTranscriptMatches(conversationItems, findQuery) : [];
+  const safeFindIndex =
+    findMatches.length > 0
+      ? ((findIndex % findMatches.length) + findMatches.length) % findMatches.length
+      : 0;
+  const activeFindMatch = findOpen ? (findMatches[safeFindIndex] ?? null) : null;
+
+  const flashAnchorFocus = (anchorId: string) => {
+    scroll.stopFollowing();
+    if (anchorFocusTimerRef.current !== null) window.clearTimeout(anchorFocusTimerRef.current);
+    setAnchorFocus(anchorId);
+    anchorFocusTimerRef.current = window.setTimeout(() => {
+      setAnchorFocus((current) => (current === anchorId ? null : current));
+    }, 2200);
+  };
+
+  const stepFindMatch = (delta: number) => {
+    if (!findMatches.length) return;
+    scroll.stopFollowing();
+    setFindIndex((safeFindIndex + delta + findMatches.length) % findMatches.length);
+  };
+
+  const minimapEntries = conversationItems
+    .flatMap((item) => {
+      if (item.kind === "user") {
+        return [
+          {
+            id: item.message.id,
+            sourceId: item.message.sourceMessageId,
+            isUser: true,
+            author: botMessageAuthorName(item.message, userAuthorLabel, target.botLabel),
+            preview: summarizeBotQuoteText(item.message, gt("Message")),
+          },
+        ];
+      }
+      if (item.kind === "bot-turn") {
+        return [
+          {
+            id: item.turn.primaryMessage.id,
+            sourceId: item.turn.primaryMessage.sourceMessageId ?? item.turn.sourceMessageIds[0],
+            isUser: false,
+            author: item.turn.senderLabel || target.botLabel || "OpenClaw",
+            preview: summarizeBotQuoteText(item.turn.primaryMessage, target.botLabel),
+          },
+        ];
+      }
+      return [];
+    })
+    .slice(-36);
+  const activeAnchorOrSource = activeFindMatch?.messageId ?? anchorFocus ?? replyFocus;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" onDragOver={media.dragOver} onDrop={media.drop}>
@@ -783,7 +1054,41 @@ export function OpenClawChatView(
             <ClawNotice message={live.error || (!chat && live.isPending ? gt("Loading…") : null)} />
             {chat && (
               <OpenClawTranscript
+                environmentId={target.env}
                 focusMessageId={replyFocus}
+                focusAnchorId={activeFindMatch?.messageId ?? anchorFocus}
+                onOpenFilesPanel={target.onOpenFilesPanel}
+                onQuoteSelection={(selectedText, sourceMessage) => {
+                  const quotedBlock = formatOpenClawQuotedSelection(selectedText);
+                  if (!quotedBlock) return;
+                  const current = appAtomRegistry.get(draftAtom);
+                  const existingText = current?.text ?? "";
+                  const prefix =
+                    existingText && !existingText.endsWith("\n")
+                      ? `${existingText}\n\n`
+                      : existingText;
+                  const nextText = `${prefix}${quotedBlock}`;
+                  const nextReply = sourceMessage?.sourceMessageId
+                    ? {
+                        id: sourceMessage.sourceMessageId,
+                        author: botMessageAuthorName(
+                          sourceMessage,
+                          userAuthorLabel,
+                          target.botLabel,
+                        ),
+                        preview: summarizeBotQuoteText(sourceMessage, gt("Earlier message")),
+                      }
+                    : current?.reply;
+                  changeDraft({
+                    draft: {
+                      text: nextText,
+                      sessionId: current ? current.sessionId : (live.data?.sessionId ?? null),
+                      requestId: randomUUID(),
+                      ...(nextReply ? { reply: nextReply } : {}),
+                    },
+                  });
+                  window.requestAnimationFrame(() => textField.current?.focus());
+                }}
                 onRevealMessage={(id) =>
                   void revealReply(id).catch(() =>
                     setReplyStatus(gt("Original message is unavailable.")),
@@ -831,6 +1136,115 @@ export function OpenClawChatView(
             )}
           </div>
         </div>
+        {findOpen ? (
+          <div
+            role="search"
+            aria-label={gt("Find in conversation")}
+            className="absolute top-2.5 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-border/80 bg-popover/95 px-2.5 py-1.5 shadow-md backdrop-blur-xs"
+          >
+            <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            <Input
+              ref={findInputRef}
+              size="sm"
+              type="search"
+              value={findQuery}
+              aria-label={gt("Find in conversation")}
+              placeholder={gt("Find in conversation…")}
+              onChange={(event) => {
+                setFindQuery(event.target.value);
+                setFindIndex(0);
+                if (event.target.value.trim()) scroll.stopFollowing();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setFindOpen(false);
+                  textField.current?.focus();
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  stepFindMatch(event.shiftKey ? -1 : 1);
+                }
+              }}
+            />
+            <span className="min-w-10 text-center font-mono text-2xs text-muted-foreground tabular-nums">
+              {findQuery.trim()
+                ? `${findMatches.length ? safeFindIndex + 1 : 0}/${findMatches.length}`
+                : ""}
+            </span>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled={findMatches.length === 0}
+              aria-label={gt("Previous match")}
+              onClick={() => stepFindMatch(-1)}
+            >
+              <ChevronUpIcon />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled={findMatches.length === 0}
+              aria-label={gt("Next match")}
+              onClick={() => stepFindMatch(1)}
+            >
+              <ChevronDownIcon />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt("Close search")}
+              onClick={() => setFindOpen(false)}
+            >
+              <XIcon />
+            </Button>
+          </div>
+        ) : null}
+        {minimapEntries.length >= 2 ? (
+          <nav
+            aria-label={gt("Message position")}
+            className="pointer-events-auto absolute inset-y-10 right-2.5 z-10 hidden flex-col items-center justify-center gap-1 xl:flex"
+          >
+            {minimapEntries.map((entry) => {
+              const isCurrent =
+                activeAnchorOrSource !== null &&
+                (entry.id === activeAnchorOrSource || entry.sourceId === activeAnchorOrSource);
+              return (
+                <Tooltip key={entry.id}>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={`${entry.author}: ${entry.preview}`}
+                        onClick={() => flashAnchorFocus(entry.id)}
+                        className="group flex h-3 w-5 cursor-pointer items-center justify-end focus:outline-none"
+                      />
+                    }
+                  >
+                    <span
+                      className={cn(
+                        "block h-1 rounded-full transition-all",
+                        isCurrent
+                          ? "w-4 bg-primary"
+                          : entry.isUser
+                            ? "w-2 bg-primary/45 group-hover:w-3.5 group-hover:bg-primary/80"
+                            : "w-3 bg-muted-foreground/30 group-hover:w-4 group-hover:bg-foreground/65",
+                      )}
+                    />
+                  </TooltipTrigger>
+                  <TooltipPopup side="left">
+                    <div className="max-w-56 text-xs">
+                      <div className="font-medium">{entry.author}</div>
+                      <div className="line-clamp-2 text-muted-foreground">{entry.preview}</div>
+                    </div>
+                  </TooltipPopup>
+                </Tooltip>
+              );
+            })}
+          </nav>
+        ) : null}
         {scroll.showScrollToEnd ? (
           <ScrollToEndButton
             bottom={8}
@@ -841,6 +1255,13 @@ export function OpenClawChatView(
       </div>
 
       <div className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-5">
+        {live.data?.progressCard ? (
+          <OpenClawProgressCardBanner
+            target={target}
+            card={live.data.progressCard}
+            disabled={!writable}
+          />
+        ) : null}
         {sessionId
           ? live.data?.questions.map((question) => (
               <ClawQuestionForm
@@ -1137,6 +1558,11 @@ export function OpenClawChatView(
                               </MenuRadioItem>
                             </MenuRadioGroup>
                           </MenuGroup>
+                          <MenuSeparator />
+                          <MenuItem onClick={() => openFindBar()}>
+                            <SearchIcon />
+                            {gt("Find in conversation")}
+                          </MenuItem>
                         </MenuPopup>
                       </Menu>
                     </div>

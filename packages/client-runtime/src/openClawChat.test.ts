@@ -12,12 +12,18 @@ import { AtomRegistry } from "effect/reactivity";
 import { mFallback } from "gt-i18n";
 import {
   collaborationTranscriptMessages,
+  computeOpenClawInlineDiff,
+  findOpenClawTranscriptMatches,
+  formatOpenClawDuration,
+  formatOpenClawQuotedSelection,
   openClawConversationTurns,
   openClawHistoryRows,
+  openClawRelativeFileLink,
   openClawTimelineBlocks,
   openClawAttachmentDownload,
   openClawAttachmentRequest,
   summarizeBotQuoteText,
+  summarizeOpenClawWorkEntries,
   timelineWithLiveReplies,
 } from "./openClawTranscript.ts";
 import {
@@ -1201,4 +1207,127 @@ it("projects immediate optimistic OpenClaw sends, working live replies, failed r
   registry.set(draftAtom, { kind: "clear" });
   expect(registry.get(draftAtom)).toEqual([]);
   registry.dispose();
+});
+
+it("summarizes semantic work counts, computes bounded inline diffs, measures turn elapsed durations and searches transcript items", () => {
+  const items = openClawConversationTurns(
+    [
+      { id: "u1", role: "user", at: 10_000, text: "Update src/config.ts and run tests" },
+      {
+        id: "t-read",
+        role: "tool",
+        runId: "run-42",
+        at: 12_000,
+        text: "config",
+        presentation: {
+          kind: "tool",
+          title: "Read src/config.ts",
+          category: "read",
+          filePath: "src/config.ts",
+          status: "completed",
+        },
+      },
+      {
+        id: "t-edit",
+        role: "tool",
+        runId: "run-42",
+        at: 18_000,
+        text: "edited",
+        presentation: {
+          kind: "tool",
+          title: "Edit src/config.ts",
+          category: "edit",
+          filePath: "src/config.ts",
+          diff: {
+            oldText: "export const port = 3000;\nexport const host = 'localhost';\n",
+            newText:
+              "export const port = 4000;\nexport const host = 'localhost';\nexport const tls = true;\n",
+          },
+          status: "completed",
+        },
+      },
+      {
+        id: "t-cmd",
+        role: "tool",
+        runId: "run-42",
+        at: 25_000,
+        text: "ok",
+        presentation: {
+          kind: "tool",
+          title: "Exec pnpm test",
+          category: "command",
+          command: "pnpm test",
+          status: "completed",
+        },
+      },
+      {
+        id: "t-sub",
+        role: "tool",
+        runId: "run-42",
+        at: 30_000,
+        text: "spawned",
+        presentation: {
+          kind: "tool",
+          title: "Spawn reviewer",
+          category: "subagent",
+          subagentCount: 2,
+          status: "completed",
+        },
+      },
+      {
+        id: "a1",
+        role: "assistant",
+        runId: "run-42",
+        at: 85_000,
+        text: "Updated src/config.ts to port 4000 and verified tests.",
+      },
+      {
+        id: "sys-resume",
+        role: "system",
+        at: 90_000,
+        text: "Subagent completed",
+        presentation: { kind: "resume", detail: "Subagent completed" },
+      },
+    ],
+    "showAll",
+    mFallback,
+  );
+
+  const botTurn = items[1]?.kind === "bot-turn" ? items[1].turn : null;
+  expect(botTurn?.durationMs).toBe(75_000);
+  expect(formatOpenClawDuration(botTurn!.durationMs!)).toBe("1m 15s");
+  expect(botTurn?.subagentCount).toBe(2);
+
+  const workSeg = botTurn?.segments.find((s) => s.kind === "work");
+  expect(workSeg?.kind).toBe("work");
+  if (workSeg?.kind === "work") {
+    expect(summarizeOpenClawWorkEntries(workSeg.entries, mFallback)).toBe(
+      "1 command · 1 read · 1 edit · 2 subagents",
+    );
+    const editEntry = workSeg.entries.find((e) => e.view.diff);
+    const diffView = computeOpenClawInlineDiff(editEntry!.view.diff!);
+    expect(diffView.added).toBe(2);
+    expect(diffView.removed).toBe(1);
+    expect(diffView.lines.some((l) => l.kind === "del" && l.text.includes("3000"))).toBe(true);
+    expect(diffView.lines.some((l) => l.kind === "add" && l.text.includes("4000"))).toBe(true);
+  }
+
+  expect(items[2]).toMatchObject({
+    kind: "divider",
+    view: { title: "Resumed", detail: "Subagent completed" },
+  });
+
+  const matches = findOpenClawTranscriptMatches(items, "port 4000");
+  expect(matches).toHaveLength(1);
+  expect(matches[0]?.messageId).toBe("a1");
+
+  expect(openClawRelativeFileLink("./src/config.ts#L12")).toEqual({
+    key: 0,
+    type: "file",
+    name: "src/config.ts",
+    reference: { kind: "session-file", path: "src/config.ts" },
+  });
+  expect(openClawRelativeFileLink("https://github.com/org/repo/pull/1")).toBeNull();
+  expect(openClawRelativeFileLink("/etc/passwd")).toBeNull();
+  expect(formatOpenClawQuotedSelection("line one\nline two\n")).toBe("> line one\n> line two\n\n");
 });

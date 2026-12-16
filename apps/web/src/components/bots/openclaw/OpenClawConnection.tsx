@@ -139,7 +139,7 @@ function DesktopConsole({
   );
 }
 
-function OpenClawConsole({
+export function OpenClawConsole({
   env,
   directory,
   compact = false,
@@ -178,10 +178,16 @@ function OpenClawConsole({
   });
   if (!directory.consoleUrl && !directory.publicConsoleUrl) return null;
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div
+      className={
+        compact
+          ? "inline-flex shrink-0 items-center [-webkit-app-region:no-drag]"
+          : "flex flex-col items-start gap-1"
+      }
+    >
       <Button
-        size="sm"
-        variant="outline"
+        size={compact ? "compact" : "sm"}
+        variant={compact ? "ghost-muted" : "outline"}
         disabled={!target}
         aria-label={gt("Open control console")}
         title={
@@ -205,7 +211,7 @@ function OpenClawConsole({
       >
         <ExternalLinkIcon />
         <span className={compact ? "sr-only @lg:not-sr-only" : undefined}>
-          {gt("Open control console")}
+          {compact ? gt("Console") : gt("Open control console")}
         </span>
       </Button>
       {opened &&
@@ -219,14 +225,16 @@ function OpenClawConsole({
             close={() => setOpened(null)}
           />
         )}
-      <ClawNotice
-        message={
-          error ||
-          (!compact && !target && !checkingHost
-            ? gt("Set a reachable HTTPS console URL in the Gateway connection.")
-            : null)
-        }
-      />
+      {!compact ? (
+        <ClawNotice
+          message={
+            error ||
+            (!target && !checkingHost
+              ? gt("Set a reachable HTTPS console URL in the Gateway connection.")
+              : null)
+          }
+        />
+      ) : null}
     </div>
   );
 }

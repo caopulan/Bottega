@@ -147,6 +147,10 @@ const probeableGatewayMethods = new Set([
   "sessions.usage",
   "sessions.usage.timeseries",
   "sessions.usage.logs",
+  "progressCard.get",
+  "progressCard.refresh",
+  "chat.message.get",
+  "canvas.document.view",
   // The collaboration plugin can be registered after the Gateway's initial hello.
   "bottega.collaboration.status",
   "bottega.collaboration.discuss",
@@ -239,7 +243,13 @@ export async function connectGateway(
       "operator.approvals",
       "operator.admin",
     ],
-    caps: ["session-scoped-events", "approvals", "exec-approvals", "plugin-approvals"],
+    caps: [
+      "session-scoped-events",
+      "inline-widgets",
+      "approvals",
+      "exec-approvals",
+      "plugin-approvals",
+    ],
     ...(binding.credential && !saved
       ? { [binding.auth === "bootstrap" ? "bootstrapToken" : binding.auth]: binding.credential }
       : {}),

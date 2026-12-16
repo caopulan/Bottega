@@ -2,6 +2,7 @@ import { formatBytes } from "~/lib/formatBytes";
 import { useAtomValue } from "@effect/atom-react";
 import {
   botMediaKey,
+  openClawToolFile,
   resolveBotMedia,
   type BotAttachmentTarget,
   type BotMediaPart,
@@ -14,12 +15,15 @@ import {
   AudioLinesIcon,
   FileIcon,
   FileWarningIcon,
+  FolderOpenIcon,
   GlobeIcon,
   ImageIcon,
+  LayoutGridIcon,
   Maximize2Icon,
   VideoIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import { assetEnvironment } from "~/state/assets";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
@@ -41,9 +45,206 @@ const mediaIcons = {
   audio: AudioLinesIcon,
   video: VideoIcon,
   file: FileIcon,
+  widget: LayoutGridIcon,
   attachment_error: FileWarningIcon,
 };
 const noPermission = Atom.make(false);
+
+function composeOpenClawWidgetHtml(
+  rawHtml: string,
+  appearance: "light" | "dark",
+  frameToken: string,
+  allowScripts: boolean,
+): string {
+  const themeStyle = `<style id="bottega-widget-theme">:root{color-scheme:${appearance};--bg:${appearance === "dark" ? "#141416" : "#ffffff"};--fg:${appearance === "dark" ? "#f2f2f4" : "#18181b"};--muted:${appearance === "dark" ? "#a1a1aa" : "#71717a"};--border:${appearance === "dark" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.1)"};}html,body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:transparent;color:var(--fg);}</style>`;
+  const heightScript = allowScripts
+    ? `<script>(function(){var token=${JSON.stringify(frameToken)};var post=function(){var h=Math.ceil(Math.max(document.documentElement?document.documentElement.scrollHeight:0,document.body?document.body.scrollHeight:0));if(h>0)parent.postMessage({type:"bottega:openclaw-widget-height",token:token,height:h},"*");};if(typeof ResizeObserver!=="undefined"){new ResizeObserver(post).observe(document.documentElement);}window.addEventListener("load",post);setTimeout(post,30);})();</script>`
+    : "";
+  if (/<\/head>/iu.test(rawHtml)) {
+    return rawHtml.replace(/<\/head>/iu, `${themeStyle}</head>`) + heightScript;
+  }
+  return `<!doctype html><html><head><meta charset="utf-8">${themeStyle}</head><body>${rawHtml}${heightScript}</body></html>`;
+}
+
+function WidgetTile({
+  part,
+  target,
+  available,
+  offline,
+}: {
+  part: BotMediaPart;
+  target?: BotAttachmentTarget | undefined;
+  available: boolean;
+  offline: boolean;
+}) {
+  const gt = useGT();
+  const appearance = useRenderedAppearance();
+  const frameToken = useId();
+  const request = useAtomCommand(serverEnvironment.openClawPanelRequest, { reportFailure: false });
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+  const [doc, setDoc] = useState<{ html: string; embedSandbox: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [height, setHeight] = useState(() =>
+    Math.max(140, Math.min(600, part.preferredHeight ?? 280)),
+  );
+  const element = useRef<HTMLDivElement>(null);
+  const docId = part.reference?.kind === "canvas" ? part.reference.docId : null;
+
+  const loadWidget = useStableCallback(async () => {
+    if (!target || !docId) return null;
+    const res = await request({
+      environmentId: target.environmentId,
+      input: {
+        bindingId: target.bindingId,
+        agentId: target.agentId,
+        fileSession: target.sessionKey,
+        method: "canvas.document.view",
+        params: { docId },
+      },
+    });
+    if (res._tag !== "Success" || !res.value || typeof res.value !== "object") return null;
+    const record = res.value as Record<string, unknown>;
+    if (typeof record.html !== "string") return null;
+    return {
+      html: record.html,
+      embedSandbox: typeof record.embedSandbox === "string" ? record.embedSandbox : "scripts",
+    };
+  });
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- load inline widget HTML when the card approaches the viewport
+  useEffect(() => {
+    if (visible || !element.current || !available || !docId) return;
+    return observeIntersection(
+      element.current,
+      (entry) => {
+        if (entry.isIntersecting) setVisible(true);
+      },
+      { rootMargin: "160px" },
+    );
+  }, [visible, available, docId]);
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- fetch canvas document view for this mounted widget identity
+  useEffect(() => {
+    if (!visible || !available || !docId) return;
+    let current = true;
+    void loadWidget().then(
+      (value) => {
+        if (current) {
+          setDoc(value);
+          setFailed(!value);
+        }
+      },
+      () => {
+        if (current) setFailed(true);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [visible, available, docId, loadWidget]);
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- receive measured content height from the sandboxed widget iframe
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!event.data || typeof event.data !== "object") return;
+      const data = event.data as Record<string, unknown>;
+      if (
+        data.type === "bottega:openclaw-widget-height" &&
+        data.token === frameToken &&
+        typeof data.height === "number" &&
+        Number.isFinite(data.height)
+      ) {
+        setHeight(Math.max(120, Math.min(640, Math.round(data.height))));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [frameToken]);
+
+  const allowScripts = doc?.embedSandbox !== "strict";
+  const srcDoc = doc
+    ? composeOpenClawWidgetHtml(doc.html, appearance, frameToken, allowScripts)
+    : null;
+
+  return (
+    <div ref={element} className="min-w-0">
+      {available && srcDoc && !failed ? (
+        <div className="overflow-hidden rounded-xl border border-border/75 bg-card shadow-2xs">
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-3 py-1.5 text-xs">
+            <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground/90">
+              <LayoutGridIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{part.name}</span>
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={gt("Open {name}", { name: part.name })}
+              onClick={() => setExpanded(true)}
+            >
+              <Maximize2Icon className="size-3" />
+            </Button>
+          </div>
+          <div style={{ height }}>
+            <iframe
+              title={part.name}
+              srcDoc={srcDoc}
+              sandbox={allowScripts ? "allow-scripts" : ""}
+              className="block size-full border-0"
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          <FileLabel part={part} />
+          {available && !failed ? <span>{gt("Loading…")}</span> : null}
+        </div>
+      )}
+      {failed ? (
+        <div role="status" className="mt-1 text-xs text-destructive">
+          {gt("Could not open preview")}
+        </div>
+      ) : null}
+      {!available && part.reference ? (
+        <div className="mt-1 text-xs text-muted-foreground">
+          {offline ? gt("Reconnect to this environment and try again.") : gt("Limited permissions")}
+        </div>
+      ) : null}
+      {expanded && srcDoc ? (
+        <Dialog
+          open
+          onOpenChange={(shown) => {
+            if (!shown) setExpanded(false);
+          }}
+        >
+          <DialogPopup className="w-[min(94vw,68rem)] max-w-none" showCloseButton={false}>
+            <DialogTitle className="sr-only">{part.name}</DialogTitle>
+            <div className="flex h-[min(78vh,56rem)] min-h-0 flex-col overflow-hidden rounded-lg bg-card">
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-2">
+                <span className="truncate text-sm font-medium">{part.name}</span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setExpanded(false)}
+                >
+                  {gt("Close")}
+                </Button>
+              </div>
+              <iframe
+                title={part.name}
+                srcDoc={srcDoc}
+                sandbox={allowScripts ? "allow-scripts" : ""}
+                className="min-h-0 flex-1 border-0"
+              />
+            </div>
+          </DialogPopup>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}
 
 function FileLabel({ part }: { part: BotMediaPart }) {
   const Icon = mediaIcons[part.type];
@@ -303,20 +504,30 @@ function MediaGroup({
   return (
     <>
       <div className={parts.length > 1 ? "grid max-w-xl grid-cols-2 gap-1.5" : "max-w-xl"}>
-        {parts.map((part, i) => (
-          <MediaTile
-            key={botMediaKey(part, target) + part.key}
-            part={part}
-            offline={!base}
-            available={
-              !!part.reference &&
-              (part.reference.kind === "external" ||
-                (!!base && (part.reference.kind === "upload" || allowed)))
-            }
-            load={load}
-            open={(source) => void open(part, i, source).catch(() => setError(true))}
-          />
-        ))}
+        {parts.map((part, i) =>
+          part.type === "widget" && part.reference?.kind === "canvas" ? (
+            <WidgetTile
+              key={botMediaKey(part, target) + part.key}
+              part={part}
+              target={target}
+              offline={!base}
+              available={!!base && allowed}
+            />
+          ) : (
+            <MediaTile
+              key={botMediaKey(part, target) + part.key}
+              part={part}
+              offline={!base}
+              available={
+                !!part.reference &&
+                (part.reference.kind === "external" ||
+                  (!!base && (part.reference.kind === "upload" || allowed)))
+              }
+              load={load}
+              open={(source) => void open(part, i, source).catch(() => setError(true))}
+            />
+          ),
+        )}
       </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">
@@ -379,5 +590,115 @@ export function OpenClawMediaGroup({
       parts={parts}
       target={target}
     />
+  );
+}
+
+export function OpenClawSessionFilePreviewDialog({
+  target,
+  relativePath,
+  onOpenFilesPanel,
+  onClose,
+}: {
+  target: BotAttachmentTarget;
+  relativePath: string;
+  onOpenFilesPanel?: (() => void) | undefined;
+  onClose: () => void;
+}) {
+  const gt = useGT();
+  const base = useEnvironmentHttpBaseUrl(target.environmentId);
+  const allowed = useAtomValue(
+    serverEnvironment.openClawPanelRequest.permissionAtom(target.environmentId, {
+      method: "sessions.files.download",
+    }),
+  );
+  const request = useAtomCommand(serverEnvironment.openClawPanelRequest, { reportFailure: false });
+  const [source, setSource] = useState<BotMediaSource | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const loadFile = useStableCallback(async (pathToLoad: string) => {
+    const filePart = openClawToolFile(pathToLoad);
+    if (!filePart || !allowed || !base) return null;
+    return resolveBotMedia(
+      filePart,
+      target,
+      base,
+      async (destination, input) => {
+        const res = await request({ environmentId: destination.environmentId, input });
+        return res._tag === "Success" ? res.value : null;
+      },
+      async () => null,
+    );
+  });
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- load signed session file URL when the preview dialog opens
+  useEffect(() => {
+    let current = true;
+    void loadFile(relativePath).then(
+      (file) => {
+        if (current) {
+          setSource(file);
+          setFailed(!file);
+        }
+      },
+      () => {
+        if (current) setFailed(true);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [relativePath, loadFile]);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(shown) => {
+        if (!shown) onClose();
+      }}
+    >
+      <DialogPopup className="w-[min(94vw,64rem)] max-w-none" showCloseButton={false}>
+        <DialogTitle className="sr-only">{relativePath}</DialogTitle>
+        <div className="flex h-[min(74vh,52rem)] min-h-0 flex-col overflow-hidden rounded-lg">
+          {source ? (
+            <AttachmentFilePreview
+              name={source.name}
+              mimeType={source.mimeType}
+              sizeBytes={0}
+              signedSource={{
+                url: source.url,
+                refresh: async () => (await loadFile(relativePath))?.url ?? null,
+              }}
+              onClose={onClose}
+            />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="font-mono text-xs text-muted-foreground">{relativePath}</p>
+              <p role="status" className="text-sm text-muted-foreground">
+                {failed ? gt("Could not open preview") : gt("Loading…")}
+              </p>
+              <div className="flex items-center gap-2">
+                {onOpenFilesPanel ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onClose();
+                      onOpenFilesPanel();
+                    }}
+                  >
+                    <FolderOpenIcon />
+                    {gt("Open Files panel")}
+                  </Button>
+                ) : null}
+                <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+                  {gt("Close")}
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </DialogPopup>
+    </Dialog>
   );
 }

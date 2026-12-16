@@ -128,6 +128,8 @@ export const OpenClawSessionFileMethod = Schema.Literals([
   "artifacts.download",
   "assistant.media.get",
   "sessions.diff",
+  "chat.message.get",
+  "canvas.document.view",
 ]);
 export const isOpenClawSessionFileMethod = Schema.is(OpenClawSessionFileMethod);
 export const OpenClawPanelTarget = Schema.Struct({
@@ -336,10 +338,11 @@ export const OpenClawApproval = Schema.Struct({
   allowedDecisions: Optional(Schema.Array(Schema.Literals(["allow-once", "allow-always", "deny"]))),
 });
 export const OpenClawMediaPart = Schema.Struct({
-  type: Schema.Literals(["image", "audio", "video", "file", "attachment_error"]),
+  type: Schema.Literals(["image", "audio", "video", "file", "widget", "attachment_error"]),
   name: Schema.String,
   mimeType: Optional(Schema.String),
   sizeBytes: Optional(Schema.Number),
+  preferredHeight: Optional(Schema.Int),
   reference: Optional(
     Schema.Union([
       Schema.Struct({ kind: Schema.Literal("artifact"), artifactId: bounded(1024) }),
@@ -348,6 +351,7 @@ export const OpenClawMediaPart = Schema.Struct({
         source: bounded(1024),
         messageId: bounded(256),
       }),
+      Schema.Struct({ kind: Schema.Literal("canvas"), docId: bounded(256) }),
       Schema.Struct({ kind: Schema.Literal("external"), url: bounded(4096) }),
     ]),
   ),
@@ -403,9 +407,18 @@ export const OpenClawMessageOrigin = Schema.Union([
   }),
 ]);
 export type OpenClawMessageOrigin = typeof OpenClawMessageOrigin.Type;
+const ToolCategory = Schema.Literals(["command", "read", "edit", "write", "search", "subagent"]);
+export type OpenClawToolCategory = typeof ToolCategory.Type;
+const ToolDiff = Schema.Struct({
+  oldText: Schema.String.check(Schema.isMaxLength(16_384)),
+  newText: Schema.String.check(Schema.isMaxLength(16_384)),
+});
+export type OpenClawToolDiff = typeof ToolDiff.Type;
 export const OpenClawChatMessage = Schema.Struct({
   id: Schema.String,
   sourceMessageId: Optional(Key),
+  fullSourceId: Optional(Key),
+  truncated: Optional(Schema.Boolean),
   stopped: Optional(Schema.Boolean),
   replyPreview: Optional(Schema.String),
   replyToId: Optional(Key),
@@ -422,16 +435,23 @@ export const OpenClawChatMessage = Schema.Struct({
       Schema.Struct({
         kind: Schema.Literal("tool"),
         title: Schema.String,
+        category: Optional(ToolCategory),
         command: Optional(Schema.String),
         filePath: Optional(Schema.String),
+        diff: Optional(ToolDiff),
         exitCode: Optional(Schema.Int),
         childSessionKey: Optional(Key),
+        subagentCount: Optional(Offset),
         status: Optional(Schema.Literals(["running", "completed", "failed", "blocked", "skipped"])),
       }),
       Schema.Struct({
         kind: Schema.Literal("compaction"),
         beforeTokenCount: Optional(Schema.Number),
         afterTokenCount: Optional(Schema.Number),
+      }),
+      Schema.Struct({
+        kind: Schema.Literal("resume"),
+        detail: Optional(bounded(256)),
       }),
       Schema.Struct({ kind: Schema.Literals(["reasoning", "commentary", "reset", "error"]) }),
     ]),
@@ -485,12 +505,25 @@ export function mergeOpenClawLiveActivity(
   return [...rest.slice(-31), next];
 }
 
+const ProgressCardStep = Schema.Struct({
+  step: bounded(512),
+  status: Schema.Literals(["pending", "in_progress", "completed"]),
+});
+const ProgressCard = Schema.Struct({
+  revision: Offset,
+  updatedAt: Schema.Number,
+  markdown: Optional(MessageText),
+  steps: Optional(Schema.Array(ProgressCardStep).check(Schema.isMaxLength(50))),
+});
+export type OpenClawProgressCard = typeof ProgressCard.Type;
+
 export const OpenClawChat = Schema.Struct({
   sessionKey: Key,
   sessionId: NullableString,
   messages: Schema.Array(OpenClawChatMessage),
   activeRunIds: Schema.Array(Id),
   active: Schema.Boolean,
+  progressCard: Optional(Schema.NullOr(ProgressCard)),
   inputCapabilities: Optional(
     Schema.Struct({
       attachments: Schema.Boolean,
@@ -557,6 +590,17 @@ export const OpenClawOperate = Schema.Union([
     ...OpenClawSessionRef.fields,
   }),
   Schema.Struct({ kind: Schema.Literal("create"), ...OpenClawAgentRef.fields, requestId: Id }),
+  Schema.Struct({
+    kind: Schema.Literal("fork"),
+    ...activeTarget,
+    requestId: Id,
+    title: Optional(bounded(200)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("refreshProgress"),
+    ...activeTarget,
+    requestId: Id,
+  }),
   Schema.Struct({
     kind: Schema.Literal("read"),
     ...OpenClawSessionRef.fields,

@@ -26,6 +26,7 @@ import {
   EnvironmentId,
   offersOpenClawBots,
   openClawAgentDisplayName,
+  openClawAllows,
   ProjectId,
   type OpenClawConfigure,
   type OpenClawDirectory,
@@ -40,6 +41,7 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
+import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { useContentTopInset, useContentBottomInset } from "../../../components/ui/useBarInset";
@@ -508,6 +510,23 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
     [nav, routeKey],
   );
   const toolsAvailable = chat && !!mainKey && !!directory && notice === null;
+  const operateCommand = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const canOperateChat =
+    useAtomValue(serverEnvironment.openClawOperate.permissionAtom(env)) &&
+    Boolean(directory && openClawAllows(directory.scopes, "chat")) &&
+    toolsAvailable;
+  const consoleUrl = directory?.publicConsoleUrl ?? directory?.consoleUrl ?? null;
+  const openGatewayConsole = async () => {
+    if (!consoleUrl) return;
+    const local = loopbackUrlForDevice(consoleUrl);
+    if (local) {
+      nav.navigate("ThreadLocalPreview", { environmentId: env, url: local });
+      return;
+    }
+    if (consoleUrl.startsWith("https://")) {
+      await tryOpenExternalUrl(consoleUrl);
+    }
+  };
   if (p.view === "room") {
     return (
       <View className="flex-1 bg-screen">
@@ -596,6 +615,49 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
           }
           subtitle={projectName}
           actions={[
+            ...(consoleUrl
+              ? [
+                  {
+                    icon: "safari" as const,
+                    accessibilityLabel: gt("Open OpenClaw console"),
+                    onPress: () => {
+                      Keyboard.dismiss();
+                      void openGatewayConsole();
+                    },
+                  },
+                ]
+              : []),
+            ...(canOperateChat && sessionKey
+              ? [
+                  {
+                    icon: "arrow.triangle.branch" as const,
+                    accessibilityLabel: gt("Fork conversation"),
+                    disabled: operateCommand.busy || !operateCommand.online,
+                    onPress: () => {
+                      Keyboard.dismiss();
+                      const forkTitle = gt("{title} (fork)", { title: chatTitle }).slice(0, 200);
+                      void operateCommand.run(
+                        {
+                          kind: "fork",
+                          bindingId: p.bindingId,
+                          agentId: p.agentId,
+                          sessionKey,
+                          requestId: uuidv4(),
+                          title: forkTitle,
+                        },
+                        (receipt) =>
+                          go({
+                            view: "chat",
+                            bindingId: p.bindingId,
+                            agentId: p.agentId,
+                            sessionKey: receipt.sessionKey,
+                            title: forkTitle,
+                          }),
+                      );
+                    },
+                  },
+                ]
+              : []),
             ...(pushTarget && AsyncResult.isSuccess(pushStatus)
               ? [
                   {

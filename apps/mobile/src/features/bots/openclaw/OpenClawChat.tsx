@@ -17,7 +17,11 @@ import {
 } from "@renaissancemind/client-runtime/openClawChat";
 import {
   botMessageAuthorName,
+  findOpenClawTranscriptMatches,
+  formatOpenClawQuotedSelection,
+  openClawConversationTurns,
   summarizeBotQuoteText,
+  timelineWithLiveReplies,
 } from "@renaissancemind/client-runtime/openClawTranscript";
 import { type ActiveTurnComposerAction } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import {
@@ -28,13 +32,14 @@ import {
   openClawAllows,
   type EnvironmentId,
   type OpenClawAgentAvatar,
+  type OpenClawProgressCard,
   type OpenClawQuestion,
   type OpenClawSessionRef,
 } from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Platform, type ScrollView, View } from "react-native";
+import { Platform, Pressable, type ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
   COMPOSER_BOTTOM_GUTTER,
@@ -48,6 +53,7 @@ import {
   ComposerToolbarRow,
 } from "../../../components/ComposerToolbar";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ControlPill } from "../../../components/ui/ControlPill";
@@ -179,6 +185,148 @@ export function QuestionForm({
   );
 }
 
+function MobileProgressCardBanner({
+  env,
+  target,
+  card,
+  disabled,
+}: {
+  env: EnvironmentId;
+  target: Session;
+  card: OpenClawProgressCard;
+  disabled: boolean;
+}) {
+  const gt = useGT();
+  const cmd = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const [expanded, setExpanded] = useState(false);
+  const [dismissedRevision, setDismissedRevision] = useState<number | null>(null);
+  const steps = card.steps ?? [];
+  const seenStepKeys = new Map<string, number>();
+  const keyedSteps = steps.map((entry) => {
+    const baseKey = `${entry.status}:${entry.step}`;
+    const occurrence = (seenStepKeys.get(baseKey) ?? 0) + 1;
+    seenStepKeys.set(baseKey, occurrence);
+    return { ...entry, key: `${baseKey}:${occurrence}` };
+  });
+  const completedCount = steps.filter((entry) => entry.status === "completed").length;
+  const activeStep =
+    steps.find((entry) => entry.status === "in_progress") ??
+    steps.find((entry) => entry.status === "pending");
+  const summaryText =
+    activeStep?.step || summarizeBotQuoteText({ text: card.markdown ?? "" }, gt("Task progress"));
+
+  if (dismissedRevision === card.revision) {
+    return (
+      <View className="flex-row justify-end">
+        <Button
+          size="compact"
+          tone="secondary"
+          label={
+            steps.length > 0
+              ? gt("Progress ({completed}/{total})", {
+                  completed: completedCount,
+                  total: steps.length,
+                })
+              : gt("Show progress")
+          }
+          onPress={() => setDismissedRevision(null)}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View className="gap-2 rounded-2xl border border-border-subtle bg-grouped-card px-3.5 py-2.5">
+      <View className="flex-row items-center gap-2">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+          className="min-w-0 flex-1 flex-row items-center gap-2 py-0.5"
+        >
+          <SymbolView name="list.number" size={14} tintColorClassName="accent-foreground-muted" />
+          {steps.length > 0 ? (
+            <AppText className="rounded bg-subtle px-1.5 py-0.5 font-mono text-xs tabular-nums text-foreground-muted">
+              {completedCount}/{steps.length}
+            </AppText>
+          ) : null}
+          <AppText numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-xs">
+            {summaryText}
+          </AppText>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Refresh progress")}
+          disabled={disabled || cmd.busy}
+          hitSlop={8}
+          onPress={() =>
+            void cmd.run({
+              ...target,
+              kind: "refreshProgress",
+              requestId: uuidv4(),
+            })
+          }
+          className="min-h-[32px] min-w-[32px] items-center justify-center rounded-md active:bg-subtle-strong"
+        >
+          <SymbolView
+            name="arrow.clockwise"
+            size={13}
+            tintColorClassName="accent-foreground-muted"
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Dismiss")}
+          hitSlop={8}
+          onPress={() => setDismissedRevision(card.revision)}
+          className="min-h-[32px] min-w-[32px] items-center justify-center rounded-md active:bg-subtle-strong"
+        >
+          <SymbolView name="xmark" size={13} tintColorClassName="accent-foreground-muted" />
+        </Pressable>
+      </View>
+      {expanded ? (
+        <View className="gap-1.5 border-t border-separator pt-2">
+          {keyedSteps.map((entry) => (
+            <View key={entry.key} className="flex-row items-start gap-2">
+              <SymbolView
+                name={
+                  entry.status === "completed"
+                    ? "checkmark.circle.fill"
+                    : entry.status === "in_progress"
+                      ? "circle.inset.filled"
+                      : "circle"
+                }
+                size={13}
+                tintColorClassName={
+                  entry.status === "completed"
+                    ? "accent-success"
+                    : entry.status === "in_progress"
+                      ? "accent-primary"
+                      : "accent-foreground-muted"
+                }
+              />
+              <AppText
+                className={
+                  entry.status === "completed"
+                    ? "min-w-0 flex-1 text-xs text-foreground-muted line-through"
+                    : "min-w-0 flex-1 text-xs text-foreground"
+                }
+              >
+                {entry.step}
+              </AppText>
+            </View>
+          ))}
+          {card.markdown ? (
+            <AppText selectable className="pt-1 text-xs text-foreground-muted">
+              {card.markdown}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function OpenClawChatView({
   env,
   target,
@@ -263,6 +411,9 @@ export function OpenClawChatView({
   const [replyFocus, setReplyFocus] = useState<string | null>(null);
   const [replyStatus, setReplyStatus] = useState<string | null>(null);
   const replyFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
   const readHistoryPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
     reportFailure: false,
   });
@@ -675,6 +826,30 @@ export function OpenClawChatView({
   };
 
   const controlSize = chrome.usesLargeControls ? "large" : "regular";
+  const prefs = useAtomValue(mobilePreferencesAtom);
+  const toolVisibility = AsyncResult.isSuccess(prefs)
+    ? (prefs.value.toolCallVisibility ?? "showAll")
+    : "showAll";
+  const conversationItems = c
+    ? openClawConversationTurns(
+        timelineWithLiveReplies(c.messages, c.liveReplies, runId ? [runId] : undefined),
+        toolVisibility,
+        messages,
+        view.activityMode,
+      )
+    : [];
+  const findMatches =
+    findOpen && findQuery.trim() ? findOpenClawTranscriptMatches(conversationItems, findQuery) : [];
+  const safeFindIndex =
+    findMatches.length > 0
+      ? ((findIndex % findMatches.length) + findMatches.length) % findMatches.length
+      : 0;
+  const activeFindMatch = findOpen ? (findMatches[safeFindIndex] ?? null) : null;
+  const stepFindMatch = (delta: number) => {
+    if (!findMatches.length) return;
+    scroll.stopFollowing();
+    setFindIndex((safeFindIndex + delta + findMatches.length) % findMatches.length);
+  };
 
   return (
     <KeyboardAvoidingView
@@ -684,6 +859,70 @@ export function OpenClawChatView({
       behavior="padding"
     >
       <View className="relative min-h-0 flex-1">
+        {findOpen ? (
+          <View
+            style={{ marginTop: headerOverlap + 6 }}
+            className="mx-3 mb-1 flex-row items-center gap-1.5 rounded-xl border border-border bg-grouped-card px-2.5 py-1.5"
+          >
+            <SymbolView
+              name="magnifyingglass"
+              size={14}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <AppTextInput
+              appearance="plain"
+              className="min-w-0 flex-1 py-1 text-sm"
+              value={findQuery}
+              autoFocus
+              accessibilityLabel={gt("Find in conversation")}
+              placeholder={gt("Find in conversation…")}
+              onChangeText={(val) => {
+                setFindQuery(val);
+                setFindIndex(0);
+                if (val.trim()) scroll.stopFollowing();
+              }}
+            />
+            {findQuery.trim() ? (
+              <AppText className="font-mono text-xs tabular-nums text-foreground-muted">
+                {findMatches.length ? safeFindIndex + 1 : 0}/{findMatches.length}
+              </AppText>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Previous match")}
+              disabled={findMatches.length === 0}
+              onPress={() => stepFindMatch(-1)}
+              className="min-h-[32px] min-w-[32px] items-center justify-center rounded-md active:bg-subtle-strong"
+            >
+              <SymbolView
+                name="chevron.up"
+                size={14}
+                tintColorClassName="accent-foreground-muted"
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Next match")}
+              disabled={findMatches.length === 0}
+              onPress={() => stepFindMatch(1)}
+              className="min-h-[32px] min-w-[32px] items-center justify-center rounded-md active:bg-subtle-strong"
+            >
+              <SymbolView
+                name="chevron.down"
+                size={14}
+                tintColorClassName="accent-foreground-muted"
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Close search")}
+              onPress={() => setFindOpen(false)}
+              className="min-h-[32px] min-w-[32px] items-center justify-center rounded-md active:bg-subtle-strong"
+            >
+              <SymbolView name="xmark" size={14} tintColorClassName="accent-foreground-muted" />
+            </Pressable>
+          </View>
+        ) : null}
         <ScreenScrollView
           ref={scrollRef}
           className="flex-1"
@@ -691,7 +930,7 @@ export function OpenClawChatView({
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="never"
           contentContainerClassName="gap-3 px-4 pb-3"
-          contentContainerStyle={{ paddingTop: headerOverlap + 12 }}
+          contentContainerStyle={{ paddingTop: findOpen ? 8 : headerOverlap + 12 }}
           scrollIndicatorInsets={{ top: headerOverlap }}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           scrollEventThrottle={16}
@@ -727,6 +966,37 @@ export function OpenClawChatView({
               {!c.messages.length && !c.active && <Notice text={gt("No messages yet.")} />}
               <OpenClawTranscript
                 focusMessageId={replyFocus}
+                focusAnchorId={activeFindMatch?.messageId ?? null}
+                onQuoteMessage={(quoteText, sourceMessage) => {
+                  const quotedBlock = formatOpenClawQuotedSelection(quoteText);
+                  if (!quotedBlock) return;
+                  const userLabel = gt("You", { $context: "author of the user's own message" });
+                  const current = appAtomRegistry.get(draftAtom);
+                  const existingText = current?.text ?? "";
+                  const prefix =
+                    existingText && !existingText.endsWith("\n")
+                      ? `${existingText}\n\n`
+                      : existingText;
+                  changeDraft({
+                    draft: {
+                      text: `${prefix}${quotedBlock}`,
+                      sessionId: current ? current.sessionId : (liveChat?.sessionId ?? null),
+                      requestId: uuidv4(),
+                      ...(sourceMessage?.sourceMessageId
+                        ? {
+                            reply: {
+                              id: sourceMessage.sourceMessageId,
+                              author: botMessageAuthorName(sourceMessage, userLabel, botLabel),
+                              preview: summarizeBotQuoteText(sourceMessage, gt("Earlier message")),
+                            },
+                          }
+                        : current?.reply
+                          ? { reply: current.reply }
+                          : {}),
+                    },
+                  });
+                  inputRef.current?.focus();
+                }}
                 onRevealMessage={(id) =>
                   void revealReply(id).catch(() =>
                     setReplyStatus(gt("Original message is unavailable.")),
@@ -819,6 +1089,15 @@ export function OpenClawChatView({
       >
         <Notice text={replyStatus} />
         <Notice text={cmd.online ? cmd.error || media.error : gt("Environment offline")} />
+
+        {liveChat?.progressCard ? (
+          <MobileProgressCardBanner
+            env={env}
+            target={target}
+            card={liveChat.progressCard}
+            disabled={!writable}
+          />
+        ) : null}
 
         {c && sessionId && (
           <OpenClawQueue
@@ -1003,9 +1282,18 @@ export function OpenClawChatView({
                           title: gt("Hide tool activity"),
                           state: view.activityMode === "hidden" ? "on" : "off",
                         },
+                        {
+                          id: "find",
+                          title: gt("Find in conversation"),
+                          image: "magnifyingglass",
+                        },
                       ]}
                       onPressAction={(e) => {
                         const id = e.nativeEvent.event;
+                        if (id === "find") {
+                          setFindOpen(true);
+                          return;
+                        }
                         if (id === "compact" || id === "expanded" || id === "hidden")
                           setView({ ...view, activityMode: id });
                       }}

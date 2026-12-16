@@ -9,6 +9,7 @@ import {
 import {
   isOpenClawIndependentChatKey,
   openClawAgentDisplayName,
+  openClawAllows,
   privatePushBotKey,
 } from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -17,6 +18,7 @@ import { useGT } from "gt-react";
 import {
   BellIcon,
   BellOffIcon,
+  GitForkIcon,
   MessagesSquare,
   PencilIcon,
   RefreshCwIcon,
@@ -24,6 +26,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { randomUUID } from "~/lib/utils";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
@@ -47,7 +50,7 @@ import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { OpenClawChatView } from "./OpenClawChat";
-import { ClawState, OpenClawConnection } from "./OpenClawConnection";
+import { ClawState, OpenClawConnection, OpenClawConsole } from "./OpenClawConnection";
 import { OpenClawDashboard } from "./OpenClawDashboard";
 import { useSidebarVisibility } from "../../ui/sidebar";
 import { botSectionExpanded } from "./sidebarState";
@@ -339,6 +342,29 @@ export function OpenClawWorkspace(
                         </MenuItem>
                       </>
                     )}
+                    {operateSession.allowed && openClawAllows(scopes, "chat") && (
+                      <MenuItem
+                        disabled={!connected || operateSession.busy}
+                        onClick={() =>
+                          void operateSession.submit(
+                            {
+                              kind: "fork",
+                              ...agent,
+                              sessionKey: conversation,
+                              requestId: randomUUID(),
+                              title: gt("{title} (fork)", { title: conversationTitle }).slice(
+                                0,
+                                200,
+                              ),
+                            },
+                            (receipt) => pickSession(receipt.sessionKey),
+                          )
+                        }
+                      >
+                        <GitForkIcon />
+                        {gt("Fork conversation")}
+                      </MenuItem>
+                    )}
                     {AsyncResult.isSuccess(pushStatus) && (
                       <MenuItem
                         disabled={!canMute}
@@ -371,6 +397,7 @@ export function OpenClawWorkspace(
               )}
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
+          {state && <OpenClawConsole env={env} directory={state} compact />}
           {!connected && state && <ClawState env={env} directory={state} compact />}
           {(!open || sheet) && toggle}
         </ChatHeaderBar>
@@ -403,6 +430,7 @@ export function OpenClawWorkspace(
             botLabel={agentName}
             viewing={!configure && !(presence.present && (sheet || maximized))}
             scopes={scopes}
+            onOpenFilesPanel={() => activate("files")}
           />
         )}
       </div>

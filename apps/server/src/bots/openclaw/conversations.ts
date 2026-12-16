@@ -7,6 +7,7 @@ import {
   type OpenClawChat,
   type OpenClawChatInput,
   type OpenClawOperate,
+  type OpenClawProgressCard,
   type OpenClawReceipt,
   type OpenClawSessions,
   type OpenClawSessionsInput,
@@ -123,6 +124,28 @@ const CreateResult = Schema.Struct({
 });
 const SendResult = Schema.Struct({ runId: Schema.String, status: text });
 const AbortResult = Schema.Struct({ aborted: Schema.Boolean });
+const MessageGetResult = Schema.Struct({
+  ok: Schema.Boolean,
+  message: Schema.optional(Schema.Unknown),
+  unavailableReason: text,
+});
+const ProgressCardResult = Schema.Struct({
+  card: Schema.NullOr(
+    Schema.Struct({
+      revision: integer,
+      updatedAt: integer,
+      markdown: text,
+      steps: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            step: text,
+            status: Schema.Literals(["pending", "in_progress", "completed"]),
+          }),
+        ),
+      ),
+    }),
+  ),
+});
 type PendingInputs = NonNullable<typeof History.Type.pendingInputs>;
 
 function waitingInput(item: PendingInputs["items"][number], pending: PendingInputs) {
@@ -446,6 +469,61 @@ export function makeConversations(
         .map((a) => ({ ...a, kind })),
     );
   }
+  async function progressCard(target: Target): Promise<OpenClawProgressCard | null> {
+    try {
+      const { card } = read(
+        ProgressCardResult,
+        await request("progressCard.get", {
+          sessionKey: target.sessionKey,
+          agentId: target.agentId,
+        }),
+      );
+      if (!card) return null;
+      const steps = card.steps
+        ?.flatMap((entry) => {
+          const step = entry.step?.trim();
+          return step ? [{ step: step.slice(0, 512), status: entry.status }] : [];
+        })
+        .slice(0, 50);
+      const markdown = card.markdown?.trim() ? card.markdown.slice(0, 32_000) : undefined;
+      if (!markdown && !steps?.length) return null;
+      return {
+        revision: Math.max(0, card.revision ?? 0),
+        updatedAt: card.updatedAt ?? 0,
+        ...(markdown ? { markdown } : {}),
+        ...(steps?.length ? { steps } : {}),
+      };
+    } catch (error) {
+      if (
+        isOpenClawError(error) &&
+        ["unsupported", "forbidden", "missing", "unavailable"].includes(error.reason)
+      )
+        return null;
+      throw error;
+    }
+  }
+  async function chatMessage(input: { agentId: string; sessionKey: string; messageId: string }) {
+    scopedKey(input.agentId, input.sessionKey);
+    const result = read(
+      MessageGetResult,
+      await request("chat.message.get", {
+        agentId: input.agentId,
+        sessionKey: input.sessionKey,
+        messageId: input.messageId,
+        maxChars: 262_144,
+      }),
+    );
+    if (!result.ok || result.message === undefined) {
+      return { ok: false as const, reason: result.unavailableReason ?? "not_found" };
+    }
+    const projected = projectOpenClawTranscript({ messages: [result.message] }, 262_144);
+    const fullText = projected
+      .map((row) => row.text)
+      .filter(Boolean)
+      .join("\n\n")
+      .slice(0, 262_144);
+    return { ok: true as const, text: fullText };
+  }
   async function pending(target: Target) {
     const [prompts, exec, plugin, system] = await Promise.all([
       questions(target),
@@ -477,9 +555,10 @@ export function makeConversations(
     includePending = true,
   ): Promise<typeof OpenClawChat.Type> {
     scopedKey(input.agentId, input.sessionKey);
-    const [h, p] = await Promise.all([
+    const [h, p, card] = await Promise.all([
       observe(input, input.limit ?? 60, pageOffset(input.before)),
       includePending ? pending(input) : { prompts: [], approvals: [] },
+      includePending && !input.before ? progressCard(input) : Promise.resolve(undefined),
     ]);
     const activeRunIds = runningIds(h);
     const failureNotice = hasOpenClawFailureNotice(h.sessionInfo ?? {});
@@ -490,6 +569,7 @@ export function makeConversations(
       messages: projectOpenClawTranscript(h),
       activeRunIds: activeRunIds.length === 1 ? activeRunIds : [],
       active: activeRunIds.length > 0 || h.sessionInfo?.hasActiveRun === true,
+      ...(card !== undefined && { progressCard: card }),
       ...(inputHost && {
         inputCapabilities: {
           attachments: inputHost.supports("chat.send"),
@@ -682,6 +762,38 @@ export function makeConversations(
       runId: null,
     };
     switch (input.kind) {
+      case "fork": {
+        const key = openClawSessionKey(input.agentId, input.requestId, "chat");
+        scopedKey(input.agentId, key);
+        const created = read(
+          CreateResult,
+          await request("sessions.create", {
+            key,
+            agentId: input.agentId,
+            idempotencyKey: key,
+            parentSessionKey: input.sessionKey,
+            fork: true,
+            ...(input.title ? { displayName: input.title } : {}),
+          }),
+        );
+        if (!created.ok || created.key !== key) throw invalid("conflict");
+        return {
+          sessionKey: key,
+          sessionId: created.sessionId ?? null,
+          runId: created.runId ?? null,
+        };
+      }
+      case "refreshProgress": {
+        const refreshed = read(
+          SendResult,
+          await request("progressCard.refresh", {
+            sessionKey: input.sessionKey,
+            agentId: input.agentId,
+            idempotencyKey: input.requestId,
+          }),
+        );
+        return { ...receipt, runId: refreshed.runId };
+      }
       case "read": {
         await request("sessions.patch", {
           key: input.sessionKey,
@@ -915,6 +1027,7 @@ export function makeConversations(
   return {
     sessions,
     chat,
+    chatMessage,
     needsInput,
     ensureSession,
     operate,

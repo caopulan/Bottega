@@ -196,7 +196,9 @@ export function OpenClawSessionList({
           ? { x: event.clientX, y: event.clientY }
           : { x: rect.right, y: rect.bottom };
       void settlePromise(() =>
-        api.contextMenu.show<typeof OpenClawOrganizeConversation.Type.action | "regenerateTitle">(
+        api.contextMenu.show<
+          typeof OpenClawOrganizeConversation.Type.action | "regenerateTitle" | "fork"
+        >(
           [
             {
               id: row.pinned ? "unpin" : "pin",
@@ -207,6 +209,11 @@ export function OpenClawSessionList({
               id: row.settled ? "unsettle" : "settle",
               label: row.settled ? gt("Un-settle thread") : gt("Settle thread"),
               icon: row.settled ? "undo" : "check",
+            },
+            {
+              id: "fork",
+              label: gt("Fork conversation"),
+              icon: "git-branch",
             },
             ...(!isMain
               ? [
@@ -224,6 +231,19 @@ export function OpenClawSessionList({
       ).then((result) => {
         if (result._tag !== "Success" || !result.value) return;
         const action = result.value;
+        if (action === "fork") {
+          void organize.submit(
+            {
+              kind: "fork",
+              ...target.agent,
+              sessionKey: row.key,
+              requestId: randomUUID(),
+              title: gt("{title} (fork)", { title }).slice(0, 200),
+            },
+            (receipt) => onOpen(receipt.sessionKey),
+          );
+          return;
+        }
         if (action === "regenerateTitle") {
           void organize.submit({ kind: "regenerateTitle", ...target.agent, sessionKey: row.key });
           return;

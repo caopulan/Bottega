@@ -13,6 +13,7 @@ import {
   extractMarkdownLinkHrefs,
   inlineCodeFilePathCandidate,
 } from "@renaissancemind/shared/markdownLinks";
+import { openClawRelativeFileLink } from "@renaissancemind/client-runtime/openClawTranscript";
 import { maskMarkdownFrontmatter } from "@renaissancemind/shared/markdownFrontmatter";
 import { taskListMarkerOffset } from "@renaissancemind/shared/markdownTaskEdits";
 import { isHostPath, resolveWorkspaceFilePath } from "@renaissancemind/shared/path";
@@ -288,6 +289,7 @@ interface ChatMarkdownProps {
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
+  onOpenRelativeFile?: ((relativePath: string) => void) | undefined;
 }
 
 export interface ChatMarkdownContextReference {
@@ -614,6 +616,7 @@ function useChatMarkdownState(
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
+    onOpenRelativeFile,
   }: ChatMarkdownProps,
   streamingBlocks: ReadonlyArray<string> | null,
 ) {
@@ -1196,6 +1199,7 @@ function useChatMarkdownState(
     onTaskListChange,
     onUseArtifactTemplate,
     onRunShellCommand,
+    onOpenRelativeFile,
     openChangeRequestLink,
     startDeferredLinkOpen,
     openIssueLink,
@@ -1403,6 +1407,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
+      onOpenRelativeFile,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
@@ -1445,6 +1450,21 @@ const CHAT_MARKDOWN_COMPONENTS = {
       : null;
     if (!fileLinkMeta) {
       const faviconHost = resolveExternalWebLinkHost(href);
+      const relativeWorkspaceFile =
+        !faviconHost && onOpenRelativeFile && href ? openClawRelativeFileLink(href) : null;
+      if (relativeWorkspaceFile && onOpenRelativeFile) {
+        return (
+          <button
+            type="button"
+            data-markdown-copy={href}
+            onClick={() => onOpenRelativeFile(relativeWorkspaceFile.name)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-muted/45 px-1.5 py-0.5 align-baseline font-mono text-xs text-foreground transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <FileTextIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            <span>{children}</span>
+          </button>
+        );
+      }
       const hasText = hastHasText(node);
       const pullRequestAutolink = String(
         (props as Record<string, unknown>)["data-pull-request-autolink"] ?? "",
@@ -1751,9 +1771,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   code: function MarkdownCode({ node, children, className, ...props }) {
-    const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip } = use(
-      ChatMarkdownRendererContext,
-    );
+    const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip, onOpenRelativeFile } =
+      use(ChatMarkdownRendererContext);
     if (node?.properties?.dataInlineCode != null) {
       const codeText = nodeToPlainText(children);
       const fileLinkMeta =
@@ -1764,6 +1783,21 @@ const CHAT_MARKDOWN_COMPONENTS = {
           fileLinkMeta,
           `\`${codeText}\``,
           inlineCodeFilePathCandidate(codeText) ?? codeText.trim(),
+        );
+      }
+      const candidate = onOpenRelativeFile ? inlineCodeFilePathCandidate(codeText) : null;
+      const relativeWorkspaceFile = candidate ? openClawRelativeFileLink(candidate) : null;
+      if (relativeWorkspaceFile && onOpenRelativeFile) {
+        return (
+          <button
+            type="button"
+            data-markdown-copy={`\`${codeText}\``}
+            onClick={() => onOpenRelativeFile(relativeWorkspaceFile.name)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-muted/45 px-1.5 py-0.5 align-baseline font-mono text-xs text-foreground transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <FileTextIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            <span>{children}</span>
+          </button>
         );
       }
       return (
@@ -2214,12 +2248,13 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
     headingLevelOffset,
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
+    onOpenRelativeFile,
     onTaskListChange,
     skills,
   } = state;
   const options: MarkdownIslandOptions = {
     components: CHAT_MARKDOWN_COMPONENTS,
-    variant: String(headingLevelOffset),
+    variant: `${headingLevelOffset}:${+Boolean(onOpenRelativeFile)}`,
     isIsland: (node) => {
       switch (node.tagName) {
         case "a":
@@ -2237,10 +2272,14 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
         case "code": {
           if (node.properties.dataInlineCode == null) return false;
           const codeText = hastPlainTextDeep(node);
-          return (
+          if (
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
               resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd)) != null
-          );
+          ) {
+            return true;
+          }
+          const candidate = onOpenRelativeFile ? inlineCodeFilePathCandidate(codeText) : null;
+          return candidate !== null && openClawRelativeFileLink(candidate) !== null;
         }
         case "p":
         case "li":

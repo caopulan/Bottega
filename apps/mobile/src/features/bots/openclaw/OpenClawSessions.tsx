@@ -40,7 +40,7 @@ import {
   useOpenClawNavigation,
 } from "./controls";
 
-type Action = typeof OpenClawOrganizeConversation.Type.action | "regenerateTitle";
+type Action = typeof OpenClawOrganizeConversation.Type.action | "regenerateTitle" | "fork";
 type SessionRow = ReturnType<typeof openClawSessionRows>[number];
 
 export function useNewOpenClawConversation(
@@ -188,6 +188,11 @@ function ConversationRow({
               title: settle,
               image: row.settled ? "arrow.uturn.backward" : "checkmark",
             },
+            {
+              id: "fork",
+              title: gt("Fork conversation"),
+              image: "arrow.triangle.branch",
+            },
             ...(!isMain
               ? [
                   {
@@ -201,6 +206,7 @@ function ConversationRow({
           onPressAction={({ nativeEvent }) => {
             if (nativeEvent.event === "pin") togglePin();
             if (nativeEvent.event === "settle") toggleSettled();
+            if (nativeEvent.event === "fork") onAction?.("fork");
             if (nativeEvent.event === "regenerateTitle") onAction?.("regenerateTitle");
           }}
         >
@@ -290,13 +296,38 @@ export function OpenClawSessionList({
         }
         onAction={
           canOrganize
-            ? (action) =>
-                action === "regenerateTitle"
-                  ? void organize.run({ ...target, kind: "regenerateTitle", sessionKey: row.key })
-                  : void organize.run(
-                      { ...target, kind: "organize", sessionKey: row.key, action },
-                      action === "settle" ? () => setShowSettled(false) : undefined,
-                    )
+            ? (action) => {
+                if (action === "fork") {
+                  const forkTitle = gt("{title} (fork)", { title }).slice(0, 200);
+                  void organize.run(
+                    {
+                      ...target,
+                      kind: "fork",
+                      sessionKey: row.key,
+                      requestId: uuidv4(),
+                      title: forkTitle,
+                    },
+                    (receipt) =>
+                      onOpen
+                        ? onOpen(receipt.sessionKey, forkTitle)
+                        : go({
+                            ...target,
+                            view: "chat",
+                            sessionKey: receipt.sessionKey,
+                            title: forkTitle,
+                          }),
+                  );
+                  return;
+                }
+                if (action === "regenerateTitle") {
+                  void organize.run({ ...target, kind: "regenerateTitle", sessionKey: row.key });
+                  return;
+                }
+                void organize.run(
+                  { ...target, kind: "organize", sessionKey: row.key, action },
+                  action === "settle" ? () => setShowSettled(false) : undefined,
+                );
+              }
             : undefined
         }
       />

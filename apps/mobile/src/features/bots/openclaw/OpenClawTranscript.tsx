@@ -3,10 +3,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import {
   botMessageAuthorName,
+  computeOpenClawInlineDiff,
+  formatOpenClawDuration,
   groupBotContentParts,
   openClawConversationTurns,
+  openClawRelativeFileLink,
   openClawToolFile,
   summarizeBotQuoteText,
+  summarizeOpenClawWorkEntries,
   timelineWithLiveReplies,
   type BotAttachmentTarget,
   type BotTimelineMessage,
@@ -39,6 +43,8 @@ import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { resolveThreadLink } from "../../../state/entities";
 import { mobilePreferencesAtom } from "../../../state/preferences";
+import { serverEnvironment } from "../../../state/server";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import { CollapsibleUserMessageBody } from "../../threads/CollapsibleUserMessageBody";
 import { CopyTextButton } from "../../threads/CopyTextButton";
 import { ThreadContextDivider } from "../../threads/thread-context-divider";
@@ -59,9 +65,62 @@ import { BotSourceHeader } from "./BotSourceHeader";
 import { BotHostIcon } from "../BotHostIcon";
 import { useOpenClawNavigation } from "./controls";
 import { OpenClawAgentAvatar } from "./OpenClawAgentAvatar";
-import { OpenClawMediaGroup } from "./OpenClawAttachment";
+import { OpenClawMediaGroup, OpenClawSessionFileModal } from "./OpenClawAttachment";
 import type { BotTranscriptViewport } from "./useBotTranscriptViewport";
 import { webhookLinkFooter } from "./webhookLinks";
+
+function useOnDemandFullMessage(
+  target: BotAttachmentTarget | undefined,
+  message: Pick<BotTimelineMessage, "truncated" | "sourceMessageId" | "fullSourceId">,
+) {
+  const request = useAtomCommand(serverEnvironment.openClawPanelRequest, { reportFailure: false });
+  const messageId = message.fullSourceId ?? message.sourceMessageId;
+  const available = Boolean(message.truncated && messageId && target);
+  const [fullText, setFullText] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const toggle = async () => {
+    if (!available || !target || !messageId) return;
+    if (fullText !== null) {
+      setExpanded(!expanded);
+      return;
+    }
+    if (loading) return;
+    setLoading(true);
+    setFailed(false);
+    const res = await request({
+      environmentId: target.environmentId,
+      input: {
+        bindingId: target.bindingId,
+        agentId: target.agentId,
+        fileSession: target.sessionKey,
+        method: "chat.message.get",
+        params: { messageId },
+      },
+    });
+    setLoading(false);
+    if (res._tag === "Success" && res.value && typeof res.value === "object") {
+      const record = res.value as Record<string, unknown>;
+      if (record.ok === true && typeof record.text === "string" && record.text.length > 0) {
+        setFullText(record.text);
+        setExpanded(true);
+        return;
+      }
+    }
+    setFailed(true);
+  };
+
+  return {
+    available,
+    fullText: expanded ? fullText : null,
+    expanded,
+    loading,
+    failed,
+    toggle,
+  };
+}
 
 const Viewport = createContext<BotTranscriptViewport | undefined>(undefined);
 
@@ -221,12 +280,14 @@ function ToolSessionAction({
 }
 
 function ActivityRow({
+  message,
   view,
   text,
   styles,
   onInspect,
   target,
 }: {
+  message: BotTimelineMessage;
   target?: BotAttachmentTarget | undefined;
   view: Extract<OpenClawMessageView, { kind: "work" }>;
   text: string;
@@ -234,14 +295,20 @@ function ActivityRow({
   onInspect?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const full = useOnDemandFullMessage(target, message);
+  const diffView = view.diff ? computeOpenClawInlineDiff(view.diff) : null;
   const file = view.filePath && openClawToolFile(view.filePath);
-  const resultText = text === view.command || text === view.filePath ? "" : text;
+  const displayedText = full.fullText ?? text;
+  const resultText =
+    displayedText === view.command || displayedText === view.filePath ? "" : displayedText;
   const details =
-    !!text ||
+    !!displayedText ||
     !!view.command ||
     !!view.filePath ||
     !!view.childSessionKey ||
-    view.exitCode !== undefined;
+    view.exitCode !== undefined ||
+    diffView !== null ||
+    full.available;
   const viewport = use(Viewport);
   const [expanded, setExpanded] = useState(false);
   const color = styles.subtleIcon;
@@ -272,6 +339,20 @@ function ActivityRow({
           />
         </WorkLogIconSlot>
         <WorkLogLabel tone="default">{view.title}</WorkLogLabel>
+        {diffView && (diffView.added > 0 || diffView.removed > 0) ? (
+          <View className="flex-row items-center gap-1">
+            {diffView.added > 0 ? (
+              <AppText className="font-mono text-xs text-success-foreground">
+                +{diffView.added}
+              </AppText>
+            ) : null}
+            {diffView.removed > 0 ? (
+              <AppText className="font-mono text-xs text-adaptive-rose-600-400">
+                -{diffView.removed}
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
         {view.status ? (
           <AppText
             className={cn(
@@ -296,7 +377,7 @@ function ActivityRow({
           {view.activity === "reasoning" ? (
             <ScrollView nestedScrollEnabled className="max-h-72">
               <SelectableMarkdownText
-                markdown={text}
+                markdown={displayedText}
                 textStyle={styles.assistant.nativeTextStyle}
               />
             </ScrollView>
@@ -315,6 +396,34 @@ function ActivityRow({
                     {view.filePath}
                   </AppText>
                 ))}
+              {diffView && diffView.lines.length > 0 ? (
+                <ScrollView
+                  nestedScrollEnabled
+                  className="max-h-60 rounded-md border border-border bg-subtle/50 py-1"
+                >
+                  {diffView.lines.map((line) => (
+                    <AppText
+                      key={line.key}
+                      selectable
+                      className={cn(
+                        "px-2 font-mono text-xs",
+                        line.kind === "add" && "bg-success/15 text-success-foreground",
+                        line.kind === "del" && "bg-destructive/15 text-adaptive-rose-600-400",
+                        line.kind === "gap" && "text-center text-foreground-muted",
+                        line.kind === "context" && "text-foreground-muted",
+                      )}
+                    >
+                      {line.kind === "add"
+                        ? `+ ${line.text}`
+                        : line.kind === "del"
+                          ? `- ${line.text}`
+                          : line.kind === "gap"
+                            ? line.text
+                            : `  ${line.text}`}
+                    </AppText>
+                  ))}
+                </ScrollView>
+              ) : null}
               {view.childSessionKey && target && (
                 <ToolSessionAction sessionKey={view.childSessionKey} target={target} />
               )}
@@ -330,6 +439,28 @@ function ActivityRow({
                   </AppText>
                 </ScrollView>
               )}
+              {full.available ? (
+                <View className="flex-row items-center gap-2">
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    disabled={full.loading}
+                    label={
+                      full.loading
+                        ? gt("Loading…")
+                        : full.expanded
+                          ? gt("Collapse full output")
+                          : gt("Show full output")
+                    }
+                    onPress={() => void full.toggle()}
+                  />
+                  {full.failed ? (
+                    <AppText className="text-xs text-destructive">
+                      {gt("Full output is unavailable.")}
+                    </AppText>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           )}
         </View>
@@ -427,6 +558,7 @@ function TurnProcessCard({
   target?: BotAttachmentTarget | undefined;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const activelyWorking = Boolean(liveMessage && !liveMessage.text);
   const now = useVisibleSecondClock(activelyWorking);
   const [observed] = useState(() => Date.now());
@@ -455,6 +587,7 @@ function TurnProcessCard({
     const single = entries[0]!;
     return (
       <ActivityRow
+        message={single.message}
         target={single.message.attachmentTarget ?? target}
         view={single.view}
         text={single.message.text}
@@ -472,13 +605,12 @@ function TurnProcessCard({
   const lastAt = entries.at(-1)?.message.at ?? start;
   const end = activelyWorking ? now : Math.max(lastAt, liveMessage?.thinkingEndedAt ?? 0);
   const elapsed = end > start ? end - start : 0;
-  const count = entries.length + (liveTool ? 1 : 0);
   const failedLabel = failedCount > 0 ? gt("{count} failed", { count: failedCount }) : null;
   const durationLabel = elapsed >= 1000 ? formatDuration(elapsed) : null;
   const liveLabel = activelyWorking
     ? liveTool || (liveThinking ? gt("Reasoning") : gt("Working…"))
     : null;
-  const runActivityLabel = gt("Run activity ({count})", { count });
+  const runActivityLabel = summarizeOpenClawWorkEntries(entries, resolve);
   const title = [!expanded ? liveLabel : null, runActivityLabel, failedLabel, durationLabel]
     .filter(Boolean)
     .join(" · ");
@@ -543,6 +675,7 @@ function TurnProcessCard({
             {entries.map(({ message, view }) => (
               <ActivityRow
                 key={message.id}
+                message={message}
                 target={message.attachmentTarget ?? target}
                 view={view}
                 text={message.text}
@@ -808,18 +941,24 @@ function withLongPressActions(
   replyTitle: string,
   copyTitle: string,
   onReply?: (() => void) | undefined,
+  quoteTitle?: string | undefined,
+  onQuote?: (() => void) | undefined,
 ) {
-  if (!enabled || (!onReply && !text)) return body;
+  if (!enabled || (!onReply && !text && !onQuote)) return body;
   return (
     <Menu
       shouldOpenOnLongPress
       accessible={false}
       actions={[
         ...(onReply ? [{ id: "reply", title: replyTitle, image: "arrow.uturn.backward" }] : []),
+        ...(onQuote && quoteTitle
+          ? [{ id: "quote", title: quoteTitle, image: "text.bubble" }]
+          : []),
         ...(text ? [{ id: "copy", title: copyTitle, image: "doc.on.doc" }] : []),
       ]}
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "reply") onReply?.();
+        if (nativeEvent.event === "quote") onQuote?.();
         if (nativeEvent.event === "copy") copyTextWithHaptic(text);
       }}
     >
@@ -866,10 +1005,11 @@ function UserMessageRow({
   const canReply = Boolean(
     !delivery && !message.streaming && options.onReply && message.sourceMessageId,
   );
-  const register = (node: ComponentRef<typeof View> | null) =>
-    node && viewport && message.sourceMessageId
-      ? viewport.message(message.sourceMessageId, node)
-      : undefined;
+  const register = (node: ComponentRef<typeof View> | null) => {
+    if (!node || !viewport) return;
+    viewport.message(message.id, node);
+    if (message.sourceMessageId) viewport.message(message.sourceMessageId, node);
+  };
 
   return withLongPressActions(
     <View
@@ -956,6 +1096,63 @@ function UserMessageRow({
   );
 }
 
+function BotMessageSegmentRow({
+  segment,
+  styles,
+  openLink,
+  attachmentTarget,
+}: {
+  segment: Extract<OpenClawBotTurn["segments"][number], { kind: "message" }>;
+  styles: MarkdownStyleSets;
+  openLink: (href: string) => void;
+  attachmentTarget?: BotAttachmentTarget | undefined;
+}) {
+  const gt = useGT();
+  const target = segment.message.attachmentTarget ?? attachmentTarget;
+  const full = useOnDemandFullMessage(target, segment.message);
+  return (
+    <View className="min-w-0 gap-2">
+      {full.fullText ? (
+        <SelectableMarkdownText
+          markdown={full.fullText}
+          textStyle={styles.assistant.nativeTextStyle}
+          onLinkPress={openLink}
+        />
+      ) : (
+        <MessageContent
+          parts={segment.view.parts}
+          role="assistant"
+          styles={styles}
+          onLinkPress={openLink}
+          attachmentTarget={target}
+        />
+      )}
+      {full.available ? (
+        <View className="flex-row items-center gap-2">
+          <Button
+            size="compact"
+            tone="secondary"
+            disabled={full.loading}
+            label={
+              full.loading
+                ? gt("Loading…")
+                : full.expanded
+                  ? gt("Collapse full message")
+                  : gt("Show full message")
+            }
+            onPress={() => void full.toggle()}
+          />
+          {full.failed ? (
+            <AppText className="text-xs text-destructive">
+              {gt("Full message is unavailable.")}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function BotTurnRow({
   turn,
   time,
@@ -971,6 +1168,7 @@ function BotTurnRow({
   quote,
   highlighted,
   renderTurnAttention,
+  onQuoteMessage,
 }: {
   turn: OpenClawBotTurn;
   time: string;
@@ -986,6 +1184,7 @@ function BotTurnRow({
   quote?: BotTimelineMessage | undefined;
   highlighted: boolean;
   renderTurnAttention?: ((turn: OpenClawBotTurn) => ReactNode) | undefined;
+  onQuoteMessage?: ((quoteText: string, message?: BotTimelineMessage) => void) | undefined;
 }) {
   const gt = useGT();
   const viewport = use(Viewport);
@@ -1042,6 +1241,10 @@ function BotTurnRow({
 
   const register = (node: ComponentRef<typeof View> | null) => {
     if (!node || !viewport) return;
+    viewport.message(primary.id, node);
+    for (const seg of turn.segments) {
+      if (seg.kind === "message") viewport.message(seg.message.id, node);
+    }
     for (const id of turn.sourceMessageIds) {
       viewport.message(id, node);
     }
@@ -1058,6 +1261,25 @@ function BotTurnRow({
           {turn.remoteEnvironmentId && <BotHostIcon env={turn.remoteEnvironmentId} />}
           {time ? (
             <AppText className="text-xs tabular-nums text-foreground-muted">{time}</AppText>
+          ) : null}
+          {!isStreaming && turn.durationMs ? (
+            <AppText className="text-xs tabular-nums text-foreground-muted">
+              · {formatOpenClawDuration(turn.durationMs)}
+            </AppText>
+          ) : null}
+          {turn.subagentCount > 0 ? (
+            <View className="flex-row items-center gap-1 rounded-md bg-subtle px-1.5 py-0.5">
+              <SymbolView
+                name="arrow.triangle.branch"
+                size={10}
+                tintColorClassName="accent-foreground-muted"
+              />
+              <AppText className="text-xs text-foreground-muted">
+                {gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
+                  count: turn.subagentCount,
+                })}
+              </AppText>
+            </View>
           ) : null}
         </View>
         {canStop && participant ? (
@@ -1103,15 +1325,13 @@ function BotTurnRow({
             );
           }
           return (
-            <View key={segment.message.id} className="min-w-0 gap-2">
-              <MessageContent
-                parts={segment.view.parts}
-                role="assistant"
-                styles={styles}
-                onLinkPress={openLink}
-                attachmentTarget={segment.message.attachmentTarget ?? attachmentTarget}
-              />
-            </View>
+            <BotMessageSegmentRow
+              key={segment.message.id}
+              segment={segment}
+              styles={styles}
+              openLink={openLink}
+              attachmentTarget={attachmentTarget}
+            />
           );
         })}
 
@@ -1144,6 +1364,8 @@ function BotTurnRow({
     gt("Reply"),
     gt("Copy message"),
     canReply ? () => options.onReply?.(primary) : undefined,
+    gt("Quote"),
+    onQuoteMessage && copyableText ? () => onQuoteMessage(copyableText, primary) : undefined,
   );
 }
 
@@ -1158,6 +1380,8 @@ export function OpenClawTranscript({
   onInspect,
   viewport,
   renderTurnAttention,
+  focusAnchorId,
+  onQuoteMessage,
   ...options
 }: BotTranscriptOptions & {
   viewport?: BotTranscriptViewport | undefined;
@@ -1170,7 +1394,10 @@ export function OpenClawTranscript({
   hideSourceLinks?: boolean | undefined;
   onInspect?: (() => void) | undefined;
   renderTurnAttention?: ((turn: OpenClawBotTurn) => ReactNode) | undefined;
+  focusAnchorId?: string | null | undefined;
+  onQuoteMessage?: ((quoteText: string, message?: BotTimelineMessage) => void) | undefined;
 }) {
+  const [previewRelativePath, setPreviewRelativePath] = useState<string | null>(null);
   const openThread = useOpenThreadLink(environmentId);
   const openSource = (thread: SourceThread) =>
     openThread(scopeThreadRef(thread.environmentId, thread.threadId), thread.title);
@@ -1179,9 +1406,14 @@ export function OpenClawTranscript({
     if (link) {
       const target = resolveThreadLink((atom) => appAtomRegistry.get(atom), link, environmentId);
       openThread(target ?? scopeThreadRef(link.environmentId ?? environmentId, link.threadId));
-    } else {
-      void tryOpenWebLink(href, "markdown-link");
+      return;
     }
+    const relFile = attachmentTarget ? openClawRelativeFileLink(href) : null;
+    if (relFile && attachmentTarget) {
+      setPreviewRelativePath(relFile.name);
+      return;
+    }
+    void tryOpenWebLink(href, "markdown-link");
   };
   const resolve = useMessages();
   const prefs = useAtomValue(mobilePreferencesAtom);
@@ -1192,6 +1424,7 @@ export function OpenClawTranscript({
   const formatTime = useMessageTimeFormatter();
   const color = styles.subtleIcon;
   const focused = useRef<string | null>(null);
+  const focusedAnchor = useRef<string | null>(null);
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- scroll the native host to the quote when its earlier page has mounted
   useLayoutEffect(() => {
     const id = options.focusMessageId;
@@ -1211,6 +1444,21 @@ export function OpenClawTranscript({
       return () => cancelAnimationFrame(frame);
     }
   }, [options.focusMessageId, messages, viewport]);
+
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- scroll the native host to an active search match anchor
+  useLayoutEffect(() => {
+    if (!focusAnchorId) {
+      focusedAnchor.current = null;
+      return;
+    }
+    if (viewport && focusAnchorId !== focusedAnchor.current) {
+      const frame = requestAnimationFrame(() => {
+        focusedAnchor.current = focusAnchorId;
+        viewport.reveal(focusAnchorId);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [focusAnchorId, viewport]);
 
   const quotePool = options.quoteMessages ?? messages;
   const sources = new Map(
@@ -1279,9 +1527,9 @@ export function OpenClawTranscript({
               options={options}
               quote={message.replyToId ? sources.get(message.replyToId) : undefined}
               highlighted={
-                options.focusMessageId !== null &&
-                options.focusMessageId !== undefined &&
-                message.sourceMessageId === options.focusMessageId
+                (options.focusMessageId != null &&
+                  message.sourceMessageId === options.focusMessageId) ||
+                (focusAnchorId != null && message.id === focusAnchorId)
               }
               openLink={openLink}
               openSource={openSource}
@@ -1305,9 +1553,13 @@ export function OpenClawTranscript({
             options={options}
             quote={turn.replyToId ? sources.get(turn.replyToId) : undefined}
             highlighted={
-              options.focusMessageId !== null &&
-              options.focusMessageId !== undefined &&
-              turn.sourceMessageIds.includes(options.focusMessageId)
+              (options.focusMessageId != null &&
+                turn.sourceMessageIds.includes(options.focusMessageId)) ||
+              (focusAnchorId != null &&
+                (turn.primaryMessage.id === focusAnchorId ||
+                  turn.segments.some(
+                    (s) => s.kind === "message" && s.message.id === focusAnchorId,
+                  )))
             }
             onMention={onMention}
             onInspect={onInspect}
@@ -1315,9 +1567,17 @@ export function OpenClawTranscript({
             openSource={openSource}
             hideSourceLinks={hideSourceLinks}
             renderTurnAttention={renderTurnAttention}
+            onQuoteMessage={onQuoteMessage}
           />
         );
       })}
+      {attachmentTarget ? (
+        <OpenClawSessionFileModal
+          target={attachmentTarget}
+          relativePath={previewRelativePath}
+          onClose={() => setPreviewRelativePath(null)}
+        />
+      ) : null}
     </Viewport>
   );
 }

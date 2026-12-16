@@ -121,6 +121,12 @@ const usagePublication = Schema.Struct({
 const isUsagePublication = Schema.is(usagePublication);
 const readUsagePublication = Schema.decodeUnknownSync(usagePublication);
 const decodePanelJson = Schema.decodeUnknownEffect(Schema.Json);
+const decodeCanvasDocumentView = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    html: Schema.String,
+    embedSandbox: Schema.optionalKey(Schema.Literals(["strict", "scripts", "trusted"])),
+  }),
+);
 const panelJson = (value: unknown) =>
   decodePanelJson(value).pipe(Effect.mapError(() => new OpenClawError({ reason: "unsupported" })));
 const storedBinding = Schema.decodeUnknownEffect(Schema.fromJsonString(Binding));
@@ -870,6 +876,7 @@ const make = Effect.gen(function* () {
                 [
                   "session.message",
                   "sessions.changed",
+                  "progressCard.changed",
                   "t3.session.ready",
                   "t3.session.changed",
                   "t3.outbox.changed",
@@ -1125,6 +1132,20 @@ const make = Effect.gen(function* () {
           isProject: projectEligible,
         });
       }
+    }
+    if (input.kind === "fork" && input.title) {
+      yield* conversationSidebar
+        .setTitle(
+          {
+            bindingId: input.bindingId,
+            agentId: input.agentId,
+            sessionKey: result.sessionKey,
+          },
+          input.title,
+          "manual",
+        )
+        .pipe(Effect.mapError(toError));
+      publish({ event: "t3.conversation.sidebar", payload: { agentId: input.agentId } });
     }
     publish({
       event: "t3.session.changed",
@@ -1406,11 +1427,13 @@ const make = Effect.gen(function* () {
       const key =
         ref?.kind === "artifact"
           ? "artifact:" + ref.artifactId
-          : ref?.kind === "external"
-            ? "external:" + ref.url
-            : ref?.kind === "message-media"
-              ? "message:" + ref.messageId + "\0" + ref.source
-              : part.type + ":name:" + part.name;
+          : ref?.kind === "canvas"
+            ? "canvas:" + ref.docId
+            : ref?.kind === "external"
+              ? "external:" + ref.url
+              : ref?.kind === "message-media"
+                ? "message:" + ref.messageId + "\0" + ref.source
+                : part.type + ":name:" + part.name;
       if (!byReference.has(key)) byReference.set(key, part);
     }
     const attachments = [...byReference.values()].slice(0, 32);
@@ -1560,6 +1583,35 @@ const make = Effect.gen(function* () {
       if (input.method === "sessions.files.set" && !openClawAllows(a.gateway.scopes, "admin"))
         return yield* new OpenClawError({ reason: "forbidden" });
       params = { ...params, sessionKey: key, agentId: input.agentId };
+    }
+    if (input.method === "canvas.document.view" && input.fileSession !== undefined) {
+      const { docId } = input.params;
+      if (typeof docId !== "string" || !/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,256}$/.test(docId))
+        return yield* new OpenClawError({ reason: "invalid" });
+      // CanvasDocumentViewParamsSchema is a closed object without agentId.
+      const rawView = yield* remote(() =>
+        a.gateway.request("canvas.document.view", { docId, sessionKey: input.fileSession! }),
+      );
+      const view = yield* decodeCanvasDocumentView(rawView).pipe(
+        Effect.mapError(() => new OpenClawError({ reason: "invalid" })),
+      );
+      return yield* panelJson({
+        html: view.html,
+        embedSandbox: view.embedSandbox ?? "scripts",
+      });
+    }
+    if (input.method === "chat.message.get" && input.fileSession !== undefined) {
+      const { messageId } = input.params;
+      if (typeof messageId !== "string" || !messageId.trim() || messageId.length > 1024)
+        return yield* new OpenClawError({ reason: "invalid" });
+      const message = yield* remote(() =>
+        a.operations.chatMessage({
+          agentId: input.agentId,
+          sessionKey: input.fileSession!,
+          messageId,
+        }),
+      );
+      return yield* panelJson(message);
     }
     if (input.method === "assistant.media.get" && input.fileSession !== undefined) {
       const { source, messageId, filename } = params;

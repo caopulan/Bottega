@@ -153,3 +153,107 @@ it("only releases a speculative chat.final when the exact run is proven visible 
     expect(calls).toEqual(["agent.wait"]);
   }
 });
+
+it("loads progressCard with chat, reads full truncated messages on demand, refreshes progress and forks conversations", async () => {
+  const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const ops = makeConversations(
+    async (method, params) => {
+      requests.push({ method, params });
+      if (method === "chat.history") {
+        return {
+          sessionKey: "agent:main:main",
+          sessionId: "sess-1",
+          messages: [],
+          nextOffset: 0,
+          hasMore: false,
+          sessionInfo: { agentId: "main", hasActiveRun: false, activeRunIds: [] },
+        };
+      }
+      if (method === "progressCard.get") {
+        return {
+          card: {
+            revision: 3,
+            updatedAt: 1700000000000,
+            markdown: "Deploying service",
+            steps: [
+              { step: "Build bundle", status: "completed" },
+              { step: "Run smoke checks", status: "in_progress" },
+            ],
+          },
+        };
+      }
+      if (method === "progressCard.refresh") {
+        return { runId: "refresh-run-1", status: "accepted" };
+      }
+      if (method === "chat.message.get") {
+        return {
+          ok: true,
+          message: {
+            role: "toolResult",
+            toolCallId: "exec-1",
+            content: "full-output-" + "x".repeat(12_000),
+          },
+        };
+      }
+      if (method === "sessions.create") {
+        return {
+          ok: true,
+          key: params.key,
+          sessionId: "forked-sess",
+          runId: null,
+        };
+      }
+      throw new Error(`Unexpected method ${method}`);
+    },
+    () => [],
+  );
+
+  const chat = await ops.chat(
+    { bindingId: "b1", agentId: "main", sessionKey: "agent:main:main" },
+    true,
+  );
+  expect(chat.progressCard).toEqual({
+    revision: 3,
+    updatedAt: 1700000000000,
+    markdown: "Deploying service",
+    steps: [
+      { step: "Build bundle", status: "completed" },
+      { step: "Run smoke checks", status: "in_progress" },
+    ],
+  });
+
+  const full = await ops.chatMessage({
+    agentId: "main",
+    sessionKey: "agent:main:main",
+    messageId: "msg-exec-res",
+  });
+  expect(full.ok).toBe(true);
+  if (full.ok) expect(full.text.length).toBe(12_012);
+
+  const refreshed = await ops.operate({
+    kind: "refreshProgress",
+    bindingId: "b1",
+    agentId: "main",
+    sessionKey: "agent:main:main",
+    requestId: "req-refresh",
+  });
+  expect(refreshed.runId).toBe("refresh-run-1");
+
+  const forked = await ops.operate({
+    kind: "fork",
+    bindingId: "b1",
+    agentId: "main",
+    sessionKey: "agent:main:main",
+    requestId: "req-fork-1",
+    title: "Branch check",
+  });
+  expect(forked.sessionKey).toMatch(/^agent:main:t3-chat-[a-f0-9]{64}$/);
+  expect(forked.sessionId).toBe("forked-sess");
+  const forkCall = requests.find((entry) => entry.method === "sessions.create");
+  expect(forkCall?.params).toMatchObject({
+    agentId: "main",
+    parentSessionKey: "agent:main:main",
+    fork: true,
+    displayName: "Branch check",
+  });
+});

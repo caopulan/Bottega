@@ -760,3 +760,92 @@ it("renders optimistic sending/failed user bubbles with Retry and Dismiss and re
   await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(dismissed).toEqual(["req-2"]);
 });
+
+it("renders semantic tool summaries, inline edit diffs, turn durations, subagent badges, resume dividers, truncated expansion controls and relative file chips", async () => {
+  const environmentId = EnvironmentId.make("ux-test");
+  const target = {
+    environmentId,
+    bindingId: "gateway",
+    agentId: "main",
+    sessionKey: "agent:main:main",
+  };
+
+  await using screen = await render(
+    <OpenClawTranscript
+      environmentId={environmentId}
+      attachmentTarget={target}
+      botLabel="OpenClaw"
+      messages={[
+        { id: "u-start", role: "user", at: 1_000, text: "Patch config and test" },
+        {
+          id: "tool-edit",
+          role: "tool",
+          runId: "run-ux",
+          at: 4_000,
+          text: "Updated src/config.ts",
+          presentation: {
+            kind: "tool",
+            title: "Edit src/config.ts",
+            category: "edit",
+            filePath: "src/config.ts",
+            diff: {
+              oldText: "const port = 3000;\n",
+              newText: "const port = 8080;\nconst secure = true;\n",
+            },
+            status: "completed",
+          },
+        },
+        {
+          id: "tool-cmd",
+          role: "tool",
+          runId: "run-ux",
+          at: 9_000,
+          text: "PASS",
+          presentation: {
+            kind: "tool",
+            title: "Exec pnpm test",
+            category: "command",
+            command: "pnpm test",
+            subagentCount: 2,
+            status: "completed",
+          },
+        },
+        {
+          id: "bot-msg",
+          sourceMessageId: "src-bot-msg",
+          truncated: true,
+          role: "assistant",
+          runId: "run-ux",
+          at: 13_000,
+          text: "Updated `src/config.ts` and verified tests.",
+        },
+        {
+          id: "sys-resumed",
+          role: "system",
+          at: 15_000,
+          text: "Subagent completed",
+          presentation: { kind: "resume", detail: "Subagent completed" },
+        },
+      ]}
+    />,
+  );
+
+  await expect.element(screen.getByText(/· 12s/)).toBeVisible();
+  await expect.element(screen.getByText("2 subagents")).toBeVisible();
+  await expect.element(screen.getByText("Resumed")).toBeVisible();
+  await expect.element(screen.getByText(/Subagent completed/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Show full message" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "src/config.ts" })).toBeVisible();
+
+  const summaryBtn = screen.getByRole("button", { name: /1 command · 1 edit/i });
+  await expect.element(summaryBtn).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(summaryBtn);
+  await expect.element(summaryBtn).toHaveAttribute("aria-expanded", "true");
+
+  const editRow = screen.getByRole("button", { name: /Edit src\/config\.ts/i });
+  expect(editRow.element().textContent).toContain("+2");
+  expect(editRow.element().textContent).toContain("-1");
+  await userEvent.click(editRow);
+  await expect.element(screen.getByText("+ const port = 8080;")).toBeVisible();
+  await expect.element(screen.getByText("- const port = 3000;")).toBeVisible();
+});

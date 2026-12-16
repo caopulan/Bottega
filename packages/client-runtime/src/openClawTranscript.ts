@@ -14,6 +14,8 @@ import type {
   OpenClawChatMessage,
   OpenClawMessageOrigin,
   OpenClawNotificationStatus,
+  OpenClawToolCategory,
+  OpenClawToolDiff,
 } from "@renaissancemind/contracts";
 import type { ToolCallVisibility } from "@renaissancemind/contracts/settings";
 import { msg } from "gt-i18n";
@@ -27,6 +29,7 @@ const mediaLabels = {
   audio: msg("Audio"),
   video: msg("Video"),
   file: msg("File"),
+  widget: msg("Widget"),
   attachment_error: msg("Attachment unavailable"),
 };
 const toolStatuses = {
@@ -103,7 +106,7 @@ export async function resolveBotMedia(
   ) => Promise<string | null>,
 ): Promise<BotMediaSource | null> {
   const ref = part.reference;
-  if (!ref) return null;
+  if (!ref || ref.kind === "canvas") return null;
   const mimeType =
     part.mimeType || (part.type === "file" ? "application/octet-stream" : part.type + "/*");
   if (ref.kind === "external" || ref.kind === "upload") {
@@ -475,6 +478,9 @@ function messageView(
       title: tool?.title || resolve(msg("Tool output")),
       status: status ? resolve(toolStatuses[status]) : "",
       failed: status === "failed" || status === "blocked",
+      category: tool?.category,
+      diff: tool?.diff,
+      subagentCount: tool?.subagentCount,
       command: tool?.command,
       filePath: tool?.filePath,
       exitCode: tool?.exitCode,
@@ -486,6 +492,9 @@ function messageView(
     return {
       kind: "work",
       activity: "reasoning",
+      category: undefined,
+      diff: undefined,
+      subagentCount: undefined,
       command: undefined,
       filePath: undefined,
       exitCode: undefined,
@@ -509,6 +518,13 @@ function messageView(
           kind: "divider",
           title: resolve(msg("Session reset")),
           detail: "",
+          failed: false,
+        } as const;
+      case "resume":
+        return {
+          kind: "divider",
+          title: resolve(msg("Resumed")),
+          detail: presentation.detail ?? "",
           failed: false,
         } as const;
       case "error":
@@ -860,6 +876,8 @@ export interface OpenClawBotTurn {
   readonly streamingMessage: BotTimelineMessage | undefined;
   readonly stopped: boolean;
   readonly canStop: boolean;
+  readonly durationMs: number | undefined;
+  readonly subagentCount: number;
   readonly segments: readonly OpenClawBotTurnSegment[];
 }
 
@@ -892,6 +910,7 @@ export function openClawConversationTurns(
 ): OpenClawConversationItem[] {
   const items: OpenClawConversationItem[] = [];
   const usedTurnIds = new Map<string, number>();
+  let precedingUserAt: number | undefined;
   let active: {
     id: string;
     runId: string | undefined;
@@ -907,13 +926,29 @@ export function openClawConversationTurns(
     streamingMessage: BotTimelineMessage | undefined;
     stopped: boolean;
     canStop: boolean;
+    startedAt: number | undefined;
+    latestAt: number | undefined;
+    subagentCount: number;
     segments: OpenClawBotTurnSegment[];
   } | null = null;
 
   const flush = () => {
     if (!active) return;
     if (active.segments.length > 0 || active.streamingMessage || active.stopped) {
-      items.push({ kind: "bot-turn", turn: active });
+      const elapsed =
+        !active.streamingMessage &&
+        active.startedAt !== undefined &&
+        active.latestAt !== undefined &&
+        active.latestAt > active.startedAt
+          ? active.latestAt - active.startedAt
+          : undefined;
+      const durationMs =
+        elapsed !== undefined && elapsed >= 1_000 && elapsed <= 86_400_000 ? elapsed : undefined;
+      const { startedAt: _startedAt, latestAt: _latestAt, ...rest } = active;
+      items.push({
+        kind: "bot-turn",
+        turn: { ...rest, durationMs },
+      });
     }
     active = null;
   };
@@ -942,16 +977,19 @@ export function openClawConversationTurns(
     const { message, view } = row;
     if (view.kind === "divider") {
       flush();
+      precedingUserAt = undefined;
       items.push({ kind: "divider", message, view });
       continue;
     }
     if (view.kind === "event") {
       flush();
+      precedingUserAt = message.at > 0 ? message.at : undefined;
       items.push({ kind: "event", message, view });
       continue;
     }
     if (view.kind === "message" && view.user) {
       flush();
+      precedingUserAt = message.at > 0 ? message.at : undefined;
       items.push({ kind: "user", message, view });
       continue;
     }
@@ -966,6 +1004,14 @@ export function openClawConversationTurns(
         : message.id;
       const seenCount = usedTurnIds.get(baseId) ?? 0;
       usedTurnIds.set(baseId, seenCount + 1);
+      const initialStart =
+        precedingUserAt ??
+        (message.startedAt && message.startedAt > 0
+          ? message.startedAt
+          : message.at > 0
+            ? message.at
+            : undefined);
+      precedingUserAt = undefined;
       active = {
         id: seenCount === 0 ? baseId : `${baseId}:${seenCount}`,
         runId: message.runId,
@@ -981,6 +1027,9 @@ export function openClawConversationTurns(
         streamingMessage: undefined,
         stopped: Boolean(message.stopped),
         canStop: Boolean(message.canStop),
+        startedAt: initialStart,
+        latestAt: !message.streaming && message.at > 0 ? message.at : undefined,
+        subagentCount: 0,
         segments: [],
       };
     } else {
@@ -990,6 +1039,12 @@ export function openClawConversationTurns(
       active.attachmentTarget ??= message.attachmentTarget;
       if (message.stopped) active.stopped = true;
       if (message.canStop) active.canStop = true;
+      if (!message.streaming && message.at > 0) {
+        active.startedAt =
+          active.startedAt !== undefined ? Math.min(active.startedAt, message.at) : message.at;
+        active.latestAt =
+          active.latestAt !== undefined ? Math.max(active.latestAt, message.at) : message.at;
+      }
     }
 
     if (message.sourceMessageId && !active.sourceMessageIds.includes(message.sourceMessageId)) {
@@ -997,6 +1052,8 @@ export function openClawConversationTurns(
     }
 
     if (view.kind === "work") {
+      if (view.subagentCount) active.subagentCount += view.subagentCount;
+      else if (view.childSessionKey) active.subagentCount += 1;
       const last = active.segments.at(-1);
       if (last?.kind === "work") {
         active.segments[active.segments.length - 1] = {
@@ -1045,6 +1102,7 @@ export function openClawConversationTurns(
 
 export function openClawToolFile(path: string): BotDisplayMedia | null {
   if (
+    !path ||
     path.startsWith("/") ||
     path.startsWith("~") ||
     path.includes("\\") ||
@@ -1054,10 +1112,337 @@ export function openClawToolFile(path: string): BotDisplayMedia | null {
     return null;
   return { key: 0, type: "file", name: path, reference: { kind: "session-file", path } };
 }
+
+const WORKSPACE_FILE_EXT_RE =
+  /\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|mdx|txt|py|rs|go|java|kt|swift|rb|php|c|cc|cpp|h|hpp|cs|css|scss|html|htm|svg|xml|yml|yaml|toml|ini|env|sh|bash|zsh|sql|graphql|proto|vue|svelte|astro|dockerfile|makefile|lock)$/iu;
+
+export function openClawRelativeFileLink(raw: string): BotDisplayMedia | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512 || /^[a-z][a-z0-9+.-]*:/iu.test(trimmed)) return null;
+  if (trimmed.startsWith("#") || trimmed.startsWith("?") || /\s/u.test(trimmed)) return null;
+  const withoutHash = trimmed.split("#")[0]?.split("?")[0] ?? "";
+  const withoutLine = withoutHash.replace(/:(\d+)(?::\d+)?$/u, "").replace(/^\.\//u, "");
+  if (!withoutLine || !WORKSPACE_FILE_EXT_RE.test(withoutLine)) return null;
+  return openClawToolFile(withoutLine);
+}
+
+export function formatOpenClawDuration(durationMs: number): string {
+  const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (totalMinutes < 60) return seconds > 0 ? `${totalMinutes}m ${seconds}s` : `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+}
+
+export function summarizeOpenClawWorkEntries(
+  entries: readonly OpenClawWorkEntry[],
+  resolve: MFunctionType,
+): string {
+  if (entries.length === 1 && entries[0]?.view.activity === "reasoning") {
+    return entries[0].view.title;
+  }
+  const counts: Record<OpenClawToolCategory, number> = {
+    command: 0,
+    read: 0,
+    edit: 0,
+    write: 0,
+    search: 0,
+    subagent: 0,
+  };
+  let uncategorizedTools = 0;
+  for (const entry of entries) {
+    if (entry.view.activity !== "tool") continue;
+    const cat = entry.view.category;
+    if (cat === "subagent") {
+      counts.subagent += entry.view.subagentCount ?? 1;
+    } else if (cat) {
+      counts[cat] += 1;
+    } else {
+      uncategorizedTools += 1;
+    }
+  }
+  const editsTotal = counts.edit + counts.write;
+  const parts: string[] = [];
+  if (counts.command > 0) {
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} command} other {{count} commands}}", {
+          count: counts.command,
+        }),
+      ),
+    );
+  }
+  if (counts.read > 0) {
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} read} other {{count} reads}}", {
+          count: counts.read,
+        }),
+      ),
+    );
+  }
+  if (editsTotal > 0) {
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} edit} other {{count} edits}}", {
+          count: editsTotal,
+        }),
+      ),
+    );
+  }
+  if (counts.search > 0) {
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} search} other {{count} searches}}", {
+          count: counts.search,
+        }),
+      ),
+    );
+  }
+  if (counts.subagent > 0) {
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} subagent} other {{count} subagents}}", {
+          count: counts.subagent,
+        }),
+      ),
+    );
+  }
+  if (parts.length > 0) {
+    if (uncategorizedTools > 0) {
+      parts.push(
+        resolve(
+          msg("{count, plural, one {{count} tool} other {{count} tools}}", {
+            count: uncategorizedTools,
+          }),
+        ),
+      );
+    }
+    return parts.join(" · ");
+  }
+  return resolve(msg("Run activity ({count})", { count: entries.length }));
+}
+
+export interface OpenClawDiffLine {
+  readonly key: string;
+  readonly kind: "context" | "add" | "del" | "gap";
+  readonly text: string;
+}
+
+export interface OpenClawInlineDiffView {
+  readonly added: number;
+  readonly removed: number;
+  readonly lines: readonly OpenClawDiffLine[];
+}
+
+export function computeOpenClawInlineDiff(
+  diff: OpenClawToolDiff,
+  maxDisplayLines = 80,
+): OpenClawInlineDiffView {
+  const split = (s: string) => {
+    if (!s) return [];
+    const normalized = s.replace(/\r\n/g, "\n");
+    const lines = normalized.split("\n");
+    if (lines.length > 1 && lines.at(-1) === "") lines.pop();
+    return lines;
+  };
+  const oldLines = split(diff.oldText);
+  const newLines = split(diff.newText);
+  let prefix = 0;
+  while (
+    prefix < oldLines.length &&
+    prefix < newLines.length &&
+    oldLines[prefix] === newLines[prefix]
+  ) {
+    prefix++;
+  }
+  let oldEnd = oldLines.length;
+  let newEnd = newLines.length;
+  while (oldEnd > prefix && newEnd > prefix && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+
+  const oldMid = oldLines.slice(prefix, oldEnd);
+  const newMid = newLines.slice(prefix, newEnd);
+  const rawOps: Array<OpenClawDiffLine> = [];
+  let oldLineNo = 0;
+  let newLineNo = 0;
+  const pushContext = (text: string) => {
+    oldLineNo++;
+    newLineNo++;
+    rawOps.push({ key: `c:${oldLineNo}:${newLineNo}`, kind: "context", text });
+  };
+  const pushDel = (text: string) => {
+    oldLineNo++;
+    rawOps.push({ key: `d:${oldLineNo}`, kind: "del", text });
+  };
+  const pushAdd = (text: string) => {
+    newLineNo++;
+    rawOps.push({ key: `a:${newLineNo}`, kind: "add", text });
+  };
+  for (let i = 0; i < prefix; i++) pushContext(oldLines[i]!);
+
+  if (oldMid.length * newMid.length <= 40_000) {
+    const m = oldMid.length;
+    const n = newMid.length;
+    const dp = new Uint16Array((m + 1) * (n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i * (n + 1) + j] =
+          oldMid[i] === newMid[j]
+            ? (dp[(i + 1) * (n + 1) + (j + 1)] ?? 0) + 1
+            : Math.max(dp[(i + 1) * (n + 1) + j] ?? 0, dp[i * (n + 1) + (j + 1)] ?? 0);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (oldMid[i] === newMid[j]) {
+        pushContext(oldMid[i]!);
+        i++;
+        j++;
+      } else if ((dp[(i + 1) * (n + 1) + j] ?? 0) >= (dp[i * (n + 1) + (j + 1)] ?? 0)) {
+        pushDel(oldMid[i]!);
+        i++;
+      } else {
+        pushAdd(newMid[j]!);
+        j++;
+      }
+    }
+    while (i < m) pushDel(oldMid[i++]!);
+    while (j < n) pushAdd(newMid[j++]!);
+  } else {
+    for (const line of oldMid) pushDel(line);
+    for (const line of newMid) pushAdd(line);
+  }
+
+  for (let i = oldEnd; i < oldLines.length; i++) {
+    pushContext(oldLines[i]!);
+  }
+
+  let added = 0;
+  let removed = 0;
+  for (const op of rawOps) {
+    if (op.kind === "add") added++;
+    else if (op.kind === "del") removed++;
+  }
+
+  const CONTEXT_RADIUS = 2;
+  const keep = new Uint8Array(rawOps.length);
+  for (let i = 0; i < rawOps.length; i++) {
+    if (rawOps[i]!.kind !== "context") {
+      const start = Math.max(0, i - CONTEXT_RADIUS);
+      const end = Math.min(rawOps.length - 1, i + CONTEXT_RADIUS);
+      for (let k = start; k <= end; k++) keep[k] = 1;
+    }
+  }
+
+  const lines: OpenClawDiffLine[] = [];
+  let inGap = false;
+  for (let i = 0; i < rawOps.length; i++) {
+    if (!keep[i]) {
+      if (!inGap && lines.length > 0) {
+        lines.push({ key: `g:${i}`, kind: "gap", text: "⋯" });
+        inGap = true;
+      }
+      continue;
+    }
+    inGap = false;
+    if (lines.length >= maxDisplayLines) {
+      lines.push({ key: `g:end:${i}`, kind: "gap", text: "⋯" });
+      break;
+    }
+    lines.push(rawOps[i]!);
+  }
+
+  return { added, removed, lines };
+}
+
+export interface OpenClawTranscriptMatch {
+  readonly itemIndex: number;
+  readonly messageId: string;
+  readonly preview: string;
+}
+
+export function findOpenClawTranscriptMatches(
+  items: readonly OpenClawConversationItem[],
+  rawQuery: string,
+): OpenClawTranscriptMatch[] {
+  const needle = rawQuery.trim().toLowerCase();
+  if (!needle) return [];
+  const matches: OpenClawTranscriptMatch[] = [];
+  const check = (itemIndex: number, messageId: string, candidateText: string) => {
+    const lower = candidateText.toLowerCase();
+    const pos = lower.indexOf(needle);
+    if (pos === -1) return;
+    const start = Math.max(0, pos - 24);
+    const end = Math.min(candidateText.length, pos + needle.length + 48);
+    const snippet = candidateText.slice(start, end).replace(/\s+/gu, " ").trim();
+    matches.push({
+      itemIndex,
+      messageId,
+      preview: (start > 0 ? "…" : "") + snippet + (end < candidateText.length ? "…" : ""),
+    });
+  };
+  items.forEach((item, itemIndex) => {
+    switch (item.kind) {
+      case "user":
+      case "event":
+        check(item.kind === "user" ? itemIndex : itemIndex, item.message.id, item.message.text);
+        break;
+      case "divider":
+        check(itemIndex, item.message.id, `${item.view.title} ${item.view.detail}`);
+        break;
+      case "bot-turn": {
+        let matchedTurn = false;
+        for (const segment of item.turn.segments) {
+          if (segment.kind === "message") {
+            const before = matches.length;
+            check(itemIndex, segment.message.id, segment.message.text);
+            if (matches.length > before) matchedTurn = true;
+          } else {
+            for (const entry of segment.entries) {
+              const hay = [
+                entry.view.title,
+                entry.view.command,
+                entry.view.filePath,
+                entry.message.text,
+              ]
+                .filter(Boolean)
+                .join(" ");
+              const before = matches.length;
+              check(itemIndex, item.turn.primaryMessage.id, hay);
+              if (matches.length > before) {
+                matchedTurn = true;
+                break;
+              }
+            }
+          }
+          if (matchedTurn && segment.kind === "work") break;
+        }
+        if (!matchedTurn && item.turn.streamingMessage?.text) {
+          check(itemIndex, item.turn.streamingMessage.id, item.turn.streamingMessage.text);
+        }
+        break;
+      }
+    }
+  });
+  return matches;
+}
+
+export function formatOpenClawQuotedSelection(rawSelection: string): string {
+  const lines = rawSelection.replace(/\r\n/g, "\n").trim().split("\n");
+  if (!lines.length || (lines.length === 1 && !lines[0])) return "";
+  return lines.map((line) => `> ${line}`).join("\n") + "\n\n";
+}
 export function openClawAttachmentRequest(
   target: BotAttachmentTarget,
   part: Pick<OpenClawMediaPart, "name">,
-  reference: Exclude<NonNullable<OpenClawMediaPart["reference"]>, { kind: "external" }>,
+  reference: Exclude<NonNullable<OpenClawMediaPart["reference"]>, { kind: "external" | "canvas" }>,
 ): typeof OpenClawPanelRequest.Type {
   const scope = {
     bindingId: target.bindingId,

@@ -388,7 +388,8 @@ it("honors suppressed activity, visible custom failures and safe attachment desc
     messages: [
       { role: "custom", customType: "openclaw.runtime-context", display: true, content: "PRIVATE" },
       { role: "user", display: false, content: "PRIVATE" },
-      { role: "assistant", isReasoning: true, content: "PRIVATE" },
+      { role: "assistant", isReasoning: true, display: false, content: "PRIVATE" },
+      { role: "assistant", isReasoning: true, content: "Visible historical reasoning" },
       {
         role: "assistant",
         __openclaw: { id: "internal" },
@@ -416,9 +417,15 @@ it("honors suppressed activity, visible custom failures and safe attachment desc
     ],
     activity: [{ messageId: "internal", items: [] }],
   });
-  expect(messages.map((m) => m.presentation?.kind)).toEqual(["error", "reset", "content"]);
-  expect(messages[0]?.text).toBe("Service unavailable");
-  expect(messages[2]?.presentation).toMatchObject({
+  expect(messages.map((m) => m.presentation?.kind)).toEqual([
+    "reasoning",
+    "error",
+    "reset",
+    "content",
+  ]);
+  expect(messages[0]?.text).toBe("Visible historical reasoning");
+  expect(messages[1]?.text).toBe("Service unavailable");
+  expect(messages[3]?.presentation).toMatchObject({
     parts: [
       { type: "image", name: "chart" },
       { type: "video", name: "clip.mp4" },
@@ -475,7 +482,11 @@ it("anchors activity once across display fragments and leaves ambiguous results 
     "first result",
     "second result",
   ]);
-  expect(ambiguous.messages[1]?.presentation).toEqual({ kind: "tool", title: "Read" });
+  expect(ambiguous.messages[1]?.presentation).toEqual({
+    kind: "tool",
+    title: "Read",
+    category: "read",
+  });
 });
 
 it("preserves exact native artifact references without projecting raw local paths or media bytes", () => {
@@ -693,4 +704,167 @@ it("retains legacy message bodies and projects only visible quoted content", () 
   expect(rows[0]?.text).toBe("original");
   expect(rows[1]?.replyPreview).toBe("quoted body");
   expect(rows[2]).not.toHaveProperty("replyPreview");
+});
+
+it("projects tool categories, inline edit diffs, subagent counts, truncation flags, yield resume dividers and canvas widgets", () => {
+  const longResult = "line\n".repeat(1200);
+  const { messages } = readRecordedHistory({
+    messages: [
+      {
+        role: "assistant",
+        __openclaw: { id: "msg-call" },
+        content: [
+          {
+            type: "toolCall",
+            id: "edit-1",
+            name: "edit",
+            arguments: {
+              path: "src/app.ts",
+              oldText: "const a = 1;\n",
+              newText: "const a = 2;\nconst b = 3;\n",
+            },
+          },
+          {
+            type: "toolCall",
+            id: "exec-1",
+            name: "exec",
+            arguments: { command: "pnpm test" },
+          },
+          {
+            type: "toolCall",
+            id: "spawn-1",
+            name: "sessions_spawn",
+            arguments: { task: "audit" },
+          },
+          {
+            type: "toolCall",
+            id: "yield-1",
+            name: "sessions_yield",
+            arguments: {},
+          },
+        ],
+      },
+      {
+        role: "toolResult",
+        __openclaw: { id: "msg-edit-res" },
+        toolCallId: "edit-1",
+        isError: false,
+        content: "Updated src/app.ts",
+      },
+      {
+        role: "toolResult",
+        __openclaw: { id: "msg-exec-res" },
+        toolCallId: "exec-1",
+        isError: false,
+        content: longResult,
+      },
+      {
+        role: "user",
+        __openclaw: { id: "msg-subagent" },
+        provenance: {
+          kind: "inter_session",
+          sourceRole: "subagent",
+          sourceTool: "subagent_announce",
+          sourceSessionKey: "agent:main:subagent:child-1",
+        },
+        content: "Audit complete.",
+      },
+      {
+        role: "assistant",
+        __openclaw: { id: "msg-widget", truncated: true },
+        content: [
+          {
+            type: "text",
+            text: 'Summary ready.\n[embed ref="cv_report_1" title="Audit Report" height="360" /]',
+          },
+          {
+            type: "canvas",
+            preview: {
+              kind: "canvas",
+              viewId: "cv_chart_2",
+              title: "Latency Chart",
+              preferredHeight: 280,
+            },
+          },
+        ],
+      },
+    ],
+    activity: [
+      {
+        messageId: "msg-call",
+        items: [
+          { itemId: "tool:edit-1", toolCallId: "edit-1", title: "Edit", status: "completed" },
+          { itemId: "tool:exec-1", toolCallId: "exec-1", title: "Exec", status: "completed" },
+          {
+            itemId: "tool:spawn-1",
+            toolCallId: "spawn-1",
+            title: "Spawn",
+            name: "sessions_spawn",
+            status: "completed",
+            delegation: [
+              { runId: "r1", childSessionKey: "agent:main:subagent:child-1", status: "accepted" },
+              { runId: "r2", childSessionKey: "agent:main:subagent:child-2", status: "accepted" },
+            ],
+          },
+          {
+            itemId: "tool:yield-1",
+            toolCallId: "yield-1",
+            title: "Yield",
+            name: "sessions_yield",
+            summary: "Waiting on subagents",
+            status: "completed",
+          },
+        ],
+      },
+    ],
+  });
+
+  expect(messages[0]?.presentation).toMatchObject({
+    kind: "tool",
+    category: "edit",
+    filePath: "src/app.ts",
+    diff: {
+      oldText: "const a = 1;\n",
+      newText: "const a = 2;\nconst b = 3;\n",
+    },
+  });
+  expect(messages[1]).toMatchObject({
+    role: "tool",
+    truncated: true,
+    sourceMessageId: "msg-call",
+    fullSourceId: "msg-exec-res",
+    presentation: { kind: "tool", category: "command", command: "pnpm test" },
+  });
+  expect(messages[2]?.presentation).toMatchObject({
+    kind: "tool",
+    category: "subagent",
+    subagentCount: 2,
+    childSessionKey: "agent:main:subagent:child-1",
+  });
+  expect(messages[4]).toMatchObject({
+    role: "system",
+    presentation: { kind: "resume", detail: "Subagent completed" },
+  });
+  expect(messages[6]).toMatchObject({
+    role: "assistant",
+    truncated: true,
+    presentation: {
+      kind: "content",
+      parts: [
+        { type: "text", text: "Summary ready.\n" },
+        {
+          type: "widget",
+          name: "Audit Report",
+          preferredHeight: 360,
+          reference: { kind: "canvas", docId: "cv_report_1" },
+        },
+        {
+          type: "widget",
+          name: "Latency Chart",
+          preferredHeight: 280,
+          reference: { kind: "canvas", docId: "cv_chart_2" },
+        },
+      ],
+    },
+  });
 });
