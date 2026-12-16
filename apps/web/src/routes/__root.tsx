@@ -51,6 +51,7 @@ import {
   selectProjectGroupingSettings,
 } from "@renaissancemind/client-runtime/state/project-grouping";
 import { useUiStateStore } from "../uiStateStore";
+import { useWindowSessionStore } from "../windowSession";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
@@ -155,6 +156,7 @@ function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
+  const isPrimaryWindow = useWindowSessionStore((state) => state.isPrimary);
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
   // Once true, stays true: a visit to /welcome means the bootstrap already chose a route.
@@ -189,7 +191,7 @@ function RootRouteBranch() {
   // first-run gate and the event router, whose first navigation would leave the page.
   const appHosts = (
     <>
-      {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
+      {isPrimaryWindow && (primaryEnvironmentAuthenticated || localEnvironmentDisabled) ? (
         <>
           <DesktopAppActivationCoordinator />
           <DesktopWebLinkCoordinator />
@@ -239,7 +241,9 @@ function RootRouteBranch() {
         >
           {appHosts}
           {primaryEnvironmentAuthenticated ? (
-            <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
+            <EventRouter
+              skipInitialBootstrapNavigation={returningFromWelcome || !isPrimaryWindow}
+            />
           ) : null}
           {appShell}
         </FirstRunGate>

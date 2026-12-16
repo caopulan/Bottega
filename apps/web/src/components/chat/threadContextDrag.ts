@@ -35,11 +35,24 @@ export function useThreadContextDrop(
 const DROP_TARGET_ATTRIBUTE = "data-thread-context-drop";
 const DROP_OVER_ATTRIBUTE = "data-thread-context-over";
 
+const WINDOW_TEAR_OFF_THRESHOLD_PX = 36;
+
+export function isWindowTearOffPoint(point: { readonly x: number; readonly y: number }): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    point.x < -WINDOW_TEAR_OFF_THRESHOLD_PX ||
+    point.x > window.innerWidth + WINDOW_TEAR_OFF_THRESHOLD_PX ||
+    point.y < -WINDOW_TEAR_OFF_THRESHOLD_PX ||
+    point.y > window.innerHeight + WINDOW_TEAR_OFF_THRESHOLD_PX
+  );
+}
+
 export interface ThreadContextDragGhost {
   readonly x: number;
   readonly y: number;
   readonly title: string;
   readonly count: number;
+  readonly tearOff?: boolean;
 }
 
 let ghost: ThreadContextDragGhost | null = null;
@@ -74,9 +87,9 @@ function findDropTarget(point: { x: number; y: number }): HTMLElement | null {
 
 export function moveThreadContextDrag(
   point: { x: number; y: number },
-  label: { title: string; count: number },
+  label: { title: string; count: number; tearOff?: boolean },
 ) {
-  const target = findDropTarget(point);
+  const target = label.tearOff ? null : findDropTarget(point);
   if (target !== overTarget) {
     overTarget?.removeAttribute(DROP_OVER_ATTRIBUTE);
     target?.setAttribute(DROP_OVER_ATTRIBUTE, "true");

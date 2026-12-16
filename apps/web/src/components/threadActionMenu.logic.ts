@@ -6,6 +6,7 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
+  | "open-in-new-window"
   | "find"
   | "new-thread-on-branch"
   | "filter-by-project"
@@ -143,6 +144,7 @@ export interface ThreadActionMenuState {
 /** Local navigation, read markers, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
+    "open-in-new-window",
     "find",
     "new-thread-on-branch",
     "project-settings",
@@ -184,6 +186,11 @@ export function buildThreadActionMenuItems(
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
+    {
+      id: "open-in-new-window",
+      label: resolve(msg("Open in new window")),
+      icon: "external-link",
+    },
     ...(state.canPromote
       ? [{ id: "promote" as const, label: resolve(msg("Move to top level")), icon: "folder-tree" }]
       : []),

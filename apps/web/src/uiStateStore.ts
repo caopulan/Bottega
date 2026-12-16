@@ -3,8 +3,10 @@ import { PullRequestMergeMethod } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@renaissancemind/client-runtime/state/projects";
+import { useWindowSessionStore } from "./windowSession";
 
 export const PERSISTED_STATE_KEY = "bottega:ui-state:v1";
+const WINDOW_SCOPE_SESSION_KEY = "bottega:window-scope:v1";
 const LEGACY_PERSISTED_STATE_KEYS = [
   "bottega:renderer-state:v8",
   "bottega:renderer-state:v7",
@@ -154,10 +156,55 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
   };
 }
 
+function readWindowScopeOverride(): {
+  readonly sidebarProjectScopeKeys: string[];
+  readonly sidebarCustomGroupId: string | null;
+} | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(WINDOW_SCOPE_SESSION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        sidebarProjectScopeKeys?: unknown;
+        sidebarCustomGroupId?: unknown;
+      };
+      return {
+        sidebarProjectScopeKeys: sanitizeStringArray(parsed.sidebarProjectScopeKeys),
+        sidebarCustomGroupId: sanitizeOptionalKey(parsed.sidebarCustomGroupId),
+      };
+    }
+  } catch {}
+  const session = useWindowSessionStore.getState();
+  if (
+    !session.isPrimary &&
+    (session.initialProjectScopeKeys.length > 0 || session.initialCustomGroupId !== null)
+  ) {
+    return {
+      sidebarProjectScopeKeys: [...session.initialProjectScopeKeys],
+      sidebarCustomGroupId: session.initialCustomGroupId,
+    };
+  }
+  return null;
+}
+
+function writeWindowScopeSession(state: UiState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      WINDOW_SCOPE_SESSION_KEY,
+      JSON.stringify({
+        sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
+        sidebarCustomGroupId: state.sidebarCustomGroupId,
+      }),
+    );
+  } catch {}
+}
+
 function readPersistedState(): UiState {
   if (typeof window === "undefined") {
     return initialState;
   }
+  let base = initialState;
   try {
     const raw = window.localStorage.getItem(PERSISTED_STATE_KEY);
     if (!raw) {
@@ -166,21 +213,36 @@ function readPersistedState(): UiState {
         if (!legacyRaw) {
           continue;
         }
-        return parsePersistedState(JSON.parse(legacyRaw) as PersistedUiState);
+        base = parsePersistedState(JSON.parse(legacyRaw) as PersistedUiState);
+        break;
       }
-      return initialState;
+    } else {
+      base = parsePersistedState(JSON.parse(raw) as PersistedUiState);
     }
-    return parsePersistedState(JSON.parse(raw) as PersistedUiState);
   } catch {
-    return initialState;
+    base = initialState;
   }
+  const windowScope = readWindowScopeOverride();
+  return windowScope ? { ...base, ...windowScope } : base;
 }
 
 export function persistState(state: UiState): void {
   if (typeof window === "undefined") {
     return;
   }
+  writeWindowScopeSession(state);
   try {
+    const isPrimaryWindow = useWindowSessionStore.getState().isPrimary;
+    let persistedScopeKeys = state.sidebarProjectScopeKeys;
+    let persistedCustomGroupId = state.sidebarCustomGroupId;
+    if (!isPrimaryWindow) {
+      const existingRaw = window.localStorage.getItem(PERSISTED_STATE_KEY);
+      if (existingRaw) {
+        const existingParsed = parsePersistedState(JSON.parse(existingRaw) as PersistedUiState);
+        persistedScopeKeys = existingParsed.sidebarProjectScopeKeys;
+        persistedCustomGroupId = existingParsed.sidebarCustomGroupId;
+      }
+    }
     window.localStorage.setItem(
       PERSISTED_STATE_KEY,
       JSON.stringify({
@@ -188,13 +250,11 @@ export function persistState(state: UiState): void {
         projectOrder: state.projectOrder,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
-        sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
-        sidebarCustomGroupId: state.sidebarCustomGroupId,
+        sidebarProjectScopeKeys: persistedScopeKeys,
+        sidebarCustomGroupId: persistedCustomGroupId,
         // Older clients read only this field.
         sidebarProjectScopeKey:
-          state.sidebarProjectScopeKeys.length === 1
-            ? (state.sidebarProjectScopeKeys[0] ?? null)
-            : null,
+          persistedScopeKeys.length === 1 ? (persistedScopeKeys[0] ?? null) : null,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
       } satisfies PersistedUiState),
     );
@@ -407,10 +467,32 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     ),
 }));
 
-useUiStateStore.subscribe((state) => debouncedPersistState.maybeExecute(state));
+let applyingExternalStorageSync = false;
+useUiStateStore.subscribe((state) => {
+  if (applyingExternalStorageSync) return;
+  debouncedPersistState.maybeExecute(state);
+});
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("beforeunload", () => {
     debouncedPersistState.flush();
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key !== PERSISTED_STATE_KEY || !event.newValue) return;
+    try {
+      const incoming = parsePersistedState(JSON.parse(event.newValue) as PersistedUiState);
+      applyingExternalStorageSync = true;
+      useUiStateStore.setState((current) => ({
+        ...current,
+        projectExpandedById: incoming.projectExpandedById,
+        projectOrder: incoming.projectOrder,
+        threadLastVisitedAtById: incoming.threadLastVisitedAtById,
+        defaultAdvertisedEndpointKey: incoming.defaultAdvertisedEndpointKey,
+        pullRequestMergeMethod: incoming.pullRequestMergeMethod,
+      }));
+    } catch {
+    } finally {
+      applyingExternalStorageSync = false;
+    }
   });
 }

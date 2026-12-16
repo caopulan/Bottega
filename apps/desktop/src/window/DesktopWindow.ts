@@ -14,7 +14,11 @@ import { msg } from "gt-i18n";
 
 import {
   type DatabaseMigrationProgress,
+  type DesktopAppWindowMode,
   type DesktopSnapShotEvent,
+  type DesktopWindowOpenRequest,
+  type DesktopWindowOpenResult,
+  type DesktopWindowState,
   DEFAULT_CLIENT_SETTINGS,
 } from "@renaissancemind/contracts";
 
@@ -31,6 +35,8 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  DESKTOP_WINDOW_NAVIGATE_REQUEST_CHANNEL,
+  DESKTOP_WINDOW_STATE_CHANGE_CHANNEL,
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
@@ -155,6 +161,31 @@ export class DesktopWindow extends Context.Service<
     readonly zoomMain: (direction: MainWindowZoomDirection) => Effect.Effect<void>;
     readonly runMainContentsCommand: (command: MainWindowContentsCommand) => Effect.Effect<void>;
     readonly syncAppearance: Effect.Effect<void>;
+    readonly openWindow?: (
+      request: DesktopWindowOpenRequest,
+    ) => Effect.Effect<DesktopWindowOpenResult, DesktopWindowError>;
+    readonly focusWindowById?: (windowId: string) => Effect.Effect<boolean>;
+    readonly getWindowStateBySender?: (
+      senderId: number,
+    ) => Effect.Effect<DesktopWindowState | null>;
+    readonly setWindowAlwaysOnTopBySender?: (
+      senderId: number,
+      alwaysOnTop: boolean,
+    ) => Effect.Effect<DesktopWindowState | null>;
+    readonly setWindowModeBySender?: (
+      senderId: number,
+      mode: DesktopAppWindowMode,
+    ) => Effect.Effect<DesktopWindowState | null>;
+    readonly dockBackBySender?: (
+      senderId: number,
+      routePath: string,
+    ) => Effect.Effect<boolean, DesktopWindowError>;
+    readonly closeWindowBySender?: (senderId: number) => Effect.Effect<void>;
+    readonly reportWindowRouteBySender?: (
+      senderId: number,
+      routePath: string,
+    ) => Effect.Effect<void>;
+    readonly toggleFocusedWindowAlwaysOnTop?: Effect.Effect<void>;
   }
 >()("@renaissancemind/desktop/window/DesktopWindow") {}
 
@@ -270,6 +301,100 @@ export function resolveInitialMainWindowBounds(
     return persistedBounds;
   }
   return DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
+}
+
+const SECONDARY_WINDOW_CASCADE_OFFSET_PX = 28;
+
+function normalizeWindowRoutePath(routePath: string | undefined): string {
+  if (typeof routePath !== "string") return "/";
+  const trimmed = routePath.trim();
+  if (trimmed.length === 0) return "/";
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+}
+
+function buildApplicationTargetUrl(applicationUrl: string, routePath: string): string {
+  const normalized = normalizeWindowRoutePath(routePath);
+  if (normalized === "/") return applicationUrl;
+  const base = applicationUrl.endsWith("#") ? applicationUrl.slice(0, -1) : applicationUrl;
+  return `${base}#${normalized}`;
+}
+
+function resolveSecondaryWindowBounds(input: {
+  readonly mode: DesktopAppWindowMode;
+  readonly anchorBounds: DisplayBounds | null;
+  readonly screenPoint?: { readonly x: number; readonly y: number } | undefined;
+  readonly displays: readonly DisplayBounds[];
+  readonly cascadeStep: number;
+}): DesktopAppSettings.DesktopWindowBounds | { readonly width: number; readonly height: number } {
+  const defaultSize =
+    input.mode === "focused"
+      ? DesktopAppSettings.DEFAULT_FOCUSED_WINDOW_SIZE
+      : input.anchorBounds !== null
+        ? {
+            width: Math.max(
+              DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
+              Math.round(input.anchorBounds.width),
+            ),
+            height: Math.max(
+              DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
+              Math.round(input.anchorBounds.height),
+            ),
+          }
+        : DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
+
+  const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
+  if (input.screenPoint !== undefined) {
+    const pointBox: DisplayBounds = {
+      x: Math.round(input.screenPoint.x),
+      y: Math.round(input.screenPoint.y),
+      width: 1,
+      height: 1,
+    };
+    const display =
+      displayMatching(pointBox, input.displays) ??
+      (input.anchorBounds ? displayMatching(input.anchorBounds, input.displays) : undefined) ??
+      input.displays[0];
+    if (!display) return defaultSize;
+    const width = Math.min(defaultSize.width, display.width);
+    const height = Math.min(defaultSize.height, display.height);
+    return {
+      x: clamp(
+        Math.round(input.screenPoint.x - width / 2),
+        display.x,
+        display.x + display.width - width,
+      ),
+      y: clamp(
+        Math.round(input.screenPoint.y - 24),
+        display.y,
+        display.y + display.height - height,
+      ),
+      width,
+      height,
+    };
+  }
+
+  if (input.anchorBounds !== null) {
+    const display = displayMatching(input.anchorBounds, input.displays) ?? input.displays[0];
+    if (!display) return defaultSize;
+    const width = Math.min(defaultSize.width, display.width);
+    const height = Math.min(defaultSize.height, display.height);
+    const offset =
+      SECONDARY_WINDOW_CASCADE_OFFSET_PX * (((Math.max(1, input.cascadeStep) - 1) % 6) + 1);
+    const rawX =
+      input.mode === "focused"
+        ? Math.round(input.anchorBounds.x + input.anchorBounds.width - width - 32 + offset / 2)
+        : Math.round(input.anchorBounds.x + offset);
+    const rawY = Math.round(input.anchorBounds.y + offset);
+    return {
+      x: clamp(rawX, display.x, display.x + display.width - width),
+      y: clamp(rawY, display.y, display.y + display.height - height),
+      width,
+      height,
+    };
+  }
+
+  return defaultSize;
 }
 
 function buildConnectingSplashDataUrl(
@@ -423,8 +548,111 @@ export const make = Effect.gen(function* () {
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
     Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
   );
-  let flushMainWindowBounds: Effect.Effect<void> = Effect.void;
-  let remoteRequestHeaderOwner: Electron.BrowserWindow | null = null;
+  let flushPrimaryBounds: Effect.Effect<void> = Effect.void;
+  let nextWindowNumber = 1;
+  let secondaryCascadeCount = 0;
+  let initialSessionRestored = false;
+
+  interface ManagedAppWindow {
+    readonly windowId: string;
+    readonly window: Electron.BrowserWindow;
+    isPrimary: boolean;
+    mode: DesktopAppWindowMode;
+    alwaysOnTop: boolean;
+    focused: boolean;
+    routePath: string;
+    readonly initialProjectScopeKeys: readonly string[];
+    readonly initialCustomGroupId: string | null;
+    readonly readPersistableState: () => {
+      readonly bounds: DesktopAppSettings.DesktopWindowBounds;
+      readonly isMaximized: boolean;
+    } | null;
+  }
+
+  const managedWindows = new Map<string, ManagedAppWindow>();
+  const managedWindowsByBrowserWindow = new WeakMap<Electron.BrowserWindow, ManagedAppWindow>();
+  const managedWindowsBySenderId = new Map<number, ManagedAppWindow>();
+  const activeSessionWebContentsIds = new Set<number>();
+  let detachSessionRemoteRequestHeaders: (() => void) | null = null;
+  let remoteRequestHeaderSession: Electron.Session | null = null;
+
+  const toDesktopWindowState = (entry: ManagedAppWindow): DesktopWindowState => ({
+    windowId: entry.windowId,
+    isPrimary: entry.isPrimary,
+    mode: entry.mode,
+    alwaysOnTop:
+      typeof entry.window.isAlwaysOnTop === "function" && !entry.window.isDestroyed()
+        ? entry.window.isAlwaysOnTop()
+        : entry.alwaysOnTop,
+    focused:
+      typeof entry.window.isFocused === "function" && !entry.window.isDestroyed()
+        ? entry.window.isFocused()
+        : entry.focused,
+    initialProjectScopeKeys: [...entry.initialProjectScopeKeys],
+    initialCustomGroupId: entry.initialCustomGroupId,
+  });
+
+  const emitWindowState = (entry: ManagedAppWindow): void => {
+    if (entry.window.isDestroyed()) return;
+    entry.window.webContents.send(DESKTOP_WINDOW_STATE_CHANGE_CHANNEL, toDesktopWindowState(entry));
+  };
+
+  const snapshotManagedWindows = (): ReadonlyArray<DesktopAppSettings.DesktopSavedWindowState> => {
+    const ordered = [...managedWindows.values()].sort(
+      (left, right) => Number(right.isPrimary) - Number(left.isPrimary),
+    );
+    const saved: DesktopAppSettings.DesktopSavedWindowState[] = [];
+    for (const entry of ordered) {
+      if (entry.window.isDestroyed()) continue;
+      const persistable = entry.readPersistableState();
+      if (!persistable) continue;
+      saved.push({
+        mode: entry.mode,
+        bounds: persistable.bounds,
+        isMaximized: persistable.isMaximized,
+        alwaysOnTop:
+          typeof entry.window.isAlwaysOnTop === "function"
+            ? entry.window.isAlwaysOnTop()
+            : entry.alwaysOnTop,
+        routePath: entry.routePath,
+        projectScopeKeys: entry.initialProjectScopeKeys,
+        customGroupId: entry.initialCustomGroupId,
+      });
+    }
+    return saved;
+  };
+
+  const persistWindowSessionSnapshot = Effect.gen(function* () {
+    if (
+      !Object.hasOwn(desktopSettings, "setWindowSession") ||
+      desktopSettings.setWindowSession === undefined
+    ) {
+      return;
+    }
+    const snapshot = snapshotManagedWindows();
+    yield* desktopSettings.setWindowSession(snapshot).pipe(
+      Effect.asVoid,
+      Effect.catch((error) =>
+        logWindowWarning("failed to persist window session", { message: error.message }),
+      ),
+    );
+  });
+
+  const resolveFocusedAppWindow = Effect.gen(function* () {
+    const main = yield* electronWindow.main;
+    if (Option.isNone(main) || main.value.isDestroyed()) {
+      return Option.none<Electron.BrowserWindow>();
+    }
+    const focused = yield* electronWindow.focusedMainOrFirst;
+    if (
+      Option.isSome(focused) &&
+      !focused.value.isDestroyed() &&
+      managedWindowsByBrowserWindow.has(focused.value)
+    ) {
+      return focused;
+    }
+    return main;
+  });
 
   const dismissConnectingSplash = Effect.gen(function* () {
     const splash = yield* Ref.getAndSet(splashWindowRef, Option.none());
@@ -458,18 +686,40 @@ export const make = Effect.gen(function* () {
     yield* previewManager.reapplyZoom();
   });
 
-  const createWindow = Effect.fn("desktop.window.createWindow")(function* (): Effect.fn.Return<
-    Option.Option<Electron.BrowserWindow>,
-    DesktopWindowError
-  > {
+  interface CreateAppWindowSpec {
+    readonly isPrimary: boolean;
+    readonly mode: DesktopAppWindowMode;
+    readonly routePath: string;
+    readonly projectScopeKeys: readonly string[];
+    readonly customGroupId: string | null;
+    readonly alwaysOnTop: boolean;
+    readonly savedBounds?: DesktopAppSettings.DesktopWindowBounds | null | undefined;
+    readonly savedMaximized?: boolean | undefined;
+    readonly screenPoint?: { readonly x: number; readonly y: number } | undefined;
+  }
+
+  const createWindow = Effect.fn("desktop.window.createWindow")(function* (
+    spec?: Partial<CreateAppWindowSpec>,
+  ): Effect.fn.Return<Option.Option<Electron.BrowserWindow>, DesktopWindowError> {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     yield* previewManager.getBrowserSession();
+    const isPrimary = spec?.isPrimary ?? true;
+    const initialMode: DesktopAppWindowMode = spec?.mode ?? "workspace";
+    const initialRoutePath = normalizeWindowRoutePath(spec?.routePath);
+    const initialProjectScopeKeys = spec?.projectScopeKeys ? [...spec.projectScopeKeys] : [];
+    const initialCustomGroupId = spec?.customGroupId ?? null;
+    const initialAlwaysOnTop = spec?.alwaysOnTop === true;
     const applicationUrl = getDesktopUrl(environment.isDevelopment, environment.storageName);
+    const targetApplicationUrl = buildApplicationTargetUrl(applicationUrl, initialRoutePath);
     const iconPaths = yield* assets.iconPaths;
     const iconOption = getIconOption(iconPaths, environment.platform);
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
-    const persistedBounds = persistedSettings.mainWindowBounds;
+    const persistedBounds = isPrimary
+      ? spec?.savedBounds !== undefined
+        ? spec.savedBounds
+        : persistedSettings.mainWindowBounds
+      : (spec?.savedBounds ?? null);
     const displayBoundsResult = yield* Effect.sync(() => {
       try {
         return {
@@ -486,9 +736,33 @@ export const make = Effect.gen(function* () {
         : yield* logWindowWarning("failed to read connected displays; using defaults", {
             cause: displayBoundsResult.cause,
           }).pipe(Effect.as<readonly Electron.Rectangle[]>([]));
-    const initialBounds = resolveInitialMainWindowBounds(persistedBounds, displayBounds);
+
+    let anchorBounds: DisplayBounds | null = null;
+    if (!isPrimary) {
+      const anchorWindow = yield* resolveFocusedAppWindow;
+      if (Option.isSome(anchorWindow) && !anchorWindow.value.isDestroyed()) {
+        anchorBounds = anchorWindow.value.getBounds();
+      }
+    }
+
+    const initialBounds = isPrimary
+      ? resolveInitialMainWindowBounds(persistedBounds, displayBounds)
+      : persistedBounds !== null &&
+          displayBounds.some((display) => windowFitsWithinDisplay(persistedBounds, display))
+        ? persistedBounds
+        : resolveSecondaryWindowBounds({
+            mode: initialMode,
+            anchorBounds,
+            screenPoint: spec?.screenPoint,
+            displays: displayBounds,
+            cascadeStep: (secondaryCascadeCount += 1),
+          });
     const restoredPersistedBounds = persistedBounds !== null && initialBounds === persistedBounds;
-    if (persistedBounds !== null && initialBounds === DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE) {
+    if (
+      isPrimary &&
+      persistedBounds !== null &&
+      initialBounds === DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE
+    ) {
       yield* logWindowWarning("saved main window bounds could not be restored; using defaults");
     }
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
@@ -561,11 +835,39 @@ export const make = Effect.gen(function* () {
         persistableBounds === null ? null : { bounds: persistableBounds, isMaximized };
       return lastPersistableState;
     };
+    const windowId = `win-${nextWindowNumber++}`;
+    const managedEntry: ManagedAppWindow = {
+      windowId,
+      window,
+      isPrimary,
+      mode: initialMode,
+      alwaysOnTop: initialAlwaysOnTop,
+      focused: false,
+      routePath: initialRoutePath,
+      initialProjectScopeKeys,
+      initialCustomGroupId,
+      readPersistableState,
+    };
+    managedWindows.set(windowId, managedEntry);
+    managedWindowsByBrowserWindow.set(window, managedEntry);
+    if (typeof window.webContents?.id === "number") {
+      managedWindowsBySenderId.set(window.webContents.id, managedEntry);
+    }
+    if (initialAlwaysOnTop && typeof window.setAlwaysOnTop === "function") {
+      window.setAlwaysOnTop(true, "floating");
+    }
+
     const fallbackWindowBounds = boundsPersistenceEnabled
       ? null
       : (readPersistableState()?.bounds ?? null);
-    const fallbackWindowMaximized = persistedSettings.mainWindowMaximized;
+    const initialMaximized = isPrimary
+      ? (spec?.savedMaximized ?? persistedSettings.mainWindowMaximized)
+      : spec?.savedMaximized === true;
+    const fallbackWindowMaximized = initialMaximized;
     const persistCurrentBounds = (): Fiber.Fiber<void, never> | undefined => {
+      if (!managedEntry.isPrimary) {
+        return pendingBoundsPersistFiber;
+      }
       if (!boundsPersistenceEnabled) {
         return pendingBoundsPersistFiber;
       }
@@ -586,6 +888,10 @@ export const make = Effect.gen(function* () {
       return pendingBoundsPersistFiber;
     };
     const scheduleBoundsPersist = () => {
+      if (!managedEntry.isPrimary) {
+        void readPersistableState();
+        return;
+      }
       const state = readPersistableState();
       if (
         !boundsPersistenceEnabled &&
@@ -629,9 +935,18 @@ export const make = Effect.gen(function* () {
         fiber === undefined ? Effect.void : Fiber.join(fiber).pipe(Effect.asVoid),
       ),
     );
-    flushMainWindowBounds = flushBoundsPersist;
+    if (isPrimary) {
+      flushPrimaryBounds = flushBoundsPersist;
+    }
 
-    yield* previewManager.setMainWindow(window);
+    if (isPrimary) {
+      yield* previewManager.setMainWindow(window);
+    } else if (
+      Object.hasOwn(previewManager, "registerHostWindow") &&
+      previewManager.registerHostWindow !== undefined
+    ) {
+      yield* previewManager.registerHostWindow(window);
+    }
     if (yield* Ref.get(desktopState.quitting)) {
       yield* electronWindow.destroyAll;
       return Option.none();
@@ -880,6 +1195,24 @@ export const make = Effect.gen(function* () {
       event.preventDefault();
       window.setTitle(environment.displayName);
     });
+    window.on("focus", () => {
+      managedEntry.focused = true;
+      emitWindowState(managedEntry);
+    });
+    window.on("blur", () => {
+      managedEntry.focused = false;
+      emitWindowState(managedEntry);
+    });
+    window.on("minimize", () => {
+      if (!window.isDestroyed()) {
+        window.webContents.setBackgroundThrottling(true);
+      }
+    });
+    window.on("restore", () => {
+      if (!window.isDestroyed() && (managedEntry.alwaysOnTop || managedWindows.size > 1)) {
+        window.webContents.setBackgroundThrottling(false);
+      }
+    });
     window.on("resize", scheduleBoundsPersist);
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
@@ -919,7 +1252,7 @@ export const make = Effect.gen(function* () {
       if (window.isDestroyed()) {
         return;
       }
-      void window.loadURL(applicationUrl).catch(() => undefined);
+      void window.loadURL(targetApplicationUrl).catch(() => undefined);
     };
     const scheduleDevelopmentLoadRetry = () => {
       if (developmentLoadRetryFiber !== undefined || window.isDestroyed()) {
@@ -1050,10 +1383,15 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
-      window.webContents.setBackgroundThrottling(true);
-      if (persistedSettings.mainWindowMaximized) window.maximize();
+      // Keep visible multi-window / pinned windows unthrottled so live agent streams stay smooth.
+      window.webContents.setBackgroundThrottling(
+        !managedEntry.alwaysOnTop && managedWindows.size <= 1,
+      );
+      if (initialMaximized) window.maximize();
       yield* electronWindow.reveal(window);
-      yield* dismissConnectingSplash;
+      if (isPrimary) {
+        yield* dismissConnectingSplash;
+      }
     });
     pendingMainReveals.set(window, revealWhenReady);
     bindFirstRevealTrigger(revealSubscribers, () => {
@@ -1061,45 +1399,162 @@ export const make = Effect.gen(function* () {
       void runPromise(revealWhenReady);
     });
 
-    // Desktop IPC only answers the main window, so register it before its renderer can call in.
-    yield* electronWindow.setMain(window);
-    remoteRequestHeaderOwner = window;
-    const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
-      window.webContents.session,
-      {
-        desktopOrigin: getDesktopOrigin(environment.isDevelopment, environment.storageName),
-        mainWebContentsId: window.webContents.id,
-        clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
-        devServerOrigin: Option.getOrUndefined(
-          Option.map(environment.devServerUrl, (url) => url.origin),
-        ),
-        isDevelopment: environment.isDevelopment,
-      },
-    );
+    const webContentsId = typeof window.webContents?.id === "number" ? window.webContents.id : null;
+    if (isPrimary) {
+      yield* electronWindow.setMain(window);
+    } else if (
+      Object.hasOwn(electronWindow, "registerAppWindow") &&
+      electronWindow.registerAppWindow !== undefined
+    ) {
+      yield* electronWindow.registerAppWindow(window);
+    }
+    if (webContentsId !== null) {
+      activeSessionWebContentsIds.add(webContentsId);
+    }
+    if (
+      detachSessionRemoteRequestHeaders === null ||
+      remoteRequestHeaderSession !== window.webContents.session
+    ) {
+      detachSessionRemoteRequestHeaders?.();
+      remoteRequestHeaderSession = window.webContents.session;
+      detachSessionRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
+        window.webContents.session,
+        {
+          desktopOrigin: getDesktopOrigin(environment.isDevelopment, environment.storageName),
+          ...(webContentsId === null ? {} : { mainWebContentsId: webContentsId }),
+          appWebContentsIds: activeSessionWebContentsIds,
+          clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
+          devServerOrigin: Option.getOrUndefined(
+            Option.map(environment.devServerUrl, (url) => url.origin),
+          ),
+          isDevelopment: environment.isDevelopment,
+        },
+      );
+    }
     loadApplication();
-    if (environment.isDevelopment) {
+    if (environment.isDevelopment && isPrimary) {
       window.webContents.openDevTools({ mode: "detach" });
     }
 
+    if (managedWindows.size > 1) {
+      for (const peer of managedWindows.values()) {
+        if (!peer.window.isDestroyed() && !peer.window.isMinimized()) {
+          peer.window.webContents.setBackgroundThrottling(false);
+        }
+      }
+    }
+
     window.on("closed", () => {
-      if (!backendHasStarted) mainClosedDuringStartup = true;
+      if (isPrimary && !backendHasStarted && managedWindows.size <= 1) {
+        mainClosedDuringStartup = true;
+      }
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
-      if (remoteRequestHeaderOwner === window) {
-        remoteRequestHeaderOwner = null;
-        detachRemoteRequestHeaders();
+      managedWindows.delete(windowId);
+      if (webContentsId !== null) {
+        managedWindowsBySenderId.delete(webContentsId);
+        activeSessionWebContentsIds.delete(webContentsId);
       }
-      void runPromise(electronWindow.clearMain(Option.some(window)));
+      if (activeSessionWebContentsIds.size === 0 && detachSessionRemoteRequestHeaders !== null) {
+        detachSessionRemoteRequestHeaders();
+        detachSessionRemoteRequestHeaders = null;
+        remoteRequestHeaderSession = null;
+      }
+      if (managedEntry.isPrimary) {
+        const nextPrimary =
+          [...managedWindows.values()].find(
+            (candidate) => candidate.mode === "workspace" && !candidate.window.isDestroyed(),
+          ) ??
+          [...managedWindows.values()].find((candidate) => !candidate.window.isDestroyed()) ??
+          null;
+        if (nextPrimary !== null) {
+          nextPrimary.isPrimary = true;
+          flushPrimaryBounds = Effect.sync(() => {
+            const persistable = nextPrimary.readPersistableState();
+            if (!persistable) return undefined;
+            return runFork(
+              desktopSettings
+                .setMainWindowBounds(persistable.bounds, persistable.isMaximized)
+                .pipe(Effect.ignore),
+            );
+          }).pipe(
+            Effect.flatMap((fiber) =>
+              fiber === undefined ? Effect.void : Fiber.join(fiber).pipe(Effect.asVoid),
+            ),
+          );
+          void runPromise(electronWindow.setMain(nextPrimary.window));
+          emitWindowState(nextPrimary);
+        } else {
+          void runPromise(electronWindow.clearMain(Option.some(window)));
+        }
+      } else if (
+        Object.hasOwn(electronWindow, "unregisterAppWindow") &&
+        electronWindow.unregisterAppWindow !== undefined
+      ) {
+        void runPromise(electronWindow.unregisterAppWindow(window));
+      }
+      if (managedWindows.size === 1) {
+        const remaining = [...managedWindows.values()][0];
+        if (remaining && !remaining.window.isDestroyed() && !remaining.alwaysOnTop) {
+          remaining.window.webContents.setBackgroundThrottling(true);
+        }
+      }
+      void runPromise(
+        Effect.gen(function* () {
+          if (yield* Ref.get(desktopState.quitting)) return;
+          yield* persistWindowSessionSnapshot;
+        }),
+      );
     });
 
     return Option.some(window);
   });
 
   const createMain = Effect.gen(function* () {
-    const window = yield* createWindow();
+    const persisted = yield* desktopSettings.get;
+    const shouldRestoreSession =
+      !initialSessionRestored &&
+      persisted.windowSession !== undefined &&
+      persisted.windowSession.length > 0;
+    initialSessionRestored = true;
+    const primarySession = shouldRestoreSession ? persisted.windowSession![0] : undefined;
+    const window = yield* createWindow(
+      primarySession
+        ? {
+            isPrimary: true,
+            mode: primarySession.mode === "focused" ? "workspace" : primarySession.mode,
+            routePath: primarySession.routePath,
+            projectScopeKeys: primarySession.projectScopeKeys,
+            customGroupId: primarySession.customGroupId,
+            alwaysOnTop: primarySession.alwaysOnTop,
+            savedBounds: primarySession.bounds,
+            savedMaximized: primarySession.isMaximized,
+          }
+        : undefined,
+    );
     if (Option.isSome(window)) {
       mainClosedDuringStartup = false;
       yield* logWindowInfo("main window created");
+      if (shouldRestoreSession && persisted.windowSession!.length > 1) {
+        const extras = persisted.windowSession!.slice(1);
+        runFork(
+          Effect.forEach(
+            extras,
+            (extra) =>
+              createWindow({
+                isPrimary: false,
+                mode: extra.mode,
+                routePath: extra.routePath,
+                projectScopeKeys: extra.projectScopeKeys,
+                customGroupId: extra.customGroupId,
+                alwaysOnTop: extra.alwaysOnTop,
+                savedBounds: extra.bounds,
+                savedMaximized: extra.isMaximized,
+              }),
+            { discard: true },
+          ).pipe(Effect.ignore),
+        );
+      }
     }
     return window;
   }).pipe(Effect.withSpan("desktop.window.createMain"));
@@ -1209,11 +1664,15 @@ export const make = Effect.gen(function* () {
   const dispatchRendererEvent = Effect.fn("desktop.window.dispatchRendererEvent")(function* (
     channel: string,
     payload: unknown,
-    { reveal = true }: { readonly reveal?: boolean } = {},
+    {
+      reveal = true,
+      preferFocused = false,
+    }: { readonly reveal?: boolean; readonly preferFocused?: boolean } = {},
   ) {
     if (yield* Ref.get(desktopState.quitting)) return;
-    // Only the main renderer loads the app preload that listens on these channels.
-    const existingWindow = yield* electronWindow.main;
+    const existingWindow = preferFocused
+      ? yield* resolveFocusedAppWindow
+      : yield* electronWindow.main;
     if (Option.isNone(existingWindow) && (!reveal || (yield* waitingForBackend))) return;
     const window = Option.isSome(existingWindow) ? existingWindow : yield* ensureMain;
     if (Option.isNone(window) || window.value.isDestroyed()) return;
@@ -1234,7 +1693,48 @@ export const make = Effect.gen(function* () {
 
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   yield* powerMonitor.onSimpleEvent("resume", () => {
-    runFork(dispatchRendererEvent(SYSTEM_RESUME_CHANNEL, undefined, { reveal: false }));
+    runFork(
+      Effect.gen(function* () {
+        if (managedWindows.size > 1) {
+          yield* electronWindow.sendAll(SYSTEM_RESUME_CHANNEL, undefined);
+          return;
+        }
+        yield* dispatchRendererEvent(SYSTEM_RESUME_CHANNEL, undefined, { reveal: false });
+      }),
+    );
+  });
+
+  const openSecondaryOrReuseWindow = Effect.fn("desktop.window.openWindow")(function* (
+    request: DesktopWindowOpenRequest,
+  ): Effect.fn.Return<DesktopWindowOpenResult, DesktopWindowError> {
+    const normalizedRoutePath = normalizeWindowRoutePath(request.routePath);
+    if (request.mode === "focused" && request.forceNew !== true && normalizedRoutePath !== "/") {
+      const existingFocused = [...managedWindows.values()].find(
+        (entry) =>
+          !entry.window.isDestroyed() &&
+          entry.mode === "focused" &&
+          entry.routePath === normalizedRoutePath,
+      );
+      if (existingFocused !== undefined) {
+        yield* revealMain(existingFocused.window);
+        return { windowId: existingFocused.windowId, reused: true };
+      }
+    }
+    const created = yield* createWindow({
+      isPrimary: managedWindows.size === 0,
+      mode: request.mode,
+      routePath: normalizedRoutePath,
+      projectScopeKeys: request.projectScopeKeys ?? [],
+      customGroupId: request.customGroupId ?? null,
+      alwaysOnTop: request.alwaysOnTop === true,
+      screenPoint: request.screenPoint,
+    }).pipe(Effect.flatMap(requireWindow));
+    const entry = managedWindowsByBrowserWindow.get(created);
+    yield* persistWindowSessionSnapshot;
+    return {
+      windowId: entry?.windowId ?? "win-0",
+      reused: false,
+    };
   });
 
   return DesktopWindow.of({
@@ -1279,12 +1779,16 @@ export const make = Effect.gen(function* () {
     handleBackendNotReady: Ref.set(backendReadyRef, false).pipe(
       Effect.withSpan("desktop.window.handleBackendNotReady"),
     ),
-    flushMainWindowBounds: Effect.suspend(() => flushMainWindowBounds).pipe(
+    flushMainWindowBounds: Effect.suspend(() => flushPrimaryBounds).pipe(
+      Effect.andThen(persistWindowSessionSnapshot),
       Effect.withSpan("desktop.window.flushMainWindowBounds"),
     ),
     dispatchMenuAction: Effect.fn("desktop.window.dispatchMenuAction")(function* (action, options) {
       yield* Effect.annotateCurrentSpan({ action });
-      yield* dispatchRendererEvent(MENU_ACTION_CHANNEL, action, options);
+      yield* dispatchRendererEvent(MENU_ACTION_CHANNEL, action, {
+        ...options,
+        preferFocused: true,
+      });
     }),
     dispatchSnapShotEvent: Effect.fn("desktop.window.dispatchSnapShotEvent")(function* (event) {
       yield* Effect.annotateCurrentSpan({
@@ -1293,11 +1797,12 @@ export const make = Effect.gen(function* () {
       });
       yield* dispatchRendererEvent(SNAP_SHOT_EVENT_CHANNEL, event, {
         reveal: event.type === "started",
+        preferFocused: true,
       });
     }),
     zoomMain: Effect.fn("desktop.window.zoomMain")(function* (direction) {
       yield* Effect.annotateCurrentSpan({ direction });
-      const window = yield* electronWindow.main;
+      const window = yield* resolveFocusedAppWindow;
       if (Option.isNone(window) || window.value.isDestroyed()) {
         return;
       }
@@ -1306,7 +1811,7 @@ export const make = Effect.gen(function* () {
     runMainContentsCommand: Effect.fn("desktop.window.runMainContentsCommand")(function* (command) {
       yield* Effect.annotateCurrentSpan({ command });
       // A focused OAuth popup must not receive the app's Reload command.
-      const window = yield* electronWindow.main;
+      const window = yield* resolveFocusedAppWindow;
       if (Option.isNone(window) || window.value.isDestroyed()) return;
       const webContents = window.value.webContents;
       if (command === "reload") webContents.reload();
@@ -1319,6 +1824,157 @@ export const make = Effect.gen(function* () {
         syncWindowAppearance(window, titleBarOverlay, shouldUseDarkColors, environment.platform),
       );
     }).pipe(Effect.withSpan("desktop.window.syncAppearance")),
+    openWindow: openSecondaryOrReuseWindow,
+    focusWindowById: Effect.fn("desktop.window.focusWindowById")(function* (windowId) {
+      const entry = managedWindows.get(windowId);
+      if (!entry || entry.window.isDestroyed()) return false;
+      yield* revealMain(entry.window);
+      return true;
+    }),
+    getWindowStateBySender: Effect.fn("desktop.window.getWindowStateBySender")(function (senderId) {
+      return Effect.sync(() => {
+        const entry = managedWindowsBySenderId.get(senderId);
+        if (!entry || entry.window.isDestroyed()) return null;
+        return toDesktopWindowState(entry);
+      });
+    }),
+    setWindowAlwaysOnTopBySender: Effect.fn("desktop.window.setWindowAlwaysOnTopBySender")(
+      function* (senderId, alwaysOnTop) {
+        const entry = managedWindowsBySenderId.get(senderId);
+        if (!entry || entry.window.isDestroyed()) return null;
+        entry.alwaysOnTop = alwaysOnTop;
+        if (typeof entry.window.setAlwaysOnTop === "function") {
+          entry.window.setAlwaysOnTop(alwaysOnTop, "floating");
+        }
+        if (alwaysOnTop) {
+          entry.window.webContents.setBackgroundThrottling(false);
+        } else if (managedWindows.size <= 1 && !entry.window.isMinimized()) {
+          entry.window.webContents.setBackgroundThrottling(true);
+        }
+        emitWindowState(entry);
+        yield* persistWindowSessionSnapshot;
+        return toDesktopWindowState(entry);
+      },
+    ),
+    setWindowModeBySender: Effect.fn("desktop.window.setWindowModeBySender")(
+      function* (senderId, mode) {
+        const entry = managedWindowsBySenderId.get(senderId);
+        if (!entry || entry.window.isDestroyed()) return null;
+        const previousMode = entry.mode;
+        entry.mode = mode;
+        // Expanding a compact focused window into a full workspace widens it cleanly if narrow.
+        if (
+          previousMode === "focused" &&
+          mode === "workspace" &&
+          typeof entry.window.setBounds === "function"
+        ) {
+          const currentBounds = entry.window.getBounds();
+          if (currentBounds.width < 920) {
+            const displays = readDisplayBoundsOrEmpty();
+            const display = displayMatching(currentBounds, displays) ?? displays[0];
+            const targetWidth = Math.min(
+              DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.width,
+              display?.width ?? DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.width,
+            );
+            const targetHeight = Math.max(
+              currentBounds.height,
+              Math.min(
+                DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.height,
+                display?.height ?? DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.height,
+              ),
+            );
+            const nextX = display
+              ? Math.min(
+                  Math.max(currentBounds.x, display.x),
+                  display.x + display.width - targetWidth,
+                )
+              : currentBounds.x;
+            const nextY = display
+              ? Math.min(
+                  Math.max(currentBounds.y, display.y),
+                  display.y + display.height - targetHeight,
+                )
+              : currentBounds.y;
+            entry.window.setBounds(
+              { x: nextX, y: nextY, width: targetWidth, height: targetHeight },
+              true,
+            );
+          }
+        }
+        emitWindowState(entry);
+        yield* persistWindowSessionSnapshot;
+        return toDesktopWindowState(entry);
+      },
+    ),
+    dockBackBySender: Effect.fn("desktop.window.dockBackBySender")(function* (senderId, routePath) {
+      const senderEntry = managedWindowsBySenderId.get(senderId);
+      const normalized = normalizeWindowRoutePath(routePath || senderEntry?.routePath);
+      const targetWorkspace =
+        [...managedWindows.values()].find(
+          (candidate) =>
+            candidate !== senderEntry &&
+            candidate.mode === "workspace" &&
+            !candidate.window.isDestroyed(),
+        ) ?? null;
+
+      let targetWindow: Electron.BrowserWindow;
+      if (targetWorkspace !== null) {
+        targetWindow = targetWorkspace.window;
+        targetWorkspace.routePath = normalized;
+        if (!targetWindow.isDestroyed()) {
+          targetWindow.webContents.send(DESKTOP_WINDOW_NAVIGATE_REQUEST_CHANNEL, normalized);
+        }
+        yield* revealMain(targetWindow);
+      } else {
+        targetWindow = yield* createWindow({
+          isPrimary: managedWindows.size === 0 || (senderEntry?.isPrimary ?? false),
+          mode: "workspace",
+          routePath: normalized,
+          projectScopeKeys: senderEntry?.initialProjectScopeKeys ?? [],
+          customGroupId: senderEntry?.initialCustomGroupId ?? null,
+          alwaysOnTop: false,
+        }).pipe(Effect.flatMap(requireWindow));
+        yield* revealMain(targetWindow);
+      }
+
+      if (senderEntry && !senderEntry.window.isDestroyed() && senderEntry.window !== targetWindow) {
+        senderEntry.window.close();
+      }
+      return true;
+    }),
+    closeWindowBySender: Effect.fn("desktop.window.closeWindowBySender")(function (senderId) {
+      return Effect.sync(() => {
+        const entry = managedWindowsBySenderId.get(senderId);
+        if (!entry || entry.window.isDestroyed()) return;
+        entry.window.close();
+      });
+    }),
+    reportWindowRouteBySender: Effect.fn("desktop.window.reportWindowRouteBySender")(
+      function (senderId, routePath) {
+        return Effect.sync(() => {
+          const entry = managedWindowsBySenderId.get(senderId);
+          if (!entry || entry.window.isDestroyed()) return;
+          const normalized = normalizeWindowRoutePath(routePath);
+          if (entry.routePath === normalized) return;
+          entry.routePath = normalized;
+        });
+      },
+    ),
+    toggleFocusedWindowAlwaysOnTop: Effect.gen(function* () {
+      const focused = yield* resolveFocusedAppWindow;
+      if (Option.isNone(focused) || focused.value.isDestroyed()) return;
+      const entry = managedWindowsByBrowserWindow.get(focused.value);
+      if (!entry) return;
+      const nextAlwaysOnTop = !(typeof entry.window.isAlwaysOnTop === "function"
+        ? entry.window.isAlwaysOnTop()
+        : entry.alwaysOnTop);
+      entry.alwaysOnTop = nextAlwaysOnTop;
+      if (typeof entry.window.setAlwaysOnTop === "function") {
+        entry.window.setAlwaysOnTop(nextAlwaysOnTop, "floating");
+      }
+      emitWindowState(entry);
+      yield* persistWindowSessionSnapshot;
+    }).pipe(Effect.withSpan("desktop.window.toggleFocusedWindowAlwaysOnTop")),
   });
 });
 

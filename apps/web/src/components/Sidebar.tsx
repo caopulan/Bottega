@@ -18,8 +18,16 @@ import type { EnvironmentServerConfig } from "@renaissancemind/client-runtime/co
 import {
   dropThreadContext,
   endThreadContextDrag,
+  isWindowTearOffPoint,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
+import {
+  focusPeerWindow,
+  openFocusedThreadWindow,
+  openWorkspaceWindow,
+  selectPeerWindowForThread,
+  useWindowSessionStore,
+} from "../windowSession";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
@@ -1731,6 +1739,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt("New thread") },
+              {
+                id: "open-in-new-window",
+                label: gt("Open in new window"),
+                icon: "external-link",
+              },
               { id: "copy-path", label: gt("Copy path") },
               inSelectionMode
                 ? { id: "cancel-multi-select", label: gt("Cancel multi-select") }
@@ -1809,6 +1822,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
+            return;
+          case "open-in-new-window":
+            void openWorkspaceWindow({
+              projectScopeKeys: targets.map((target) => target.projectKey),
+            });
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -2240,8 +2258,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       rangeSelectTo(threadKey, orderedThreadKeysRef.current);
       return;
     }
+    const peerWindow = selectPeerWindowForThread(
+      useWindowSessionStore.getState().peersByWindowId,
+      threadKey,
+    );
+    if (event.altKey) {
+      event.preventDefault();
+      if (peerWindow?.mode === "focused") {
+        navigateToThread(threadRef);
+      } else {
+        void openFocusedThreadWindow(threadRef);
+      }
+      return;
+    }
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
+      return;
+    }
+    if (peerWindow?.mode === "focused" && routeThreadKey !== threadKey) {
+      event.preventDefault();
+      void focusPeerWindow(peerWindow.windowId).then((focused) => {
+        if (!focused) navigateToThread(threadRef);
+      });
       return;
     }
     navigateToThread(threadRef);
@@ -2458,8 +2496,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (scroll && scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
+    const tearOff = isWindowTearOffPoint(point);
     // Search results cannot reorder, so their context preview starts inside the list.
-    const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
+    const contextDrag =
+      tearOff || searchResultsListRef.current !== null || pointerOutsideThreadList(point);
     setDragState((current) =>
       current === null || current.contextDrag === contextDrag
         ? current
@@ -2473,10 +2513,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const threads = contextDragThreads();
     const threadRef = parseScopedThreadKey(contextDragKeyRef.current ?? "");
     const title = (threadRef && readThreadShell(threadRef)?.title.trim()) || gt("Thread");
-    moveThreadContextDragGhost(point, { title, count: threads.length });
+    moveThreadContextDragGhost(point, { title, count: threads.length, tearOff });
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
+    if (isWindowTearOffPoint(point)) {
+      restoreDragScroll();
+      endThreadContextDrag();
+      const threads = contextDragThreads();
+      const baseScreenX = (typeof window.screenX === "number" ? window.screenX : 0) + point.x;
+      const baseScreenY = (typeof window.screenY === "number" ? window.screenY : 0) + point.y;
+      for (const [index, target] of threads.entries()) {
+        void openFocusedThreadWindow(target, {
+          screenPoint: { x: baseScreenX + index * 28, y: baseScreenY + index * 28 },
+        });
+      }
+      return threads.length > 0;
+    }
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
@@ -3053,6 +3106,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
           [
+            {
+              id: "open-in-new-window",
+              label: gt("Open in new windows ({count})", { count }),
+              icon: "external-link",
+            },
             ...(unpinMenuItem
               ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedSelectedThreads) }]
               : []),
@@ -3124,6 +3182,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     : [];
                 })
               : selectedThreads;
+      if (clicked.value === "open-in-new-window") {
+        clearSelection();
+        for (const thread of selectedThreads) {
+          void openFocusedThreadWindow(scopeThreadRef(thread.environmentId, thread.id));
+        }
+        return;
+      }
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (
         clicked.value !== "mark-unread" &&
@@ -3442,6 +3507,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "open-in-new-window":
+            void openFocusedThreadWindow(threadRef);
+            return;
           case "promote":
             await promoteThread(threadRef);
             return;

@@ -22,6 +22,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 }));
 
 import { render, stubGlobal } from "../../../test/render";
+import { useWindowSessionStore } from "../../windowSession";
 import { ChatHeader } from "./ChatHeader";
 
 function header(title: string) {
@@ -117,4 +118,74 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(titleButton).toHaveFocus();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).not.toContain(false);
+});
+
+it("renders pop-out action in workspace windows and pin/expand/dock controls in focused thread windows", async () => {
+  const open = vi.fn(async () => ({ windowId: "win-2", reused: false }));
+  const setAlwaysOnTop = vi.fn(async (next: boolean) => ({
+    windowId: "win-2",
+    isPrimary: false,
+    mode: "focused" as const,
+    alwaysOnTop: next,
+    focused: true,
+    routePath: "/environment/thread",
+    projectScopeKeys: [],
+    customGroupId: null,
+  }));
+  const setMode = vi.fn(async (mode: "workspace" | "focused") => ({
+    windowId: "win-2",
+    isPrimary: false,
+    mode,
+    alwaysOnTop: true,
+    focused: true,
+    routePath: "/environment/thread",
+    projectScopeKeys: [],
+    customGroupId: null,
+  }));
+  const dockBack = vi.fn(async () => true);
+  const initialSessionState = useWindowSessionStore.getState();
+
+  using _bridge = stubGlobal("desktopBridge", {
+    windows: {
+      getCurrentState: () => null,
+      open,
+      focusWindow: vi.fn(async () => true),
+      setAlwaysOnTop,
+      setMode,
+      dockBack,
+      closeCurrent: vi.fn(async () => undefined),
+      reportRoute: vi.fn(async () => undefined),
+      onStateChange: () => () => {},
+      onNavigateRequest: () => () => {},
+    },
+  });
+  using _restoreSession = {
+    [Symbol.dispose]: () => useWindowSessionStore.setState(initialSessionState),
+  };
+
+  useWindowSessionStore.setState({ mode: "workspace", alwaysOnTop: false, peersByWindowId: {} });
+  await using screen = await render(header("Focused task"));
+  const popoutButton = screen.getByRole("button", { name: "Open thread in new window" });
+  await popoutButton.click();
+  expect(open).toHaveBeenCalledWith({
+    mode: "focused",
+    routePath: "/environment/thread",
+  });
+
+  useWindowSessionStore.setState({
+    windowId: "win-2",
+    isPrimary: false,
+    mode: "focused",
+    alwaysOnTop: false,
+  });
+  await screen.rerender(header("Focused task"));
+
+  await screen.getByRole("button", { name: "Keep window on top" }).click();
+  expect(setAlwaysOnTop).toHaveBeenCalledWith(true);
+
+  await screen.getByRole("button", { name: "Dock back to main window" }).click();
+  expect(dockBack).toHaveBeenCalledWith("/environment/thread");
+
+  await screen.getByRole("button", { name: "Expand to full workspace" }).click();
+  expect(setMode).toHaveBeenCalledWith("workspace");
 });

@@ -65,6 +65,14 @@ import {
   setTheme,
   syncHtmlFullscreen,
   showContextMenu,
+  getDesktopWindowState,
+  openDesktopWindow,
+  focusDesktopWindow,
+  setDesktopWindowAlwaysOnTop,
+  setDesktopWindowMode,
+  dockBackDesktopWindow,
+  closeCurrentDesktopWindow,
+  reportDesktopWindowRoute,
 } from "./methods/window.ts";
 import {
   acknowledgeSnapShot,
@@ -107,6 +115,14 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(getPreferredSystemLanguages);
   yield* ipc.handleSync(getPrimaryPasteEnabled);
   yield* ipc.handleSync(getWindowFullscreenState);
+  yield* ipc.handleSync(getDesktopWindowState);
+  yield* ipc.handle(openDesktopWindow);
+  yield* ipc.handle(focusDesktopWindow);
+  yield* ipc.handle(setDesktopWindowAlwaysOnTop);
+  yield* ipc.handle(setDesktopWindowMode);
+  yield* ipc.handle(dockBackDesktopWindow);
+  yield* ipc.handle(closeCurrentDesktopWindow);
+  yield* ipc.handle(reportDesktopWindowRoute);
   yield* ipc.handleSync(getLocalEnvironmentBootstraps);
   yield* ipc.handleSync(getLocalEnvironmentEnabled);
   yield* ipc.handle(setLocalEnvironmentEnabled);

@@ -7,6 +7,7 @@ import type {
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
+  DesktopWindowState,
 } from "@renaissancemind/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -266,6 +267,53 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.APPLE_SPEECH_PREPARE_CHANNEL, locale),
     transcribe: (input: { locale: string; pcm: Uint8Array }) =>
       ipcRenderer.invoke(IpcChannels.APPLE_SPEECH_TRANSCRIBE_CHANNEL, input),
+  },
+  windows: {
+    getCurrentState: () => {
+      const result: unknown = ipcRenderer.sendSync(IpcChannels.GET_DESKTOP_WINDOW_STATE_CHANNEL);
+      if (typeof result !== "object" || result === null || !("windowId" in result)) {
+        return null;
+      }
+      return result as DesktopWindowState;
+    },
+    open: (request) => ipcRenderer.invoke(IpcChannels.OPEN_DESKTOP_WINDOW_CHANNEL, request),
+    focusWindow: (windowId) =>
+      ipcRenderer.invoke(IpcChannels.FOCUS_DESKTOP_WINDOW_CHANNEL, windowId),
+    setAlwaysOnTop: (alwaysOnTop) =>
+      ipcRenderer.invoke(IpcChannels.SET_DESKTOP_WINDOW_ALWAYS_ON_TOP_CHANNEL, alwaysOnTop),
+    setMode: (mode) => ipcRenderer.invoke(IpcChannels.SET_DESKTOP_WINDOW_MODE_CHANNEL, mode),
+    dockBack: (routePath) =>
+      ipcRenderer.invoke(IpcChannels.DOCK_BACK_DESKTOP_WINDOW_CHANNEL, routePath),
+    closeCurrent: () =>
+      ipcRenderer.invoke(IpcChannels.CLOSE_CURRENT_DESKTOP_WINDOW_CHANNEL, undefined),
+    reportRoute: (routePath) =>
+      ipcRenderer.invoke(IpcChannels.REPORT_DESKTOP_WINDOW_ROUTE_CHANNEL, routePath),
+    onStateChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
+        if (typeof state !== "object" || state === null || !("windowId" in state)) return;
+        listener(state as DesktopWindowState);
+      };
+      ipcRenderer.on(IpcChannels.DESKTOP_WINDOW_STATE_CHANGE_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(
+          IpcChannels.DESKTOP_WINDOW_STATE_CHANGE_CHANNEL,
+          wrappedListener,
+        );
+      };
+    },
+    onNavigateRequest: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, routePath: unknown) => {
+        if (typeof routePath !== "string") return;
+        listener(routePath);
+      };
+      ipcRenderer.on(IpcChannels.DESKTOP_WINDOW_NAVIGATE_REQUEST_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(
+          IpcChannels.DESKTOP_WINDOW_NAVIGATE_REQUEST_CHANNEL,
+          wrappedListener,
+        );
+      };
+    },
   },
   openSystemSettings: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL, pane),

@@ -69,6 +69,30 @@ const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(
   yield* desktopWindow.runMainContentsCommand(command);
 });
 
+const openNewWorkspaceWindow = Effect.fn("desktop.menu.openNewWorkspaceWindow")(
+  function* (): Effect.fn.Return<
+    void,
+    DesktopWindow.DesktopWindowError,
+    DesktopWindow.DesktopWindow
+  > {
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (desktopWindow.openWindow !== undefined) {
+      yield* desktopWindow.openWindow({ mode: "workspace" }).pipe(Effect.asVoid);
+      return;
+    }
+    yield* desktopWindow.dispatchMenuAction("window.new");
+  },
+);
+
+const toggleAlwaysOnTop = Effect.fn("desktop.menu.toggleAlwaysOnTop")(
+  function* (): Effect.fn.Return<void, never, DesktopWindow.DesktopWindow> {
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (desktopWindow.toggleFocusedWindowAlwaysOnTop !== undefined) {
+      yield* desktopWindow.toggleFocusedWindowAlwaysOnTop;
+    }
+  },
+);
+
 const trackLabel = (channel: DesktopUpdateChannel) =>
   channel === "nightly"
     ? m(msg("Nightly", { $context: "release track" }))
@@ -236,6 +260,15 @@ export const make = Effect.gen(function* () {
     const mainContentsClick = (command: DesktopWindow.MainWindowContentsCommand) => () => {
       runMenuEffect(command, runMainContentsCommand(command));
     };
+    const newWindowClick = () => {
+      runMenuEffect("new-window", openNewWorkspaceWindow());
+    };
+    const popoutThreadClick = () => {
+      runMenuEffect("popout-thread", dispatchMenuAction("window.popoutThread"));
+    };
+    const toggleAlwaysOnTopClick = () => {
+      runMenuEffect("toggle-always-on-top", toggleAlwaysOnTop());
+    };
     const template: Electron.MenuItemConstructorOptions[] = [];
 
     if (environment.platform === "darwin") {
@@ -272,6 +305,12 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg("File", { $context: "menu bar title" })),
         submenu: [
+          {
+            label: m(msg("New Window")),
+            accelerator: "CmdOrCtrl+Alt+Shift+N",
+            click: newWindowClick,
+          },
+          { type: "separator" },
           ...(environment.platform === "darwin"
             ? []
             : [
@@ -293,16 +332,24 @@ export const make = Effect.gen(function* () {
                 ?.closeDevTools();
             },
           },
-          // Cmd/Ctrl+W belongs to the renderer's tab close; it must never close the window.
-          environment.platform === "darwin"
-            ? { label: m(msg("Close Window")), click: (_item, window) => window?.close() }
-            : {
-                role: "quit",
-                label:
-                  environment.platform === "win32"
-                    ? m(msg("Exit", { $context: "File menu item, quits the app" }))
-                    : m(msg("Quit")),
-              },
+          // Cmd/Ctrl+W belongs to the renderer's tab close; Cmd/Ctrl+Shift+W closes the window.
+          {
+            label: m(msg("Close Window")),
+            accelerator: "CmdOrCtrl+Shift+W",
+            click: (_item, window) => window?.close(),
+          },
+          ...(environment.platform === "darwin"
+            ? []
+            : [
+                { type: "separator" as const },
+                {
+                  role: "quit" as const,
+                  label:
+                    environment.platform === "win32"
+                      ? m(msg("Exit", { $context: "File menu item, quits the app" }))
+                      : m(msg("Quit")),
+                },
+              ]),
         ],
       },
       {
@@ -407,6 +454,16 @@ export const make = Effect.gen(function* () {
           {
             role: "zoom",
             label: m(msg("Zoom", { $context: "Window menu item, resizes the window" })),
+          },
+          { type: "separator" },
+          {
+            label: m(msg("Pop Out Thread")),
+            accelerator: "CmdOrCtrl+Alt+O",
+            click: popoutThreadClick,
+          },
+          {
+            label: m(msg("Float on Top")),
+            click: toggleAlwaysOnTopClick,
           },
           ...(environment.platform === "darwin"
             ? [

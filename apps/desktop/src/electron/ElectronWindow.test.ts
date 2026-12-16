@@ -4,6 +4,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Electron from "electron";
 import { beforeEach, vi } from "vite-plus/test";
 
@@ -221,5 +222,46 @@ describe("ElectronWindow", () => {
       const current = yield* electronWindow.currentMainOrFirst;
       assert.isTrue(current._tag === "Some" && current.value === ordinary);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "resolves registered app windows by top-frame sender and promotes the next window when primary closes",
+    () =>
+      Effect.gen(function* () {
+        const electronWindow = yield* ElectronWindow.ElectronWindow;
+        const mainFrameA = { name: "main-a" };
+        const mainFrameB = { name: "main-b" };
+        const subframeB = { name: "subframe-b" };
+        const primary = {
+          id: 1,
+          isDestroyed: () => false,
+          webContents: { id: 101, mainFrame: mainFrameA },
+        } as unknown as Electron.BrowserWindow;
+        const secondary = {
+          id: 2,
+          isDestroyed: () => false,
+          webContents: { id: 102, mainFrame: mainFrameB },
+        } as unknown as Electron.BrowserWindow;
+
+        yield* electronWindow.setMain(primary);
+        yield* electronWindow.registerAppWindow!(secondary);
+
+        const resolvedPrimary = yield* electronWindow.appWindowFromSender!(101, mainFrameA);
+        const resolvedSecondary = yield* electronWindow.appWindowFromSender!(102, mainFrameB);
+        const rejectedSubframe = yield* electronWindow.appWindowFromSender!(102, subframeB);
+        const rejectedGuest = yield* electronWindow.appWindowFromSender!(999, mainFrameB);
+
+        assert.isTrue(Option.isSome(resolvedPrimary) && resolvedPrimary.value === primary);
+        assert.isTrue(Option.isSome(resolvedSecondary) && resolvedSecondary.value === secondary);
+        assert.isTrue(Option.isNone(rejectedSubframe));
+        assert.isTrue(Option.isNone(rejectedGuest));
+
+        yield* electronWindow.clearMain(Option.some(primary));
+        const promotedMain = yield* electronWindow.main;
+        assert.isTrue(Option.isSome(promotedMain) && promotedMain.value === secondary);
+
+        yield* electronWindow.unregisterAppWindow!(secondary);
+        assert.isTrue(Option.isNone(yield* electronWindow.main));
+      }).pipe(Effect.provide(layerTest)),
   );
 });

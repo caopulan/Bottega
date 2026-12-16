@@ -68,6 +68,16 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { useUiStateStore } from "../uiStateStore";
+import {
+  closeCurrentAppWindow,
+  dockBackCurrentWindow,
+  hasDesktopWindowsBridge,
+  openFocusedThreadWindow,
+  openWorkspaceWindow,
+  toggleCurrentWindowAlwaysOnTop,
+  useWindowSessionStore,
+} from "../windowSession";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -297,6 +307,71 @@ function registerThreadUndoCommands(
   };
 }
 
+function registerMultiWindowCommands(router: AnyRouter): () => void {
+  const openNewWindow = () => {
+    const uiState = useUiStateStore.getState();
+    void openWorkspaceWindow({
+      projectScopeKeys: uiState.sidebarProjectScopeKeys,
+      customGroupId: uiState.sidebarCustomGroupId,
+    });
+  };
+  const popOutActiveThread = () => {
+    const threadRef = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+    if (!threadRef) return false;
+    void openFocusedThreadWindow(threadRef);
+    return true;
+  };
+  const disposers = [
+    registerCommands(
+      {
+        "window.new": (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          openNewWindow();
+        },
+        "window.popoutThread": (event) => {
+          if (!resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {})) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          popOutActiveThread();
+          return true;
+        },
+        "window.dockBack": (event) => {
+          if (useWindowSessionStore.getState().mode !== "focused") return false;
+          event.preventDefault();
+          event.stopPropagation();
+          void dockBackCurrentWindow(router.state.location.pathname);
+          return true;
+        },
+        "window.toggleAlwaysOnTop": (event) => {
+          if (!hasDesktopWindowsBridge()) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          void toggleCurrentWindowAlwaysOnTop();
+          return true;
+        },
+        "window.close": (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void closeCurrentAppWindow();
+        },
+      },
+      {
+        capture: true,
+        when: (event) =>
+          !event.isComposing && event.keyCode !== 229 && !isKeybindingCaptureTarget(event),
+      },
+    ),
+    registerMenuAction("window.new", openNewWindow),
+    registerMenuAction("window.popoutThread", () => {
+      popOutActiveThread();
+    }),
+  ];
+  return () => {
+    for (const dispose of disposers) dispose();
+  };
+}
+
 /** Keyboard and menu commands that live as long as the app shell. */
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
@@ -309,6 +384,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
+    registerMultiWindowCommands(router),
     registerMenuAction("open-settings", () => {
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
@@ -324,7 +400,17 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, setOpen } = useSidebar();
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- synchronizes external window-mode promotion into the external sidebar open store
+  useEffect(() => {
+    let previousMode = useWindowSessionStore.getState().mode;
+    return useWindowSessionStore.subscribe((state) => {
+      if (previousMode === "focused" && state.mode === "workspace") {
+        setOpen(true);
+      }
+      previousMode = state.mode;
+    });
+  }, [setOpen]);
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -446,9 +532,13 @@ export function AppSidebarLayout({
   );
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = isElectron && isMacPlatform(navigator.platform);
+  const windowMode = useWindowSessionStore((state) => state.mode);
+  const alwaysOnTop = useWindowSessionStore((state) => state.alwaysOnTop);
+  const pulseActive = useWindowSessionStore((state) => state.pulseActive);
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
+  const isCompactFocused = windowMode === "focused" && alwaysOnTop && viewportWidth < 480;
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
@@ -481,7 +571,10 @@ export function AppSidebarLayout({
       <SidebarProvider
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        storageKey="chat_thread_sidebar_open"
+        data-window-mode={windowMode}
+        data-window-compact={isCompactFocused ? "true" : "false"}
+        defaultOpen={windowMode !== "focused"}
+        {...(windowMode === "focused" ? {} : { storageKey: "chat_thread_sidebar_open" })}
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
@@ -513,6 +606,14 @@ export function AppSidebarLayout({
           </>
         ) : null}
         {children}
+        <div
+          aria-hidden
+          data-window-attention-pulse={pulseActive ? "true" : "false"}
+          className={cn(
+            "pointer-events-none fixed inset-0 z-50 ring-2 ring-inset ring-info/75 transition-opacity duration-200",
+            pulseActive ? "opacity-100" : "opacity-0",
+          )}
+        />
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />

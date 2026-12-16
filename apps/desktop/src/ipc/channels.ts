@@ -156,3 +156,14 @@ export const CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL = "desktop:cancel-provider-au
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+
+export const GET_DESKTOP_WINDOW_STATE_CHANNEL = "desktop:window-get-state";
+export const OPEN_DESKTOP_WINDOW_CHANNEL = "desktop:window-open";
+export const FOCUS_DESKTOP_WINDOW_CHANNEL = "desktop:window-focus";
+export const SET_DESKTOP_WINDOW_ALWAYS_ON_TOP_CHANNEL = "desktop:window-set-always-on-top";
+export const SET_DESKTOP_WINDOW_MODE_CHANNEL = "desktop:window-set-mode";
+export const DOCK_BACK_DESKTOP_WINDOW_CHANNEL = "desktop:window-dock-back";
+export const CLOSE_CURRENT_DESKTOP_WINDOW_CHANNEL = "desktop:window-close-current";
+export const REPORT_DESKTOP_WINDOW_ROUTE_CHANNEL = "desktop:window-report-route";
+export const DESKTOP_WINDOW_STATE_CHANGE_CHANNEL = "desktop:window-state-change";
+export const DESKTOP_WINDOW_NAVIGATE_REQUEST_CHANNEL = "desktop:window-navigate-request";

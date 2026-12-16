@@ -262,6 +262,7 @@ const KEYBINDING_GROUPS = [
     id: "navigation",
     title: msg("Navigation"),
     prefixes: [
+      "window",
       "sidebar",
       "rightPanel",
       "commandPalette",
@@ -529,6 +530,11 @@ export function buildKeybindingCommandOptions(
 const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "workspace.focusNext": msg("Focus Next Workspace Area"),
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
+  "window.new": msg("Window: New Workspace Window"),
+  "window.popoutThread": msg("Window: Pop Out Thread"),
+  "window.dockBack": msg("Window: Dock Back to Main Window"),
+  "window.toggleAlwaysOnTop": msg("Window: Toggle Always on Top"),
+  "window.close": msg("Window: Close Window"),
   "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
   "composer.sendBackground": msg("Composer: Start in Background"),
   "composer.sendAndNewThread": msg("Composer: Send and Start New Thread"),

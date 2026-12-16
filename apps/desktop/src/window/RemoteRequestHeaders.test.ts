@@ -68,7 +68,7 @@ describe("RemoteRequestHeaders", () => {
   it("preserves headers for Clerk frontend API requests", () => {
     for (const url of [
       "https://clerk.bottega.renaissancemind.ai/v1/client",
-      "https://CLERK.BOTTEGA.INVALID./v1/client",
+      "https://CLERK.BOTTEGA.RENAISSANCEMIND.AI./v1/client",
     ]) {
       const headers = stripDesktopOriginHeaders(packagedPolicy, {
         url,
@@ -81,6 +81,29 @@ describe("RemoteRequestHeaders", () => {
       });
       assert.isUndefined(headers);
     }
+  });
+
+  it("strips Origin headers for secondary registered app windows in appWebContentsIds", () => {
+    const headers = stripDesktopOriginHeaders(
+      {
+        ...packagedPolicy,
+        appWebContentsIds: new Set([42, 99]),
+      },
+      {
+        url: "https://remote.example.com/.well-known/t3/environment",
+        webContentsId: 99,
+        frame: { parent: null },
+        requestHeaders: {
+          Origin: "bottega://app",
+          "Sec-Fetch-Site": "cross-site",
+          Authorization: "Bearer secret",
+        },
+      },
+    );
+
+    assert.deepEqual(headers, {
+      Authorization: "Bearer secret",
+    });
   });
 
   it("preserves headers for dev loopback and exact devServerOrigin, while stripping other ports and remote hosts", () => {

@@ -9,6 +9,7 @@ import {
   CircleCheckIcon,
   ClockIcon,
   CopyIcon,
+  ExternalLinkIcon,
   FolderIcon,
   FolderPlusIcon,
   FolderTreeIcon,
@@ -41,6 +42,7 @@ const ICONS: Record<string, LucideIcon> = {
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
   copy: CopyIcon,
+  "external-link": ExternalLinkIcon,
   folder: FolderIcon,
   "folder-plus": FolderPlusIcon,
   "folder-tree": FolderTreeIcon,
@@ -65,6 +67,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 ]);
 
 const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
+  "open-in-new-window": "window.popoutThread",
   settle: "thread.settle",
   unsettle: "thread.settle",
   pin: "thread.pin",

@@ -2,10 +2,14 @@ import {
   ContextMenuItemSchema,
   ContextMenuSource,
   DesktopAppBrandingSchema,
+  DesktopAppWindowModeSchema,
   DatabaseMigrationProgress,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
   DesktopThemeSchema,
+  DesktopWindowOpenRequestSchema,
+  DesktopWindowOpenResultSchema,
+  DesktopWindowStateSchema,
   EDITORS,
   EditorId,
   PickedThemeFileSchema,
@@ -46,6 +50,7 @@ import * as ElectronMenu from "../../electron/ElectronMenu.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -151,13 +156,42 @@ export const getPreferredSystemLanguages = DesktopIpc.makeSyncIpcMethod({
   }),
 });
 
+function readAppWindowFromSender(
+  electronWindow: ElectronWindow.ElectronWindow["Service"],
+): ElectronWindow.ElectronWindow["Service"]["appWindowFromSender"] {
+  return Object.hasOwn(electronWindow, "appWindowFromSender")
+    ? electronWindow.appWindowFromSender
+    : undefined;
+}
+
+const resolveSenderAppWindow = (
+  electronWindow: ElectronWindow.ElectronWindow["Service"],
+  event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
+): Effect.Effect<Option.Option<Electron.BrowserWindow>> => {
+  if (event === undefined) return Effect.succeedNone;
+  const fromSender = readAppWindowFromSender(electronWindow);
+  if (fromSender !== undefined) {
+    return fromSender(event.sender.id);
+  }
+  return Effect.map(electronWindow.main, (main) =>
+    Option.isSome(main) && main.value.webContents.id === event.sender.id ? main : Option.none(),
+  );
+};
+
 export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL,
   result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* () {
+  handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* (event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.currentMainOrFirst;
-    return Option.isSome(window) && window.value.isFullScreen();
+    const lookup = readAppWindowFromSender(electronWindow);
+    const fromSender =
+      event !== undefined && lookup !== undefined
+        ? yield* lookup(event.sender.id)
+        : Option.none<Electron.BrowserWindow>();
+    const window = Option.isSome(fromSender)
+      ? fromSender
+      : yield* electronWindow.currentMainOrFirst;
+    return Option.isSome(window) && !window.value.isDestroyed() && window.value.isFullScreen();
   }),
 });
 
@@ -381,10 +415,17 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.CONTEXT_MENU_CHANNEL,
   payload: ContextMenuInput,
   result: Schema.NullOr(Schema.String),
-  handler: Effect.fn("desktop.ipc.window.showContextMenu")(function* (input) {
+  handler: Effect.fn("desktop.ipc.window.showContextMenu")(function* (input, event) {
     const electronMenu = yield* ElectronMenu.ElectronMenu;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.focusedMainOrFirst;
+    const lookup = readAppWindowFromSender(electronWindow);
+    const fromSender =
+      event !== undefined && lookup !== undefined
+        ? yield* lookup(event.sender.id)
+        : Option.none<Electron.BrowserWindow>();
+    const window = Option.isSome(fromSender)
+      ? fromSender
+      : yield* electronWindow.focusedMainOrFirst;
     if (Option.isNone(window)) {
       return null;
     }
@@ -414,13 +455,8 @@ export const downloadFile = DesktopIpc.makeIpcMethod({
   payload: Schema.String,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.downloadFile")(function* (url, event) {
-    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id ||
-      !/^https?:$/.test(URL.parse(url)?.protocol ?? "")
-    ) {
+    const window = yield* resolveSenderAppWindow(yield* ElectronWindow.ElectronWindow, event);
+    if (Option.isNone(window) || !/^https?:$/.test(URL.parse(url)?.protocol ?? "")) {
       return;
     }
     window.value.webContents.downloadURL(url);
@@ -441,13 +477,8 @@ export const readMedia = DesktopIpc.makeIpcMethod({
   payload: Schema.String,
   result: Schema.NullOr(DesktopMediaReadSchema),
   handler: Effect.fn("desktop.ipc.window.readMedia")(function* (url, event) {
-    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id ||
-      !/^https?:$/.test(URL.parse(url)?.protocol ?? "")
-    ) {
+    const window = yield* resolveSenderAppWindow(yield* ElectronWindow.ElectronWindow, event);
+    if (Option.isNone(window) || !/^https?:$/.test(URL.parse(url)?.protocol ?? "")) {
       return null;
     }
     const session = window.value.webContents.session;
@@ -524,13 +555,8 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (_input, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.isDestroyed() ||
-      window.value.webContents.id !== event.sender.id
-    ) {
+    const window = yield* resolveSenderAppWindow(electronWindow, event);
+    if (Option.isNone(window) || window.value.isDestroyed()) {
       return;
     }
     const focused = Electron.webContents.getFocusedWebContents();
@@ -550,12 +576,8 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.revealWindow")(function* (_input, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id
-    ) {
+    const window = yield* resolveSenderAppWindow(electronWindow, event);
+    if (Option.isNone(window)) {
       return;
     }
     yield* electronWindow.reveal(window.value);
@@ -588,16 +610,11 @@ export const syncHtmlFullscreen = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.syncHtmlFullscreen")(function* (fullscreen, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const main = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(main) ||
-      main.value.isDestroyed() ||
-      main.value.webContents.id !== event.sender.id
-    ) {
+    const target = yield* resolveSenderAppWindow(electronWindow, event);
+    if (Option.isNone(target) || target.value.isDestroyed()) {
       return;
     }
-    const window = main.value;
+    const window = target.value;
     const state = htmlFullscreenState(window);
     if (fullscreen) {
       // macOS reports fullscreen until its exit animation ends, and Electron queues the re-entry.
@@ -668,4 +685,136 @@ export const restartAudioService = DesktopIpc.makeIpcMethod({
   payload: Schema.Void,
   result: Schema.Boolean,
   handler: ElectronAudio.restart,
+});
+
+export const getDesktopWindowState = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.GET_DESKTOP_WINDOW_STATE_CHANNEL,
+  result: Schema.NullOr(DesktopWindowStateSchema),
+  handler: Effect.fn("desktop.ipc.window.getDesktopWindowState")(function* (event) {
+    if (event === undefined) return null;
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (
+      !Object.hasOwn(desktopWindow, "getWindowStateBySender") ||
+      desktopWindow.getWindowStateBySender === undefined
+    ) {
+      return null;
+    }
+    return yield* desktopWindow.getWindowStateBySender(event.sender.id);
+  }),
+});
+
+export const openDesktopWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_DESKTOP_WINDOW_CHANNEL,
+  payload: DesktopWindowOpenRequestSchema,
+  result: DesktopWindowOpenResultSchema,
+  handler: Effect.fn("desktop.ipc.window.openDesktopWindow")(function* (request) {
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (!Object.hasOwn(desktopWindow, "openWindow") || desktopWindow.openWindow === undefined) {
+      return { windowId: "win-0", reused: false };
+    }
+    return yield* desktopWindow.openWindow(request);
+  }),
+});
+
+export const focusDesktopWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.FOCUS_DESKTOP_WINDOW_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.focusDesktopWindow")(function* (windowId) {
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (
+      !Object.hasOwn(desktopWindow, "focusWindowById") ||
+      desktopWindow.focusWindowById === undefined
+    ) {
+      return false;
+    }
+    return yield* desktopWindow.focusWindowById(windowId);
+  }),
+});
+
+export const setDesktopWindowAlwaysOnTop = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_DESKTOP_WINDOW_ALWAYS_ON_TOP_CHANNEL,
+  payload: Schema.Boolean,
+  result: Schema.NullOr(DesktopWindowStateSchema),
+  handler: Effect.fn("desktop.ipc.window.setDesktopWindowAlwaysOnTop")(
+    function* (alwaysOnTop, event) {
+      if (event === undefined) return null;
+      const desktopWindow = yield* DesktopWindow.DesktopWindow;
+      if (
+        !Object.hasOwn(desktopWindow, "setWindowAlwaysOnTopBySender") ||
+        desktopWindow.setWindowAlwaysOnTopBySender === undefined
+      ) {
+        return null;
+      }
+      return yield* desktopWindow.setWindowAlwaysOnTopBySender(event.sender.id, alwaysOnTop);
+    },
+  ),
+});
+
+export const setDesktopWindowMode = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_DESKTOP_WINDOW_MODE_CHANNEL,
+  payload: DesktopAppWindowModeSchema,
+  result: Schema.NullOr(DesktopWindowStateSchema),
+  handler: Effect.fn("desktop.ipc.window.setDesktopWindowMode")(function* (mode, event) {
+    if (event === undefined) return null;
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (
+      !Object.hasOwn(desktopWindow, "setWindowModeBySender") ||
+      desktopWindow.setWindowModeBySender === undefined
+    ) {
+      return null;
+    }
+    return yield* desktopWindow.setWindowModeBySender(event.sender.id, mode);
+  }),
+});
+
+export const dockBackDesktopWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.DOCK_BACK_DESKTOP_WINDOW_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.dockBackDesktopWindow")(function* (routePath, event) {
+    if (event === undefined) return false;
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (
+      !Object.hasOwn(desktopWindow, "dockBackBySender") ||
+      desktopWindow.dockBackBySender === undefined
+    ) {
+      return false;
+    }
+    return yield* desktopWindow.dockBackBySender(event.sender.id, routePath);
+  }),
+});
+
+export const closeCurrentDesktopWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CLOSE_CURRENT_DESKTOP_WINDOW_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.closeCurrentDesktopWindow")(function* (_input, event) {
+    if (event === undefined) return;
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (
+      !Object.hasOwn(desktopWindow, "closeWindowBySender") ||
+      desktopWindow.closeWindowBySender === undefined
+    ) {
+      return;
+    }
+    yield* desktopWindow.closeWindowBySender(event.sender.id);
+  }),
+});
+
+export const reportDesktopWindowRoute = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REPORT_DESKTOP_WINDOW_ROUTE_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.reportDesktopWindowRoute")(function* (routePath, event) {
+    if (event === undefined) return;
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    if (
+      !Object.hasOwn(desktopWindow, "reportWindowRouteBySender") ||
+      desktopWindow.reportWindowRouteBySender === undefined
+    ) {
+      return;
+    }
+    yield* desktopWindow.reportWindowRouteBySender(event.sender.id, routePath);
+  }),
 });

@@ -61,6 +61,11 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
 export const STATIC_KEYBINDING_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
+  "window.new",
+  "window.popoutThread",
+  "window.dockBack",
+  "window.toggleAlwaysOnTop",
+  "window.close",
   "sidebar.toggle",
   "navigation.back",
   "navigation.forward",

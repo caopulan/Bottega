@@ -1260,6 +1260,60 @@ export interface DesktopBridge {
     prepare: (locale: string) => Promise<DesktopAppleSpeechResult>;
     transcribe: (input: { locale: string; pcm: Uint8Array }) => Promise<DesktopAppleSpeechResult>;
   };
+  /** Multi-window management for Workspace and Focused Thread windows. */
+  windows?: DesktopWindowsBridge;
+}
+
+export const DesktopAppWindowModeSchema = Schema.Literals(["workspace", "focused"]);
+export type DesktopAppWindowMode = typeof DesktopAppWindowModeSchema.Type;
+
+export const DesktopWindowScreenPointSchema = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+});
+export type DesktopWindowScreenPoint = typeof DesktopWindowScreenPointSchema.Type;
+
+export const DesktopWindowOpenRequestSchema = Schema.Struct({
+  mode: DesktopAppWindowModeSchema,
+  routePath: Schema.optional(Schema.String.check(Schema.isMaxLength(2048))),
+  projectScopeKeys: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(512))).check(Schema.isMaxLength(128)),
+  ),
+  customGroupId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(256)))),
+  screenPoint: Schema.optional(DesktopWindowScreenPointSchema),
+  alwaysOnTop: Schema.optional(Schema.Boolean),
+  forceNew: Schema.optional(Schema.Boolean),
+});
+export type DesktopWindowOpenRequest = typeof DesktopWindowOpenRequestSchema.Type;
+
+export const DesktopWindowOpenResultSchema = Schema.Struct({
+  windowId: Schema.String,
+  reused: Schema.Boolean,
+});
+export type DesktopWindowOpenResult = typeof DesktopWindowOpenResultSchema.Type;
+
+export const DesktopWindowStateSchema = Schema.Struct({
+  windowId: Schema.String,
+  isPrimary: Schema.Boolean,
+  mode: DesktopAppWindowModeSchema,
+  alwaysOnTop: Schema.Boolean,
+  focused: Schema.Boolean,
+  initialProjectScopeKeys: Schema.Array(Schema.String),
+  initialCustomGroupId: Schema.NullOr(Schema.String),
+});
+export type DesktopWindowState = typeof DesktopWindowStateSchema.Type;
+
+export interface DesktopWindowsBridge {
+  getCurrentState: () => DesktopWindowState | null;
+  open: (request: DesktopWindowOpenRequest) => Promise<DesktopWindowOpenResult>;
+  focusWindow: (windowId: string) => Promise<boolean>;
+  setAlwaysOnTop: (alwaysOnTop: boolean) => Promise<DesktopWindowState | null>;
+  setMode: (mode: DesktopAppWindowMode) => Promise<DesktopWindowState | null>;
+  dockBack: (routePath: string) => Promise<boolean>;
+  closeCurrent: () => Promise<void>;
+  reportRoute: (routePath: string) => Promise<void>;
+  onStateChange: (listener: (state: DesktopWindowState) => void) => () => void;
+  onNavigateRequest: (listener: (routePath: string) => void) => () => void;
 }
 
 /** Renderer callback invoked by Electron with a fresh user gesture before display-media capture. */

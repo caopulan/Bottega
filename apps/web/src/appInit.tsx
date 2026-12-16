@@ -68,6 +68,7 @@ import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommand
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+import { startWindowSessionRuntime, useWindowSessionStore } from "./windowSession";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -265,6 +266,7 @@ export function startAppServices(): AppRouter {
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
+  startWindowSessionRuntime(router, useComposerDraftStore);
 
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
@@ -318,7 +320,19 @@ export function startAppServices(): AppRouter {
   startHostFreezeToasts();
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
-  startThreadNotifications(appAtomRegistry, router);
+  // Only the primary window emits OS sounds/notifications; if primary closes, the promoted window takes over.
+  let stopNotifications: (() => void) | null = null;
+  const syncNotificationLeader = () => {
+    const isPrimary = useWindowSessionStore.getState().isPrimary;
+    if (isPrimary && stopNotifications === null) {
+      stopNotifications = startThreadNotifications(appAtomRegistry, router);
+    } else if (!isPrimary && stopNotifications !== null) {
+      stopNotifications();
+      stopNotifications = null;
+    }
+  };
+  useWindowSessionStore.subscribe(syncNotificationLeader);
+  syncNotificationLeader();
   startGuideRunNotifications(appAtomRegistry, router);
   if (isElectron) startDesktopUpdateLaunchNotice();
 

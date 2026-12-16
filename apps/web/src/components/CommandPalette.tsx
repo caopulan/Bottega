@@ -6,6 +6,7 @@ import { threadPullRequestLinkMode } from "@renaissancemind/client-runtime/threa
 import { visibleThreadPullRequests } from "@renaissancemind/shared/threadPullRequests";
 
 import {
+  parseScopedThreadKey,
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
@@ -64,6 +65,8 @@ import {
 } from "@renaissancemind/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  AppWindowIcon,
+  ArrowDownLeftIcon,
   ArrowLeftIcon,
   BotIcon,
   BugIcon,
@@ -71,6 +74,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  ExternalLinkIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -231,6 +235,16 @@ import {
   newProjectId,
 } from "../lib/utils";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { useUiStateStore } from "../uiStateStore";
+import {
+  dockBackCurrentWindow,
+  hasDesktopWindowsBridge,
+  openFocusedThreadWindow,
+  openWorkspaceWindow,
+  promoteCurrentWindowToWorkspace,
+  toggleCurrentWindowAlwaysOnTop,
+  useWindowSessionStore,
+} from "../windowSession";
 import { useAvailableSettingsSearchItems } from "./settings/useAvailableSettingsSearchItems";
 import {
   applyWslEnvironmentConfiguration,
@@ -1835,6 +1849,65 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(...currentThreadActionItems);
 
+  const currentWindowMode = useWindowSessionStore((state) => state.mode);
+  const currentWindowAlwaysOnTop = useWindowSessionStore((state) => state.alwaysOnTop);
+  actionItems.push({
+    kind: "action",
+    value: "action:new-workspace-window",
+    title: gt("New workspace window"),
+    searchTerms: ["window", "new window", "multi window", "workspace"],
+    icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "window.new",
+    run: async () => {
+      const uiState = useUiStateStore.getState();
+      await openWorkspaceWindow({
+        projectScopeKeys: uiState.sidebarProjectScopeKeys,
+        customGroupId: uiState.sidebarCustomGroupId,
+      });
+    },
+  });
+  if (currentWindowMode === "focused") {
+    actionItems.push({
+      kind: "action",
+      value: "action:dock-back-window",
+      title: gt("Dock back to main window"),
+      searchTerms: ["window", "dock", "merge", "return", "main window"],
+      icon: <ArrowDownLeftIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "window.dockBack",
+      run: async () => {
+        await dockBackCurrentWindow();
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:expand-to-workspace",
+      title: gt("Expand to full workspace"),
+      searchTerms: ["window", "expand", "workspace", "sidebar"],
+      icon: <ExternalLinkIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await promoteCurrentWindowToWorkspace();
+      },
+    });
+  }
+  if (hasDesktopWindowsBridge()) {
+    actionItems.push({
+      kind: "action",
+      value: "action:toggle-window-always-on-top",
+      title: currentWindowAlwaysOnTop ? gt("Unpin window from top") : gt("Keep window on top"),
+      searchTerms: ["window", "pin", "float", "always on top"],
+      icon: currentWindowAlwaysOnTop ? (
+        <PinOffIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <PinIcon className={ITEM_ICON_CLASS} />
+      ),
+      checked: currentWindowAlwaysOnTop,
+      shortcutCommand: "window.toggleAlwaysOnTop",
+      run: async () => {
+        await toggleCurrentWindowAlwaysOnTop();
+      },
+    });
+  }
+
   actionItems.push({
     kind: "action",
     value: "action:task-overview",
@@ -3176,6 +3249,40 @@ function OpenCommandPaletteDialog(props: {
       // Confirming an IME candidate must not submit a path or select a row.
       (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       return;
+    }
+
+    if (
+      event.key === "Enter" &&
+      event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey
+    ) {
+      const candidateValue =
+        highlightedItemValue ??
+        (autoHighlightsFirstRow ? (resultRows.itemValues[0] ?? null) : null);
+      if (candidateValue?.startsWith("thread:")) {
+        const threadRef = parseScopedThreadKey(candidateValue.slice("thread:".length));
+        if (threadRef) {
+          (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+          void openFocusedThreadWindow(threadRef);
+          return;
+        }
+      } else if (candidateValue?.startsWith("project:")) {
+        const targetKey = candidateValue.slice("project:".length);
+        const group = projectGroupByTargetKey.get(targetKey);
+        if (group) {
+          (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+          void openWorkspaceWindow({ projectScopeKeys: [group.projectKey] });
+          return;
+        }
+      }
     }
 
     const command = resolveShortcutCommand(event, keybindings, {

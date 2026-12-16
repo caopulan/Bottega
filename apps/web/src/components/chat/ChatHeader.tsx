@@ -7,7 +7,7 @@ import {
   type ThreadId,
 } from "@renaissancemind/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
@@ -22,7 +22,15 @@ import {
   findWorkerCollaborationRoom,
 } from "@renaissancemind/client-runtime/collaboration";
 import { Button } from "../ui/button";
-import { ListTree, MessagesSquareIcon } from "lucide-react";
+import {
+  ArrowDownLeftIcon,
+  ArrowUpRightIcon,
+  ExternalLinkIcon,
+  ListTree,
+  MessagesSquareIcon,
+  PanelLeftIcon,
+  PinIcon,
+} from "lucide-react";
 import {
   memo,
   useEffect,
@@ -55,6 +63,19 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
+import { shortcutLabelForCommand } from "../../keybindings";
+import { primaryServerKeybindingsAtom } from "../../state/server";
+import {
+  buildThreadWindowRoutePath,
+  dockBackCurrentWindow,
+  focusPeerWindow,
+  hasDesktopWindowsBridge,
+  openFocusedThreadWindow,
+  promoteCurrentWindowToWorkspace,
+  toggleCurrentWindowAlwaysOnTop,
+  usePeerWindowForThread,
+  useWindowSessionStore,
+} from "../../windowSession";
 import { GuestShareIndicator } from "./GuestShareControls";
 
 export interface ChatWorkspaceHeader {
@@ -109,6 +130,13 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const windowMode = useWindowSessionStore((state) => state.mode);
+  const alwaysOnTop = useWindowSessionStore((state) => state.alwaysOnTop);
+  const peerWindow = usePeerWindowForThread(
+    isServerThread ? scopedThreadKey(activeThreadRef) : null,
+  );
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const popoutShortcutLabel = shortcutLabelForCommand(keybindings, "window.popoutThread");
   const canReadShowAi = useEnvironmentScope(activeThreadEnvironmentId, AuthAccessWriteScope);
   const canCollaborate = useCollaborationSupported(activeThreadEnvironmentId);
   const collaboration = useCollaborationDirectory(
@@ -488,6 +516,121 @@ export const ChatHeader = memo(function ChatHeader({
         </div>
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {!workspaceHeader && windowMode === "focused" ? (
+        <div
+          data-testid="focused-window-controls"
+          className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]"
+        >
+          {hasDesktopWindowsBridge() ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant={alwaysOnTop ? "secondary" : "ghost"}
+                    aria-label={
+                      alwaysOnTop ? gt("Unpin window from top") : gt("Keep window on top")
+                    }
+                    aria-pressed={alwaysOnTop}
+                    onClick={() => void toggleCurrentWindowAlwaysOnTop()}
+                  />
+                }
+              >
+                <PinIcon />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                {alwaysOnTop ? <T>Unpin window from top</T> : <T>Keep window on top</T>}
+              </TooltipPopup>
+            </Tooltip>
+          ) : null}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={gt("Expand to full workspace")}
+                  onClick={() => void promoteCurrentWindowToWorkspace()}
+                />
+              }
+            >
+              <PanelLeftIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">
+              <T>Expand to full workspace</T>
+            </TooltipPopup>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  aria-label={gt("Dock back to main window")}
+                  onClick={() =>
+                    void dockBackCurrentWindow(buildThreadWindowRoutePath(activeThreadRef))
+                  }
+                />
+              }
+            >
+              <ArrowDownLeftIcon />
+              <span className="hidden sm:inline">
+                <T>Dock</T>
+              </span>
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">
+              <T>Dock back to main window</T>
+            </TooltipPopup>
+          </Tooltip>
+        </div>
+      ) : !workspaceHeader && isServerThread ? (
+        <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]">
+          {peerWindow !== null ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="secondary"
+                    aria-label={gt("Focus window showing this thread")}
+                    onClick={() => void focusPeerWindow(peerWindow.windowId)}
+                  />
+                }
+              >
+                <ExternalLinkIcon />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                <T>Open in another window: click to focus</T>
+              </TooltipPopup>
+            </Tooltip>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt("Open thread in new window")}
+                    onClick={() => void openFocusedThreadWindow(activeThreadRef)}
+                  />
+                }
+              >
+                <ArrowUpRightIcon />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                {popoutShortcutLabel
+                  ? gt("Open in new window ({shortcut})", { shortcut: popoutShortcutLabel })
+                  : gt("Open in new window")}
+              </TooltipPopup>
+            </Tooltip>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 });

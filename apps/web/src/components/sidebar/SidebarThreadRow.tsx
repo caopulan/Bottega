@@ -9,6 +9,7 @@ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { usePeerWindowForThread } from "../../windowSession";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
@@ -54,6 +55,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  ExternalLinkIcon,
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
@@ -1468,6 +1470,31 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
+  const peerWindow = usePeerWindowForThread(scopedThreadKey(threadRef));
+  const peerWindowIndicator =
+    peerWindow !== null && !sortable?.isDragging ? (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              role="img"
+              aria-label={gt("Open in another window")}
+              data-testid={`sidebar-peer-window-${thread.id}`}
+              className="inline-flex shrink-0 items-center text-info"
+            />
+          }
+        >
+          <ExternalLinkIcon aria-hidden className="size-3 shrink-0" />
+        </TooltipTrigger>
+        <TooltipPopup side="top">
+          {peerWindow.mode === "focused" ? (
+            <T>Open in another window: click to focus (Option-click to open here)</T>
+          ) : (
+            <T>Also open in another workspace window</T>
+          )}
+        </TooltipPopup>
+      </Tooltip>
+    ) : null;
   const pinIndicator = showPin ? (
     props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
       <Tooltip>
@@ -1667,6 +1694,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {providerIcons}
               {title}
               {botRoomAvatars}
+              {peerWindowIndicator}
               {pinIndicator}
               {multiline ? null : terminalStatusIcon}
               {multiline ? null : issueBadge}
@@ -2070,6 +2098,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {providerIcons}
               {title}
               {botRoomAvatars}
+              {peerWindowIndicator}
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
                   <T>Regenerating title</T>

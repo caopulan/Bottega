@@ -1,6 +1,8 @@
 import {
+  DesktopAppWindowModeSchema,
   DesktopServerExposureModeSchema,
   DesktopUpdateChannelSchema,
+  type DesktopAppWindowMode,
   type DesktopServerExposureMode,
   type DesktopUpdateChannel,
 } from "@renaissancemind/contracts";
@@ -27,11 +29,22 @@ import {
 import { desktopUpdateChannelOf } from "@renaissancemind/shared/cliRelease";
 import { isValidDistroName } from "../wsl/wslPathParsing.ts";
 
+export interface DesktopSavedWindowState {
+  readonly mode: DesktopAppWindowMode;
+  readonly bounds: DesktopWindowBounds;
+  readonly isMaximized: boolean;
+  readonly alwaysOnTop: boolean;
+  readonly routePath: string;
+  readonly projectScopeKeys: readonly string[];
+  readonly customGroupId: string | null;
+}
+
 export interface DesktopSettings {
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
   readonly mainWindowBounds: DesktopWindowBounds | null;
   readonly mainWindowMaximized: boolean;
+  readonly windowSession?: ReadonlyArray<DesktopSavedWindowState>;
   readonly serverExposureMode: DesktopServerExposureMode;
   readonly tailscaleServeEnabled: boolean;
   readonly tailscaleServePort: number;
@@ -68,6 +81,11 @@ export const DEFAULT_MAIN_WINDOW_SIZE = {
   height: 780,
 } as const;
 
+export const DEFAULT_FOCUSED_WINDOW_SIZE = {
+  width: 560,
+  height: 720,
+} as const;
+
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   localEnvironmentEnabled: true,
   linuxPasswordStore: DEFAULT_LINUX_PASSWORD_STORE,
@@ -95,11 +113,22 @@ const DesktopWindowBoundsDocument = Schema.Struct({
 const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
 
+const DesktopSavedWindowDocument = Schema.Struct({
+  mode: DesktopAppWindowModeSchema,
+  bounds: DesktopWindowBoundsDocument,
+  isMaximized: Schema.optionalKey(Schema.Boolean),
+  alwaysOnTop: Schema.optionalKey(Schema.Boolean),
+  routePath: Schema.optionalKey(Schema.String),
+  projectScopeKeys: Schema.optionalKey(Schema.Array(Schema.String)),
+  customGroupId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
 const DesktopSettingsDocument = Schema.Struct({
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   linuxPasswordStore: optionalReadableKey(Schema.Unknown),
   mainWindowBounds: optionalReadableKey(Schema.NullOr(DesktopWindowBoundsDocument)),
   mainWindowMaximized: optionalReadableKey(Schema.Boolean),
+  windowSession: optionalReadableKey(Schema.Array(DesktopSavedWindowDocument)),
   serverExposureMode: optionalReadableKey(DesktopServerExposureModeSchema),
   tailscaleServeEnabled: optionalReadableKey(Schema.Boolean),
   tailscaleServePort: optionalReadableKey(Schema.Number),
@@ -160,6 +189,9 @@ export class DesktopAppSettings extends Context.Service<
       bounds: DesktopWindowBounds,
       isMaximized: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setWindowSession?: (
+      windows: ReadonlyArray<DesktopSavedWindowState>,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setServerExposureMode: (
       mode: DesktopServerExposureMode,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -208,12 +240,45 @@ export function normalizeMainWindowBounds(value: unknown): DesktopWindowBounds |
   return Option.getOrNull(decodeDesktopWindowBounds(value));
 }
 
+function normalizeSavedWindowSession(
+  raw: DesktopSettingsDocument["windowSession"],
+): ReadonlyArray<DesktopSavedWindowState> {
+  if (raw === undefined) return [];
+  const normalized: DesktopSavedWindowState[] = [];
+  for (const entry of raw.slice(0, 12)) {
+    const bounds = normalizeMainWindowBounds(entry.bounds);
+    if (!bounds) continue;
+    const routePath =
+      typeof entry.routePath === "string" && entry.routePath.startsWith("/")
+        ? entry.routePath
+        : "/";
+    const projectScopeKeys = entry.projectScopeKeys
+      ? [...new Set(entry.projectScopeKeys.filter((k) => k.length > 0))]
+      : [];
+    const customGroupId =
+      typeof entry.customGroupId === "string" && entry.customGroupId.length > 0
+        ? entry.customGroupId
+        : null;
+    normalized.push({
+      mode: entry.mode,
+      bounds,
+      isMaximized: entry.isMaximized === true,
+      alwaysOnTop: entry.alwaysOnTop === true,
+      routePath,
+      projectScopeKeys,
+      customGroupId,
+    });
+  }
+  return normalized;
+}
+
 function normalizeDesktopSettingsDocument(
   parsed: DesktopSettingsDocument,
   appVersion: string,
 ): DesktopSettings {
   const defaultSettings = resolveDefaultDesktopSettings(appVersion);
   const mainWindowBounds = normalizeMainWindowBounds(parsed.mainWindowBounds);
+  const windowSession = normalizeSavedWindowSession(parsed.windowSession);
   const parsedUpdateChannel = Option.fromNullishOr(parsed.updateChannel);
   const isLegacySettings = parsed.updateChannelConfiguredByUser === undefined;
   const updateChannelConfiguredByUser =
@@ -229,6 +294,7 @@ function normalizeDesktopSettingsDocument(
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
     mainWindowBounds,
     mainWindowMaximized: mainWindowBounds !== null && parsed.mainWindowMaximized === true,
+    ...(windowSession.length > 0 ? { windowSession } : {}),
     serverExposureMode:
       parsed.serverExposureMode === "network-accessible" ? "network-accessible" : "local-only",
     tailscaleServeEnabled: parsed.tailscaleServeEnabled === true,
@@ -261,6 +327,19 @@ function toDesktopSettingsDocument(
   }
   if (settings.mainWindowMaximized) {
     document.mainWindowMaximized = true;
+  }
+  if (settings.windowSession && settings.windowSession.length > 0) {
+    document.windowSession = settings.windowSession.map((entry) => ({
+      mode: entry.mode,
+      bounds: entry.bounds,
+      ...(entry.isMaximized ? { isMaximized: true } : {}),
+      ...(entry.alwaysOnTop ? { alwaysOnTop: true } : {}),
+      ...(entry.routePath !== "/" ? { routePath: entry.routePath } : {}),
+      ...(entry.projectScopeKeys.length > 0
+        ? { projectScopeKeys: [...entry.projectScopeKeys] }
+        : {}),
+      ...(entry.customGroupId !== null ? { customGroupId: entry.customGroupId } : {}),
+    }));
   }
   if (settings.serverExposureMode !== defaults.serverExposureMode) {
     document.serverExposureMode = settings.serverExposureMode;
@@ -316,6 +395,39 @@ function setMainWindowBounds(
         mainWindowBounds: bounds,
         mainWindowMaximized: isMaximized,
       };
+}
+
+function savedWindowEqual(left: DesktopSavedWindowState, right: DesktopSavedWindowState): boolean {
+  return (
+    left.mode === right.mode &&
+    desktopWindowBoundsEquivalence(left.bounds, right.bounds) &&
+    left.isMaximized === right.isMaximized &&
+    left.alwaysOnTop === right.alwaysOnTop &&
+    left.routePath === right.routePath &&
+    left.customGroupId === right.customGroupId &&
+    left.projectScopeKeys.length === right.projectScopeKeys.length &&
+    left.projectScopeKeys.every((k, idx) => k === right.projectScopeKeys[idx])
+  );
+}
+
+function setWindowSession(
+  settings: DesktopSettings,
+  windows: ReadonlyArray<DesktopSavedWindowState>,
+): DesktopSettings {
+  const existing = settings.windowSession ?? [];
+  if (
+    existing.length === windows.length &&
+    existing.every((entry, idx) => savedWindowEqual(entry, windows[idx]!))
+  ) {
+    return settings;
+  }
+  const { windowSession: _previous, ...rest } = settings;
+  return windows.length > 0
+    ? {
+        ...rest,
+        windowSession: [...windows],
+      }
+    : rest;
 }
 
 function setTailscaleServe(
@@ -562,6 +674,10 @@ export const make = Effect.gen(function* () {
         return yield* persist((settings) => setMainWindowBounds(settings, bounds, isMaximized));
       },
     ),
+    setWindowSession: Effect.fn("desktop.settings.setWindowSession")(function* (windows) {
+      yield* Effect.annotateCurrentSpan({ count: windows.length });
+      return yield* persist((settings) => setWindowSession(settings, windows));
+    }),
     setServerExposureMode: Effect.fn("desktop.settings.setServerExposureMode")(function* (mode) {
       yield* Effect.annotateCurrentSpan({ mode });
 
@@ -635,6 +751,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
             return update((settings) => setMainWindowBounds(settings, bounds, isMaximized));
           },
         ),
+        setWindowSession: Effect.fn("DesktopAppSettings.setWindowSession")(function (windows) {
+          return update((settings) => setWindowSession(settings, windows));
+        }),
         setServerExposureMode: Effect.fn("DesktopAppSettings.setServerExposureMode")(
           function (mode) {
             return update((settings) => setServerExposureMode(settings, mode));

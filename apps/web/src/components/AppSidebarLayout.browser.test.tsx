@@ -27,6 +27,7 @@ vi.mock(import("../state/server"), async (original) => {
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+import { useWindowSessionStore } from "../windowSession";
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {
@@ -150,5 +151,45 @@ describe("panel animations across a navigation", () => {
     using suppressed = recordChanges(output, () => output.textContent);
     await screen.rerender(<SuppressionProbe navigationKey="/b" animated={false} />);
     expect(suppressed.seen).toEqual([]);
+  });
+});
+
+describe("focused thread window layout", () => {
+  it("starts with sidebar collapsed, enters compact copilot mode under 480px, and expands when promoted to workspace", async () => {
+    const initialState = useWindowSessionStore.getState();
+    using _restore = {
+      [Symbol.dispose]: () => useWindowSessionStore.setState(initialState),
+    };
+
+    useWindowSessionStore.setState({
+      windowId: "win-focused",
+      isPrimary: false,
+      mode: "focused",
+      alwaysOnTop: true,
+    });
+    await page.viewport(560, 720);
+
+    await using screen = await render(
+      <AppSidebarLayout>
+        <p>Focused thread content</p>
+      </AppSidebarLayout>,
+    );
+    const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+    expect(wrapper.getAttribute("data-window-mode")).toBe("focused");
+    expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed");
+    expect(wrapper.getAttribute("data-window-compact")).toBe("false");
+
+    await page.viewport(420, 680);
+    await vi.waitFor(() => expect(wrapper.getAttribute("data-window-compact")).toBe("true"));
+
+    await page.viewport(1100, 760);
+    await act(() => {
+      useWindowSessionStore.setState({ mode: "workspace" });
+    });
+    await vi.waitFor(() => {
+      expect(wrapper.getAttribute("data-window-mode")).toBe("workspace");
+      expect(wrapper.getAttribute("data-sidebar-state")).toBe("expanded");
+      expect(wrapper.getAttribute("data-window-compact")).toBe("false");
+    });
   });
 });
