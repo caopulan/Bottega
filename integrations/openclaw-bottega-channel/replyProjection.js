@@ -102,3 +102,33 @@ export function discussionAttachments(payload) {
   }
   return result;
 }
+
+const defaultTurnError =
+  "The Agent could not complete the Bottega turn. Check model authentication and session state in OpenClaw.";
+const genericExternalFailure = "Your request couldn't be completed.";
+
+function normalizeTurnError(value) {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/\s+/gu, " ")
+    .trim()
+    .replace(/^⚠️\s*/u, "")
+    .trim()
+    .slice(0, 1000)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+}
+
+export function discussionTurnError(entry, deliveryId, errorPayloads = []) {
+  const sameRun =
+    typeof deliveryId === "string" &&
+    deliveryId.length > 0 &&
+    (entry?.lastRunId === deliveryId ||
+      (!entry?.lastRunId && entry?.activeWriterRunId === deliveryId));
+  const runError = sameRun ? normalizeTurnError(entry?.lastRunError) : "";
+  if (runError && runError !== genericExternalFailure) return runError;
+  for (let index = errorPayloads.length - 1; index >= 0; index--) {
+    const detail = normalizeTurnError(errorPayloads[index]);
+    if (detail && detail !== genericExternalFailure) return detail;
+  }
+  return runError || defaultTurnError;
+}

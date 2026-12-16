@@ -244,6 +244,12 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       sessionKey: `agent:main:t3:group:${chat.roomId}`,
       sessionId: expect.any(String),
     });
+    if (!evaluationModel) {
+      expect(reply.error).toEqual(expect.stringMatching(/model|api key|auth|sign in|login/i));
+      expect(reply.error).not.toBe(
+        "The Agent could not complete the Bottega turn. Check model authentication and session state in OpenClaw.",
+      );
+    }
   });
   it("fences a stopped room delivery across retries and rejects malformed media before dispatch", async () => {
     const target = { roomId: "c".repeat(64), deliveryId: "d".repeat(64), agentId: "main" };

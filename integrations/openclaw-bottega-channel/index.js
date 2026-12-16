@@ -1,4 +1,8 @@
-import { discussionPreview, discussionAttachments } from "./replyProjection.js";
+import {
+  discussionAttachments,
+  discussionPreview,
+  discussionTurnError,
+} from "./replyProjection.js";
 import { injectBotOrigin } from "./botOriginHook.js";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -317,6 +321,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     extra: { GroupSubject: input.title },
   });
   const parts = [];
+  const errors = [];
   const attachments = new Map();
   let preview = "";
   let terminalOutcome;
@@ -330,6 +335,10 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     ctxPayload,
     delivery: {
       deliver: async (payload) => {
+        if (payload.isError === true) {
+          if (typeof payload.text === "string" && payload.text.trim()) errors.push(payload.text);
+          return;
+        }
         if (typeof payload.text === "string" && payload.text.trim()) parts.push(payload.text);
         for (const part of discussionAttachments(payload))
           if (attachments.size < 32) attachments.set(part.reference.url, part);
@@ -369,7 +378,9 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     agentId: input.agentId,
     sessionKey,
   });
-  const completed = terminalOutcome === "completed";
+  const completed =
+    terminalOutcome === "completed" &&
+    (parts.length > 0 || attachments.size > 0 || errors.length === 0);
   return {
     policy,
     agentId: input.agentId,
@@ -377,9 +388,7 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     sessionId: entry?.sessionId ?? null,
     ...(completed ? parseText(parts.join("\n"), input.workerLinked) : { text: "", proposal: null }),
     ...(completed && attachments.size && { attachments: [...attachments.values()] }),
-    error: completed
-      ? null
-      : "The Agent could not complete the Bottega turn. Check model authentication and session state in OpenClaw.",
+    error: completed ? null : discussionTurnError(entry, input.deliveryId, errors),
   };
 }
 
