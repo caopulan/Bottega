@@ -794,26 +794,43 @@ export const layer = Layer.effect(
         let resolvedTarget = input.target;
         let title = "";
         let iconDataUrl: string | undefined;
+        let reusableCatalog: Awaited<ReturnType<typeof host.catalog>> extends never
+          ? never
+          : Effect.Success<ReturnType<typeof host.catalog>> | null = null;
 
         if (resolvedTarget.kind === "app") {
           let appId = resolvedTarget.appId;
           let appName = resolvedTarget.appName ?? appId;
 
-          const preCatalog = yield* host.catalog({
-            includeInstalled: true,
-            includeIcons: true,
-          });
-          const matchedApp =
-            preCatalog.apps.find(
+          const findMatchingApp = (apps: Effect.Success<ReturnType<typeof host.catalog>>["apps"]) =>
+            apps.find(
               (a) =>
                 a.appId.toLowerCase() === appId.toLowerCase() ||
                 a.name.toLowerCase() === appId.toLowerCase(),
             ) ??
-            preCatalog.apps.find(
+            apps.find(
               (a) =>
                 a.name.toLowerCase().includes(appId.toLowerCase()) ||
                 a.appId.toLowerCase().includes(appId.toLowerCase()),
             );
+
+          const runningCatalog = yield* host.catalog({
+            query: appId,
+            includeInstalled: false,
+            includeIcons: true,
+          });
+          reusableCatalog = runningCatalog;
+          let matchedApp = findMatchingApp(runningCatalog.apps);
+
+          if (!matchedApp) {
+            const installedCatalog = yield* host.catalog({
+              query: appId,
+              includeInstalled: true,
+              includeIcons: true,
+            });
+            matchedApp = findMatchingApp(installedCatalog.apps);
+          }
+
           if (matchedApp) {
             appId = matchedApp.appId;
             appName = matchedApp.name;
@@ -835,6 +852,7 @@ export const layer = Layer.effect(
             if (launched._tag === "Some") {
               appId = launched.value.appId;
               appName = launched.value.name;
+              reusableCatalog = null;
             }
           }
           resolvedTarget = { kind: "app", appId, appName };
@@ -866,10 +884,13 @@ export const layer = Layer.effect(
           }
         }
 
-        const latestCatalog = yield* host.catalog({
-          includeInstalled: false,
-          includeIcons: iconDataUrl === undefined,
-        });
+        const latestCatalog =
+          reusableCatalog ??
+          (yield* host.catalog({
+            ...(resolvedTarget.kind === "app" ? { query: resolvedTarget.appId } : {}),
+            includeInstalled: false,
+            includeIcons: iconDataUrl === undefined,
+          }));
         cachedPermissions = latestCatalog.permissions;
 
         let windows: RemoteSurfaceWindowSummary[] = [];

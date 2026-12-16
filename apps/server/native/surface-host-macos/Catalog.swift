@@ -40,15 +40,26 @@ enum SurfaceCatalogService {
         }
     }
 
-    static func iconDataUrl(forPath path: String) -> String? {
+    private static func isSafeLocalAppDirectory(_ path: String) -> Bool {
+        var st = Darwin.stat()
+        guard Darwin.lstat(path, &st) == 0 else { return false }
+        if (st.st_mode & S_IFMT) == S_IFLNK {
+            return false
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else { return false }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        let values = try? url.resourceValues(forKeys: [.volumeIsLocalKey])
+        return values?.volumeIsLocal ?? true
+    }
+
+    static func encodeIconImage(_ image: NSImage, cacheKey: String) -> String? {
         iconLock.lock()
-        if let cached = iconCache[path] {
+        if let cached = iconCache[cacheKey] {
             iconLock.unlock()
             return cached
         }
         iconLock.unlock()
 
-        let image = NSWorkspace.shared.icon(forFile: path)
         let targetSize = NSSize(width: 64, height: 64)
         let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil,
@@ -71,10 +82,35 @@ enum SurfaceCatalogService {
         let url = "data:image/png;base64," + png.base64EncodedString()
 
         iconLock.lock()
-        if iconCache.count > 256 { iconCache.removeAll() }
-        iconCache[path] = url
+        if iconCache.count > 384 { iconCache.removeAll() }
+        iconCache[cacheKey] = url
         iconLock.unlock()
         return url
+    }
+
+    static func bundleIconDataUrl(bundle: Bundle, path: String) -> String? {
+        iconLock.lock()
+        if let cached = iconCache[path] {
+            iconLock.unlock()
+            return cached
+        }
+        iconLock.unlock()
+
+        let rawIcon = (bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String)
+            ?? (bundle.object(forInfoDictionaryKey: "CFBundleIconName") as? String)
+        if let rawIcon, !rawIcon.isEmpty {
+            let candidates = rawIcon.hasSuffix(".icns") ? [rawIcon] : ["\(rawIcon).icns", rawIcon]
+            for candidate in candidates {
+                let iconPath = (bundle.bundlePath as NSString)
+                    .appendingPathComponent("Contents/Resources")
+                    .appending("/\(candidate)")
+                if FileManager.default.fileExists(atPath: iconPath),
+                   let img = NSImage(contentsOfFile: iconPath) {
+                    return encodeIconImage(img, cacheKey: path)
+                }
+            }
+        }
+        return nil
     }
 
     static func scaleFactor(for rect: CGRect) -> Double {
@@ -152,7 +188,7 @@ enum SurfaceCatalogService {
                 continue
             }
             let bundlePath = app.bundleURL?.path
-            let icon = (includeIcons && bundlePath != nil) ? iconDataUrl(forPath: bundlePath!) : nil
+            let icon = (includeIcons && app.icon != nil) ? encodeIconImage(app.icon!, cacheKey: "run:\(appId)") : nil
             appsMap[appId] = HostAppSummary(
                 appId: appId,
                 name: name,
@@ -170,11 +206,12 @@ enum SurfaceCatalogService {
                 "/System/Applications",
                 FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
             ]
-            for dir in dirs {
+            var renderedInstalledIcons = 0
+            for dir in dirs where isSafeLocalAppDirectory(dir) {
                 guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { continue }
                 for entry in entries where entry.hasSuffix(".app") {
                     let fullPath = (dir as NSString).appendingPathComponent(entry)
-                    guard let bundle = Bundle(path: fullPath) else { continue }
+                    guard isSafeLocalAppDirectory(fullPath), let bundle = Bundle(path: fullPath) else { continue }
                     let appId = bundle.bundleIdentifier ?? fullPath
                     if appId == selfBundleId || appsMap[appId] != nil { continue }
                     let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
@@ -183,7 +220,11 @@ enum SurfaceCatalogService {
                     if !lowerQuery.isEmpty && !"\(name) \(appId)".lowercased().contains(lowerQuery) {
                         continue
                     }
-                    let icon = includeIcons ? iconDataUrl(forPath: fullPath) : nil
+                    var icon: String? = nil
+                    if includeIcons && renderedInstalledIcons < 60 {
+                        icon = bundleIconDataUrl(bundle: bundle, path: fullPath)
+                        if icon != nil { renderedInstalledIcons += 1 }
+                    }
                     appsMap[appId] = HostAppSummary(
                         appId: appId,
                         name: name,
