@@ -985,6 +985,7 @@ function mergeToolResults(
         : row.fullSourceId;
     rows[call.index] = {
       ...row,
+      ...(resultRow.id !== row.id ? { mergedResultId: resultRow.id } : {}),
       ...(mergedTruncated ? { truncated: true } : {}),
       ...(fullSourceId ? { fullSourceId } : {}),
       text: clip([...new Set([...call.details, ...result.details])].join("\n"), mergedLimit),

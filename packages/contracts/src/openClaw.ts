@@ -418,6 +418,7 @@ export const OpenClawChatMessage = Schema.Struct({
   id: Schema.String,
   sourceMessageId: Optional(Key),
   fullSourceId: Optional(Key),
+  mergedResultId: Optional(Schema.String),
   truncated: Optional(Schema.Boolean),
   stopped: Optional(Schema.Boolean),
   replyPreview: Optional(Schema.String),

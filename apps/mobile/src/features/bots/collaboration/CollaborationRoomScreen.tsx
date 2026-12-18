@@ -823,19 +823,26 @@ export function CollaborationRoomChatView(props: {
     ? presentCollaborationRoom(snapshot, historyState, optimisticSends)
     : null;
   const shown = presented?.snapshot ?? null;
-  const acknowledgedKey = presented?.acknowledgedRequestIds.join("\n") ?? "";
+  const acknowledgedIds = presented?.acknowledgedRequestIds ?? [];
+  if (acknowledgedIds.length > 0) {
+    const acknowledgedSet = new Set(acknowledgedIds);
+    const remaining = optimisticSends.filter((item) => !acknowledgedSet.has(item.requestId));
+    if (remaining.length !== optimisticSends.length) {
+      setOptimisticSends(remaining);
+    }
+  }
+  const activeOptimisticKey = optimisticSends.map((item) => item.requestId).join("\n");
 
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release staged upload holds once the room snapshot echoes the sent message
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release staged upload holds once their optimistic send is pruned
   useEffect(() => {
-    if (!acknowledgedKey) return;
-    for (const id of acknowledgedKey.split("\n")) {
-      const held = attachmentReleasesRef.current[id];
-      if (held) {
+    const activeIds = new Set(activeOptimisticKey ? activeOptimisticKey.split("\n") : []);
+    for (const [id, held] of Object.entries(attachmentReleasesRef.current)) {
+      if (!activeIds.has(id)) {
         held.release();
         delete attachmentReleasesRef.current[id];
       }
     }
-  }, [acknowledgedKey]);
+  }, [activeOptimisticKey]);
 
   const [replyFocus, setReplyFocus] = useState<string | null>(null);
   const [replyStatus, setReplyStatus] = useState<string | null>(null);
@@ -888,6 +895,7 @@ export function CollaborationRoomChatView(props: {
     }
     if (outcome.status === "loaded") {
       if (outcome.state !== historyRef.current) {
+        scroll.markHistoryPrepend();
         historyRef.current = outcome.state;
         setHistoryState(outcome.state);
       }
@@ -957,6 +965,7 @@ export function CollaborationRoomChatView(props: {
     }
     if (outcome.status === "cancelled") return;
     if (outcome.state !== historyRef.current) {
+      scroll.markHistoryPrepend();
       historyRef.current = outcome.state;
       setHistoryState(outcome.state);
     }

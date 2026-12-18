@@ -886,7 +886,7 @@ export function presentCollaborationRoom(
         message.ordinal > entry.baselineMaxOrdinal &&
         !claimedMessageIds.has(message.id) &&
         message.author.kind === "user" &&
-        message.text.trim() === entry.text.trim() &&
+        message.text.replace(/\r\n?/g, "\n").trim() === entry.text.replace(/\r\n?/g, "\n").trim() &&
         (message.replyToId ?? undefined) === entry.replyToId &&
         (message.uploads?.length ?? 0) === entry.attachments.length,
     );

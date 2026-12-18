@@ -47,6 +47,7 @@ import {
   presentOpenClawChat,
   reduceOpenClawChat,
   selectOpenClawSessionPage,
+  type OpenClawHistoryState,
   type OpenClawOptimisticSend,
 } from "./openClawChat.ts";
 import { nextSidebarHistoryLimit } from "./state/sidebarPresentation.ts";
@@ -1330,4 +1331,190 @@ it("summarizes semantic work counts, computes bounded inline diffs, measures tur
   expect(openClawRelativeFileLink("https://github.com/org/repo/pull/1")).toBeNull();
   expect(openClawRelativeFileLink("/etc/passwd")).toBeNull();
   expect(formatOpenClawQuotedSelection("line one\nline two\n")).toBe("> line one\n> line two\n\n");
+});
+
+it("deduplicates cross-page tool merges, ignores window-reset pages, and prevents stale optimistic or live reply duplicates", () => {
+  const env = EnvironmentId.make("env-dedup");
+  const msg = (id: string, overrides: Partial<OpenClawChatMessage> = {}): OpenClawChatMessage => ({
+    id,
+    role: "assistant",
+    at: Number(id.replace(/\D/g, "")) * 100 || 100,
+    text: `Body ${id}`,
+    ...overrides,
+  });
+
+  // Cross-page tool merge: earlier page merged m91 into m90 while live window starts at unmerged m91.
+  const prepended = prependOpenClawHistoryPage(
+    null,
+    {
+      sessionId: "s-1",
+      messages: [msg("m91:0", { role: "tool" }), msg("m92:0")],
+      earlier: "2",
+    },
+    "2",
+    {
+      sessionId: "s-1",
+      messages: [
+        msg("m89:0"),
+        msg("m90:0", { role: "tool", mergedResultId: "m91:0" }),
+        msg("m92:0"),
+      ],
+      earlier: "4",
+    },
+  );
+  expect(prepended.state?.retainedMessages.map((m) => m.id)).toEqual(["m89:0", "m90:0", "m92:0"]);
+
+  // Live overlay starting at unmerged m91:0 does not drop m90:0 or reintroduce m91:0.
+  const overlaid = overlayOpenClawLiveMessages(prepended.state!.retainedMessages, [
+    msg("m91:0", { role: "tool" }),
+    msg("m92:0"),
+    msg("m93:0"),
+  ]);
+  expect(overlaid.map((m) => m.id)).toEqual(["m89:0", "m90:0", "m92:0", "m93:0"]);
+
+  // Leading unmatched live row does not subtract j from k and drop retained history.
+  const shiftedOverlay = overlayOpenClawLiveMessages(
+    [msg("m1"), msg("m2"), msg("m3"), msg("m4")],
+    [msg("unmatched-leading"), msg("m4"), msg("m5")],
+  );
+  expect(shiftedOverlay.map((m) => m.id)).toEqual(["m1", "m2", "m3", "m4", "m5"]);
+
+  // Fallback matching by sourceMessageId prevents duplicate rows when page-local sibling ids differ.
+  const bySource = prependOpenClawHistoryPage(
+    null,
+    {
+      sessionId: "s-1",
+      messages: [msg("src-5:0", { sourceMessageId: "src-5" }), msg("src-6:0")],
+      earlier: "2",
+    },
+    "2",
+    {
+      sessionId: "s-1",
+      messages: [
+        msg("src-4:0", { sourceMessageId: "src-4" }),
+        msg("src-5:1", { sourceMessageId: "src-5" }),
+      ],
+      earlier: null,
+    },
+  );
+  expect(bySource.state?.retainedMessages.map((m) => m.id)).toEqual([
+    "src-4:0",
+    "src-5:0",
+    "src-6:0",
+  ]);
+
+  // A window-reset page containing strictly newer messages is never prepended before older history.
+  const resetPage = prependOpenClawHistoryPage(
+    {
+      sessionId: "s-1",
+      retainedMessages: [msg("m1", { at: 100 }), msg("m2", { at: 200 })],
+      earlier: "2",
+      visitedCursors: [],
+    },
+    { sessionId: "s-1", messages: [msg("m2", { at: 200 })], earlier: "2" },
+    "2",
+    {
+      sessionId: "s-1",
+      messages: [msg("m99", { at: 9900 }), msg("m100", { at: 10000 })],
+      earlier: "4",
+    },
+  );
+  expect(resetPage.added).toBe(0);
+  expect(resetPage.state?.retainedMessages.map((m) => m.id)).toEqual(["m1", "m2"]);
+  expect(resetPage.state?.earlier).toBeNull();
+
+  // Optimistic send matches in retained history even after sliding out of live.messages,
+  // and acknowledges once a persisted reply for the same runId exists even if user text changed.
+  const sentEntry: OpenClawOptimisticSend = {
+    requestId: "req-slide",
+    sessionId: "s-1",
+    kind: "message",
+    submission: {
+      kind: "send",
+      bindingId: "gw",
+      agentId: "research",
+      sessionKey: "agent:research:main",
+      sessionId: "s-1",
+      requestId: "req-slide",
+      text: "Hello\r\nworld",
+    },
+    text: "Hello\r\nworld",
+    attachments: [],
+    createdAt: 500,
+    baselineMessageIds: new Set(["m1"]),
+    baselinePendingIds: new Set(),
+    status: "sent",
+    runId: "run-slide",
+    error: null,
+    startsRun: true,
+  };
+  const slidLive: typeof OpenClawChat.Type = {
+    sessionKey: "agent:research:main",
+    sessionId: "s-1",
+    earlier: "1",
+    active: false,
+    activeRunIds: [],
+    liveReplies: [],
+    messages: [msg("m3", { role: "assistant", runId: "run-slide", text: "Done" })],
+    approvals: [],
+    questions: [],
+    outbox: [],
+    pendingInputs: [],
+  };
+  const retainedWithEcho: OpenClawHistoryState = {
+    sessionId: "s-1",
+    retainedMessages: [
+      msg("m1"),
+      msg("m2", { role: "user", text: "Hello\nworld" }),
+      msg("m3", { role: "assistant", runId: "run-slide", text: "Done" }),
+    ],
+    earlier: null,
+    visitedCursors: [],
+  };
+  const reconciledFromHistory = presentOpenClawChat(slidLive, retainedWithEcho, [sentEntry], env);
+  expect(reconciledFromHistory.acknowledgedRequestIds).toEqual(["req-slide"]);
+  expect(reconciledFromHistory.chat.messages.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+
+  // Even without retained history, a persisted assistant reply for run-slide acknowledges the sent entry.
+  const reconciledByRun = presentOpenClawChat(slidLive, null, [sentEntry], env);
+  expect(reconciledByRun.acknowledgedRequestIds).toEqual(["req-slide"]);
+  expect(reconciledByRun.chat.messages.map((m) => m.id)).toEqual(["m3"]);
+
+  // Streaming liveReply does not duplicate already-persisted assistant text for the same runId.
+  const timeline = timelineWithLiveReplies(
+    [msg("a-persisted", { role: "assistant", runId: "run-dup", text: "Final answer" })],
+    [
+      {
+        runId: "run-dup",
+        text: "Final answer",
+        activity: [{ kind: "tool", id: "t1", name: "ls" }],
+      },
+    ],
+    ["run-dup"],
+  );
+  const turns = openClawConversationTurns(timeline, "showAll", mFallback);
+  expect(turns).toHaveLength(1);
+  if (turns[0]?.kind === "bot-turn") {
+    const messageSegments = turns[0].turn.segments.filter((s) => s.kind === "message");
+    expect(messageSegments).toHaveLength(1);
+    expect(messageSegments[0]?.message.id).toBe("a-persisted");
+    expect(turns[0].turn.streamingMessage?.liveTool).toBe("ls");
+  }
+
+  // Runless historical bot turn keeps its id anchored to primaryMessage.id when earlier rows prepend.
+  const beforePrepend = openClawConversationTurns(
+    [msg("legacy-2", { role: "assistant", text: "Second" })],
+    "showAll",
+    mFallback,
+  );
+  const afterPrepend = openClawConversationTurns(
+    [
+      msg("legacy-1", { role: "assistant", text: "First" }),
+      msg("legacy-2", { role: "assistant", text: "Second" }),
+    ],
+    "showAll",
+    mFallback,
+  );
+  expect(beforePrepend[0]?.kind === "bot-turn" && beforePrepend[0].turn.id).toBe("legacy-2");
+  expect(afterPrepend[0]?.kind === "bot-turn" && afterPrepend[0].turn.id).toBe("legacy-2");
 });

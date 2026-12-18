@@ -517,7 +517,7 @@ describe("collaboration client helpers", () => {
       delivery: { status: "sending" },
     });
 
-    // Reconciles once the new message arrives at ordinal 2 > baselineMaxOrdinal.
+    // Reconciles once the new message arrives at ordinal 2 > baselineMaxOrdinal (including CRLF normalization).
     const echoed = presentCollaborationRoom(
       {
         ...snapshot,
@@ -530,13 +530,13 @@ describe("collaboration client helpers", () => {
             at: 205,
             author: { kind: "user" as const, name: "You" },
             kind: "chat" as const,
-            text: "Ping",
+            text: "Ping\nline 2",
             mentions: ["m1"],
           },
         ],
       },
       null,
-      [send],
+      [{ ...send, text: "Ping\r\nline 2" }],
     );
     expect(echoed.acknowledgedRequestIds).toEqual(["req-room-1"]);
     expect(echoed.snapshot.messages.map((m) => m.id)).toEqual(["m-1", "m-2"]);

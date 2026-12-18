@@ -73,6 +73,8 @@ const History = Schema.Struct({
   ...InputReceipts.fields,
   ...GatewayTranscript.fields,
   nextOffset: integer,
+  olderCursor: text,
+  windowReset: flag,
   hasMore: flag,
   sessionInfo: Schema.optional(
     Schema.Struct({
@@ -317,11 +319,23 @@ export function readRecordedHistory(value: unknown) {
   const page = read(RecordedHistory, value);
   return { messages: projectOpenClawTranscript(page, 16_384), nextCursor: page.nextCursor ?? null };
 }
-function pageOffset(cursor?: string) {
-  if (cursor === undefined) return 0;
-  const offset = Number(cursor);
-  if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(offset)) throw invalid("invalid");
-  return offset;
+type HistoryPageCursor =
+  | { readonly kind: "latest" }
+  | { readonly kind: "offset"; readonly offset: number }
+  | { readonly kind: "cursor"; readonly cursor: string };
+
+const HISTORY_CURSOR_PREFIX = "cursor:";
+
+function parseHistoryCursor(before?: string): HistoryPageCursor {
+  if (before === undefined) return { kind: "latest" };
+  if (before.startsWith(HISTORY_CURSOR_PREFIX)) {
+    const cursor = before.slice(HISTORY_CURSOR_PREFIX.length).trim();
+    if (!cursor || cursor.length > 1024) throw invalid("invalid");
+    return { kind: "cursor", cursor };
+  }
+  const offset = Number(before);
+  if (!/^\d+$/.test(before) || !Number.isSafeInteger(offset)) throw invalid("invalid");
+  return { kind: "offset", offset };
 }
 function ifGranted<T>(
   permissions: readonly string[],
@@ -424,7 +438,12 @@ export function makeConversations(
       hasMore: false,
     };
   }
-  async function observe(target: Target, limit: number, offset = 0, inputRunId?: string) {
+  async function observe(
+    target: Target,
+    limit: number,
+    cursor: HistoryPageCursor = { kind: "latest" },
+    inputRunId?: string,
+  ) {
     scopedKey(target.agentId, target.sessionKey);
     const history = read(
       History,
@@ -432,7 +451,11 @@ export function makeConversations(
         agentId: target.agentId,
         sessionKey: target.sessionKey,
         limit,
-        ...(offset ? { offset } : {}),
+        ...(cursor.kind === "cursor"
+          ? { cursor: cursor.cursor }
+          : cursor.kind === "offset" && cursor.offset > 0
+            ? { offset: cursor.offset }
+            : {}),
         ...(inputRunId ? { inputRunIds: [inputRunId] } : {}),
         maxBytes: 196_608,
         maxChars: 32_000,
@@ -555,18 +578,30 @@ export function makeConversations(
     includePending = true,
   ): Promise<typeof OpenClawChat.Type> {
     scopedKey(input.agentId, input.sessionKey);
+    const pageCursor = parseHistoryCursor(input.before);
     const [h, p, card] = await Promise.all([
-      observe(input, input.limit ?? 60, pageOffset(input.before)),
+      observe(input, input.limit ?? 60, pageCursor),
       includePending ? pending(input) : { prompts: [], approvals: [] },
       includePending && !input.before ? progressCard(input) : Promise.resolve(undefined),
     ]);
+    const windowReset = input.before !== undefined && h.windowReset === true;
+    const olderCursor = h.olderCursor?.trim();
+    const earlier = windowReset
+      ? null
+      : olderCursor &&
+          olderCursor.length <= 1024 - HISTORY_CURSOR_PREFIX.length &&
+          h.hasMore !== false
+        ? `${HISTORY_CURSOR_PREFIX}${olderCursor}`
+        : h.hasMore && h.nextOffset != null
+          ? String(h.nextOffset)
+          : null;
     const activeRunIds = runningIds(h);
     const failureNotice = hasOpenClawFailureNotice(h.sessionInfo ?? {});
     const attachmentLimits = inputHost?.attachmentLimits?.();
     return {
       sessionKey: h.sessionKey,
       sessionId: h.sessionId ?? null,
-      messages: projectOpenClawTranscript(h),
+      messages: windowReset ? [] : projectOpenClawTranscript(h),
       activeRunIds: activeRunIds.length === 1 ? activeRunIds : [],
       active: activeRunIds.length > 0 || h.sessionInfo?.hasActiveRun === true,
       ...(card !== undefined && { progressCard: card }),
@@ -605,7 +640,7 @@ export function makeConversations(
             },
           ]
         : [],
-      earlier: h.hasMore && h.nextOffset != null ? String(h.nextOffset) : null,
+      earlier,
       questions: p.prompts.map((q) => ({
         id: q.id,
         prompts: q.questions.map((f) => ({
@@ -845,7 +880,7 @@ export function makeConversations(
         return receipt;
       }
       case "stop": {
-        const history = await observe(target, 20, 0, input.runId);
+        const history = await observe(target, 20, { kind: "latest" }, input.runId);
         const pending = history.pendingInputs;
         if (
           history.inFlightRun?.runId !== input.runId &&

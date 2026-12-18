@@ -257,3 +257,67 @@ it("loads progressCard with chat, reads full truncated messages on demand, refre
     displayName: "Branch check",
   });
 });
+
+it("prefers olderCursor for chat history pagination and suppresses reset windows on paged reads", async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const ops = makeConversations(
+    async (method, params) => {
+      if (method !== "chat.history") throw new Error(`Unexpected method ${method}`);
+      calls.push(params);
+      if (params.cursor === "cur-page-1") {
+        return {
+          sessionKey: "agent:main:main",
+          sessionId: "sess-1",
+          messages: [{ role: "user", content: "Earlier", __openclaw: { id: "m-1" } }],
+          olderCursor: "cur-page-2",
+        };
+      }
+      if (params.offset === 120) {
+        return {
+          sessionKey: "agent:main:main",
+          sessionId: "sess-1",
+          messages: [{ role: "user", content: "Newest reset", __openclaw: { id: "m-99" } }],
+          windowReset: true,
+          nextOffset: 60,
+          hasMore: true,
+        };
+      }
+      return {
+        sessionKey: "agent:main:main",
+        sessionId: "sess-1",
+        messages: [{ role: "user", content: "Latest", __openclaw: { id: "m-2" } }],
+        olderCursor: "cur-page-1",
+        nextOffset: 60,
+        hasMore: true,
+      };
+    },
+    () => [],
+  );
+
+  const initial = await ops.chat(
+    { bindingId: "b1", agentId: "main", sessionKey: "agent:main:main" },
+    false,
+  );
+  expect(initial.earlier).toBe("cursor:cur-page-1");
+
+  const earlier = await ops.chat(
+    {
+      bindingId: "b1",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      before: initial.earlier!,
+    },
+    false,
+  );
+  expect(calls[1]).toMatchObject({ cursor: "cur-page-1" });
+  expect(calls[1]).not.toHaveProperty("offset");
+  expect(earlier.earlier).toBe("cursor:cur-page-2");
+  expect(earlier.messages.map((m) => m.text)).toEqual(["Earlier"]);
+
+  const reset = await ops.chat(
+    { bindingId: "b1", agentId: "main", sessionKey: "agent:main:main", before: "120" },
+    false,
+  );
+  expect(reset.messages).toEqual([]);
+  expect(reset.earlier).toBeNull();
+});

@@ -46,18 +46,45 @@ export function useBotTranscriptScroll(options: {
   const activeScopeRef = useRef(scopeKey);
   const isDraggingRef = useRef(false);
   const hasInitializedScrollRef = useRef(false);
-  const previousLeadingIdRef = useRef<string | null>(null);
+  const pendingHistoryPrependRef = useRef(false);
   const contentInsetsRef = useRef({ top: 0, bottom: 0 });
   const scrollMetricsRef = useRef({ scrollOffset: 0, viewportSize: 0, contentSize: 0 });
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   );
   const settleFrameRef = useRef<number | null>(null);
+  const settleFollowupFrameRef = useRef<number | null>(null);
 
   const cancelSettleFrame = () => {
     if (settleFrameRef.current !== null) {
       cancelAnimationFrame(settleFrameRef.current);
       settleFrameRef.current = null;
+    }
+    if (settleFollowupFrameRef.current !== null) {
+      cancelAnimationFrame(settleFollowupFrameRef.current);
+      settleFollowupFrameRef.current = null;
+    }
+  };
+
+  const scheduleSettleFrame = () => {
+    cancelSettleFrame();
+    settleFrameRef.current = requestAnimationFrame(() => {
+      settleFrameRef.current = null;
+      settleFollowupFrameRef.current = requestAnimationFrame(() => {
+        settleFollowupFrameRef.current = null;
+        if (historyAutoLoadRef.current.phase === "settling") {
+          runAutoLoad("layout-settled");
+        }
+      });
+    });
+  };
+
+  const markHistoryPrepend = () => {
+    pendingHistoryPrependRef.current = true;
+    const metrics = scrollMetricsRef.current;
+    if (metrics.viewportSize > 0 && metrics.contentSize > metrics.viewportSize + 32) {
+      atEndRef.current = false;
+      setAtLatest(false);
     }
   };
 
@@ -106,7 +133,7 @@ export function useBotTranscriptScroll(options: {
         activeScopeRef.current = options.scopeKey;
         isDraggingRef.current = false;
         hasInitializedScrollRef.current = false;
-        previousLeadingIdRef.current = null;
+        pendingHistoryPrependRef.current = false;
         contentInsetsRef.current = { top: 0, bottom: 0 };
         scrollMetricsRef.current = { scrollOffset: 0, viewportSize: 0, contentSize: 0 };
         cancelSettleFrame();
@@ -116,13 +143,9 @@ export function useBotTranscriptScroll(options: {
       }
       runAutoLoad("sync");
       if (historyAutoLoadRef.current.phase === "settling") {
-        cancelSettleFrame();
-        settleFrameRef.current = requestAnimationFrame(() => {
-          settleFrameRef.current = null;
-          if (historyAutoLoadRef.current.phase === "settling") {
-            runAutoLoad("layout-settled");
-          }
-        });
+        if (!pendingHistoryPrependRef.current) {
+          scheduleSettleFrame();
+        }
       } else {
         cancelSettleFrame();
       }
@@ -148,12 +171,16 @@ export function useBotTranscriptScroll(options: {
     syncBoundary(scopeKey, hasData, hasMore, loadingEarlier, historyError, leadingItemId);
   }, [scopeKey, hasData, hasMore, loadingEarlier, historyError, leadingItemId]);
 
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- cancel pending settle animation frame on unmount
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- cancel pending settle animation frames on unmount
   useEffect(
     () => () => {
       if (settleFrameRef.current !== null) {
         cancelAnimationFrame(settleFrameRef.current);
         settleFrameRef.current = null;
+      }
+      if (settleFollowupFrameRef.current !== null) {
+        cancelAnimationFrame(settleFollowupFrameRef.current);
+        settleFollowupFrameRef.current = null;
       }
     },
     [],
@@ -231,30 +258,24 @@ export function useBotTranscriptScroll(options: {
 
   const onContentSizeChange = (_contentWidth: number, contentHeight: number) => {
     viewport.refresh();
+    const previousContentSize = scrollMetricsRef.current.contentSize;
     const totalHeight = contentHeight + contentInsetsRef.current.bottom;
+    const historyPrepended = pendingHistoryPrependRef.current;
+    const deltaHeight = totalHeight - previousContentSize;
     scrollMetricsRef.current = {
       ...scrollMetricsRef.current,
       contentSize: totalHeight,
+      ...(historyPrepended && deltaHeight > 0
+        ? { scrollOffset: scrollMetricsRef.current.scrollOffset + deltaHeight }
+        : {}),
     };
     if (!options.hasData) return;
 
-    const historyPrepended =
-      previousLeadingIdRef.current !== null &&
-      options.leadingItemId !== null &&
-      options.leadingItemId !== previousLeadingIdRef.current;
-    previousLeadingIdRef.current = options.leadingItemId;
-
-    if (historyAutoLoadRef.current.phase === "settling") {
-      cancelSettleFrame();
-      settleFrameRef.current = requestAnimationFrame(() => {
-        settleFrameRef.current = null;
-        if (historyAutoLoadRef.current.phase === "settling") {
-          runAutoLoad("layout-settled");
-        }
-      });
-    }
-
     if (historyPrepended) {
+      pendingHistoryPrependRef.current = false;
+      if (historyAutoLoadRef.current.phase === "settling") {
+        scheduleSettleFrame();
+      }
       if (
         atEndRef.current &&
         scrollMetricsRef.current.viewportSize > 0 &&
@@ -267,6 +288,10 @@ export function useBotTranscriptScroll(options: {
       }
       hasInitializedScrollRef.current = true;
       return;
+    }
+
+    if (historyAutoLoadRef.current.phase === "settling") {
+      scheduleSettleFrame();
     }
 
     if (
@@ -284,6 +309,7 @@ export function useBotTranscriptScroll(options: {
   };
 
   const scrollToEnd = (animated = false) => {
+    pendingHistoryPrependRef.current = false;
     atEndRef.current = true;
     setAtLatest(true);
     scrollRef.current?.scrollToEnd({ animated });
@@ -297,6 +323,7 @@ export function useBotTranscriptScroll(options: {
   return {
     atLatest,
     showScrollToEnd: options.hasData && !atLatest,
+    markHistoryPrepend,
     onLayout,
     onScrollBeginDrag,
     onScrollEndDrag,

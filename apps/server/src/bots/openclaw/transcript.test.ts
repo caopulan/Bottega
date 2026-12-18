@@ -833,6 +833,7 @@ it("projects tool categories, inline edit diffs, subagent counts, truncation fla
     truncated: true,
     sourceMessageId: "msg-call",
     fullSourceId: "msg-exec-res",
+    mergedResultId: "msg-exec-res:0",
     presentation: { kind: "tool", category: "command", command: "pnpm test" },
   });
   expect(messages[2]?.presentation).toMatchObject({

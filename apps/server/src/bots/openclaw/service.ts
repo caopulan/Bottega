@@ -150,7 +150,7 @@ const emptyDirectory: typeof OpenClawDirectory.Type = {
   scopes: [],
   agents: [],
 };
-type BoundEvent = GatewayEvent & { readonly eventSource?: symbol };
+type BoundEvent = GatewayEvent & { readonly eventSource?: symbol; readonly eventOrder?: number };
 const syncEvent: BoundEvent = { event: "t3.resync" };
 const matchesSessionAgent = (event: GatewayEvent, agentId: string) =>
   typeof event.payload === "object" &&
@@ -236,8 +236,10 @@ const make = Effect.gen(function* () {
   let active: (ActiveGateway & { readonly eventSource: symbol }) | null = null;
   let loaded = false;
   const listeners = new Set<(event: BoundEvent) => void>();
+  let nextEventOrder = 0;
   const publish = (event: BoundEvent) => {
-    for (const visit of listeners) visit(event);
+    const stamped = { ...event, eventOrder: ++nextEventOrder };
+    for (const visit of listeners) visit(stamped);
   };
   const gate = enabled.pipe(
     Effect.mapError(() => new OpenClawError({ reason: "forbidden" })),
@@ -792,6 +794,9 @@ const make = Effect.gen(function* () {
       const activitySeq = new Map<string, number>();
       const completedActivityRuns = new Set<string>();
       const nextThinkingAt = new Map<string, number>();
+      const snapshotLiveText = new Map<string, string>();
+      let snapshotWatermark = 0;
+      let snapshotCompletedAt = 0;
       const accept = (e: GatewayEvent) =>
         serverUpdate(e) ||
         (includePending && inputUpdate(e)) ||
@@ -805,6 +810,7 @@ const make = Effect.gen(function* () {
             const a = yield* selected(input.bindingId).pipe(Effect.mapError(toError));
             if (a.gateway.status().state !== "ready") {
               seq.clear();
+              snapshotLiveText.clear();
               return Option.none();
             }
             if (serverUpdate(event)) {
@@ -812,14 +818,17 @@ const make = Effect.gen(function* () {
               activitySeq.clear();
               completedActivityRuns.clear();
               nextThinkingAt.clear();
+              snapshotLiveText.clear();
             }
             if (a !== attached) {
               release?.();
               release = a.gateway.watchSession(input.agentId, input.sessionKey);
               attached = a;
             }
+            const eventOrder = event.eventOrder ?? 0;
             if (event.event === "agent") {
-              if (input.before) return Option.none();
+              if (input.before || (eventOrder > 0 && eventOrder <= snapshotWatermark))
+                return Option.none();
               const delta = readOpenClawLiveActivity(event.payload);
               if (
                 !delta ||
@@ -850,6 +859,25 @@ const make = Effect.gen(function* () {
                 )
                   return Option.none();
                 seq.set(delta.runId, delta.seq);
+                if (eventOrder > 0 && eventOrder <= snapshotWatermark) return Option.none();
+                if (eventOrder > 0 && eventOrder <= snapshotCompletedAt) {
+                  const snapText = snapshotLiveText.get(delta.runId);
+                  if (snapText !== undefined) {
+                    if (
+                      delta.replace &&
+                      snapText.length >= delta.deltaText.length &&
+                      snapText.startsWith(delta.deltaText)
+                    )
+                      return Option.none();
+                    if (
+                      !delta.replace &&
+                      delta.deltaText.length >= 4 &&
+                      snapText.endsWith(delta.deltaText)
+                    )
+                      return Option.none();
+                  }
+                }
+                snapshotLiveText.delete(delta.runId);
                 return Option.some({
                   kind: "progress",
                   runId: delta.runId,
@@ -861,6 +889,7 @@ const make = Effect.gen(function* () {
               if (delta?.state === "delta") return Option.none();
               if (delta) {
                 seq.delete(delta.runId);
+                snapshotLiveText.delete(delta.runId);
                 if (delta.state !== "status") {
                   completedActivityRuns.add(delta.runId);
                   if (completedActivityRuns.size > 64)
@@ -885,6 +914,7 @@ const make = Effect.gen(function* () {
               )
             )
               return Option.none();
+            const snapshotRequestedAt = nextEventOrder;
             const native = yield* remote(() => a.operations.chat(input, includePending));
             const withAssignments = yield* work
               .presentChat(input, native)
@@ -901,6 +931,15 @@ const make = Effect.gen(function* () {
             const activeRunIds = snapshot.activeRunIds.filter(
               (id) => !completedActivityRuns.has(id),
             );
+            const liveReplies = snapshot.liveReplies.filter(
+              (reply) => !completedActivityRuns.has(reply.runId),
+            );
+            snapshotWatermark = Math.max(snapshotWatermark, snapshotRequestedAt);
+            snapshotCompletedAt = Math.max(snapshotCompletedAt, nextEventOrder);
+            snapshotLiveText.clear();
+            for (const reply of liveReplies) {
+              if (reply.text) snapshotLiveText.set(reply.runId, reply.text);
+            }
             return Option.some({
               kind: "snapshot",
               chat: {
@@ -908,9 +947,7 @@ const make = Effect.gen(function* () {
                 activeRunIds,
                 active:
                   snapshot.active && (!snapshot.activeRunIds.length || activeRunIds.length > 0),
-                liveReplies: snapshot.liveReplies.filter(
-                  (reply) => !completedActivityRuns.has(reply.runId),
-                ),
+                liveReplies,
                 pendingInputs: includePending ? (snapshot.pendingInputs ?? []) : [],
                 outbox: waiting,
               },

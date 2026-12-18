@@ -989,8 +989,14 @@ function UserMessageRow({
   );
   const register = (node: ComponentRef<typeof View> | null) => {
     if (!node || !viewport) return;
-    viewport.message(message.id, node);
-    if (message.sourceMessageId) viewport.message(message.sourceMessageId, node);
+    const releasePrimary = viewport.message(message.id, node);
+    const releaseSource = message.sourceMessageId
+      ? viewport.message(message.sourceMessageId, node)
+      : undefined;
+    return () => {
+      releasePrimary();
+      releaseSource?.();
+    };
   };
 
   return (
@@ -1222,13 +1228,16 @@ function BotTurnRow({
 
   const register = (node: ComponentRef<typeof View> | null) => {
     if (!node || !viewport) return;
-    viewport.message(primary.id, node);
+    const releases: Array<() => void> = [viewport.message(primary.id, node)];
     for (const seg of turn.segments) {
-      if (seg.kind === "message") viewport.message(seg.message.id, node);
+      if (seg.kind === "message") releases.push(viewport.message(seg.message.id, node));
     }
     for (const id of turn.sourceMessageIds) {
-      viewport.message(id, node);
+      releases.push(viewport.message(id, node));
     }
+    return () => {
+      for (const release of releases) release();
+    };
   };
 
   return (

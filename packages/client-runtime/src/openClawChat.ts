@@ -525,21 +525,76 @@ export interface OpenClawHistoryPage {
   readonly earlier: string | null;
 }
 
+function dedupeOpenClawMessages(
+  messages: readonly OpenClawChatMessage[],
+): readonly OpenClawChatMessage[] {
+  if (messages.length <= 1) return messages;
+  const absorbed = new Set<string>();
+  for (const message of messages) {
+    if (message.mergedResultId) absorbed.add(message.mergedResultId);
+  }
+  const seen = new Set<string>();
+  let changed = false;
+  const deduped: OpenClawChatMessage[] = [];
+  for (const message of messages) {
+    if (seen.has(message.id) || absorbed.has(message.id)) {
+      changed = true;
+      continue;
+    }
+    seen.add(message.id);
+    deduped.push(message);
+  }
+  return changed ? deduped : messages;
+}
+
 export function overlayOpenClawLiveMessages(
   retained: readonly OpenClawChatMessage[],
   liveMessages: readonly OpenClawChatMessage[],
 ): readonly OpenClawChatMessage[] {
-  if (retained.length === 0) return liveMessages;
-  if (liveMessages.length === 0) return retained;
-  const retainedIndexById = new Map(retained.map((message, index) => [message.id, index]));
-  for (let j = 0; j < liveMessages.length; j++) {
-    const k = retainedIndexById.get(liveMessages[j]!.id);
-    if (k !== undefined) {
-      const prefixEnd = Math.max(0, k - j);
-      return prefixEnd === 0 ? liveMessages : [...retained.slice(0, prefixEnd), ...liveMessages];
+  if (retained.length === 0) return dedupeOpenClawMessages(liveMessages);
+  if (liveMessages.length === 0) return dedupeOpenClawMessages(retained);
+
+  const retainedIndexById = new Map<string, number>();
+  const retainedAbsorbedIndex = new Map<string, number>();
+  const retainedIndexBySourceId = new Map<string, number>();
+  for (let i = 0; i < retained.length; i++) {
+    const message = retained[i]!;
+    if (!retainedIndexById.has(message.id)) retainedIndexById.set(message.id, i);
+    if (message.mergedResultId && !retainedAbsorbedIndex.has(message.mergedResultId)) {
+      retainedAbsorbedIndex.set(message.mergedResultId, i);
+    }
+    if (message.sourceMessageId && !retainedIndexBySourceId.has(message.sourceMessageId)) {
+      retainedIndexBySourceId.set(message.sourceMessageId, i);
     }
   }
-  return [...retained, ...liveMessages];
+
+  for (let j = 0; j < liveMessages.length; j++) {
+    const liveMessage = liveMessages[j]!;
+    const k = retainedIndexById.get(liveMessage.id);
+    if (k !== undefined) {
+      if (k === 0) return dedupeOpenClawMessages(liveMessages);
+      return dedupeOpenClawMessages([...retained.slice(0, k), ...liveMessages.slice(j)]);
+    }
+    const absorbedAt = retainedAbsorbedIndex.get(liveMessage.id);
+    if (absorbedAt !== undefined) {
+      return dedupeOpenClawMessages([
+        ...retained.slice(0, absorbedAt + 1),
+        ...liveMessages.slice(j + 1),
+      ]);
+    }
+  }
+
+  for (let j = 0; j < liveMessages.length; j++) {
+    const sourceId = liveMessages[j]!.sourceMessageId;
+    if (!sourceId) continue;
+    const k = retainedIndexBySourceId.get(sourceId);
+    if (k !== undefined) {
+      if (k === 0) return dedupeOpenClawMessages(liveMessages);
+      return dedupeOpenClawMessages([...retained.slice(0, k), ...liveMessages.slice(j)]);
+    }
+  }
+
+  return dedupeOpenClawMessages([...retained, ...liveMessages]);
 }
 
 export function mergeOpenClawChatHistory(
@@ -570,13 +625,37 @@ export function prependOpenClawHistoryPage(
   const activeHistory = history?.sessionId === live.sessionId ? history : null;
   const base = overlayOpenClawLiveMessages(activeHistory?.retainedMessages ?? [], live.messages);
   const baseIds = new Set(base.map((message) => message.id));
-  const cut = page.messages.findIndex((message) => baseIds.has(message.id));
-  const prefix = cut < 0 ? page.messages : page.messages.slice(0, cut);
-  const retainedMessages = prefix.length > 0 ? [...prefix, ...base] : base;
+  const baseSourceIds = new Set(
+    base.flatMap((message) => (message.sourceMessageId ? [message.sourceMessageId] : [])),
+  );
+  const cutById = page.messages.findIndex((message) => baseIds.has(message.id));
+  const cut =
+    cutById >= 0
+      ? cutById
+      : page.messages.findIndex(
+          (message) =>
+            message.sourceMessageId !== undefined && baseSourceIds.has(message.sourceMessageId),
+        );
+  const rawPrefix = cut < 0 ? page.messages : page.messages.slice(0, cut);
+  // Guard against a Gateway window reset returning a strictly newer page as "earlier" history.
+  const newestBaseAt = base.at(-1)?.at ?? 0;
+  const oldestBaseAt = base[0]?.at ?? 0;
+  const oldestPrefixAt = rawPrefix[0]?.at ?? 0;
+  const isResetNewerPage =
+    cut < 0 &&
+    rawPrefix.length > 0 &&
+    base.length > 0 &&
+    oldestBaseAt > 0 &&
+    newestBaseAt > 0 &&
+    oldestPrefixAt > newestBaseAt;
+  const prefix = isResetNewerPage ? [] : dedupeOpenClawMessages(rawPrefix);
+  const retainedMessages = prefix.length > 0 ? dedupeOpenClawMessages([...prefix, ...base]) : base;
   const priorVisited = activeHistory?.visitedCursors ?? [];
   const visitedCursors = priorVisited.includes(cursor) ? priorVisited : [...priorVisited, cursor];
   const earlier =
-    page.earlier !== null && !visitedCursors.includes(page.earlier) ? page.earlier : null;
+    !isResetNewerPage && page.earlier !== null && !visitedCursors.includes(page.earlier)
+      ? page.earlier
+      : null;
   return {
     state: {
       sessionId: live.sessionId,
@@ -584,7 +663,7 @@ export function prependOpenClawHistoryPage(
       earlier,
       visitedCursors,
     },
-    added: prefix.length,
+    added: Math.max(0, retainedMessages.length - base.length),
   };
 }
 
@@ -716,7 +795,7 @@ export function createOpenClawOptimisticSend(input: {
 }
 
 function normalizeOpenClawMessageText(value: string): string {
-  const trimmed = value.trim();
+  const trimmed = value.replace(/\r\n?/g, "\n").trim();
   return trimmed.length <= 32_000 ? trimmed : trimmed.slice(0, 31_999) + "…";
 }
 
@@ -734,24 +813,45 @@ function openClawMessageHasMedia(message: OpenClawChatMessage): boolean {
   );
 }
 
+function isMediaPlaceholderBody(text: string): boolean {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return (
+    lines.length > 0 &&
+    lines.every((line) => /^\[(?:Image|Audio|Video|File)(?:: [^\]]+)?\]$/u.test(line))
+  );
+}
+
 function openClawOptimisticMessageMatches(
   candidate: OpenClawChatMessage,
   entry: OpenClawOptimisticSend,
 ): boolean {
-  if (candidate.role !== "user" || candidate.origin || candidate.source) return false;
+  if (candidate.role !== "user" || candidate.source) return false;
   if (entry.runId !== null && candidate.runId !== undefined && candidate.runId === entry.runId) {
     return true;
+  }
+  if (
+    candidate.origin &&
+    !(candidate.origin.kind === "t3-session" && candidate.origin.via === "user")
+  ) {
+    return false;
   }
   if (entry.reply && candidate.replyToId && candidate.replyToId !== entry.reply.id) {
     return false;
   }
   const expectedText = normalizeOpenClawMessageText(entry.text);
   const actualText = normalizeOpenClawMessageText(openClawUserMessageBody(candidate));
-  if (expectedText !== actualText) return false;
   if (!expectedText && entry.attachments.length > 0) {
-    return openClawMessageHasMedia(candidate);
+    return openClawMessageHasMedia(candidate) || isMediaPlaceholderBody(actualText);
   }
-  return true;
+  if (expectedText === actualText) return true;
+  if (entry.attachments.length > 0 && actualText.startsWith(expectedText)) {
+    const trailing = actualText.slice(expectedText.length).trim();
+    if (trailing && isMediaPlaceholderBody(trailing)) return true;
+  }
+  return false;
 }
 
 export interface PresentedOpenClawChat {
@@ -785,7 +885,7 @@ export function presentOpenClawChat(
   let optimisticRun: { readonly runId: string; readonly startedAt: number } | null = null;
 
   const findMatchingLiveMessage = (entry: OpenClawOptimisticSend) => {
-    const match = live.messages.find(
+    const match = merged.messages.find(
       (message) =>
         !entry.baselineMessageIds.has(message.id) &&
         !claimedMessageIds.has(message.id) &&
@@ -855,10 +955,20 @@ export function presentOpenClawChat(
       continue;
     }
 
+    const runAlreadyPersisted =
+      entry.runId !== null &&
+      merged.messages.some((m) => m.runId === entry.runId && m.role !== "user");
     const matched = findMatchingLiveMessage(entry);
-    if (matched !== null) {
-      acknowledgedRequestIds.push(entry.requestId);
-      if (entry.startsRun && entry.status === "sending" && optimisticRun === null) {
+    if (matched !== null || (entry.status === "sent" && runAlreadyPersisted)) {
+      const needsSyntheticWorking =
+        matched !== null &&
+        entry.startsRun &&
+        entry.status === "sending" &&
+        live.activeRunIds.length === 0 &&
+        live.liveReplies.length === 0;
+      if (!needsSyntheticWorking) {
+        acknowledgedRequestIds.push(entry.requestId);
+      } else if (optimisticRun === null) {
         optimisticRun = {
           runId: entry.runId ?? `optimistic-run:${entry.requestId}`,
           startedAt: entry.createdAt,
@@ -890,9 +1000,6 @@ export function presentOpenClawChat(
     });
 
     if (entry.startsRun && entry.status !== "failed" && optimisticRun === null) {
-      const runAlreadyPersisted =
-        entry.runId !== null &&
-        live.messages.some((m) => m.runId === entry.runId && m.role !== "user");
       if (!runAlreadyPersisted) {
         optimisticRun = {
           runId: entry.runId ?? `optimistic-run:${entry.requestId}`,

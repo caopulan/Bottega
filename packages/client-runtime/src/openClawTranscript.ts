@@ -301,6 +301,18 @@ export function timelineWithLiveReplies(
   const live = replies?.find((reply) => reply.runId === runId);
   const tool = live?.activity?.findLast((entry) => entry.kind === "tool");
   const thinking = live?.activity?.findLast((entry) => entry.kind === "thinking");
+  const rawLiveText = live?.text ?? "";
+  const trimmedLiveText = rawLiveText.trim();
+  const lastPersistedRunMessage = trimmedLiveText
+    ? messages.findLast(
+        (message) =>
+          message.runId === runId &&
+          message.role === "assistant" &&
+          (!message.presentation || message.presentation.kind === "content"),
+      )
+    : undefined;
+  const duplicatedLiveText =
+    trimmedLiveText.length > 0 && lastPersistedRunMessage?.text.trim() === trimmedLiveText;
   return [
     ...messages,
     {
@@ -308,7 +320,7 @@ export function timelineWithLiveReplies(
       runId,
       role: "assistant",
       at: 0,
-      text: live?.text ?? "",
+      text: duplicatedLiveText ? "" : rawLiveText,
       ...(live?.startedAt != null && { startedAt: live.startedAt }),
       ...(tool?.name && { liveTool: tool.name }),
       ...(thinking?.text && { thinking: thinking.text }),
@@ -935,6 +947,12 @@ export function openClawConversationTurns(
   const flush = () => {
     if (!active) return;
     if (active.segments.length > 0 || active.streamingMessage || active.stopped) {
+      const baseId = active.runId
+        ? `${active.participantId ?? "bot"}:run:${active.runId}`
+        : active.primaryMessage.id;
+      const seenCount = usedTurnIds.get(baseId) ?? 0;
+      usedTurnIds.set(baseId, seenCount + 1);
+      const id = seenCount === 0 ? baseId : `${baseId}:${seenCount}`;
       const elapsed =
         !active.streamingMessage &&
         active.startedAt !== undefined &&
@@ -947,7 +965,7 @@ export function openClawConversationTurns(
       const { startedAt: _startedAt, latestAt: _latestAt, ...rest } = active;
       items.push({
         kind: "bot-turn",
-        turn: { ...rest, durationMs },
+        turn: { ...rest, id, durationMs },
       });
     }
     active = null;
@@ -999,11 +1017,6 @@ export function openClawConversationTurns(
       flush();
     }
     if (!active) {
-      const baseId = message.runId
-        ? `${message.participantId ?? "bot"}:run:${message.runId}`
-        : message.id;
-      const seenCount = usedTurnIds.get(baseId) ?? 0;
-      usedTurnIds.set(baseId, seenCount + 1);
       const initialStart =
         precedingUserAt ??
         (message.startedAt && message.startedAt > 0
@@ -1013,7 +1026,7 @@ export function openClawConversationTurns(
             : undefined);
       precedingUserAt = undefined;
       active = {
-        id: seenCount === 0 ? baseId : `${baseId}:${seenCount}`,
+        id: message.id,
         runId: message.runId,
         participantId: message.participantId,
         authorAgentId: message.authorAgentId,

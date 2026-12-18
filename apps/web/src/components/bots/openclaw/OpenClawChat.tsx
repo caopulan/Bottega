@@ -497,19 +497,26 @@ export function OpenClawChatView(
     ? presentOpenClawChat(live.data, historyState, optimisticSends, env)
     : null;
   const chat = presented?.chat ?? null;
-  const acknowledgedKey = presented?.acknowledgedRequestIds.join("\n") ?? "";
+  const acknowledgedIds = presented?.acknowledgedRequestIds ?? [];
+  if (acknowledgedIds.length > 0) {
+    const acknowledgedSet = new Set(acknowledgedIds);
+    const remaining = optimisticSends.filter((item) => !acknowledgedSet.has(item.requestId));
+    if (remaining.length !== optimisticSends.length) {
+      setOptimisticSends(remaining);
+    }
+  }
+  const activeOptimisticKey = optimisticSends.map((item) => item.requestId).join("\n");
 
-  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release uploaded attachment holds once the server snapshot echoes the optimistic message
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- release uploaded attachment holds once their optimistic send is pruned
   useEffect(() => {
-    if (!acknowledgedKey) return;
-    for (const id of acknowledgedKey.split("\n")) {
-      const held = attachmentReleasesRef.current[id];
-      if (held) {
+    const activeIds = new Set(activeOptimisticKey ? activeOptimisticKey.split("\n") : []);
+    for (const [id, held] of Object.entries(attachmentReleasesRef.current)) {
+      if (!activeIds.has(id)) {
         held.release();
         delete attachmentReleasesRef.current[id];
       }
     }
-  }, [acknowledgedKey]);
+  }, [activeOptimisticKey]);
 
   const readHistoryPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
     reportFailure: false,
