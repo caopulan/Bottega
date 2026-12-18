@@ -101,6 +101,8 @@ export function useBotTranscriptScroll(options: {
     });
     historyAutoLoadRef.current = next.state;
     if (next.effect?.type === "load" && next.effect.target.kind === "top") {
+      followingRef.current = false;
+      setAtLatest(false);
       options.onLoadEarlier();
     }
   };
@@ -161,11 +163,10 @@ export function useBotTranscriptScroll(options: {
       }
       historyAutoLoadRef.current = INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE;
     }
-    const leadingChanged = lastLayoutLeadingIdRef.current !== leadingItemId;
     lastLayoutLeadingIdRef.current = leadingItemId;
     const scrollEl = scrollRef.current;
     if (!scrollEl) return;
-    if (prependAnchorRef.current !== null && leadingChanged) {
+    if (prependAnchorRef.current !== null && !loadingEarlier) {
       const anchor = prependAnchorRef.current;
       prependAnchorRef.current = null;
       const anchorNode = anchor.id
@@ -193,7 +194,7 @@ export function useBotTranscriptScroll(options: {
       lastScrollTopRef.current = scrollEl.scrollTop;
       initializedRef.current = true;
     }
-  }, [scrollRef, scopeKey, hasData, leadingItemId]);
+  }, [scrollRef, scopeKey, hasData, leadingItemId, loadingEarlier]);
 
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- keep the live transcript pinned to its tail while the reader follows it
   useLayoutEffect(() => {

@@ -87,6 +87,8 @@ export function useBotTranscriptScroll(options: {
     });
     historyAutoLoadRef.current = next.state;
     if (next.effect?.type === "load" && next.effect.target.kind === "top") {
+      atEndRef.current = false;
+      setAtLatest(false);
       options.onLoadEarlier();
     }
   };
@@ -159,15 +161,23 @@ export function useBotTranscriptScroll(options: {
 
   const onLayout = (event: LayoutChangeEvent) => {
     viewport.refresh();
+    const viewportSize = Math.max(
+      0,
+      event.nativeEvent.layout.height - contentInsetsRef.current.top,
+    );
     scrollMetricsRef.current = {
       ...scrollMetricsRef.current,
-      viewportSize: Math.max(0, event.nativeEvent.layout.height - contentInsetsRef.current.top),
+      viewportSize,
     };
     if (
       atEndRef.current &&
       (historyAutoLoadRef.current.phase === "idle" ||
         historyAutoLoadRef.current.phase === "paused-error")
     ) {
+      scrollMetricsRef.current = {
+        ...scrollMetricsRef.current,
+        scrollOffset: Math.max(0, scrollMetricsRef.current.contentSize - viewportSize),
+      };
       scrollRef.current?.scrollToEnd({ animated: false });
     }
   };
@@ -264,6 +274,10 @@ export function useBotTranscriptScroll(options: {
       (historyAutoLoadRef.current.phase === "idle" ||
         historyAutoLoadRef.current.phase === "paused-error")
     ) {
+      scrollMetricsRef.current = {
+        ...scrollMetricsRef.current,
+        scrollOffset: Math.max(0, totalHeight - scrollMetricsRef.current.viewportSize),
+      };
       scrollRef.current?.scrollToEnd({ animated: false });
     }
     hasInitializedScrollRef.current = true;

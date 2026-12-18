@@ -432,6 +432,11 @@ export interface AtomQueryOptions extends AtomCommandOptions {
    * verification flows where a cached failure must not satisfy a retry.
    */
   readonly refresh?: boolean;
+  /**
+   * When false, resolve on the first non-initial result even if `waiting`
+   * stays true (such as reading a single snapshot from a subscription stream).
+   */
+  readonly suspendOnWaiting?: boolean;
 }
 
 /**
@@ -441,7 +446,7 @@ export interface AtomQueryOptions extends AtomCommandOptions {
 export const awaitAtomResult = <A, E>(
   registry: AtomRegistry.AtomRegistry,
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
-  options: Pick<AtomQueryOptions, "refresh"> = {},
+  options: Pick<AtomQueryOptions, "refresh" | "suspendOnWaiting"> = {},
 ): Effect.Effect<A, E> =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -455,7 +460,7 @@ export const awaitAtomResult = <A, E>(
         });
       }
       return yield* AtomRegistry.getResult(registry, atom, {
-        suspendOnWaiting: true,
+        suspendOnWaiting: options.suspendOnWaiting ?? true,
       });
     }),
   );

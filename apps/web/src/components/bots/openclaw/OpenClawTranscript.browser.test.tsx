@@ -13,7 +13,9 @@ import {
 } from "@renaissancemind/contracts";
 import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
 import { RegistryContext } from "@effect/atom-react";
+import { Effect, Stream } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { environmentProjects } from "~/state/projects";
 import { environmentThreadShells } from "~/state/threads";
 import { orchestrationEnvironment } from "~/state/orchestration";
@@ -611,7 +613,7 @@ it("renders concurrent room Bots with live intermediate activity and per-Bot sto
   expect(stopped).toEqual(["reviewer"]);
 });
 
-it("auto-loads earlier bot history on scroll-up and preserves the visible message position without jumping", async () => {
+it("auto-loads earlier bot history from an open subscription stream atom on scroll-up and preserves visible scroll anchoring", async () => {
   const makeBatch = (start: number, end: number) =>
     Array.from({ length: end - start + 1 }, (_, index) => {
       const n = start + index;
@@ -624,40 +626,83 @@ it("auto-loads earlier bot history on scroll-up and preserves the visible messag
       };
     });
 
-  let resolvePage: (() => void) | null = null;
+  let resolvePage: ((batch: ReturnType<typeof makeBatch>) => void) | null = null;
+  const pagePromise = new Promise<ReturnType<typeof makeBatch>>((resolve) => {
+    resolvePage = resolve;
+  });
   let loadCalls = 0;
+  let streamReleased = false;
+  const historyStreamFamily = Atom.family((before: string) =>
+    Atom.make(
+      Stream.unwrap(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            loadCalls += 1;
+            return before;
+          }),
+          () =>
+            Effect.sync(() => {
+              streamReleased = true;
+            }),
+        ).pipe(
+          Effect.as(
+            Stream.concat(Stream.fromEffect(Effect.promise(() => pagePromise)), Stream.never),
+          ),
+        ),
+      ),
+    ).pipe(Atom.setIdleTTL(0)),
+  );
 
   function Harness() {
     const [messages, setMessages] = useState(() => makeBatch(11, 24));
-    const [hasMore, setHasMore] = useState(true);
+    const [earlier, setEarlier] = useState<string | null>("msg-11");
     const [loadingEarlier, setLoadingEarlier] = useState(false);
+    const loadingRef = useRef(false);
     const scrollRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
+    const readHistoryPage = useAtomQueryRunner(historyStreamFamily, {
+      reportFailure: false,
+      suspendOnWaiting: false,
+    });
+
+    const loadEarlier = async () => {
+      if (loadingRef.current || !earlier) return;
+      loadingRef.current = true;
+      setLoadingEarlier(true);
+      const result = await readHistoryPage(earlier);
+      loadingRef.current = false;
+      setLoadingEarlier(false);
+      if (result._tag === "Success") {
+        scroll.capturePrependAnchor();
+        setMessages((current) => [...result.value, ...current]);
+        setEarlier(null);
+      }
+    };
 
     const scroll = useBotTranscriptScroll({
       scrollRef,
       contentRef,
       scopeKey: "bot-scroll-test",
       hasData: true,
-      hasMore,
+      hasMore: earlier !== null,
       loadingEarlier,
       historyError: null,
-      leadingItemId: messages[0]?.id ?? null,
+      leadingItemId: `${earlier ?? ""}:${messages[0]?.id ?? ""}`,
       onLoadEarlier: () => {
-        if (loadingEarlier || !hasMore) return;
-        loadCalls += 1;
-        setLoadingEarlier(true);
-        resolvePage = () => {
-          scroll.capturePrependAnchor();
-          setMessages((current) => [...makeBatch(1, 10), ...current]);
-          setHasMore(false);
-          setLoadingEarlier(false);
-        };
+        void loadEarlier();
       },
     });
 
     return (
-      <div data-scroll-to-end-visible={String(scroll.showScrollToEnd)}>
+      <div
+        style={{ position: "relative" }}
+        data-scroll-to-end-visible={String(scroll.showScrollToEnd)}
+      >
+        {loadingEarlier ? (
+          <div role="status" style={{ position: "absolute", top: "8px", left: "8px", zIndex: 10 }}>
+            Loading…
+          </div>
+        ) : null}
         <div
           ref={scrollRef}
           data-testid="bot-scroll-viewport"
@@ -666,7 +711,6 @@ it("auto-loads earlier bot history on scroll-up and preserves the visible messag
           onWheel={scroll.onWheel}
         >
           <div ref={contentRef} style={{ padding: "12px" }}>
-            {loadingEarlier ? <div style={{ height: "28px" }}>Loading…</div> : null}
             <OpenClawTranscript messages={messages} />
           </div>
         </div>
@@ -682,13 +726,13 @@ it("auto-loads earlier bot history on scroll-up and preserves the visible messag
     expect(viewport.scrollTop).toBeGreaterThan(50);
   });
 
-  // Scroll upward near the top edge (even to scrollTop = 0, where browsers stop native overflow anchoring).
+  // Scroll upward to the top edge (scrollTop = 0, where browsers disable native overflow anchoring).
   viewport.scrollTop = 0;
   viewport.dispatchEvent(new Event("scroll", { bubbles: true }));
 
   await vi.waitFor(() => {
     expect(loadCalls).toBe(1);
-    expect(resolvePage).not.toBeNull();
+    expect(screen.getByRole("status").query()).not.toBeNull();
     expect(screen.container.querySelector("[data-scroll-to-end-visible='true']")).not.toBeNull();
   });
 
@@ -699,13 +743,17 @@ it("auto-loads earlier bot history on scroll-up and preserves the visible messag
   const offsetBefore =
     firstVisibleAnchor!.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
 
-  resolvePage!();
+  resolvePage!(makeBatch(1, 10));
 
   await expect.element(screen.getByText(/Message number 1 /)).toBeInTheDocument();
+  expect(screen.getByRole("status").query()).toBeNull();
   const offsetAfter =
     firstVisibleAnchor!.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
   expect(Math.abs(offsetAfter - offsetBefore)).toBeLessThan(1.5);
   expect(viewport.scrollTop).toBeGreaterThan(100);
+  await vi.waitFor(() => {
+    expect(streamReleased).toBe(true);
+  });
 });
 
 it("renders optimistic sending/failed user bubbles with Retry and Dismiss and resolves cross-group quoteMessages", async () => {

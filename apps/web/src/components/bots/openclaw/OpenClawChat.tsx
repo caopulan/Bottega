@@ -513,6 +513,7 @@ export function OpenClawChatView(
 
   const readHistoryPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
     reportFailure: false,
+    suspendOnWaiting: false,
   });
   const [replyFocus, setReplyFocus] = useState<string | null>(null);
   const [anchorFocus, setAnchorFocus] = useState<string | null>(null);
@@ -619,7 +620,7 @@ export function OpenClawChatView(
     hasMore: Boolean(chat?.earlier),
     loadingEarlier,
     historyError,
-    leadingItemId: chat?.messages[0]?.id ?? chat?.earlier ?? null,
+    leadingItemId: chat ? `${chat.earlier ?? ""}:${chat.messages[0]?.id ?? ""}` : null,
     onLoadEarlier: () => {
       void loadEarlier();
     },
@@ -1020,6 +1021,30 @@ export function OpenClawChatView(
   return (
     <div className="flex min-h-0 flex-1 flex-col" onDragOver={media.dragOver} onDrop={media.drop}>
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {(loadingEarlier && chat) || historyError ? (
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">
+            {loadingEarlier && chat ? (
+              <div
+                role="status"
+                className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1 text-xs text-muted-foreground shadow-sm backdrop-blur-sm"
+              >
+                <Spinner size="sm" aria-hidden="true" />
+                <span>{gt("Loading…")}</span>
+              </div>
+            ) : historyError ? (
+              <div
+                role="alert"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1 text-xs text-destructive shadow-sm backdrop-blur-sm"
+              >
+                <span>{historyError}</span>
+                <Button type="button" size="xs" variant="ghost" onClick={() => void loadEarlier()}>
+                  <RotateCcwIcon />
+                  {gt("Retry")}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div
           ref={scrollRef}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both"
@@ -1030,26 +1055,6 @@ export function OpenClawChatView(
             ref={contentRef}
             className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-3 px-3 py-4 sm:px-5"
           >
-            {loadingEarlier && chat ? (
-              <div
-                role="status"
-                className="flex min-h-6 items-center justify-center gap-1.5 text-xs text-muted-foreground"
-              >
-                <Spinner size="sm" aria-hidden="true" />
-                <span>{gt("Loading…")}</span>
-              </div>
-            ) : historyError ? (
-              <div
-                role="alert"
-                className="flex min-h-6 flex-wrap items-center justify-center gap-1.5 text-xs text-destructive"
-              >
-                <span>{historyError}</span>
-                <Button type="button" size="xs" variant="ghost" onClick={() => void loadEarlier()}>
-                  <RotateCcwIcon />
-                  {gt("Retry")}
-                </Button>
-              </div>
-            ) : null}
             <ClawNotice message={replyStatus} />
             <ClawNotice message={live.error || (!chat && live.isPending ? gt("Loading…") : null)} />
             {chat && (

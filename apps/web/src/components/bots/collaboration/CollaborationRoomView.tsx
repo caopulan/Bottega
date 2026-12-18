@@ -359,6 +359,7 @@ function CollaborationRoomConversation(props: {
   const replyFocusTimerRef = useRef<number | null>(null);
   const readHistoryPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
     reportFailure: false,
+    suspendOnWaiting: false,
   });
 
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- clean up in-flight history requests, highlight timers, and delivered attachment holds on unmount
@@ -424,8 +425,7 @@ function CollaborationRoomConversation(props: {
     hasMore: shown?.earlier !== null && shown?.earlier !== undefined,
     loadingEarlier,
     historyError,
-    leadingItemId:
-      shown?.messages[0]?.id ?? (shown?.earlier != null ? String(shown.earlier) : null),
+    leadingItemId: shown ? `${shown.earlier ?? ""}:${shown.messages[0]?.id ?? ""}` : null,
     onLoadEarlier: () => {
       void loadEarlier();
     },
@@ -754,6 +754,30 @@ function CollaborationRoomConversation(props: {
       )}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {(loadingEarlier && shown) || historyError ? (
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">
+            {loadingEarlier && shown ? (
+              <div
+                role="status"
+                className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1 text-xs text-muted-foreground shadow-sm backdrop-blur-sm"
+              >
+                <Spinner size="sm" aria-hidden="true" />
+                <span>{gt("Loading…")}</span>
+              </div>
+            ) : historyError ? (
+              <div
+                role="alert"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1 text-xs text-destructive shadow-sm backdrop-blur-sm"
+              >
+                <span>{historyError}</span>
+                <Button type="button" size="xs" variant="ghost" onClick={() => void loadEarlier()}>
+                  <RotateCcwIcon />
+                  {gt("Retry")}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div
           ref={scrollRef}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both"
@@ -764,42 +788,31 @@ function CollaborationRoomConversation(props: {
             ref={contentRef}
             className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2.5 px-3 py-3 sm:px-4"
           >
-            {loadingEarlier && shown ? (
-              <div
-                role="status"
-                className="flex min-h-6 items-center justify-center gap-1.5 text-xs text-muted-foreground"
-              >
-                <Spinner size="sm" aria-hidden="true" />
-                <span>{gt("Loading…")}</span>
-              </div>
-            ) : historyError ? (
-              <div
-                role="alert"
-                className="flex min-h-6 flex-wrap items-center justify-center gap-1.5 text-xs text-destructive"
-              >
-                <span>{historyError}</span>
-                <Button type="button" size="xs" variant="ghost" onClick={() => void loadEarlier()}>
-                  <RotateCcwIcon />
-                  {gt("Retry")}
-                </Button>
-              </div>
-            ) : null}
-
             <ClawNotice message={replyStatus} />
             <ClawNotice
               message={live.error || (!shown && live.isPending ? gt("Loading…") : null)}
             />
 
-            {groups.map((part, index) =>
-              part.kind === "proposal" ? (
-                <div
-                  key={part.proposal.id}
-                  data-bot-anchor={`proposal:${part.proposal.id}`}
-                  className="min-w-0"
-                >
-                  <WorkerProposal env={env} proposal={part.proposal} canDecide={!room?.archived} />
-                </div>
-              ) : (
+            {groups.map((part, index) => {
+              if (part.kind === "proposal") {
+                return (
+                  <div
+                    key={part.proposal.id}
+                    data-bot-anchor={`proposal:${part.proposal.id}`}
+                    className="min-w-0"
+                  >
+                    <WorkerProposal
+                      env={env}
+                      proposal={part.proposal}
+                      canDecide={!room?.archived}
+                    />
+                  </div>
+                );
+              }
+              const nextPart = groups[index + 1];
+              const groupKey =
+                nextPart?.kind === "proposal" ? `before:${nextPart.proposal.id}` : "tail";
+              return (
                 <OpenClawTranscript
                   environmentId={env}
                   focusMessageId={replyFocus}
@@ -809,7 +822,7 @@ function CollaborationRoomConversation(props: {
                       setReplyStatus(gt("Original message is unavailable.")),
                     )
                   }
-                  key={part.messages[0]?.id ?? "live"}
+                  key={groupKey}
                   participantAvatars={avatars}
                   onRetryMessage={retryOptimisticSend}
                   onDismissMessage={dismissOptimisticSend}
@@ -855,8 +868,8 @@ function CollaborationRoomConversation(props: {
                     if (member) mentionComposer.current?.mention(member);
                   }}
                 />
-              ),
-            )}
+              );
+            })}
 
             {shown && shown.messages.length === 0 && !shown.liveReplies?.length && (
               <p className="py-6 text-center text-xs text-muted-foreground">

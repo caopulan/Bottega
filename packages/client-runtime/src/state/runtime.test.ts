@@ -1641,6 +1641,37 @@ describe("executeAtomQuery", () => {
     }
     registry.dispose();
   });
+
+  it("resolves on the first snapshot of an open stream atom when suspendOnWaiting is false", async () => {
+    let released = false;
+    const streamAtom = Atom.make(
+      Stream.concat(Stream.succeed("page-1"), Stream.never).pipe(
+        Stream.ensuring(
+          Effect.sync(() => {
+            released = true;
+          }),
+        ),
+      ),
+    ).pipe(Atom.setIdleTTL(0));
+    const scheduled: Array<() => void> = [];
+    const registry = AtomRegistry.make({
+      scheduleTask: (task) => {
+        scheduled.push(task);
+        return () => undefined;
+      },
+    });
+
+    const result = await executeAtomQuery(registry, streamAtom, {
+      suspendOnWaiting: false,
+    });
+    expect(result._tag).toBe("Success");
+    if (result._tag === "Success") {
+      expect(result.value).toBe("page-1");
+    }
+    for (const task of scheduled.splice(0)) task();
+    expect(released).toBe(true);
+    registry.dispose();
+  });
 });
 
 describe("runtime command runner", () => {

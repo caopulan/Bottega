@@ -16,6 +16,7 @@ export function useAtomQueryRunner<T, A, E>(
   const reportFailure = typeof options === "string" ? true : (options?.reportFailure ?? true);
   const reportDefect = typeof options === "string" ? true : (options?.reportDefect ?? true);
   const refresh = typeof options === "string" ? false : (options?.refresh ?? false);
+  const suspendOnWaiting = typeof options === "string" ? true : (options?.suspendOnWaiting ?? true);
 
   return (target, call) => {
     const atom = family(target);
@@ -24,6 +25,7 @@ export function useAtomQueryRunner<T, A, E>(
       reportFailure,
       reportDefect,
       refresh,
+      suspendOnWaiting,
       ...call,
     });
   };

@@ -842,6 +842,7 @@ export function CollaborationRoomChatView(props: {
   const replyFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readHistoryPage = useAtomQueryRunner(serverEnvironment.collaborationRoom, {
     reportFailure: false,
+    suspendOnWaiting: false,
   });
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- clean up in-flight history requests, highlight timers, and delivered attachment holds on unmount
   useEffect(
@@ -905,8 +906,7 @@ export function CollaborationRoomChatView(props: {
     hasMore: shown?.earlier !== null && shown?.earlier !== undefined,
     loadingEarlier,
     historyError,
-    leadingItemId:
-      shown?.messages[0]?.id ?? (shown?.earlier != null ? String(shown.earlier) : null),
+    leadingItemId: shown ? `${shown.earlier ?? ""}:${shown.messages[0]?.id ?? ""}` : null,
     onLoadEarlier: () => {
       void loadEarlier();
     },
@@ -1263,26 +1263,6 @@ export function CollaborationRoomChatView(props: {
 
           {shown && (
             <>
-              {loadingEarlier ? (
-                <View className="items-center py-1">
-                  <AppActivityIndicator
-                    size="small"
-                    accessibilityLabel={gt("Loading…")}
-                    colorClassName="accent-foreground-muted"
-                  />
-                </View>
-              ) : historyError ? (
-                <View className="flex-row flex-wrap items-center justify-center gap-2 py-1">
-                  <AppText className="text-xs text-danger-foreground">{historyError}</AppText>
-                  <Button
-                    size="compact"
-                    tone="secondary"
-                    label={gt("Retry")}
-                    onPress={() => void loadEarlier()}
-                  />
-                </View>
-              ) : null}
-
               {shown.messages.length === 0 && !roomWorking && (
                 <Notice
                   text={
@@ -1295,15 +1275,21 @@ export function CollaborationRoomChatView(props: {
                 />
               )}
 
-              {groups.map((part, index) =>
-                part.kind === "proposal" ? (
-                  <WorkerProposal
-                    key={part.proposal.id}
-                    env={env}
-                    proposal={part.proposal}
-                    canDecide={!room?.archived}
-                  />
-                ) : (
+              {groups.map((part, index) => {
+                if (part.kind === "proposal") {
+                  return (
+                    <WorkerProposal
+                      key={part.proposal.id}
+                      env={env}
+                      proposal={part.proposal}
+                      canDecide={!room?.archived}
+                    />
+                  );
+                }
+                const nextPart = groups[index + 1];
+                const groupKey =
+                  nextPart?.kind === "proposal" ? `before:${nextPart.proposal.id}` : "tail";
+                return (
                   <OpenClawTranscript
                     focusMessageId={replyFocus}
                     quoteMessages={allQuoteMessages}
@@ -1314,7 +1300,7 @@ export function CollaborationRoomChatView(props: {
                     }
                     onRetryMessage={retryOptimisticSend}
                     onDismissMessage={dismissOptimisticSend}
-                    key={part.messages[0]?.id ?? "live"}
+                    key={groupKey}
                     participantAvatars={avatars}
                     viewport={viewport}
                     onReply={
@@ -1369,11 +1355,42 @@ export function CollaborationRoomChatView(props: {
                       if (member) insertMember(member);
                     }}
                   />
-                ),
-              )}
+                );
+              })}
             </>
           )}
         </ScreenScrollView>
+        {shown && (loadingEarlier || historyError) ? (
+          <View
+            pointerEvents="box-none"
+            className="absolute inset-x-0 items-center px-4"
+            style={{ top: headerOverlap + 8 }}
+          >
+            {loadingEarlier ? (
+              <View
+                pointerEvents="none"
+                className="flex-row items-center gap-1.5 rounded-full border border-border bg-grouped-card px-3 py-1.5 shadow-sm"
+              >
+                <AppActivityIndicator
+                  size="small"
+                  accessibilityLabel={gt("Loading…")}
+                  colorClassName="accent-foreground-muted"
+                />
+                <AppText className="text-xs text-foreground-muted">{gt("Loading…")}</AppText>
+              </View>
+            ) : historyError ? (
+              <View className="flex-row flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-grouped-card px-3 py-1.5 shadow-sm">
+                <AppText className="text-xs text-danger-foreground">{historyError}</AppText>
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  label={gt("Retry")}
+                  onPress={() => void loadEarlier()}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         {scroll.showScrollToEnd ? (
           <View pointerEvents="box-none" className="absolute inset-x-0 bottom-2 items-center">
             <ControlPill

@@ -416,6 +416,7 @@ export function OpenClawChatView({
   const [findIndex, setFindIndex] = useState(0);
   const readHistoryPage = useAtomQueryRunner(serverEnvironment.openClawChat, {
     reportFailure: false,
+    suspendOnWaiting: false,
   });
 
   // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- clean up in-flight history requests, highlight timers, and delivered attachment holds on unmount
@@ -479,7 +480,7 @@ export function OpenClawChatView({
     hasMore: Boolean(c?.earlier),
     loadingEarlier,
     historyError,
-    leadingItemId: c?.messages[0]?.id ?? c?.earlier ?? null,
+    leadingItemId: c ? `${c.earlier ?? ""}:${c.messages[0]?.id ?? ""}` : null,
     onLoadEarlier: () => {
       void loadEarlier();
     },
@@ -944,25 +945,6 @@ export function OpenClawChatView({
           {available && !c && <Loading error={q.error} retry={q.refresh} />}
           {c && (
             <>
-              {loadingEarlier ? (
-                <View className="items-center py-1">
-                  <AppActivityIndicator
-                    size="small"
-                    accessibilityLabel={gt("Loading…")}
-                    colorClassName="accent-foreground-muted"
-                  />
-                </View>
-              ) : historyError ? (
-                <View className="flex-row flex-wrap items-center justify-center gap-2 py-1">
-                  <AppText className="text-xs text-danger-foreground">{historyError}</AppText>
-                  <Button
-                    size="compact"
-                    tone="secondary"
-                    label={gt("Retry")}
-                    onPress={() => void loadEarlier()}
-                  />
-                </View>
-              ) : null}
               {!c.messages.length && !c.active && <Notice text={gt("No messages yet.")} />}
               <OpenClawTranscript
                 focusMessageId={replyFocus}
@@ -1069,6 +1051,37 @@ export function OpenClawChatView({
             </>
           )}
         </ScreenScrollView>
+        {c && (loadingEarlier || historyError) ? (
+          <View
+            pointerEvents="box-none"
+            className="absolute inset-x-0 items-center px-4"
+            style={{ top: headerOverlap + 8 }}
+          >
+            {loadingEarlier ? (
+              <View
+                pointerEvents="none"
+                className="flex-row items-center gap-1.5 rounded-full border border-border bg-grouped-card px-3 py-1.5 shadow-sm"
+              >
+                <AppActivityIndicator
+                  size="small"
+                  accessibilityLabel={gt("Loading…")}
+                  colorClassName="accent-foreground-muted"
+                />
+                <AppText className="text-xs text-foreground-muted">{gt("Loading…")}</AppText>
+              </View>
+            ) : historyError ? (
+              <View className="flex-row flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-grouped-card px-3 py-1.5 shadow-sm">
+                <AppText className="text-xs text-danger-foreground">{historyError}</AppText>
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  label={gt("Retry")}
+                  onPress={() => void loadEarlier()}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         {scroll.showScrollToEnd ? (
           <View pointerEvents="box-none" className="absolute inset-x-0 bottom-2 items-center">
             <ControlPill
