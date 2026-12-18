@@ -1,47 +1,63 @@
-import { msg, useGT, useMessages } from "gt-react-native";
+import { SourceText } from "@renaissancemind/mobile-source-text";
+import { useGT } from "gt-react-native";
 import { useState, type ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 
-import { Menu } from "../components/ui/Menu";
 import { CopyTextButton } from "../features/threads/CopyTextButton";
 import { useMarkdownCodeHighlight } from "../features/threads/markdownCodeHighlightState";
-import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import { type HighlightScheme, withTokenStarts } from "../lib/highlights";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
 import { CodeBlockFrame, CodeBlockHeaderButton } from "./CodeBlockFrame";
-import { fencedCodeMarkdown } from "./codeBlockMarkdown";
 import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText.types";
 
-// Header names from enriched-markdown's CodeBlockLanguages.cpp that are not the fence capitalized.
+// Header names matching enriched-markdown's CodeBlockLanguages.cpp so code block labels stay identical.
 const FENCE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  bash: "Bash",
+  c: "C",
   cc: "C++",
   cpp: "C++",
   cxx: "C++",
   cs: "C#",
   csharp: "C#",
+  css: "CSS",
+  dockerfile: "Dockerfile",
+  go: "Go",
+  golang: "Go",
   graphql: "GraphQL",
+  html: "HTML",
+  java: "Java",
+  javascript: "JavaScript",
+  js: "JavaScript",
+  json: "JSON",
+  jsx: "JSX",
+  markdown: "Markdown",
+  md: "Markdown",
   objc: "Objective-C",
   objectivec: "Objective-C",
   php: "PHP",
+  py: "Python",
+  python: "Python",
   rb: "Ruby",
+  rs: "Rust",
+  ruby: "Ruby",
+  rust: "Rust",
   scss: "SCSS",
+  sh: "Shell",
+  shell: "Shell",
   sql: "SQL",
+  swift: "Swift",
   toml: "TOML",
+  ts: "TypeScript",
+  tsx: "TSX",
+  typescript: "TypeScript",
   xml: "XML",
+  yaml: "YAML",
+  yml: "YAML",
+  zsh: "Zsh",
 };
 
-// The native block's long-press menu, with its labels and iOS symbols.
-const CODE_MENU_ACTIONS = [
-  {
-    id: "copy-code",
-    title: msg("Copy", { $context: "verb, copies the code" }),
-    image: "doc.on.doc",
-  },
-  { id: "copy-markdown", title: msg("Copy as Markdown"), image: "doc.text" },
-];
-
-/** A fence in a language enriched-markdown cannot colour, drawn like its native block. */
+/** Selectable fenced code block drawn with native syntax highlighting and a copy/wrap header. */
 export function HighlightedCodeBlock(props: {
   readonly code: string;
   readonly fence: string;
@@ -55,7 +71,6 @@ export function HighlightedCodeBlock(props: {
 }) {
   const { code, codeStyle, textStyle } = props;
   const gt = useGT();
-  const resolve = useMessages();
   const [wrapped, setWrapped] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const preview = showPreview && props.complete && props.renderPreview !== undefined;
@@ -66,9 +81,14 @@ export function HighlightedCodeBlock(props: {
     enabled: props.complete,
   });
   const fence = props.fence.toLowerCase();
+  const label =
+    fence.length === 0
+      ? ""
+      : (FENCE_DISPLAY_NAMES[fence] ?? fence.charAt(0).toUpperCase() + fence.slice(1));
   const text = (
-    // Not selectable: as in the native block, a long-press opens the copy menu instead.
-    <Text
+    <SourceText
+      selectable
+      selectionColor={Platform.OS === "android" ? textStyle.selectionColor : undefined}
       style={{
         color: codeStyle.color,
         fontFamily: codeStyle.fontFamily,
@@ -77,38 +97,19 @@ export function HighlightedCodeBlock(props: {
       }}
     >
       {(lines ? withTokenStarts(lines) : undefined)?.flatMap((line, lineIndex) => {
-        const separator = lineIndex > 0 ? "\n" : "";
-        return [
-          separator,
-          ...line.map(({ token, start }) => {
-            return (
-              <Text key={start} style={token.color ? { color: token.color } : undefined}>
-                {token.content}
-              </Text>
-            );
-          }),
-        ];
+        const tokens = line.map(({ token, start }) => (
+          <SourceText key={start} style={token.color ? { color: token.color } : undefined}>
+            {token.content}
+          </SourceText>
+        ));
+        return lineIndex > 0 ? ["\n", ...tokens] : tokens;
       }) ?? code}
-    </Text>
+    </SourceText>
   );
-  // Inside the scroller: on iOS an ancestor JS responder disables a ScrollView's panning.
-  const content = (
-    <Menu
-      shouldOpenOnLongPress
-      actions={CODE_MENU_ACTIONS.map((action) => ({ ...action, title: resolve(action.title) }))}
-      style={{ flexGrow: 1 }}
-      onPressAction={({ nativeEvent }) => {
-        copyTextWithHaptic(
-          nativeEvent.event === "copy-markdown" ? fencedCodeMarkdown(code, props.fence) : code,
-        );
-      }}
-    >
-      <Pressable style={{ padding: codeStyle.padding }}>{text}</Pressable>
-    </Menu>
-  );
+  const content = <View style={{ flexGrow: 1, padding: codeStyle.padding }}>{text}</View>;
   return (
     <CodeBlockFrame
-      label={FENCE_DISPLAY_NAMES[fence] ?? fence.charAt(0).toUpperCase() + fence.slice(1)}
+      label={label}
       textStyle={textStyle}
       actions={
         <>
@@ -146,7 +147,7 @@ export function HighlightedCodeBlock(props: {
       ) : (
         <ScrollView
           horizontal
-          // As in the thread feed: with the keyboard open, the first long-press reaches the copy menu.
+          // As in the thread feed: with the keyboard open, the first long-press still starts text selection.
           keyboardShouldPersistTaps="always"
           contentContainerStyle={{ flexGrow: 1 }}
         >

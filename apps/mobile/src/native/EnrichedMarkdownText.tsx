@@ -219,6 +219,7 @@ function codeBlockElement(
         containerStyle={{ flexShrink: 1, minWidth: 0 }}
         flavor="github"
         selectable
+        enableBlockContextMenu={false}
         selectionColor={textStyle.selectionColor}
         selectionHandleColor={textStyle.selectionHandleColor}
         onSelectionCopy={notifyClipboardWriteStart}
@@ -534,6 +535,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         containerStyle={{ flexShrink: 1, minWidth: 0 }}
         flavor="github"
         selectable
+        enableBlockContextMenu={false}
         contextMenuItems={
           props.onCiteText
             ? [

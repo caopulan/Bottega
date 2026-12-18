@@ -52,6 +52,12 @@ vi.mock("../../state/linkedThread", () => ({
 vi.mock("../../state/peerLinks", () => ({ peerLinkEnvironment: {} }));
 vi.mock("../../state/query", () => ({ useEnvironmentQuery: () => ({}) }));
 vi.mock("../files/FileMarkdownPreview", () => ({ useMarkdownPreviewStyles: () => ({}) }));
+vi.mock("./useChatMarkdownStyles", () => ({
+  useChatMarkdownStyles: () => ({
+    user: { nativeTextStyle: {} },
+    assistant: { nativeTextStyle: {} },
+  }),
+}));
 vi.mock("./ReadOnlyComposerBar", () => ({
   ReadOnlyComposerBar: ({ children }: { children: ReactNode }) => children,
 }));

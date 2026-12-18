@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import {
@@ -34,7 +34,6 @@ import { Pressable, ScrollView, View } from "react-native";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import { Menu } from "../../../components/ui/Menu";
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { tryOpenWebLink } from "../../../lib/openExternalUrl";
@@ -165,11 +164,13 @@ function MessageContent({
   role = "assistant",
   styles,
   onLinkPress,
+  onCiteText,
   attachmentTarget,
 }: {
   parts: Extract<OpenClawMessageView, { kind: "message" }>["parts"];
   role?: "user" | "assistant" | "event";
   onLinkPress?: (href: string) => void;
+  onCiteText?: ((text: string) => void) | undefined;
   attachmentTarget?: BotAttachmentTarget | undefined;
   styles: MarkdownStyleSets;
 }) {
@@ -186,6 +187,7 @@ function MessageContent({
           preserveSoftBreaks={role !== "assistant"}
           textStyle={(user ? styles.user : styles.assistant).nativeTextStyle}
           onLinkPress={onLinkPress}
+          onCiteText={onCiteText}
         />
       )
     ) : (
@@ -897,15 +899,17 @@ function MessageActionRow({
   author,
   styles,
   onReply,
+  onQuote,
 }: {
   text: string;
   time?: string | undefined;
   author: string;
   styles: MarkdownStyleSets;
   onReply?: (() => void) | undefined;
+  onQuote?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  if (!time && !text && !onReply) return null;
+  if (!time && !text && !onReply && !onQuote) return null;
   return (
     <View className="flex-row items-center gap-1">
       {time ? (
@@ -919,6 +923,17 @@ function MessageActionRow({
           buttonSize={36}
         />
       ) : null}
+      {onQuote ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Quote")}
+          hitSlop={6}
+          onPress={onQuote}
+          className="min-h-[36px] min-w-[36px] items-center justify-center rounded-md active:bg-subtle-strong"
+        >
+          <SymbolView name="text.bubble" size={14} tintColor={styles.subtleIcon} />
+        </Pressable>
+      ) : null}
       {onReply ? (
         <Pressable
           accessibilityRole="button"
@@ -931,39 +946,6 @@ function MessageActionRow({
         </Pressable>
       ) : null}
     </View>
-  );
-}
-
-function withLongPressActions(
-  body: ReactElement,
-  enabled: boolean,
-  text: string,
-  replyTitle: string,
-  copyTitle: string,
-  onReply?: (() => void) | undefined,
-  quoteTitle?: string | undefined,
-  onQuote?: (() => void) | undefined,
-) {
-  if (!enabled || (!onReply && !text && !onQuote)) return body;
-  return (
-    <Menu
-      shouldOpenOnLongPress
-      accessible={false}
-      actions={[
-        ...(onReply ? [{ id: "reply", title: replyTitle, image: "arrow.uturn.backward" }] : []),
-        ...(onQuote && quoteTitle
-          ? [{ id: "quote", title: quoteTitle, image: "text.bubble" }]
-          : []),
-        ...(text ? [{ id: "copy", title: copyTitle, image: "doc.on.doc" }] : []),
-      ]}
-      onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "reply") onReply?.();
-        if (nativeEvent.event === "quote") onQuote?.();
-        if (nativeEvent.event === "copy") copyTextWithHaptic(text);
-      }}
-    >
-      {body}
-    </Menu>
   );
 }
 
@@ -1011,7 +993,7 @@ function UserMessageRow({
     if (message.sourceMessageId) viewport.message(message.sourceMessageId, node);
   };
 
-  return withLongPressActions(
+  return (
     <View
       ref={register}
       collapsable={false}
@@ -1087,12 +1069,7 @@ function UserMessageRow({
           onReply={canReply ? () => options.onReply?.(message) : undefined}
         />
       ) : null}
-    </View>,
-    !message.streaming && !delivery,
-    message.text,
-    gt("Reply"),
-    gt("Copy message"),
-    canReply ? () => options.onReply?.(message) : undefined,
+    </View>
   );
 }
 
@@ -1100,11 +1077,13 @@ function BotMessageSegmentRow({
   segment,
   styles,
   openLink,
+  onCiteText,
   attachmentTarget,
 }: {
   segment: Extract<OpenClawBotTurn["segments"][number], { kind: "message" }>;
   styles: MarkdownStyleSets;
   openLink: (href: string) => void;
+  onCiteText?: ((text: string) => void) | undefined;
   attachmentTarget?: BotAttachmentTarget | undefined;
 }) {
   const gt = useGT();
@@ -1117,6 +1096,7 @@ function BotMessageSegmentRow({
           markdown={full.fullText}
           textStyle={styles.assistant.nativeTextStyle}
           onLinkPress={openLink}
+          onCiteText={onCiteText}
         />
       ) : (
         <MessageContent
@@ -1124,6 +1104,7 @@ function BotMessageSegmentRow({
           role="assistant"
           styles={styles}
           onLinkPress={openLink}
+          onCiteText={onCiteText}
           attachmentTarget={target}
         />
       )}
@@ -1250,7 +1231,7 @@ function BotTurnRow({
     }
   };
 
-  return withLongPressActions(
+  return (
     <View ref={register} collapsable={false} className="min-w-0 gap-1.5">
       <View className="flex-row items-center gap-2">
         {faceButton}
@@ -1330,6 +1311,11 @@ function BotTurnRow({
               segment={segment}
               styles={styles}
               openLink={openLink}
+              onCiteText={
+                !isStreaming && onQuoteMessage
+                  ? (selectedText) => onQuoteMessage(selectedText, segment.message)
+                  : undefined
+              }
               attachmentTarget={attachmentTarget}
             />
           );
@@ -1355,17 +1341,15 @@ function BotTurnRow({
             author={author}
             styles={styles}
             onReply={canReply ? () => options.onReply?.(primary) : undefined}
+            onQuote={
+              onQuoteMessage && copyableText
+                ? () => onQuoteMessage(copyableText, primary)
+                : undefined
+            }
           />
         ) : null}
       </View>
-    </View>,
-    !isStreaming,
-    copyableText,
-    gt("Reply"),
-    gt("Copy message"),
-    canReply ? () => options.onReply?.(primary) : undefined,
-    gt("Quote"),
-    onQuoteMessage && copyableText ? () => onQuoteMessage(copyableText, primary) : undefined,
+    </View>
   );
 }
 

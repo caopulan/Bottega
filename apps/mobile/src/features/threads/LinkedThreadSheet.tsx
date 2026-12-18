@@ -47,6 +47,7 @@ import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import type { LinkedThreadRouteParams } from "./linkedThreadRoute";
 import { ReadOnlyComposerBar } from "./ReadOnlyComposerBar";
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
+import { useChatMarkdownStyles } from "./useChatMarkdownStyles";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
 function ActivityRow(props: {
@@ -157,6 +158,7 @@ function LinkedThreadEntry(props: {
 }) {
   const { entry } = props;
   const styles = useMarkdownPreviewStyles();
+  const chatStyles = useChatMarkdownStyles();
   if (entry.type === "activity-group") {
     return (
       <View className="gap-1.5">
@@ -173,9 +175,11 @@ function LinkedThreadEntry(props: {
   if (entry.type !== "message" || entry.message.text.trim() === "") return null;
   return entry.message.role === "user" ? (
     <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
-      <Text selectable className="text-sm text-user-bubble-foreground">
-        {entry.message.text}
-      </Text>
+      <SelectableMarkdownText
+        markdown={entry.message.text}
+        preserveSoftBreaks
+        textStyle={chatStyles.user.nativeTextStyle}
+      />
     </View>
   ) : (
     <SelectableMarkdownText markdown={entry.message.text} textStyle={styles.nativeTextStyle} />
