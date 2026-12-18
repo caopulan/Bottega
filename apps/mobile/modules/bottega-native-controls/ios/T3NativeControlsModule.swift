@@ -18,9 +18,10 @@ public final class T3NativeControlsModule: Module {
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
   private var threadRefreshObserver: NSObjectProtocol?
+  private var foregroundObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
-    Events("videoPlaybackChange", "threadRefreshChanged")
+    Events("videoPlaybackChange", "threadRefreshChanged", "willEnterForeground")
     OnStartObserving("threadRefreshChanged") {
       self.threadRefreshObserver = NotificationCenter.default.addObserver(
         forName: T3ThreadRefresh.changed, object: nil, queue: .main
@@ -29,6 +30,18 @@ public final class T3NativeControlsModule: Module {
     OnStopObserving("threadRefreshChanged") {
       if let observer = self.threadRefreshObserver { NotificationCenter.default.removeObserver(observer) }
       self.threadRefreshObserver = nil
+    }
+    OnStartObserving("willEnterForeground") {
+      self.foregroundObserver = NotificationCenter.default.addObserver(
+        forName: T3ForegroundLifecycle.willEnterForeground, object: nil, queue: .main
+      ) { [weak self] notification in
+        let graceExpired = (notification.userInfo?[T3ForegroundLifecycle.graceExpiredKey] as? Bool) ?? false
+        self?.sendEvent("willEnterForeground", ["graceExpired": graceExpired])
+      }
+    }
+    OnStopObserving("willEnterForeground") {
+      if let observer = self.foregroundObserver { NotificationCenter.default.removeObserver(observer) }
+      self.foregroundObserver = nil
     }
     AsyncFunction("pendingThreadRefresh") { () -> String? in
       T3ThreadRefresh.shared.pendingId
@@ -205,6 +218,10 @@ public final class T3NativeControlsModule: Module {
     }
 
     OnDestroy {
+      if let observer = self.threadRefreshObserver { NotificationCenter.default.removeObserver(observer) }
+      self.threadRefreshObserver = nil
+      if let observer = self.foregroundObserver { NotificationCenter.default.removeObserver(observer) }
+      self.foregroundObserver = nil
       let presentation = self.videoPresentation
       let file = self.filePresentation
       let images = self.imageViewer

@@ -1,6 +1,9 @@
 import type { Wakeups } from "@renaissancemind/client-runtime/connection";
 
-const MOBILE_LONG_BACKGROUND_AFTER_MS = 10_000;
+// Align with iOS's ~30s beginBackgroundTask grace window so brief app switches
+// probe the incumbent socket instead of forcing a full cursor resubscribe.
+const MOBILE_LONG_BACKGROUND_AFTER_MS = 25_000;
+const MOBILE_GRACE_ALIVE_CEILING_MS = 60_000;
 const backgroundRefreshListeners = new Set<() => void>();
 
 export function onBackgroundRefreshWake(listener: () => void) {
@@ -17,10 +20,24 @@ export type MobileApplicationActiveWakeup = Extract<
   "application-active-probe" | "application-active-long"
 >;
 
+export interface MobileForegroundWakeOptions {
+  readonly graceExpired?: boolean | undefined;
+}
+
 export function mobileApplicationActiveWakeup(
   backgroundedAtMs: number | null,
   activeAtMs: number,
+  options?: MobileForegroundWakeOptions,
 ): MobileApplicationActiveWakeup {
+  if (options?.graceExpired === true) {
+    return "application-active-long";
+  }
+  if (options?.graceExpired === false) {
+    return backgroundedAtMs !== null &&
+      activeAtMs - backgroundedAtMs >= MOBILE_GRACE_ALIVE_CEILING_MS
+      ? "application-active-long"
+      : "application-active-probe";
+  }
   return backgroundedAtMs !== null &&
     activeAtMs - backgroundedAtMs >= MOBILE_LONG_BACKGROUND_AFTER_MS
     ? "application-active-long"

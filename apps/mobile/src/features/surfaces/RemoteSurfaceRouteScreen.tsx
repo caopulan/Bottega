@@ -43,7 +43,7 @@ import {
 } from "../../components/ui/menuActionItems";
 import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { m } from "../../i18n/messages";
-import { useAppForeground } from "../../lib/appState";
+import { useAppForeground, useAppForegroundWithGrace } from "../../lib/appState";
 import { useHardwareBack } from "../../lib/backHandler";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { uuidv4 } from "../../lib/uuid";
@@ -122,6 +122,7 @@ function RemoteSurfaceScreen({
   const { themeVariables } = useAppearancePreferences();
   const focused = useIsFocused();
   const foreground = useAppForeground();
+  const streamForeground = useAppForegroundWithGrace();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
   const [selectedSessionId, setSelectedSessionId] = useState<RemoteSurfaceSessionId | null>(
@@ -318,9 +319,9 @@ function RemoteSurfaceScreen({
       style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}
     >
       <View className="flex-1">
-        {focused && foreground ? (
+        {focused && streamForeground.live ? (
           <OpenSurfaceStream
-            key={`${activeSession.sessionId}:${streamAttempt}`}
+            key={`${activeSession.sessionId}:${streamAttempt}:${streamForeground.generation}`}
             environmentId={environmentId}
             session={activeSession}
             interactive={interactive}

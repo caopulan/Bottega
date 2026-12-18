@@ -378,7 +378,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const canReplaceOnResume = wakeups.prepareReplacementOnResume
     ? currentRoutes.pipe(
         Effect.map((routes) =>
-          routes.every((route) => route.target._tag === "BearerConnectionTarget"),
+          routes.every(
+            (route) =>
+              route.target._tag === "BearerConnectionTarget" ||
+              route.target._tag === "RelayConnectionTarget",
+          ),
         ),
       )
     : Effect.succeed(false);
@@ -397,6 +401,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       )
     : Effect.succeed(false);
   const preferredRouteId = yield* Ref.make(Option.none<string>());
+  const lastConnectedRouteId = yield* Ref.make(Option.none<string>());
   const routeCooldowns = yield* Ref.make<ReadonlyMap<string, bigint>>(new Map());
   const coolDownRoute = (routeId: string) =>
     Clock.monotonicTimeNanos.pipe(
@@ -424,9 +429,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const latest = yield* Ref.get(currentEntry);
     const routes = connectionRoutes(latest);
     const preferred = yield* Ref.getAndSet(preferredRouteId, Option.none());
-    if (Option.isNone(preferred)) return latest;
+    const prioritized = Option.isSome(preferred)
+      ? preferred
+      : wakeups.prepareReplacementOnResume
+        ? yield* Ref.get(lastConnectedRouteId)
+        : Option.none<string>();
+    if (Option.isNone(prioritized)) return latest;
     const route = routes.find(
-      (candidate) => connectionRouteId(candidate.target) === preferred.value,
+      (candidate) => connectionRouteId(candidate.target) === prioritized.value,
     );
     return route === undefined
       ? latest
@@ -1207,7 +1217,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
               yield* Scope.close(scope, Exit.void);
               return yield* Effect.never;
             }
-            return { scope, lease: candidate.value };
+            return { scope, lease: candidate.value, upgraded: false as const };
           });
           const watchIncumbent = Effect.gen(function* () {
             const result = yield* Effect.exit(probe);
@@ -1351,7 +1361,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     for (;;) {
       const event = yield* waitForEvent;
       const next = event._tag === "DirectUpgrade" ? yield* tryUpgrade(event) : event;
-      if (next._tag === "Upgraded") return { scope: next.scope, lease: next.lease };
+      if (next._tag === "Upgraded") {
+        return { scope: next.scope, lease: next.lease, upgraded: true as const };
+      }
       if (next._tag === "UpgradeSkipped") continue;
       const end = yield* connectedLeaseEnd(next, lease);
       if (end !== undefined) {
@@ -1608,6 +1620,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }
     let activeGeneration = nextGeneration;
     let previousScope: Scope.Closeable | undefined;
+    let checkBetterRoutesAfterSwap = false;
     for (;;) {
       const currentIntent = yield* Ref.get(intent);
       if (
@@ -1651,6 +1664,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       );
       const connectedAt = yield* Clock.currentTimeMillis;
       generation = activeGeneration;
+      yield* Ref.set(lastConnectedRouteId, Option.some(activeRouteId));
       yield* Ref.set(activeLease, Option.some(connectedLease));
       yield* SubscriptionRef.set(prepared, Option.some(connectedLease.prepared));
       yield* SubscriptionRef.set(session, Option.some(connectedLease.session));
@@ -1681,6 +1695,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         );
         previousScope = undefined;
       }
+      if (checkBetterRoutesAfterSwap) {
+        checkBetterRoutesAfterSwap = false;
+        yield* requestBetterRouteCheck(connectedLease);
+      }
       const connectedExit = yield* monitorConnectedLease(connectedLease, parent).pipe(
         Scope.provide(leaseScope),
         Effect.mapError((error): TracedAttemptFailure => ({
@@ -1696,6 +1714,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           leaseScope = connectedExit.value.scope;
           active = { lease: connectedExit.value.lease, attemptSpan: Option.none() };
           activeGeneration++;
+          checkBetterRoutesAfterSwap = !connectedExit.value.upgraded;
           yield* Ref.set(probeUnanswered, false);
           continue;
         }
@@ -1851,6 +1870,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const error: ConnectionAttemptError = outcome.failure.error;
       if (!outcome.established) {
         latestFailure = error;
+        yield* Ref.set(lastConnectedRouteId, Option.none());
       }
       if (error._tag === "ConnectionBlockedError") {
         const blockedIntent = yield* Ref.get(intent);
@@ -1965,9 +1985,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }).pipe(
       Effect.flatMap((changed) =>
         changed
-          ? (network === "offline" ? Effect.void : forgetSilentRoutes).pipe(
-              Effect.andThen(signal({ _tag: "NetworkChanged", network })),
-            )
+          ? (network === "offline"
+              ? Effect.void
+              : Ref.set(lastConnectedRouteId, Option.none()).pipe(
+                  Effect.andThen(forgetSilentRoutes),
+                )
+            ).pipe(Effect.andThen(signal({ _tag: "NetworkChanged", network })))
           : Effect.void,
       ),
     );
@@ -1983,9 +2006,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Stream.filter(ConnectionWakeups.reachesConnectionSupervisor),
       Stream.runForEach((reason) =>
         // A long suspension can hide a network change the platform never reported.
-        (reason === "network-changed" || reason === "application-active-long"
-          ? forgetSilentRoutes
-          : Effect.void
+        (reason === "network-changed"
+          ? Ref.set(lastConnectedRouteId, Option.none()).pipe(Effect.andThen(forgetSilentRoutes))
+          : reason === "application-active-long"
+            ? forgetSilentRoutes
+            : Effect.void
         ).pipe(Effect.andThen(signal({ _tag: "Wakeup", reason }))),
       ),
     ),
@@ -2042,6 +2067,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ...current,
     desired: false,
   })).pipe(
+    Effect.andThen(Ref.set(lastConnectedRouteId, Option.none())),
     Effect.andThen(signal({ _tag: "DisconnectRequested" })),
     Effect.withSpan("EnvironmentSupervisor.disconnect"),
   );

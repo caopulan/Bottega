@@ -362,7 +362,7 @@ const SURFACE_STREAM_SCRIPT = String.raw`
           post({ type: "unauthorized" });
           return;
         }
-        post({ type: "status", status: "error", detail: ev.reason || "Stream disconnected." });
+        post({ type: "disconnected", detail: ev.reason || "Stream disconnected." });
       };
 
       ws.onerror = function () {};
@@ -594,6 +594,16 @@ export function surfaceStreamMessage(data: string) {
       typeof message.connected === "boolean"
     ) {
       return { type: message.type, connected: message.connected } as const;
+    }
+    if (
+      message.type === "disconnected" &&
+      (!("detail" in message) || typeof message.detail === "string")
+    ) {
+      return {
+        type: message.type,
+        detail:
+          "detail" in message && typeof message.detail === "string" ? message.detail : undefined,
+      } as const;
     }
     if (
       message.type === "status" &&

@@ -200,7 +200,12 @@ function SurfaceStreamDocumentView({
           else if (message?.type === "retry") onRetry();
           else if (message?.type === "haptic")
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          else if (message?.type === "status") {
+          else if (message?.type === "disconnected") {
+            onInputConnected(false);
+            if (!onRecoverProcess()) {
+              fail(message.detail ?? m(msg("Remote surface stream failed.")));
+            }
+          } else if (message?.type === "status") {
             clearBootstrapTimer();
             if (message.status === "error") {
               fail(message.detail ?? m(msg("Remote surface stream failed.")));

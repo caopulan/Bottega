@@ -30,6 +30,12 @@ describe("native surface stream document", () => {
       status: "streaming",
       detail: undefined,
     });
+    expect(surfaceStreamMessage('{"type":"disconnected","detail":"Stream disconnected."}')).toEqual(
+      {
+        type: "disconnected",
+        detail: "Stream disconnected.",
+      },
+    );
     expect(surfaceStreamMessage('{"type":"status","status":"unknown"}')).toBeNull();
     expect(surfaceStreamMessage("not-json")).toBeNull();
   });

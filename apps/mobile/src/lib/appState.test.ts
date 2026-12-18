@@ -16,7 +16,11 @@ vi.mock("react-native", () => ({
   },
 }));
 
-import { readReduceMotionEnabled, subscribeReduceMotion } from "./appState";
+import {
+  createForegroundGraceStore,
+  readReduceMotionEnabled,
+  subscribeReduceMotion,
+} from "./appState";
 
 describe("reduce motion store", () => {
   it("reseeds from native after observation stops and restarts", async () => {
@@ -41,5 +45,115 @@ describe("reduce motion store", () => {
     subscribeReduceMotion(() => undefined)();
     await Promise.resolve();
     expect(readReduceMotionEnabled()).toBe(true);
+  });
+});
+
+describe("foreground grace store", () => {
+  it("keeps streams live across brief background switches without remounting", () => {
+    vi.useFakeTimers();
+    try {
+      let current = "active";
+      let nowMs = 1_000;
+      const listeners = new Set<(state: string) => void>();
+      const emitState = (next: string) => {
+        current = next;
+        for (const listener of listeners) listener(next);
+      };
+      const store = createForegroundGraceStore({
+        graceMs: 25_000,
+        now: () => nowMs,
+        readAppState: () => current,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      });
+      const notifications = vi.fn();
+      const unsubscribe = store.subscribe(notifications);
+
+      expect(store.getSnapshot()).toEqual({ live: true, generation: 0 });
+      emitState("background");
+      nowMs += 15_000;
+      vi.advanceTimersByTime(15_000);
+      expect(store.getSnapshot()).toEqual({ live: true, generation: 0 });
+
+      emitState("inactive");
+      expect(store.getSnapshot()).toEqual({ live: true, generation: 0 });
+      expect(notifications).not.toHaveBeenCalled();
+
+      // Returning cancels the pending grace timer.
+      nowMs += 30_000;
+      vi.advanceTimersByTime(30_000);
+      expect(store.getSnapshot()).toEqual({ live: true, generation: 0 });
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tears down after the grace window expires and recovers on return", () => {
+    vi.useFakeTimers();
+    try {
+      let current = "active";
+      let nowMs = 1_000;
+      const listeners = new Set<(state: string) => void>();
+      const emitState = (next: string) => {
+        current = next;
+        for (const listener of listeners) listener(next);
+      };
+      const store = createForegroundGraceStore({
+        graceMs: 25_000,
+        now: () => nowMs,
+        readAppState: () => current,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      });
+      const unsubscribe = store.subscribe(() => undefined);
+
+      emitState("background");
+      nowMs += 25_000;
+      vi.advanceTimersByTime(25_000);
+      expect(store.getSnapshot()).toEqual({ live: false, generation: 0 });
+
+      emitState("active");
+      expect(store.getSnapshot()).toEqual({ live: true, generation: 0 });
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bumps generation if the OS suspended JS past grace before the timer ran", () => {
+    vi.useFakeTimers();
+    try {
+      let current = "active";
+      let nowMs = 1_000;
+      const listeners = new Set<(state: string) => void>();
+      const emitState = (next: string) => {
+        current = next;
+        for (const listener of listeners) listener(next);
+      };
+      const store = createForegroundGraceStore({
+        graceMs: 25_000,
+        now: () => nowMs,
+        readAppState: () => current,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      });
+      const unsubscribe = store.subscribe(() => undefined);
+
+      emitState("background");
+      // Wall clock advances past grace without JS timers running (simulating iOS suspension).
+      nowMs += 120_000;
+      emitState("inactive");
+      expect(store.getSnapshot()).toEqual({ live: true, generation: 1 });
+      unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

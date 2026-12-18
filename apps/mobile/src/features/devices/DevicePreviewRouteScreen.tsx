@@ -30,7 +30,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import { m } from "../../i18n/messages";
 import { useBarOverlap } from "../../components/ui/useBarInset";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
-import { useAppForeground } from "../../lib/appState";
+import { useAppForeground, useAppForegroundWithGrace } from "../../lib/appState";
 import { useHardwareBack } from "../../lib/backHandler";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -98,6 +98,7 @@ export function DevicePreviewScreen({
   const { themeVariables } = useAppearancePreferences();
   const focused = useIsFocused();
   const foreground = useAppForeground();
+  const streamForeground = useAppForegroundWithGrace();
   const [selectedKey, setSelectedKey] = useState<string | null>(initialDeviceKey ?? null);
   const [inputConnected, setInputConnected] = useState(false);
   const gt = useGT();
@@ -286,9 +287,9 @@ export function DevicePreviewScreen({
           <View style={{ height: barOverlap }} />
         </>
       ) : null}
-      {preview && focused && foreground ? (
+      {preview && focused && streamForeground.live ? (
         <OpenDevicePreview
-          key={`${preview.key}:${streamAttempt}`}
+          key={`${preview.key}:${streamAttempt}:${streamForeground.generation}`}
           environmentId={environmentId}
           preview={preview}
           streamRef={streamRef}

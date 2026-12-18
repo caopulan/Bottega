@@ -3975,4 +3975,99 @@ describe("EnvironmentSupervisor background fibers", () => {
       );
     }).pipe(Effect.provide(TestClock.layer())),
   );
+
+  it.effect(
+    "hands an iOS relay resume directly to a ready replacement while the old socket is silent",
+    () =>
+      Effect.gen(function* () {
+        const probeStarted = yield* Deferred.make<void>();
+        const replacementReady = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          prepareReplacementOnResume: true,
+          prepare: (_, target) => Effect.succeed(preparedFor(target)),
+          probe: () => Deferred.succeed(probeStarted, undefined).pipe(Effect.andThen(Effect.never)),
+          ready: (n) => (n === 2 ? Deferred.await(replacementReady) : Effect.void),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+        yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+        const incumbent = yield* SubscriptionRef.get(supervisor.session);
+        yield* harness.wake("application-active-long");
+        yield* Deferred.await(probeStarted);
+        yield* TestClock.adjust("121 millis");
+        expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+        expect(yield* SubscriptionRef.get(supervisor.session)).toEqual(incumbent);
+        yield* Deferred.succeed(replacementReady, undefined);
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+        expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "prioritizes the last connected route on iOS resume without waiting on an unreachable LAN head start",
+    () =>
+      Effect.gen(function* () {
+        const lanReachable = yield* Ref.make(false);
+        const checkingLan = yield* Deferred.make<void>();
+        const harness = yield* makeHarness({
+          prepareReplacementOnResume: true,
+          checkRoute: (route) =>
+            route.target._tag === "BearerConnectionTarget"
+              ? Ref.get(lanReachable).pipe(
+                  Effect.flatMap((reachable) =>
+                    reachable
+                      ? Effect.succeed("answered" as const)
+                      : Deferred.succeed(checkingLan, undefined).pipe(
+                          Effect.andThen(Effect.sleep("2500 millis")),
+                          Effect.as("silent" as const),
+                        ),
+                  ),
+                )
+              : Effect.succeed("unchecked"),
+          prepare: (_, target) => Effect.succeed(preparedFor(target)),
+          probe: (attempt) => (attempt === 1 ? Effect.never : Effect.void),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+
+        // Initial connect pays the LAN head start before falling back to Relay.
+        yield* Deferred.await(checkingLan);
+        yield* TestClock.adjust("500 millis");
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 1,
+        );
+        expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
+          "RelayConnectionTarget",
+        );
+
+        // Resume prioritizes Relay immediately after the 120ms dial grace, skipping the 500ms LAN wait.
+        yield* harness.wake("application-active-long");
+        yield* TestClock.adjust("150 millis");
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 2,
+        );
+        expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
+          "RelayConnectionTarget",
+        );
+
+        // Once LAN becomes reachable on a later network change, the route upgrades back to LAN.
+        yield* Ref.set(lanReachable, true);
+        yield* harness.wake("network-changed");
+        yield* TestClock.adjust("2500 millis");
+        yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected" && state.generation === 3,
+        );
+        expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
+          "BearerConnectionTarget",
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
 });

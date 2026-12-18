@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import * as Network from "expo-network";
 import { AppState, Platform } from "react-native";
@@ -32,6 +33,26 @@ import { appAtomRegistry } from "../state/atom-registry";
 import { mobileApplicationActiveWakeup, onBackgroundRefreshWake } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import * as ConnectionStorage from "./storage";
+
+interface NativeForegroundWakeEvent {
+  readonly graceExpired?: boolean;
+}
+
+interface NativeForegroundLifecycleModule {
+  addListener(
+    event: "willEnterForeground",
+    listener: (event?: NativeForegroundWakeEvent) => void,
+  ): { remove(): void };
+}
+
+function subscribeNativeWillEnterForeground(
+  listener: (event?: NativeForegroundWakeEvent) => void,
+): { remove(): void } | null {
+  if (Platform.OS !== "ios") return null;
+  const native = requireOptionalNativeModule<NativeForegroundLifecycleModule>("T3NativeControls");
+  if (!native?.addListener) return null;
+  return native.addListener("willEnterForeground", listener);
+}
 
 function networkStatus(state: Network.NetworkState): "unknown" | "offline" | "online" {
   if (state.isConnected === false) {
@@ -60,10 +81,7 @@ const layerConnectivity = Connectivity.layer({
         const networkSubscription = Network.addNetworkStateListener((state) => {
           Queue.offerUnsafe(queue, networkStatus(state));
         });
-        const appStateSubscription = AppState.addEventListener("change", (state) => {
-          if (state !== "active") {
-            return;
-          }
+        const refreshNetworkStatus = () => {
           void Network.getNetworkStateAsync()
             .then((current) => {
               if (active) {
@@ -71,11 +89,19 @@ const layerConnectivity = Connectivity.layer({
               }
             })
             .catch(() => undefined);
+        };
+        const foregroundSubscription = subscribeNativeWillEnterForeground(refreshNetworkStatus);
+        const appStateSubscription = AppState.addEventListener("change", (state) => {
+          if (state !== "active") {
+            return;
+          }
+          refreshNetworkStatus();
         });
         return {
           close: () => {
             active = false;
             networkSubscription.remove();
+            foregroundSubscription?.remove();
             appStateSubscription.remove();
           },
         };
@@ -133,6 +159,15 @@ const layerWakeups = Wakeups.layer({
             const removeWake = onBackgroundRefreshWake(() =>
               Queue.offerUnsafe(queue, "application-active-long"),
             );
+            const foregroundSubscription = subscribeNativeWillEnterForeground((event) => {
+              Queue.offerUnsafe(
+                queue,
+                mobileApplicationActiveWakeup(backgroundedAtMs, Date.now(), {
+                  graceExpired: event?.graceExpired,
+                }),
+              );
+              backgroundedAtMs = null;
+            });
             const subscription = AppState.addEventListener("change", (state) => {
               if (state === "background") {
                 backgroundedAtMs = Date.now();
@@ -150,6 +185,7 @@ const layerWakeups = Wakeups.layer({
             return {
               remove: () => {
                 removeWake();
+                foregroundSubscription?.remove();
                 subscription.remove();
               },
             };

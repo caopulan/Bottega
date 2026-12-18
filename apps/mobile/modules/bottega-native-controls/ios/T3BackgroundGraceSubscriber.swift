@@ -58,8 +58,14 @@ final class T3ThreadRefresh {
   }
 }
 
+enum T3ForegroundLifecycle {
+  static let willEnterForeground = Notification.Name("T3WillEnterForeground")
+  static let graceExpiredKey = "graceExpired"
+}
+
 public final class T3BackgroundGraceSubscriber: ExpoAppDelegateSubscriber {
   private var task = UIBackgroundTaskIdentifier.invalid
+  private var graceExpired = false
 
   public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     T3ThreadRefresh.shared.register()
@@ -68,16 +74,34 @@ public final class T3BackgroundGraceSubscriber: ExpoAppDelegateSubscriber {
 
   public func applicationDidEnterBackground(_ application: UIApplication) {
     T3ThreadRefresh.shared.rescheduleAfterUse()
-  }
-
-  public func applicationWillResignActive(_ application: UIApplication) {
     guard task == .invalid else { return }
+    graceExpired = false
     task = application.beginBackgroundTask(withName: "Bottega Connection grace") { [weak self] in
-      self?.endTask(application)
+      let finish = {
+        self?.graceExpired = true
+        self?.endTask(application)
+      }
+      if Thread.isMainThread {
+        finish()
+      } else {
+        DispatchQueue.main.async(execute: finish)
+      }
     }
   }
 
+  public func applicationWillEnterForeground(_ application: UIApplication) {
+    let expired = graceExpired
+    graceExpired = false
+    endTask(application)
+    NotificationCenter.default.post(
+      name: T3ForegroundLifecycle.willEnterForeground,
+      object: nil,
+      userInfo: [T3ForegroundLifecycle.graceExpiredKey: expired]
+    )
+  }
+
   public func applicationDidBecomeActive(_ application: UIApplication) {
+    graceExpired = false
     endTask(application)
   }
 
