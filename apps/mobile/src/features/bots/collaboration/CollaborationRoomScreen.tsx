@@ -111,6 +111,11 @@ import { serverEnvironment } from "../../../state/server";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { ThreadHeader } from "../../threads/ThreadHeader";
+import {
+  ConnectionStatusBanner,
+  HeaderStatusSubtitle,
+} from "../../connection/ConnectionStatusBadge";
+import { useRetryEnvironment } from "../../connection/useRetryEnvironment";
 import { useEnvironmentScope } from "../../../state/session";
 import {
   Field,
@@ -705,6 +710,7 @@ export function CollaborationRoomAppBar({
   const agentAvatars = new Map(useMobileAvailableCollaborationAgents(env).map((a) => [a.key, a]));
   const displayTitle = room?.title || title || gt("Bot room");
   const subtitle = room || title ? gt("Bot room") : undefined;
+  const appBarCommand = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
   const [settingsRoom, setSettingsRoom] = useState<string | null>(null);
   return (
     <>
@@ -750,9 +756,10 @@ export function CollaborationRoomAppBar({
                 <AppText numberOfLines={1} className="font-t3-semibold">
                   {displayTitle}
                 </AppText>
-                <AppText numberOfLines={1} className="text-xs text-foreground-muted">
-                  {subtitle}
-                </AppText>
+                <HeaderStatusSubtitle
+                  connection={appBarCommand.connection}
+                  contextSubtitle={subtitle}
+                />
               </View>
             </View>
           ) : undefined
@@ -985,6 +992,7 @@ export function CollaborationRoomChatView(props: {
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const canCommand = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
   const command = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
+  const retryEnvironment = useRetryEnvironment();
   const executeCommand = useAtomCommand(serverEnvironment.collaborationCommand, {
     reportFailure: false,
   });
@@ -1194,7 +1202,7 @@ export function CollaborationRoomChatView(props: {
     if (!command.online) {
       setOptimisticSends((previous) =>
         previous.map((item) =>
-          item.requestId === requestId ? { ...item, error: gt("Environment offline") } : item,
+          item.requestId === requestId ? { ...item, error: command.statusLabel } : item,
         ),
       );
       return;
@@ -1463,7 +1471,14 @@ export function CollaborationRoomChatView(props: {
         collaborationRecipients(room, mentions).length === 0 ? (
           <Notice text={gt("No bot selected. This message will be saved as a room note.")} />
         ) : null}
-        <Notice text={command.online ? command.error || media.error : gt("Environment offline")} />
+        {command.online ? (
+          <Notice text={command.error || media.error} />
+        ) : (
+          <ConnectionStatusBanner
+            connection={command.connection}
+            onRetry={() => void retryEnvironment(env)}
+          />
+        )}
         {trigger?.kind === "path" && mentionItems.length > 0 && (
           <ComposerPopoverAnchor>
             <ComposerCommandPopover

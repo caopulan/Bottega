@@ -1,6 +1,7 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -215,6 +216,57 @@ export const make = Effect.gen(function* () {
   const sessions = yield* RpcSession.RpcSessionFactory;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
   const httpClient = yield* HttpClient.HttpClient;
+  const inFlightDescriptorChecks = new Map<
+    string,
+    Deferred.Deferred<DescriptorResult, "interrupted">
+  >();
+
+  const runDescriptorFetch = (
+    httpBaseUrl: string,
+    environmentId: EnvironmentId,
+    fullRead: boolean,
+  ): Effect.Effect<DescriptorResult> =>
+    Effect.suspend(() => {
+      const key = `${httpBaseUrl}\0${environmentId}`;
+      const existing = inFlightDescriptorChecks.get(key);
+      if (existing !== undefined) {
+        return Deferred.await(existing).pipe(
+          Effect.catch(() => runDescriptorFetch(httpBaseUrl, environmentId, fullRead)),
+        );
+      }
+      return Effect.gen(function* () {
+        const deferred = yield* Deferred.make<DescriptorResult, "interrupted">();
+        inFlightDescriptorChecks.set(key, deferred);
+        return yield* fetchRemoteEnvironmentDescriptor({
+          httpBaseUrl,
+          ...(fullRead ? {} : { timeoutMs: ROUTE_CHECK_TIMEOUT_MS }),
+        }).pipe(
+          Effect.mapError((error) => mapRemoteEnvironmentError(error)),
+          Effect.filterOrFail(
+            (descriptor) => descriptor.environmentId === environmentId,
+            (descriptor) =>
+              environmentMismatchError({
+                expected: environmentId,
+                actual: descriptor.environmentId,
+              }),
+          ),
+          Effect.result,
+          // A cached descriptor would answer for a host that cannot be reached.
+          Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.onExit((exit) =>
+            Effect.suspend(() => {
+              if (inFlightDescriptorChecks.get(key) === deferred) {
+                inFlightDescriptorChecks.delete(key);
+              }
+              return Exit.isSuccess(exit)
+                ? Deferred.succeed(deferred, exit.value)
+                : Deferred.fail(deferred, "interrupted" as const);
+            }).pipe(Effect.asVoid),
+          ),
+        );
+      });
+    });
 
   // The descriptor is public, so this sends no credential to whatever
   // answers at a saved LAN address on a different network.
@@ -225,17 +277,7 @@ export const make = Effect.gen(function* () {
     onChecked?: (result: DescriptorResult) => void,
     fullRead = false,
   ) =>
-    fetchRemoteEnvironmentDescriptor({
-      httpBaseUrl,
-      ...(fullRead ? {} : { timeoutMs: ROUTE_CHECK_TIMEOUT_MS }),
-    }).pipe(
-      Effect.mapError((error) => mapRemoteEnvironmentError(error)),
-      Effect.filterOrFail(
-        (descriptor) => descriptor.environmentId === environmentId,
-        (descriptor) =>
-          environmentMismatchError({ expected: environmentId, actual: descriptor.environmentId }),
-      ),
-      Effect.result,
+    runDescriptorFetch(httpBaseUrl, environmentId, fullRead).pipe(
       // The connect this check leads to skips its own read. Every answer, even a
       // failure, replaces what an older check remembered.
       Effect.tap((result) =>
@@ -245,9 +287,6 @@ export const make = Effect.gen(function* () {
         onChecked?.(result);
         return Result.isSuccess(result) ? "answered" : "silent";
       }),
-      // A cached descriptor would answer for a host that cannot be reached.
-      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
-      Effect.provideService(HttpClient.HttpClient, httpClient),
     );
 
   const checkRoute = (

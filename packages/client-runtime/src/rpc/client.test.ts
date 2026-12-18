@@ -388,6 +388,50 @@ describe("environment RPC", () => {
     }),
   );
 
+  it.effect(
+    "starts waitForConfirmedSession opening subscriptions early and publishes only once confirmed",
+    () =>
+      Effect.gen(function* () {
+        const emitted = yield* Queue.unbounded<unknown>();
+        const subscribed = yield* Deferred.make<void>();
+        const openingClient = {
+          [WS_METHODS.openClawChat]: () =>
+            Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+              Stream.drain,
+              Stream.concat(Stream.make({ type: "snapshot" } as never)),
+              Stream.concat(Stream.never),
+            ),
+        } as unknown as WsRpcProtocolClient;
+        const { activeSession, supervisor } = yield* makeHarness();
+        const openingSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+          Option.none(),
+        );
+        const opening = session(openingClient);
+
+        const subscriptionFiber = yield* subscribe(
+          WS_METHODS.openClawChat,
+          { bindingId: "b", agentId: "a", sessionKey: "s" } as never,
+          { includeOpeningSession: true, waitForConfirmedSession: true },
+        ).pipe(
+          Stream.runForEach((value) => Queue.offer(emitted, value)),
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, {
+            ...supervisor,
+            openingSession,
+          }),
+          Effect.forkChild,
+        );
+
+        yield* SubscriptionRef.set(openingSession, Option.some(opening));
+        yield* Deferred.await(subscribed);
+        expect(yield* Queue.size(emitted)).toBe(0);
+
+        yield* SubscriptionRef.set(activeSession, Option.some(opening));
+        const received = yield* Queue.take(emitted);
+        expect(received).toEqual({ type: "snapshot" });
+        yield* Fiber.interrupt(subscriptionFiber);
+      }),
+  );
+
   // The session stays healthy (`closed` never resolves), as when one stream chunk fails to decode,
   // so the supervisor will not replace it and only resubscribing restores delivery.
   const resumesOnTheSameSession = Effect.fn("TestEnvironmentRpc.resumesOnTheSameSession")(

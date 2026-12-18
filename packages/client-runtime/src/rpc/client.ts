@@ -317,6 +317,8 @@ interface SubscriptionOptions<TTag extends EnvironmentSubscriptionRpcTag> {
   readonly resubscribe?: Stream.Stream<unknown, never, never>;
   /** Start subscribing while the socket is synchronizing initial config, before `session` publishes. */
   readonly includeOpeningSession?: boolean;
+  /** When used with `includeOpeningSession`, hold first value/error until `session` confirms identity. */
+  readonly waitForConfirmedSession?: boolean;
 }
 
 function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
@@ -514,9 +516,10 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                   ),
                 );
               const stream = subscribeToSession();
-              if (!directory || openingSession === undefined) return stream;
-              // Both directories take empty input. Request them alongside config, but never
-              // expose data or an error from a route that loses during identity validation.
+              const gateUntilConfirmed = directory || options?.waitForConfirmedSession === true;
+              if (!gateUntilConfirmed || openingSession === undefined) return stream;
+              // Request alongside config, but never expose data or an error from a route
+              // that loses during identity validation.
               const published = SubscriptionRef.changes(supervisor.session).pipe(
                 Stream.filter((current) => Option.getOrNull(current) === session),
                 Stream.runHead,

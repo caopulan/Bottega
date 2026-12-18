@@ -2164,6 +2164,8 @@ export function createServerEnvironmentAtoms<R, E>(
     openClawChat: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:openClaw.chat",
       tag: WS_METHODS.openClawChat,
+      includeOpeningSession: true,
+      waitForConfirmedSession: true,
       transform: (stream) =>
         stream.pipe(
           Stream.scan((): typeof OpenClawChat.Type | null => null, reduceOpenClawChat),
@@ -2238,6 +2240,8 @@ export function createServerEnvironmentAtoms<R, E>(
     collaborationRoom: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:collaboration.room",
       tag: WS_METHODS.collaborationRoom,
+      includeOpeningSession: true,
+      waitForConfirmedSession: true,
       transform: (updates) =>
         updates.pipe(
           Stream.scan(

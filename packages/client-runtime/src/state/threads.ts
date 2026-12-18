@@ -1350,7 +1350,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           return yield* Effect.never;
         }
 
-        const config = yield* Effect.option(session.initialConfig);
+        // When pipelining on an opening session for a cached thread, skip awaiting
+        // in-flight initialConfig so delta catch-up runs in parallel with config sync.
+        const sessionConfirmed =
+          Option.getOrNull(yield* SubscriptionRef.get(supervisor.session)) === session;
+        const config =
+          sessionConfirmed || Option.isNone(current.data)
+            ? yield* Effect.option(session.initialConfig)
+            : Option.none();
         yield* Ref.set(awaitingCompletion, true);
         yield* markSynchronizing;
         yield* Ref.set(resumingLive, false);
@@ -1471,6 +1478,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }),
         retryExpectedFailureAfter: THREAD_SUBSCRIPTION_RETRY_DELAY,
         resubscribe: Stream.merge(foregroundResubscriptions, Stream.fromQueue(resubscribes)),
+        includeOpeningSession: true,
+        waitForConfirmedSession: true,
       },
     ).pipe(
       Stream.runForEachArray((items) =>

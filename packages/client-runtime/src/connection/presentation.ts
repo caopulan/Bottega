@@ -147,6 +147,104 @@ export function connectionStatusTitle(
   return connectionStatusText({ ...connection, error: null }, resolve);
 }
 
+export type ConnectionIndicatorTone = "live" | "syncing" | "reconnecting" | "offline" | "muted";
+
+export interface UnifiedConnectionStatus {
+  readonly tone: ConnectionIndicatorTone;
+  readonly label: string;
+  readonly isBusy: boolean;
+  readonly canRetry: boolean;
+}
+
+/**
+ * Shared semantic status across Thread, Bot, Collaboration, and Workspace surfaces.
+ * Keeps transport health distinct from post-connect data synchronization.
+ */
+export function unifiedConnectionStatus(input: {
+  readonly connection: Pick<EnvironmentConnectionPresentation, "phase" | "awaitingApproval">;
+  readonly syncing?: boolean;
+  readonly syncError?: boolean;
+  readonly resolve?: MFunctionType;
+}): UnifiedConnectionStatus {
+  const resolve = input.resolve ?? mFallback;
+  const { connection } = input;
+  if (connection.phase === "reconnecting" && connection.awaitingApproval) {
+    return {
+      tone: "syncing",
+      label: resolve(msg("Waiting for approval")),
+      isBusy: true,
+      canRetry: false,
+    };
+  }
+  switch (connection.phase) {
+    case "connected":
+      if (input.syncError) {
+        return {
+          tone: "offline",
+          label: resolve(msg("Sync failed")),
+          isBusy: false,
+          canRetry: true,
+        };
+      }
+      if (input.syncing) {
+        return {
+          tone: "syncing",
+          label: resolve(msg("Syncing…")),
+          isBusy: true,
+          canRetry: false,
+        };
+      }
+      return {
+        tone: "live",
+        label: resolve(msg("Connected", { $context: "connection status" })),
+        isBusy: false,
+        canRetry: false,
+      };
+    case "connecting":
+      return {
+        tone: "reconnecting",
+        label: resolve(msg("Connecting…")),
+        isBusy: true,
+        canRetry: false,
+      };
+    case "reconnecting":
+      return {
+        tone: "reconnecting",
+        label: resolve(msg("Reconnecting…")),
+        isBusy: true,
+        canRetry: false,
+      };
+    case "offline":
+      return {
+        tone: "offline",
+        label: resolve(msg("Offline", { $context: "connection status" })),
+        isBusy: false,
+        canRetry: true,
+      };
+    case "error":
+      return {
+        tone: "offline",
+        label: resolve(msg("Connection failed")),
+        isBusy: false,
+        canRetry: true,
+      };
+    case "unsupported":
+      return {
+        tone: "muted",
+        label: resolve(msg("Client not supported")),
+        isBusy: false,
+        canRetry: false,
+      };
+    case "available":
+      return {
+        tone: "muted",
+        label: resolve(msg("Disconnected", { $context: "connection status" })),
+        isBusy: false,
+        canRetry: true,
+      };
+  }
+}
+
 /**
  * The Bottega Connect address wins whenever it is known: it works for agents anywhere, while the
  * connected route is often a LAN or loopback address. SSH routes ride a local forward that

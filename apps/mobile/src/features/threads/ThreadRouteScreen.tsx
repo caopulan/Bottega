@@ -78,6 +78,7 @@ import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import { useThreadShell } from "../../state/entities";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { connectionTone } from "../connection/connectionTone";
+import { HeaderStatusSubtitle } from "../connection/ConnectionStatusBadge";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import {
   useRemoteConnections,
@@ -1464,6 +1465,35 @@ function ThreadRouteContent(
               <ThreadHeader
                 title={selectedThread.title}
                 subtitle={threadStatusLabel ?? headerSubtitle}
+                interactiveTitle={
+                  <View className="min-w-0 max-w-64 shrink">
+                    <Text numberOfLines={1} className="font-t3-semibold text-center">
+                      {selectedThread.title}
+                    </Text>
+                    <HeaderStatusSubtitle
+                      align="center"
+                      connection={{
+                        phase: routeConnectionState,
+                        ...(routeEnvironmentRuntime?.connectionAwaitingApproval === true
+                          ? { awaitingApproval: true as const }
+                          : {}),
+                      }}
+                      contextSubtitle={headerSubtitle}
+                      syncing={
+                        creationState === null &&
+                        threadStatusLabel !== null &&
+                        connectionStatusLabel === null &&
+                        !Option.isSome(selectedThreadDetailState.error)
+                      }
+                      syncError={
+                        creationState === null &&
+                        connectionStatusLabel === null &&
+                        Option.isSome(selectedThreadDetailState.error)
+                      }
+                      statusOverride={threadStatusLabel}
+                    />
+                  </View>
+                }
                 gitControls={threadGitControlProps}
                 hasThreadCwd={selectedThreadCwd !== null}
                 cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}

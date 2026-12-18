@@ -18,6 +18,7 @@ import {
   connectionStatusTitle,
   environmentMcpUrl,
   presentConnectionState,
+  unifiedConnectionStatus,
 } from "./presentation.ts";
 
 const TARGET = new BearerConnectionTarget({
@@ -200,6 +201,69 @@ describe("connection presentation", () => {
       phase: "available",
       error: null,
       traceId: null,
+    });
+  });
+
+  it("maps transport and sync states to unified semantic indicator tones and labels", () => {
+    expect(unifiedConnectionStatus({ connection: { phase: "connected" } })).toEqual({
+      tone: "live",
+      label: "Connected",
+      isBusy: false,
+      canRetry: false,
+    });
+    expect(unifiedConnectionStatus({ connection: { phase: "connected" }, syncing: true })).toEqual({
+      tone: "syncing",
+      label: "Syncing…",
+      isBusy: true,
+      canRetry: false,
+    });
+    expect(
+      unifiedConnectionStatus({ connection: { phase: "connected" }, syncError: true }),
+    ).toEqual({
+      tone: "offline",
+      label: "Sync failed",
+      isBusy: false,
+      canRetry: true,
+    });
+    expect(unifiedConnectionStatus({ connection: { phase: "connecting" } })).toEqual({
+      tone: "reconnecting",
+      label: "Connecting…",
+      isBusy: true,
+      canRetry: false,
+    });
+    expect(unifiedConnectionStatus({ connection: { phase: "reconnecting" } })).toEqual({
+      tone: "reconnecting",
+      label: "Reconnecting…",
+      isBusy: true,
+      canRetry: false,
+    });
+    expect(
+      unifiedConnectionStatus({
+        connection: { phase: "reconnecting", awaitingApproval: true },
+      }),
+    ).toEqual({
+      tone: "syncing",
+      label: "Waiting for approval",
+      isBusy: true,
+      canRetry: false,
+    });
+    expect(unifiedConnectionStatus({ connection: { phase: "offline" } })).toEqual({
+      tone: "offline",
+      label: "Offline",
+      isBusy: false,
+      canRetry: true,
+    });
+    expect(unifiedConnectionStatus({ connection: { phase: "error" } })).toEqual({
+      tone: "offline",
+      label: "Connection failed",
+      isBusy: false,
+      canRetry: true,
+    });
+    expect(unifiedConnectionStatus({ connection: { phase: "available" } })).toEqual({
+      tone: "muted",
+      label: "Disconnected",
+      isBusy: false,
+      canRetry: true,
     });
   });
 });

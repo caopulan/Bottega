@@ -2,10 +2,10 @@ import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Animated, Platform, Pressable, View } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
+import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
+import { statusToneTextClassName } from "../connection/ConnectionStatusBadge";
 import { useDeadlinePassed } from "../../lib/clock";
 import { useWorkspaceState } from "../../state/workspace";
 import {
@@ -48,10 +48,11 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
 
   const label = presentation?.label;
   const showsProgress = presentation?.showsProgress ?? false;
+  const tone = presentation?.tone ?? "muted";
   const status =
     label === undefined || since === null || !fadeStarted
       ? null
-      : { label, showsProgress, fadeIn: !fadeEnded };
+      : { label, showsProgress, tone, fadeIn: !fadeEnded };
   return <ConnectionStatusContext value={status}>{props.children}</ConnectionStatusContext>;
 }
 
@@ -144,21 +145,13 @@ export function WorkspaceConnectionTitle(props: {
           Platform.OS === "android" && { gap: 7 * scale },
         ]}
       >
-        {status.showsProgress ? (
-          <AppActivityIndicator
-            colorClassName={"accent-icon-muted"}
-            size={Platform.OS === "android" ? Math.round(20 * scale) : "small"}
-          />
-        ) : (
-          <SymbolView
-            name="wifi.slash"
-            size={Math.round((size === "pageTitle" ? 17 : 15) * scale)}
-            tintColorClassName={"accent-icon-muted"}
-            type="monochrome"
-          />
-        )}
+        <ConnectionStatusDot
+          state={status.tone}
+          pulse={status.showsProgress}
+          size={Math.round((size === "pageTitle" ? 9 : 8) * scale)}
+        />
         <Text
-          className="font-t3-bold text-foreground-muted"
+          className={`font-t3-bold ${statusToneTextClassName(status.tone)}`}
           numberOfLines={1}
           style={{ flexShrink: 1, fontSize: (size === "pageTitle" ? 20 : 16) * scale }}
         >

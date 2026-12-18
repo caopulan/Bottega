@@ -1,3 +1,7 @@
+import {
+  unifiedConnectionStatus,
+  type EnvironmentConnectionPresentation,
+} from "@renaissancemind/client-runtime/connection";
 import type { OpenClawToolsPanel } from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -10,7 +14,7 @@ import {
   type OpenClawAgentRef,
 } from "@renaissancemind/contracts";
 import type { Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -46,6 +50,12 @@ export function useClawDirectory(env: EnvironmentId, active = true) {
   return { ...query, supported };
 }
 
+const OFFLINE_CONNECTION: EnvironmentConnectionPresentation = {
+  phase: "offline",
+  error: null,
+  traceId: null,
+};
+
 export function useClawMutation<I, A, E>(
   env: EnvironmentId,
   command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: I }, A, E> & {
@@ -54,8 +64,10 @@ export function useClawMutation<I, A, E>(
   operation?: { readonly kind: string },
   reportFailure = false,
 ) {
-  const gt = useGT();
-  const online = useEnvironment(env)?.connection.phase === "connected";
+  const m = useMessages();
+  const connection = useEnvironment(env)?.connection ?? OFFLINE_CONNECTION;
+  const online = connection.phase === "connected";
+  const statusLabel = unifiedConnectionStatus({ connection, resolve: m }).label;
   const allowed = useAtomValue(command.permissionAtom(env, operation));
   const execute = useAtomCommand(command, { reportFailure });
   const [busy, setBusy] = useState(false);
@@ -64,7 +76,7 @@ export function useClawMutation<I, A, E>(
   const submit = async (input: I, onSuccess?: (value: A) => void) => {
     if (!allowed || inFlight.current) return;
     if (!online) {
-      setError(gt("Environment offline"));
+      setError(statusLabel);
       return;
     }
     inFlight.current = true;
@@ -76,7 +88,7 @@ export function useClawMutation<I, A, E>(
     if (result._tag === "Failure") setError(String(squashAtomCommandFailure(result)));
     else onSuccess?.(result.value);
   };
-  return { allowed, online, busy, error, submit };
+  return { allowed, online, connection, statusLabel, busy, error, submit };
 }
 
 export function ClawActivity({ status }: { status: "running" | "unread" }) {

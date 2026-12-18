@@ -4,8 +4,12 @@ import type {
 } from "../../../lib/openClawLocation";
 export type { OpenClawWorkspaceParams as WorkspaceParams } from "../../../lib/openClawLocation";
 import { useAtomValue } from "@effect/atom-react";
+import {
+  unifiedConnectionStatus,
+  type EnvironmentConnectionPresentation,
+} from "@renaissancemind/client-runtime/connection";
 import { environmentPresentations } from "../../../state/presentation";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -39,23 +43,32 @@ export function useOpenClawNavigation(env: EnvironmentId) {
   };
 }
 
+const OFFLINE_CONNECTION: EnvironmentConnectionPresentation = {
+  phase: "offline",
+  error: null,
+  traceId: null,
+};
+
 export function useOpenClawCommand<I, A, E>(
   env: EnvironmentId,
   command: AtomCommand<{ environmentId: EnvironmentId; input: I }, A, E>,
 ) {
   const gt = useGT();
+  const m = useMessages();
   const execute = useAtomCommand(command);
-  const online = useAtomValue(
+  const connection = useAtomValue(
     environmentPresentations.presentationAtom(env),
-    (state) => state?.connection.phase === "connected",
+    (state) => state?.connection ?? OFFLINE_CONNECTION,
   );
+  const online = connection.phase === "connected";
+  const statusLabel = unifiedConnectionStatus({ connection, resolve: m }).label;
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async (input: I, success?: (value: A) => void) => {
     if (pending.current) return;
     if (!online) {
-      setError(gt("Environment offline"));
+      setError(statusLabel);
       return;
     }
     pending.current = true;
@@ -73,7 +86,7 @@ export function useOpenClawCommand<I, A, E>(
           : String(squashAtomCommandFailure(result)),
       );
   };
-  return { run, busy, error, online };
+  return { run, busy, error, online, connection, statusLabel };
 }
 
 export function Notice({ text }: { text: string | null | undefined }) {

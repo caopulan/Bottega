@@ -53,6 +53,7 @@ import {
 } from "../../layout/adaptive-workspace-context";
 import { InspectorSheetContext } from "../../layout/workspace-inspector-sheet";
 import { ConversationAppBar } from "../../threads/ConversationAppBar";
+import { HeaderStatusSubtitle } from "../../connection/ConnectionStatusBadge";
 import { loopbackUrlForDevice } from "../../browser/browserTabs";
 import { OpenClawAddAgent } from "./OpenClawAddAgent";
 import { OpenClawChatView } from "./OpenClawChat";
@@ -607,9 +608,11 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
                 <AppText numberOfLines={1} className="font-t3-semibold">
                   {chatTitle} ⌄
                 </AppText>
-                <AppText numberOfLines={1} className="text-xs text-foreground-muted">
-                  {projectName}
-                </AppText>
+                <HeaderStatusSubtitle
+                  connection={operateCommand.connection}
+                  contextSubtitle={projectName}
+                  syncing={operateCommand.online && q.isPending && !directory}
+                />
               </View>
             </Pressable>
           }

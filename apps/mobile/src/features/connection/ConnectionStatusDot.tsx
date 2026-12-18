@@ -1,10 +1,11 @@
+import type { ConnectionIndicatorTone } from "@renaissancemind/client-runtime/connection";
 import { View } from "react-native";
 
 import type { RemoteClientConnectionState } from "../../lib/connection";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { themeColorWithAlpha, type MobileThemeVariables } from "../../lib/mobileTheme";
 
-export type ConnectionStatusDotState = RemoteClientConnectionState;
+export type ConnectionStatusDotState = RemoteClientConnectionState | ConnectionIndicatorTone;
 
 function statusDotTone(
   state: ConnectionStatusDotState,
@@ -17,14 +18,21 @@ function statusDotTone(
   switch (state) {
     case "available":
     case "unsupported":
+    case "muted":
       return {
         dotColor: theme["--color-icon-muted"],
         haloColor: themeColorWithAlpha(theme["--color-icon-muted"], 0.42),
       };
     case "connected":
+    case "live":
       return {
         dotColor: dark ? "#34d399" : "#059669",
         haloColor: themeColorWithAlpha(dark ? "#34d399" : "#059669", 0.48),
+      };
+    case "syncing":
+      return {
+        dotColor: theme["--color-update-foreground"],
+        haloColor: themeColorWithAlpha(theme["--color-update-foreground"], 0.48),
       };
     case "connecting":
     case "reconnecting":

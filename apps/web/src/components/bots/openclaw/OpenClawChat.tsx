@@ -936,7 +936,7 @@ export function OpenClawChatView(
     if (!action.online) {
       setOptimisticSends((previous) =>
         previous.map((item) =>
-          item.requestId === requestId ? { ...item, error: gt("Environment offline") } : item,
+          item.requestId === requestId ? { ...item, error: action.statusLabel } : item,
         ),
       );
       return;

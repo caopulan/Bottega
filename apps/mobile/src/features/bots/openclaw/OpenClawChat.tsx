@@ -96,6 +96,8 @@ import { donateOpenClawBotShareSuggestion } from "../../sharing/share-suggestion
 import { OpenClawQueue } from "./OpenClawQueue";
 import { OpenClawSessionControls } from "./OpenClawSessionControls";
 import { OpenClawTranscript } from "./OpenClawTranscript";
+import { ConnectionStatusBanner } from "../../connection/ConnectionStatusBadge";
+import { useRetryEnvironment } from "../../connection/useRetryEnvironment";
 import { Field, Loading, Notice, useOpenClawCommand, useOpenClawNavigation } from "./controls";
 import { useBotTranscriptScroll } from "./useBotTranscriptScroll";
 import { useBotTranscriptViewport } from "./useBotTranscriptViewport";
@@ -411,6 +413,7 @@ export function OpenClawChatView({
   }, [activeOptimisticKey]);
 
   const cmd = useOpenClawCommand(env, serverEnvironment.openClawOperate);
+  const retryEnvironment = useRetryEnvironment();
   const executeOperate = useAtomCommand(serverEnvironment.openClawOperate, {
     reportFailure: false,
   });
@@ -815,7 +818,7 @@ export function OpenClawChatView({
     if (!cmd.online) {
       setOptimisticSends((previous) =>
         previous.map((item) =>
-          item.requestId === requestId ? { ...item, error: gt("Environment offline") } : item,
+          item.requestId === requestId ? { ...item, error: cmd.statusLabel } : item,
         ),
       );
       return;
@@ -1110,7 +1113,14 @@ export function OpenClawChatView({
         style={{ paddingBottom: bottom + COMPOSER_BOTTOM_GUTTER }}
       >
         <Notice text={replyStatus} />
-        <Notice text={cmd.online ? cmd.error || media.error : gt("Environment offline")} />
+        {cmd.online ? (
+          <Notice text={cmd.error || media.error} />
+        ) : (
+          <ConnectionStatusBanner
+            connection={cmd.connection}
+            onRetry={() => void retryEnvironment(env)}
+          />
+        )}
 
         {liveChat?.progressCard ? (
           <MobileProgressCardBanner

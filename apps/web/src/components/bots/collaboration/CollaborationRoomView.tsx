@@ -581,7 +581,7 @@ function CollaborationRoomConversation(props: {
     if (!command.online) {
       setOptimisticSends((previous) =>
         previous.map((item) =>
-          item.requestId === requestId ? { ...item, error: gt("Environment offline") } : item,
+          item.requestId === requestId ? { ...item, error: command.statusLabel } : item,
         ),
       );
       return;

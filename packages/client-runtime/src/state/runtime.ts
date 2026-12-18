@@ -1085,6 +1085,8 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     readonly label: string;
     readonly tag: TTag;
     readonly idleTtlMs?: number;
+    readonly includeOpeningSession?: boolean;
+    readonly waitForConfirmedSession?: boolean;
     readonly completeWhen?: (value: B) => boolean;
     readonly completedTtlMs?: number;
     readonly transform?: (
@@ -1106,7 +1108,14 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     ...(options.completedTtlMs === undefined ? {} : { completedTtlMs: options.completedTtlMs }),
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
     subscribe: (input: EnvironmentRpcInput<TTag>) => {
-      const stream = subscribe(options.tag, input);
+      const stream = subscribe(options.tag, input, {
+        ...(options.includeOpeningSession === undefined
+          ? {}
+          : { includeOpeningSession: options.includeOpeningSession }),
+        ...(options.waitForConfirmedSession === undefined
+          ? {}
+          : { waitForConfirmedSession: options.waitForConfirmedSession }),
+      });
       return options.transform === undefined
         ? (stream as Stream.Stream<
             B,

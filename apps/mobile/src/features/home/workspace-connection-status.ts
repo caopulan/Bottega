@@ -1,3 +1,4 @@
+import type { ConnectionIndicatorTone } from "@renaissancemind/client-runtime/connection";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -7,6 +8,7 @@ import type { WorkspaceState } from "../../state/workspaceModel";
 export interface WorkspaceConnectionStatusPresentation {
   readonly label: string;
   readonly showsProgress: boolean;
+  readonly tone: ConnectionIndicatorTone;
 }
 
 function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
@@ -18,6 +20,15 @@ function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
     state.hasPendingShellSnapshot ||
     (state.hasLoadedShellSnapshot && !state.hasReadyEnvironment)
   );
+}
+
+function workspaceConnectionStatusTone(state: WorkspaceState): ConnectionIndicatorTone {
+  if (state.networkStatus === "offline") return "offline";
+  if (state.hasReadyEnvironment && state.hasSyncingConnectedEnvironment) return "syncing";
+  if (state.connectingEnvironments.length > 0) return "reconnecting";
+  if (state.connectionError !== null) return "offline";
+  if (state.hasPendingShellSnapshot) return "syncing";
+  return "muted";
 }
 
 function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: MessageResolver): string {
@@ -59,6 +70,7 @@ export function workspaceConnectionStatusPresentation(
   if (!shouldShowWorkspaceConnectionStatus(state)) return null;
   return {
     label: workspaceConnectionStatusLabel(state, resolve),
+    tone: workspaceConnectionStatusTone(state),
     showsProgress:
       state.networkStatus !== "offline" &&
       (state.hasReadyEnvironment || state.connectionError === null) &&

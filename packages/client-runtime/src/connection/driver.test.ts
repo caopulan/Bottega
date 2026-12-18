@@ -2,6 +2,7 @@ import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@renaissance
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -413,5 +414,95 @@ describe("ConnectionDriver", () => {
         expect(seenVerified).toHaveLength(3);
         expect(seenVerified[2]?.environmentId).toBe(environmentId);
       }),
+  );
+
+  it.effect("coalesces concurrent descriptor probes to the same host into one HTTP request", () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("environment-coalesce");
+      const httpBaseUrl = "https://same-host.example.test";
+      const wsBaseUrl = "wss://same-host.example.test/ws";
+      const descriptor: ExecutionEnvironmentDescriptor = {
+        environmentId,
+        label: "M1",
+        platform: { os: "darwin", arch: "arm64", machine: "laptop" },
+        serverVersion: "0.1.52",
+        orchestrationProtocolVersion: 2,
+        capabilities: { repositoryIdentity: true },
+      };
+      let descriptorFetches = 0;
+      let resolveFetch: (() => void) | undefined;
+      const fakeFetch: typeof fetch = () => {
+        descriptorFetches++;
+        return new Promise<Response>((resolve) => {
+          resolveFetch = () => resolve(Response.json(descriptor));
+        });
+      };
+      const route = (connectionId: string): ConnectionCatalogEntry => ({
+        target: new BearerConnectionTarget({ environmentId, label: "M1", connectionId }),
+        profile: Option.some(
+          new BearerConnectionProfile({
+            connectionId,
+            environmentId,
+            label: "M1",
+            httpBaseUrl,
+            wsBaseUrl,
+            network: "tailscale",
+          }),
+        ),
+        enabled: true,
+      });
+      const driver = yield* ConnectionDriver.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(ConnectionResolver.ConnectionResolver)({
+              prepare: (entry) =>
+                Effect.succeed({
+                  environmentId: entry.target.environmentId,
+                  label: entry.target.label,
+                  httpBaseUrl,
+                  socketUrl: wsBaseUrl,
+                  httpAuthorization: null,
+                  target: entry.target,
+                } satisfies PreparedConnection),
+            }),
+            Layer.mock(RpcSession.RpcSessionFactory)({
+              connect: () =>
+                Effect.succeed({
+                  ready: Effect.void,
+                } as unknown as RpcSession.RpcSession),
+            }),
+            Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({
+              rememberCheckedDescriptor: () => Effect.void,
+            }),
+            FetchHttpClient.layer.pipe(
+              Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fakeFetch)),
+            ),
+          ),
+        ),
+      );
+
+      const prepared: PreparedConnection = {
+        environmentId,
+        label: "M1",
+        httpBaseUrl,
+        socketUrl: wsBaseUrl,
+        httpAuthorization: null,
+        target: route("first").target,
+      };
+      const hostFiber = yield* Effect.forkChild(driver.checkHost(prepared));
+      const connectFiber = yield* Effect.forkChild(
+        driver
+          .connect({ ...route("first"), alternateRoutes: [route("duplicate")] }, () => Effect.void)
+          .pipe(Effect.scoped),
+      );
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      expect(descriptorFetches).toBe(1);
+      resolveFetch?.();
+      expect(yield* Fiber.join(hostFiber)).toBe("answered");
+      const lease = yield* Fiber.join(connectFiber);
+      expect(lease.prepared.environmentId).toBe(environmentId);
+      expect(descriptorFetches).toBe(1);
+    }),
   );
 });

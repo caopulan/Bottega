@@ -140,14 +140,22 @@ const make = Effect.gen(function* () {
     Effect.andThen(
       Effect.gen(function* () {
         const rooms = yield* store.rooms();
-        const links = yield* peerLinks.list.pipe(Effect.orElseSucceed(() => []));
+        // Read stored unexpired peer links locally without network-probing offline peers.
+        const unexpired = yield* peerLinks.names.pipe(Effect.orElseSucceed(() => []));
+        const storedLinks = yield* Effect.forEach(
+          unexpired,
+          (entry) => peerLinks.get(entry.environmentId).pipe(Effect.orElseSucceed(Option.none)),
+          { concurrency: "unbounded" },
+        );
         return {
           rooms,
           roomControls: true,
           channel,
-          linkedEnvironmentIds: links
-            .filter((link) => link.status !== "expired" && link.access !== "read-only")
-            .map((link) => link.environmentId),
+          linkedEnvironmentIds: storedLinks.flatMap((link) =>
+            Option.isSome(link) && link.value.access !== "read-only"
+              ? [link.value.environmentId]
+              : [],
+          ),
         };
       }),
     ),
