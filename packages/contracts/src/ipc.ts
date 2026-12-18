@@ -1264,7 +1264,7 @@ export interface DesktopBridge {
   windows?: DesktopWindowsBridge;
 }
 
-export const DesktopAppWindowModeSchema = Schema.Literals(["workspace", "focused"]);
+export const DesktopAppWindowModeSchema = Schema.Literals(["workspace", "focused", "surface"]);
 export type DesktopAppWindowMode = typeof DesktopAppWindowModeSchema.Type;
 
 export const DesktopWindowScreenPointSchema = Schema.Struct({
@@ -1272,6 +1272,12 @@ export const DesktopWindowScreenPointSchema = Schema.Struct({
   y: Schema.Number,
 });
 export type DesktopWindowScreenPoint = typeof DesktopWindowScreenPointSchema.Type;
+
+export const DesktopWindowPreferredSizeSchema = Schema.Struct({
+  width: Schema.Number,
+  height: Schema.Number,
+});
+export type DesktopWindowPreferredSize = typeof DesktopWindowPreferredSizeSchema.Type;
 
 export const DesktopWindowOpenRequestSchema = Schema.Struct({
   mode: DesktopAppWindowModeSchema,
@@ -1281,6 +1287,7 @@ export const DesktopWindowOpenRequestSchema = Schema.Struct({
   ),
   customGroupId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(256)))),
   screenPoint: Schema.optional(DesktopWindowScreenPointSchema),
+  preferredSize: Schema.optional(DesktopWindowPreferredSizeSchema),
   alwaysOnTop: Schema.optional(Schema.Boolean),
   forceNew: Schema.optional(Schema.Boolean),
 });

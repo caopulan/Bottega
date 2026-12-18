@@ -2085,6 +2085,7 @@
   "7a162ee797a59a01": "新建 Bot 房间",
   "6bf2e8586b5b3717": "打开当前线程的 Bot 协作室",
   "6050f22f63e2bcb5": "打开工作流",
+  "494f02c1575910c0": "Open Remote App or Screen…",
   "a0cc19e60dd99851": "打开用量",
   "2df874bab04766ca": "Token Flow",
   "46694969044eee98": "聚焦下一个工作区区域",
@@ -2684,6 +2685,7 @@
   "da16af47eff38ae9": "PR",
   "ad3929f0103925d7": "已关联项",
   "ac0de2a59d9c8860": "设备",
+  "8590a8e03988c9ee": "Remote app / screen",
   "b404539547dae339": "子代理",
   "16fb3b76d0abbb2e": "上下文窗口",
   "62583e4b7129bafd": "ShowAI 页面",
@@ -9644,6 +9646,7 @@
   "6cf9e3083b15614f": "{label} 没有响应",
   "af437fcef10f0245": "在 {label} 的“共享与访问”中撤销“Bottega · …”，以同时结束那里的连接。",
   "81c9796bf61b306a": "无法移除关联",
+  "2f2a10cdbd8ddbc3": "Open App / Screen",
   "130e51beb6cf5aad": "关联环境",
   "122c3e355699e69d": "这里的智能体随后就能在该环境中启动会话、发送消息并等待结果。此连接将显示在该环境“共享与访问”的“已授权客户端”中，可在那里撤销。",
   "dc9a0b68d101e904": "已关联。再次关联将使用你选择的访问权限续期。",
@@ -10390,6 +10393,40 @@
   "5c0c973276a61fdb": "无法保存 pull request 路由权限",
   "1bfcffe8411e2439": "{environment} 的 PR 路由",
   "ae4761ddc038b102": "此处信任的机器可借助彼此的版本控制访问权限读取 PR 数据。需要在两台机器上都启用。“读取并操作”可能使用比权限所属机器更广的权限。此设置仅适用于当前设备。",
+  "a508e58c61c81a8d": "Could not update Remote Apps & Screen settings",
+  "5788ab8affc2683f": "Verify your session has settings write permission.",
+  "e79dd521983b5f5f": "Allow remote apps & screen",
+  "e6c7c14a99d73a0e": "Let full-access linked machines and paired clients stream and interact with apps and displays on this machine without extra pairing.",
+  "0e249e4fe2cb3cf5": "macOS permissions",
+  "55f00b9969a222eb": "Screen Recording enables live window and screen streaming; Accessibility enables remote mouse and keyboard control.",
+  "e98f9c7deedea664": "Screen Recording: Granted",
+  "30fdfcfd12078a9d": "Screen Recording: Required",
+  "33816562fde5450a": "Opening…",
+  "f9127646538b64d1": "Grant",
+  "05220671f798faf0": "Accessibility: Granted",
+  "fd15e892d104131e": "Accessibility: View-only",
+  "df6fcbe35ae24a9a": "Shared scope",
+  "b7b2d0ca114fad71": "All desktop applications and displays on this machine are available.",
+  "f6ef6b2f9e8e4265": "Only selected applications below can be opened remotely (full screen is hidden).",
+  "4ef511751d02e401": "Load Installed Apps",
+  "7664b974602abcc9": "Click Load Installed Apps to choose which applications are exposed.",
+  "66aa0d221b7d3e2d": "Allow AI to inspect open surfaces",
+  "ba699d5049d0739a": "Permits coding agents in chat to capture screenshots and read accessibility trees of open remote surfaces (password fields are redacted).",
+  "2994e378926dd1a8": "Allow AI to control open surfaces",
+  "6ff83324709cbc1f": "Off by default. When enabled, coding agents can click and type inside open remote surfaces while no human is actively controlling them.",
+  "3cf9671aa9f5d1a5": [
+    "Stop All (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "1a68daab385be925": "Open App or Screen…",
+  "baaf9b058530b629": "All Apps & Screens",
+  "fb2b5ff6777eb8d0": "Selected Apps",
+  "0c5155c2a5528ea7": "Allowed Applications",
   "a0b14e52396a93d0": "连接到此环境后即可重命名。",
   "6d3e4dcf8cda7c4a": "请更新此环境上的 Bottega 以支持重命名。",
   "5f08f0994dfe385a": "设备名称",
@@ -12815,6 +12852,8 @@
   "8ed7c2a2226f4663": "localhost 回环 端口转发 在此设备上打开 浏览器 标签页 串流 安全 port forwarding",
   "1c3e0ac06c8a1f1e": "连接 服务器 后端 本地 远程 访问 管理员 权限 范围 配对链接 二维码 已授权的客户端 客户端连接 撤销 端点",
   "744fd34e8049efeb": "关联 对等 另一台机器 vps 智能体 在那里工作 移交 配对码",
+  "7e8f4a157a0c5a93": "Remote Apps & Screen",
+  "d58e906b58fa3c6e": "remote app screen desktop relay stream window display screen recording accessibility allowlist",
   "a1e78c7619529eec": "添加 配对 后端 主机 代码 ssh 配置 认证代理 隧道 已保存 Bottega Connect",
   "cbf49f84e7f456e5": "负载均衡",
   "6f1a769805a28197": "自动 机器 环境 资源 cpu 内存 容量 偏好 权重 共享项目",
@@ -13040,6 +13079,149 @@
   "ffaa75d2db1e7cc1": "更新未生效",
   "d444873589b77a55": "Bottega 仍为 {current}。请通过更新按钮重新安装 {version}。",
   "49214c047fbb1606": "提供方更新已中断",
+  "35bf399ad26962c4": "Could not load apps and displays from that machine.",
+  "2c1be7d410556453": "Could not open remote surface",
+  "7cbc81a55706e75c": "Check that the target machine is reachable and allows remote apps.",
+  "a46a3a49985b1967": "({count} hops)",
+  "4be8b6b03f783417": "Filter apps or bundle ID…",
+  "a13436476bc160f7": "Refresh catalog",
+  "69f2a9475ad46faa": "Remote Apps & Screen is unavailable or turned off on this machine.",
+  "b2be70822d55f16a": "Open",
+  "5a3c2afb6805babe": "Open {name} in standalone window",
+  "ec8377d40f653084": "Launch",
+  "a23d2d4cf8252564": "Open Remote App or Screen",
+  "9edc7c5102b00f06": "Stream and control any desktop application or full screen from this machine or your linked Macs, with zero extra pairing required.",
+  "622a159ad0eabdcb": "Running",
+  "a1229796fa0d602f": "All Apps",
+  "df1df42313e4edac": "Displays",
+  "51056e1d230a630d": "Discovering apps and displays…",
+  "45be8b2c0b51ba50": "Screens",
+  "e61652f4bd6e9022": "Running Applications",
+  "8ca6b83334d6055d": "Applications",
+  "63b509e5819aeff9": "No matching running apps. Switch to All Apps to launch any installed application remotely.",
+  "dd517a14a8ecb50e": "No matching applications found.",
+  "8e4b753116f6a991": [
+    "Target: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "258681e0c8800476": "Could not capture a PNG snapshot of this remote surface.",
+  "bc6ee83b331c3293": "Attached to chat",
+  "af27d26722005ba5": "Added a lossless snapshot of {title} to your composer draft.",
+  "7d65e2922ab34649": "Snapshot copied",
+  "f23e80268642143e": "Copied a lossless PNG snapshot of {title} to your clipboard.",
+  "6ff845b3470a5159": "{machine} ({count} hops)",
+  "bbfcdcd8bcb82940": "Fit",
+  "4e74ecf6d9171bb4": "Scaled to fit panel: click for 1:1 native resolution",
+  "5df56734225efceb": "1:1 native resolution: click to scale to fit",
+  "902da04105c6a096": "Foreground",
+  "b4046608ab7bd0f2": "Foreground input (recommended for menus, popups, and Electron apps)",
+  "0fa34c29f9d1b132": "Directed background input (posts events directly to app process)",
+  "021516c11f8bcaa4": "Send snapshot to chat",
+  "dce72c9b77930f38": "Open another remote app or screen",
+  "341611597d0f2ee1": "Pop out into standalone window",
+  "1fd18ad625395972": "Keep window always on top",
+  "6c69bd54ee8bd3b7": "Disable Always on Top",
+  "2dcca257d610dd67": "Keep Always on Top",
+  "242bccfd8c3821c2": "Open {title} in separate window",
+  "65362ae19053cd73": "Loading remote surface…",
+  "392baa45788c7e4f": "Remote surface closed",
+  "1570fc6b84f7887b": "The app or screen stream has ended. Open another app or screen whenever you are ready.",
+  "0a14997022733f92": "Send lossless snapshot to chat",
+  "6ffa1c144719c4e8": "Open another app or screen",
+  "54cd3bddccfef187": "Pop out as standalone window",
+  "3a63b9e514663036": "Dock back into workspace panel",
+  "a149d67fb5b31614": [
+    "Pop out ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "0f6c218d77611788": "Opened Screen Recording Settings on {machine}",
+  "19b1b4c641badd9a": "Opened Accessibility Settings on {machine}",
+  "3e6617f31ae66eac": "System Settings opened on that remote Mac's screen. Toggle Bottega Surface Host there once, and streaming will start here automatically.",
+  "ab3e1d2b95a507aa": "Enable Bottega Surface Host in System Settings, and streaming will start automatically.",
+  "0a09c7bda2652db4": "Verify that {machine} is reachable.",
+  "df1947eb96cc1ecc": "Still waiting for Screen Recording on {machine}",
+  "a2e8e7e3000ad89d": "Enable Bottega Surface Host under System Settings → Privacy & Security → Screen Recording on {machine}.",
+  "f79fbb24a727777d": "Opening System Settings…",
+  "49e4cee8a2dae780": "Open Screen Recording Settings",
+  "e422d48106594d07": "Opening Accessibility…",
+  "bdf1c00ab8fd4700": "Also Allow Remote Input",
+  "f4c6526c9cc1669b": "Re-check",
+  "3f7097eefdf29b29": "Enable Input",
+  "7521a2a61610cf13": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " is locked"
+  ],
+  "b89a6f434b3e7544": "Unlock that Mac to resume live app and screen streaming.",
+  "0f87d1ac202311b9": [
+    "Allow Screen Recording on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "e74e5d9b547dc3dc": [
+    "macOS requires one-time Screen Recording access for Bottega Surface Host before windows or displays on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " can stream. Streaming starts automatically as soon as access is enabled."
+  ],
+  "028dc2a169f50cef": [
+    "System Settings is now open on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "'s desktop. Toggle",
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": "Bottega Surface Host"
+    },
+    " on that Mac once, then streaming will connect here automatically."
+  ],
+  "bb322da72533dad1": [
+    "View-only: grant Accessibility on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " to type and click"
+  ],
+  "46eb77672a0736f2": "File transfer failed",
+  "5cd00628863af3a3": "Sent to remote app",
+  "9bc73f9241972ae5": "Pasted {name} into the active remote window.",
+  "423061b24aae575e": "Transferred {count} files to the remote machine.",
+  "14f19a45ade0e0e5": "Remote surface keyboard input",
+  "1f533c99a38b8d25": "Connecting live stream…",
+  "10b6fe1c72ddc764": [
+    "Sending ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "aa5b073d2ea89154": "Drop file to send and paste into remote window",
   "52adbc863aeb5e59": "复制失败",
   "0944728904d886d2": "{label} 饱和度与亮度",
   "dded2cb4e4d26338": "{label} 饱和度",

@@ -87,6 +87,18 @@
       "types": "./src/device/hubAccess.ts",
       "default": "./src/device/hubAccess.ts"
     },
+    "./surfaces/protocol": {
+      "types": "./src/surfaces/protocol.ts",
+      "default": "./src/surfaces/protocol.ts"
+    },
+    "./surfaces/stream": {
+      "types": "./src/surfaces/streamClient.ts",
+      "default": "./src/surfaces/streamClient.ts"
+    },
+    "./state/remote-surfaces": {
+      "types": "./src/state/remoteSurfaces.ts",
+      "default": "./src/state/remoteSurfaces.ts"
+    },
     "./preview/server-browser-stream": {
       "types": "./src/preview/serverBrowserStream.ts",
       "default": "./src/preview/serverBrowserStream.ts"

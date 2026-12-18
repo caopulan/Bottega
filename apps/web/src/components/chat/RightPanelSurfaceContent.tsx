@@ -44,6 +44,9 @@ const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
+const RemoteSurfacePanel = lazy(() =>
+  import("../surfaces/SurfacePanel").then((module) => ({ default: module.SurfacePanel })),
+);
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
@@ -304,6 +307,19 @@ export function RightPanelSurfaceContent(props: {
               props.onCloseSurface(surface);
               useRightPanelStore.getState().show(threadRef);
             }}
+          />
+        </Suspense>
+      );
+    case "remote-surface":
+      return (
+        <Suspense fallback={null}>
+          <RemoteSurfacePanel
+            key={surface.id}
+            mode="embedded"
+            environmentId={threadRef.environmentId}
+            sessionId={surface.sessionId}
+            threadRef={threadRef}
+            onCloseSurface={() => props.onCloseSurface(surface)}
           />
         </Suspense>
       );

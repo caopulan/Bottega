@@ -1,5 +1,23 @@
 import * as OpenClaw from "./openClaw.ts";
 import * as Collaboration from "./collaboration.ts";
+import {
+  RemoteSurfaceActInput,
+  RemoteSurfaceActResult,
+  RemoteSurfaceCatalog,
+  RemoteSurfaceCatalogInput,
+  RemoteSurfaceCloseInput,
+  RemoteSurfaceConfigureInput,
+  RemoteSurfaceError,
+  RemoteSurfaceOpenInput,
+  RemoteSurfacePeersResult,
+  RemoteSurfaceRequestPermissionInput,
+  RemoteSurfaceSelectWindowInput,
+  RemoteSurfaceServiceState,
+  RemoteSurfaceSession,
+  RemoteSurfaceSetInputModeInput,
+  RemoteSurfaceSnapshotInput,
+  RemoteSurfaceSnapshotResult,
+} from "./remoteSurface.ts";
 import { ShowAiId, ShowAiOpenInput, ShowAiPageTarget } from "./showAi.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -678,6 +696,18 @@ export const WS_METHODS = {
   privatePushSendTest: "privatePush.sendTest",
   deviceDetail: "device.detail",
   deviceAction: "device.action",
+
+  surfacePeers: "surface.peers",
+  surfaceCatalog: "surface.catalog",
+  surfaceOpen: "surface.open",
+  surfaceSelectWindow: "surface.selectWindow",
+  surfaceSetInputMode: "surface.setInputMode",
+  surfaceClose: "surface.close",
+  surfaceRequestPermission: "surface.requestPermission",
+  surfaceConfigure: "surface.configure",
+  surfaceSnapshot: "surface.snapshot",
+  surfaceAct: "surface.act",
+  subscribeSurfaceState: "surface.subscribe",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2398,6 +2428,71 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   stream: true,
 });
 
+const WsSurfacePeersRpc = Rpc.make(WS_METHODS.surfacePeers, {
+  payload: Schema.Struct({}),
+  success: RemoteSurfacePeersResult,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceCatalogRpc = Rpc.make(WS_METHODS.surfaceCatalog, {
+  payload: RemoteSurfaceCatalogInput,
+  success: RemoteSurfaceCatalog,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceOpenRpc = Rpc.make(WS_METHODS.surfaceOpen, {
+  payload: RemoteSurfaceOpenInput,
+  success: RemoteSurfaceSession,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceSelectWindowRpc = Rpc.make(WS_METHODS.surfaceSelectWindow, {
+  payload: RemoteSurfaceSelectWindowInput,
+  success: RemoteSurfaceSession,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceSetInputModeRpc = Rpc.make(WS_METHODS.surfaceSetInputMode, {
+  payload: RemoteSurfaceSetInputModeInput,
+  success: RemoteSurfaceSession,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceCloseRpc = Rpc.make(WS_METHODS.surfaceClose, {
+  payload: RemoteSurfaceCloseInput,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceRequestPermissionRpc = Rpc.make(WS_METHODS.surfaceRequestPermission, {
+  payload: RemoteSurfaceRequestPermissionInput,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceConfigureRpc = Rpc.make(WS_METHODS.surfaceConfigure, {
+  payload: RemoteSurfaceConfigureInput,
+  success: RemoteSurfaceServiceState,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceSnapshotRpc = Rpc.make(WS_METHODS.surfaceSnapshot, {
+  payload: RemoteSurfaceSnapshotInput,
+  success: RemoteSurfaceSnapshotResult,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSurfaceActRpc = Rpc.make(WS_METHODS.surfaceAct, {
+  payload: RemoteSurfaceActInput,
+  success: RemoteSurfaceActResult,
+  error: Schema.Union([RemoteSurfaceError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribeSurfaceStateRpc = Rpc.make(WS_METHODS.subscribeSurfaceState, {
+  payload: Schema.Struct({}),
+  success: RemoteSurfaceServiceState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -3240,6 +3335,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceDetailRpc,
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
+  WsSurfacePeersRpc,
+  WsSurfaceCatalogRpc,
+  WsSurfaceOpenRpc,
+  WsSurfaceSelectWindowRpc,
+  WsSurfaceSetInputModeRpc,
+  WsSurfaceCloseRpc,
+  WsSurfaceRequestPermissionRpc,
+  WsSurfaceConfigureRpc,
+  WsSurfaceSnapshotRpc,
+  WsSurfaceActRpc,
+  WsSubscribeSurfaceStateRpc,
   WsPrivatePushGetStatusRpc,
   WsPrivatePushSetMutedBotRpc,
   WsPrivatePushSetDeviceCategoriesRpc,

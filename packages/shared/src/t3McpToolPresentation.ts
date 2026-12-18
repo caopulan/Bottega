@@ -502,6 +502,31 @@ const BOTTEGA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
+  remote_app_list: tool(
+    ["List", "Listing", "Listed", "remote apps and screens"],
+    "device",
+    "device",
+  ),
+  remote_app_open: tool(
+    ["Open", "Opening", "Opened", "a remote app or screen"],
+    "device",
+    "device",
+  ),
+  remote_app_inspect: tool(
+    ["Inspect", "Inspecting", "Inspected", "a remote app or screen"],
+    "device",
+    "device",
+  ),
+  remote_app_act: tool(
+    ["Interact with", "Interacting with", "Interacted with", "a remote app or screen"],
+    "device",
+    "device",
+  ),
+  remote_app_close: tool(
+    ["Close", "Closing", "Closed", "a remote app or screen"],
+    "device",
+    "device",
+  ),
   send_notification: tool(["Send", "Sending", "Queued", "a notification"], "send-to-user"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
 };

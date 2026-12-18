@@ -1,4 +1,5 @@
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
+import { RemoteSurfaceExposureMode } from "./remoteSurface.ts";
 import {
   AuthOrchestrationOperateScope,
   AuthAccessWriteScope,
@@ -1639,6 +1640,19 @@ export const ServerSettings = Schema.Struct({
    * and tasks on another machine; tasks already running there finish.
    */
   linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  remoteSurfacesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  remoteSurfacesExposureMode: RemoteSurfaceExposureMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("all" as const)),
+  ),
+  remoteSurfacesAllowedAppIds: Schema.Array(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  remoteSurfacesAllowAgentInspect: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  remoteSurfacesAllowAgentAct: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   /** Beta: durable workflows from the workflows folder of the Bottega home. Off runs none of them. */
   botsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2357,6 +2371,13 @@ export const ServerSettingsPatch = Schema.Struct({
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
+  remoteSurfacesEnabled: Schema.optionalKey(Schema.Boolean),
+  remoteSurfacesExposureMode: Schema.optionalKey(RemoteSurfaceExposureMode),
+  remoteSurfacesAllowedAppIds: Schema.optionalKey(
+    Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  ),
+  remoteSurfacesAllowAgentInspect: Schema.optionalKey(Schema.Boolean),
+  remoteSurfacesAllowAgentAct: Schema.optionalKey(Schema.Boolean),
   botsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),

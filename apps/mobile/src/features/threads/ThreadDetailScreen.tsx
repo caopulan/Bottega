@@ -164,6 +164,7 @@ import { deviceEnvironment } from "../../state/device";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadDevicePreviews } from "../devices/threadDevicePreviews";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { ThreadRemoteSurfaceFloat } from "../surfaces/ThreadRemoteSurfaceFloat";
 import { previewEnvironment, useThreadServerBrowserTabs } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -1662,15 +1663,35 @@ function ThreadDetailBody(
       )}
 
       {showContent ? (
-        <ThreadBrowserFloat
-          key={selectedThreadKey}
-          environmentId={props.environmentId}
-          threadId={props.selectedThread.id}
-          tabs={browserTabs.tabs}
-          loaded={browserTabs.loaded}
-          top={navigationHeaderHeight + 8}
-          onOpen={openBrowserPreview}
-        />
+        <>
+          <ThreadBrowserFloat
+            key={selectedThreadKey}
+            environmentId={props.environmentId}
+            threadId={props.selectedThread.id}
+            tabs={browserTabs.tabs}
+            loaded={browserTabs.loaded}
+            top={navigationHeaderHeight + 8}
+            onOpen={openBrowserPreview}
+          />
+          <ThreadRemoteSurfaceFloat
+            key={`surface:${selectedThreadKey}`}
+            environmentId={props.environmentId}
+            threadId={props.selectedThread.id}
+            enabled={
+              !props.draftMode &&
+              props.serverConfig?.environment.capabilities.remoteSurfaces === true
+            }
+            top={navigationHeaderHeight + 8}
+            onOpen={(sessionId) => {
+              Keyboard.dismiss();
+              navigation.navigate("RemoteSurface", {
+                environmentId: String(props.environmentId),
+                sessionId: String(sessionId),
+                threadId: String(props.selectedThread.id),
+              });
+            }}
+          />
+        </>
       ) : null}
 
       {showContent ? (

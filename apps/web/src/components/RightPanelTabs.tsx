@@ -43,6 +43,7 @@ import {
   CircleDotIcon,
   ChartPie,
   Smartphone,
+  Monitor,
   ChevronDown,
   FileDiff,
   Files,
@@ -159,6 +160,7 @@ export interface RightPanelTabsProps {
   onAddPullRequest?: (() => void) | undefined;
   onAddPullRequests?: (() => void) | undefined;
   onAddDevice?: (() => void) | undefined;
+  onAddRemoteSurface?: (() => void) | undefined;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -170,6 +172,7 @@ export interface RightPanelTabsProps {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  remoteSurfaceAvailable?: boolean | undefined;
   subagentsAvailable?: boolean;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
   sideChatAvailable?: boolean;
@@ -365,6 +368,19 @@ function rightPanelActions(props: RightPanelTabsProps, messages: ReturnType<type
       launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddRemoteSurface
+      ? [
+          {
+            label: msg("Remote app / screen"),
+            icon: Monitor,
+            shortcut: "R",
+            available: props.remoteSurfaceAvailable === true,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+            launcherHint: messages(SURFACE_UNAVAILABLE_HINTS.device),
+            onClick: props.onAddRemoteSurface,
+          },
+        ]
+      : []),
     ...(props.onAddSubagents
       ? [
           {
@@ -627,6 +643,10 @@ function surfaceTitle(
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
     case "device":
       return surface.title ?? surface.target?.name ?? resolve(msg("Device"));
+    case "remote-surface":
+      return surface.targetEnvironmentLabel
+        ? `${surface.title} · ${surface.targetEnvironmentLabel}`
+        : surface.title;
     case "thread":
       // Until the thread's own title loads.
       return resolve(msg("Thread"));
@@ -760,6 +780,16 @@ function SurfaceIcon({
         <AndroidIcon className="size-3 shrink-0" />
       ) : (
         <Smartphone className="size-3 shrink-0" />
+      );
+    case "remote-surface":
+      return surface.iconDataUrl ? (
+        <img
+          src={surface.iconDataUrl}
+          alt=""
+          className="size-3 shrink-0 rounded-xs object-contain"
+        />
+      ) : (
+        <Monitor className="size-3 shrink-0" />
       );
   }
 }

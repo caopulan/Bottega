@@ -254,6 +254,7 @@ import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtoco
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
+import * as SurfaceService from "./surfaces/SurfaceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -2086,6 +2087,7 @@ export const layerWsRpc = (
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
+      const surfaceService = yield* SurfaceService.SurfaceService;
       const privatePushOption = yield* Effect.serviceOption(PrivatePushService.PrivatePushService);
       const withPrivatePush = <A>(
         run: (
@@ -4377,6 +4379,17 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+        [WS_METHODS.surfacePeers]: (_input) => surfaceService.peers(),
+        [WS_METHODS.surfaceCatalog]: (input) => surfaceService.catalog(input),
+        [WS_METHODS.surfaceOpen]: (input) => surfaceService.open(input),
+        [WS_METHODS.surfaceSelectWindow]: (input) => surfaceService.selectWindow(input),
+        [WS_METHODS.surfaceSetInputMode]: (input) => surfaceService.setInputMode(input),
+        [WS_METHODS.surfaceClose]: (input) => surfaceService.close(input),
+        [WS_METHODS.surfaceRequestPermission]: (input) => surfaceService.requestPermission(input),
+        [WS_METHODS.surfaceConfigure]: (input) => surfaceService.configure(input),
+        [WS_METHODS.surfaceSnapshot]: (input) => surfaceService.snapshot(input),
+        [WS_METHODS.surfaceAct]: (input) => surfaceService.act(input),
+        [WS_METHODS.subscribeSurfaceState]: (_input) => surfaceService.subscribe,
         [WS_METHODS.privatePushSetMutedBot]: (input) =>
           withPrivatePush((service) => service.setMutedBot(input)),
         [WS_METHODS.privatePushSetDeviceCategories]: (input) =>
@@ -4737,6 +4750,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const surfaceService = yield* SurfaceService.SurfaceService;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4849,6 +4863,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(Layer.succeed(SurfaceService.SurfaceService, surfaceService)),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

@@ -109,6 +109,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
+  remoteSurface: "desktopcomputer",
 };
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {
@@ -350,6 +351,33 @@ export function CommandPalette(props: {
         searchTerms: ["connections", "server", "remote"],
         run: () => openSettings(navigation, "SettingsEnvironments"),
       },
+      ...(() => {
+        const preferredEnvId =
+          activeThreadRef &&
+          serverConfigs.get(activeThreadRef.environmentId)?.environment.capabilities
+            .remoteSurfaces === true
+            ? activeThreadRef.environmentId
+            : (searchEnvironmentIds.find(
+                (envId) =>
+                  serverConfigs.get(envId)?.environment.capabilities.remoteSurfaces === true,
+              ) ?? null);
+        if (preferredEnvId === null) return [];
+        return [
+          {
+            key: "remoteSurface",
+            kind: "action" as const,
+            title: gt("Open Remote App or Screen…"),
+            searchTerms: ["remote", "app", "screen", "display", "desktop", "window", "relay"],
+            run: () =>
+              navigation.navigate("RemoteSurface", {
+                environmentId: String(preferredEnvId),
+                ...(activeThreadRef && activeThreadRef.environmentId === preferredEnvId
+                  ? { threadId: String(activeThreadRef.threadId) }
+                  : {}),
+              }),
+          },
+        ];
+      })(),
       {
         key: "tokenFlow",
         kind: "action",
@@ -563,6 +591,8 @@ export function CommandPalette(props: {
     threads,
     delegatedUnderParent,
     triageEnvironmentId,
+    searchEnvironmentIds,
+    serverConfigs,
     gt,
   ]);
   const rankedMessageKeys = useMemo(() => {

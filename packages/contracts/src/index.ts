@@ -65,6 +65,7 @@ export * from "./mcpApps.ts";
 export * from "./browserImport.ts";
 export * from "./browserProfile.ts";
 export * from "./device.ts";
+export * from "./remoteSurface.ts";
 export * from "./preview.ts";
 export * from "./showAi.ts";
 export * from "./previewAutomation.ts";

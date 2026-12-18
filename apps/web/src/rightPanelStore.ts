@@ -29,6 +29,7 @@ const RIGHT_PANEL_KINDS = [
   "file",
   "preview",
   "device",
+  "remote-surface",
   "terminal",
   "pull-request",
   "pull-requests",
@@ -48,6 +49,13 @@ export interface DeviceTabTarget {
   name: string;
 }
 
+export interface RemoteSurfaceTabTarget {
+  sessionId: string;
+  title: string;
+  targetEnvironmentLabel?: string | undefined;
+  iconDataUrl?: string | undefined;
+}
+
 export interface ContextTabView {
   readonly step?: number | null;
   readonly runId: RunId | null;
@@ -61,6 +69,14 @@ export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
+  | {
+      id: `surface:${string}`;
+      kind: "remote-surface";
+      sessionId: string;
+      title: string;
+      targetEnvironmentLabel?: string | undefined;
+      iconDataUrl?: string | undefined;
+    }
   | {
       id: `terminal:${string}`;
       kind: "terminal";
@@ -203,7 +219,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "remote-surface"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -212,6 +228,11 @@ interface RightPanelStoreState {
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
+  openRemoteSurface: (
+    ref: ScopedThreadRef,
+    target: RemoteSurfaceTabTarget,
+    automatic?: boolean,
+  ) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
@@ -278,7 +299,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "remote-surface"
     >,
   ) => void;
   setThreadPanelOpen: (
@@ -304,7 +325,14 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
 const singletonSurface = (
   kind: Exclude<
     RightPanelKind,
-    "file" | "preview" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+    | "file"
+    | "preview"
+    | "terminal"
+    | "pull-request"
+    | "issue"
+    | "thread"
+    | "linked-thread"
+    | "remote-surface"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -976,6 +1004,29 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               },
               existing ?? surface,
             );
+          }),
+        ),
+      openRemoteSurface: (ref, target, automatic = false) =>
+        set((state) =>
+          (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
+            const id = `surface:${encodeURIComponent(target.sessionId)}` as const;
+            const surface: RightPanelSurface = {
+              id,
+              kind: "remote-surface",
+              sessionId: target.sessionId,
+              title: target.title,
+              ...(target.targetEnvironmentLabel
+                ? { targetEnvironmentLabel: target.targetEnvironmentLabel }
+                : {}),
+              ...(target.iconDataUrl ? { iconDataUrl: target.iconDataUrl } : {}),
+            };
+            const next = upsertSurface(current, surface);
+            return {
+              ...next,
+              surfaces: next.surfaces.map((entry) =>
+                entry.id === id && entry.kind === "remote-surface" ? surface : entry,
+              ),
+            };
           }),
         ),
       openThread: (ref, threadId) =>
