@@ -74,7 +74,8 @@ import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
-import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { connectedEnvironmentIdsAtom, threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissions";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
@@ -99,9 +100,11 @@ import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-s
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
+  type HomeProjectScope,
   type HomeProjectSortOrder,
   sortHomeProjectScopes,
 } from "./homeThreadList";
+import { getProjectScopeSelectionTarget } from "../threads/new-task-project-selection";
 import { createSwipeRowActivation } from "./swipe-row-activation";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
 import { useFabScroll } from "./FabScrollContext";
@@ -584,6 +587,15 @@ export function HomeScreen(props: HomeScreenProps) {
     if (swipeEnabled) activateVisibleRows(homeListItems);
   }, [activateVisibleRows, swipeEnabled, homeListItems]);
 
+  const handleNewThreadInProjectFolder = (scope: HomeProjectScope) => {
+    const target = getProjectScopeSelectionTarget(
+      scope,
+      props.selectedEnvironmentId,
+      appAtomRegistry.get(connectedEnvironmentIdsAtom),
+    );
+    props.onNewThreadInProject(target);
+  };
+
   const renderV2Item = ({ item }: { readonly item: HomeSidebarListItem }) => {
     if (item.type === "v2-project-history")
       return (
@@ -599,7 +611,7 @@ export function HomeScreen(props: HomeScreenProps) {
           item={item}
           pane={sidebarSurface ? "sidebar" : "screen"}
           onToggle={toggleProjectFolder}
-          onNewThread={props.onNewThreadInProject}
+          onNewThread={handleNewThreadInProjectFolder}
         />
       );
     }

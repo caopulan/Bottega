@@ -1,13 +1,16 @@
 import type { EnvironmentConnectionPhase } from "@renaissancemind/client-runtime/connection";
+import { scopeProjectRef } from "@renaissancemind/client-runtime/environment";
 import { availableScratchWorkspaceRoot } from "@renaissancemind/client-runtime/operations/projects";
 import {
-  isPickableProjectMember,
-  isRepositoryRootProject,
+  resolveConnectedProjectForNewThread,
+  selectPreferredProjectGroupMember,
+  type ProjectGroupingSettings,
 } from "@renaissancemind/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
 import {
+  EnvironmentId,
+  ProjectId,
   repositoryGroupingKeyOf,
-  type EnvironmentId,
   type ServerConfig,
 } from "@renaissancemind/contracts";
 
@@ -25,26 +28,27 @@ type DraftProjectSelectionResolution =
 function selectOpenProjectScopeMember(
   scope: HomeProjectScope,
   preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
+  connectedEnvironmentIds: ReadonlySet<EnvironmentId> | ReadonlyArray<EnvironmentId>,
   lastProject?: ProjectRef,
 ): EnvironmentProject | undefined {
-  const open = scope.projects.filter(isPickableProjectMember);
-  const remembered =
+  const rememberedInScope =
     lastProject &&
-    open.find(
+    scope.projects.some(
       (project) =>
         project.environmentId === lastProject.environmentId && project.id === lastProject.projectId,
-    );
-  if (remembered) return remembered;
-
-  const rank = (project: EnvironmentProject) =>
-    project.environmentId === preferredEnvironmentId ? 0 : project === scope.representative ? 1 : 2;
-  open.sort(
-    (left, right) =>
-      rank(left) - rank(right) ||
-      Number(isRepositoryRootProject(right)) - Number(isRepositoryRootProject(left)),
-  );
-  return open.find((project) => connectedEnvironmentIds.has(project.environmentId)) ?? open[0];
+    )
+      ? scopeProjectRef(
+          EnvironmentId.make(lastProject.environmentId),
+          ProjectId.make(lastProject.projectId),
+        )
+      : null;
+  return selectPreferredProjectGroupMember({
+    members: scope.projects,
+    connectedEnvironmentIds,
+    preferredProjectRef: rememberedInScope,
+    preferredEnvironmentId,
+    representative: scope.representative,
+  });
 }
 
 /**
@@ -54,7 +58,7 @@ function selectOpenProjectScopeMember(
 export function getProjectScopeSelectionTarget(
   scope: HomeProjectScope,
   preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
+  connectedEnvironmentIds: ReadonlySet<EnvironmentId> | ReadonlyArray<EnvironmentId>,
 ): EnvironmentProject {
   const project = selectOpenProjectScopeMember(
     scope,
@@ -174,6 +178,11 @@ export function resolveDraftProjectSelection(
     readonly pickerClosed: boolean;
     readonly useLastProject?: boolean | undefined;
     readonly lastProject?: ProjectRef | undefined;
+    readonly connectedEnvironmentIds?:
+      | ReadonlySet<EnvironmentId>
+      | ReadonlyArray<EnvironmentId>
+      | undefined;
+    readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
   },
 ): DraftProjectSelectionResolution {
   const hasExplicitProjectSelection =
@@ -202,17 +211,44 @@ export function resolveDraftProjectSelection(
             project.archivedAt == null,
         );
   if (last) {
+    if (draft.connectedEnvironmentIds !== undefined) {
+      const lastScope = projectScopes.find((scope) =>
+        scope.projectRefs.some(
+          (ref) => ref.environmentId === last.environmentId && ref.projectId === last.id,
+        ),
+      );
+      if (lastScope) {
+        const connectedTarget = selectOpenProjectScopeMember(
+          lastScope,
+          draft.preferredEnvironmentId ?? null,
+          draft.connectedEnvironmentIds,
+          { environmentId: last.environmentId, projectId: last.id },
+        );
+        if (connectedTarget) {
+          return { kind: "select", project: connectedTarget };
+        }
+      }
+    }
     return { kind: "select", project: last };
   }
   const onlyScope = projectScopes.length === 1 ? projectScopes[0] : null;
-  return onlyScope ? { kind: "select", project: onlyScope.representative } : { kind: "pick" };
+  if (!onlyScope) return { kind: "pick" };
+  const scopeTarget =
+    draft.connectedEnvironmentIds !== undefined
+      ? (selectOpenProjectScopeMember(
+          onlyScope,
+          draft.preferredEnvironmentId ?? null,
+          draft.connectedEnvironmentIds,
+        ) ?? onlyScope.representative)
+      : onlyScope.representative;
+  return { kind: "select", project: scopeTarget };
 }
 
 /** The live copy of the thread list's filtered project a new thread starts in: the remembered one if it is a copy. */
 export function newTaskFilteredProject(
   scope: HomeProjectScope,
   preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
+  connectedEnvironmentIds: ReadonlySet<EnvironmentId> | ReadonlyArray<EnvironmentId>,
   lastProject: ProjectRef | undefined,
 ): ProjectRef | undefined {
   const project = selectOpenProjectScopeMember(
@@ -231,6 +267,12 @@ export function newTaskDestination(options: {
   readonly currentProject: ProjectRef | undefined;
   readonly filteredProject: ProjectRef | undefined;
   readonly lastProject: ProjectRef | undefined;
+  readonly connectedEnvironmentIds?:
+    | ReadonlySet<EnvironmentId>
+    | ReadonlyArray<EnvironmentId>
+    | undefined;
+  readonly projectGroupingSettings?: ProjectGroupingSettings | undefined;
+  readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
 }) {
   const find = (ref: ProjectRef | undefined) =>
     ref &&
@@ -245,13 +287,27 @@ export function newTaskDestination(options: {
       : (find(options.currentProject) ??
         find(options.filteredProject) ??
         (last?.archivedAt == null ? last : undefined));
-  return project
-    ? {
-        draft: {
-          requestId: options.requestId,
-          environmentId: String(project.environmentId),
-          projectId: String(project.id),
-        },
-      }
-    : { draft: { requestId: options.requestId } };
+  if (!project) {
+    return { draft: { requestId: options.requestId } };
+  }
+  const resolvedRef =
+    options.connectedEnvironmentIds !== undefined
+      ? resolveConnectedProjectForNewThread({
+          projectRef: scopeProjectRef(project.environmentId, project.id),
+          projects: options.projects,
+          settings: options.projectGroupingSettings ?? {
+            sidebarProjectGroupingMode: "repository",
+            sidebarProjectGroupingOverrides: {},
+          },
+          connectedEnvironmentIds: options.connectedEnvironmentIds,
+          preferredEnvironmentId: options.preferredEnvironmentId,
+        })
+      : scopeProjectRef(project.environmentId, project.id);
+  return {
+    draft: {
+      requestId: options.requestId,
+      environmentId: String(resolvedRef.environmentId),
+      projectId: String(resolvedRef.projectId),
+    },
+  };
 }

@@ -5,6 +5,7 @@ import {
 } from "@renaissancemind/client-runtime/environment";
 import {
   DEFAULT_SERVER_SETTINGS,
+  type EnvironmentId,
   type ScopedProjectRef,
   type T3ProjectFile,
   type ThreadId,
@@ -25,6 +26,7 @@ import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
   deriveLogicalProjectKeyFromSettings,
   getProjectOrderKey,
+  resolveConnectedProjectForNewThread,
   resolveGroupDefaultProject,
   selectProjectGroupingSettings,
   type ProjectGroupingSettings,
@@ -51,6 +53,7 @@ import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/s
 import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "../state/server";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
@@ -137,7 +140,7 @@ export function createNewThreadHandler(router: AnyRouter) {
   };
 
   return (
-    projectRef: ScopedProjectRef,
+    requestedProjectRef: ScopedProjectRef,
     options?: {
       branch?: string | null;
       worktreePath?: string | null;
@@ -150,6 +153,20 @@ export function createNewThreadHandler(router: AnyRouter) {
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
+    const connectedEnvironmentIds = appAtomRegistry.get(
+      environmentSummaries.connectedEnvironmentIdsAtom,
+    );
+    const primaryEnvironmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+    const projectRef =
+      options?.branch != null || options?.worktreePath != null
+        ? requestedProjectRef
+        : resolveConnectedProjectForNewThread({
+            projectRef: requestedProjectRef,
+            projects,
+            settings: projectGroupingSettings,
+            connectedEnvironmentIds,
+            preferredEnvironmentId: primaryEnvironmentId,
+          });
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.
     const environmentServerConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
     const targetServerSettings =
@@ -342,9 +359,14 @@ export function createNewThreadHandler(router: AnyRouter) {
       : null;
     if (emptyStoredDraftThread) {
       return (async () => {
+        const isSameDraftTarget =
+          emptyStoredDraftThread.environmentId === projectRef.environmentId &&
+          (emptyStoredDraftThread.projectId === undefined ||
+            emptyStoredDraftThread.projectId === projectRef.projectId);
         const isDraftAlreadyOpen =
           currentRouteTarget?.kind === "draft" &&
-          currentRouteTarget.draftId === emptyStoredDraftThread.draftId;
+          currentRouteTarget.draftId === emptyStoredDraftThread.draftId &&
+          isSameDraftTarget;
         const hasExplicitWorkspaceOption =
           hasBranchOption || hasWorktreePathOption || hasEnvModeOption || hasStartFromOriginOption;
         let workspaceContext: NewThreadWorkspaceOptions | null = null;
@@ -484,13 +506,25 @@ export function resolveDefaultProjectRef(
   lastUsedProjectKey: string | null,
   fallbackReady = true,
   groupingSettings?: ProjectGroupingSettings,
+  connectedEnvironmentIds?: ReadonlySet<EnvironmentId> | ReadonlyArray<EnvironmentId>,
+  preferredEnvironmentId?: EnvironmentId | null,
 ): ScopedProjectRef | null {
+  const resolveConnected = (projectRef: ScopedProjectRef) =>
+    groupingSettings && connectedEnvironmentIds !== undefined
+      ? resolveConnectedProjectForNewThread({
+          projectRef,
+          projects,
+          settings: groupingSettings,
+          connectedEnvironmentIds,
+          preferredEnvironmentId,
+        })
+      : projectRef;
   const lastUsed = projects.find(
     (project) =>
       project.archivedAt == null &&
       scopedProjectKey(scopeProjectRef(project.environmentId, project.id)) === lastUsedProjectKey,
   );
-  if (lastUsed) return scopeProjectRef(lastUsed.environmentId, lastUsed.id);
+  if (lastUsed) return resolveConnected(scopeProjectRef(lastUsed.environmentId, lastUsed.id));
   if (!fallbackReady) return null;
   const liveProjects = projects.filter((project) => project.archivedAt == null);
   const [firstProject] = orderItemsByPreferredIds({
@@ -506,7 +540,7 @@ export function resolveDefaultProjectRef(
   const defaultProject = groupingSettings
     ? resolveGroupDefaultProject(firstProject, liveProjects, groupingSettings)
     : firstProject;
-  return scopeProjectRef(defaultProject.environmentId, defaultProject.id);
+  return resolveConnected(scopeProjectRef(defaultProject.environmentId, defaultProject.id));
 }
 
 export function useHandleNewThread() {
@@ -519,6 +553,8 @@ export function useHandleNewThread() {
   const defaultProjectFallbackReady = useAtomValue(
     defaultProjectFallbackReadyAtom(lastUsedProjectKey),
   );
+  const connectedEnvironmentIds = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
+  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const routeTarget = useThreadRouteTarget();
   const routeThreadRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
   const routeDraftId = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
@@ -540,6 +576,8 @@ export function useHandleNewThread() {
     lastUsedProjectKey,
     defaultProjectFallbackReady,
     groupingSettings,
+    connectedEnvironmentIds,
+    primaryEnvironmentId,
   );
 
   return {

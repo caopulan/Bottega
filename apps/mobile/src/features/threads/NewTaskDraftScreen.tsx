@@ -106,6 +106,7 @@ import { newTaskFlowKey } from "./new-task-flow-state";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { mobilePreferencesAtom } from "../../state/preferences";
 
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -515,6 +516,7 @@ export function NewTaskDraftScreen(props: {
         pickerClosed: initialPickerRef.current === "open" && isFocused,
         useLastProject: saved?.useLastProjectForNewThreads,
         lastProject: saved?.lastThreadProject,
+        connectedEnvironmentIds: appAtomRegistry.get(connectedEnvironmentIdsAtom),
       },
     );
     if (selection.kind === "preserve") {

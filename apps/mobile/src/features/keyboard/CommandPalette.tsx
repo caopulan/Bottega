@@ -10,6 +10,9 @@ import {
   type ShownOrder,
 } from "@renaissancemind/client-runtime/state/thread-search";
 import { isShownUnderParent } from "@renaissancemind/client-runtime/state/threads";
+import { scopeProjectRef } from "@renaissancemind/client-runtime/environment";
+import { resolveConnectedProjectForNewThread } from "@renaissancemind/client-runtime/state/project-grouping";
+import { AsyncResult } from "effect/reactivity";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@renaissancemind/contracts";
 import {
   foldSearchQuery,
@@ -63,6 +66,13 @@ import {
   threadWorkspaceMoveAvailability,
 } from "@renaissancemind/client-runtime/state/models";
 import { threadEnvironment } from "../../state/threads";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import {
+  DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
+  resolveMobileProjectGroupingSettings,
+} from "../../state/project-grouping";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
 import { useWorkspaceEnvironments } from "../../state/workspace";
@@ -434,18 +444,32 @@ export function CommandPalette(props: {
         kind: "action",
         title: gt("New thread in {project}", { project: activeProject.title }),
         searchTerms: ["new task", "chat", "create"],
-        run: () =>
+        run: () => {
+          const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+          const groupingSettings = AsyncResult.isSuccess(preferences)
+            ? resolveMobileProjectGroupingSettings(preferences.value)
+            : DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS;
+          const targetRef = resolveConnectedProjectForNewThread({
+            projectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+            projects,
+            settings: groupingSettings,
+            connectedEnvironmentIds: appAtomRegistry.get(connectedEnvironmentIdsAtom),
+          });
+          const targetProject =
+            projectByKey.get(scopedProjectKey(targetRef.environmentId, targetRef.projectId)) ??
+            activeProject;
           selectDetail({
             name: "Thread",
             params: {
               draft: {
                 requestId: uuidv4(),
-                environmentId: activeProject.environmentId,
-                projectId: activeProject.id,
-                title: activeProject.title,
+                environmentId: targetProject.environmentId,
+                projectId: targetProject.id,
+                title: targetProject.title,
               },
             },
-          }),
+          });
+        },
       });
     }
     if (activeThreadRef) {

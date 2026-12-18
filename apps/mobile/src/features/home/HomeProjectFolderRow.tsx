@@ -52,7 +52,7 @@ export const HomeProjectFolderRow = memo(function HomeProjectFolderRow(props: {
   readonly item: HomeProjectFolderListItem;
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (projectKey: string) => void;
-  readonly onNewThread: (project: HomeProjectFolderListItem["project"]["representative"]) => void;
+  readonly onNewThread: (project: HomeProjectFolderListItem["project"]) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -124,7 +124,7 @@ export const HomeProjectFolderRow = memo(function HomeProjectFolderRow(props: {
           accessibilityRole="button"
           className="-my-2 size-9 items-center justify-center rounded-full active:opacity-60"
           hitSlop={4}
-          onPress={() => props.onNewThread(project.representative)}
+          onPress={() => props.onNewThread(project)}
         >
           <SymbolView
             name="square.and.pencil"

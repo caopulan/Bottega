@@ -12,6 +12,27 @@ const testState = vi.hoisted(() => {
     environmentSelection: undefined as "manual" | undefined,
   };
   let connectedEnvironmentIds = ["environment-primary", "environment-ssh"];
+  const repositoryIdentity = {
+    canonicalKey: "github.com/example/remote-project",
+    locator: {
+      source: "git-remote" as const,
+      remoteName: "origin",
+      remoteUrl: "https://github.com/example/remote-project.git",
+    },
+  };
+  const defaultRemoteProject = {
+    id: "project-remote",
+    environmentId: "environment-ssh",
+    title: "remote-project",
+    workspaceRoot: "/remote/project",
+    repositoryIdentity,
+    defaultThreadEnvMode: null,
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  let mockProjects: Array<typeof defaultRemoteProject> = [defaultRemoteProject];
   let targetSettings = {
     defaultThreadEnvMode: "local" as "local" | "worktree" | null,
     newWorktreesStartFromOrigin: false,
@@ -79,6 +100,14 @@ const testState = vi.hoisted(() => {
     get connectedEnvironmentIds() {
       return connectedEnvironmentIds;
     },
+    get mockProjects() {
+      return mockProjects;
+    },
+    setProjects(nextProjects: Array<typeof defaultRemoteProject>) {
+      mockProjects = nextProjects;
+    },
+    repositoryIdentity,
+    defaultRemoteProject,
     disconnect(environmentId: string) {
       connectedEnvironmentIds = connectedEnvironmentIds.filter((id) => id !== environmentId);
     },
@@ -114,6 +143,7 @@ const testState = vi.hoisted(() => {
         environmentSelection: undefined,
       };
       connectedEnvironmentIds = ["environment-primary", "environment-ssh"];
+      mockProjects = [defaultRemoteProject];
       targetSettings = {
         defaultThreadEnvMode: workspaceDefaults.envMode,
         newWorktreesStartFromOrigin: workspaceDefaults.startFromOrigin,
@@ -154,7 +184,9 @@ vi.mock("../rpc/atomRegistry", () => ({
     get: (atom: unknown) =>
       atom === "connected-environment-ids"
         ? testState.connectedEnvironmentIds
-        : testServerConfigs(),
+        : atom === "primary-environment-id"
+          ? "environment-primary"
+          : testServerConfigs(),
   },
 }));
 
@@ -170,10 +202,14 @@ vi.mock("@renaissancemind/client-runtime/environment", () => ({
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
-vi.mock("@renaissancemind/contracts", () => ({
-  DEFAULT_RUNTIME_MODE: "default",
-  DEFAULT_SERVER_SETTINGS: {},
-}));
+vi.mock("@renaissancemind/contracts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@renaissancemind/contracts")>();
+  return {
+    ...actual,
+    DEFAULT_RUNTIME_MODE: "default",
+    DEFAULT_SERVER_SETTINGS: {},
+  };
+});
 vi.mock("@renaissancemind/shared/projectSettings", () => ({
   resolveProjectSettings: (
     settings: Record<string, unknown>,
@@ -232,27 +268,29 @@ vi.mock("../lib/utils", () => ({
   newDraftId: () => "draft-delayed",
   newThreadId: () => "thread-delayed",
 }));
-vi.mock("@renaissancemind/client-runtime/state/project-grouping", () => ({
-  deriveLogicalProjectKeyFromSettings: () => "remote-project",
-  getProjectOrderKey: () => "remote-project",
-  selectProjectGroupingSettings: () => ({}),
-}));
-vi.mock("../state/entities", () => {
-  const project = {
-    id: "project-remote",
-    environmentId: "environment-ssh",
-    workspaceRoot: "/remote/project",
-    defaultThreadEnvMode: null,
-    defaultModelSelection: null,
-  };
+vi.mock("@renaissancemind/client-runtime/state/project-grouping", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@renaissancemind/client-runtime/state/project-grouping")>();
   return {
-    readProjects: () => [project],
-    readThreadShell: () => null,
-    readThreadShells: () => [],
-    useProjects: () => [],
-    useThread: () => null,
+    ...actual,
+    deriveLogicalProjectKeyFromSettings: () => "remote-project",
+    getProjectOrderKey: () => "remote-project",
+    selectProjectGroupingSettings: () => ({
+      sidebarProjectGroupingMode: "repository",
+      sidebarProjectGroupingOverrides: {},
+    }),
   };
 });
+vi.mock("../state/entities", () => ({
+  readProjects: () => testState.mockProjects,
+  readThreadShell: () => null,
+  readThreadShells: () => [],
+  useProjects: () => [],
+  useThread: () => null,
+}));
+vi.mock("../state/primaryEnvironment", () => ({
+  primaryEnvironmentIdAtom: "primary-environment-id",
+}));
 vi.mock("../state/projects", () => ({ defaultProjectFallbackReadyAtom: () => true }));
 vi.mock("../state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("../state/presentation", () => ({
@@ -400,6 +438,61 @@ describe("useNewThreadHandler", () => {
 
     expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
     expect(testState.router.navigate).toHaveBeenCalledOnce();
+  });
+
+  it("auto-selects a connected device for a multi-device project when the requested device is offline", async () => {
+    testState.reset(null);
+    testState.setProjects([
+      testState.defaultRemoteProject,
+      {
+        ...testState.defaultRemoteProject,
+        id: "project-primary",
+        environmentId: "environment-primary",
+        workspaceRoot: "/local/project",
+      },
+    ]);
+    testState.disconnect("environment-ssh");
+
+    await useNewThreadHandler()({
+      environmentId: "environment-ssh",
+      projectId: "project-remote",
+    } as never);
+
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      { environmentId: "environment-primary", projectId: "project-primary" },
+      "draft-delayed",
+      expect.anything(),
+    );
+  });
+
+  it("keeps the requested device when an explicit branch is passed", async () => {
+    testState.reset(null);
+    testState.setProjects([
+      testState.defaultRemoteProject,
+      {
+        ...testState.defaultRemoteProject,
+        id: "project-primary",
+        environmentId: "environment-primary",
+        workspaceRoot: "/local/project",
+      },
+    ]);
+    testState.disconnect("environment-ssh");
+
+    await useNewThreadHandler()(
+      {
+        environmentId: "environment-ssh",
+        projectId: "project-remote",
+      } as never,
+      { branch: "feature-x" },
+    );
+
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      { environmentId: "environment-ssh", projectId: "project-remote" },
+      "draft-delayed",
+      expect.objectContaining({ branch: "feature-x" }),
+    );
   });
 });
 

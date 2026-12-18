@@ -10,9 +10,11 @@ import {
   pickableProjectGroups,
   planCrossEnvironmentMetadataSync,
   derivePhysicalProjectKey,
+  resolveConnectedProjectForNewThread,
   resolveGroupDefaultProject,
   resolveGroupVisualMetadata,
   resolveScratchProjectScopeKey,
+  selectPreferredProjectGroupMember,
   sortProjectsByGroupOrder,
   type ProjectGroupingSettings,
 } from "./projectGrouping.ts";
@@ -695,5 +697,106 @@ describe("cross-environment visual metadata resolution and sync", () => {
       },
     ]);
     expect(plan.avatarLocalCleanupIds).toEqual([envA]);
+  });
+});
+
+describe("connected environment selection for multi-device projects", () => {
+  const mac = EnvironmentId.make("mac");
+  const linux = EnvironmentId.make("linux");
+  const gpu = EnvironmentId.make("gpu");
+
+  it("picks a connected copy when the preferred or representative device is offline", () => {
+    const macProject = makeProject("mac-repo", "/Users/dev/repo", { environmentId: mac });
+    const linuxSubfolder = makeProject("linux-sub", "/srv/repo/app", {
+      environmentId: linux,
+      repositoryIdentity: { ...repositoryIdentity, rootPath: "/srv/repo" },
+    });
+    const linuxRoot = makeProject("linux-root", "/srv/repo", {
+      environmentId: linux,
+      repositoryIdentity: { ...repositoryIdentity, rootPath: "/srv/repo" },
+    });
+    const gpuProject = makeProject("gpu-repo", "/gpu/repo", { environmentId: gpu });
+
+    expect(
+      selectPreferredProjectGroupMember({
+        members: [macProject, linuxSubfolder, linuxRoot, gpuProject],
+        connectedEnvironmentIds: [linux],
+        preferredProjectRef: { environmentId: mac, projectId: macProject.id },
+        preferredEnvironmentId: mac,
+        representative: macProject,
+      }),
+    ).toBe(linuxRoot);
+
+    // Preserves connected environment ordering (e.g. pinned environments first).
+    expect(
+      selectPreferredProjectGroupMember({
+        members: [macProject, linuxRoot, gpuProject],
+        connectedEnvironmentIds: [gpu, linux],
+        preferredProjectRef: { environmentId: mac, projectId: macProject.id },
+        representative: macProject,
+      }),
+    ).toBe(gpuProject);
+
+    // Keeps the preferred device when it is connected.
+    expect(
+      selectPreferredProjectGroupMember({
+        members: [macProject, linuxRoot],
+        connectedEnvironmentIds: [linux, mac],
+        preferredProjectRef: { environmentId: mac, projectId: macProject.id },
+      }),
+    ).toBe(macProject);
+
+    // Falls back to existing preference order when no environment is connected.
+    expect(
+      selectPreferredProjectGroupMember({
+        members: [macProject, linuxRoot],
+        connectedEnvironmentIds: [],
+        preferredProjectRef: { environmentId: linux, projectId: linuxRoot.id },
+      }),
+    ).toBe(linuxRoot);
+  });
+
+  it("redirects an offline multi-device project to a connected open peer", () => {
+    const macProject = makeProject("mac-repo", "/Users/dev/repo", { environmentId: mac });
+    const linuxArchived = makeProject("linux-archived", "/srv/repo", {
+      environmentId: linux,
+      archivedAt: "2026-07-02T00:00:00.000Z",
+    });
+    const gpuProject = makeProject("gpu-repo", "/gpu/repo", { environmentId: gpu });
+    const separateProject = makeProject("other", "/Users/dev/other", {
+      environmentId: mac,
+      repositoryIdentity: null,
+    });
+    const allProjects = [macProject, linuxArchived, gpuProject, separateProject];
+
+    expect(
+      resolveConnectedProjectForNewThread({
+        projectRef: { environmentId: mac, projectId: macProject.id },
+        projects: allProjects,
+        settings: settings("repository"),
+        connectedEnvironmentIds: [linux, gpu],
+        preferredEnvironmentId: mac,
+      }),
+    ).toEqual({ environmentId: gpu, projectId: gpuProject.id });
+
+    // Never redirects across separate projects when the requested project is single-device.
+    expect(
+      resolveConnectedProjectForNewThread({
+        projectRef: { environmentId: mac, projectId: separateProject.id },
+        projects: allProjects,
+        settings: settings("repository"),
+        connectedEnvironmentIds: [gpu],
+      }),
+    ).toEqual({ environmentId: mac, projectId: separateProject.id });
+
+    // Respects separate grouping mode.
+    expect(
+      resolveConnectedProjectForNewThread({
+        projectRef: { environmentId: mac, projectId: macProject.id },
+        projects: allProjects,
+        settings: settings("separate"),
+        connectedEnvironmentIds: [gpu],
+      }),
+    ).toEqual({ environmentId: mac, projectId: macProject.id });
   });
 });

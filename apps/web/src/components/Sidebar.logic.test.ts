@@ -1951,6 +1951,33 @@ describe("resolveScopedNewThreadProjectRef", () => {
       }),
     ).toBeNull();
   });
+
+  it("picks a connected member when the viewed or default environment is offline", () => {
+    expect(
+      resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups: [api],
+        viewed: local,
+        connectedEnvironmentIds: ["env-remote"],
+      }),
+    ).toBe(remote);
+    expect(
+      resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups: [api],
+        viewed: remote,
+        connectedEnvironmentIds: ["env-local"],
+      }),
+    ).toBe(local);
+    expect(
+      resolveScopedNewThreadProjectRef({
+        shiftKey: false,
+        scopedProjectGroups: [api],
+        viewed: remote,
+        connectedEnvironmentIds: ["env-local", "env-remote"],
+      }),
+    ).toBe(remote);
+  });
 });
 
 describe("filterSidebarProjectScopeItems", () => {

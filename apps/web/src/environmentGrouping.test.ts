@@ -341,4 +341,45 @@ describe("environment grouping", () => {
     });
     expect(entries.map((entry) => entry.group.displayName)).toEqual(["current", "pinned", "other"]);
   });
+
+  it("targets a connected environment when the preferred or primary copy is offline", () => {
+    const primary = makeProject({
+      id: ProjectId.make("primary-copy"),
+      environmentId: primaryEnvironmentId,
+      repositoryIdentity,
+    });
+    const remote = makeProject({
+      id: ProjectId.make("remote-copy"),
+      environmentId: remoteEnvironmentId,
+      repositoryIdentity,
+    });
+    const groups = buildSidebarProjectSnapshots({
+      projects: [primary, remote],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: () => null,
+    });
+
+    const [offlinePrimary] = buildSidebarProjectPickerEntries({
+      groups,
+      preferredProjectRef: { environmentId: primaryEnvironmentId, projectId: primary.id },
+      connectedEnvironmentIds: [remoteEnvironmentId],
+      preferredEnvironmentId: primaryEnvironmentId,
+    });
+    expect(offlinePrimary?.targetProject).toMatchObject({
+      environmentId: remoteEnvironmentId,
+      id: remote.id,
+    });
+
+    const [bothConnected] = buildSidebarProjectPickerEntries({
+      groups,
+      preferredProjectRef: { environmentId: primaryEnvironmentId, projectId: primary.id },
+      connectedEnvironmentIds: [remoteEnvironmentId, primaryEnvironmentId],
+      preferredEnvironmentId: primaryEnvironmentId,
+    });
+    expect(bothConnected?.targetProject).toMatchObject({
+      environmentId: primaryEnvironmentId,
+      id: primary.id,
+    });
+  });
 });

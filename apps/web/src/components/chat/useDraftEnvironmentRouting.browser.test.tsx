@@ -354,3 +354,105 @@ it.each([
   expect(draft?.modelSelectionByProvider[codex]?.model).toBe(model);
   expect(draft?.modelSelectionExplicit === true).toBe(explicit);
 });
+
+it("auto-switches an unsent draft off an offline machine to a connected copy of the project", async () => {
+  const { a, b, draftId, input, store } = setup();
+  const repositoryIdentity = {
+    canonicalKey: "github.com/example/shared",
+    locator: {
+      source: "git-remote" as const,
+      remoteName: "origin",
+      remoteUrl: "https://github.com/example/shared.git",
+    },
+  };
+  resources.projects = [a, b].map((environmentId) => ({
+    environmentId,
+    id: input.draftThread!.projectId,
+    title: "Project",
+    workspaceRoot: "/workspace/project",
+    repositoryIdentity,
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: "2026-11-10T01:00:00.000Z",
+    updatedAt: "2026-11-10T01:00:00.000Z",
+  }));
+  store.setDraftThreadContext(draftId, {
+    loadBalancedEnvironmentId: null,
+    branch: null,
+    worktreePath: null,
+  });
+  const environmentById = new Map(input.environmentById);
+  environmentById.set(a, {
+    ...environmentById.get(a)!,
+    connection: { phase: "offline", error: null, traceId: null },
+  });
+  await using screen = await render(
+    <Harness
+      input={{
+        ...input,
+        automaticEnvironment: false,
+        environmentById,
+        draftThread: store.getDraftSession(draftId),
+      }}
+    />,
+  );
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  expect(store.getDraftSession(draftId)?.environmentSelection).not.toBe("manual");
+});
+
+it("keeps an unsent draft on a machine that is still connecting or chosen manually", async () => {
+  const { a, b, draftId, input, store } = setup();
+  const repositoryIdentity = {
+    canonicalKey: "github.com/example/shared",
+    locator: {
+      source: "git-remote" as const,
+      remoteName: "origin",
+      remoteUrl: "https://github.com/example/shared.git",
+    },
+  };
+  resources.projects = [a, b].map((environmentId) => ({
+    environmentId,
+    id: input.draftThread!.projectId,
+    title: "Project",
+    workspaceRoot: "/workspace/project",
+    repositoryIdentity,
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: "2026-11-10T01:00:00.000Z",
+    updatedAt: "2026-11-10T01:00:00.000Z",
+  }));
+  const connectingMap = new Map(input.environmentById);
+  connectingMap.set(a, {
+    ...connectingMap.get(a)!,
+    connection: { phase: "connecting", error: null, traceId: null },
+  });
+  await using connectingScreen = await render(
+    <Harness
+      input={{
+        ...input,
+        automaticEnvironment: false,
+        environmentById: connectingMap,
+        draftThread: store.getDraftSession(draftId),
+      }}
+    />,
+  );
+  await expect.element(connectingScreen.getByText(a)).toBeInTheDocument();
+
+  store.setDraftThreadContext(draftId, { environmentSelection: "manual" });
+  const offlineMap = new Map(input.environmentById);
+  offlineMap.set(a, {
+    ...offlineMap.get(a)!,
+    connection: { phase: "offline", error: null, traceId: null },
+  });
+  await using manualScreen = await render(
+    <Harness
+      input={{
+        ...input,
+        automaticEnvironment: false,
+        environmentById: offlineMap,
+        draftThread: store.getDraftSession(draftId),
+      }}
+    />,
+  );
+  await expect.element(manualScreen.getByText(a)).toBeInTheDocument();
+});

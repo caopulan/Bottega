@@ -86,14 +86,14 @@ function deriveRepositoryRelativeProjectPath(
 }
 
 /** The project's workspace root is its repository's git top-level, not a sub-folder. */
-export function isRepositoryRootProject(
+function isRepositoryRootProject(
   project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 ): boolean {
   return deriveRepositoryRelativeProjectPath(project) === "";
 }
 
 /** A group's default checkout for new threads: its repository root, else its first member. */
-export function selectGroupDefaultProject<
+function selectGroupDefaultProject<
   TProject extends Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 >(projects: ReadonlyArray<TProject>): TProject | undefined {
   return projects.find(isRepositoryRootProject) ?? projects[0];
@@ -380,6 +380,169 @@ export function pickableProjectGroups<
 
 export function isPickableProjectMember(member: Pick<EnvironmentProject, "archivedAt">): boolean {
   return member.archivedAt == null;
+}
+
+function isEnvironmentIdArray(
+  value: ReadonlySet<EnvironmentId> | ReadonlyArray<EnvironmentId>,
+): value is ReadonlyArray<EnvironmentId> {
+  return Array.isArray(value);
+}
+
+/**
+ * Pick the target checkout for a new thread inside a logical project group.
+ * When any open copy's environment is connected, choose among connected copies first.
+ */
+export function selectPreferredProjectGroupMember<
+  TProject extends Pick<
+    EnvironmentProject,
+    "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "archivedAt"
+  >,
+>(input: {
+  readonly members: ReadonlyArray<TProject>;
+  readonly connectedEnvironmentIds?:
+    | ReadonlySet<EnvironmentId>
+    | ReadonlyArray<EnvironmentId>
+    | undefined;
+  readonly preferredProjectRef?:
+    | Pick<ScopedProjectRef, "environmentId" | "projectId">
+    | null
+    | undefined;
+  readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
+  readonly representative?: Pick<EnvironmentProject, "environmentId" | "id"> | null | undefined;
+  readonly isExternalSync?: boolean | undefined;
+}): TProject | undefined {
+  const open = input.members.filter(isPickableProjectMember);
+  if (open.length === 0) return undefined;
+
+  let connectedOrder: ReadonlyArray<EnvironmentId> | null = null;
+  let connectedSet: ReadonlySet<EnvironmentId> | null = null;
+  if (input.connectedEnvironmentIds !== undefined) {
+    if (isEnvironmentIdArray(input.connectedEnvironmentIds)) {
+      connectedOrder = input.connectedEnvironmentIds;
+      connectedSet = new Set(input.connectedEnvironmentIds);
+    } else {
+      connectedSet = input.connectedEnvironmentIds;
+    }
+  }
+  const connectedOpen =
+    connectedSet === null ? [] : open.filter((member) => connectedSet.has(member.environmentId));
+  const pool = connectedOpen.length > 0 ? connectedOpen : open;
+  const pickCandidate = (list: ReadonlyArray<TProject>): TProject | undefined =>
+    input.isExternalSync ? list[0] : selectGroupDefaultProject(list);
+
+  const preferredRef = input.preferredProjectRef ?? null;
+  if (preferredRef !== null) {
+    const exact = pool.find(
+      (member) =>
+        member.environmentId === preferredRef.environmentId && member.id === preferredRef.projectId,
+    );
+    if (exact) return exact;
+    const sameEnv = pickCandidate(
+      pool.filter((member) => member.environmentId === preferredRef.environmentId),
+    );
+    if (sameEnv) return sameEnv;
+  }
+
+  const preferredEnvironmentId = input.preferredEnvironmentId ?? null;
+  if (preferredEnvironmentId !== null) {
+    const preferredEnv = pickCandidate(
+      pool.filter((member) => member.environmentId === preferredEnvironmentId),
+    );
+    if (preferredEnv) return preferredEnv;
+  }
+
+  const representative = input.representative ?? null;
+  if (representative !== null) {
+    const exactRepresentative = pool.find(
+      (member) =>
+        member.environmentId === representative.environmentId && member.id === representative.id,
+    );
+    if (exactRepresentative) return exactRepresentative;
+  }
+
+  if (connectedOrder !== null && connectedOpen.length > 0) {
+    for (const environmentId of connectedOrder) {
+      const ordered = pickCandidate(
+        pool.filter((member) => member.environmentId === environmentId),
+      );
+      if (ordered) return ordered;
+    }
+  }
+
+  return pickCandidate(pool);
+}
+
+/**
+ * When a project spans multiple environments and the requested environment is not currently
+ * connected, redirect a new thread to a connected open copy in the same logical project group.
+ */
+export function resolveConnectedProjectForNewThread<TProject extends EnvironmentProject>(input: {
+  readonly projectRef: ScopedProjectRef;
+  readonly projects: ReadonlyArray<TProject>;
+  readonly settings: ProjectGroupingSettings;
+  readonly connectedEnvironmentIds: ReadonlySet<EnvironmentId> | ReadonlyArray<EnvironmentId>;
+  readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
+  readonly groupScratchProjects?: boolean | undefined;
+}): ScopedProjectRef {
+  const connectedSet = isEnvironmentIdArray(input.connectedEnvironmentIds)
+    ? new Set(input.connectedEnvironmentIds)
+    : input.connectedEnvironmentIds;
+  if (connectedSet.size === 0 || connectedSet.has(input.projectRef.environmentId)) {
+    return input.projectRef;
+  }
+  const requested = input.projects.find(
+    (project) =>
+      project.environmentId === input.projectRef.environmentId &&
+      project.id === input.projectRef.projectId,
+  );
+  if (!requested) {
+    return input.projectRef;
+  }
+  const groupScratchProjects = input.groupScratchProjects ?? false;
+  const projectsByPhysicalKey = new Map<string, TProject[]>();
+  for (const project of input.projects) {
+    const physicalKey = derivePhysicalProjectKey(project);
+    const existing = projectsByPhysicalKey.get(physicalKey);
+    if (existing) {
+      existing.push(project);
+    } else {
+      projectsByPhysicalKey.set(physicalKey, [project]);
+    }
+  }
+  const logicalKeyForPhysicalGroup = (physicalProjects: ReadonlyArray<TProject>) => {
+    const winner = physicalProjects.reduce((current, candidate) =>
+      shouldReplacePhysicalProjectWinner(current, candidate) ? candidate : current,
+    );
+    const identitySource = selectProjectIdentitySource(physicalProjects, winner);
+    const logicalKey = deriveLogicalProjectKeyFromSettings(
+      { ...identitySource, syncIdentity: winner.syncIdentity },
+      input.settings,
+      { groupScratchProjects },
+    );
+    return { winner, logicalKey };
+  };
+  const requestedPhysicalProjects = projectsByPhysicalKey.get(derivePhysicalProjectKey(requested));
+  if (!requestedPhysicalProjects) {
+    return input.projectRef;
+  }
+  const { logicalKey } = logicalKeyForPhysicalGroup(requestedPhysicalProjects);
+  const groupMembers: TProject[] = [];
+  for (const physicalProjects of projectsByPhysicalKey.values()) {
+    const resolved = logicalKeyForPhysicalGroup(physicalProjects);
+    if (resolved.logicalKey === logicalKey) {
+      groupMembers.push(resolved.winner);
+    }
+  }
+  const selected = selectPreferredProjectGroupMember({
+    members: groupMembers,
+    connectedEnvironmentIds: input.connectedEnvironmentIds,
+    preferredEnvironmentId: input.preferredEnvironmentId,
+    isExternalSync: isExternalSyncProjectGroupKey(logicalKey),
+  });
+  if (!selected || !connectedSet.has(selected.environmentId)) {
+    return input.projectRef;
+  }
+  return scopeProjectRef(selected.environmentId, selected.id);
 }
 
 function projectFreshnessTime(project: EnvironmentProject): number {

@@ -7,10 +7,9 @@ import {
   buildProjectGroups,
   derivePhysicalProjectKey,
   isExternalSyncProjectGroupKey,
-  isPickableProjectMember,
   resolveGroupVisualMetadata,
   resolveScratchProjectScopeKey,
-  selectGroupDefaultProject,
+  selectPreferredProjectGroupMember,
   type EffectiveSidebarProjectGroupingMode,
   type ProjectGroupingSettings,
 } from "@renaissancemind/client-runtime/state/project-grouping";
@@ -254,10 +253,11 @@ export function buildSidebarProjectSnapshots(
 export function buildSidebarProjectPickerEntries(input: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
   preferredProjectRef: ScopedProjectRef | null;
+  connectedEnvironmentIds?: ReadonlySet<EnvironmentId> | ReadonlyArray<EnvironmentId> | undefined;
+  preferredEnvironmentId?: EnvironmentId | null | undefined;
 }) {
   const preferredProjectRef = input.preferredProjectRef;
   const entries = input.groups.flatMap((group): SidebarProjectPickerEntry[] => {
-    const members = group.memberProjects.filter(isPickableProjectMember);
     const isPreferred = preferredProjectRef
       ? group.memberProjectRefs.some(
           (projectRef) =>
@@ -265,22 +265,14 @@ export function buildSidebarProjectPickerEntries(input: {
             projectRef.projectId === preferredProjectRef.projectId,
         )
       : false;
-    const preferredProject = preferredProjectRef
-      ? (members.find(
-          (project) =>
-            project.environmentId === preferredProjectRef.environmentId &&
-            project.id === preferredProjectRef.projectId,
-        ) ??
-        selectGroupDefaultProject(
-          members.filter((project) => project.environmentId === preferredProjectRef.environmentId),
-        ))
-      : null;
-    const targetProject =
-      preferredProject ??
-      members.find(
-        (project) => project.environmentId === group.environmentId && project.id === group.id,
-      ) ??
-      members[0];
+    const targetProject = selectPreferredProjectGroupMember({
+      members: group.memberProjects,
+      connectedEnvironmentIds: input.connectedEnvironmentIds,
+      preferredProjectRef,
+      preferredEnvironmentId: input.preferredEnvironmentId,
+      representative: group,
+      isExternalSync: group.isExternalSyncGroup,
+    });
     if (!targetProject) return [];
 
     return [{ group, targetProject, isPreferred }];

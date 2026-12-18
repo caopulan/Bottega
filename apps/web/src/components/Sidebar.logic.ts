@@ -808,18 +808,38 @@ export function resolveScopedNewThreadProjectRef<
     readonly memberProjectRefs: readonly TRef[];
   }[];
   viewed: { readonly environmentId: string; readonly projectId: string } | null | undefined;
+  connectedEnvironmentIds?: ReadonlySet<string> | ReadonlyArray<string> | undefined;
 }): TRef | null {
   const [group, ...otherGroups] = input.scopedProjectGroups;
   if (input.shiftKey || !group || otherGroups.length > 0) return null;
+  let connectedOrder: ReadonlyArray<string> | null = null;
+  let connectedSet: ReadonlySet<string> | null = null;
+  if (input.connectedEnvironmentIds !== undefined) {
+    if (Array.isArray(input.connectedEnvironmentIds)) {
+      connectedOrder = input.connectedEnvironmentIds;
+      connectedSet = new Set(input.connectedEnvironmentIds);
+    } else {
+      connectedSet = input.connectedEnvironmentIds as ReadonlySet<string>;
+    }
+  }
+  const connectedMembers =
+    connectedSet === null
+      ? []
+      : group.memberProjectRefs.filter((ref) => connectedSet.has(ref.environmentId));
+  const pool = connectedMembers.length > 0 ? connectedMembers : group.memberProjectRefs;
   const memberAt = (environmentId: string, projectId: string) =>
-    group.memberProjectRefs.find(
-      (ref) => ref.environmentId === environmentId && ref.projectId === projectId,
-    );
-  return (
-    (input.viewed && memberAt(input.viewed.environmentId, input.viewed.projectId)) ??
-    memberAt(group.environmentId, group.id) ??
-    null
-  );
+    pool.find((ref) => ref.environmentId === environmentId && ref.projectId === projectId);
+  const viewedMatch = input.viewed && memberAt(input.viewed.environmentId, input.viewed.projectId);
+  if (viewedMatch) return viewedMatch;
+  const groupMatch = memberAt(group.environmentId, group.id);
+  if (groupMatch) return groupMatch;
+  if (connectedOrder !== null && connectedMembers.length > 0) {
+    for (const environmentId of connectedOrder) {
+      const ordered = pool.find((ref) => ref.environmentId === environmentId);
+      if (ordered) return ordered;
+    }
+  }
+  return connectedMembers[0] ?? null;
 }
 
 export function orderItemsByPreferredIds<TItem, TId>(input: {

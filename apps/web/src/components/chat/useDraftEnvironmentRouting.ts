@@ -27,6 +27,7 @@ import { flushSync } from "react-dom";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   deriveLogicalProjectKeyFromSettings,
+  resolveConnectedProjectForNewThread,
   selectProjectGroupingSettings,
 } from "@renaissancemind/client-runtime/state/project-grouping";
 import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
@@ -233,6 +234,98 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     sendInFlightRef,
     getDraftSession,
     setDraftThreadContext,
+  ]);
+  // oxlint-disable-next-line bottega/no-unreasoned-state-sync -- retargets an unsent draft off an offline machine when another machine for the same project is connected
+  useEffect(() => {
+    if (
+      envLocked ||
+      automaticEnvironment ||
+      !draftId ||
+      !draftThread ||
+      draftThread.promotedTo != null ||
+      draftThread.environmentSelection === "manual" ||
+      draftThread.branch != null ||
+      draftThread.worktreePath != null ||
+      composerHasAttachments ||
+      referencedThreadContexts.length > 0 ||
+      sendInFlightRef.current
+    ) {
+      return;
+    }
+    const activePhase = environmentById.get(draftThread.environmentId)?.connection.phase;
+    if (activePhase === "connected" || activePhase === "connecting") return;
+    if (isTriagePrompt(getComposerDraft(draftId)?.prompt ?? "")) return;
+
+    const connectedEnvironmentIds = logicalProjectEnvironments
+      .filter(
+        (candidate) =>
+          environmentById.get(candidate.environmentId)?.connection.phase === "connected",
+      )
+      .map((candidate) => candidate.environmentId);
+    if (connectedEnvironmentIds.length === 0) return;
+
+    const currentProjectRef = scopeProjectRef(draftThread.environmentId, draftThread.projectId);
+    const resolvedProjectRef = resolveConnectedProjectForNewThread({
+      projectRef: currentProjectRef,
+      projects: allProjects,
+      settings: projectGroupingSettings,
+      connectedEnvironmentIds,
+      groupScratchProjects: activeProjectIsScratch,
+    });
+    if (
+      resolvedProjectRef.environmentId === currentProjectRef.environmentId &&
+      resolvedProjectRef.projectId === currentProjectRef.projectId
+    ) {
+      return;
+    }
+    const currentDraft = getDraftSession(draftId);
+    if (
+      !currentDraft ||
+      currentDraft.promotedTo != null ||
+      currentDraft.environmentSelection === "manual" ||
+      currentDraft.environmentId !== draftThread.environmentId ||
+      currentDraft.projectId !== draftThread.projectId
+    ) {
+      return;
+    }
+    const targetProject = allProjects.find(
+      (project) =>
+        project.environmentId === resolvedProjectRef.environmentId &&
+        project.id === resolvedProjectRef.projectId,
+    );
+    if (!targetProject) return;
+    carryFanoutSelections(currentDraft, targetProject.environmentId);
+    if (activeProjectIsScratch) {
+      setLogicalProjectDraftThreadId(
+        deriveLogicalProjectKeyFromSettings(targetProject, projectGroupingSettings),
+        resolvedProjectRef,
+        draftId,
+        { loadBalancedEnvironmentId: null },
+      );
+    } else {
+      setDraftThreadContext(draftId, {
+        projectRef: resolvedProjectRef,
+        loadBalancedEnvironmentId: null,
+      });
+    }
+    seedDraftModelSelection(draftId, resolvedProjectRef);
+  }, [
+    envLocked,
+    automaticEnvironment,
+    draftId,
+    draftThread,
+    composerHasAttachments,
+    referencedThreadContexts.length,
+    sendInFlightRef,
+    environmentById,
+    logicalProjectEnvironments,
+    allProjects,
+    activeProjectIsScratch,
+    projectGroupingSettings,
+    getComposerDraft,
+    getDraftSession,
+    setDraftThreadContext,
+    setLogicalProjectDraftThreadId,
   ]);
   const onAutoEnvironment = () => {
     if (envLocked || !draftId || sendInFlightRef.current) return;

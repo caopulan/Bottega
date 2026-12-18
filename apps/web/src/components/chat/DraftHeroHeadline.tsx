@@ -104,9 +104,14 @@ export function DraftHeroHeadline({
         ] as const,
     ),
   );
+  const connectedEnvironmentIds = environments
+    .filter((environment) => environment.connection.phase === "connected")
+    .map((environment) => environment.environmentId);
   const projectPickerEntries = buildSidebarProjectPickerEntries({
     groups: pickableProjectGroups(projectGroups),
     preferredProjectRef: activeProjectRef,
+    connectedEnvironmentIds,
+    preferredEnvironmentId: primaryEnvironmentId,
   });
   const projectEntryByKey = new Map(
     projectPickerEntries.map((entry) => [entry.group.projectKey, entry] as const),

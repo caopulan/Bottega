@@ -1626,6 +1626,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ...newThreadContext,
         activeThread: newThreadContext.activeThread ?? undefined,
       }),
+      connectedEnvironmentIds,
+      preferredEnvironmentId: primaryEnvironmentId,
     });
     return entry?.targetProject ?? group;
   };
@@ -3820,6 +3822,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       // The folder sidebar's header button always opens the picker.
       scopedProjectGroups: boringSidebarEnabled ? [] : scopedProjectGroups,
       viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
+      connectedEnvironmentIds,
     });
     if (scopedProjectRef) {
       if (isMobile) setOpenMobile(false);

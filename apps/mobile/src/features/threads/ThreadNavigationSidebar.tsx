@@ -55,7 +55,14 @@ import { requestThreadMessageJump } from "./threadMessageJump";
 import { useThreadListSearchMatches } from "./useThreadListSearchMatches";
 import { useHomeListOptions } from "../home/home-list-options";
 import { homeListFilterEnvironments } from "../home/home-list-filter-menu";
-import { buildHomeProjectScopes, sortHomeProjectScopes } from "../home/homeThreadList";
+import {
+  buildHomeProjectScopes,
+  type HomeProjectScope,
+  sortHomeProjectScopes,
+} from "../home/homeThreadList";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { getProjectScopeSelectionTarget } from "./new-task-project-selection";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
@@ -533,6 +540,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     }
     return homeSidebarItemsAreEqual(previous, item);
   };
+  const handleNewThreadInProjectFolder = (scope: HomeProjectScope) => {
+    const target = getProjectScopeSelectionTarget(
+      scope,
+      options.selectedEnvironmentId,
+      appAtomRegistry.get(connectedEnvironmentIdsAtom),
+    );
+    props.onNewThreadInProject(target);
+  };
   const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
     switch (item.type) {
       case "v2-project-history":
@@ -550,7 +565,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             item={item}
             pane="sidebar"
             onToggle={toggleProjectFolder}
-            onNewThread={props.onNewThreadInProject}
+            onNewThread={handleNewThreadInProjectFolder}
           />
         );
       case "v2-bot-session":

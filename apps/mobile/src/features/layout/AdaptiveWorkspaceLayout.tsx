@@ -65,6 +65,7 @@ import {
 } from "../../lib/layout";
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useProjects } from "../../state/entities";
 import { environmentThreadShells } from "../../state/threads";
 import { withKnownPullRequestSummary } from "../../state/use-thread-pr";
@@ -645,6 +646,10 @@ function AdaptiveWorkspaceLayoutContent(
       currentProject: environmentId && projectId ? { environmentId, projectId } : undefined,
       filteredProject: undefined,
       lastProject: saved?.lastThreadProject,
+      connectedEnvironmentIds: appAtomRegistry.get(connectedEnvironmentIdsAtom),
+      projectGroupingSettings: saved
+        ? resolveMobileProjectGroupingSettings(saved)
+        : DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
     });
     // Without a project the draft would only push the picker over itself a frame later; open it directly.
     if (destination.draft.projectId === undefined) {

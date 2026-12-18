@@ -154,6 +154,17 @@ describe("newTaskFilteredProject", () => {
       projectId: "t3code",
     });
   });
+
+  it("prefers a connected copy when the remembered copy is offline", () => {
+    const mac = makeProject("t3code", "mac");
+    const server = makeProject("t3code", "server");
+    expect(
+      newTaskFilteredProject(makeScope([mac, server]), null, new Set([server.environmentId]), {
+        environmentId: "mac",
+        projectId: "t3code",
+      }),
+    ).toEqual({ environmentId: "server", projectId: "t3code" });
+  });
 });
 
 describe("resolveEnvironmentProjectMatch", () => {
@@ -269,6 +280,27 @@ describe("resolveDraftProjectSelection", () => {
     expect(resolveDraftProjectSelection(null, archived, scopes, shareDraft)).toEqual({
       kind: "pick",
     });
+  });
+
+  it("prefers a connected copy in a multi-device scope for shared drafts", () => {
+    const mac = makeProject("t3code", "mac", { repositoryKey: "github.com/t3tools/t3code" });
+    const server = makeProject("t3code", "server", { repositoryKey: "github.com/t3tools/t3code" });
+    const scope = makeScope([mac, server]);
+    expect(
+      resolveDraftProjectSelection(null, [mac, server], [scope], {
+        incomingShareId: "share",
+        pickerClosed: false,
+        lastProject: { environmentId: "mac", projectId: "t3code" },
+        connectedEnvironmentIds: new Set([server.environmentId]),
+      }),
+    ).toEqual({ kind: "select", project: server });
+    expect(
+      resolveDraftProjectSelection(null, [mac, server], [scope], {
+        incomingShareId: "share",
+        pickerClosed: false,
+        connectedEnvironmentIds: new Set([server.environmentId]),
+      }),
+    ).toEqual({ kind: "select", project: server });
   });
 });
 
@@ -392,6 +424,37 @@ describe("newTaskDestination", () => {
         last: { environmentId: "environment", projectId: "only" },
       }),
     ).toEqual(picker);
+  });
+
+  it("redirects an offline multi-device current or remembered project to a connected device", () => {
+    const mac = makeProject("t3code", "mac", { repositoryKey: "github.com/t3tools/t3code" });
+    const server = makeProject("t3code", "server", { repositoryKey: "github.com/t3tools/t3code" });
+    expect(
+      newTaskDestination({
+        projects: [mac, server],
+        requestId: "request",
+        useLastProject: true,
+        currentProject: { environmentId: mac.environmentId, projectId: mac.id },
+        filteredProject: undefined,
+        lastProject: undefined,
+        connectedEnvironmentIds: [server.environmentId],
+      }),
+    ).toEqual({
+      draft: { requestId: "request", environmentId: "server", projectId: "t3code" },
+    });
+    expect(
+      newTaskDestination({
+        projects: [mac, server],
+        requestId: "request",
+        useLastProject: true,
+        currentProject: undefined,
+        filteredProject: undefined,
+        lastProject: { environmentId: mac.environmentId, projectId: mac.id },
+        connectedEnvironmentIds: [server.environmentId],
+      }),
+    ).toEqual({
+      draft: { requestId: "request", environmentId: "server", projectId: "t3code" },
+    });
   });
 });
 
