@@ -136,6 +136,7 @@ import {
   type DraftId,
   composerFileNeedsReattach,
   composerDraftHasUserContent,
+  composerDraftHasNonPromptContent,
   composerTargetKey,
   readComposerDraftPrompt,
   resolveLiveComposerDraftTarget,
@@ -311,6 +312,7 @@ import {
   composerRunsDraftLocally,
   resolveComposerDispatchMode,
   type ComposerDispatchMode,
+  type ForkLatest,
 } from "@renaissancemind/client-runtime/state/composer-dispatch";
 import {
   resolveProviderSkillsForCwd,
@@ -469,6 +471,7 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
+  onForkLatest?: ForkLatest | undefined;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
   environmentUnavailable: {
@@ -1490,6 +1493,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadPullRequests,
     sideChatAvailable: props.sideChatAvailable === true,
     sideChatDisabledReason: props.sideChatDisabledReason ?? null,
+    forkAvailable:
+      props.onForkLatest !== undefined &&
+      !composerDraftHasNonPromptContent(composerDraft) &&
+      allPreparingComposerImages.length === 0,
     freshSessionAvailable: props.onFreshSession !== undefined,
     compactSlashCommandAvailable,
     selectedProvider,
@@ -2400,14 +2407,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-      if (item.command === "clear") {
-        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
-          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
-        });
-        if (applied) {
-          setComposerHighlightedItemId(null);
-          props.onFreshSession?.();
-        }
+      if (item.command === "clear" || item.command === "fork") {
+        const clearCommand = () => {
+          if (
+            !composerMountedRef.current ||
+            composerDraftTargetKeyRef.current !== composerDraftTargetKey ||
+            promptRef.current !== snapshot.value
+          )
+            return false;
+          if (
+            item.command === "fork" &&
+            (composerDraftHasNonPromptContent(
+              useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+            ) ||
+              countPreparingComposerImages(composerDraftTargetKey) > 0)
+          )
+            return false;
+          const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+            expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          });
+          if (applied) setComposerHighlightedItemId(null);
+          return applied;
+        };
+        if (item.command === "fork") void props.onForkLatest?.(clearCommand);
+        else if (clearCommand()) props.onFreshSession?.();
         return;
       }
       if (item.command === "side" || item.command === "btw") {
@@ -3111,6 +3134,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     sideChat: props.sideChatAvailable === true || (props.sideChatDisabledReason ?? null) !== null,
     usageLimits: props.onUsageLimitsCommand !== undefined,
     codexFeedback: selectedProvider === "codex" && multipleModelSelections === null,
+    fork:
+      !isEditingQueuedMessage &&
+      pendingApprovals.length === 0 &&
+      incomingPendingUserInputs.length === 0,
     freshSession: props.onFreshSession !== undefined,
   });
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo

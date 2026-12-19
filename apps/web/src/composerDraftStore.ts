@@ -541,8 +541,14 @@ export function composerDraftHasUserContent(
   if (!draft) {
     return false;
   }
+  return draft.prompt.trim().length > 0 || composerDraftHasNonPromptContent(draft);
+}
+
+export function composerDraftHasNonPromptContent(
+  draft: ComposerThreadDraftState | null | undefined,
+): boolean {
+  if (!draft) return false;
   return (
-    draft.prompt.trim().length > 0 ||
     draft.images.length > 0 ||
     draft.files.length > 0 ||
     draft.persistedAttachments.length > 0 ||

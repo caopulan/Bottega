@@ -329,6 +329,8 @@ earlier messages, and the thread marks where it began with **New session**.
 Earlier messages and diffs stay in the thread. Dismiss the notice above the
 composer to keep the current session instead.
 
+Send `/fork` on its own or choose it from the slash menu to start a new thread with the conversation through the last completed agent reply. The original conversation stays where it was.
+
 On web and desktop, click **Context** in thread details to open the **Context window** tab in
 the right sidebar. You can also open it from the sidebar’s **+** menu or choose **View context
 details** in the command palette. On mobile, use **Thread actions → Context window**.

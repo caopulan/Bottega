@@ -5,6 +5,7 @@ import { assert, describe, expect, it } from "vite-plus/test";
 import {
   detectComposerTrigger,
   parseSideChatCommand,
+  isForkComposerCommand,
   serializeComposerFileLink,
 } from "./composerTrigger.ts";
 import { resolveMarkdownFileLinkTarget } from "./markdownLinks.ts";
@@ -174,6 +175,13 @@ describe("serializeComposerFileLink", () => {
       "[package.json](@scope/package.json)",
     );
   });
+});
+
+it("reserves a standalone /fork without matching paths or longer messages", () => {
+  expect(isForkComposerCommand("  /FORK \n")).toBe(true);
+  expect(isForkComposerCommand("/fork later")).toBe(false);
+  expect(isForkComposerCommand("/fork/build")).toBe(false);
+  expect(isForkComposerCommand("try /fork")).toBe(false);
 });
 
 describe("parseSideChatCommand", () => {

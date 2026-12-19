@@ -9,6 +9,7 @@ import {
   RunId,
   RuntimeRequestId,
   TurnItemId,
+  ThreadId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -135,6 +136,73 @@ describe("sameThreadStructure", () => {
 
   it("sees changes outside the turn items", () => {
     expect(sameThreadStructure(before, { ...before, runs: [] })).toBe(false);
+  });
+});
+
+describe("latestForkTargetAtom", () => {
+  const ref = { environmentId: EnvironmentId.make("env"), threadId: v2ThreadId };
+  const reply = withItem({ ...assistant, status: "completed", streaming: false });
+  const run: OrchestrationV2Run = {
+    id: RunId.make("run-1"),
+    threadId: v2ThreadId,
+    ordinal: 2,
+    providerInstanceId: v2Projection.thread.providerInstanceId,
+    modelSelection: v2Projection.thread.modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make("user"),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status: "running",
+    requestedAt: v2Now,
+    startedAt: null,
+    completedAt: null,
+    checkpointId: null,
+    contextHandoffId: null,
+  };
+
+  function latest(
+    projection: OrchestrationV2ThreadProjection,
+    history = EMPTY_ENVIRONMENT_THREAD_STATE.history,
+  ) {
+    const state = Atom.make(
+      AsyncResult.success({
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        data: Option.some(projection),
+        history,
+      }),
+    );
+    const details = createEnvironmentThreadDetailAtoms(() => state);
+    const registry = AtomRegistry.make();
+    try {
+      return registry.get(details.latestForkTargetAtom(ref));
+    } finally {
+      registry.dispose();
+    }
+  }
+
+  it("skips a streaming reply and rejects a finished message on a still running or rolled-back turn", () => {
+    expect(latest(withItem(assistant))).toBeNull();
+    expect(latest({ ...reply, runs: [run] })).toBeNull();
+    expect(latest({ ...reply, runs: [{ ...run, status: "rolled_back" }] })).toBeNull();
+    expect(latest({ ...reply, runs: [{ ...run, status: "waiting" }] })).toEqual({
+      sourceThreadId: v2ThreadId,
+      runId: run.id,
+    });
+  });
+
+  it("keeps the original source for inherited replies and loads a newer gap before choosing a reply", () => {
+    const sourceThreadId = ThreadId.make("original");
+    const inherited = {
+      ...reply,
+      visibleTurnItems: reply.visibleTurnItems.map((row) => ({ ...row, sourceThreadId })),
+    };
+    expect(latest(inherited)).toEqual({ sourceThreadId, runId: run.id });
+    const gap = { ordinal: 4, afterOrdinal: 1, seamItemId: "seam", cursor: "more" };
+    expect(latest(inherited, { ...EMPTY_ENVIRONMENT_THREAD_STATE.history, gaps: [gap] })).toEqual({
+      environmentId: ref.environmentId,
+      cursor: gap.cursor,
+      input: { threadId: ref.threadId, gapSeamItemId: gap.seamItemId },
+    });
   });
 });
 

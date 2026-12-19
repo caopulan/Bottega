@@ -1,10 +1,17 @@
 import {
   isClearComposerCommand,
+  isForkComposerCommand,
   parseSideChatCommand,
 } from "@renaissancemind/shared/composerTrigger";
 import { isUsageLimitsCommand } from "@renaissancemind/shared/usageLimits";
+import { msg } from "gt-i18n";
 
 import { parseCodexFeedbackCommand } from "./threadFeedback.ts";
+
+export const FORK_UNAVAILABLE = msg("Cannot fork from the last response.");
+
+/** History can load after navigation or another edit. Only consume the original command. */
+export type ForkLatest = (consumeCommand: () => boolean) => Promise<void>;
 
 export type ComposerDispatchMode = "auto" | "queue" | "steer" | "restart";
 export type ActiveTurnComposerAction = Exclude<ComposerDispatchMode, "auto">;
@@ -66,12 +73,14 @@ export function composerRunsDraftLocally(input: {
   readonly usageLimits: boolean;
   readonly codexFeedback: boolean;
   readonly freshSession: boolean;
+  readonly fork: boolean;
 }): boolean {
   if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
   if (!input.holdsOnlyText) return false;
   return (
     (input.usageLimits && isUsageLimitsCommand(input.text)) ||
     (input.codexFeedback && parseCodexFeedbackCommand(input.text) !== null) ||
+    (input.fork && isForkComposerCommand(input.text)) ||
     (input.freshSession && isClearComposerCommand(input.text))
   );
 }

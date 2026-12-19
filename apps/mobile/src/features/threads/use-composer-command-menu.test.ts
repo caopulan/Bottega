@@ -84,6 +84,23 @@ describe("resolveComposerMenuSelection", () => {
 });
 
 describe("mobile slash commands", () => {
+  it("offers only the local fork for a supported reply at the beginning of the message", () => {
+    const available = (offersFork: boolean, atMessageStart = true) =>
+      buildComposerSlashCommandItems({
+        query: "for",
+        atMessageStart,
+        hasThread: true,
+        offersFork,
+        selectedProviderStatus: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          slashCommands: [{ name: "fork", description: "Native fork" }],
+        },
+      }).map((item) => item.id);
+    expect(available(true)).toEqual(["cmd:fork"]);
+    expect(available(false)).toEqual([]);
+    expect(available(true, false)).toEqual([]);
+  });
+
   it("keeps a provider's native /plan", () => {
     const items = buildComposerSlashCommandItems({
       query: "pl",
