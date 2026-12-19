@@ -86,6 +86,7 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -150,6 +151,7 @@ import {
   assertSendableThread,
   assertTargetWithinLimits,
   isLiveCallerShell,
+  launchCommandId,
   threadNotFound,
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
@@ -1428,6 +1430,7 @@ const make = Effect.gen(function* () {
   const explorer = yield* Effect.serviceOption(ContextExplorer.ContextExplorer);
   const openClaw = yield* OpenClawRuntime;
   const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
@@ -3667,8 +3670,17 @@ const make = Effect.gen(function* () {
       }
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
+      const threadId =
+        input.clientRequestId === undefined
+          ? undefined
+          : ThreadId.make(
+              yield* launchCommandId(scope.requestNamespace, input.clientRequestId).pipe(
+                Effect.provideService(Digest.Digest, digest),
+              ),
+            );
       const projectThreads = yield* threadManagement
         .listProjectThreads({
+          threadId,
           projectId: projectId ?? undefined,
           includeSubagents: input.includeSubagents !== false,
         })
@@ -3683,6 +3695,7 @@ const make = Effect.gen(function* () {
       // A live status needs a source the index's mayBeLive covers, so a live-only filter
       // skips building shells for every thread that cannot match.
       const mayBeLiveIds =
+        threadId === undefined &&
         statuses !== null &&
         [...statuses].every((status) => LIVE_LISTED_THREAD_STATUSES.has(status))
           ? new Set(
@@ -4127,6 +4140,7 @@ export const layer: Layer.Layer<
   OrchestratorMcpService,
   never,
   | SecureRandom.SecureRandom
+  | Digest.Digest
   | ThreadManagementService.ThreadManagementService
   | ThreadLaunchService.ThreadLaunchService
   | GitVcsDriver.GitVcsDriver

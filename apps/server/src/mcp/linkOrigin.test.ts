@@ -8,6 +8,7 @@ import {
   EnvironmentId,
   NodeId,
   type OrchestrationV2Run,
+  type OrchestratorMcpThreadListResult,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -23,6 +24,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@renaissancemind/provider-core/server/ProviderAdapter";
@@ -68,6 +70,7 @@ const adapter = {
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestrator = Layer.mergeAll(
   layerDatabase,
+  EventStore.layer.pipe(Layer.provide(layerDatabase)),
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "link-origin" },
@@ -316,6 +319,44 @@ const usersOwnThread = Effect.gen(function* () {
 });
 
 it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts", (it) => {
+  it.effect("finds only the caller's accepted launch without starting or replaying work", () =>
+    Effect.gen(function* () {
+      const events = yield* EventStore.EventStoreV2;
+      const clientRequestId = "lost-reply";
+      const lookup = (scope: McpInvocationContext.McpInvocationScope, allProjects = false) =>
+        call(scope, "bottega_thread_list", {
+          ...(allProjects ? { allProjects } : { projectId }),
+          clientRequestId,
+        }).pipe(
+          Effect.map((result) => {
+            assert.isFalse(result.isError, JSON.stringify(result.content));
+            return (result.structuredContent as OrchestratorMcpThreadListResult).threads.map(
+              (thread) => thread.threadId,
+            );
+          }),
+        );
+      const before = yield* events.latestApplicationSequence;
+      assert.deepEqual(yield* lookup(laptop), []);
+      assert.equal(yield* events.latestApplicationSequence, before);
+
+      const id = yield* launch(laptop, "Lost reply", { clientRequestId });
+      yield* launch(laptop, "Lost reply", { clientRequestId: "another" });
+      const accepted = yield* events.latestApplicationSequence;
+      assert.deepEqual(yield* lookup(desk), []);
+      assert.deepEqual(yield* lookup(laptop), [id]);
+      assert.deepEqual(yield* lookup(laptop, true), [id]);
+      assert.deepEqual(yield* lookup(desk, true), []);
+      assert.equal(yield* events.latestApplicationSequence, accepted);
+
+      yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete:lost-reply"),
+        threadId: id,
+      });
+      assert.deepEqual(yield* lookup(laptop), []);
+    }),
+  );
+
   it.effect("is stamped, and so is the work it derives", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

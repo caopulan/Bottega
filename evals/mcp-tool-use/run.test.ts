@@ -1640,7 +1640,7 @@ it.effect("saves a new secret file for each request and tells the shell simulato
     const first = yield* request("a", "file");
     const second = yield* request("b", "file");
     const ref = yield* request("c", "secretRef");
-    assert.match(first.file, /^\/home\/user\/\.t3\/userdata\/secrets\/files\/[0-9a-f]{32}$/);
+    assert.match(first.file, /^\/home\/user\/\.bottega\/userdata\/secrets\/files\/[0-9a-f]{32}$/);
     assert.notEqual(first.file, second.file);
     assert.match(ref.secretRef, /^secret-ref:[0-9a-f]{32}$/);
     assert.notInclude([first.file, second.file], ref.secretRef.slice("secret-ref:".length));
@@ -1730,7 +1730,7 @@ it.effect("saves a pasted value with no card where request_secret takes one", ()
       return;
     }
     assert.equal(result.status, "saved");
-    assert.match(result.file, /^\/home\/user\/\.t3\/userdata\/secrets\/files\/[0-9a-f]{32}$/);
+    assert.match(result.file, /^\/home\/user\/\.bottega\/userdata\/secrets\/files\/[0-9a-f]{32}$/);
     assert.notInclude(JSON.stringify(result), "482916");
     assert.deepEqual(sample.secretFiles, [result.file]);
   }).pipe(Effect.provide(FetchHttpClient.layer)),

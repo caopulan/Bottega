@@ -103,6 +103,11 @@ Bottega.
   `delegate_task`.
 - Tools that default to the caller's own project or thread need an explicit
   `projectId` or `threadId`.
+- If a launch reply is lost, call `bottega_thread_list` from the same session
+  with the original `clientRequestId`, project and environment. For Scratch,
+  use `allProjects: true`. The list can be empty while the launch is still in
+  flight. Retrying `bottega_thread_launch` can start work if the first request
+  never arrived.
 - To list threads across projects, call `bottega_thread_list` with
   `allProjects: true`, or use `bottega_thread_search`.
 
