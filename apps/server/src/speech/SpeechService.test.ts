@@ -122,6 +122,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   loadNative.mockReset();
   native.finish.mockReset();
+  native.transcribe.mockReset();
   native.backend = "Vulkan0";
   native.supportsVocabulary = false;
   native.supportsStreaming = true;
@@ -637,6 +638,8 @@ it.effect("uses vocabulary only for supported transcription and always applies a
             text: { committed: "git hub", tentative: "Robert" },
           });
           native.finish.mockResolvedValueOnce("git hub and Robert on the server");
+          if (vocabulary)
+            native.transcribe.mockResolvedValueOnce({ text: "git hub and Robert on the server" });
           const stream = yield* speech.startStream(options);
           expect(yield* stream.feed(pcm())).toEqual({
             revision: 1,
@@ -655,6 +658,95 @@ it.effect("uses vocabulary only for supported transcription and always applies a
     }
   }),
 );
+
+it.effect("a streamed dictation honors dictionary terms the streaming decoder ignored", () => {
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    native.supportsVocabulary = true;
+    // What Parakeet produced for one recording with these terms as vocabulary: streaming
+    // decoding ignored them, a full-recording pass applied them.
+    native.finish.mockResolvedValueOnce(
+      "Use OPIS for planning, DeepSeq for implementation and Fable for review.",
+    );
+    native.transcribe.mockResolvedValueOnce({
+      text: "Use Opus for planning, DeepSeek for implementation and Fable for review.",
+    });
+    const stream = yield* speech.startStream({
+      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      speechCustomWords: [
+        { term: "Opus", aliases: [] },
+        { term: "DeepSeek", aliases: [] },
+        { term: "Fable", aliases: [] },
+      ],
+    });
+    yield* stream.feed(pcm());
+    expect(yield* stream.finish).toContain("DeepSeek for implementation");
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+it.effect("a streamed dictation keeps its text when the dictionary pass fails", () => {
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    native.supportsVocabulary = true;
+    native.finish.mockResolvedValueOnce("Use DeepSeq for implementation.");
+    native.transcribe.mockRejectedValueOnce(new Error("transcribe_run: failed"));
+    const stream = yield* speech.startStream({
+      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      speechCustomWords: [{ term: "DeepSeek", aliases: [] }],
+    });
+    yield* stream.feed(pcm());
+    yield* stream.feed(pcm());
+    expect(yield* stream.finish).toBe("Use DeepSeq for implementation.");
+    expect(native.transcribe.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(native.dispose).toHaveBeenCalledTimes(1);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+it.effect(
+  "keeps live text if the CPU dictionary pass on the complete recording returns blank",
+  () =>
+    Effect.gen(function* () {
+      native.supportsVocabulary = true;
+      const gpu = {
+        ...native,
+        finish: vi.fn(async () => {
+          throw new Error("GPU finish failed");
+        }),
+      };
+      const cpu = {
+        ...native,
+        backend: "CPU",
+        finish: vi.fn(async () => "Use Bottega."),
+        transcribe: vi.fn(async (_pcm: Float32Array, _options?: unknown) => ({ text: "  " })),
+      };
+      loadNative.mockResolvedValueOnce(gpu).mockResolvedValueOnce(cpu);
+      const speech = yield* SpeechService.SpeechService;
+      const stream = yield* speech.startStream({
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechCustomWords: [{ term: "Bottega", aliases: [] }],
+      });
+      yield* stream.feed(pcm());
+      yield* stream.feed(new Uint8Array(new Float32Array([-0.5, 0.125]).buffer));
+      expect(yield* stream.finish).toBe("Use Bottega.");
+      expect(cpu.transcribe.mock.calls[0]?.[0]).toEqual(new Float32Array([0.25, -0.5, 0.125]));
+      expect(cpu.transcribe.mock.calls[0]?.[1]).toMatchObject({ vocabulary: ["Bottega"] });
+      expect(gpu.transcribe).not.toHaveBeenCalled();
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("a streamed dictation without dictionary terms is decoded once", () => {
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    native.supportsVocabulary = true;
+    const stream = yield* speech.startStream({
+      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      speechHints: ["bottega"],
+    });
+    yield* stream.feed(pcm());
+    expect(yield* stream.finish).toBe("hello");
+    expect(native.transcribe).not.toHaveBeenCalled();
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
 
 it.effect("unloads after the chosen idle period and reloads on the next recording", () =>
   Effect.gen(function* () {

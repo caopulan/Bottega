@@ -38,7 +38,7 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
         ),
       ),
     );
-    // A full dictionary plus a hint still stays within xAI's 100-term limit.
+    const rejected = "<one two three four five six>";
     const words = Array.from({ length: 99 }, (_, index) => `word${index}`);
     const transcribe = (pcm = new Uint8Array(new Float32Array([0, 0.5]).buffer)) =>
       service
@@ -46,7 +46,7 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
           ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
           speechLanguage: "en",
           speechCustomWords: ["Bottega", ...words].map((term) => ({ term, aliases: [] })),
-          speechHints: ["Server"],
+          speechHints: ["Server", "Bottega", rejected],
         })
         .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
     yield* service.setKey(provider === "openai" ? "xai" : "openai", Redacted.make("other"));
@@ -72,7 +72,7 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
     expect(form.getAll(provider === "openai" ? "keywords[]" : "keyterm")).toEqual([
       "Server",
       "Bottega",
-      ...words.slice(0, 98),
+      ...(provider === "xai" ? [rejected, ...words.slice(0, 97)] : words.slice(0, 98)),
     ]);
     expect(form.get(provider === "openai" ? "languages[]" : "language")).toBe("en");
     expect([...form.keys()].at(-1)).toBe("file");
