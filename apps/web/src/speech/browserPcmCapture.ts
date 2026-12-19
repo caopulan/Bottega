@@ -14,6 +14,8 @@ import { m } from "../i18n/messages";
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
+const MUTE_GRACE_MS = 1_000;
+
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
   readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
 };
@@ -40,11 +42,14 @@ export function createBrowserPcmCapture(
   let stopAcceptingAudio: (() => void) | undefined;
   let feed: ((pcm: Float32Array) => void) | undefined;
   let recordingStarted: (() => void) | undefined;
+  let stopMonitoring: (() => void) | undefined;
   let stopped:
     | { readonly resolve: () => void; readonly reject: (error: Error) => void }
     | undefined;
 
   const cleanupCapture = () => {
+    stopMonitoring?.();
+    stopMonitoring = undefined;
     worklet?.disconnect();
     worklet?.port.close();
     worklet = undefined;
@@ -119,23 +124,51 @@ export function createBrowserPcmCapture(
           if (feed) feed(data);
           else chunks.push(data);
         };
-        node.onprocessorerror = () => {
-          stopped?.reject(new Error(m(msg("Microphone processing failed."))));
-          input.onError(m(msg("Microphone processing failed.")), "microphone-failed");
+        const monitor = new AbortController();
+        const options = { signal: monitor.signal };
+        let muteTimeout: ReturnType<typeof setTimeout> | undefined;
+        const onUnmute = () => {
+          clearTimeout(muteTimeout);
+          muteTimeout = undefined;
         };
-        for (const track of captured.getTracks())
-          track.addEventListener(
-            "ended",
-            () => input.onError(m(msg("The microphone disconnected.")), "microphone-disconnected"),
-            {
-              once: true,
-            },
-          );
+        const stop = () => {
+          monitor.abort();
+          onUnmute();
+        };
+        stopMonitoring = stop;
+        const fail = (message: string, code: VoiceInputErrorCode) => {
+          if (monitor.signal.aborted || captureSignal.aborted) return;
+          stop();
+          stopped?.reject(new Error(message));
+          input.onError(message, code);
+        };
+        const onDisconnected = () =>
+          fail(m(msg("The microphone disconnected.")), "microphone-disconnected");
+        const onProcessingFailed = () =>
+          fail(m(msg("Microphone processing failed.")), "microphone-failed");
+        node.onprocessorerror = onProcessingFailed;
+        // Device renegotiation can briefly mute a live track without losing the take.
+        const onMute = () => {
+          muteTimeout ??= setTimeout(onDisconnected, MUTE_GRACE_MS);
+        };
+        for (const track of captured.getTracks()) {
+          track.addEventListener("ended", onDisconnected, options);
+          track.addEventListener("mute", onMute, options);
+          track.addEventListener("unmute", onUnmute, options);
+          if (track.muted) onMute();
+        }
         context.createMediaStreamSource(captured).connect(node);
         // The processor emits silence, keeping the graph active without microphone playback.
         node.connect(context.destination);
         await context.resume();
         captureSignal.throwIfAborted();
+        context.addEventListener(
+          "statechange",
+          () => {
+            if (context.state !== "running") onProcessingFailed();
+          },
+          options,
+        );
       } catch (error) {
         cleanupCapture();
         throw error;
