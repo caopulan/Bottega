@@ -2,10 +2,10 @@
   "version": 1,
   "upstream": "pingdotgg/t3code",
   "reviewedThrough": {
-    "tag": "v0.1.17-nightly.20261215.6288",
-    "commit": "4486ca2462680419078d820f6ca87bab9561d630"
+    "tag": "v0.1.18-nightly.20261219.6478",
+    "commit": "62ee54c88f60fab81ebc4f607a10c0b00d0b5f70"
   },
-  "coverage": "从 Nightly 5786 至 6288 逐笔预检了 3,075 笔提交（其中 6195 至 6288 新增 672 笔），另核对两笔定时任务前置修复。这里只记录选入评估的变化。审查进度不代表整版合并，已采用项按 Bottega 的实际行为记载。",
+  "coverage": "从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275 和 #60334 两项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。",
   "items": [
     {
       "id": "git-autostash",
@@ -829,7 +829,7 @@
     {
       "id": "bounded-history",
       "area": "性能",
-      "title": "长会话打开速度和磁盘占用",
+      "title": "长会话的打开、恢复与模型切换",
       "status": "partial",
       "sources": [
         {
@@ -883,17 +883,69 @@
         {
           "pr": 54744,
           "commit": "8e17edfbc9d09067e98f22f89b4ebc28cdfd0e0f"
+        },
+        {
+          "pr": 59133,
+          "commit": "45b14b7014c5fe5ceca8ab6621aa120f76a988e8"
+        },
+        {
+          "pr": 57343,
+          "commit": "56b9adb15107df2ebf0b7e13296faae21d09b91c"
+        },
+        {
+          "pr": 58317,
+          "commit": "2b7677c03672d5d95374b21af99064c3b278dfa5"
+        },
+        {
+          "pr": 43981,
+          "commit": "aee6cf558dce75e8b2fb234b976635e5bcb38345"
+        },
+        {
+          "pr": 57397,
+          "commit": "6b4c71ff246636216d02ab00977c62a406f11825"
+        },
+        {
+          "pr": 57427,
+          "commit": "d7689aad05ba57dc49dcb6a5195d338e81812681"
+        },
+        {
+          "pr": 58309,
+          "commit": "ec7579ee61cd58b4f676778abc5d7b97d736e414"
+        },
+        {
+          "pr": 58329,
+          "commit": "71fa11ea260a14de5b006faf4e02d2c021f61a4c"
+        },
+        {
+          "pr": 58609,
+          "commit": "b8fa92d3bb45a13b6a6de744fea118a431a64060"
+        },
+        {
+          "pr": 57985,
+          "commit": "8b6c428c1c48ac8e2918135095258152d643a7fa"
+        },
+        {
+          "pr": 58447,
+          "commit": "0dc52a3ee7a9f32eed45904161df687ebcf1cb9f"
+        },
+        {
+          "pr": 55897,
+          "commit": "8f4bf760ed3a2613633a7930c6259250b8a39c93"
         }
       ],
-      "current": "受限快照与新一轮启动查询命中现有状态索引并复用已解码运行记录，长会话恢复跳过已完成运行表扫描。确认已删会话的检查点引用清理成功后，分批清除对应行。",
-      "revisitWhen": "对本地长会话测量首屏和查询计划后，再决定旧工具输出懒加载、流式批处理索引写入跳过（#54744）、分段历史缺口（deferTurns/historyGap）及额外索引。避免占用本分支已有迁移号。",
+      "current": "切换模型服务时分批读取并限制交接文本，保留数据库中的原始记录。按运行与尝试定位恢复状态，复用解码结果和流式行索引，按字节数核对回放预算。保留受限快照、已删除会话的检查点清理及多订阅者共享事件的验证。",
+      "revisitWhen": "按本地首屏性能和查询计划评估旧工具输出懒加载及命令提示词独立读取（#55491、#57985 依赖上游表结构）、索引写入优化（#54744）和分段历史。先核对本地迁移编号。",
       "paths": [
+        "apps/server/src/orchestration-v2/ContextHandoffService.ts",
         "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
         "apps/server/src/orchestration-v2/ProjectionStore.ts",
         "apps/server/src/persistence/Migrations.ts",
+        "apps/server/src/persistence/OrchestrationEventStore.ts",
         "apps/server/src/storageCleanup.ts",
+        "apps/server/src/ws.test.ts",
         "packages/client-runtime/src/state/threads.ts",
-        "packages/contracts/src/orchestrationV2.ts"
+        "packages/contracts/src/orchestrationV2.ts",
+        "packages/provider-core/src/server/handoffBudget.ts"
       ]
     },
     {
@@ -929,7 +981,7 @@
     {
       "id": "mac-memory",
       "area": "桌面端",
-      "title": "Mac 内存紧张时定位占用",
+      "title": "机器负载提醒与迁移繁忙会话",
       "status": "deferred",
       "sources": [
         {
@@ -939,10 +991,22 @@
         {
           "pr": 55047,
           "commit": "f492c28a59d9a94430adf6d7bd8c1530d8cc6963"
+        },
+        {
+          "pr": 46872,
+          "commit": "eab4a27cb2335b9b227542dd5919ece0603bf0fc"
+        },
+        {
+          "pr": 58649,
+          "commit": "926f1091775a75627a7e0d07fdea7b9b4afd6ee0"
+        },
+        {
+          "pr": 57755,
+          "commit": "e4cea4f8eee7ff74d403bca6fb88c9539d091078"
         }
       ],
-      "current": "保留现有机器负载信息。",
-      "revisitWhen": "原生遥测能把本机进程准确关联到会话，并通过采样开销和远端隔离测试后再引入内存预警。",
+      "current": "保留现有机器资源信息与手动迁移。缺少上游逐会话的原生资源采样及负载判定，暂不主动推荐迁移。",
+      "revisitWhen": "确认本机进程归属、文件缓存与磁盘等待判别、混合 cgroup 和远程隔离，再测量采样及提示成本。",
       "paths": [
         "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
         "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
@@ -1078,10 +1142,14 @@
         {
           "pr": 55647,
           "commit": "b4740588a99b06c99cd9bad37768e0117e8ec9e6"
+        },
+        {
+          "pr": 58395,
+          "commit": "945257e06b61c9c1f5384c99d65032b0c05cf06b"
         }
       ],
-      "current": "Labs 可选本机会话组，支持跨项目和机器、置顶、折叠及待处理标记，保留 Bottega 自定义侧栏行与多实例服务商图标，不允许 Agent 通过 MCP 修改侧栏行结构。",
-      "revisitWhen": "若需要组同步、更多状态或切换侧栏布局，先核对 Bot、无项目分组、设备筛选和子会话层级。",
+      "current": "Labs 可选本机会话组，支持跨项目和机器、置顶、折叠及待处理标记。保留自定义行与多实例图标，Agent 无法通过 MCP 修改分组。分组存于本地，当前服务端缓存没有 #58395 所依赖的分组字段。",
+      "revisitWhen": "引入组同步时验证旧客户端写回、Bot、无项目分组、设备筛选和子会话层级。",
       "paths": [
         "apps/mobile/src/components/ui/AppSymbol.android.tsx",
         "apps/mobile/src/features/home/HomeScreen.tsx",
@@ -1100,7 +1168,7 @@
       "id": "desktop-popouts",
       "area": "桌面端",
       "title": "桌面会话独立窗口",
-      "status": "deferred",
+      "status": "partial",
       "sources": [
         {
           "pr": 49694,
@@ -1135,8 +1203,8 @@
           "commit": "ef11ba5684ef87731553eea621c8381b56141d07"
         }
       ],
-      "current": "保留单主窗口和现有外部链接限制。",
-      "revisitWhen": "需先分离每个窗口的草稿、预览、终端、IPC 所有权和关闭清理，并通过多窗口实机验收。",
+      "current": "本分支已支持工作区新窗口和会话独立窗口。按窗口保留设备筛选，直播模式由本机各窗口共享，外部链接限制不变。",
+      "revisitWhen": "移植上游窗口管理前先核对现有草稿、预览、终端、IPC 所有权与窗口关闭清理。",
       "paths": [
         "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
         "apps/desktop/src/ipc/channels.ts",
@@ -1192,7 +1260,7 @@
     {
       "id": "mobile-controls",
       "area": "移动端",
-      "title": "手机提醒与手势",
+      "title": "手机会话标题菜单、提醒与手势",
       "status": "partial",
       "sources": [
         {
@@ -1210,10 +1278,14 @@
         {
           "pr": 53290,
           "commit": "221c0da518aa5f80c89d1429af944cfc0161e777"
+        },
+        {
+          "pr": 57428,
+          "commit": "1e1cb6337f3bfa6f4d7c1a80a5a3ac4209dd4dea"
         }
       ],
-      "current": "提供只在需要时提醒、默认侧滑、侧滑归档和关闭侧滑，保留默认完成提醒、静默规则和长按菜单。",
-      "revisitWhen": "适配原生标题菜单和更多自定义手势后需真机验收。任务完成后主动唤醒调用者仍需单独授权。",
+      "current": "可从标题菜单置顶、稍后提醒、标为已处理或撤销这些操作。按服务器和会话状态控制菜单，保留默认完成提醒、静默规则、侧滑设置和长按菜单。",
+      "revisitWhen": "新增手势前在 iOS 和 Android 上核对标题菜单与侧滑冲突。任务完成后主动唤醒调用者仍需单独授权。",
       "paths": [
         "apps/mobile/src/components/ui/AppBar.android.tsx",
         "apps/mobile/src/components/ui/AppBar.tsx",
@@ -1228,9 +1300,11 @@
         "apps/mobile/src/features/settings/settings-search.ts",
         "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
         "apps/mobile/src/features/threads/ThreadHeader.tsx",
+        "apps/mobile/src/features/threads/ThreadTitleMenu.tsx",
         "apps/mobile/src/persistence/mobile-preferences.ts",
         "apps/server/src/mcp/toolkits/project/handlers.ts",
-        "apps/server/src/mcp/toolkits/project/tools.ts"
+        "apps/server/src/mcp/toolkits/project/tools.ts",
+        "packages/client-runtime/src/state/threadExecution.ts"
       ]
     },
     {
@@ -1747,7 +1821,7 @@
     {
       "id": "provider-idle-auto-update",
       "area": "模型服务",
-      "title": "按机器可选空闲自动更新 Provider CLI",
+      "title": "按机器更新模型服务与释放空闲进程",
       "status": "partial",
       "sources": [
         {
@@ -1761,16 +1835,30 @@
         {
           "pr": 56235,
           "commit": "0b62d97522be8c5e70b80e55e58239ec9834bf32"
+        },
+        {
+          "pr": 51876,
+          "commit": "7df072d2051df941090832f11ecdabb694903e95"
+        },
+        {
+          "pr": 58708,
+          "commit": "0a4c948249c8d89dd35dee44f894cab38cc783bd"
+        },
+        {
+          "pr": 58147,
+          "commit": "5872e71563f709deb21c9a924f5c559be0db4192"
         }
       ],
-      "current": "Web、桌面与手机支持按环境单独开启空闲自动升级 Provider CLI，跨本地服务进程互斥，更新检查与自动升级均默认关闭。",
-      "revisitWhen": "接入 `ProviderSessionManager` 的 `viewedIdlePolicy` 空闲持有释放机制后，再补齐当前查看中 Codex 会话结束后立即释放更新等待（#56235）。",
+      "current": "按环境控制空闲升级，保留跨服务进程互斥。检查和自动升级均默认关闭。更新前只释放 Bottega 管理的空闲 Codex 和 OpenCode 进程，正常的 Codex 不再每次探测都启动辅助进程。",
+      "revisitWhen": "接入查看中会话的空闲释放策略后再处理 #56235，让刚结束的会话及时解除更新等待。",
       "paths": [
         "apps/mobile/src/features/settings/SettingsProvidersRouteScreen.tsx",
+        "apps/server/src/provider/ProviderRegistry.ts",
         "apps/server/src/provider/providerMaintenanceRunner.ts",
         "apps/server/src/provider/providerUpdateLock.ts",
         "apps/web/src/components/settings/ProvidersSettingsPanel.tsx",
-        "packages/contracts/src/settings.ts"
+        "packages/contracts/src/settings.ts",
+        "packages/provider-opencode/src/server/OpenCodeServerOwner.ts"
       ]
     },
     {
@@ -1901,8 +1989,8 @@
     {
       "id": "waiting-on-you-and-panel-splits",
       "area": "工作台",
-      "title": "待你处理任务拆分、详情块拆分与宿主主目录链接",
-      "status": "deferred",
+      "title": "会话内的后台任务、命令输出与关联 PR",
+      "status": "partial",
       "sources": [
         {
           "pr": 55660,
@@ -1935,14 +2023,28 @@
         {
           "pr": 56678,
           "commit": "490be6eb81b299d542e21915daee94aee28e7280"
+        },
+        {
+          "pr": 57604,
+          "commit": "639d0b472dba5c8e87db9e6e8105d05867a2d785"
+        },
+        {
+          "pr": 57935,
+          "commit": "3f787bcd141a73863cfd060f560b159ad397322a"
+        },
+        {
+          "pr": 59036,
+          "commit": "6100f39170773003be410f75af4c310b41275c10"
         }
       ],
-      "current": "保持现有后台任务状态栏、会话详情固定顺序、关联 PR 列表及基于当前工作目录的 `~/` 链接推断。",
-      "revisitWhen": "待前置的 `PendingBackgroundTask.needsUserAction`、会话详情块拖拽排序（`threadDetailsOrder`）、监控 PR 面板重构、远程 Claude CLI OAuth（`ClaudeAuth`）、`windowsDrivePaths` 或 `graphemePrefix` 落地后按需合入。",
+      "current": "可在状态行下展开后台任务、命令输出和监控的 PR，调整输出区域高度，查看子任务。保留详情面板顺序、远端会话跳转和现有主目录推断。",
+      "revisitWhen": "待需要用户操作的任务有独立状态，再拆分提醒。排序、主目录链接与远端 Claude 登录分别核对所需的设置、路径判断和授权流程。",
       "paths": [
         "apps/mobile/src/features/threads/ThreadBackgroundWorkSheet.tsx",
         "apps/web/src/components/BranchToolbar.tsx",
         "apps/web/src/components/chat/BackgroundWorkDetails.tsx",
+        "apps/web/src/components/chat/CommandOutputPanel.tsx",
+        "apps/web/src/components/chat/ShellCommandBlock.tsx",
         "apps/web/src/components/chat/ThreadActivityBanners.tsx",
         "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
         "apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx",
@@ -1952,16 +2054,24 @@
     {
       "id": "minimap-audio-visualizer",
       "area": "性能",
-      "title": "聊天迷你地图顶栏对齐与音频播放律动动画",
+      "title": "聊天小地图的顶栏间距与音乐律动",
       "status": "deferred",
       "sources": [
         {
           "pr": 55355,
           "commit": "2a9d653505195fd3385a122579d9ee2e116a2c50"
+        },
+        {
+          "pr": 57213,
+          "commit": "a45382b2800a9529833100b04e77e796feac30b4"
+        },
+        {
+          "pr": 57787,
+          "commit": "f6531e4484f9b1bb3ac8f1a44381204ba09a1913"
         }
       ],
-      "current": "已合入独立弹窗拖拽后保持迷你地图可交互（#55945），不引入桌面音乐播放检测及持续重绘的律动动画。",
-      "revisitWhen": "仅在引入小地图命令式引用重构且彻底剥离持续 GPU 动画后，单独采用顶栏间距对齐。",
+      "current": "小地图支持独立窗口和按轮次跳转。官方已在 #57787 撤回 #57213 的音频律动，本分支不采集系统音频，也不引入持续重绘。",
+      "revisitWhen": "核对普通会话、侧聊和独立窗口的顶栏高度后，单独评估间距调整。",
       "paths": [
         "apps/web/src/components/chat/MessagesTimeline.tsx",
         "apps/web/src/components/chat/TimelineMinimap.tsx"
@@ -2074,6 +2184,936 @@
       "paths": [
         "apps/desktop/src/app/DesktopConfig.ts",
         "apps/server/src/sourceControl/builtInDrivers.ts"
+      ]
+    },
+    {
+      "id": "sveltekit-favicon",
+      "area": "项目",
+      "title": "SvelteKit 项目图标",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 56750,
+          "commit": "ef4275c255714101943c7b7349dd0a8f875a6350"
+        }
+      ],
+      "current": "自动查找 SvelteKit 的资源图标，优先使用项目显式指定的图标。",
+      "paths": ["apps/server/src/project/ProjectFaviconResolver.ts"]
+    },
+    {
+      "id": "timeline-turn-shortcuts",
+      "area": "工作台",
+      "title": "按轮次浏览对话与键盘操作",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 57270,
+          "commit": "5fea2726113c5a946e352e97f6cbbec114d45a61"
+        },
+        {
+          "pr": 58133,
+          "commit": "ac703eb89e075cccb2a14598e10761bde8a96156"
+        },
+        {
+          "pr": 58377,
+          "commit": "84762d6d9f7a93f35fc5efdb4febb0cd4d71b539"
+        },
+        {
+          "pr": 46762,
+          "commit": "60aff83980cc96aaf912c62260ca7f8579f34998"
+        },
+        {
+          "pr": 58599,
+          "commit": "93b7049f097f2a3a99cdcd50720e8ee1986d4a55"
+        },
+        {
+          "pr": 52917,
+          "commit": "e5e4425f403c5a3608b150b38fe3fc7dd45f2b57"
+        },
+        {
+          "pr": 58562,
+          "commit": "3c47d2ef4e441cab4ba6a7ade31e5d41ad780aaf"
+        }
+      ],
+      "current": "主会话与侧聊均可绑定上一轮和下一轮快捷键，初始不占用按键。修正小地图的辅助点击、键盘预览和独立窗口滚轮处理。输入法先取消组字，命令面板可用 Esc 逐级返回。",
+      "paths": [
+        "apps/web/src/components/CommandPalette.tsx",
+        "apps/web/src/components/chat/TimelineMinimap.tsx",
+        "apps/web/src/components/chat/useChatShortcuts.ts",
+        "apps/web/src/components/settings/KeybindingsSettings.logic.ts"
+      ]
+    },
+    {
+      "id": "workspace-panel-controls",
+      "area": "工作台",
+      "title": "右侧面板宽度、新文件标签和终端显隐",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 57530,
+          "commit": "c64bfec2e82f403d2f53247860929a6504e31d0b"
+        },
+        {
+          "pr": 57771,
+          "commit": "65eb328d77b0e6e4678eca7d4406d45bff6db2a2"
+        },
+        {
+          "pr": 53406,
+          "commit": "259b0c0f769955a881bc943a932aa6bf390e1a35"
+        },
+        {
+          "pr": 58131,
+          "commit": "5d9a62709d98681ae00e6dee785837cc259894a7"
+        },
+        {
+          "pr": 42915,
+          "commit": "b4a5a4927f371c5e6a9108f56f1c7884b510be79"
+        },
+        {
+          "pr": 45917,
+          "commit": "4dc5eac33b94ee6911071069ca36ee539fdecbc1"
+        }
+      ],
+      "current": "可选择让会话共用面板宽度，默认分别记忆。文件树右键可在新标签打开，保留原有点击行为。隐藏终端保留进程，失焦或隐藏时取消尚未执行的粘贴。面板调整时保留阅读位置，覆盖首次布局前的滚动和表单区域。",
+      "paths": [
+        "apps/web/src/components/ThreadTerminalDrawer.tsx",
+        "apps/web/src/components/chat/ChatRightPanel.tsx",
+        "apps/web/src/components/files/FileBrowserPanel.tsx",
+        "apps/web/src/lib/preserveReadingPosition.ts",
+        "apps/web/src/rightPanelStore.ts"
+      ]
+    },
+    {
+      "id": "sidebar-environment-filter",
+      "area": "跨设备",
+      "title": "按环境筛选侧栏",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 25069,
+          "commit": "16397d2fb2ae1bca21bd8c67bf4f666e250f3378"
+        }
+      ],
+      "current": "各窗口可分别隐藏或恢复机器，筛选覆盖项目、会话、草稿、Bot 和搜索。隐藏时保留已选项目和自定义组，默认显示新连接的机器。",
+      "paths": [
+        "apps/web/src/components/Sidebar.tsx",
+        "apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx",
+        "apps/web/src/sidebarProjectGrouping.ts",
+        "apps/web/src/uiStateStore.ts"
+      ]
+    },
+    {
+      "id": "workflow-definition-owner",
+      "area": "跨设备",
+      "title": "跨服务器编辑工作流定义",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 55581,
+          "commit": "b41b90187dccd57c8a0ff581bb254efb20d4df69"
+        },
+        {
+          "pr": 50438,
+          "commit": "7ead9e91cfafe3c112ffd1ab55574febccf1175b"
+        },
+        {
+          "pr": 46195,
+          "commit": "39f75bc90baa5e0a689b66daea44dd1ff5a6e80a"
+        },
+        {
+          "pr": 45862,
+          "commit": "353e99f748afea40f81b22d4b824f384ab480500"
+        }
+      ],
+      "current": "可在全部服务器视图选择并编辑定义。按服务器和精确文件名区分同名文件，断线时不切换保存目标，兼容长路径和无效链接参数。",
+      "paths": [
+        "apps/web/src/components/workflows/WorkflowDefinitionEditor.tsx",
+        "apps/web/src/components/workflows/WorkflowsPage.tsx",
+        "apps/web/src/routes/_chat.workflows.tsx"
+      ]
+    },
+    {
+      "id": "fork-last-reply",
+      "area": "会话",
+      "title": "从最近一条回复分叉",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 56335,
+          "commit": "aafbbc2b53deae947010bc99c46c03c75b0a6767"
+        },
+        {
+          "pr": 59820,
+          "commit": "cadb3f2534dd7897ba840ee9af4c0fe6ca7a3372"
+        },
+        {
+          "pr": 59874,
+          "commit": "a849eacd13516f2625e5dfc79ae5c3f1ef0da173"
+        },
+        {
+          "pr": 59963,
+          "commit": "c94c82dfe67432eb3990842363cad35cf0be8deb"
+        },
+        {
+          "pr": 59996,
+          "commit": "16abd434201734a02311740b461ddfc8060757ae"
+        },
+        {
+          "pr": 60334,
+          "commit": "9d4864c19f0739e54996e3940580ef2b079deaf8"
+        }
+      ],
+      "current": "Web、桌面和手机可用 /fork 从最近已完成的回复创建会话。侧聊留在原项目，分叉可移动。原会话删除后仍可读取和继续分叉已经继承的历史，不放开后续回复。",
+      "paths": [
+        "apps/mobile/src/features/threads/useForkFromRun.ts",
+        "apps/server/src/orchestration-v2/ThreadForkService.ts",
+        "apps/server/src/project/ThreadWorkspaceService.ts",
+        "apps/web/src/components/ChatView.tsx",
+        "packages/client-runtime/src/state/threadWorkflows.ts"
+      ]
+    },
+    {
+      "id": "inline-local-skills",
+      "area": "输入",
+      "title": "把本地技能展开为草稿",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 45126,
+          "commit": "75558eff2854b4b24dab41c5ccdf2740409a150c"
+        },
+        {
+          "pr": 58165,
+          "commit": "73fa572679093067710abebc92b427985b5844c9"
+        },
+        {
+          "pr": 59804,
+          "commit": "d0d693cbdb3f2e0cfab2f197ce0c93a3dac744d0"
+        }
+      ],
+      "current": "输入冒号可将本地技能文件转为可编辑文本，略去 YAML 头。合并等价的 Unicode 名称，过滤没有可读文件的 OpenCode 内建技能。",
+      "paths": [
+        "apps/mobile/src/features/threads/use-composer-command-menu.ts",
+        "apps/web/src/components/chat/ChatComposer.tsx",
+        "packages/client-runtime/src/providerSkills.ts",
+        "packages/shared/src/composerTrigger.ts"
+      ]
+    },
+    {
+      "id": "usage-cli",
+      "area": "用量",
+      "title": "只读查询额度、用量和费用",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 13920,
+          "commit": "cb1e66a92a3b01537ecd944bb905273a36823f32"
+        },
+        {
+          "pr": 60275,
+          "commit": "336b6608d8fe0bff665320f30d774cad98a0b958"
+        },
+        {
+          "pr": 44031,
+          "commit": "c5699927ffdcbc60e939d5787df75e64c9e6d578"
+        }
+      ],
+      "current": "bottega usage limits、tokens 和 cost 按权限返回本机环境的 JSON，日期以 UTC 为准。额度查询等待 HTTP 来源，查询和诊断预演跳过启动清理。",
+      "paths": [
+        "apps/server/src/binCli.ts",
+        "apps/server/src/cli/doctor.ts",
+        "apps/server/src/cli/usage.ts"
+      ]
+    },
+    {
+      "id": "bitbucket-pipelines",
+      "area": "代码托管",
+      "title": "读取和重跑 Bitbucket Pipelines",
+      "status": "partial",
+      "sources": [
+        {
+          "pr": 58527,
+          "commit": "2e2e6d2f1e52fee1f3c0a9322bb9a67f30096555"
+        },
+        {
+          "pr": 46498,
+          "commit": "9a28527d9b539fd3430e1997c6c33f3b7fdb5180"
+        },
+        {
+          "pr": 55995,
+          "commit": "9a97fececf1e04e0b7c411d7f5b3403ca980940c"
+        }
+      ],
+      "current": "在已有检查和 MCP 入口查看步骤日志并重跑原提交的整条流水线，核对仓库、提交及操作权限。修正名为 null 的开发分支，区分未登录和已认证请求的限流状态。",
+      "revisitWhen": "需要增加凭据引导时单独核对令牌来源、提示和权限说明，保留当前授权范围。",
+      "paths": [
+        "apps/server/src/pullRequest/PullRequestService.ts",
+        "packages/source-control-bitbucket/src/server/BitbucketApi.ts",
+        "packages/source-control-bitbucket/src/server/BitbucketPullRequestApi.ts",
+        "packages/source-control-bitbucket/src/server/BitbucketPullRequestProvider.ts"
+      ]
+    },
+    {
+      "id": "mobile-navigation-input",
+      "area": "移动端",
+      "title": "来回切换、通知、输入与附件",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 56884,
+          "commit": "ec11ec0c7b0bbd651c8fcd3778c2775296db55d3"
+        },
+        {
+          "pr": 57186,
+          "commit": "09adba803645e85f125149b14ca9d7d424075ae8"
+        },
+        {
+          "pr": 57473,
+          "commit": "fe37e54b8df0308edf6633342b5f32d2d699f951"
+        },
+        {
+          "pr": 49701,
+          "commit": "aa872b190a73180cbf42661391daf02c379e9b7f"
+        },
+        {
+          "pr": 59095,
+          "commit": "3a9dc7e69281294a483e368fab1d4b4dcd1955e5"
+        },
+        {
+          "pr": 58506,
+          "commit": "8cb539fffb8858087411a468503b44c09fbeb411"
+        },
+        {
+          "pr": 58003,
+          "commit": "8043a04bafbaa8ed23cfee1a684262eada644a69"
+        },
+        {
+          "pr": 58549,
+          "commit": "cffefc4b0f5b6d64725639712bae8efee70c1a13"
+        },
+        {
+          "pr": 57989,
+          "commit": "264e41324d9bdf1b6664c0addad50daf5f09de3a"
+        },
+        {
+          "pr": 57368,
+          "commit": "48902ba846b682fe7ef8fbe2757934516aa4e81d"
+        },
+        {
+          "pr": 57317,
+          "commit": "fddc7a10171b26eeb0a3f8280ad16e8fa96ddf74"
+        },
+        {
+          "pr": 57899,
+          "commit": "4fbc4d356c438481bd637d96f575688c7c615dab"
+        },
+        {
+          "pr": 58002,
+          "commit": "28b22a3034e1981c22d740b94fb7ccfcb344ecce"
+        },
+        {
+          "pr": 58390,
+          "commit": "668eb4a2c6fc4d4573d8be823f65c47eabbdc75d"
+        },
+        {
+          "pr": 57822,
+          "commit": "b2c44cf42566bdd7108c0ad498dbf8e7d12dd938"
+        },
+        {
+          "pr": 58725,
+          "commit": "67359438199bb3b2d44e3430e5cc7af73fd30801"
+        },
+        {
+          "pr": 58697,
+          "commit": "6a328c88b21c34e4189e564ae659295548d49ec6"
+        },
+        {
+          "pr": 54293,
+          "commit": "8dea4e43b57123d47d238ebd6bd8f9893da43b51"
+        },
+        {
+          "pr": 60011,
+          "commit": "2af7191687b17d95bf9af2cd0636e0effcaa2273"
+        },
+        {
+          "pr": 58547,
+          "commit": "3e818cf28bcffbe01d3e565b4469cc1aafa8b48a"
+        },
+        {
+          "pr": 57750,
+          "commit": "3eb080f2a80e9075b9e447a789d4cc4a70cb52a5"
+        },
+        {
+          "pr": 57915,
+          "commit": "31a6658af984cdc311b2b02900d975c18780ce27"
+        }
+      ],
+      "current": "修正重复打开 PR、议题恢复、键盘和阅读位置、通知冷启动、同服务多账户识别与过期问题的草稿恢复。处理组合字符、JPEG 别名和 JFIF，访客上传仍核验文件内容。配对链接只接受本分支支持的协议。",
+      "paths": [
+        "apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx",
+        "apps/mobile/src/features/sharing/incoming-share-model.ts",
+        "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+        "apps/mobile/src/features/threads/use-composer-command-menu.ts",
+        "apps/mobile/src/lib/appLinking.ts",
+        "packages/shared/src/image.ts"
+      ]
+    },
+    {
+      "id": "mobile-navigation-gaps",
+      "area": "移动端",
+      "title": "离线状态、父目录链接与编辑器建议",
+      "status": "deferred",
+      "sources": [
+        {
+          "pr": 57869,
+          "commit": "a9543bf1c59a0375fb07a87f7d894179eb1e821a"
+        },
+        {
+          "pr": 57992,
+          "commit": "e1ae93679c0edbe9b47660f72bb51d4a6d249ad0"
+        },
+        {
+          "pr": 56939,
+          "commit": "be450a8866e16715df97204ad31e8817574257e0"
+        },
+        {
+          "pr": 58510,
+          "commit": "a00766079a851f2a9b28d388725d9541cdad1c82"
+        }
+      ],
+      "current": "保留本地的连接、文件解析和输入状态。上游的睡眠标记、建议与引用编辑接口不匹配，当前路径规则仍会阻止越出工作区的文件链接。",
+      "revisitWhen": "等对应接口接通后分别复核离线同步、工作区内相对路径、发送后建议和引用光标，用真实移动客户端验证。",
+      "paths": [
+        "apps/mobile/src/features/threads/ThreadComposer.tsx",
+        "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+        "apps/mobile/src/features/threads/ThreadFeed.tsx"
+      ]
+    },
+    {
+      "id": "broadcast-mode",
+      "area": "隐私",
+      "title": "共享屏幕时遮挡敏感内容",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 57681,
+          "commit": "53c57ea05bddcb9538246be79dabf0c1531abb7b"
+        }
+      ],
+      "current": "可在实验室按设备开启直播模式，默认关闭。遮挡能识别的邮箱、地址和密钥等，隐藏配对码和窗口标题里的会话名，复制与发送保留原文。终端、图片和内嵌页面等仍可能显示隐私内容。",
+      "paths": [
+        "apps/web/src/clientPersistenceStorage.ts",
+        "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+        "apps/web/src/hooks/broadcast.css",
+        "apps/web/src/hooks/useBroadcastMode.ts"
+      ]
+    },
+    {
+      "id": "git-push-cancel",
+      "area": "版本控制",
+      "title": "中止正在执行的推送",
+      "status": "partial",
+      "sources": [
+        {
+          "pr": 57973,
+          "commit": "2becd9857063be8dca2ce511b3732771ec316788"
+        }
+      ],
+      "current": "可在推送阶段取消并刷新仓库状态，保留已经产生的提交和分支。继续显示 Git 操作，兼容本分支与旧工作树的 PR 分支名。",
+      "revisitWhen": "只有明确要求改变 Git 入口的可见性时，再评估默认隐藏和恢复入口。",
+      "paths": [
+        "apps/server/src/git/GitManager.ts",
+        "apps/web/src/components/GitActionsControl.tsx",
+        "packages/client-runtime/src/state/vcsAction.ts"
+      ]
+    },
+    {
+      "id": "terminal-browser-links",
+      "area": "工作台",
+      "title": "从终端打开会话浏览器",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 44437,
+          "commit": "56c4cb9403fe665387be07e75f99fd24ca04bf70"
+        }
+      ],
+      "current": "Linux 集成终端可将 HTTP(S) 链接送回所属会话的浏览器，尊重桌面打开方式和自定义 BROWSER。保留主机回退和显式的 bottega browser open 命令。",
+      "paths": [
+        "apps/desktop/src/settings/DesktopClientSettings.ts",
+        "apps/server/src/cli/browser.ts",
+        "apps/server/src/preview/ThreadBrowser.ts",
+        "apps/server/src/terminal/browserCommand.ts"
+      ]
+    },
+    {
+      "id": "launch-request-lookup",
+      "area": "Agent 工具",
+      "title": "按请求号找回已启动的会话",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 57518,
+          "commit": "1213b520a050d72295364e2d41e4070fe7f126c4"
+        }
+      ],
+      "current": "同一调用方可用 bottega_thread_list 和原 clientRequestId 查找启动结果，无需再次启动。按环境和项目范围读取，排除已删除会话。",
+      "paths": [
+        "apps/server/src/mcp/OrchestratorMcpService.ts",
+        "apps/server/src/mcp/threadAccess.ts",
+        "apps/server/src/orchestration-v2/ProjectionStore.ts",
+        "apps/server/src/orchestration-v2/ThreadManagementService.ts"
+      ]
+    },
+    {
+      "id": "pr-artifact-viewer",
+      "area": "代码托管",
+      "title": "在 PR 中查看 GitHub Actions 产物",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 56933,
+          "commit": "5828375cee8e060775812d62f399ca87cafab147"
+        },
+        {
+          "pr": 60199,
+          "commit": "78e17ec5e104e399b6090d66fe88945ff2ffcd34"
+        }
+      ],
+      "current": "Web、桌面、手机和 MCP 支持分页读取 github.com 当前 PR 提交的报告。HTML 默认展示源文件，主动预览时限制网络、脚本和文件访问。跳过和中性状态不计入成功检查。",
+      "paths": [
+        "apps/mobile/src/features/pull-requests/PullRequestRouteScreen.tsx",
+        "apps/server/src/mcp/toolkits/pullRequests/tools.ts",
+        "apps/web/src/components/pullRequest/PullRequestArtifactsTab.tsx",
+        "packages/shared/src/pullRequestArtifact.ts",
+        "packages/source-control-github/src/server/GitHubPullRequestProvider.ts"
+      ]
+    },
+    {
+      "id": "explicit-pr-stacks",
+      "area": "代码托管",
+      "title": "显式创建和合并 PR 堆栈",
+      "status": "partial",
+      "sources": [
+        {
+          "pr": 57042,
+          "commit": "0b4ff48f249adf43847b614d527b35a50a0b589c"
+        },
+        {
+          "pr": 57402,
+          "commit": "ca9acf868eb372ee967b777892555ec2792576ad"
+        }
+      ],
+      "current": "GitHub 创建或合并时可显式传入 stack=true。若启用 Source，则沿用其原生合并语义。检查线性依赖和提交版本，普通创建不会自动加入堆栈。保留本机提交签名配置。",
+      "revisitWhen": "自动串联分支需要明确工作流选择。#57402 会影响重放提交时的签名行为，先确认签名要求再采用。",
+      "paths": [
+        "apps/server/src/mcp/toolkits/pullRequests/tools.ts",
+        "apps/server/src/pullRequest/PullRequestService.ts",
+        "packages/source-control-github/src/server/GitHubPullRequestApi.ts",
+        "packages/source-control-github/src/server/githubStackLink.ts"
+      ]
+    },
+    {
+      "id": "pasted-secret-review",
+      "area": "输入",
+      "title": "复核粘贴的密钥与撤销丢弃的草稿",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 57906,
+          "commit": "b8c023b5be73c1ea83c67f89c782772697407a9b"
+        },
+        {
+          "pr": 58568,
+          "commit": "8ffcbbac6a1cdc6330a3880a4f4dcb54f1ae2513"
+        },
+        {
+          "pr": 58564,
+          "commit": "34adb059c0ac5651997237e4119a58fcb5459ba4"
+        }
+      ],
+      "current": "Web 和桌面可复核识别出的密钥、修改重名项并确认保存到服务器私有文件，保留明确的原文粘贴入口。兼容旧服务端。编辑器未聚焦时可粘贴附件，遇到较新的草稿时仍可重试撤销。",
+      "paths": [
+        "apps/web/src/components/chat/PastedSecretChips.tsx",
+        "apps/web/src/components/chat/pendingKeys.ts",
+        "apps/web/src/components/chat/usePasteToFocusComposer.ts",
+        "apps/web/src/lib/discardComposerDraft.ts",
+        "packages/client-runtime/src/secretRequest.ts"
+      ]
+    },
+    {
+      "id": "local-dictation-models",
+      "area": "语音",
+      "title": "本地听写模型和浏览器采样率",
+      "status": "partial",
+      "sources": [
+        {
+          "pr": 50877,
+          "commit": "b79546f46ba2715191d673445c30af85595636f4"
+        },
+        {
+          "pr": 53103,
+          "commit": "bf17d66c687aa418d142ab33807747e7789e56a1"
+        },
+        {
+          "pr": 59392,
+          "commit": "81a3727c69809acc35061822593d00a838f6d33e"
+        },
+        {
+          "pr": 59448,
+          "commit": "67d48361528dbf4906931a659d8b8ff0f1502948"
+        },
+        {
+          "pr": 59678,
+          "commit": "8e80494b248737f58b606ccc65282a21a87943be"
+        },
+        {
+          "pr": 55959,
+          "commit": "082ecd49f7137f0c3ff7998bc610fed7187d3fc0"
+        },
+        {
+          "pr": 52677,
+          "commit": "8af3f100b67a6af09c49f0bfb362d5d53fc974ac"
+        }
+      ],
+      "current": "更新本地引擎和模型目录，新增 Cohere Transcribe 2 等模型，保留已有选择和旧版 Whisper Turbo 文件的兼容性。浏览器对低采样率、24 kHz 和 44.1 kHz 输入重采样。",
+      "revisitWhen": "只采用 #53103 的引擎配套与 #55959 的音频处理改动。改动跨端停止录音、最后一帧提交和输入目标切换前，应在真机上验证中断、取消和切换行为。",
+      "paths": [
+        "apps/server/src/speech/SpeechModelStore.ts",
+        "apps/server/src/speech/catalog.json",
+        "apps/server/src/speech/model.ts",
+        "apps/web/src/speech/pcmResampler.ts",
+        "apps/web/src/speech/pcmWorklet.ts"
+      ]
+    },
+    {
+      "id": "dictation-vocabulary",
+      "area": "语音",
+      "title": "词典、麦克风授权与多语种断词",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 58904,
+          "commit": "ec71cfd1fc510ce28af476d415ffa68b74e4f45a"
+        },
+        {
+          "pr": 59396,
+          "commit": "4850d5c5e914797ff2605b114acaeba53524144b"
+        },
+        {
+          "pr": 59985,
+          "commit": "07476c268e4395f8ae4b61acc7f93835267aabff"
+        },
+        {
+          "pr": 57786,
+          "commit": "8163aa71409780203f6c73e688d5e5316c736056"
+        },
+        {
+          "pr": 58034,
+          "commit": "88013c577c5277966466ce4137b6149ffb194893"
+        },
+        {
+          "pr": 58542,
+          "commit": "fc5f14a77331a829eba0ee81d7970afd3aa37e79"
+        },
+        {
+          "pr": 55599,
+          "commit": "55371183d90a1743c78d2b3d558a150a1e57c248"
+        },
+        {
+          "pr": 55992,
+          "commit": "908a4d22a22b6118f6b46a625247a95651f34809"
+        },
+        {
+          "pr": 56128,
+          "commit": "f3738bbef378be39b28b3d83f79ec9d9f266f1f4"
+        },
+        {
+          "pr": 56192,
+          "commit": "93e840e1d7f661addaa3c01fbb563481f5e283a1"
+        },
+        {
+          "pr": 56285,
+          "commit": "da00100f8e335883c8172570497c4caa24fd1bc5"
+        },
+        {
+          "pr": 56421,
+          "commit": "832de1b1a4f83741de6b01871ac69af8de091c7c"
+        },
+        {
+          "pr": 56521,
+          "commit": "cb2725b7b36df504ff6e7fc427ba13dbbc144be1"
+        }
+      ],
+      "current": "麦克风授权后再启动流式听写。词典去重并按服务端限制选择词条，复用匹配结果。本地最终识别失败或返回空文本时保留已有结果。补齐多种文字和引号的空格规则。",
+      "paths": [
+        "apps/server/src/speech/CloudSpeech.ts",
+        "apps/server/src/speech/SpeechService.ts",
+        "apps/server/src/speech/customWords.ts",
+        "apps/web/src/speech/browserVoiceInput.ts",
+        "packages/client-runtime/src/voice-input/controller.ts"
+      ]
+    },
+    {
+      "id": "antigravity-media-recovery",
+      "area": "模型服务",
+      "title": "Antigravity 大附件和运行时识别",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 57133,
+          "commit": "841c0c39573ba7783c80245c68a55c97daa4891b"
+        },
+        {
+          "pr": 57144,
+          "commit": "34e6e0e05884945d00f094d9f9c246b50b2e2e8d"
+        },
+        {
+          "pr": 59225,
+          "commit": "c1ca2968edbe33c48e223f4c116546b8c91506ea"
+        },
+        {
+          "pr": 59669,
+          "commit": "5fe5051d1c5be5b34d53947cc05a8738fcc3c050"
+        }
+      ],
+      "current": "为嵌入的图片和音频保留请求体预算，超限时提供文件路径。支持旧会话在媒体超限后恢复上下文，依据实际运行时来源显示卸载与更新提示。",
+      "paths": [
+        "apps/server/src/provider/AntigravityInstallation.ts",
+        "apps/server/src/provider/Drivers/AntigravityDriver.ts",
+        "apps/server/src/provider/acp/AntigravityAcpSupport.ts",
+        "apps/server/src/provider/acp/AntigravityTurnOutcome.ts"
+      ]
+    },
+    {
+      "id": "codex-account-storage",
+      "area": "模型服务",
+      "title": "Codex 多账户目录、导入与额度",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 22573,
+          "commit": "7867563793e6e5dcb7f2ec59ececd57315f7a75d"
+        },
+        {
+          "pr": 46206,
+          "commit": "3e71dc0f95623145f8703785db93c3467c678b2a"
+        },
+        {
+          "pr": 56418,
+          "commit": "f26018db369806c360de6ee049b6db431e16e5fe"
+        },
+        {
+          "pr": 57052,
+          "commit": "aed5f4a4e98dbada080055feda71aceceb210c24"
+        },
+        {
+          "pr": 60071,
+          "commit": "ed6fd4a9ac75acb9b8666c60d8b51c677730554d"
+        },
+        {
+          "pr": 59947,
+          "commit": "2a1cca405bb520d5604f7963106372666d8ea163"
+        },
+        {
+          "pr": 45450,
+          "commit": "d8f480add0d8c2d50abd16b5955e6ecf89fae1a3"
+        }
+      ],
+      "current": "多账户目录通过 CODEX_SQLITE_HOME 原地共享数据库，保留用户指定路径及自定义链接，区分模型缓存。Windows 可用目录联接。修复导入标题、回退会话计数和月度积分限额归类。",
+      "paths": [
+        "apps/server/src/project/AgentSessionScanner.ts",
+        "apps/server/src/provider/CodexManagedRuntime.ts",
+        "apps/server/src/provider/Drivers/CodexHomeLayout.ts",
+        "apps/server/src/terminal/Manager.ts"
+      ]
+    },
+    {
+      "id": "provider-events-and-terminals",
+      "area": "模型服务",
+      "title": "Cursor、OpenCode、Pi 和 ACP 事件",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 58032,
+          "commit": "bfbc5e79dd94ad79d80d2acf8339ee3ae6dacf90"
+        },
+        {
+          "pr": 58618,
+          "commit": "378180e4e9572ce9a929501aa5d2a967f2d7c527"
+        },
+        {
+          "pr": 57387,
+          "commit": "91063adcc3d4aa96118e6f241c942b8955bc4764"
+        },
+        {
+          "pr": 49633,
+          "commit": "66b78e1b5adfe8f62c40991de82387c116041204"
+        },
+        {
+          "pr": 57527,
+          "commit": "216c2fba86dc62483157c79db393bb72d1cf262c"
+        },
+        {
+          "pr": 59977,
+          "commit": "aba85780c7fb33367e3ab6d367081530032b3461"
+        },
+        {
+          "pr": 58553,
+          "commit": "5378148629420bde83243d419f6fee8d6bc369fb"
+        }
+      ],
+      "current": "修复 Cursor 会话关闭和缺少调用号的子任务、OpenCode 补丁与额度提示、Pi 文件引用。ACP 严格验证整数回答，限制终端缓冲复制并清除旧会话环境。",
+      "paths": [
+        "packages/provider-acp/src/server/clientTerminals.ts",
+        "packages/provider-acp/src/server/elicitationForm.ts",
+        "packages/provider-cursor/src/server/adapter.ts",
+        "packages/provider-opencode/src/server/toolItems.ts",
+        "packages/provider-pi/src/server/adapter.ts"
+      ]
+    },
+    {
+      "id": "provider-file-change-diffs",
+      "area": "会话",
+      "title": "工具调用中的文件新增、删除与重命名",
+      "status": "integrated",
+      "sources": [
+        {
+          "pr": 57812,
+          "commit": "4646807d33e4d516ceb5be6fa9b07ae489bec09c"
+        },
+        {
+          "pr": 57813,
+          "commit": "8804ad940369b1639092c9790758ef585a115660"
+        },
+        {
+          "pr": 57836,
+          "commit": "fa13a67693d3bc0469f12ebfa2add714c412cbeb"
+        },
+        {
+          "pr": 57850,
+          "commit": "751f9ef2b4ba8699dfa78153305b4d20834faa08"
+        },
+        {
+          "pr": 57851,
+          "commit": "e38460d3932080dd9dacd5643f6369a64284afbd"
+        },
+        {
+          "pr": 58077,
+          "commit": "580601b9f02b370625421c38e88b830f21e63cb8"
+        },
+        {
+          "pr": 58095,
+          "commit": "ed9f708e7785c42253fa99b534d211338bdd64dc"
+        },
+        {
+          "pr": 58097,
+          "commit": "8a39ecbfbf39c067ed46079eeb420f00ea57e004"
+        },
+        {
+          "pr": 58098,
+          "commit": "66af33af431e4a9a2140b50fbf9d33c84cdc4158"
+        },
+        {
+          "pr": 57944,
+          "commit": "780dac87d5cf4f03732d2c311547875cf845d45c"
+        },
+        {
+          "pr": 45631,
+          "commit": "29a7f18eb677109648c601f7b63d5be3ce4a457f"
+        },
+        {
+          "pr": 45989,
+          "commit": "e0d24d6bb9288219f27996b911ee24386ffadbb6"
+        },
+        {
+          "pr": 45994,
+          "commit": "faad516e3c2d1f5ec09b5a84d68703b3eb687096"
+        },
+        {
+          "pr": 52565,
+          "commit": "e036e0ae765ca4d782335c2baa2c11058bacefcd"
+        },
+        {
+          "pr": 54648,
+          "commit": "c744ba5ba2bd79f6453cff36aafc7770d2b39c0d"
+        },
+        {
+          "pr": 56604,
+          "commit": "c6ee9f783c3f941352473934e1237afbe90b15f9"
+        }
+      ],
+      "current": "统一识别补丁的新增和删除模式、重命名两端路径及引号转义。保留服务商事件中的文件路径、输出和改动信息，避免把新增显示成修改。",
+      "paths": [
+        "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+        "apps/web/src/lib/toolCallDiff.ts",
+        "packages/provider-acp/src/server/adapter.ts",
+        "packages/shared/src/gitPatchPath.ts"
+      ]
+    },
+    {
+      "id": "agent-feedback-default",
+      "area": "隐私",
+      "title": "Agent 反馈的默认授权",
+      "status": "decision",
+      "sources": [
+        {
+          "pr": 59791,
+          "commit": "d81faae746a38941be75e960fa544e87860def49"
+        },
+        {
+          "pr": 59831,
+          "commit": "dd8359029571b1fee2fac484b848f93e02b59b1d"
+        },
+        {
+          "pr": 59839,
+          "commit": "e314f7304287997873c4bc094c92b11a8b8924c4"
+        }
+      ],
+      "current": "上游先更改默认值、撤回，再改为按请求可用。本分支沿用默认关闭，未启用额外的反馈工具或报告发送。",
+      "revisitWhen": "明确需要反馈功能并确认报告去向、可发送内容和同意流程后，再决定是否默认按请求提供。",
+      "paths": ["apps/server/src/feedback/FeedbackList.ts", "packages/contracts/src/settings.ts"]
+    },
+    {
+      "id": "alchemy-state-kms",
+      "area": "架构与云服务",
+      "title": "官方基础设施的 AWS KMS",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 56763,
+          "commit": "ee98fdcf3c1ac1467901a05e89cb16654c8751d2"
+        }
+      ],
+      "current": "本分支不部署上游 Alchemy 状态服务。",
+      "revisitWhen": "若承担同一云基础设施的部署和密钥管理，再核对状态迁移和权限。",
+      "paths": []
+    },
+    {
+      "id": "nitro-client-6478",
+      "area": "移动端",
+      "title": "实验客户端分栏、后台任务与 PR 搜索",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "pr": 57127,
+          "commit": "12208e65ba522af6c2ca053a4dc1c0655b1d9010"
+        },
+        {
+          "pr": 58313,
+          "commit": "3234234f886d77419027b21ff212f1fc412b93a8"
+        },
+        {
+          "pr": 59968,
+          "commit": "deb2a00802ed5b57e5adff2a54b2b322910db310"
+        }
+      ],
+      "current": "本分支使用 React Native 客户端。PR 搜索已有按链接打开的入口，未导入 mobile-nitro 的分栏和后台任务组件。",
+      "revisitWhen": "采用该客户端或重新设计手机分栏、后台任务列表时复核。",
+      "paths": [
+        "apps/mobile/src/features/layout/workspace/ListSearchToolbar.android.tsx",
+        "apps/mobile/src/features/layout/workspace/WorkspaceToolbar.tsx"
       ]
     }
   ]
