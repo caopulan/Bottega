@@ -13,7 +13,12 @@ import {
   type JSONContent,
   type TiptapEditorHTMLElement,
 } from "@tiptap/core";
-import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
+import {
+  ReactNodeViewRenderer,
+  ReactRenderer,
+  NodeViewWrapper,
+  type NodeViewProps,
+} from "@tiptap/react";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
 import { useGT } from "gt-react";
@@ -298,17 +303,32 @@ const ComposerSecretExtension = Node.create({
     return ["span", {}, node.attrs.source];
   },
   addNodeView() {
-    return ReactNodeViewRenderer(ComposerSecretNodeView);
+    return ({ editor, node }) => {
+      const dom = document.createElement("span");
+      dom.className = CHIP_NODE_SELECTION_CLASS_NAME;
+      let chip: ReactRenderer | undefined;
+      let disposed = false;
+      // Saving keys replaces the controlled document during React layout. Tiptap flushes
+      // a new React renderer synchronously, so mount the label just after that commit.
+      queueMicrotask(() => {
+        if (disposed || editor.isDestroyed) return;
+        chip = new ReactRenderer(SavedSecretChip, {
+          editor,
+          as: "span",
+          props: { name: node.attrs.name },
+        });
+        dom.append(chip.element);
+      });
+      return {
+        dom,
+        destroy() {
+          disposed = true;
+          chip?.destroy();
+        },
+      };
+    };
   },
 });
-
-function ComposerSecretNodeView({ node }: NodeViewProps) {
-  return (
-    <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
-      <SavedSecretChip name={node.attrs.name} />
-    </NodeViewWrapper>
-  );
-}
 
 const ComposerMentionExtension = Node.create({
   name: "composer-mention",

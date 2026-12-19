@@ -23,6 +23,7 @@ import {
   encodeComposerContextFragment,
 } from "@renaissancemind/shared/composerContextClipboard";
 import { formatComposerContextReference } from "@renaissancemind/shared/composerContextReferences";
+import { pastedSecretReference } from "@renaissancemind/client-runtime/secret-request";
 import type { Editor } from "@tiptap/core";
 import { closeHistory, redoDepth, undoDepth } from "@tiptap/pm/history";
 import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
@@ -192,6 +193,47 @@ function textWithMark(editor: Editor, name: string) {
   });
   return text;
 }
+
+it.each([true, false])(
+  "mounts saved key chips without flushing a controlled React update (rich text: %s)",
+  async (richTextEnabled) => {
+    const editorRef = createRef<ComposerPromptEditorHandle>();
+    const draft = (value: string) => (
+      <ComposerPromptEditor
+        editorRef={editorRef}
+        disabled={false}
+        value={value}
+        cursor={value.length}
+        richTextEnabled={richTextEnabled}
+        contextRecords={new Map()}
+        skills={[]}
+        placeholder=""
+        onChange={() => {}}
+        onPaste={() => {}}
+      />
+    );
+    await using screen = await render(draft("Use "));
+    const editor = editorIn(screen.container);
+    using errors = vi.spyOn(console, "error");
+    const saved = (name: string) =>
+      pastedSecretReference(name, "/env/secrets/files/0439a05833b753350439a05833b75335");
+    const value = ["Use", saved("FIRST"), saved("SECOND"), ""].join(" ");
+    await screen.rerender(draft(value));
+    const labels = () =>
+      Array.from(
+        editor.view.dom.querySelectorAll('[data-slot="context-chip-label"]'),
+        (node) => node.textContent,
+      );
+    await vi.waitFor(() => expect(labels()).toEqual(["FIRST", "SECOND"]));
+    expect(editor.view.dom.textContent).not.toContain("secrets/files");
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(value);
+    await screen.rerender(draft("Use "));
+    expect(labels()).toEqual([]);
+    expect(
+      errors.mock.calls.filter(([message]) => String(message).includes("flushSync")),
+    ).toHaveLength(0);
+  },
+);
 
 it.each([
   { value: "clean _build and node", code: [] },
