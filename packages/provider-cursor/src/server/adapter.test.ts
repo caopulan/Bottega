@@ -2403,6 +2403,60 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
+  it.effect("keeps saved Cursor Task steps without call IDs as separate child items", () =>
+    Effect.gen(function* () {
+      const { events, childThreadId } = yield* runCursorTaskTurn(
+        [],
+        [
+          { toolCall: { readToolCall: { args: { path: "one.json" }, result: { success: {} } } } },
+          { toolCall: { readToolCall: { args: { path: "two.json" }, result: { success: {} } } } },
+          {
+            type: "toolCall",
+            message: {
+              type: "read",
+              args: { path: "three.json" },
+              result: { status: "success", value: { fileSize: 2, content: "{}", totalLines: 1 } },
+            },
+          },
+          {
+            type: "toolCall",
+            message: {
+              type: "read",
+              args: { path: "four.json" },
+              result: { status: "success", value: { fileSize: 2, content: "{}", totalLines: 1 } },
+            },
+          },
+          {
+            toolCall: {
+              toolCallId: "1",
+              readToolCall: { args: { path: "five.json" }, result: { success: {} } },
+            },
+          },
+        ],
+      );
+      const itemIdsByTitle = new Map<string, string>();
+      for (const e of events) {
+        if (e.type === "turn_item.updated" && e.turnItem.threadId === childThreadId) {
+          if (e.turnItem.type === "dynamic_tool")
+            itemIdsByTitle.set(e.turnItem.title ?? "", e.turnItem.id);
+        }
+      }
+      assert.deepEqual([...itemIdsByTitle.keys()].toSorted(), [
+        "Read five.json",
+        "Read four.json",
+        "Read one.json",
+        "Read three.json",
+        "Read two.json",
+      ]);
+      assert.equal(new Set(itemIdsByTitle.values()).size, 5);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+      ),
+    ),
+  );
+
   it.effect("keeps the last 256 KiB of streamed shell output when the result carries none", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
