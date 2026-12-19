@@ -5,7 +5,6 @@ import {
   GUEST_MESSAGE_MAX_ATTACHMENTS,
   GUEST_SHARE_PARAM,
   GuestStreamEvent,
-  isProviderSendTurnSupportedImageMimeType,
   type GuestMessageId,
   type GuestShareView,
   type OrchestrationV2ProjectedTurnItem,
@@ -14,6 +13,7 @@ import {
   type ThreadGuestMessage,
 } from "@renaissancemind/contracts";
 import { msg } from "gt-react";
+import { imageMimeType } from "@renaissancemind/shared/image";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
@@ -205,7 +205,7 @@ export function guestFilesProblem(
     (file) =>
       file.size === 0 ||
       (file.type.toLowerCase().startsWith("image/") &&
-        !isProviderSendTurnSupportedImageMimeType(file.type)),
+        imageMimeType({ name: "", mimeType: file.type }) === null),
   );
   return unsupported
     ? resolve(msg("This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP."))

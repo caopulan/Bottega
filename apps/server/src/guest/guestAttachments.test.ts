@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { guestHostImageType, repliesShowImage } from "./guestAttachments.ts";
+import { classifyGuestUploads, guestHostImageType, repliesShowImage } from "./guestAttachments.ts";
 
 describe("guest host images", () => {
   it.each([
@@ -40,4 +40,25 @@ describe("guest host images", () => {
     const served = guestHostImageType(path) !== null && repliesShowImage(path, [{ text }]);
     expect(served ? guestHostImageType(path) : null).toBe(type);
   });
+});
+
+describe("classifyGuestUploads", () => {
+  it("requires a JPEG signature for image/jpg", () => {
+    const header = new Uint8Array([0x3c, 0x73, 0x76, 0x67]);
+    expect(
+      classifyGuestUploads([{ name: "photo.jpg", contentType: "image/jpg", sizeBytes: 4, header }]),
+    ).toEqual({ ok: false, reason: "unsupported_file" });
+  });
+  it.each(["image/jpeg", "image/jpg"])(
+    "records a JPEG labelled %s as image/jpeg",
+    (contentType) => {
+      const header = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+      expect(
+        classifyGuestUploads([{ name: "photo.jpg", contentType, sizeBytes: 4, header }]),
+      ).toEqual({
+        ok: true,
+        attachments: [{ type: "image", name: "photo.jpg", mimeType: "image/jpeg", sizeBytes: 4 }],
+      });
+    },
+  );
 });
