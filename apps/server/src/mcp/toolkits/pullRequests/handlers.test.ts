@@ -855,6 +855,10 @@ describe("source control tools", () => {
   };
   const detail = {
     title: "Add tools",
+    provider: "github",
+    capabilities: { artifacts: true },
+    url: "https://github.com/t3tools/t3code/pull/42",
+    updatedAt: "2026-12-14T00:00:00Z",
     body: "Adds tools.",
     state: "open",
     isDraft: false,
@@ -882,6 +886,7 @@ describe("source control tools", () => {
         placeholder: true,
       },
       { name: "Docs", status: "skipped", description: null, url: null },
+      { name: "Preview", status: "neutral", description: null, url: null },
     ],
   } as unknown as PullRequestDetail;
   const reviewThread = (id: string, isResolved: boolean) => ({
@@ -916,7 +921,14 @@ describe("source control tools", () => {
       expect(compact).toMatchObject({
         visibility: "private",
         headSha: "abc123",
-        checks: { passed: 2, pending: 1, failed: ["Lint", "E2E"], incomplete: true },
+        checks: {
+          passed: 1,
+          skipped: 1,
+          neutral: 1,
+          pending: 1,
+          failed: ["Lint", "E2E"],
+          incomplete: true,
+        },
         unresolvedThreads: 1,
       });
       expect(compact.body).toBeUndefined();
@@ -947,6 +959,49 @@ describe("source control tools", () => {
       expect(commentsOnly.conversation?.truncated).toBe(false);
       const threadsOnly = yield* harness.call("pull_request_read", { include: ["threads"] });
       expect(threadsOnly.conversation?.truncated).toBe(true);
+    }),
+  );
+
+  it.effect("reads artifact pages on demand, scoped to the original head", () =>
+    Effect.gen(function* () {
+      const original = "a".repeat(40);
+      let headSha = original;
+      const meta = { type: "generic", commitSha: original, updatedAt: detail.updatedAt };
+      const reports = [7, 8].map((number) => ({ ...meta, number, name: "Coverage" }));
+      const body = "All lines covered";
+      const preview = { author: null, markdown: body, body, truncated: false };
+      const pages: number[] = [];
+      const harness = yield* makeHarness({
+        thread: branchThread,
+        pullRequests: {
+          detail: () => Effect.succeed({ ...detail, headSha }),
+          activity: () => Effect.succeed(activity),
+          artifacts: (input) => {
+            expect(input.headSha).toBe(original);
+            pages.push(input.page);
+            const rows = input.page === 1 ? [{ ...meta, number: 1, name: "Build" }] : reports;
+            return Effect.succeed({
+              items: rows.map((row) => ({ ...row, ...preview })),
+              hasNextPage: input.page === 1,
+            });
+          },
+        },
+      });
+      yield* harness.call("pull_request_read", {});
+      expect(pages).toEqual([]);
+      const first = yield* harness.call("pull_request_read", { include: ["artifacts"] });
+      const cursor = first.artifacts!.nextCursor!;
+      const last = yield* harness.call("pull_request_read", { cursor });
+      expect(last.artifacts).toEqual({ items: reports, nextCursor: null });
+      const search = yield* harness.call("pull_request_read", { artifact: "Coverage" });
+      const match = yield* harness.call("pull_request_read", {
+        cursor: search.artifacts!.nextCursor!,
+      });
+      expect(match.artifacts?.items).toEqual([{ ...reports[0], body }]);
+      headSha = "b".repeat(40);
+      const stale = yield* harness.call("pull_request_read", { cursor }).pipe(Effect.flip);
+      expect(stale._tag).toBe("PullRequestCursorInvalidError");
+      expect(pages).toEqual([1, 2, 1, 2]);
     }),
   );
 

@@ -11,7 +11,10 @@ import { resolveCodexArtifactTemplate } from "@renaissancemind/shared/codexArtif
 import { resolveCodexFileCitationLink } from "@renaissancemind/shared/codexFileCitations";
 import type { ReferenceAutolink } from "@renaissancemind/client-runtime/source-control-clients";
 import { expandGithubEmojiAliases } from "@renaissancemind/client-runtime/pull-request-markdown";
-import { resolveChangeRequestMediaUrl } from "@renaissancemind/client-runtime/pull-request-references";
+import {
+  resolveChangeRequestMediaUrl,
+  resolveRelativeArtifactLink,
+} from "@renaissancemind/client-runtime/pull-request-references";
 import { GITHUB_ALERT_MARKER } from "@renaissancemind/shared/markdownGithubAlerts";
 import { absoluteFilePathMatches } from "@renaissancemind/shared/markdownLinks";
 import {
@@ -43,6 +46,7 @@ export interface MarkdownExtensions {
   /** The whole message flattened to one line of text and math, or `fallback` when empty. */
   readonly preview?: { readonly fallback: string; readonly maxLength: number };
   /** A change request's body: root-relative media resolve on its host, and references link. */
+  readonly artifactUrl?: string;
   readonly changeRequest?: {
     readonly repositoryUrl: string;
     readonly autolinks: ((text: string) => ReadonlyArray<ReferenceAutolink>) | null;
@@ -767,6 +771,9 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
       });
     } else if (tagName === "a" && typeof props.href === "string") {
       // remarkNormalizeLinksAndTagInlineCode: a Windows drive path links as a file URL.
+      const { artifactUrl } = walk.options.extensions;
+      if (artifactUrl)
+        props.href = resolveRelativeArtifactLink(props.href, artifactUrl) ?? props.href;
       const path = windowsPath(props.href);
       props.href = path ? `file:///${path.replaceAll("\\", "/")}` : normalizeUri(props.href);
     } else if (tagName === "img" && typeof props.src === "string") {

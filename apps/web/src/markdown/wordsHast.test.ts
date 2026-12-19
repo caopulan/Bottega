@@ -329,6 +329,20 @@ describe("wordsHast", () => {
     ).toBe('<p dir="ltr">a b c </p>\n<pre><code class="language-text">A\n</code></pre>');
   });
 
+  it("resolves relative links against the artifact without changing local footnotes", () => {
+    const html = wordsHtml(
+      "[other](./4) [results](#results) [site](https://example.com/) note[^1]\n\n[^1]: detail",
+      {
+        extensions: { artifactUrl: "https://github.com/acme/web/pull/7/artifacts/3" },
+      },
+    );
+    expect(html).toContain('href="https://github.com/acme/web/pull/7/artifacts/4"');
+    expect(html).toContain('href="https://github.com/acme/web/pull/7/artifacts/3#results"');
+    expect(html).toContain('href="https://example.com/"');
+    expect(html).toContain('href="#user-content-fn-1"');
+    expect(wordsHtml("[file](./4)")).toContain('href="./4"');
+  });
+
   it("links a change request's references and resolves its root-relative media", () => {
     const autolinks = (text: string) =>
       [...text.matchAll(/#(\d+)/g)].map((match) => ({

@@ -54,6 +54,7 @@ import {
   editHeldPullRequestListEntries,
   EMPTY_PULL_REQUEST_REFRESH_LOG,
   heldPullRequestListEntriesAtom,
+  pullRequestArtifactPage,
   pullRequestHostAnswer,
   pullRequestPendingEditsAtom,
   pullRequestPendingEditsFor,
@@ -1200,6 +1201,48 @@ const actionReference = {
   repository: "acme/web",
   number: 1,
 };
+it("keeps an artifact selection only within the same server, account and revision", () => {
+  const target = {
+    environmentId: EnvironmentId.make("environment-a"),
+    input: { ...actionReference, host: "github.com", expectedAccountId: "alice" },
+  };
+  const detail = {
+    url: "https://github.com/acme/web/pull/1",
+    provider: SourceControlProviderKind.make("github"),
+    headSha: "a".repeat(40),
+    capabilities: { artifacts: true },
+  };
+  const page = pullRequestArtifactPage(target, detail, null)!;
+  const selection = { revision: page.revision, page: 2, expanded: 13 };
+  expect(pullRequestArtifactPage(target, detail, selection)).toMatchObject({
+    expanded: 13,
+    target: { input: { headSha: detail.headSha, page: 2 } },
+  });
+  for (const next of [
+    pullRequestArtifactPage(target, { ...detail, headSha: "b".repeat(40) }, selection),
+    pullRequestArtifactPage(
+      { ...target, environmentId: EnvironmentId.make("environment-b") },
+      detail,
+      selection,
+    ),
+    pullRequestArtifactPage(
+      { ...target, input: { ...target.input, expectedAccountId: "bob" } },
+      detail,
+      selection,
+    ),
+  ]) {
+    expect(next).toMatchObject({ expanded: null, target: { input: { page: 1 } } });
+  }
+  expect(pullRequestArtifactPage(target, { ...detail, capabilities: {} }, selection)).toBeNull();
+  expect(
+    pullRequestArtifactPage(
+      target,
+      { ...detail, url: "https://other.example/acme/web/pull/1" },
+      selection,
+    ),
+  ).toBeNull();
+});
+
 const actionReply = {
   ...actionReference,
   provider: "github",
