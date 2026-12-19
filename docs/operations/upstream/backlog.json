@@ -5,7 +5,7 @@
     "tag": "v0.1.18-nightly.20261219.6478",
     "commit": "62ee54c88f60fab81ebc4f607a10c0b00d0b5f70"
   },
-  "coverage": "从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275、#60334、#60424 和 #60436 四项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。",
+  "coverage": "从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275、#60334、#60424、#60436、#60500 和 #60513 六项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。",
   "items": [
     {
       "id": "git-autostash",
@@ -2025,6 +2025,10 @@
           "commit": "490be6eb81b299d542e21915daee94aee28e7280"
         },
         {
+          "pr": 48266,
+          "commit": "c3c092e1ea6a1a8f0d6501628d0beb327fd3be20"
+        },
+        {
           "pr": 57604,
           "commit": "639d0b472dba5c8e87db9e6e8105d05867a2d785"
         },
@@ -2037,7 +2041,7 @@
           "commit": "6100f39170773003be410f75af4c310b41275c10"
         }
       ],
-      "current": "可在状态行下展开后台任务、命令输出和监控的 PR，调整输出区域高度，查看子任务。保留详情面板顺序、远端会话跳转和现有主目录推断。",
+      "current": "可在状态行下展开后台任务、命令输出和监控的 PR，调整输出区域高度，查看子任务。工具列表换行或缩放后保持高度稳定。保留详情面板顺序、远端会话跳转和现有主目录推断。",
       "revisitWhen": "待需要用户操作的任务有独立状态，再拆分提醒。排序、主目录链接与远端 Claude 登录分别核对所需的设置、路径判断和授权流程。",
       "paths": [
         "apps/mobile/src/features/threads/ThreadBackgroundWorkSheet.tsx",
@@ -2047,6 +2051,7 @@
         "apps/web/src/components/chat/ShellCommandBlock.tsx",
         "apps/web/src/components/chat/ThreadActivityBanners.tsx",
         "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
+        "apps/web/src/components/chat/TimelineWorkGroupRows.tsx",
         "apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx",
         "packages/shared/src/fileLinks.ts"
       ]
@@ -2827,6 +2832,10 @@
       "status": "integrated",
       "sources": [
         {
+          "pr": 60513,
+          "commit": "fcd16695803e5bb7db445c473d8d0c1bb737a81e"
+        },
+        {
           "pr": 58904,
           "commit": "ec71cfd1fc510ce28af476d415ffa68b74e4f45a"
         },
@@ -2879,11 +2888,12 @@
           "commit": "cb2725b7b36df504ff6e7fc427ba13dbbc144be1"
         }
       ],
-      "current": "麦克风授权后再启动流式听写。词典去重并按服务端限制选择词条，复用匹配结果。本地最终识别失败或返回空文本时保留已有结果。补齐多种文字和引号的空格规则。",
+      "current": "麦克风授权后再启动流式听写。短暂静音后继续录制，持续静音或音频处理停止会报告错误。词典去重并按服务端限制选择词条，复用匹配结果。本地最终识别失败或返回空文本时保留已有结果。补齐多种文字和引号的空格规则。",
       "paths": [
         "apps/server/src/speech/CloudSpeech.ts",
         "apps/server/src/speech/SpeechService.ts",
         "apps/server/src/speech/customWords.ts",
+        "apps/web/src/speech/browserPcmCapture.ts",
         "apps/web/src/speech/browserVoiceInput.ts",
         "packages/client-runtime/src/voice-input/controller.ts"
       ]
@@ -3013,6 +3023,22 @@
       "status": "integrated",
       "sources": [
         {
+          "pr": 57386,
+          "commit": "a8993f9e382a8f2477b2f5b81de3ca24348c267e"
+        },
+        {
+          "pr": 57460,
+          "commit": "54368285fff1dd2291f80437d971ece7ebb76b8e"
+        },
+        {
+          "pr": 57877,
+          "commit": "26de3a00fecc8417443ae587c106ce4777d90124"
+        },
+        {
+          "pr": 60500,
+          "commit": "3263446a21ea38bbe1733835a9e200c9d444d373"
+        },
+        {
           "pr": 57812,
           "commit": "4646807d33e4d516ceb5be6fa9b07ae489bec09c"
         },
@@ -3077,12 +3103,14 @@
           "commit": "c6ee9f783c3f941352473934e1237afbe90b15f9"
         }
       ],
-      "current": "统一识别补丁的新增和删除模式、重命名两端路径及引号转义。保留服务商事件中的文件路径、输出和改动信息，避免把新增显示成修改。",
+      "current": "统一识别补丁的新增和删除模式、重命名两端路径及引号转义。保留服务商事件中的文件路径、输出和改动信息，避免把新增显示成修改。对 OpenCode 的单文件补丁保留明确的操作类型，兼容缺少此字段的历史记录。",
       "paths": [
         "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
         "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
         "apps/web/src/lib/toolCallDiff.ts",
+        "packages/contracts/src/orchestrationV2.ts",
         "packages/provider-acp/src/server/adapter.ts",
+        "packages/provider-opencode/src/server/toolItems.ts",
         "packages/shared/src/gitPatchPath.ts"
       ]
     },
