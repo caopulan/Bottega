@@ -196,6 +196,9 @@ shortcut; assign one in **Settings → Keybindings**.
 `thread.regenerateTitle` generates a new title for the focused thread, like
 **Regenerate title** in the thread menu. It has no default shortcut.
 
+`thread.previousTurn` and `thread.nextTurn` jump between prompts in the focused
+chat. Assign shortcuts in **Settings → Keybindings**. Both start unbound.
+
 `thread.toggleRead` marks the focused thread's latest result read or unread. It has no
 default shortcut; assign one in **Settings → Keybindings**.
 

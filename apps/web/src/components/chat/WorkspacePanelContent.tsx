@@ -34,7 +34,7 @@ export interface WorkspaceFilesProps {
   readonly workspaceRoot: string | undefined;
   readonly availableEditors: ReadonlyArray<EditorId>;
   readonly pendingSurfaceIds: ReadonlySet<string>;
-  readonly onOpenFile: (relativePath: string) => void;
+  readonly onOpenFile: (relativePath: string, target?: "new-tab") => void;
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
 

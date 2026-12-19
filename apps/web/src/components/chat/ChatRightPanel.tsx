@@ -9,7 +9,7 @@ import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 type PanelPresentation = {
   readonly sheet: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
-  readonly widthStorageKey: string;
+  readonly widthStorageKey: string | undefined;
   readonly sheetAnimationDurationMs: number;
   readonly onCloseSheet: () => void;
 };
@@ -37,7 +37,7 @@ export function WorkspaceRightPanel(
 }
 
 type ChatRightPanelProps = PanelPresentation &
-  Omit<RightPanelTabsProps, "mode" | "inlineSize" | "maximized"> & {
+  Omit<RightPanelTabsProps, "mode" | "inlineSize" | "maximized" | "widthStorageKey"> & {
     readonly maximized: boolean;
     readonly inlineLayoutControls?: ReactNode;
   };

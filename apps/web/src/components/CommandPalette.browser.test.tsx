@@ -309,7 +309,7 @@ describe("CommandPalette open intents", () => {
     );
   });
 
-  it("leaves a submenu only on a fresh, unmodified Backspace", async () => {
+  it.each(["Backspace", "Escape"])("leaves a submenu on a fresh %s", async (key) => {
     setup({ projects: [makeProject("Acme"), makeProject("Beta")] });
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
 
@@ -341,7 +341,7 @@ describe("CommandPalette open intents", () => {
       await expect.element(submenuInput).toBeVisible();
     }
 
-    await userEvent.keyboard("{Backspace}");
+    await userEvent.keyboard(`{${key}}`);
     await expect.element(rootInput).toHaveFocus();
   });
 

@@ -23,7 +23,20 @@ describe("AppRouteModal", () => {
       { router: "/settings/general" },
     );
 
-    await page.getByRole("textbox", { name: "Instructions" }).fill("Keep titles short");
+    const field = page.getByRole("textbox", { name: "Instructions" });
+    await field.fill("Keep titles short");
+    await act(() => {
+      field.element().dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await expect.element(field).toHaveFocus();
+    expect(onCommit).not.toHaveBeenCalled();
     await userEvent.keyboard("{Escape}");
 
     expect(onCommit).toHaveBeenCalledWith("Keep titles short");

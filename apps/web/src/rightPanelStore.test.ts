@@ -879,6 +879,21 @@ describe("rightPanelStore", () => {
     ).toBe("files");
   });
 
+  it("keeps the Files tab when explicitly opening a file in a new tab", () => {
+    const store = useRightPanelStore.getState();
+    store.openFile(refA, ".");
+    store.openFile(refA, "src/app.ts", undefined, "new-tab");
+    store.openFile(refA, "src/app.ts", undefined, "new-tab");
+    const state = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state().surfaces.map((surface) => surface.id)).toEqual(["files", "file:src/app.ts"]);
+    expect(state().activeSurfaceId).toBe("file:src/app.ts");
+    store.closeSurface(refA, "file:src/app.ts");
+    expect(state().activeSurfaceId).toBe("files");
+    store.openFile(refA, "src/app.ts");
+    expect(state().surfaces.map((surface) => surface.id)).toEqual(["file:src/app.ts"]);
+  });
+
   it("walks a folder browser up and back down in one tab", () => {
     const store = useRightPanelStore.getState();
     const state = () =>

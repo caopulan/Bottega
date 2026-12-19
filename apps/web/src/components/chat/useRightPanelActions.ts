@@ -199,9 +199,9 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     });
   };
   const addRemoteSurfaceStable = useStableCallback(addRemoteSurface);
-  const openFileSurface = (relativePath: string) => {
+  const openFileSurface = (relativePath: string, target?: "new-tab") => {
     if (!activeThreadRef || !activeProject) return;
-    useRightPanelStore.getState().openFile(activeThreadRef, relativePath);
+    useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, target);
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
   const closePreviewPanel = () => {

@@ -119,7 +119,8 @@ export function CollaborationWorkspacePanel({
     );
     copyToClipboard(path, undefined);
   };
-  const openFile = (path: string) => useRightPanelStore.getState().openFile(panelRef, path);
+  const openFile = (path: string, target?: "new-tab") =>
+    useRightPanelStore.getState().openFile(panelRef, path, undefined, target);
   const selectProject = (next: string) => {
     const store = useRightPanelStore.getState();
     for (const entry of rightPanel.surfaces) {

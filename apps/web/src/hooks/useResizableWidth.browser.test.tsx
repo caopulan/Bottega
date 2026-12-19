@@ -45,6 +45,41 @@ describe("useResizableWidth", () => {
     }
   });
 
+  it("updates other panels sharing the key even when storage is full", async () => {
+    const previous = localStorage.getItem(STORAGE_KEY);
+    localStorage.setItem(STORAGE_KEY, "240");
+    try {
+      // Only browser storage connects these panels.
+      await using screen = await render(
+        <>
+          <Panel defaultWidth={320} />
+          <Panel defaultWidth={280} />
+        </>,
+        { router: false },
+      );
+      expect(screen.container.textContent).toBe("240240");
+      {
+        using _log = vi.spyOn(console, "error").mockImplementation(() => {});
+        using _store = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+          throw new DOMException("Full", "QuotaExceededError");
+        });
+        await act(() => screen.container.querySelector("button")!.click());
+        expect(screen.container.textContent).toBe("350350");
+        expect(localStorage.getItem(STORAGE_KEY)).toBe("240");
+      }
+      await act(() => {
+        localStorage.setItem(STORAGE_KEY, "400");
+        window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY, newValue: "400" }));
+      });
+      expect(localStorage.getItem(STORAGE_KEY)).toBe("400");
+      expect(screen.container.textContent).toBe("400400");
+    } finally {
+      if (previous === null) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, previous);
+      window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+    }
+  });
+
   it("keeps the default responsive after a stationary click and persists an actual drag", async () => {
     const previous = localStorage.getItem(STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);

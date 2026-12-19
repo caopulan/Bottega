@@ -227,12 +227,17 @@ describe("searchSettings", () => {
     });
   });
 
-  it("sends commands without a default binding to the section", () => {
-    expect(searchSettings("thread.stop")[0]).toMatchObject({
-      id: "keybinding-thread.stop",
-      targetId: "keybindings",
-    });
-    expect(searchSettings("sidebar.toggle")[0]?.targetId).toBeUndefined();
+  it("targets individual command rows even before a shortcut is assigned", () => {
+    for (const command of [
+      "thread.stop",
+      "thread.previousTurn",
+      "thread.nextTurn",
+      "sidebar.toggle",
+    ]) {
+      const result = searchSettings(command)[0];
+      expect(result?.id).toBe(`keybinding-${command}`);
+      expect(result?.targetId).toBeUndefined();
+    }
   });
 
   it("finds rows by the titles shown on their pages", () => {

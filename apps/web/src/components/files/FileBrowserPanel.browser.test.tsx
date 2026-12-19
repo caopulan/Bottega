@@ -126,8 +126,10 @@ describe("FileBrowserPanel", () => {
     await openRowMenu("src/");
     const copyPath = page.getByRole("menuitem", { name: "Copy path", exact: true });
     const download = page.getByRole("menuitem", { name: "Download", exact: true });
+    const openInNewTab = page.getByRole("menuitem", { name: "Open in new tab", exact: true });
     await expect.element(copyPath).toBeVisible();
     expect(download.query()).toBeNull();
+    expect(openInNewTab.query()).toBeNull();
     await userEvent.click(copyPath);
     await vi.waitFor(() => expect(clipboard).toHaveBeenCalledWith("/repo/src"));
 
@@ -147,7 +149,7 @@ describe("FileBrowserPanel", () => {
     await userEvent.keyboard("{Tab}");
     row.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await expect.element(download).toHaveFocus();
+    await expect.element(openInNewTab).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect((row.getRootNode() as ShadowRoot).activeElement).toBe(row));
   });
