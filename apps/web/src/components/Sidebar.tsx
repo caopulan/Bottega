@@ -357,6 +357,7 @@ import {
   type SidebarSweepAction,
   type SidebarThreadSubagents,
 } from "./sidebar/SidebarThreadRow";
+import { usePendingKeyOwners } from "./chat/pendingKeys";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -1592,6 +1593,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
+  const pendingKeyOwners = usePendingKeyOwners();
   const visibleDraftSessionCount = useComposerDraftStore((store) => {
     let count = 0;
     for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
@@ -1600,6 +1602,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       if (
         draftTerminalLabel(session, draftTerminalLabels) === null &&
+        !pendingKeyOwners.has(draftKey) &&
         !composerDraftHasUserContent(store.draftsByThreadKey[draftKey])
       ) {
         continue;

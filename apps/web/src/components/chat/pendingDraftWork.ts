@@ -1,6 +1,7 @@
 import type { ScopedThreadRef } from "@renaissancemind/contracts";
 import { msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
+import { hasPendingKeys } from "./pendingKeys";
 import { toastManager } from "../ui/toast";
 
 // Count per draft so overlapping pastes cannot release each other and strand chips.
@@ -47,6 +48,13 @@ export function notifyIfDraftWorkPending(
   resolve: MessageResolver,
   threadRef?: ScopedThreadRef,
 ): boolean {
+  if (hasPendingKeys(draftKey)) {
+    toastManager.add({
+      type: "info",
+      title: resolve(msg("Secure or remove pending keys before sending.")),
+    });
+    return true;
+  }
   if (!pendingDraftWork.has(draftKey)) return false;
   toastManager.add(
     pendingDraftWork.readingSkillText(draftKey)

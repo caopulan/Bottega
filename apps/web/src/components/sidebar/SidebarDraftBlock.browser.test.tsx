@@ -3,6 +3,12 @@ import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@renaissancemind/
 import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
+import {
+  appendPendingKeys,
+  clearPendingKeysWhere,
+  hasPendingKeys,
+  usePendingKeys,
+} from "../chat/pendingKeys";
 import { act, render } from "../../../test/render";
 import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -137,4 +143,56 @@ it("lists empty drafts by terminal label while their terminal exists, active or 
   await screen.rerender(block(null));
   await expect.element(rows).toHaveAccessibleName("dev, Unsent draft");
   expect(rows.elements()).toHaveLength(1);
+});
+
+it("lists a pending key without copying its value into the draft or the sidebar", async () => {
+  const store = useComposerDraftStore.getState();
+  const id = DraftId.make("pending-draft");
+  using _store = {
+    [Symbol.dispose]: () => {
+      clearPendingKeysWhere((draft) => draft === id);
+      useComposerDraftStore.setState(store, true);
+    },
+  };
+  const project = scopeProjectRef(EnvironmentId.make("keys"), ProjectId.make("demo"));
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
+  store.setProjectDraftThreadId(project, id);
+  function Pending() {
+    const [, update] = usePendingKeys(id, id);
+    return (
+      <button
+        onClick={() =>
+          update((keys) =>
+            appendPendingKeys(keys, [{ name: "DEMO", text: "DEMO=sample", value: "sample" }]),
+          )
+        }
+      >
+        Add
+      </button>
+    );
+  }
+  await using screen = await render(
+    <>
+      <Pending />
+      <ul>
+        <DraftBlock routeDraftId={id} />
+      </ul>
+    </>,
+  );
+  const row = screen.getByTestId("sidebar-draft-row");
+  await expect.element(row).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Add" }).click();
+  await expect.element(row).toHaveAccessibleName("API key, Unsent draft");
+  expect(hasPendingKeys(id)).toBe(true);
+  expect(store.getComposerDraft(id)?.prompt ?? "").toBe("");
+  expect(screen.container.textContent).not.toContain("sample");
+  await act(() => store.setProjectDraftThreadId(project, DraftId.make("fresh")));
+  expect(store.getDraftSession(id)).not.toBeNull();
+  await act(() => store.clearDraftThread(id));
+  await expect.element(row).not.toBeInTheDocument();
+  expect(hasPendingKeys(id)).toBe(false);
 });

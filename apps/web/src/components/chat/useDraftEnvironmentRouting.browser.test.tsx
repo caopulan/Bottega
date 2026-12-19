@@ -1,3 +1,4 @@
+import { pastedSecretReference } from "@renaissancemind/client-runtime/secret-request";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@renaissancemind/client-runtime/state/shell";
 import { PrimaryConnectionTarget } from "@renaissancemind/client-runtime/connection";
@@ -455,4 +456,22 @@ it("keeps an unsent draft on a machine that is still connecting or chosen manual
     />,
   );
   await expect.element(manualScreen.getByText(a)).toBeInTheDocument();
+});
+
+it("rechecks the live draft for machine-local keys before moving it and allows a move after removal", async () => {
+  const { a, b, draftId, input, store } = fanoutSetup();
+  await using screen = await render(
+    <Harness
+      input={{ ...input, automaticEnvironment: false, draftThread: store.getDraftSession(draftId) }}
+    />,
+  );
+  const reference = pastedSecretReference("TEST", "/env/secrets/files/" + "c".repeat(32));
+  await act(async () => store.setPrompt(draftId, reference));
+  const switchMachine = screen.getByRole("button", { name: "Switch to " + b });
+  await switchMachine.click();
+  expect(store.getDraftSession(draftId)?.environmentId).toBe(a);
+  expect(store.getComposerDraft(draftId)?.prompt).toBe(reference);
+  await act(async () => store.setPrompt(draftId, "Continue without the key"));
+  await switchMachine.click();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
 });

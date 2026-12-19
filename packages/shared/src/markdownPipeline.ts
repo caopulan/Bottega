@@ -5,6 +5,7 @@ import type {
   PhrasingContent,
   Root,
   RootContent,
+  Nodes,
   TableCell,
   Text,
 } from "mdast";
@@ -751,6 +752,30 @@ export function chatMarkdownImageSources(markdown: string): Array<string> {
 }
 
 const linkDestinationProcessor = unified().use(remarkParse).use(remarkKeepWindowsPaths);
+
+/** Ranges where converting display text to a Markdown link would change existing markup. */
+export function markdownLinkExclusionRanges(markdown: string) {
+  const ranges: Array<{ start: number; end: number }> = [];
+  // Remark omits the leading BOM from its offsets.
+  const offset = markdown.startsWith("\uFEFF") ? 1 : 0;
+  const visit = (node: Nodes) => {
+    if (
+      node.type === "code" ||
+      node.type === "inlineCode" ||
+      node.type === "link" ||
+      node.type === "linkReference" ||
+      node.type === "image" ||
+      node.type === "imageReference"
+    ) {
+      const pos = node.position;
+      if (pos?.start.offset !== undefined && pos.end.offset !== undefined) {
+        ranges.push({ start: pos.start.offset + offset, end: pos.end.offset + offset });
+      }
+    } else if ("children" in node) node.children.forEach(visit);
+  };
+  visit(linkDestinationProcessor.parse(markdown));
+  return ranges;
+}
 
 // An angle destination cannot hold an unescaped `<` or `>`, or end on a lone backslash.
 const ANGLE_DESTINATION_CONTENT = /^(?:[^\\<>]|\\.)*$/;

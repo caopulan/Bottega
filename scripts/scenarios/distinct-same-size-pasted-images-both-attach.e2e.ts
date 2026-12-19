@@ -10,20 +10,24 @@ const BLUE_PIXEL =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAD0lEQVR4AQEEAPv/AAAA/wEDAQB8wnTbAAAAAElFTkSuQmCC";
 
 /** Pastes a PNG the way a clipboard image arrives: a new File named image.png. */
-const pastePng = (browser: Browser, base64: string) =>
-  browser.evaluate((payload: string) => {
-    const bytes = Uint8Array.from(atob(payload), (char) => char.charCodeAt(0));
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([bytes], "image.png", { type: "image/png" }));
-    const editor = document.querySelector('[contenteditable="true"]');
-    if (!editor) throw new Error("No composer editor to paste into");
-    return editor.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-    );
-  }, base64);
+const pastePng = (browser: Browser, base64: string, blur = false) =>
+  browser.evaluate(
+    ({ payload, blur }) => {
+      const bytes = Uint8Array.from(atob(payload), (char) => char.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([bytes], "image.png", { type: "image/png" }));
+      const editor = document.querySelector('[contenteditable="true"]');
+      if (!editor) throw new Error("No composer editor to paste into");
+      if (blur && editor instanceof HTMLElement) editor.blur();
+      return (blur ? document.body : editor).dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    },
+    { payload: base64, blur },
+  );
 
 test(
-  "Two different pasted images with the same name, type and size both attach",
+  "Two different pasted images with the same name, type and size both attach across a blur",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
@@ -37,7 +41,7 @@ test(
 
     await pastePng(browser, RED_PIXEL);
     await expect(chips).toHaveCount(1);
-    await pastePng(browser, BLUE_PIXEL);
+    await pastePng(browser, BLUE_PIXEL, true);
     await app.screenshot("after-second-paste");
     await expect(chips).toHaveCount(2);
   },

@@ -10,6 +10,7 @@ import {
   CHAT_MARKDOWN_REMARK_PLUGINS,
   CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS,
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
+  markdownLinkExclusionRanges,
   remarkAssistantInsights,
   remarkEnableOrderedListNumbers,
 } from "./markdownPipeline.ts";
@@ -967,3 +968,17 @@ it.each([
     ).toEqual([]);
   },
 );
+
+it("excludes code, images and existing links when decorating saved key references", () => {
+  const parts = [
+    "plain",
+    "`inline`",
+    "[label](https://example.org)",
+    "![alt](image.png)",
+    "```\ncode\n```",
+  ];
+  const text = "\uFEFF" + parts.join("\n\n");
+  expect(markdownLinkExclusionRanges(text).map(({ start, end }) => text.slice(start, end))).toEqual(
+    parts.slice(1),
+  );
+});

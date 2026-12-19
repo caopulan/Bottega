@@ -1,4 +1,5 @@
 import { m } from "../i18n/messages";
+import { pastedSecretReferenceFiles } from "@renaissancemind/client-runtime/secret-request";
 import { thrownErrorMessage } from "@renaissancemind/client-runtime/errors";
 import { useParams } from "@tanstack/react-router";
 import { scopeProjectRef } from "@renaissancemind/client-runtime/environment";
@@ -211,7 +212,8 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
       draft &&
       !draft.promotedTo &&
       draft.environmentId === request.projectRef.environmentId &&
-      draft.projectId === request.projectRef.projectId
+      draft.projectId === request.projectRef.projectId &&
+      pastedSecretReferenceFiles(drafts.getComposerDraft(draftId)?.prompt ?? "").length === 0
     ) {
       drafts.setDraftThreadContext(draftId, {
         projectRef: targetRef,
