@@ -3,6 +3,7 @@ import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
   type EnvironmentId,
   ProjectId,
+  type ProjectMutation,
   type ProjectReadFileResult,
   type ScopedProjectRef,
   WS_METHODS,
@@ -26,9 +27,14 @@ import {
   createAtomCommandScheduler,
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
+  createRuntimeCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "./runtime.ts";
-import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
+import {
+  createProjectMutation,
+  deleteProjectMutation,
+  updateProjectMutation,
+} from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createFileMetadataAtoms } from "./fileMetadata.ts";
 import { resolveWorkspaceFilePath } from "@renaissancemind/shared/path";
@@ -126,6 +132,26 @@ export function createProjectEnvironmentAtoms<R, E>(
     key: ({ environmentId, input }: { environmentId: string; input: { projectId: string } }) =>
       JSON.stringify([environmentId, input.projectId]),
   };
+  const mutate = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:commands:project:mutate",
+    tag: WS_METHODS.projectsMutate,
+  });
+  const projectCommand = <Input extends { readonly projectId: ProjectId }>(
+    label: string,
+    prepare: (input: Input) => Effect.Effect<ProjectMutation, never, SecureRandom.SecureRandom>,
+  ) =>
+    createRuntimeCommand(runtime, {
+      label,
+      scheduler: projectScheduler,
+      concurrency: projectConcurrency,
+      execute: (
+        { environmentId, input }: { readonly environmentId: EnvironmentId; readonly input: Input },
+        registry,
+      ) =>
+        prepare(input).pipe(
+          Effect.flatMap((mutation) => mutate.run(registry, { environmentId, input: mutation })),
+        ),
+    });
   return {
     fileMetadata: fileMetadata.metadata,
     fileMetadataThread: fileMetadata.retainThread,
@@ -171,24 +197,9 @@ export function createProjectEnvironmentAtoms<R, E>(
     readFile,
     optimisticFile: (target: OptimisticProjectFileTarget) =>
       optimisticFileFamily(optimisticProjectFileKey(target)),
-    create: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:project:create",
-      execute: createProject,
-      scheduler: projectScheduler,
-      concurrency: projectConcurrency,
-    }),
-    update: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:project:update",
-      execute: updateProject,
-      scheduler: projectScheduler,
-      concurrency: projectConcurrency,
-    }),
-    delete: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:project:delete",
-      execute: deleteProject,
-      scheduler: projectScheduler,
-      concurrency: projectConcurrency,
-    }),
+    create: projectCommand("environment-data:commands:project:create", createProjectMutation),
+    update: projectCommand("environment-data:commands:project:update", updateProjectMutation),
+    delete: projectCommand("environment-data:commands:project:delete", deleteProjectMutation),
     // Finds or creates the environment's Scratch project and resolves once the
     // project is in the client store, since drafts key off its stored path.
     openScratch: createEnvironmentCommand(runtime, {

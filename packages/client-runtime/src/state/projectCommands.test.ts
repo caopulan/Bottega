@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  type AuthEnvironmentScope,
+  type ProjectMutation,
+  CommandId,
   EnvironmentId,
   ProjectId,
   ProjectReadFileError,
@@ -48,6 +53,7 @@ const PROJECT = {
 
 const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
   const metadataRequests: string[][] = [];
+  const mutations: ProjectMutation[] = [];
   const file = { byteLength: 5 };
   const readResponse = {
     wait: Effect.void as Effect.Effect<void, ProjectReadFileError>,
@@ -62,6 +68,11 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
     session: yield* SubscriptionRef.make(
       Option.some({
         client: {
+          [WS_METHODS.projectsMutate]: (mutation: ProjectMutation) =>
+            Effect.sync(() => {
+              mutations.push(mutation);
+              return PROJECT;
+            }),
           [WS_METHODS.projectsEnsureScratch]: () => Effect.succeed({ projectId: PROJECT_ID }),
           [WS_METHODS.projectsReadFile]: () =>
             Effect.gen(function* () {
@@ -126,24 +137,84 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
   });
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-  registry.set(
-    sessions(ENVIRONMENT_ID),
-    AsyncResult.success({
-      authenticated: true,
-      auth: {
-        policy: "remote-reachable" as const,
-        bootstrapMethods: [],
-        sessionMethods: [],
-        sessionCookieName: "test",
-      },
-      scopes: [AuthFilesystemWriteScope],
-      permissions: [AuthFilesystemWriteScope],
-    }),
-  );
+  const grant = (...scopes: AuthEnvironmentScope[]) =>
+    registry.set(
+      sessions(ENVIRONMENT_ID),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable" as const,
+          bootstrapMethods: [],
+          sessionMethods: [],
+          sessionCookieName: "test",
+        },
+        scopes,
+        permissions: scopes,
+      }),
+    );
+  grant(AuthFilesystemWriteScope);
   const openScratch = Effect.exit(
     commands.openScratch.run(registry, { environmentId: ENVIRONMENT_ID, input: {} }),
   );
-  return { registry, storedProject, openScratch, commands, metadataRequests, readResponse };
+  return {
+    registry,
+    storedProject,
+    openScratch,
+    commands,
+    metadataRequests,
+    readResponse,
+    grant,
+    mutations,
+  };
+});
+
+describe("project mutations", () => {
+  it.effect("authorizes creation, edits and deletion with the full project payload", () =>
+    Effect.gen(function* () {
+      const { registry, commands, grant, mutations } = yield* makeHarness();
+      const commandId = CommandId.make("save-project");
+      const environmentId = ENVIRONMENT_ID;
+      const projectId = PROJECT_ID;
+      const create = commands.create.run(registry, {
+        environmentId,
+        input: { projectId, title: "Compass", workspaceRoot: "/repo" },
+      });
+      const changeScripts = commands.update.run(registry, {
+        environmentId,
+        input: { projectId, commandId, scripts: [] },
+      });
+      const remove = commands.delete.run(registry, {
+        environmentId,
+        input: { projectId, expectedThreadIds: [], snapshotSequence: 14 },
+      });
+      grant();
+      expect(yield* Effect.flip(create)).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+      expect(yield* Effect.flip(remove)).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+      expect(mutations).toHaveLength(0);
+      grant(AuthOrchestrationOperateScope);
+      yield* create;
+      yield* commands.update.run(registry, { environmentId, input: { projectId, pinned: true } });
+      expect(yield* Effect.flip(changeScripts)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+      });
+      expect(mutations).toHaveLength(2);
+      grant(AuthOrchestrationOperateScope, AuthSettingsWriteScope);
+      yield* changeScripts;
+      yield* remove;
+      expect(mutations).toMatchObject([
+        {
+          type: "project.create",
+          projectId,
+          commandId: expect.any(String),
+          title: "Compass",
+          workspaceRoot: "/repo",
+        },
+        { type: "project.update", projectId, pinned: true },
+        { type: "project.update", projectId, commandId, scripts: [] },
+        { type: "project.delete", projectId, expectedThreadIds: [], snapshotSequence: 14 },
+      ]);
+    }),
+  );
 });
 
 describe("writeFile metadata", () => {

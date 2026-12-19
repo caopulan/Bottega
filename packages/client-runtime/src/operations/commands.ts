@@ -17,6 +17,7 @@ import {
   type OrchestrationV2CreationSource,
   type PlanId,
   type ProjectId,
+  type ProjectMutation,
   type ProjectCustomGroup,
   type ProjectIconOverride,
   type ProjectScript,
@@ -429,105 +430,68 @@ const persistAttachments = Effect.fn("EnvironmentCommands.persistAttachments")(f
   });
 });
 
-const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
-  mutation:
-    | {
-        readonly type: "project.create";
-        readonly commandId: CommandId;
-        readonly projectId: ProjectId;
-        readonly title: string;
-        readonly workspaceRoot: string;
-        readonly createWorkspaceRootIfMissing?: boolean;
-        readonly defaultModelSelection?: ModelSelection | null;
-        readonly scripts?: ReadonlyArray<ProjectScript>;
-        readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
-      }
-    | {
-        readonly type: "project.update";
-        readonly commandId: CommandId;
-        readonly projectId: ProjectId;
-        readonly title?: string;
-        readonly workspaceRoot?: string;
-        readonly defaultModelSelection?: ModelSelection | null;
-        readonly scripts?: ReadonlyArray<ProjectScript>;
-        readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
-        readonly trackFolders?: ReadonlyArray<ProjectTrackedFolder>;
-        readonly untrackFolders?: ReadonlyArray<string>;
-      }
-    | {
-        readonly type: "project.delete";
-        readonly commandId: CommandId;
-        readonly projectId: ProjectId;
-        readonly force?: boolean;
-        readonly expectedThreadIds?: ReadonlyArray<ThreadId>;
-        readonly snapshotSequence?: number;
-      },
-) {
-  return yield* request(WS_METHODS.projectsMutate, mutation);
-});
+export const createProjectMutation = Effect.fn("EnvironmentCommands.createProjectMutation")(
+  function* (input: CreateProjectInput) {
+    return {
+      type: "project.create",
+      commandId: yield* allocateCommandId(input),
+      projectId: input.projectId,
+      title: input.title,
+      workspaceRoot: input.workspaceRoot,
+      ...(input.createWorkspaceRootIfMissing === undefined
+        ? {}
+        : { createWorkspaceRootIfMissing: input.createWorkspaceRootIfMissing }),
+      ...(input.defaultModelSelection === undefined
+        ? {}
+        : { defaultModelSelection: input.defaultModelSelection }),
+      ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+      ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
+    } satisfies ProjectMutation;
+  },
+);
 
-export const createProject = Effect.fn("EnvironmentCommands.createProject")(function* (
-  input: CreateProjectInput,
-) {
-  return yield* mutateProject({
-    type: "project.create",
-    commandId: yield* allocateCommandId(input),
-    projectId: input.projectId,
-    title: input.title,
-    workspaceRoot: input.workspaceRoot,
-    ...(input.createWorkspaceRootIfMissing === undefined
-      ? {}
-      : { createWorkspaceRootIfMissing: input.createWorkspaceRootIfMissing }),
-    ...(input.defaultModelSelection === undefined
-      ? {}
-      : { defaultModelSelection: input.defaultModelSelection }),
-    ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
-    ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
-  });
-});
+export const updateProjectMutation = Effect.fn("EnvironmentCommands.updateProjectMutation")(
+  function* (input: UpdateProjectInput) {
+    return {
+      type: "project.update",
+      commandId: yield* allocateCommandId(input),
+      projectId: input.projectId,
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
+      ...(input.defaultModelSelection === undefined
+        ? {}
+        : { defaultModelSelection: input.defaultModelSelection }),
+      ...(input.autoPull === undefined ? {} : { autoPull: input.autoPull }),
+      ...(input.projectIcon === undefined ? {} : { projectIcon: input.projectIcon }),
+      ...(input.faviconPath === undefined ? {} : { faviconPath: input.faviconPath }),
+      ...(input.defaultThreadEnvMode === undefined
+        ? {}
+        : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
+      ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+      ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
+      ...(input.trackFolders === undefined ? {} : { trackFolders: input.trackFolders }),
+      ...(input.untrackFolders === undefined ? {} : { untrackFolders: input.untrackFolders }),
+      ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+      ...(input.archived === undefined ? {} : { archived: input.archived }),
+      ...(input.customGroup === undefined ? {} : { customGroup: input.customGroup }),
+    } satisfies ProjectMutation;
+  },
+);
 
-export const updateProject = Effect.fn("EnvironmentCommands.updateProject")(function* (
-  input: UpdateProjectInput,
-) {
-  return yield* mutateProject({
-    type: "project.update",
-    commandId: yield* allocateCommandId(input),
-    projectId: input.projectId,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
-    ...(input.defaultModelSelection === undefined
-      ? {}
-      : { defaultModelSelection: input.defaultModelSelection }),
-    ...(input.autoPull === undefined ? {} : { autoPull: input.autoPull }),
-    ...(input.projectIcon === undefined ? {} : { projectIcon: input.projectIcon }),
-    ...(input.faviconPath === undefined ? {} : { faviconPath: input.faviconPath }),
-    ...(input.defaultThreadEnvMode === undefined
-      ? {}
-      : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
-    ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
-    ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
-    ...(input.trackFolders === undefined ? {} : { trackFolders: input.trackFolders }),
-    ...(input.untrackFolders === undefined ? {} : { untrackFolders: input.untrackFolders }),
-    ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
-    ...(input.archived === undefined ? {} : { archived: input.archived }),
-    ...(input.customGroup === undefined ? {} : { customGroup: input.customGroup }),
-  });
-});
-
-export const deleteProject = Effect.fn("EnvironmentCommands.deleteProject")(function* (
-  input: DeleteProjectInput,
-) {
-  return yield* mutateProject({
-    type: "project.delete",
-    commandId: yield* allocateCommandId(input),
-    projectId: input.projectId,
-    ...(input.force === undefined ? {} : { force: input.force }),
-    ...(input.expectedThreadIds === undefined
-      ? {}
-      : { expectedThreadIds: input.expectedThreadIds }),
-    ...(input.snapshotSequence === undefined ? {} : { snapshotSequence: input.snapshotSequence }),
-  });
-});
+export const deleteProjectMutation = Effect.fn("EnvironmentCommands.deleteProjectMutation")(
+  function* (input: DeleteProjectInput) {
+    return {
+      type: "project.delete",
+      commandId: yield* allocateCommandId(input),
+      projectId: input.projectId,
+      ...(input.force === undefined ? {} : { force: input.force }),
+      ...(input.expectedThreadIds === undefined
+        ? {}
+        : { expectedThreadIds: input.expectedThreadIds }),
+      ...(input.snapshotSequence === undefined ? {} : { snapshotSequence: input.snapshotSequence }),
+    } satisfies ProjectMutation;
+  },
+);
 
 export const createThread = Effect.fn("EnvironmentCommands.createThread")(function* (
   input: CreateThreadInput,

@@ -47,6 +47,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.filesystemPrepareTemporaryCopy]: AuthFilesystemWriteScope,
   [WS_METHODS.shellOpenTemporaryCopy]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsSyncMarker]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverListExternalSyncRules]: AuthSettingsWriteScope,
   [WS_METHODS.privatePushSetMutedBot]: AuthOrchestrationOperateScope,
   [WS_METHODS.privatePushSetDeviceCategories]: AuthSettingsWriteScope,
