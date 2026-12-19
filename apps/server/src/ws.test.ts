@@ -94,7 +94,6 @@ import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "eff
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
@@ -716,7 +715,7 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
       }
       return value;
     };
-    const live: ReadonlyArray<OrchestrationV2StoredEvent> = freeze([
+    const rawLive: ReadonlyArray<OrchestrationV2StoredEvent> = [
       {
         sequence: 1,
         commandId: null,
@@ -764,11 +763,17 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
           },
         },
       },
-    ] as ReadonlyArray<OrchestrationV2StoredEvent>);
-    const stringify = yield* Effect.acquireRelease(
-      Effect.sync(() => vi.spyOn(JSON, "stringify")),
-      (spy) => Effect.sync(() => spy.mockRestore()),
-    );
+    ];
+    const serialized = rawLive.map(() => 0);
+    rawLive.forEach((entry, index) => {
+      Object.defineProperty(entry.event, "toJSON", {
+        value() {
+          serialized[index] = serialized[index]! + 1;
+          return { ...entry.event };
+        },
+      });
+    });
+    const live = freeze(rawLive);
     // The EventSink hands every subscriber the same projected objects.
     const subscribe = (acceptDedupedBodies: boolean) =>
       subscribeOrchestrationV2Thread({ threadId, afterSequence: 0, acceptDedupedBodies }).pipe(
@@ -793,10 +798,7 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
       textOmitted: true,
     });
     // The live buffer sizes each shared item once, not once per subscriber.
-    assert.lengthOf(
-      stringify.mock.calls.filter(([value]) => value?.kind === "event"),
-      live.length,
-    );
+    assert.deepEqual(serialized, [1, 1]);
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
