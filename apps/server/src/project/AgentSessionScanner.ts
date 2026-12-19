@@ -193,6 +193,7 @@ const decodeCodexHistoryBase = Schema.decodeUnknownOption(
 // Original rollouts end in their thread ID, rewound ones in `<thread ID>_<rollout ID>`.
 const CODEX_ROLLOUT_ID_PATTERN =
   /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?\.jsonl(?:\.zst)?$/i;
+const codexThreadId = (filePath: string) => CODEX_ROLLOUT_ID_PATTERN.exec(filePath)?.[1];
 // Codex zstd-compresses older rollouts; their byte limits and offsets count decompressed bytes.
 const COMPRESSED_TRANSCRIPT_SUFFIX = ".jsonl.zst";
 const isCompressedTranscript = (filePath: string) =>
@@ -389,10 +390,11 @@ function foldClaudeFields(fields: ClaudeFields, record: DecodedTranscriptRecord)
   };
 }
 
-// Codex records setup context as user text ahead of the real request. Skip
-// these leading blocks when deriving a title; imported messages keep them.
+// Codex records setup context, attached image tags and the outcome of `/review`
+// as user text ahead of the real request. Skip these leading blocks when deriving
+// a title; imported messages keep them.
 const CODEX_TITLE_PREAMBLE =
-  /^(?:\s*(?:<(recommended_plugins|environment_context|user_instructions|INSTRUCTIONS|in-app-browser-context|external_codex_apps_open_page)(?:\s[^>]*)?>[\s\S]*?<\/\1>|# AGENTS\.md instructions\b[^\n]*|## My request for Codex:))+/;
+  /^(?:\s*(?:<(recommended_plugins|environment_context|user_instructions|INSTRUCTIONS|in-app-browser-context|external_codex_apps_open_page|image|user_action)(?:\s[^>]*)?>[\s\S]*?<\/\1>|# AGENTS\.md instructions\b[^\n]*|## My request for Codex:))+/;
 
 // Codex appends an entry per rename; like Codex, the newest nonempty name wins.
 function parseCodexThreadNames(contents: string): ReadonlyMap<string, string> {
@@ -462,7 +464,12 @@ function claudeTitle(title: string | undefined): string | undefined {
 // envelope; title them after the prompt inside it.
 const WAKE_ENVELOPE = /^\s*<wake(?:\s[^>]*)?>([\s\S]*?)(?:<\/wake>|$)/;
 
+// Codex records each `!` shell run as a whole user message in this envelope, and
+// recognizes it by the opening tag alone: the output may contain the closing one.
+const CODEX_SHELL_COMMAND = /^\s*<user_shell_command>/;
+
 function deriveTitle(source: AgentSessionSource, text: string): string | undefined {
+  if (source === "codex" && CODEX_SHELL_COMMAND.test(text)) return undefined;
   const request = (source === "codex" ? text.replace(CODEX_TITLE_PREAMBLE, "") : text).replace(
     WAKE_ENVELOPE,
     "$1",
@@ -1731,7 +1738,7 @@ export const make = Effect.gen(function* () {
       const projectRoots = yield* readCodexProjectRoots(homePath);
       return {
         transcripts: transcripts.map((transcript) => {
-          const threadId = CODEX_ROLLOUT_ID_PATTERN.exec(transcript.filePath)?.[1];
+          const threadId = codexThreadId(transcript.filePath);
           const roots = threadId === undefined ? undefined : projectRoots.get(threadId);
           return roots === undefined ? transcript : { ...transcript, projectRoots: roots };
         }),
@@ -1851,7 +1858,11 @@ export const make = Effect.gen(function* () {
       source,
       providerInstanceId: group.providerInstanceId,
       homePath: group.homePath,
-      threadCount: group.transcripts.length,
+      threadCount:
+        source === "codex"
+          ? new Set(group.transcripts.map(({ filePath }) => codexThreadId(filePath) ?? filePath))
+              .size
+          : group.transcripts.length,
       lastActiveAtMs: group.lastActiveAtMs,
       transcripts: group.transcripts,
     }));
@@ -2292,6 +2303,14 @@ export const make = Effect.gen(function* () {
     return Stream.fromIteratorSucceed(eligibleTranscripts.values(), 1).pipe(
       Stream.mapEffect(({ candidate, transcript }) =>
         Effect.gen(function* () {
+          // A rewind leaves the older rollouts on disk. Keep them for history_base,
+          // but don't spend another import slot on a thread we've already read.
+          if (candidate.source === "codex") {
+            const id = codexThreadId(transcript.filePath);
+            if (id && importedSessions.has(`${candidate.providerInstanceId}\0${id}`)) {
+              return Option.none<AgentSessionRecentThread>();
+            }
+          }
           const completed = completedByFile.get(
             `${candidate.providerInstanceId}\0${transcript.filePath}`,
           );

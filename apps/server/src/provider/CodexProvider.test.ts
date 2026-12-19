@@ -18,7 +18,29 @@ import {
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
   parseCodexModelListResponse,
+  shouldRefreshCodexProviderOnInterval,
 } from "./CodexProvider.ts";
+
+it("skips periodic Codex startup for healthy and signed-out accounts and retries failures", () => {
+  const ready = { status: "ready", auth: { status: "authenticated" } } as const;
+  assert.isFalse(shouldRefreshCodexProviderOnInterval(ready));
+  assert.isTrue(shouldRefreshCodexProviderOnInterval({ ...ready, status: "error" }));
+  assert.isFalse(
+    shouldRefreshCodexProviderOnInterval({
+      status: "error",
+      auth: { status: "unauthenticated" },
+    }),
+  );
+  for (const reason of ["unsupported", "probeFailed"] as const) {
+    assert.equal(
+      shouldRefreshCodexProviderOnInterval({
+        ...ready,
+        usageLimits: { checkedAt: "2026-01-01T00:00:00Z", windows: [], unavailable: { reason } },
+      }),
+      reason === "probeFailed",
+    );
+  }
+});
 
 function makeFakeCodexAppServers() {
   const helpers: Array<{
