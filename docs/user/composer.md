@@ -310,6 +310,8 @@ Type `/` for commands or `$` to add a skill from the selected environment and
 provider. On mobile, both are also available before starting a thread on
 **New task**.
 
+Type `:skill-name` to insert a local skill’s instructions as editable draft text. The picker skips skills that have no file. Bottega omits the YAML header and leaves the draft unchanged if the file cannot be read in full. Use `$` to invoke a skill by name.
+
 The slash menu also includes skills unless you turn off **Settings → Chat →
 Show skills in slash menu**, under Advanced. Only skills enabled for the provider are listed.
 

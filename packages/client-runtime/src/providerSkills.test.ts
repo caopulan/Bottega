@@ -11,6 +11,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   createProviderWorkspaceSnapshotRefreshAtomFamily,
   getProviderSkillsForSlashMenu,
+  getProviderSlashCommandsForSlashMenu,
+  providerSkillHasFile,
+  providerSkillInstructions,
   hasCompleteProviderWorkspaceSnapshot,
   isProviderWorkspaceSnapshotScanning,
   resolveProviderSkillsForCwd,
@@ -451,4 +454,39 @@ describe("provider workspace snapshot refresh atom", () => {
     expect(run).not.toHaveBeenCalled();
     unmount();
   });
+});
+
+describe("providerSkillInstructions", () => {
+  it.each([
+    [
+      "---\nname: verify\ndescription: Verification reminder\n---\nRun the relevant checks.\n",
+      "Run the relevant checks.",
+    ],
+    ["\uFEFF---\r\nname: verify\r\n...\r\nRead the diff.\r\n", "Read the diff."],
+    ["Read the diff.\n\n---\n\nRun checks.", "Read the diff.\n\n---\n\nRun checks."],
+    ["---\nname: empty\n---\n", null],
+  ])("inserts the instruction body from %j", (contents, expected) => {
+    expect(providerSkillInstructions({ contents: contents!, truncated: false })).toBe(expected);
+  });
+
+  it("refuses missing or partial instructions", () => {
+    expect(providerSkillInstructions({ contents: "partial", truncated: true })).toBeNull();
+    expect(providerSkillInstructions({ contents: "", truncated: false, exists: false })).toBeNull();
+  });
+});
+
+it("offers instructions only for file-backed skills, including Windows paths", () => {
+  for (const path of ["acp://tools/review", "skill://built-in", "http://example.org/skill"]) {
+    expect(providerSkillHasFile({ path })).toBe(false);
+  }
+  expect(providerSkillHasFile({ path: "C:\\project\\SKILL.md" })).toBe(true);
+});
+
+it("deduplicates canonically equivalent local skills and provider commands", () => {
+  const skill = { name: "réview", path: "/repo/SKILL.md", enabled: true };
+  const alias = { ...skill, name: "re\u0301view" };
+  expect(getProviderSkillsForSlashMenu([skill, alias], true)).toEqual([skill]);
+  expect(
+    getProviderSlashCommandsForSlashMenu([{ name: alias.name, description: "review" }], [skill]),
+  ).toEqual([]);
 });

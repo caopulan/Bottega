@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type ProjectReadFileResult,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
@@ -11,7 +12,23 @@ import {
 import { Atom } from "effect/reactivity";
 
 import { deadlineStore } from "./clock.ts";
+import { maskMarkdownFrontmatter } from "@renaissancemind/shared/markdownFrontmatter";
 import { type AtomCommand, runAtomCommand } from "./state/runtime.ts";
+
+export function providerSkillHasFile(skill: Pick<ServerProviderSkill, "path">): boolean {
+  return !/^[a-z][a-z\d+.-]*:\/\//i.test(skill.path);
+}
+
+function skillNameKey({ name }: { readonly name: string }) {
+  return name.trim().toLowerCase().normalize("NFC");
+}
+
+export function providerSkillInstructions(
+  file: Pick<ProjectReadFileResult, "contents" | "exists" | "truncated">,
+): string | null {
+  if (file.exists === false || file.truncated) return null;
+  return maskMarkdownFrontmatter(file.contents).trim() || null;
+}
 
 export type ProviderSkillSourceKind = "app" | "repo" | "project" | "personal" | "system" | "other";
 
@@ -24,7 +41,7 @@ export function dedupeProviderSkillsByName(
 ): ServerProviderSkill[] {
   const seenNames = new Set<string>();
   return skills.filter((skill) => {
-    const normalizedName = skill.name.trim().toLowerCase();
+    const normalizedName = skillNameKey(skill);
     if (seenNames.has(normalizedName)) {
       return false;
     }
@@ -57,10 +74,8 @@ export function getProviderSlashCommandsForSlashMenu(
   slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
   skills: ReadonlyArray<ServerProviderSkill>,
 ): ServerProviderSlashCommand[] {
-  const skillNames = new Set(
-    skills.filter(isProviderSkillUserInvocable).map((skill) => skill.name.trim().toLowerCase()),
-  );
-  return slashCommands.filter((command) => !skillNames.has(command.name.trim().toLowerCase()));
+  const skillNames = new Set(skills.filter(isProviderSkillUserInvocable).map(skillNameKey));
+  return slashCommands.filter((command) => !skillNames.has(skillNameKey(command)));
 }
 
 export function resolveProviderSkillSourceKind(

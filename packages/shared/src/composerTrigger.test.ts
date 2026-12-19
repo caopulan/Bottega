@@ -110,7 +110,7 @@ describe("detectComposerTrigger", () => {
     });
   });
 
-  it.each(["$", "€", "𑿝"])("detects %s skill prefixes and their source range", (prefix) => {
+  it.each(["$", "€", "𑿝", ":"])("detects %s skill prefixes and their source range", (prefix) => {
     const text = `Use ${prefix}review`;
     expect(detectComposerTrigger(text, text.length)).toEqual({
       kind: "skill",
@@ -121,6 +121,9 @@ describe("detectComposerTrigger", () => {
   });
 
   it.each([
+    "at 12:30",
+    "smile :)",
+    "pause :...",
     "budget $9.99",
     "only $.99",
     "about €20",
@@ -132,12 +135,15 @@ describe("detectComposerTrigger", () => {
     expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
-  it.each(["$", "$1password", "$2fa"])("still detects the skill prefix %j", (text) => {
-    expect(detectComposerTrigger(text, text.length)).toMatchObject({
-      kind: "skill",
-      query: text.slice(1),
-    });
-  });
+  it.each(["$", "$1password", "$2fa", ":", ":2fa", ":123", ":审阅"])(
+    "still detects the skill prefix %j",
+    (text) => {
+      expect(detectComposerTrigger(text, text.length)).toMatchObject({
+        kind: "skill",
+        query: text.slice(1),
+      });
+    },
+  );
 });
 
 describe("serializeComposerFileLink", () => {
