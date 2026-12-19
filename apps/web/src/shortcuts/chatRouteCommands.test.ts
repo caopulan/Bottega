@@ -16,6 +16,8 @@ import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import * as previewFocus from "../lib/previewFocus";
 import { useRightPanelStore } from "../rightPanelStore";
+import { useUiStateStore } from "../uiStateStore";
+import * as newThread from "../hooks/useHandleNewThread";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
 import * as session from "../state/session";
@@ -39,6 +41,35 @@ function project(id: string): Project {
 }
 
 describe("new thread commands", () => {
+  it("targets the only visible project and falls back to the picker when all are hidden", () => {
+    using stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    const remote = { ...project("other"), environmentId: EnvironmentId.make("remote") };
+    using _projects = vi
+      .spyOn(entities, "readProjects")
+      .mockReturnValue([project("active"), remote]);
+    using _settings = vi
+      .spyOn(settings, "getClientSettings")
+      .mockReturnValue(DEFAULT_CLIENT_SETTINGS);
+    const handleNewThread = vi.fn().mockResolvedValue(undefined);
+    using _handler = vi.spyOn(newThread, "createNewThreadHandler").mockReturnValue(handleNewThread);
+    using picker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const router = { state: { matches: [] } } as unknown as AnyRouter;
+    stack.defer(installChatRouteCommands(router));
+    const execute = register.mock.calls[0]![0]["chat.new"]!;
+    const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as KeyboardEvent;
+    const localId = EnvironmentId.make("local");
+    useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [localId] });
+    execute(event);
+    expect(handleNewThread).toHaveBeenCalledWith({ environmentId: "remote", projectId: "other" });
+    useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [localId, remote.environmentId] });
+    execute(event);
+    expect(handleNewThread).toHaveBeenCalledOnce();
+    expect(picker).toHaveBeenCalledWith({ open: "new-thread-in" });
+  });
+
   it.each([
     { mode: "normal", count: 2, command: "chat.new", picker: true },
     { mode: "boring", count: 2, command: "chat.new", picker: true },

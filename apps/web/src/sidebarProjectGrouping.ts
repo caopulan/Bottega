@@ -176,6 +176,7 @@ export function buildSidebarProjectSnapshots(
     projects: ReadonlyArray<Project>;
     settings: ProjectGroupingSettings;
     groupScratchProjects?: boolean;
+    excludedEnvironmentIds?: ReadonlySet<EnvironmentId> | undefined;
     primaryEnvironmentId: EnvironmentId | null;
     resolveEnvironmentLabel: (environmentId: EnvironmentId) => string | null;
     isDesktopLocalEnvironment?: (environmentId: EnvironmentId) => boolean;
@@ -183,9 +184,12 @@ export function buildSidebarProjectSnapshots(
   },
   resolve: MessageResolver = m,
 ): SidebarProjectSnapshot[] {
+  const excluded = input.excludedEnvironmentIds;
   return buildProjectGroups(
     {
-      projects: input.projects,
+      projects: excluded?.size
+        ? input.projects.filter((project) => !excluded.has(project.environmentId))
+        : input.projects,
       groupScratchProjects: input.groupScratchProjects ?? false,
       settings: input.settings,
       preferredEnvironmentId: input.primaryEnvironmentId,

@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@renaissancemind/contracts";
 import { useMessages } from "gt-react";
 
 import { orderItemsByPreferredIds, sortSidebarV2ProjectGroups } from "../components/Sidebar.logic";
@@ -11,7 +12,10 @@ import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../s
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { useClientSettings } from "./useSettings";
 
-export function useSidebarProjectGroups(customGroupId: string | null = null) {
+export function useSidebarProjectGroups(
+  customGroupId: string | null = null,
+  excludedEnvironmentIds?: ReadonlySet<EnvironmentId>,
+) {
   const projects = useProjects();
   // Activity order lags a running thread's streaming ticks until its next
   // real change; reading every tick re-rendered the whole sidebar with it.
@@ -39,6 +43,7 @@ export function useSidebarProjectGroups(customGroupId: string | null = null) {
     {
       projects: sortOrder === "manual" ? orderedProjects : projects,
       groupScratchProjects: true,
+      excludedEnvironmentIds,
       settings: groupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: (environmentId) => labels.get(environmentId) ?? null,

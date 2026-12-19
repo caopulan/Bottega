@@ -17,7 +17,7 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { useTheme } from "../../hooks/useTheme";
 import { resolveDiffThemeName } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
-import { isMacPlatform } from "../../lib/utils";
+import { cn, isMacPlatform } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -37,10 +37,15 @@ type DefinitionEditor = Editor<"file", undefined, undefined>;
 const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
   new Editor(editorType, options, editStateKey);
 
-const fileOf = (path: string, contents: string, revision: number): FileContents => ({
+const fileOf = (
+  environmentId: EnvironmentId,
+  path: string,
+  contents: string,
+  revision: number,
+): FileContents => ({
   name: path,
   contents,
-  cacheKey: `workflow-definition:${path}:${revision}:${contents.length}`,
+  cacheKey: `workflow-definition:${JSON.stringify([environmentId, path, revision, contents.length])}`,
 });
 
 /** A problem that names a line, as a squiggle under that line. */
@@ -134,7 +139,7 @@ function Surface({
   // The disk text that changed under the person's edits, until they settle it.
   const [staleAt, setStaleAt] = useState<DiskChange | null>(null);
   const stale = staleAt !== null;
-  const [shown, setShown] = useState(() => fileOf(path, draft ?? source, revision));
+  const [shown, setShown] = useState(() => fileOf(environmentId, path, draft ?? source, revision));
   const [edited, setEdited] = useState<string | null>(draft ?? null);
   const [problems, setProblems] = useState<ReadonlyArray<WorkflowDefinitionProblem>>([]);
   // The last save wrote the file, so its problems are why it does not run, not why it was refused.
@@ -152,7 +157,7 @@ function Surface({
   const dirty = edited !== null && edited !== baseline;
   const adopt = () => {
     setBaseline(source);
-    setShown(fileOf(path, source, revision));
+    setShown(fileOf(environmentId, path, source, revision));
     setEdited(null);
     setProblems([]);
     setStaleAt(null);
@@ -349,12 +354,14 @@ workflow(
  */
 export default function WorkflowDefinitionEditor({
   environmentId,
+  grouped,
   file,
   away,
   onOpen,
   actions,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly grouped: boolean;
   readonly file: string | null;
   /** The environment's name while it is not connected. */
   readonly away: string | null;
@@ -496,18 +503,29 @@ export default function WorkflowDefinitionEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {between}
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto w-full max-w-3xl space-y-3 p-4 sm:p-6">
+      <div
+        className={cn(
+          "scrollbar-gutter-both",
+          grouped ? "contents" : "min-h-0 flex-1 overflow-auto",
+        )}
+      >
+        <div className={grouped ? "space-y-3" : "mx-auto w-full max-w-3xl space-y-3 p-4 sm:p-6"}>
           <div className="flex items-start gap-3">
-            <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-              <T>
-                Every file in{" "}
-                <code className="font-mono text-foreground">
-                  <Var>{directory}</Var>
-                </code>{" "}
-                defines workflows. A change to one is picked up without a restart.
-              </T>
-            </p>
+            {grouped ? (
+              <code className="min-w-0 flex-1 self-center break-all text-xs text-muted-foreground">
+                {directory}
+              </code>
+            ) : (
+              <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                <T>
+                  Every file in{" "}
+                  <code className="font-mono text-foreground">
+                    <Var>{directory}</Var>
+                  </code>{" "}
+                  defines workflows. A change to one is picked up without a restart.
+                </T>
+              </p>
+            )}
             {single || !canChange ? null : naming === null ? (
               <Button size="sm" variant="outline" onClick={() => setNaming("")}>
                 <PlusIcon />

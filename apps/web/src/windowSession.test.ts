@@ -175,6 +175,7 @@ describe("windowSession", () => {
       projectExpandedById: { "project-backend": true },
       projectOrder: ["project-frontend", "project-backend"],
       sidebarProjectScopeKeys: ["project-backend"],
+      sidebarExcludedEnvironmentIds: [],
       sidebarCustomGroupId: null,
       threadLastVisitedAtById: {},
       defaultAdvertisedEndpointKey: null,

@@ -20,10 +20,14 @@ function GatewayState({ env }: { env: EnvironmentId }) {
   return data ? <ClawState compact env={env} directory={data} /> : null;
 }
 
-export function BotSidebar() {
+export function BotSidebar({
+  excludedEnvironmentIds,
+}: {
+  excludedEnvironmentIds?: ReadonlySet<EnvironmentId>;
+}) {
   const gt = useGT();
   const [open, setOpen] = useAtom(botSectionExpanded);
-  const ids = useBotEnvironmentIds();
+  const ids = useBotEnvironmentIds().filter((id) => !excludedEnvironmentIds?.has(id));
   const { environments } = useEnvironments();
   const match = useMatch({ from: "/_chat/bots", shouldThrow: false });
   const selected = usePreferredBotHost(ids, match?.search.env);

@@ -13,7 +13,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { useUiStateStore } from "../../uiStateStore";
+import { act, render } from "../../../test/render";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { makeThreadFixture } from "../../test-fixtures";
 import type { ThreadRouteTarget } from "../../threadRoutes";
@@ -170,6 +171,12 @@ describe("SidebarStatusIndicators", () => {
     await expect.element(attentionBadge).toBeVisible();
     await expect.element(attentionBadge).toHaveTextContent("1");
 
+    const initial = useUiStateStore.getState();
+    cleanup.defer(() => useUiStateStore.setState(initial, true));
+    await act(() => useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [remoteEnvId] }));
+    await expect.element(workingBadge).toHaveTextContent("1");
+    await act(() => useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [] }));
+    await expect.element(workingBadge).toHaveTextContent("2");
     await userEvent.hover(workingBadge);
 
     const card = page.getByTestId("sidebar-status-card-working");

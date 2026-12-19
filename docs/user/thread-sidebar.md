@@ -4,6 +4,12 @@ Use a new thread for a separate task. Choose **New worktree** when its code chan
 need a separate branch and working directory. Threads in the same checkout share its
 branch, so Bottega refuses a branch switch there while one of them is working.
 
+## Filter the thread list
+
+On web and desktop, open **Projects** next to Search. Expand **All environments** and uncheck the machines to hide. Their threads, drafts, bots and sidebar search results disappear from this window. Recheck a machine or choose **All environments** to bring them back.
+
+The filter keeps your project and custom group selections. Newly connected machines appear by default. You can still open a hidden thread from a link or choose its project explicitly in the command palette.
+
 ## Read recent conversations on mobile
 
 While your phone is connected, T3 keeps recent conversations up to date as you move between

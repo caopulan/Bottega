@@ -47,6 +47,28 @@ function makeProject(overrides: Partial<Project> = {}): Project {
 }
 
 describe("environment grouping", () => {
+  it("chooses a visible representative before grouping the same repository across devices", () => {
+    const groups = buildSidebarProjectSnapshots({
+      projects: [
+        makeProject({ repositoryIdentity }),
+        makeProject({
+          id: ProjectId.make("remote"),
+          repositoryIdentity,
+          environmentId: remoteEnvironmentId,
+        }),
+      ],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      excludedEnvironmentIds: new Set([primaryEnvironmentId]),
+      resolveEnvironmentLabel: () => null,
+    });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.environmentId).toBe(remoteEnvironmentId);
+    expect(groups[0]?.memberProjectRefs).toEqual([
+      { environmentId: remoteEnvironmentId, projectId: "remote" },
+    ]);
+  });
+
   it("opens physical scratch settings from the merged filter, including a remote thread target", () => {
     const local = makeProject({
       title: "No project",

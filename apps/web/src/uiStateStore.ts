@@ -1,5 +1,5 @@
 import { Debouncer } from "@tanstack/react-pacer";
-import { PullRequestMergeMethod } from "@renaissancemind/contracts";
+import { EnvironmentId, PullRequestMergeMethod } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@renaissancemind/client-runtime/state/projects";
@@ -30,6 +30,7 @@ export interface PersistedUiState {
   defaultAdvertisedEndpointKey?: string | null;
   sidebarProjectScopeKey?: string | null;
   sidebarProjectScopeKeys?: string[];
+  sidebarExcludedEnvironmentIds?: string[];
   sidebarCustomGroupId?: string | null;
   pullRequestMergeMethod?: string;
 }
@@ -38,6 +39,7 @@ export interface UiProjectState {
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
   sidebarProjectScopeKeys: string[];
+  sidebarExcludedEnvironmentIds: EnvironmentId[];
   sidebarCustomGroupId: string | null;
 }
 
@@ -60,6 +62,7 @@ const initialState: UiState = {
   projectExpandedById: {},
   projectOrder: [],
   sidebarProjectScopeKeys: [],
+  sidebarExcludedEnvironmentIds: [],
   sidebarCustomGroupId: null,
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
@@ -117,6 +120,8 @@ function sanitizeTimestampRecord(value: unknown): Record<string, string> {
   );
 }
 
+const isEnvironmentId = Schema.is(EnvironmentId);
+
 export function parsePersistedState(parsed: PersistedUiState): UiState {
   const projectExpandedById =
     parsed.projectExpandedById === undefined
@@ -149,6 +154,9 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     sidebarProjectScopeKeys: sanitizeStringArray(
       parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey],
     ),
+    sidebarExcludedEnvironmentIds: sanitizeStringArray(parsed.sidebarExcludedEnvironmentIds).filter(
+      isEnvironmentId,
+    ),
     sidebarCustomGroupId: sanitizeOptionalKey(parsed.sidebarCustomGroupId),
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
@@ -158,6 +166,7 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
 
 function readWindowScopeOverride(): {
   readonly sidebarProjectScopeKeys: string[];
+  readonly sidebarExcludedEnvironmentIds: EnvironmentId[];
   readonly sidebarCustomGroupId: string | null;
 } | null {
   if (typeof window === "undefined") return null;
@@ -166,10 +175,14 @@ function readWindowScopeOverride(): {
     if (raw) {
       const parsed = JSON.parse(raw) as {
         sidebarProjectScopeKeys?: unknown;
+        sidebarExcludedEnvironmentIds?: unknown;
         sidebarCustomGroupId?: unknown;
       };
       return {
         sidebarProjectScopeKeys: sanitizeStringArray(parsed.sidebarProjectScopeKeys),
+        sidebarExcludedEnvironmentIds: sanitizeStringArray(
+          parsed.sidebarExcludedEnvironmentIds,
+        ).filter(isEnvironmentId),
         sidebarCustomGroupId: sanitizeOptionalKey(parsed.sidebarCustomGroupId),
       };
     }
@@ -181,6 +194,7 @@ function readWindowScopeOverride(): {
   ) {
     return {
       sidebarProjectScopeKeys: [...session.initialProjectScopeKeys],
+      sidebarExcludedEnvironmentIds: [],
       sidebarCustomGroupId: session.initialCustomGroupId,
     };
   }
@@ -194,6 +208,7 @@ function writeWindowScopeSession(state: UiState): void {
       WINDOW_SCOPE_SESSION_KEY,
       JSON.stringify({
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
+        sidebarExcludedEnvironmentIds: state.sidebarExcludedEnvironmentIds,
         sidebarCustomGroupId: state.sidebarCustomGroupId,
       }),
     );
@@ -234,12 +249,14 @@ export function persistState(state: UiState): void {
   try {
     const isPrimaryWindow = useWindowSessionStore.getState().isPrimary;
     let persistedScopeKeys = state.sidebarProjectScopeKeys;
+    let persistedExcludedIds = isPrimaryWindow ? state.sidebarExcludedEnvironmentIds : [];
     let persistedCustomGroupId = state.sidebarCustomGroupId;
     if (!isPrimaryWindow) {
       const existingRaw = window.localStorage.getItem(PERSISTED_STATE_KEY);
       if (existingRaw) {
         const existingParsed = parsePersistedState(JSON.parse(existingRaw) as PersistedUiState);
         persistedScopeKeys = existingParsed.sidebarProjectScopeKeys;
+        persistedExcludedIds = existingParsed.sidebarExcludedEnvironmentIds;
         persistedCustomGroupId = existingParsed.sidebarCustomGroupId;
       }
     }
@@ -251,6 +268,7 @@ export function persistState(state: UiState): void {
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
         sidebarProjectScopeKeys: persistedScopeKeys,
+        sidebarExcludedEnvironmentIds: persistedExcludedIds,
         sidebarCustomGroupId: persistedCustomGroupId,
         // Older clients read only this field.
         sidebarProjectScopeKey:

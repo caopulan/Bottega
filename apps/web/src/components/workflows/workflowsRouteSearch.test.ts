@@ -26,18 +26,36 @@ function matchedSearch(url: string) {
 }
 
 describe("workflows route search", () => {
-  it("cuts a long env, run and file before an emoji the limit would split", () => {
+  it("cuts a long env and run at a grapheme boundary and preserves the complete file name", () => {
     const env = "a".repeat(199);
     const run = "b".repeat(199);
     const file = "c".repeat(199);
     expect(
       matchedSearch(
         `/workflows?${new URLSearchParams({
-          env: `${env}😀`,
+          env: `${env}👩‍💻`,
           run: `${run}🐛`,
           file: `${file}🚀`,
         })}`,
       ),
-    ).toMatchObject({ env, run, file });
+    ).toMatchObject({ env, run, file: `${file}🚀` });
+  });
+
+  it("retains the list scope and owner when opening identically named definitions", () => {
+    expect(matchedSearch("/workflows?definitions=all&env=second&file=deploy.ts")).toMatchObject({
+      definitions: "all",
+      env: "second",
+      file: "deploy.ts",
+    });
+    expect(matchedSearch("/workflows?definitions=all&file=deploy.ts")?.file).toBeUndefined();
+  });
+
+  it("clears blank and non-text parameters while retaining single-server links", () => {
+    expect(matchedSearch("/workflows?definitions=true&env=%20&run=42&file=%20")).toMatchObject({
+      definitions: true,
+      env: undefined,
+      run: undefined,
+      file: undefined,
+    });
   });
 });

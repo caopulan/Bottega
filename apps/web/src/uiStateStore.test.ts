@@ -1,4 +1,5 @@
-import { ThreadId } from "@renaissancemind/contracts";
+import { EnvironmentId, ThreadId } from "@renaissancemind/contracts";
+import { useWindowSessionStore } from "./windowSession";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -20,6 +21,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectExpandedById: {},
     projectOrder: [],
     sidebarProjectScopeKeys: [],
+    sidebarExcludedEnvironmentIds: [],
     sidebarCustomGroupId: null,
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
@@ -119,6 +121,7 @@ describe("parsePersistedState", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarExcludedEnvironmentIds: [],
       sidebarCustomGroupId: null,
       pullRequestMergeMethod: "merge",
     });
@@ -207,6 +210,7 @@ describe("uiStateStore persistence", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarExcludedEnvironmentIds: [],
       sidebarProjectScopeKey: null,
       sidebarCustomGroupId: "group-a",
       pullRequestMergeMethod: "merge",
@@ -214,6 +218,29 @@ describe("uiStateStore persistence", () => {
     expect(parsePersistedState(persisted)).toEqual({
       ...state,
     });
+  });
+
+  it("keeps window environment filters separate and rejects invalid entries", () => {
+    const sessionStorage = createLocalStorageStub();
+    vi.stubGlobal("window", { localStorage: localStorageStub, sessionStorage });
+    const initial = useWindowSessionStore.getState();
+    using stack = new DisposableStack();
+    stack.defer(() => useWindowSessionStore.setState(initial, true));
+    useWindowSessionStore.setState({ isPrimary: true });
+    persistState(makeUiState({ sidebarExcludedEnvironmentIds: [EnvironmentId.make("remote")] }));
+    useWindowSessionStore.setState({ isPrimary: false });
+    persistState(makeUiState({ sidebarExcludedEnvironmentIds: [EnvironmentId.make("local")] }));
+    expect(JSON.parse(sessionStorage.getItem("bottega:window-scope:v1") ?? "{}")).toMatchObject({
+      sidebarExcludedEnvironmentIds: ["local"],
+    });
+    expect(JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}")).toMatchObject({
+      sidebarExcludedEnvironmentIds: ["remote"],
+    });
+    expect(
+      parsePersistedState({
+        sidebarExcludedEnvironmentIds: ["remote", "", "remote", "   "],
+      }).sidebarExcludedEnvironmentIds,
+    ).toEqual(["remote"]);
   });
 
   it("restores the sidebar project scope across reloads", () => {

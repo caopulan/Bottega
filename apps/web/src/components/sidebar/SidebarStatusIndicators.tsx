@@ -321,10 +321,16 @@ export const SidebarStatusIndicators = memo(function SidebarStatusIndicators({
 }) {
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
-  const threads = useQuietThreadShells();
+  const excludedIds = useUiStateStore((state) => state.sidebarExcludedEnvironmentIds);
+  const excluded = new Set(excludedIds);
+  const allThreads = useQuietThreadShells();
+  const threads =
+    excluded.size === 0
+      ? allThreads
+      : allThreads.filter((thread) => !excluded.has(thread.environmentId));
   const delegatedUnderParent = useDelegatedUnderParent();
   const projects = useProjects();
-  const projectGroups = useSidebarProjectGroups();
+  const projectGroups = useSidebarProjectGroups(null, excluded);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const nowMinute = useNowMinute();
   const snoozeWakeClock = useSnoozeWakeClock(threads);
