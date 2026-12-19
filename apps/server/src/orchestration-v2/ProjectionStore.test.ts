@@ -418,6 +418,57 @@ it.effect("routes full projection reads to readers and retains uncommitted write
   }).pipe(Effect.provide(ProjectionStore.layer.pipe(Layer.provideMerge(layerReaderDatabase)))),
 );
 
+it.effect("provider switches page large outputs in conversation order under one snapshot", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("switch-paging");
+    const [first] = yield* store.getTurnStartHistory(threadId);
+    assert.ok(first?.type === "command_execution" && first.runId !== null);
+    const { input: _input, ...base } = first;
+    const oversized = "x".repeat(4 * 1024 * 1024) + "tail";
+    for (const ordinal of [4, 3, 2]) {
+      const id = TurnItemId.make(`page-item-${ordinal}`);
+      yield* store.apply({
+        id: EventId.make(`page-event-${ordinal}`),
+        type: "turn-item.updated",
+        threadId,
+        runId: first.runId,
+        occurredAt: first.updatedAt,
+        payload:
+          ordinal === 2
+            ? { ...base, id, ordinal, type: "reasoning", text: "private", streaming: false }
+            : { ...first, id, ordinal, output: ordinal === 3 ? oversized : "latest" },
+      });
+    }
+
+    const { statements, queryTransactions, tracer } = traceSqlStatements();
+    const items = yield* store
+      .getProviderSwitchHistory(threadId, [first.runId])
+      .pipe(Effect.withTracer(tracer));
+    assert.deepEqual(
+      items.map((item) => item.id),
+      [first.id, "page-item-2", "page-item-3", "page-item-4"],
+    );
+    assert.deepEqual(items[1], { id: TurnItemId.make("page-item-2"), skipped: true });
+    const large = items[2];
+    assert.ok(large && !("skipped" in large) && large.type === "command_execution" && large.output);
+    assert.isBelow(large.output.length, 3_000);
+    assert.isTrue(large.output.endsWith("tail"));
+    const batches = statements.flatMap((statement, index) =>
+      statement.includes("SELECT rowid, payload_json FROM orchestration_v2_projection_turn_items")
+        ? [queryTransactions[index]]
+        : [],
+    );
+    assert.lengthOf(batches, 3);
+    assert.isString(batches[0]);
+    assert.strictEqual(new Set(batches).size, 1);
+    const transcript = yield* store.getThreadRecords(threadId, ["turnItems"]);
+    const original = transcript.turnItems.find((item) => item.id === large.id);
+    assert.ok(original?.type === "command_execution");
+    assert.equal(original.output?.length, oversized.length);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("record reads restrict provider histories to delivery identities", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -895,6 +946,60 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         .map((row) => row.detail)
         .join("\n");
       for (const seek of seeks) assert.include(plan, seek);
+    }
+    // Turn starts and checkpoints read one run's items; sorted, SQLite would walk the thread too.
+    const rolledBackRun = RunId.make("run:idle-compaction:rolled-back");
+    const rolledBackItem = TurnItemId.make("item:idle-compaction:rolled-back");
+    const runlessItem = TurnItemId.make("item:idle-compaction:runless");
+    yield* store.apply({
+      id: EventId.make("event:idle-compaction:runless-item"),
+      type: "turn-item.updated",
+      threadId,
+      driver,
+      occurredAt: now,
+      payload: {
+        id: runlessItem,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "completed",
+        title: "run-less note",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "command_execution",
+        input: "true",
+      },
+    });
+    for (const [runFilter, expectedIds] of [
+      [{ turnItemRunIds: [rolledBackRun] }, [rolledBackItem]],
+      [{ turnItemRunIds: [null] }, [runlessItem]],
+      [{ turnItemRunIds: [rolledBackRun, null] }, [rolledBackItem, runlessItem]],
+      [{ turnItemRunId: rolledBackRun }, [rolledBackItem]],
+    ] as const) {
+      const byRun = traceSqlStatements();
+      const runItems = yield* store
+        .getThreadRecords(threadId, ["turnItems"], runFilter)
+        .pipe(Effect.withTracer(byRun.tracer));
+      assert.deepEqual(
+        runItems.turnItems.map((item) => item.id),
+        [...expectedIds],
+      );
+      const runQuery = byRun.statements.find((statement) =>
+        statement.includes("FROM orchestration_v2_projection_turn_items"),
+      );
+      assert.isDefined(runQuery);
+      assert.include(
+        (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${runQuery}`))
+          .map((row) => row.detail)
+          .join("\n"),
+        "USING COVERING INDEX orchestration_v2_projection_turn_items_thread_run_idx (thread_id=? AND run_id=?)",
+      );
     }
     assert.deepEqual(
       records.providerTurns.map((turn) => turn.id),
@@ -7659,7 +7764,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const activeRunLookups = plan.filter(
         (detail) => detail.startsWith("SEARCH r ") && detail.includes("(thread_id=?"),
       );
-      assert.lengthOf(activeRunLookups, 4);
+      assert.lengthOf(activeRunLookups, 3);
       for (const lookup of activeRunLookups) {
         assert.include(lookup, "orchestration_v2_projection_runs_thread_status_idx");
       }

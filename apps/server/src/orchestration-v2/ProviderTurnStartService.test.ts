@@ -154,6 +154,7 @@ function startWithMissingWorktree(
     nodes: [{ id: rootNodeId, checkpointScopeId }],
     attempts: [{ id: attemptId }],
     providerThreads: [{ id: providerThreadId, providerSessionId }],
+    providerTurns: [],
     messages: [{ id: messageId, text: "Continue", attachments: [] }],
     checkpointScopes: [{ id: checkpointScopeId }],
     contextHandoffs: [],
@@ -1504,6 +1505,13 @@ function makeLocalCommandHarness(input: {
           getInheritedBackgroundTurnItems,
           getThread,
           getRun,
+          getHandoffItems: (id, runIds) =>
+            getThreadRecords(
+              id,
+              ["turnItems"],
+              runIds ? { turnItemRunIds: runIds } : undefined,
+            ).pipe(Effect.map((records) => records.turnItems)),
+          getNodeErrorItems: () => Effect.succeed([]),
           getTurnStartHistory: () =>
             input.sideChat !== undefined || input.previousTurn !== undefined
               ? Effect.succeed([])
