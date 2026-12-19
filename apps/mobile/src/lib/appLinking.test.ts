@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { NavigationState } from "@react-navigation/native";
 import {
@@ -6,8 +6,51 @@ import {
   findStackRoute,
   restoreDraftLinkState,
   shouldHandleAppLink,
+  takeCachedAndroidNotificationPath,
   updateLinkedRoute,
 } from "./appLinking";
+
+describe("takeCachedAndroidNotificationPath", () => {
+  function cachedLinking(url: string | null) {
+    const linking = {
+      url,
+      getLinkingURL: () => linking.url,
+      clearInitialURL: vi.fn(() => {
+        linking.url = null;
+      }),
+    };
+    return linking;
+  }
+
+  it("opens a notification tap that arrived before navigation was ready, once", () => {
+    const linking = cachedLinking("bottega-preview://threads/env-1/thread-1");
+
+    expect(takeCachedAndroidNotificationPath(linking)).toBe("/threads/env-1/thread-1");
+    expect(takeCachedAndroidNotificationPath(linking)).toBeUndefined();
+    expect(linking.clearInitialURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves other cached links and a newer cached tap alone", () => {
+    const other = cachedLinking("bottega://pair?pairingUrl=x");
+    expect(takeCachedAndroidNotificationPath(other)).toBeUndefined();
+
+    const newer = cachedLinking("bottega://threads/env-1/thread-2");
+    expect(
+      takeCachedAndroidNotificationPath(newer, "bottega://threads/env-1/thread-1"),
+    ).toBeUndefined();
+    expect(other.clearInitialURL).not.toHaveBeenCalled();
+    expect(newer.clearInitialURL).not.toHaveBeenCalled();
+  });
+  it("never replays prompts, other schemes or malformed paths", () => {
+    for (const url of [
+      "bottega://threads/env/task?prompt=go",
+      "other://threads/env/task",
+      "bottega-dev://threads/env/%FF",
+    ]) {
+      expect(takeCachedAndroidNotificationPath(cachedLinking(url))).toBeUndefined();
+    }
+  });
+});
 
 describe("shouldHandleAppLink", () => {
   it.each(["bottega://", "bottega:///", "bottega-dev://", "bottega-preview://"])(

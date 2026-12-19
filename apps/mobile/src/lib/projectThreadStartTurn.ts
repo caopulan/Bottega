@@ -1,4 +1,4 @@
-import { trimCutPrefix } from "@renaissancemind/shared/String";
+import { graphemeCutIndex, trimCutPrefix } from "@renaissancemind/shared/String";
 import {
   CommandId,
   MessageId,
@@ -100,6 +100,8 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
 export function deriveThreadTitleFromPrompt(value: string): string {
   const title = threadTitleTextFromPrompt(value, m) || m(msg("New thread"));
   if (title.length <= 72) return title;
-  const end = splitsSurrogatePair(title, 69) ? 68 : 69;
-  return `${trimCutPrefix(title.slice(0, end), title.slice(end))}...`;
+  const characters = Array.from(title.slice(0, 71));
+  const cut = Array.from(title.slice(0, splitsSurrogatePair(title, 69) ? 68 : 69)).length;
+  const end = graphemeCutIndex(characters, cut);
+  return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}...`;
 }

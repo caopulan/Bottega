@@ -104,6 +104,19 @@ describe("mobile slash commands", () => {
     expect(available(true, false)).toEqual([]);
   });
 
+  it("matches a decomposed query without changing the provider's slash command", () => {
+    const items = buildComposerSlashCommandItems({
+      query: "cafe\u0301",
+      atMessageStart: true,
+      hasThread: true,
+      selectedProviderStatus: {
+        driver: ProviderDriverKind.make("antigravity"),
+        slashCommands: [{ name: "Café", description: "Café" }],
+      },
+    });
+    expect(items.map((item) => item.id)).toEqual(["pcmd:Café"]);
+  });
+
   it("keeps a provider's native /plan", () => {
     const items = buildComposerSlashCommandItems({
       query: "pl",

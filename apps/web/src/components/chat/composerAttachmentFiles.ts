@@ -13,7 +13,7 @@ import type { ComposerFileAttachment, ComposerImageAttachment } from "../../comp
 import { m, type MessageResolver } from "../../i18n/messages";
 import { isHeicImageFile } from "../../lib/imageCompression";
 import { isVideoAttachment, videoMimeType } from "../../types";
-import { isSvgAttachment } from "@renaissancemind/shared/image";
+import { imageMimeType, isSvgAttachment } from "@renaissancemind/shared/image";
 import { isWorkspaceImagePreviewPath } from "@renaissancemind/shared/mediaPreview";
 
 type ComposerAttachmentFileKind = "image" | "file" | "unsupported-image";
@@ -24,36 +24,20 @@ interface FileAttachmentCapabilityState {
   readonly maxFileAttachmentBytes: number | null;
 }
 
-const IMAGE_MIME_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
-  gif: "image/gif",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
-
 /**
  * Some sources (drags from other apps, files piped through a shell) hand over a
- * `File` with an empty or generic MIME type.
+ * `File` with an empty, generic, or legacy MIME type.
  */
-function inferImageMimeTypeFromName(name: string): string | null {
-  const dotIndex = name.lastIndexOf(".");
-  if (dotIndex <= 0) {
+function composerImageMimeTypeOverride(file: Pick<File, "name" | "type">): string | null {
+  const mimeType = file.type.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mimeType !== "" && mimeType !== "application/octet-stream" && mimeType !== "image/jpg") {
     return null;
   }
-  return IMAGE_MIME_TYPE_BY_EXTENSION[name.slice(dotIndex + 1).toLowerCase()] ?? null;
-}
-
-function inferImageMimeTypeForUnknownFile(file: Pick<File, "name" | "type">): string | null {
-  const mimeType = file.type.toLowerCase();
-  if (mimeType !== "" && mimeType !== "application/octet-stream") {
-    return null;
-  }
-  return inferImageMimeTypeFromName(file.name);
+  return imageMimeType({ name: file.name, mimeType });
 }
 
 export function normalizeComposerImageFileMimeType(file: File): File {
-  const inferredMimeType = inferImageMimeTypeForUnknownFile(file);
+  const inferredMimeType = composerImageMimeTypeOverride(file);
   if (!inferredMimeType) {
     return file;
   }
@@ -163,7 +147,7 @@ export function classifyComposerAttachmentFile(
   if (isHeicImageFile(file)) {
     return "image";
   }
-  if (inferImageMimeTypeForUnknownFile(file)) {
+  if (composerImageMimeTypeOverride(file)) {
     return "image";
   }
   if (!file.type.toLowerCase().startsWith("image/")) {

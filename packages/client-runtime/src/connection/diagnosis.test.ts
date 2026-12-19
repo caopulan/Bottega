@@ -87,7 +87,16 @@ describe("presentConnectionDiagnosis", () => {
       }),
     );
     expect(diagnose(backoff(failure))?.headline).toBe("This device can't reach Bottega Connect");
-    expect(results(backoff(failure))).toEqual([
+    const state = backoff(failure);
+    expect(diagnose(state)?.retryAttempt).toBe(3);
+    expect(
+      diagnose({ ...state, phase: "connecting", attempt: 4, retryAt: null })?.retryAttempt,
+    ).toBe(4);
+    expect(diagnose({ ...state, phase: "offline", retryAt: null })?.retryAttempt).toBeNull();
+    const blocked = diagnose({ ...state, phase: "blocked", retryAt: null });
+    expect(blocked?.retryAttempt).toBeNull();
+    expect(blocked?.facts).toContainEqual(["Attempts", "3"]);
+    expect(results(state)).toEqual([
       "device:ok",
       "relay:failed",
       "tunnel:unchecked",
@@ -111,6 +120,7 @@ describe("presentConnectionDiagnosis", () => {
   it("reports this device as offline before any other hop", () => {
     const state = { ...backoff(unavailable("tunnel_down")), network: "offline" as const };
     expect(diagnose(state)?.headline).toBe("This device is offline");
+    expect(diagnose(state)?.retryAttempt).toBeNull();
     expect(results(state)?.[0]).toBe("device:failed");
   });
 

@@ -4,6 +4,7 @@ import {
 } from "@renaissancemind/contracts";
 import type { RelayEnvironmentStatusResponse } from "@renaissancemind/contracts/relay";
 import * as DateTime from "effect/DateTime";
+import { presentConnectionState } from "./presentation.ts";
 
 import type {
   ConnectionAttemptError,
@@ -25,6 +26,7 @@ export interface ConnectionDiagnosisHop {
 export interface ConnectionDiagnosis {
   /** Names the part that failed, e.g. "Mac mini's tunnel is offline". */
   readonly headline: string;
+  readonly retryAttempt: number | null;
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
@@ -442,6 +444,12 @@ export function presentConnectionDiagnosis(
 
   return {
     headline: headline(host, located, failure, resolve),
+    retryAttempt:
+      input.state.network !== "offline" &&
+      input.state.attempt > 0 &&
+      presentConnectionState(input.state).phase === "reconnecting"
+        ? input.state.attempt
+        : null,
     hops,
     steps: steps(host, located, failure, resolve),
     facts,

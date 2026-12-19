@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { truncate } from "./String.ts";
+import { graphemeCutIndex, truncate } from "./String.ts";
+
+describe("graphemeCutIndex", () => {
+  it("keeps CRLF and leading signs together at a cut", () => {
+    expect(graphemeCutIndex(Array.from("a\r\nb"), 2)).toBe(1);
+    expect(graphemeCutIndex(Array.from("a\u0600\u0661"), 2)).toBe(1);
+    expect(graphemeCutIndex(Array.from("a\u0600\n"), 2)).toBe(2);
+  });
+});
 
 describe("truncate", () => {
   it("cuts by Unicode code point so emoji stay whole", () => {

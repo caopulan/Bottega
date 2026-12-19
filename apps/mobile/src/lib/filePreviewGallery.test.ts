@@ -5,9 +5,19 @@ import type { DraftComposerAttachment } from "./composerImages";
 import { composerImageGallery } from "./composerImageGallery";
 import { contextImageGallery } from "./contextImageGallery";
 import { messageImageGallery } from "../features/threads/messageImageGallery";
-import { filePreviewGallery, filePreviewKey } from "./filePreviewGallery";
+import { filePreviewGallery, filePreviewKey, filePreviewName } from "./filePreviewGallery";
 
 vi.mock("./uuid", () => ({}));
+
+describe("filePreviewName", () => {
+  it.each([
+    ["folder%2F%E5%9B%BE%201.png?key=secret", "图 1.png"],
+    ["invalid%GG.jpg", "invalid%GG.jpg"],
+    ["dir%2F", "Preview"],
+  ])("takes the decoded basename of %s", (path, expected) => {
+    expect(filePreviewName({ kind: "image", uri: "https://example.org/" + path })).toBe(expected);
+  });
+});
 
 describe("image preview groups", () => {
   it.each([false, true])(

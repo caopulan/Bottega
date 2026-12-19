@@ -109,6 +109,11 @@ describe("project thread title", () => {
     );
   });
 
+  it.each(["🇨🇳", "👩‍💻", "👍🏽"])("keeps %s intact at the title limit", (emoji) => {
+    const prefix = "a".repeat(67);
+    expect(deriveThreadTitleFromPrompt(prefix + emoji + " and more")).toBe(prefix + "...");
+  });
+
   it("keeps Arabic number signs with their digits at the prompt title cutoff", () => {
     expect(deriveThreadTitleFromPrompt(`${"a".repeat(68)}\u0600\u0661 notes`)).toBe(
       `${"a".repeat(68)}...`,
