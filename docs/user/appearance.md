@@ -21,6 +21,17 @@ Android uses **Material You Layout** by default unless you have turned it off in
 It changes shapes, spacing, and controls independently
 of the selected theme.
 
+## Sharing your screen
+
+On web and desktop, turn on **Settings → Labs → Broadcast mode** before you share a window.
+It masks detected email addresses, IP addresses, API keys and some amounts on screen. It also
+hides pairing codes and replaces the thread name in the window title. Turn it off in the same
+place to show the details again.
+
+Check the window before sharing. Detection can miss sensitive text, and images, terminals and
+embedded pages can still show private information. Sending a message or copying text keeps
+the original content.
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer while you create a thread.

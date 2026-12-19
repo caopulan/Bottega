@@ -149,6 +149,14 @@ describe("storage cleanup settings", () => {
   });
 });
 
+describe("ClientSettings broadcast mode", () => {
+  it("keeps old clients opted out and persists explicit choices", () => {
+    expect(decodeClientSettings({}).broadcastMode).toBe(false);
+    const enabled = decodeClientSettings({ broadcastMode: true });
+    expect(decodeClientSettings(encodeClientSettings(enabled)).broadcastMode).toBe(true);
+  });
+});
+
 describe("ClientSettings terminal close confirmation", () => {
   it("keeps confirmation enabled for settings without a saved preference", () => {
     expect(decodeClientSettings({}).confirmTerminalClose).toBe(true);

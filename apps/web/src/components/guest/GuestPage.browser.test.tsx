@@ -238,10 +238,13 @@ describe("GuestPage", () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     const firstPage = Promise.withResolvers<Response>();
     const currentPage = Promise.withResolvers<Response>();
-    const historyUrl = `${GUEST_HISTORY_ROUTE}?share=${SHARE_ID}&cursor=`;
-    using _fetch = vi.spyOn(window, "fetch").mockImplementation((url) => {
-      if (url === `${historyUrl}first`) return firstPage.promise;
-      if (url === `${historyUrl}current`) return currentPage.promise;
+    using _fetch = vi.spyOn(window, "fetch").mockImplementation((input) => {
+      const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+      if (url.pathname === GUEST_HISTORY_ROUTE && url.searchParams.get("share") === SHARE_ID) {
+        const cursor = url.searchParams.get("cursor");
+        if (cursor === "first") return firstPage.promise;
+        if (cursor === "current") return currentPage.promise;
+      }
       return Promise.resolve(new Response(null, { status: 204 }));
     });
     const [share, snapshot] = opening([run("run-1", 1, "completed")], items);

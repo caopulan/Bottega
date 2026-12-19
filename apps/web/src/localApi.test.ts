@@ -1,4 +1,8 @@
-import { type ConfirmDialogOptions, type ContextMenuItem } from "@renaissancemind/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type ConfirmDialogOptions,
+  type ContextMenuItem,
+} from "@renaissancemind/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const showContextMenuFallbackMock =
@@ -65,6 +69,36 @@ afterEach(() => {
 });
 
 describe("LocalApi", () => {
+  it("announces a desktop broadcast-mode change to other windows only after saving", async () => {
+    const saved = Promise.withResolvers<void>();
+    const announced = Promise.withResolvers<void>();
+    const write = vi.fn(() => saved.promise);
+    Object.defineProperty(testWindow(), "desktopBridge", {
+      configurable: true,
+      value: { setClientSettings: write },
+    });
+    const { createLocalApi } = await import("./localApi");
+    const { subscribeBrowserClientSettingsWrites } = await import("./clientPersistenceStorage");
+    const onChange = vi.fn(() => announced.resolve());
+    const unsubscribe = subscribeBrowserClientSettingsWrites(onChange);
+    try {
+      const pending = createLocalApi().persistence.setClientSettings({
+        ...DEFAULT_CLIENT_SETTINGS,
+        broadcastMode: true,
+      });
+      expect(write).toHaveBeenCalledOnce();
+      expect(onChange).not.toHaveBeenCalled();
+      saved.resolve();
+      await pending;
+      await announced.promise;
+      expect(onChange).toHaveBeenCalledOnce();
+      expect(testWindow().localStorage.length).toBe(0);
+    } finally {
+      unsubscribe();
+      Reflect.deleteProperty(testWindow(), "desktopBridge");
+    }
+  });
+
   it("fails closed in a browser when no themed host is available", async () => {
     requestConfirmDialogMock.mockReturnValue(undefined);
     const { createLocalApi } = await import("./localApi");

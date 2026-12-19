@@ -317,6 +317,7 @@ function ConnectedPrivatePushSettings({
           <label className="space-y-1 text-xs">
             <span className="text-muted-foreground">{gt("Team ID")}</span>
             <Input
+              data-broadcast-field
               value={teamId}
               disabled={busy || !canWriteSettings}
               placeholder="A1B2C3D4E5"
@@ -327,6 +328,7 @@ function ConnectedPrivatePushSettings({
           <label className="space-y-1 text-xs">
             <span className="text-muted-foreground">{gt("Key ID")}</span>
             <Input
+              data-broadcast-field
               value={keyId}
               disabled={busy || !canWriteSettings}
               placeholder="9X8Y7Z6W5V"
@@ -401,6 +403,7 @@ function ConnectedPrivatePushSettings({
           </div>
           <Textarea
             rows={4}
+            data-broadcast-field
             value={privateKeyDraft}
             disabled={busy || !canWriteSettings || !canManageProviders}
             placeholder={
