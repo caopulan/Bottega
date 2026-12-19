@@ -488,6 +488,9 @@ describe("vcsActionState", () => {
         generation: 1,
       };
       const targetKey = { environmentId, cwd };
+      const pendingId = "cancel-pending-push";
+      const pendingTransportId = createVcsActionTransportId(targetKey, pendingId);
+      const pushStarted = Promise.withResolvers<void>();
       const successfulActionId = "invalidate-success";
       const failedActionId = "invalidate-failure";
       const interruptedActionId = "invalidate-interrupted";
@@ -500,28 +503,50 @@ describe("vcsActionState", () => {
       const rpcInputs = new Array<GitRunStackedActionInput>();
       const client = {
         [WS_METHODS.gitRunStackedAction]: (input: GitRunStackedActionInput) =>
-          (rpcInputs.push(input), input.actionId === successfulTransportActionId)
-            ? Stream.make(
-                progress({
-                  kind: "action_finished",
-                  actionId: successfulTransportActionId,
-                  cwd,
-                  action,
-                  result,
-                }),
-              )
-            : input.actionId === interruptedTransportActionId
-              ? Stream.fromEffect(Effect.interrupt)
-              : Stream.make(
+          (rpcInputs.push(input), input.actionId === pendingTransportId)
+            ? Stream.concat(
+                Stream.make(
                   progress({
-                    kind: "action_failed",
-                    actionId: failedTransportActionId,
+                    kind: "phase_started",
+                    actionId: input.actionId,
+                    cwd,
+                    action,
+                    phase: "commit",
+                    label: "Committing...",
+                  }),
+                  progress({
+                    kind: "phase_started",
+                    actionId: input.actionId,
                     cwd,
                     action,
                     phase: "push",
-                    message: "push failed after creating the branch",
+                    label: "Pushing...",
                   }),
                 ),
+                Stream.never,
+              )
+            : input.actionId === successfulTransportActionId
+              ? Stream.make(
+                  progress({
+                    kind: "action_finished",
+                    actionId: successfulTransportActionId,
+                    cwd,
+                    action,
+                    result,
+                  }),
+                )
+              : input.actionId === interruptedTransportActionId
+                ? Stream.fromEffect(Effect.interrupt)
+                : Stream.make(
+                    progress({
+                      kind: "action_failed",
+                      actionId: failedTransportActionId,
+                      cwd,
+                      action,
+                      phase: "push",
+                      message: "push failed after creating the branch",
+                    }),
+                  ),
       } as unknown as WsRpcProtocolClient;
       const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
         target,
@@ -628,6 +653,34 @@ describe("vcsActionState", () => {
       expect(registry.get(manager.stateAtom(targetKey))).toEqual(EMPTY_VCS_ACTION_STATE);
       expect(registry.get(state).revision).toBe(3);
       expect(removed).toEqual([`${environmentId}:*`, `${environmentId}:*`, `${environmentId}:*`]);
+
+      let offeredDuringCommit = false;
+      const pushing = runAtomCommand(
+        registry,
+        manager.runStackedAction(targetKey),
+        {
+          actionId: pendingId,
+          action,
+          onProgress: (event) => {
+            if (event.kind !== "phase_started") return;
+            if (event.phase === "commit")
+              offeredDuringCommit = !!registry.get(manager.stateAtom(targetKey)).cancel;
+            if (event.phase === "push") pushStarted.resolve();
+          },
+        },
+        { reportFailure: false, reportDefect: false },
+      );
+      yield* Effect.promise(() => pushStarted.promise);
+      expect(offeredDuringCommit).toBe(false);
+      const cancel = registry.get(manager.stateAtom(targetKey)).cancel;
+      expect(cancel).toBeTypeOf("function");
+      cancel?.();
+      const cancelled = yield* Effect.promise(() => pushing);
+      expect(AsyncResult.isFailure(cancelled) && Cause.hasInterruptsOnly(cancelled.cause)).toBe(
+        true,
+      );
+      expect(registry.get(manager.stateAtom(targetKey))).toEqual(EMPTY_VCS_ACTION_STATE);
+      expect(registry.get(state).revision).toBe(4);
     }),
   );
 });

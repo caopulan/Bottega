@@ -48,6 +48,7 @@ export type VcsActionOperation = typeof VcsActionOperation.Type;
 
 export interface VcsActionState {
   readonly isRunning: boolean;
+  readonly cancel?: (() => void) | undefined;
   readonly operation: VcsActionOperation | null;
   readonly actionId: string | null;
   readonly action: GitStackedAction | null;
@@ -460,22 +461,15 @@ export function applyVcsActionProgressEvent(
         error: null,
       };
     case "action_finished":
-      return {
-        ...current,
-        isRunning: true,
-        actionId: event.actionId,
-        action: event.action,
-        operation: "run_change_request",
-        error: null,
-      };
     case "action_failed":
       return {
         ...current,
+        cancel: undefined,
         isRunning: true,
         actionId: event.actionId,
         action: event.action,
         operation: "run_change_request",
-        error: event.message,
+        error: event.kind === "action_failed" ? event.message : null,
       };
   }
 }
@@ -524,6 +518,10 @@ export function createVcsActionManager<R, E>(
           });
         }
         const transportActionId = createVcsActionTransportId(target, input.actionId);
+        const fiber = yield* Effect.fiber;
+        const cancel = () => {
+          if (registry.get(stateAtom).cancel === cancel) fiber.interruptUnsafe();
+        };
         registry.set(
           stateAtom,
           beginVcsActionState({
@@ -566,7 +564,13 @@ export function createVcsActionManager<R, E>(
                 if (current.actionId !== input.actionId) {
                   return;
                 }
-                registry.set(stateAtom, applyVcsActionProgressEvent(current, event));
+                const next = applyVcsActionProgressEvent(current, event);
+                // Only the push itself is cancellable. A commit or checkout can still be writing the index.
+                const pushing =
+                  event.kind === "phase_started" &&
+                  event.phase === "push" &&
+                  (input.action === "push" || input.action === "commit_push");
+                registry.set(stateAtom, pushing ? { ...next, cancel } : next);
                 if (input.onProgress !== undefined) {
                   try {
                     input.onProgress(event);

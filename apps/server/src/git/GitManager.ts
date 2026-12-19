@@ -4586,6 +4586,7 @@ export const make = Effect.gen(function* () {
                 kind: "phase_started",
                 phase: "push",
                 label: "Pushing...",
+                ...(branchStep.name ? { createdBranch: branchStep.name } : {}),
               })
               .pipe(
                 Effect.tap(() => Ref.set(currentPhase, Option.some("push"))),

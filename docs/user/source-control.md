@@ -216,6 +216,10 @@ For a local Git repository without a remote, **Publish Repository** creates a ho
 adds it as `origin`, and pushes your commits. If there are no commits yet, it creates the remote;
 make your first commit before pushing.
 
+On web and desktop, choose **Cancel** while **Push** or **Commit and push** is pushing.
+Local commits and branches stay in place. If the remote has already accepted the update,
+cancelling cannot undo it. Check the branch status before trying again.
+
 ## Create a pull request
 
 Use a thread's Git actions to commit, push, and create a pull request. Bottega can generate commit

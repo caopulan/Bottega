@@ -4226,12 +4226,26 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
             }),
         },
       });
-      const result = yield* runStackedAction(manager, {
-        cwd: repoDir,
-        action: "commit_push",
-        featureBranch: true,
-        expectedBranch: "main",
-      });
+      const events: GitActionProgressEvent[] = [];
+      const result = yield* runStackedAction(
+        manager,
+        {
+          cwd: repoDir,
+          action: "commit_push",
+          featureBranch: true,
+          expectedBranch: "main",
+        },
+        {
+          progressReporter: { publish: (event) => Effect.sync(() => void events.push(event)) },
+        },
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "phase_started",
+          phase: "push",
+          createdBranch: result.branch.name,
+        }),
+      );
 
       expect(result.branch.status).toBe("created");
       expect(result.branch.name).toBe("feature/implement-stacked-git-actions");
