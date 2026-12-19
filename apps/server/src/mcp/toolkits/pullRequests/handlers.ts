@@ -20,6 +20,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -420,7 +421,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const guideReference = (
+  const pullRequestRef = (
     project: OrchestrationProjectShell,
     target: { readonly host: string; readonly repository: string; readonly number: number },
   ) => ({
@@ -445,9 +446,24 @@ const make = Effect.gen(function* () {
     ref: PullRequestRef,
     input: { readonly expectedHeadSha: string },
   ) {
-    const stack = yield* pullRequests
-      .stack(ref, { bypassCache: true })
-      .pipe(Effect.mapError(forgeFailure));
+    const read = pullRequests.stack(ref, { bypassCache: true }).pipe(Effect.mapError(forgeFailure));
+    let stack = yield* read;
+    if (stack === null) {
+      // Joining is itself a host mutation. Check the caller's pin before changing the chain.
+      const current = yield* pullRequests
+        .summary({ ...ref, allowStale: false })
+        .pipe(Effect.mapError(forgeFailure));
+      if (
+        current.state !== "open" ||
+        !current.headSha ||
+        !PullRequestService.isHeadSha(current.headSha, input.expectedHeadSha)
+      )
+        return yield* new PullRequestForgeError({
+          detail: `PR #${ref.number} is no longer open at the expected revision. Refresh it before stacking.`,
+        });
+      const linked = yield* pullRequests.linkStack(ref).pipe(Effect.mapError(forgeFailure));
+      if (linked !== null) stack = yield* read;
+    }
     const end = stack?.layers.findIndex((layer) => layer.number === ref.number) ?? -1;
     if (stack === null || end === -1)
       return yield* new PullRequestForgeError({
@@ -1008,7 +1024,7 @@ const make = Effect.gen(function* () {
                   }).message,
                 };
               }
-              return yield* reviewGuides.generate(guideReference(entry.project, entry.target)).pipe(
+              return yield* reviewGuides.generate(pullRequestRef(entry.project, entry.target)).pipe(
                 Effect.map((result) => ({
                   ...identity,
                   outcome: result.started ? ("started" as const) : ("running" as const),
@@ -1043,7 +1059,7 @@ const make = Effect.gen(function* () {
           });
         }
         const target = entry.target;
-        const result = yield* reviewGuides.get(guideReference(project, target)).pipe(
+        const result = yield* reviewGuides.get(pullRequestRef(project, target)).pipe(
           Effect.mapError((error) =>
             entry.project === undefined &&
             error._tag === "PullRequestUnavailableError" &&
@@ -1202,21 +1218,40 @@ const make = Effect.gen(function* () {
         const url = created.url;
         return yield* resolveTarget({ url }, project).pipe(
           Effect.tap((target) => linkToThread(thread, target)),
-          Effect.match({
-            onSuccess: (target) => ({
-              ...identityOf(target),
-              ...result,
-              ...(notes.length ? { note: notes.join(" ") } : {}),
+          Effect.matchEffect({
+            onSuccess: Effect.fnUntraced(function* (target) {
+              const opened = { ...identityOf(target), ...result };
+              if (input.stack === true) {
+                const linked = yield* pullRequests
+                  .linkStack(pullRequestRef(project, target))
+                  .pipe(Effect.result);
+                if (Result.isFailure(linked)) {
+                  notes.push(
+                    `The PR is open, but joining its stack failed. ${linked.failure.message}`,
+                  );
+                } else if (linked.success === null) {
+                  notes.push("The PR is open. No compatible native stack was found.");
+                } else {
+                  const { number, url, layers } = linked.success;
+                  return {
+                    ...opened,
+                    stack: { number, url, numbers: layers.map((layer) => layer.number) },
+                    ...(notes.length ? { note: notes.join(" ") } : {}),
+                  };
+                }
+              }
+              return { ...opened, ...(notes.length ? { note: notes.join(" ") } : {}) };
             }),
-            onFailure: (error) => ({
-              ...result,
-              url,
-              ...(created.number === undefined ? {} : { number: created.number }),
-              note: [
-                ...notes,
-                `The PR is open, but linking it to this thread failed. ${error.message} Use link_pull_request.`,
-              ].join(" "),
-            }),
+            onFailure: (error) =>
+              Effect.succeed({
+                ...result,
+                url,
+                ...(created.number === undefined ? {} : { number: created.number }),
+                note: [
+                  ...notes,
+                  `The PR is open, but linking it to this thread failed. ${error.message} Use link_pull_request.`,
+                ].join(" "),
+              }),
           }),
         );
       }),
@@ -1350,7 +1385,10 @@ const make = Effect.gen(function* () {
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const { target, ref } = yield* locate(input);
-        const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
+        const stack =
+          input.stack === true && !(yield* pullRequests.mergeLandsStack(ref))
+            ? yield* stackMergeScope(ref, input)
+            : {};
         yield* pullRequests
           .runAction({
             ...ref,

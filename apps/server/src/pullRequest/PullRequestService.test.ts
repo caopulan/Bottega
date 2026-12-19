@@ -4474,6 +4474,46 @@ it.effect("asks Azure for checks when its detail came back with none", () =>
   }),
 );
 
+it.effect("linking a stack invalidates previously unstacked siblings", () =>
+  Effect.gen(function* () {
+    let linked = false;
+    const stack = {
+      id: "s1",
+      number: 7,
+      url: "https://github.com/acme/web/stack/7",
+      base: "main",
+      layers: [1, 2].map((number) => ({
+        number,
+        headBranch: `feat-${number}`,
+        state: "open" as const,
+      })),
+    };
+    const provider = fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+      getChangeRequestStack: () => Effect.sync(() => (linked ? stack : null)),
+      linkChangeRequestStack: (input) =>
+        Effect.sync(() => {
+          expect(input).toMatchObject({ number: 2, repository: "acme/web", cwd: "/a" });
+          linked = true;
+          return stack;
+        }),
+    });
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        {
+          ...provider,
+          capabilities: { ...provider.capabilities, stacks: true, stackActions: true },
+        },
+      ],
+    });
+    const ref = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+    expect(yield* service.mergeLandsStack(ref)).toBe(false);
+    expect(yield* service.stack(ref)).toBeNull();
+    expect(yield* service.linkStack({ ...ref, number: 2 })).toEqual(stack);
+    expect(yield* service.stack(ref)).toEqual(stack);
+  }),
+);
+
 it.effect("shares artifact reads only for the same page and revision", () =>
   Effect.gen(function* () {
     let reads = 0;

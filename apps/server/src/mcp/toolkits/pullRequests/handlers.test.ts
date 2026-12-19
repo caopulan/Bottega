@@ -1201,6 +1201,147 @@ describe("source control tools", () => {
     }),
   );
 
+  const stack = {
+    id: "s1",
+    number: 3,
+    url: "https://github.com/t3tools/t3code/stack/3",
+    base: "main",
+    layers: [
+      { number: 41, state: "open" as const, headSha: "old", headBranch: "base" },
+      { number: 42, state: "open" as const, headSha: "new", headBranch: "tools" },
+    ],
+  };
+
+  it.effect("only joins a base PR's stack on explicit request when creating", () =>
+    Effect.gen(function* () {
+      let links = 0;
+      const harness = yield* makeHarness({
+        thread: branchThread,
+        git: {
+          createPullRequest: (input) =>
+            Effect.succeed({
+              status: "created" as const,
+              url: detail.url,
+              number: 42,
+              baseBranch: "base",
+              headBranch: "tools",
+              title: input.title,
+            }),
+        },
+        pullRequests: {
+          linkStack: () =>
+            Effect.sync(() => {
+              links += 1;
+              return stack;
+            }),
+        },
+      });
+      const request = { title: "New change", body: "More tools" };
+      const single = yield* harness.call("pull_request_create", request);
+      expect(single.stack).toBeUndefined();
+      expect(links).toBe(0);
+      const linked = yield* harness.call("pull_request_create", { ...request, stack: true });
+      expect(linked.stack).toEqual({ number: stack.number, url: stack.url, numbers: [41, 42] });
+      expect(links).toBe(1);
+    }),
+  );
+
+  it.effect("keeps the open PR linked when the forge rejects a stack", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        thread: makeThread([]),
+        git: {
+          createPullRequest: (input) =>
+            Effect.succeed({
+              status: "created" as const,
+              url: detail.url,
+              number: 42,
+              baseBranch: "base",
+              headBranch: "tools",
+              title: input.title,
+            }),
+        },
+        pullRequests: {
+          linkStack: () =>
+            Effect.fail(
+              new PullRequestOperationError({ operation: "linkStack", detail: "Ambiguous base" }),
+            ),
+        },
+      });
+      const result = yield* harness.call("pull_request_create", {
+        title: "More tools",
+        body: "",
+        stack: true,
+      });
+      expect(result).toMatchObject({
+        created: true,
+        number: 42,
+        note: expect.stringContaining("Ambiguous base"),
+      });
+      expect(result.stack).toBeUndefined();
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        { type: "thread.pull-request.link", number: 42 },
+      ]);
+    }),
+  );
+
+  it.effect("checks the target before linking a missing stack and pins the fresh chain", () =>
+    Effect.gen(function* () {
+      let linked = false;
+      const actions: PullRequestActionInput[] = [];
+      const harness = yield* makeHarness({
+        thread: branchThread,
+        pullRequests: {
+          mergeLandsStack: () => Effect.succeed(false),
+          stack: () => Effect.sync(() => (linked ? stack : null)),
+          linkStack: () =>
+            Effect.sync(() => {
+              linked = true;
+              return stack;
+            }),
+          summary: () => Effect.succeed({ state: "open", headSha: "new" } as never),
+          runAction: (input) => Effect.sync(() => void actions.push(input)),
+        },
+      });
+      const stale = yield* harness
+        .call("pull_request_merge", { expectedHeadSha: "old", stack: true })
+        .pipe(Effect.flip);
+      expect(stale._tag).toBe("PullRequestForgeError");
+      expect(linked).toBe(false);
+      expect(actions).toEqual([]);
+      yield* harness.call("pull_request_merge", { expectedHeadSha: "new", stack: true });
+      expect(linked).toBe(true);
+      expect(actions).toMatchObject([
+        {
+          number: 42,
+          action: "merge",
+          stackNumber: 3,
+          expectedStackHeads: [
+            { number: 41, headSha: "old" },
+            { number: 42, headSha: "new" },
+          ],
+        },
+      ]);
+    }),
+  );
+
+  it.effect("uses a plain merge when the host lands all underlying layers itself", () =>
+    Effect.gen(function* () {
+      const actions: PullRequestActionInput[] = [];
+      const harness = yield* makeHarness({
+        thread: branchThread,
+        pullRequests: {
+          mergeLandsStack: () => Effect.succeed(true),
+          runAction: (input) => Effect.sync(() => void actions.push(input)),
+          summary: () => Effect.succeed({ state: "merged" } as never),
+        },
+      });
+      yield* harness.call("pull_request_merge", { expectedHeadSha: "new", stack: true });
+      expect(actions).toMatchObject([{ number: 42, action: "merge", expectedHeadSha: "new" }]);
+      expect(actions[0]).not.toHaveProperty("stackNumber");
+    }),
+  );
+
   it.effect("a stack merge pins every open layer up to the PR", () =>
     Effect.gen(function* () {
       const actions: Array<PullRequestActionInput> = [];
@@ -1215,6 +1356,7 @@ describe("source control tools", () => {
       const harness = yield* makeHarness({
         thread: branchThread,
         pullRequests: {
+          mergeLandsStack: () => Effect.succeed(false),
           stack: (_input, options) =>
             options?.bypassCache !== true
               ? Effect.die("a merge must not pin heads from the cache")

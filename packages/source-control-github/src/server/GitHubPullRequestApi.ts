@@ -10,6 +10,12 @@ import {
 import { removeAgentCredits } from "@renaissancemind/source-control-core/server/mergeMessage";
 import { KnownWorkflowRuns, makeChecksRevalidator } from "./gitHubConditionalChecks.ts";
 import { runGitHubStackAction, type GitHubStackActionError } from "./githubStackActions.ts";
+import {
+  linkGitHubPullRequestStack,
+  type GitHubStackBranchedError,
+  type GitHubStackChainError,
+  type GitHubStackTooTallError,
+} from "./githubStackLink.ts";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
@@ -323,6 +329,9 @@ export class GitHubBranchDeletionRefusedError extends Schema.TaggedError<GitHubB
 export type GitHubPullRequestApiError =
   | GitHubBranchDeletionRefusedError
   | GitHubStackActionError
+  | GitHubStackBranchedError
+  | GitHubStackChainError
+  | GitHubStackTooTallError
   | GitHubRequestPolicy.GitHubApiError
   | GitHubPullRequestReadError
   | GitHubDiffCursorError
@@ -621,6 +630,13 @@ export class GitHubPullRequestApi extends Context.Service<
     readonly getPullRequestStack: (input: {
       readonly cwd: string;
       readonly includeDetails?: boolean;
+      readonly repository: string;
+      readonly host: string;
+      readonly number: number;
+    }) => Effect.Effect<GitHubPullRequestStack | null, GitHubPullRequestApiError>;
+
+    /** Null when nothing open sits below it to stack on, or the host has no stacks. */
+    readonly linkPullRequestStack: (input: {
       readonly repository: string;
       readonly host: string;
       readonly number: number;
@@ -2307,6 +2323,10 @@ export const make = Effect.gen(function* () {
         }),
       );
     }),
+
+    linkPullRequestStack: Effect.fn("GitHubPullRequestApi.linkPullRequestStack")((input) =>
+      linkGitHubPullRequestStack(input).pipe(Effect.provideService(GitHubRest.GitHubRest, api)),
+    ),
 
     getPullRequestArtifacts: Effect.fn("GitHubPullRequestApi.getPullRequestArtifacts")(
       function* (input) {

@@ -634,6 +634,14 @@ const CreatePullRequestOutcome = {
   created: Schema.Boolean.annotate({
     description: "False when the branch already had an open PR.",
   }),
+  stack: Schema.optional(
+    Schema.Struct({
+      number: Schema.Int,
+      url: Schema.String,
+      /** Bottom to top. */
+      numbers: Schema.Array(Schema.Int),
+    }),
+  ),
   next: Schema.optional(Schema.String),
 };
 export const CreatePullRequestResult = Schema.Union([
@@ -735,6 +743,9 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
         "Visible to writers only; the branch never reaches origin. Fails on a host without private PRs.",
     }),
     labels: Schema.optional(UpdateNames),
+    stack: Schema.optional(Schema.Boolean).annotate({
+      description: "true joins the open PRs below it in a native stack. Default off.",
+    }),
   }),
   success: CreatePullRequestResult,
   failure: PullRequestToolError,
