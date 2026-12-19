@@ -430,6 +430,11 @@ model, and reasoning level shown in the thread's composer, including for its fir
 reply. Change them for an individual side chat in its composer. Later changes to the
 parent do not change existing side chats.
 
+Side chats stay in their original project. To continue in another project, choose
+**Fork from this response** under a reply or type `/fork` for the last completed
+reply, then move the new thread. On web and desktop, **Context from** links back
+to the thread that supplied the side chat’s context.
+
 To use what you learned, choose **Add to chat** at the top of the side chat, or type
 `@` and a word from its title in the thread's composer. The thread's message gets a
 link to the side chat, and the agent reads as much of it as it needs. This works

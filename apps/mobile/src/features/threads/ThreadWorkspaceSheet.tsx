@@ -70,7 +70,7 @@ export function MissingWorkspaceCard({
               )
             }
           />
-          {scratchAvailable ? (
+          {scratchAvailable && thread.lineage.sideChat !== true ? (
             <Button label={gt("Continue without project")} onPress={() => open("scratch")} />
           ) : null}
         </View>

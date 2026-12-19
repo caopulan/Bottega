@@ -82,6 +82,9 @@ describe("workspace moves", () => {
   });
 
   it("keeps archived, deleted, delegated child and transferred threads out of the picker", () => {
+    expect(availability({ lineage: { ...v2ThreadShell.lineage, sideChat: true } })).toBe(
+      "unavailable",
+    );
     expect(availability({ archivedAt: v2Now })).toBe("unavailable");
     expect(availability({ deletedAt: v2Now })).toBe("unavailable");
     expect(availability({ id: ThreadId.make("bot-home:writer") })).toBe("unavailable");

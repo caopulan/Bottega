@@ -163,6 +163,7 @@ export function threadWorkspaceMoveAvailability({
     source.deletedAt !== null ||
     source.archivedAt !== null ||
     isBotExecutionThread(source.id) ||
+    source.lineage.sideChat === true ||
     source.lineage.relationshipToParent === "subagent" ||
     source.handoff?.state === "pending" ||
     source.handoff?.state === "departing" ||

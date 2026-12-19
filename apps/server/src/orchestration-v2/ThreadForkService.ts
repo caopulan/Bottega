@@ -9,6 +9,7 @@ import {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
+  sideChatContextThreadId,
   ThreadId,
 } from "@renaissancemind/contracts";
 import * as Context from "effect/Context";
@@ -107,6 +108,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         handoff: _handoff,
         ...inherited
       } = input.sourceProjection.thread;
+      const contextThreadId = input.sideChat ? null : sideChatContextThreadId(sourceLineage);
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
         // PR context follows the conversation; watching remains the source thread's responsibility.
@@ -124,7 +126,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         lineage: {
           parentThreadId: input.sourceProjection.thread.id,
           relationshipToParent: "fork",
-          rootThreadId: input.sourceProjection.thread.lineage.rootThreadId,
+          rootThreadId: sourceLineage.rootThreadId,
+          ...(contextThreadId === null ? {} : { sideChatContextThreadId: contextThreadId }),
           ...(input.sideChat ? { sideChat: true } : {}),
         },
         forkedFrom:

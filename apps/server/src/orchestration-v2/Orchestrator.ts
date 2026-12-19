@@ -5047,6 +5047,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return yield* reject("The thread's workspace changed. Try again.");
       }
+      if (thread.lineage.sideChat && command.projectId !== thread.projectId) {
+        return yield* reject("Side chats cannot change projects.");
+      }
       if (!sibling && isBotExecutionThread(thread.id)) {
         return yield* reject("Bot conversations stay in their owning workspace.");
       }
@@ -6371,6 +6374,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     const thread = projection.thread;
     if (thread.deletedAt !== null) return yield* reject("is deleted.");
+    if (thread.lineage.sideChat) return yield* reject("is a side chat and cannot change projects.");
     if (
       isBotExecutionThread(thread.id) ||
       (thread.handoff !== undefined && thread.handoff.state !== "failed")
