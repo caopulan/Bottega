@@ -608,6 +608,7 @@ function ThreadRouteContent(
   const { onReconnectEnvironment } = useRemoteConnections();
   const {
     selectedThread,
+    selectedThreadListed,
     selectedThreadCreation,
     selectedThreadDetailRef,
     selectedThreadProject,
@@ -1463,6 +1464,9 @@ function ThreadRouteContent(
           header={
             props.inspectorPresentation ? null : (
               <ThreadHeader
+                {...(selectedThreadListed && selectedThreadCreation === null
+                  ? { thread: selectedThread }
+                  : {})}
                 title={selectedThread.title}
                 subtitle={threadStatusLabel ?? headerSubtitle}
                 interactiveTitle={

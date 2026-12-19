@@ -10,6 +10,8 @@ import { shellEnvironment } from "../../state/shell";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 
+import type { EnvironmentThreadShell } from "@renaissancemind/client-runtime/state/shell";
+import { ThreadTitleMenu } from "./ThreadTitleMenu";
 import { ConversationAppBar } from "./ConversationAppBar";
 import type {
   AppBarAction,
@@ -31,6 +33,7 @@ import {
 export function ThreadHeader(
   props: {
     readonly title: string;
+    readonly thread?: EnvironmentThreadShell;
     readonly subtitle?: string;
     readonly interactiveTitle?: AppBarProps["interactiveTitle"];
     readonly extraActions?: readonly AppBarAction[];
@@ -170,7 +173,19 @@ export function ThreadHeader(
     <ConversationAppBar
       title={props.title}
       subtitle={props.subtitle}
-      interactiveTitle={props.interactiveTitle}
+      interactiveTitle={
+        canOperate &&
+        serverConfig &&
+        props.thread &&
+        props.interactiveTitle &&
+        props.thread.environmentId === environmentId ? (
+          <ThreadTitleMenu thread={props.thread} presets={serverConfig.settings.snoozePresets}>
+            {props.interactiveTitle}
+          </ThreadTitleMenu>
+        ) : (
+          props.interactiveTitle
+        )
+      }
       actions={actions}
       menus={menus}
       draft={props.draft}

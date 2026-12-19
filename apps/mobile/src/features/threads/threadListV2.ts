@@ -10,6 +10,8 @@ export {
   resolveSidebarRowStatus as resolveThreadListV2RowStatus,
 } from "@renaissancemind/client-runtime/state/sidebar-presentation";
 import { msg } from "gt-react-native";
+import { threadHandoffClosesComposer } from "@renaissancemind/client-runtime/state/peerLinks";
+import { threadLimitRecoveryOwnsSnooze } from "@renaissancemind/client-runtime/state/thread-execution";
 import {
   canSnooze,
   effectiveSnoozed,
@@ -47,6 +49,7 @@ import {
 } from "@renaissancemind/client-runtime/state/thread-sort";
 import {
   isListedThreadLineage,
+  isProviderNativeSubagentThread,
   type EnvironmentId,
   type ProjectId,
 } from "@renaissancemind/contracts";
@@ -151,6 +154,28 @@ export function resolveThreadListV2SnoozeMenuSelection(input: {
     resolve: m,
   });
   return preset ? { _tag: "selected", preset } : { _tag: "expired" };
+}
+
+export function threadTitleActions(thread: EnvironmentThreadShell, now: string) {
+  if (
+    thread.archivedAt !== null ||
+    thread.deletedAt != null ||
+    !isListedThreadLineage(thread.lineage) ||
+    isProviderNativeSubagentThread(thread.source) ||
+    threadHandoffClosesComposer(thread.handoff)
+  )
+    return null;
+  const snoozed = effectiveSnoozed(thread, { now });
+  if (snoozed && threadLimitRecoveryOwnsSnooze(thread)) return null;
+  return {
+    pin: thread.pinnedAt == null ? "pinThread" : "unpinThread",
+    primary: snoozed
+      ? "unsnoozeThread"
+      : thread.settledOverride === "settled"
+        ? "unsettleThread"
+        : "settleThread",
+    snooze: !snoozed && canSnooze(thread, { now }),
+  } as const;
 }
 
 export function resolveThreadListV2SwipeActions(input: {

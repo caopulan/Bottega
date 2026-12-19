@@ -65,6 +65,7 @@ import {
   threadListV2ListItemsAreEqual,
   threadListV2RowAccessibilityLabel,
   threadHasUnseenCompletion,
+  threadTitleActions,
   type ThreadListV2ListItem,
 } from "./threadListV2";
 
@@ -81,6 +82,83 @@ function makeThread(
 }
 
 const NOW = "2026-06-02T00:00:00.000Z";
+
+describe("threadTitleActions", () => {
+  const thread = makeThreadShellFixture({ id: ThreadId.make("title"), title: "Release" });
+  const resetAt = "2026-06-03T00:00:00.000Z";
+
+  it("exposes the current pin and settlement actions and recomputes snooze at wake time", () => {
+    expect(threadTitleActions(thread, NOW)).toEqual({
+      pin: "pinThread",
+      primary: "settleThread",
+      snooze: true,
+    });
+    expect(threadTitleActions({ ...thread, pinnedAt: NOW }, NOW)?.pin).toBe("unpinThread");
+    expect(threadTitleActions({ ...thread, settledOverride: "settled" }, NOW)?.primary).toBe(
+      "unsettleThread",
+    );
+    const snoozed = { ...thread, snoozedAt: NOW, snoozedUntil: resetAt };
+    expect(threadTitleActions(snoozed, NOW)).toMatchObject({
+      primary: "unsnoozeThread",
+      snooze: false,
+    });
+    expect(threadTitleActions(snoozed, resetAt)?.snooze).toBe(true);
+    expect(threadTitleActions({ ...thread, hasPendingApprovals: true }, NOW)?.snooze).toBe(false);
+  });
+
+  it("does not offer pinning on unlisted children, archived threads or a handoff source", () => {
+    expect(threadTitleActions({ ...thread, archivedAt: NOW }, NOW)).toBeNull();
+    expect(
+      threadTitleActions({ ...thread, lineage: { ...thread.lineage, sideChat: true } }, NOW),
+    ).toBeNull();
+    expect(
+      threadTitleActions(
+        { ...thread, lineage: { ...thread.lineage, relationshipToParent: "subagent" } },
+        NOW,
+      ),
+    ).toBeNull();
+    expect(
+      threadTitleActions(
+        {
+          ...thread,
+          handoff: { state: "departing", handoffId: "move", environmentId, label: "Desktop" },
+        },
+        NOW,
+      ),
+    ).toBeNull();
+  });
+
+  it("leaves a usage-limit recovery snooze under its own controls", () => {
+    const runId = RunId.make("limited");
+    const limited = makeThreadShellFixture({
+      snoozedAt: NOW,
+      snoozedUntil: resetAt,
+      limitRecovery: { runId, resetAt, snooze: true, autoResume: true },
+      latestRun: {
+        runId,
+        status: "failed",
+        requestedAt: NOW,
+        startedAt: NOW,
+        completedAt: NOW,
+        assistantMessageId: null,
+      },
+      runtime: {
+        status: "failed",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: "Limit",
+        lastErrorClass: "usage_limit",
+        usageLimitResetAt: resetAt,
+        updatedAt: NOW,
+      },
+    });
+    expect(threadTitleActions(limited, NOW)).toBeNull();
+    expect(threadTitleActions({ ...limited, limitRecovery: null }, NOW)?.primary).toBe(
+      "unsnoozeThread",
+    );
+  });
+});
 
 describe("resolveThreadListV2SnoozeMenuSelection", () => {
   it("recomputes the environment's presets instead of using old timestamps", () => {

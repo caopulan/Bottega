@@ -109,6 +109,8 @@ to resume sending. You can also choose a different workspace.
 ## Pin and reorder threads
 
 Pin a thread from its menu to keep it above your active work.
+On mobile, tap the title of an open thread to pin or unpin it, settle or un-settle it,
+or choose when a snoozed thread should return. **Wake thread** brings it back immediately.
 
 On web and desktop, unpinning, settling, snoozing, and archiving a thread each show
 a notification with **Undo** for five seconds. Undo restores the thread's previous
