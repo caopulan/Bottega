@@ -430,6 +430,9 @@ it.effect.each(forkCases)(
       assert.equal(target.contextTransfers[0]?.resolution?.strategy, "portable_context");
       assert.lengthOf(target.contextHandoffs, 1);
       const handoff = target.contextHandoffs[0]!;
+      const coverage = handoff.history?.coverage ?? "";
+      assert.include(coverage, `bottega_thread_read({threadId:"${targetThreadId}"`);
+      assert.notInclude(coverage, `threadId:"${sourceThreadId}"`);
       const history = handoff.history?.messages.map((message) => message.text).join("\n") ?? "";
       assert.include(`${handoff.summaryText}\n${history}`, "GRANDPARENT_MARKER");
       assert.notInclude(`${handoff.summaryText}\n${history}`, "SOURCE_ROLLED_BACK_MARKER");

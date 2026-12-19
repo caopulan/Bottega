@@ -1237,10 +1237,16 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         key: "inherited",
         ordinal: 1,
       });
-      const fork = (sourceThreadId: ThreadId, runId: RunId, targetThreadId: ThreadId) =>
+      const fork = (
+        sourceThreadId: ThreadId,
+        runId: RunId,
+        targetThreadId: ThreadId,
+        sideChat = false,
+      ) =>
         orchestrator.dispatch({
           type: "thread.fork",
           commandId: CommandId.make(`html-fork:${targetThreadId}`),
+          sideChat,
           sourceThreadId,
           targetThreadId,
           sourcePoint: { type: "run", runId },
@@ -1279,6 +1285,22 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
       yield* deleteThread(forkThreadId);
       yield* deleteThread(sourceThreadId);
       assert.deepEqual(yield* pagesOnDisk, [true, true, false]);
+
+      // `first` still shows the deleted source's inherited response, but nothing shows its later one.
+      yield* fork(sourceThreadId, inherited.runId, ThreadId.make("html-fork-of-inherited"));
+      const sideOfDeleted = yield* fork(
+        sourceThreadId,
+        inherited.runId,
+        ThreadId.make("html-side-of-deleted"),
+        true,
+      ).pipe(Effect.flip);
+      assert.include(String("cause" in sideOfDeleted && sideOfDeleted.cause), "was deleted");
+      const forkOfUnshown = yield* fork(
+        sourceThreadId,
+        later.runId,
+        ThreadId.make("html-fork-of-unshown"),
+      ).pipe(Effect.flip);
+      assert.include(String("cause" in forkOfUnshown && forkOfUnshown.cause), "was deleted");
 
       // `first`'s delete pauses after reading what to free. A fork of it and the project delete,
       // which reaches `second`, must each wait on a lock it holds rather than decide on the same
