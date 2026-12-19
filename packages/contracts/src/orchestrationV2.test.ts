@@ -523,6 +523,35 @@ describe("thread open stats", () => {
   });
 });
 
+it("retains optional file operations in stored and live items", () => {
+  const file = {
+    id: "file",
+    threadId: "parent",
+    runId: null,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 1,
+    status: "completed",
+    title: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: "2026-09-09T00:00:00.000Z",
+    type: "file_change",
+    fileName: "example.ts",
+  };
+  const wire = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2TurnItem));
+  for (const value of [file, { ...file, operation: "create" }, { ...file, operation: "delete" }]) {
+    const item = decodeOrchestrationV2TurnItemJson(value);
+    for (const encoded of [encodeOrchestrationV2TurnItemJson(item), wire(item)]) {
+      expect(encoded).toMatchObject(value);
+      expect(decodeOrchestrationV2TurnItemJson(encoded)).toEqual(item);
+    }
+  }
+});
+
 describe("background work kinds from older or newer servers", () => {
   const storedNotification = (source: unknown) => ({
     id: "notification",
