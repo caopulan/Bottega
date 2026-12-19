@@ -1449,6 +1449,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       onThreadActivate={onThreadActivate}
     />
   );
+  const discardDraftButton = hasUnsentDraft ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt("Discard draft")}
+            onClick={handleDiscardDraftClick}
+            onPointerDown={handleActionPointerDown}
+            className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+          />
+        }
+      >
+        <XIcon className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipPopup side="top">
+        <T>Discard draft</T>
+      </TooltipPopup>
+    </Tooltip>
+  ) : null;
   const draftIndicator = hasUnsentDraft ? (
     <Tooltip>
       <TooltipTrigger
@@ -1617,12 +1637,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     const inFolder = variant === "folder" || multiline;
     const compact = variant === "compact";
     const folderSnooze = inFolder && variantAction === "settle" && showSnoozeButton;
+    const hasMultipleActions = folderSnooze || hasUnsentDraft;
     const hasCompactHoverAction =
       variantAction === "unsnooze"
         ? props.snoozeSupported
         : variantAction === "unsettle"
           ? props.settlementSupported
-          : canSettleThread || folderSnooze;
+          : canSettleThread || hasMultipleActions;
     const showsInlineStatus = inFolder || compact;
     const row = (
       <li
@@ -1717,7 +1738,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     className={cn(
                       "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
                       !isWoke && hasCompactHoverAction && "group-any-hover/sidebar-row:opacity-0",
-                      folderSnooze &&
+                      hasMultipleActions &&
                         !isWoke &&
                         "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                       snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
@@ -1816,15 +1837,16 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         </TooltipPopup>
                       </Tooltip>
                     ) : null
-                  ) : canSettleThread || folderSnooze ? (
+                  ) : canSettleThread || hasMultipleActions ? (
                     <span
                       className={cn(
                         "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                        (isWoke || folderSnooze) && "group-any-hover/sidebar-row:static",
-                        folderSnooze && "has-[:focus-visible]:static",
+                        (isWoke || hasMultipleActions) && "group-any-hover/sidebar-row:static",
+                        hasMultipleActions && "has-[:focus-visible]:static",
                         snoozeMenuOpen && "pointer-events-auto static opacity-100",
                       )}
                     >
+                      {discardDraftButton}
                       {folderSnooze ? (
                         <SnoozeMenuButton
                           open={snoozeMenuOpen}
@@ -2038,25 +2060,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         snoozeMenuOpen && "pointer-events-auto static opacity-100",
                       )}
                     >
-                      {hasUnsentDraft ? (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <button
-                                type="button"
-                                aria-label={gt("Discard draft")}
-                                onClick={handleDiscardDraftClick}
-                                className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                              />
-                            }
-                          >
-                            <XIcon className="size-3.5" />
-                          </TooltipTrigger>
-                          <TooltipPopup side="top">
-                            <T>Discard draft</T>
-                          </TooltipPopup>
-                        </Tooltip>
-                      ) : null}
+                      {discardDraftButton}
                       {showSnoozeButton ? (
                         <SnoozeMenuButton
                           open={snoozeMenuOpen}

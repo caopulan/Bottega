@@ -48,6 +48,32 @@ export const holdImageCompression = (browser: Browser) =>
       }
     };
 
+    // Chromium resizes images in a worker. Hold those requests at dispatch, and the
+    // main-thread fallback at decode, so both paths exercise the real encoder.
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (
+      message,
+      options?: Transferable[] | StructuredSerializeOptions,
+    ) {
+      const send = () => Reflect.apply(post, this, [message, options]);
+      if (message?.task?.kind !== "fit" || !(message.task.file instanceof Blob)) {
+        send();
+        return;
+      }
+      hold.inFlight++;
+      const done = (event: MessageEvent | ErrorEvent) => {
+        if (event instanceof MessageEvent && event.data?.id !== message.id) return;
+        this.removeEventListener("message", done);
+        this.removeEventListener("error", done);
+        hold.inFlight--;
+        if (event instanceof MessageEvent && !event.data?.failed) hold.compressionDecodes++;
+      };
+      this.addEventListener("message", done);
+      this.addEventListener("error", done);
+      if (hold.released) send();
+      else hold.held.push(send);
+    };
+
     const decode = window.createImageBitmap.bind(window);
     window.createImageBitmap = ((source: ImageBitmapSource, ...rest: [ImageBitmapOptions?]) =>
       track(async () => {

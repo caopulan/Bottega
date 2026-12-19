@@ -1,7 +1,7 @@
-import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 
+import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { cancelPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import {
   type ComposerThreadTarget,
@@ -55,9 +55,11 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
     failureTitle: m(msg("Failed to restore draft")),
     undo: async () => {
       const current = useComposerDraftStore.getState().draftsByThreadKey[key];
-      if (current && composerDraftHasUserContent(current)) {
-        releaseDiscardedDraft();
-        return AsyncResult.failure(Cause.fail(new Error(m(msg("The draft has new content.")))));
+      if (hasPendingKeys(key) || (current && composerDraftHasUserContent(current))) {
+        return {
+          _tag: "Refused" as const,
+          message: m(msg("The draft has new content.")),
+        };
       }
       useComposerDraftStore.setState((state) => {
         const logicalProjectDraftThreadKeyByLogicalProjectKey = {
