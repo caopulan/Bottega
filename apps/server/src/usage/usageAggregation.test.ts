@@ -254,6 +254,23 @@ describe("UsageAggregator", () => {
     ]);
   });
 
+  it("keeps reported costs separate from cache savings when only some rates are known", () => {
+    const reported = record({ model: "demo-unlisted", reportedCostUsd: 2 });
+    const mixed = aggregate([reported, { ...reported, rateModel: "claude-fable-5" }]);
+    expect(mixed.buckets).toHaveLength(1);
+    expect(mixed.buckets[0]).toMatchObject({
+      costUsd: 4,
+      unpricedRecords: 0,
+      pricedCachedInputTokens: 1000,
+      cacheSavingsUsd: expect.closeTo(0.009),
+    });
+    expect(aggregate([reported]).buckets[0]).toMatchObject({
+      costUsd: 2,
+      pricedCachedInputTokens: 0,
+      cacheSavingsUsd: 0,
+    });
+  });
+
   it("counts tokens but not cost for a model with no rate", () => {
     const result = aggregate([record({ model: "kimi-k3" })]);
 

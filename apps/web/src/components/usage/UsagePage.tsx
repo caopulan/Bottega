@@ -62,6 +62,7 @@ import {
   makeWindow,
 } from "@renaissancemind/shared/usageFormat";
 import {
+  formatCacheSavings,
   formatUsageContractMismatch,
   usageSourceMessages,
 } from "@renaissancemind/shared/usageFormatCopy";
@@ -920,7 +921,7 @@ function UsageOverview({
           <Metric
             loading={loadingPartial}
             label={gt("Cache savings")}
-            value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+            value={formatCacheSavings(merged.costQuality, m, locale)}
           />
         </dl>
       </section>

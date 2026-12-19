@@ -35,6 +35,7 @@ import {
   makeWindow,
 } from "@renaissancemind/shared/usageFormat";
 import {
+  formatCacheSavings,
   formatUsageContractMismatch,
   usageSourceMessages,
 } from "@renaissancemind/shared/usageFormatCopy";
@@ -737,6 +738,8 @@ function TotalsSection(props: {
 }) {
   const { merged } = props;
   const gt = useGT();
+  const locale = useLocale();
+  const m = useMessages();
   const activePeriods = (props.isPast24Hours ? merged.hourly : merged.daily).filter(
     (period) => period.totalTokens > 0,
   ).length;
@@ -760,9 +763,9 @@ function TotalsSection(props: {
         <MetricCell
           columns={props.columns}
           label={gt("Cache savings")}
-          value={formatUsd(merged.costQuality.cacheSavingsUsd)}
+          value={formatCacheSavings(merged.costQuality, m, locale)}
           detail={
-            merged.costUsd > 0
+            merged.costQuality.cacheSavingsStatus === "complete" && merged.costUsd > 0
               ? gt("{ratio}x the raw cost", {
                   ratio: (merged.costQuality.cacheSavingsUsd / merged.costUsd).toFixed(1),
                 })

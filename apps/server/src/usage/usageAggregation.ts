@@ -10,7 +10,7 @@ import type {
 } from "@renaissancemind/contracts";
 
 import { EMPTY_TOTALS, type UsageRecord } from "@renaissancemind/provider-core/server/usage";
-import { cacheSavingsUsd, lookupRate, priceUsage, type RateTable } from "./usagePricing.ts";
+import { lookupRate, priceUsageWithCacheSavings, type RateTable } from "./usagePricing.ts";
 
 // en-CA gives ISO-ordered parts in the requested zone; Date getters are host-local.
 function makeDayFormatter(timeZone: string): (timestampMs: number) => string | null {
@@ -56,6 +56,7 @@ interface MutableBucket {
   totals: { -readonly [K in keyof UsageTokenTotals]: number };
   costUsd: number;
   cacheSavingsUsd: number;
+  pricedCachedInputTokens: number;
   categoryCostUsd: UsageCategoryCost | null;
   fastCostUsd: number;
   ultrafastCostUsd: number;
@@ -321,7 +322,11 @@ export class UsageAggregator {
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord): void {
-    const priced = priceUsage(this.#options.rates, record, this.#options.priceOverrides);
+    const priced = priceUsageWithCacheSavings(
+      this.#options.rates,
+      record,
+      this.#options.priceOverrides,
+    );
 
     const totals = bucket.totals;
     totals.uncachedInputTokens += record.totals.uncachedInputTokens;
@@ -346,11 +351,10 @@ export class UsageAggregator {
     if (record.speed === "fast") bucket.fastCostUsd += priced.costUsd;
     if (record.speed === "ultrafast") bucket.ultrafastCostUsd += priced.costUsd;
     bucket.speedPremiumUsd += priced.speedPremiumUsd;
-    bucket.cacheSavingsUsd += cacheSavingsUsd(
-      this.#options.rates,
-      record,
-      this.#options.priceOverrides,
-    );
+    if (priced.cacheSavingsUsd !== null) {
+      bucket.cacheSavingsUsd += priced.cacheSavingsUsd;
+      bucket.pricedCachedInputTokens += record.totals.cachedInputTokens;
+    }
     bucket.records += 1;
     if (priced.costSource === "unpriced") {
       bucket.unpricedRecords += 1;
@@ -404,6 +408,7 @@ export class UsageAggregator {
         totals: { ...EMPTY_TOTALS },
         costUsd: 0,
         cacheSavingsUsd: 0,
+        pricedCachedInputTokens: 0,
         categoryCostUsd: null,
         fastCostUsd: 0,
         ultrafastCostUsd: 0,
@@ -445,6 +450,7 @@ export class UsageAggregator {
         totals: { ...bucket.totals },
         costUsd: bucket.costUsd,
         cacheSavingsUsd: bucket.cacheSavingsUsd,
+        pricedCachedInputTokens: bucket.pricedCachedInputTokens,
         ...(category === null
           ? {}
           : {

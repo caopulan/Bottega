@@ -15,6 +15,7 @@ import {
 } from "@renaissancemind/contracts";
 import { collectLimitAccounts, remainingPercent } from "@renaissancemind/shared/usageLimits";
 import { collectLimitNotices } from "@renaissancemind/shared/usageLimitsCopy";
+import { CacheSavings } from "@renaissancemind/shared/usageMerge";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -108,14 +109,18 @@ function limitsReport(snapshot: ServerConfigSnapshot, readAt: string) {
 }
 
 function usageReport(name: "tokens" | "cost", summary: UsageSummary) {
-  if (name === "cost")
+  if (name === "cost") {
+    const savings = new CacheSavings();
+    for (const bucket of summary.buckets) savings.add(bucket);
     return {
       ...summary,
       costKind: "api-equivalent",
       costUsd: summary.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
-      cacheSavingsUsd: summary.buckets.reduce((sum, bucket) => sum + bucket.cacheSavingsUsd, 0),
+      cacheSavingsUsd: savings.amount,
+      cacheSavingsStatus: savings.status,
       unpricedRecords: summary.buckets.reduce((sum, bucket) => sum + bucket.unpricedRecords, 0),
     };
+  }
   const totals = {
     uncachedInputTokens: 0,
     cachedInputTokens: 0,

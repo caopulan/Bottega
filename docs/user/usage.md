@@ -18,7 +18,7 @@ bottega usage cost --since 2026-09-01 --until 2026-09-26
 
 `limits` reads cached quotas, counts duplicate accounts once, and reports remaining percentages, reset times, and when each account was checked. HTTP quotas appear under `quotaSources`. Check `notices` for failed readings. The command never refreshes providers or spends reset credits.
 
-`tokens` and `cost` report daily totals by model. Each date defaults to today in UTC. Both dates are inclusive. Token totals count reasoning tokens once. Costs estimate what the same usage would cost at API rates. Check `unpricedRecords` for records with no known price.
+`tokens` and `cost` report daily totals by model. Each date defaults to today in UTC. Both dates are inclusive. Token totals count reasoning tokens once. Costs estimate what the same usage would cost at API rates. Check `unpricedRecords` for records with no known price. Before using `cacheSavingsUsd`, check whether `cacheSavingsStatus` is `complete`, `partial` or `unavailable`.
 
 ## Understand your usage
 
@@ -28,6 +28,10 @@ cost, split by token type and by speed. These estimates are not your subscriptio
 **Premium** is what Fast and Ultrafast requests cost above standard rates. Cost that cannot be
 split, such as a provider-reported cost for a model without public rates, shows as **Other**.
 Select a model under **Breakdown** to see its trend, cache hit rate, and cost per million tokens.
+
+**Cache savings** compare cached and full input prices. A provider can report a total charge even
+when those rates are missing. In that case, savings are **Unavailable**. A **partial** amount
+covers only cached input with known rates.
 
 Totals depend on the history available on each server. Grok turns without a saved completed-turn
 record are missing from the totals.
