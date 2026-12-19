@@ -89,6 +89,7 @@ import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import { applyClaudePromptEffortPrefix } from "@renaissancemind/shared/model";
+import { quoteGitPatchPath } from "@renaissancemind/shared/gitPatchPath";
 import { compareSemverVersions } from "@renaissancemind/shared/semver";
 import {
   CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER,
@@ -4438,7 +4439,22 @@ function claudeFileChangeText(output: ClaudeNativeToolOutput): string {
           newHeader: undefined,
           hunks: result.structuredPatch,
         };
-  return patch.hunks.length === 0 ? "" : formatPatch(patch, FILE_HEADERS_ONLY);
+  // Diff parsers read `new file mode` only after a `diff --git` line.
+  const header =
+    patch.oldFileName === "/dev/null"
+      ? `diff --git ${quoteGitPatchPath(`a/${result.filePath}`)} ${quoteGitPatchPath(`b/${result.filePath}`)}\nnew file mode 100644\n`
+      : "";
+  return patch.hunks.length === 0
+    ? ""
+    : header +
+        formatPatch(
+          {
+            ...patch,
+            oldFileName: quoteGitPatchPath(patch.oldFileName),
+            newFileName: quoteGitPatchPath(patch.newFileName),
+          },
+          FILE_HEADERS_ONLY,
+        );
 }
 
 function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
@@ -4459,6 +4475,19 @@ function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
     }
   }
   return claudeNativeToolOutputText(output);
+}
+
+// WebFetch's structured result carries the fetched summary in `result` beside HTTP metadata.
+function claudeWebFetchOutputText(output: ClaudeNativeToolOutput): string {
+  const value = claudeNativeToolOutputValue(output);
+  if (output.type !== "structured_tool_use_result" || typeof value !== "object" || value === null) {
+    return claudeNativeToolOutputText(output);
+  }
+  const result = Reflect.get(value, "result");
+  if (typeof result === "string") return result;
+  return output.fallbackValue === undefined
+    ? claudeNativeToolOutputText(output)
+    : claudeSubagentRawResultText({ type: "content_block", value: output.fallbackValue });
 }
 
 // Claude Code wraps a foreground Agent result in notes for the parent model, not the report: the
@@ -7888,7 +7917,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? claudeCommandOutputText(input.output)
               : itemType === "file_change"
                 ? claudeFileChangeText(input.output)
-                : claudeNativeToolOutputText(input.output);
+                : input.classification.normalizedName === "webfetch"
+                  ? claudeWebFetchOutputText(input.output)
+                  : claudeNativeToolOutputText(input.output);
           const turnItem: OrchestrationV2TurnItem =
             itemType === "command_execution"
               ? {

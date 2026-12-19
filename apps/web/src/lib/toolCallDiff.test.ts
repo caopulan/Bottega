@@ -41,6 +41,30 @@ describe("toolCallDiff", () => {
     }
   });
 
+  it("keeps both paths of a recorded rename relative to the workspace", () => {
+    const diffStr = [
+      'diff --git "a//w/before.ts" "b//w/after.ts"',
+      "similarity index 0%",
+      "rename from /w/before.ts",
+      "rename to /w/after.ts",
+      '--- "a//w/before.ts"',
+      '+++ "b//w/after.ts"',
+      "@@ -1 +1 @@",
+      "-old",
+      "+new",
+      "",
+    ].join("\n");
+    const { patch } = toolCallDiff({ fileName: "/w/before.ts", diffStr }, "/w");
+    expect(patch).not.toContain("/w/");
+    const rendered = getRenderablePatch(patch);
+    if (rendered?.kind !== "files") throw new Error("Expected a file diff");
+    expect(rendered.files[0]).toMatchObject({
+      name: "after.ts",
+      prevName: "before.ts",
+      type: "rename-changed",
+    });
+  });
+
   it("renders added and deleted file contents as a file diff", () => {
     for (const operation of ["add", "delete"]) {
       for (const [content, ending] of [
@@ -68,6 +92,7 @@ describe("toolCallDiff", () => {
         if (rendered?.kind !== "files") throw new Error("Expected a file diff");
         expect(resolveFileDiffPath(rendered.files[0]!)).toBe("file with spaces.ts");
         const file = rendered.files[0]!;
+        expect(file.type).toBe(operation === "add" ? "new" : "deleted");
         const lines = content.split("\n").length;
         expect(file.additionLines).toHaveLength(operation === "add" ? lines : 0);
         expect(file.deletionLines).toHaveLength(operation === "delete" ? lines : 0);
@@ -179,6 +204,19 @@ describe("toolCallDiff", () => {
     expect(
       paths(toolCallDiff({ fileName: `${root}/a.ts`, diffStr: twoFiles }, root).patch),
     ).toEqual(["a.ts", `backup${root}/b.ts`]);
+    // ACP joins files with an empty line, not `diff --git`.
+    const acp = `--- ${root}/a.ts\n+++ ${root}/a.ts\n${hunk}\n--- ${root}/b.ts\n+++ ${root}/b.ts\n${hunk}`;
+    expect(paths(toolCallDiff({ fileName: `${root}/a.ts`, diffStr: acp }, root).patch)).toEqual([
+      "a.ts",
+      "b.ts",
+    ]);
+    // Windows line endings: the same headers change, and every line keeps its CRLF.
+    for (const diffStr of [twoFiles, acp]) {
+      const crlf = (text: string | undefined) => text?.replaceAll("\n", "\r\n");
+      expect(toolCallDiff({ fileName: `${root}/a.ts`, diffStr: crlf(diffStr)! }, root).patch).toBe(
+        crlf(toolCallDiff({ fileName: `${root}/a.ts`, diffStr }, root).patch),
+      );
+    }
     // Only where a name starts: a quoted name with a space before the root.
     expect(
       paths(toolCallDiff({ fileName: `${root}/docs ${root}/a.md`, diffStr: hunk }, root).patch),

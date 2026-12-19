@@ -385,6 +385,7 @@ describe("acpToolCallDiffPatch", () => {
         ]),
         [
           'diff --git "a//repo/a.ts" "b//repo/a.ts"',
+          operation === "add" ? "new file mode 100644" : "deleted file mode 100644",
           operation === "add" ? "--- /dev/null" : '--- "a//repo/a.ts"',
           operation === "delete" ? "+++ /dev/null" : '+++ "b//repo/a.ts"',
           text,
@@ -398,11 +399,14 @@ describe("acpToolCallDiffPatch", () => {
         { type: "diff", path: "/repo/same.ts", oldText: "x\n", newText: "x\n" },
       ]),
       [
+        'diff --git "a//repo/new.txt" "b//repo/new.txt"',
+        "new file mode 100644",
         "--- /dev/null",
         "+++ /repo/new.txt",
         "@@ -0,0 +1,1 @@",
         "+hello",
         "",
+        'diff --git "a//repo/a.ts" "b//repo/a.ts"',
         "--- /repo/a.ts",
         "+++ /repo/a.ts",
         "@@ -1,3 +1,3 @@",
@@ -464,6 +468,7 @@ describe("acpToolCallDiffPatch", () => {
       ]),
       [
         'diff --git "a//repo/new.txt" "b//repo/new.txt"',
+        "new file mode 100644",
         "--- /dev/null",
         "+++ /repo/new.txt",
         "@@ -0,0 +1,1 @@",
@@ -5444,6 +5449,11 @@ describe("AcpAdapterV2", () => {
         ),
         { input: "cat probe.txt", output: "after\n" },
       );
+      const commands = items.flatMap((item) =>
+        item.type === "command_execution" ? [[item.input, item.output]] : [],
+      );
+      assert.deepInclude(commands, ["npm test", "compiled 3 files\nerror on line 2\n"]);
+      assert.deepInclude(commands, ["false", "permission denied"]);
       assert.isTrue(
         items.some((item) => item.title === "Action required" && item.status === "waiting"),
       );
@@ -5558,6 +5568,10 @@ describe("AcpAdapterV2", () => {
         patterns: ["streamed citations"],
         results: [{ url: "https://example.com/streamed_(detail)" }],
       });
+      assert.equal(
+        webItem("grok-web-fetch", "completed")?.title,
+        "Fetch: https://bottega.renaissancemind.ai",
+      );
       assert.deepEqual(webItem("grok-web-fetch", "completed")?.results, [
         { url: "https://bottega.renaissancemind.ai", snippet: "Bottega page" },
       ]);

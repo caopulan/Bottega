@@ -14956,6 +14956,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const { harness } = yield* startApprovalTurn("file-change-multi-path", [
           fileChange("started", nativeTurnId, "patch-a", [renameC, deleteE, addA]),
           fileChange("completed", nativeTurnId, "patch-a", [renameC, deleteE, addA]),
+          fileChange("started", nativeTurnId, "moved", [renameC]),
+          fileChange("completed", nativeTurnId, "moved", [renameC]),
+          fileChange("started", nativeTurnId, "empty", [
+            { ...addA, diff: "" },
+            { ...deleteE, diff: "" },
+          ]),
+          fileChange("completed", nativeTurnId, "empty", [
+            { ...addA, diff: "" },
+            { ...deleteE, diff: "" },
+          ]),
           turnCompleted(nativeTurnId),
         ]);
         yield* harness.firstTerminal;
@@ -14965,8 +14975,24 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ? [event.turnItem]
             : [],
         );
-        assert.lengthOf(fileChanges, 1);
+        assert.lengthOf(fileChanges, 3);
         assert.equal(fileChanges[0]?.fileName, "/w/c.ts");
+        assert.equal(
+          fileChanges[1]?.diffStr,
+          [
+            'diff --git "a//w/c.ts" "b//w/d.ts"',
+            "similarity index 0%",
+            "rename from /w/c.ts",
+            "rename to /w/d.ts",
+            '--- "a//w/c.ts"',
+            '+++ "b//w/d.ts"',
+            "@@",
+            "",
+          ].join("\n"),
+        );
+        assert.notInclude(fileChanges[2]?.diffStr ?? "", "@@");
+        assert.include(fileChanges[2]?.diffStr ?? "", "new file mode 100644");
+        assert.include(fileChanges[2]?.diffStr ?? "", "deleted file mode 100644");
         assert.deepEqual(fileChanges[0]?.changes, [
           { operation: "update", path: "/w/d.ts", oldPath: "/w/c.ts" },
           { operation: "delete", path: "/w/e.ts" },
@@ -14976,16 +15002,21 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           fileChanges[0]?.diffStr,
           [
             'diff --git "a//w/c.ts" "b//w/d.ts"',
+            "similarity index 0%",
+            "rename from /w/c.ts",
+            "rename to /w/d.ts",
             '--- "a//w/c.ts"',
             '+++ "b//w/d.ts"',
             "@@",
             'diff --git "a//w/e.ts" "b//w/e.ts"',
+            "deleted file mode 100644",
             '--- "a//w/e.ts"',
             "+++ /dev/null",
             "@@ -1,1 +0,0 @@",
             "-gone",
             "\\ No newline at end of file",
             'diff --git "a//w/a.ts" "b//w/a.ts"',
+            "new file mode 100644",
             "--- /dev/null",
             '+++ "b//w/a.ts"',
             "@@ -0,0 +1,1 @@",
@@ -14994,6 +15025,54 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "",
           ].join("\n"),
         );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
+    it.effect("C-quotes a control character in a multi-file patch path", () =>
+      Effect.gen(function* () {
+        const changes: Array<FileUpdateChange> = [
+          { path: "/w/odd\u0007name.txt", kind: { type: "add" }, diff: "hello\n" },
+          { path: "/w/z-normal.txt", kind: { type: "add" }, diff: "hello\n" },
+        ];
+        const { harness } = yield* startApprovalTurn("file-change-multi-control", [
+          fileChange("started", nativeTurnId, "patch-a", changes),
+          fileChange("completed", nativeTurnId, "patch-a", changes),
+          turnCompleted(nativeTurnId),
+        ]);
+        yield* harness.firstTerminal;
+
+        const diffStrs = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "file_change"
+            ? [event.turnItem.diffStr]
+            : [],
+        );
+        assert.deepEqual(diffStrs, [
+          [
+            'diff --git "a//w/odd\\aname.txt" "b//w/odd\\aname.txt"',
+            "new file mode 100644",
+            "--- /dev/null",
+            '+++ "b//w/odd\\aname.txt"',
+            "@@ -0,0 +1,1 @@",
+            "+hello",
+            'diff --git "a//w/z-normal.txt" "b//w/z-normal.txt"',
+            "new file mode 100644",
+            "--- /dev/null",
+            '+++ "b//w/z-normal.txt"',
+            "@@ -0,0 +1,1 @@",
+            "+hello",
+            "",
+          ].join("\n"),
+        ]);
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -15208,6 +15287,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.deepEqual(diffStrs, [
           [
             'diff --git "a//w/note.patch" "b//w/note.patch"',
+            "new file mode 100644",
             "--- /dev/null",
             '+++ "b//w/note.patch"',
             "@@ -0,0 +1,4 @@",
