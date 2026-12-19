@@ -88,9 +88,13 @@ Then add a second Codex instance in **Settings > Providers**:
 | Codex Work     | `~/.codex`      | Leave empty         |
 | Codex Personal | `~/.codex`      | `~/.codex_personal` |
 
-Both instances must use the same **CODEX_HOME path**. Bottega prepares the shared
-state in the shadow directory; do not populate it by copying your whole Codex
-home.
+Both instances must use the same **CODEX_HOME path**. Start with a fresh shadow
+directory and avoid copying your whole Codex home into it. Bottega prepares the
+directory and opens shared databases in place. If you set `CODEX_SQLITE_HOME`
+yourself, keep it consistent across accounts.
+
+On Windows without permission to create symbolic links, directories can still be
+shared but individual files such as `config.toml` may remain local to each account.
 
 The shadow account needs its own `auth.json` file. If Codex uses an OS credential
 store, configure file storage for this setup. See
