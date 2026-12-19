@@ -2,7 +2,7 @@ import { T, Var, msg, useGT, useMessages } from "gt-react";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@renaissancemind/client-runtime/state/subagentRuntime";
-import { use, type ReactNode } from "react";
+import { use, type ComponentProps, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@renaissancemind/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -175,25 +175,41 @@ export function V2LifecycleRow(props: {
   }
   if (item.type === "subagent") {
     return (
-      <SubagentTimelineLink
-        parentRef={scopeThreadRef(props.environmentId, item.threadId)}
-        subagentId={item.subagentId}
-        providerInstanceId={item.providerInstanceId}
-        origin={item.origin}
-        status={item.status}
-        driver={item.driver}
-        title={formatSubagentDisplayTitle(item.title ?? gt("Subagent"))}
-        result={item.result}
-        progress={item.progress}
-        startedAt={item.startedAt}
-        completedAt={item.completedAt}
-        threadId={item.childThreadId}
-        remote={item.remoteChild}
+      <SubagentTurnItemLink
+        item={item}
+        environmentId={props.environmentId}
         onOpenThread={props.onOpenThread}
       />
     );
   }
   return null;
+}
+
+export function SubagentTurnItemLink(props: {
+  item: Extract<OrchestrationV2TurnItem, { type: "subagent" }>;
+  environmentId: EnvironmentId;
+  onOpenThread: ComponentProps<typeof V2LifecycleRow>["onOpenThread"];
+}) {
+  const gt = useGT();
+  const { item } = props;
+  return (
+    <SubagentTimelineLink
+      parentRef={scopeThreadRef(props.environmentId, item.threadId)}
+      subagentId={item.subagentId}
+      providerInstanceId={item.providerInstanceId}
+      origin={item.origin}
+      status={item.status}
+      driver={item.driver}
+      title={formatSubagentDisplayTitle(item.title ?? gt("Subagent"))}
+      result={item.result}
+      progress={item.progress}
+      startedAt={item.startedAt}
+      completedAt={item.completedAt}
+      threadId={item.childThreadId}
+      remote={item.remoteChild}
+      onOpenThread={props.onOpenThread}
+    />
+  );
 }
 
 const STATUS_VISUALS: Record<

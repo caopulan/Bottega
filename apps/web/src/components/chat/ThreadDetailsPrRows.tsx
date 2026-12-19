@@ -1,7 +1,8 @@
-import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
+import { ThreadDetailsControl, ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import type {
   EnvironmentId,
   ScopedThreadRef,
+  OrchestrationV2PendingBackgroundTask,
   ThreadPullRequestLink,
   VcsStatusResult,
 } from "@renaissancemind/contracts";
@@ -11,7 +12,8 @@ import {
   resolveThreadPullRequestChains,
   threadPullRequestKeyOf,
 } from "@renaissancemind/client-runtime/thread-pull-requests";
-import { useMessages } from "gt-react";
+import { T, useMessages } from "gt-react";
+import { pullRequestWatchTaskId } from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
 import { useState, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 
 import { sourceControlClients } from "@renaissancemind/client-runtime/source-control-clients";
@@ -75,6 +77,65 @@ function ThreadDetailsPrLinkRow({
       composerTarget={composerTarget}
       {...(onActed ? { onActed } : {})}
     />
+  );
+}
+
+const WATCH_PREVIEW_LIMIT = 3;
+
+export function WatchedPullRequests({
+  threadRef,
+  watches,
+}: {
+  threadRef: ScopedThreadRef;
+  watches: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const thread = useQuietThreadShell(threadRef);
+  const m = useMessages();
+  const open = useOpenPrLink(threadRef);
+  const links = new Map(
+    (thread?.pullRequests ?? []).map((link) => [pullRequestWatchTaskId(link), link]),
+  );
+  return (
+    <section>
+      <h3 className="text-xs font-medium text-muted-foreground">
+        <T>Watched pull requests</T>
+      </h3>
+      {(expanded ? watches : watches.slice(0, WATCH_PREVIEW_LIMIT)).map((task) => {
+        const link = links.get(task.taskId);
+        const linked = link && linkedPullRequestSnapshotStatus(link);
+        const status = linked && prStatusIndicator(linked.pr, linked.sourceControlProvider, m);
+        return link ? (
+          <ThreadDetailsControl
+            key={task.taskId}
+            onClick={(event) => open(event, link.url)}
+            onAuxClick={(event) => open(event, link.url)}
+          >
+            {status && <status.Icon aria-hidden className={status.colorClass} />}
+            <span className="truncate text-xs">
+              {link.repository}#{link.number}
+            </span>
+            {link.snapshot?.title && (
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                {link.snapshot.title}
+              </span>
+            )}
+            {status && <span className="sr-only">{status.label}</span>}
+          </ThreadDetailsControl>
+        ) : (
+          <div key={task.taskId} className="py-1 text-xs wrap-anywhere">
+            {task.description}
+          </div>
+        );
+      })}
+      {watches.length > WATCH_PREVIEW_LIMIT ? (
+        <ThreadDetailsMoreButton
+          expanded={expanded}
+          remaining={watches.length - WATCH_PREVIEW_LIMIT}
+          onToggle={() => setExpanded(!expanded)}
+        />
+      ) : null}
+    </section>
   );
 }
 

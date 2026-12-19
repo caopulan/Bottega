@@ -5,21 +5,16 @@ import type {
 } from "@renaissancemind/contracts";
 import type { SideThreadOpenIntent } from "@renaissancemind/client-runtime/side-thread";
 import type { ThreadStructure } from "@renaissancemind/client-runtime/state/shell";
-import { backgroundWorkThreadStatus } from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
-import { T, useGT } from "gt-react";
-import { useState } from "react";
-
-import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
-
-import { Button, InlineButton } from "../ui/button";
+import { scopeThreadRef } from "@renaissancemind/client-runtime/environment";
 import {
-  Dialog,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  DialogTrigger,
-} from "../ui/dialog";
+  backgroundWorkThreadStatus,
+  isPullRequestWatchTask,
+} from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
+import { T, useGT } from "gt-react";
+import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import { InlineButton } from "../ui/button";
+import { SubagentTurnItemLink } from "./V2LifecycleRow";
+import { WatchedPullRequests } from "./ThreadDetailsPrRows";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 
@@ -50,81 +45,84 @@ export function BackgroundWorkDetails(props: {
         return kind.replaceAll("_", " ");
     }
   };
-  const [open, setOpen] = useState(false);
   const streamsOutput = useCommandOutputStreaming(props.environmentId);
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<InlineButton />}>
-        <T>Details</T>
-      </DialogTrigger>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>
-            <T>Background work</T>
-          </DialogTitle>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="space-y-5">
-            {props.tasks.map((task) => {
-              const item = props.turnItems.findLast((candidate) =>
-                task.itemId === undefined
-                  ? (candidate.nativeItemRef?.nativeId || candidate.id) === task.taskId
-                  : candidate.id === task.itemId,
-              );
-              const command =
-                task.command ?? (item?.type === "command_execution" ? item.input : undefined);
-              const description = task.description?.trim();
-              const title =
-                description && description !== command?.trim()
-                  ? description
-                  : command
-                    ? gt("Command", { $context: "title of a background shell command" })
-                    : kindLabel(task.kind);
-              const itemId =
-                task.itemId ?? (item?.type === "command_execution" ? item.id : undefined);
-              const childThreadId = task.kind === "subagent" ? task.childThreadId : undefined;
-              return (
-                <section key={task.taskId} className="space-y-2 text-sm">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="font-medium">{title}</h3>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {backgroundWorkThreadStatus([task]) === "waiting"
-                        ? gt("Waiting", { $context: "status of background work" })
-                        : gt("Running", { $context: "status of background work" })}
-                    </span>
-                  </div>
-                  {command ? (
-                    <div className="rounded-md border border-border bg-muted/20 p-3 font-mono text-xs whitespace-pre-wrap break-words">
-                      <ShellCommandBlock command={command} />
-                    </div>
-                  ) : null}
-                  {itemId && streamsOutput && item?.status === "running" ? (
-                    <div className="font-mono text-xs whitespace-pre-wrap break-words">
-                      <CommandOutputPanel
-                        environmentId={props.environmentId}
-                        threadId={task.sourceThreadId ?? item?.threadId ?? props.threadId}
-                        itemId={itemId}
-                      />
-                    </div>
-                  ) : null}
-                  {childThreadId ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      {...trigger((intent) => {
-                        setOpen(false);
-                        props.onOpenThread(childThreadId, undefined, intent);
-                      })}
-                    >
-                      <T>Open subagent</T>
-                    </Button>
-                  ) : null}
-                </section>
-              );
-            })}
+  const watches = props.tasks.filter(isPullRequestWatchTask);
+  const rows = props.tasks
+    .filter((task) => !isPullRequestWatchTask(task))
+    .map((task) => {
+      const nativeId = task.nativeItemId ?? task.taskId;
+      const item = props.turnItems.findLast((candidate) =>
+        task.itemId !== undefined
+          ? candidate.id === task.itemId
+          : candidate.id === nativeId ||
+            candidate.nativeItemRef?.nativeId === nativeId ||
+            (task.kind === "subagent" &&
+              candidate.type === "subagent" &&
+              candidate.subagentId === task.taskId),
+      );
+      const command = task.command ?? (item?.type === "command_execution" ? item.input : undefined);
+      const description = task.description?.trim();
+      const title =
+        description && description !== command?.trim()
+          ? description
+          : command
+            ? gt("Command", { $context: "title of a background shell command" })
+            : kindLabel(task.kind);
+      const status = (
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {backgroundWorkThreadStatus([task]) === "waiting"
+            ? gt("Waiting", { $context: "status of background work" })
+            : gt("Running", { $context: "status of background work" })}
+        </span>
+      );
+      if (task.kind === "subagent" && item?.type === "subagent") {
+        return (
+          <SubagentTurnItemLink
+            key={task.taskId}
+            item={item}
+            environmentId={props.environmentId}
+            onOpenThread={props.onOpenThread}
+          />
+        );
+      }
+      const childThreadId = task.kind === "subagent" ? task.childThreadId : undefined;
+      const output =
+        streamsOutput && item?.type === "command_execution" && item.status === "running" ? (
+          <CommandOutputPanel
+            environmentId={props.environmentId}
+            threadId={task.sourceThreadId ?? item.threadId}
+            itemId={item.id}
+            resizable="compact"
+          />
+        ) : null;
+      return (
+        <section key={task.taskId} className="space-y-1 text-xs">
+          <div className="flex items-baseline gap-2">
+            <h3 className="min-w-0 flex-1 font-medium wrap-anywhere">{title}</h3>
+            {status}
+            {childThreadId ? (
+              <InlineButton
+                {...trigger((intent) => props.onOpenThread(childThreadId, undefined, intent))}
+              >
+                <T>Open subagent</T>
+              </InlineButton>
+            ) : null}
           </div>
-        </DialogPanel>
-      </DialogPopup>
-    </Dialog>
+          {command || output ? (
+            <ShellCommandBlock command={command}>{output}</ShellCommandBlock>
+          ) : null}
+        </section>
+      );
+    });
+  return (
+    <div className="space-y-2 py-1">
+      {rows}
+      {watches.length > 0 ? (
+        <WatchedPullRequests
+          threadRef={scopeThreadRef(props.environmentId, props.threadId)}
+          watches={watches}
+        />
+      ) : null}
+    </div>
   );
 }

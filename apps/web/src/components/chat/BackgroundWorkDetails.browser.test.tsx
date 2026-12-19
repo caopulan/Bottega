@@ -13,6 +13,7 @@ vi.mock(import("./CommandOutputPanel"), () => ({
   CommandOutputPanel: () => <div>Command output stream</div>,
 }));
 
+import { ShellCommandBlock } from "./ShellCommandBlock";
 import { render } from "../../../test/render";
 import { backgroundWorkNowItem } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
@@ -81,7 +82,12 @@ it("opens full command details for short labels and keeps pending tasks current"
   );
   await using screen = await render(view("Audit"));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  await vi.waitFor(() => expect(page.getByRole("dialog").element().textContent).toContain(command));
+  const details = page.getByRole("region", { name: "Background work" });
+  await vi.waitFor(() => expect(details.element().textContent).toContain(command));
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  const hide = page.getByRole("button", { name: "Hide", exact: true });
+  await expect.element(hide).toHaveAttribute("aria-expanded", "true");
+  expect(hide.element().getAttribute("aria-controls")).toBe(details.element().id);
   await expect.element(page.getByText("Command output stream")).not.toBeInTheDocument();
 
   await screen.rerender(view(command));
@@ -96,8 +102,12 @@ it("opens full command details for short labels and keeps pending tasks current"
   await expect.element(page.getByText("Command output stream")).toBeVisible();
   await screen.rerender(view("Native fallback", "completed", false));
   await expect.element(page.getByText("Command output stream")).toBeVisible();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await hide.click();
+  await expect.element(details).not.toBeInTheDocument();
+  await expect.element(page.getByText("Command output stream")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Details", exact: true }))
+    .toHaveAttribute("aria-expanded", "false");
 });
 
 it("gives a subagent the same status as the background work line", async () => {
@@ -127,6 +137,28 @@ it("gives a subagent the same status as the background work line", async () => {
   await expect.element(page.getByText("Running · Review refactor diffs")).toBeVisible();
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   await expect
-    .element(page.getByRole("dialog").getByText("Running", { exact: true }))
+    .element(
+      page.getByRole("region", { name: "Background work" }).getByText("Running", { exact: true }),
+    )
     .toBeVisible();
+});
+
+it("expands a long command independently from its literal output", async () => {
+  const command = Array.from({ length: 9 }, (_, index) => "echo line-" + index).join("\n");
+  await using screen = await render(
+    <ShellCommandBlock command={command}>{"output line"}</ShellCommandBlock>,
+  );
+  const output = screen.getByRole("region", { name: "Output" });
+  await expect.element(output).toHaveTextContent("output line");
+  const more = screen.getByRole("button", { name: "Show more" });
+  await expect.element(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect
+    .element(screen.getByRole("button", { name: "Show less" }))
+    .toHaveAttribute("aria-expanded", "true");
+  await screen.getByRole("button", { name: "Show less" }).click();
+  await expect.element(more).toHaveAttribute("aria-expanded", "false");
+  await screen.rerender(<ShellCommandBlock command="echo short">{"new line"}</ShellCommandBlock>);
+  await expect.element(more).not.toBeInTheDocument();
+  await expect.element(output).toHaveTextContent("new line");
 });

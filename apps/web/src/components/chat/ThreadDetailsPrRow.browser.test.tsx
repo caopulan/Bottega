@@ -132,7 +132,8 @@ import { act, render as renderUi } from "../../../test/render";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useUiStateStore } from "~/uiStateStore";
 import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
-import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
+import { pullRequestWatchTaskId } from "@renaissancemind/shared/orchestrationV2PendingBackgroundWork";
+import { WatchedPullRequests, ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 
 const threadRef: ScopedThreadRef = {
   environmentId: EnvironmentId.make("environment"),
@@ -361,6 +362,30 @@ it.each([
   expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain(
     `using ${expected}`,
   );
+});
+
+it("keeps watched pull requests distinct by repository and expands only the remainder", async () => {
+  await using screen = await setup();
+  const links = ["one", "two", "three", "four"].map((repository) => ({
+    host: "github.com",
+    repository: "owner/" + repository,
+    number: 7,
+    url: "https://github.com/owner/" + repository + "/pull/7",
+    snapshot: null,
+  }));
+  state.pullRequests = links.toReversed();
+  const watches = links.map((link) => ({
+    taskId: pullRequestWatchTaskId(link),
+    kind: "monitor" as const,
+  }));
+  await screen.rerender(<WatchedPullRequests threadRef={threadRef} watches={watches} />);
+  expect(screen.container.textContent).toContain("owner/one#7");
+  expect(screen.container.textContent).not.toContain("owner/four#7");
+  await clickButton(screen.container, "Show 1 more");
+  expect(screen.container.textContent).toContain("owner/four#7");
+  await clickButton(screen.container, "Show less");
+  expect(screen.container.textContent).not.toContain("owner/four#7");
+  expect(state.perform).not.toHaveBeenCalled();
 });
 
 it("names a linked pull request row by its kind, number and title, not its URL", async () => {

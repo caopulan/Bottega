@@ -39,6 +39,7 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
 }));
 
 import { render } from "../../../test/render";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { useThreadLifecycle } from "./useThreadLifecycle";
 
@@ -74,6 +75,7 @@ it.each([
   { remote: true, approval: true, link: "Open approval" },
 ])("opens the child in its environment ($remote, $link)", async ({ remote, approval, link }) => {
   setup();
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
   const parent = threadInput("parent", "main");
   const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
   state.childThreadInputs = [
@@ -95,6 +97,16 @@ it.each([
     { router: "/environment:test/parent" },
   );
   await screen.getByRole("button", { name: link, exact: true }).click();
+  if (!remote) {
+    expect(
+      selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        parent.activeThreadRef,
+      )?.id,
+    ).toBe("thread:child");
+    expect(screen.router?.state.location.pathname).toBe("/environment:test/parent");
+    return;
+  }
   await vi.waitFor(() =>
     expect(screen.router?.state.location.pathname).toBe(
       `/${encodeURIComponent(childEnvironmentId)}/child`,
