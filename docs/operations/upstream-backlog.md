@@ -1,6 +1,6 @@
 # 官方更新待办
 
-审查进度已到 [v0.1.18-nightly.20261219.6478](https://github.com/pingdotgg/t3code/releases/tag/v0.1.18-nightly.20261219.6478)。从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275 和 #60334 两项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。
+审查进度已到 [v0.1.18-nightly.20261219.6478](https://github.com/pingdotgg/t3code/releases/tag/v0.1.18-nightly.20261219.6478)。从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275、#60334、#60424 和 #60436 四项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。
 
 按功能查阅下面的记录。每个条目保留官方来源、现行行为和重看条件。[编辑台账](upstream/backlog.json) · [下次怎样核对](#维护方式)
 
@@ -12,7 +12,7 @@
 
   **重看条件**　明确需要反馈功能并确认报告去向、可发送内容和同意流程后，再决定是否默认按请求提供。 [#59791](https://github.com/pingdotgg/t3code/pull/59791) [d81faae7](https://github.com/pingdotgg/t3code/commit/d81faae746a38941be75e960fa544e87860def49) · [#59831](https://github.com/pingdotgg/t3code/pull/59831) [dd835902](https://github.com/pingdotgg/t3code/commit/dd8359029571b1fee2fac484b848f93e02b59b1d) · [#59839](https://github.com/pingdotgg/t3code/pull/59839) [e314f730](https://github.com/pingdotgg/t3code/commit/e314f7304287997873c4bc094c92b11a8b8924c4)
 
-## 已合入一部分（23）
+## 已合入一部分（24）
 
 - **SSH 休眠后恢复已保存的连接**（跨设备）
 
@@ -127,6 +127,12 @@
   可在状态行下展开后台任务、命令输出和监控的 PR，调整输出区域高度，查看子任务。保留详情面板顺序、远端会话跳转和现有主目录推断。
 
   **重看条件**　待需要用户操作的任务有独立状态，再拆分提醒。排序、主目录链接与远端 Claude 登录分别核对所需的设置、路径判断和授权流程。 [#55660](https://github.com/pingdotgg/t3code/pull/55660) [344aed3f](https://github.com/pingdotgg/t3code/commit/344aed3f47ac34224b7ff843012672cfa78ac7a9) · [#55767](https://github.com/pingdotgg/t3code/pull/55767) [3d325b4f](https://github.com/pingdotgg/t3code/commit/3d325b4f6201f56a8509ae78d050fabe710bea21) · [#55932](https://github.com/pingdotgg/t3code/pull/55932) [2939d6c3](https://github.com/pingdotgg/t3code/commit/2939d6c3eb0e55c401a4389603a5c56db735f07e) · [#55901](https://github.com/pingdotgg/t3code/pull/55901) [011fbd0a](https://github.com/pingdotgg/t3code/commit/011fbd0a8230d2a699dd6ea39536d10907082878) · [#56038](https://github.com/pingdotgg/t3code/pull/56038) [2343accf](https://github.com/pingdotgg/t3code/commit/2343accf5bb897dbe55f941711fb1a216ba5eac6) · [#56004](https://github.com/pingdotgg/t3code/pull/56004) [4e413bb4](https://github.com/pingdotgg/t3code/commit/4e413bb4839c93857493776e288ad168bac94407) · [#56165](https://github.com/pingdotgg/t3code/pull/56165) [790c5572](https://github.com/pingdotgg/t3code/commit/790c557291ca273b8caa21d4e16d01674b13cacc) · [#56678](https://github.com/pingdotgg/t3code/pull/56678) [490be6eb](https://github.com/pingdotgg/t3code/commit/490be6eb81b299d542e21915daee94aee28e7280) · [#57604](https://github.com/pingdotgg/t3code/pull/57604) [639d0b47](https://github.com/pingdotgg/t3code/commit/639d0b472dba5c8e87db9e6e8105d05867a2d785) · [#57935](https://github.com/pingdotgg/t3code/pull/57935) [3f787bcd](https://github.com/pingdotgg/t3code/commit/3f787bcd141a73863cfd060f560b159ad397322a) · [#59036](https://github.com/pingdotgg/t3code/pull/59036) [6100f391](https://github.com/pingdotgg/t3code/commit/6100f39170773003be410f75af4c310b41275c10)
+
+- **缓存节省金额的完整性**（用量）
+
+  命令行、网页、桌面和手机区分完整、部分和缺失的缓存计价。保留服务商上报的零费用，负值回退到可用费率。采用 #49160 中的单次费率查找，兼容旧服统计。
+
+  **重看条件**　单独评估 #49160 其余预聚合、窗口缓存和历史读取改动，先核对本分支的 Token Flow、计价覆盖和重复会话去重。 [#60436](https://github.com/pingdotgg/t3code/pull/60436) [b6c20237](https://github.com/pingdotgg/t3code/commit/b6c202376d420122aedb12173e8271f2a200479f) · [#49160](https://github.com/pingdotgg/t3code/pull/49160) [fcad47a7](https://github.com/pingdotgg/t3code/commit/fcad47a7ae50570d9a52c92745091c3930c196c6) · [#59702](https://github.com/pingdotgg/t3code/pull/59702) [a3f1d1a1](https://github.com/pingdotgg/t3code/commit/a3f1d1a1d83d4abb5c93fe5680b40b5a36698b08)
 
 - **读取和重跑 Bitbucket Pipelines**（代码托管）
 
@@ -390,7 +396,7 @@
 
 - **按环境筛选侧栏**（跨设备）
 
-  各窗口可分别隐藏或恢复机器，筛选覆盖项目、会话、草稿、Bot 和搜索。隐藏时保留已选项目和自定义组，默认显示新连接的机器。 [#25069](https://github.com/pingdotgg/t3code/pull/25069) [16397d2f](https://github.com/pingdotgg/t3code/commit/16397d2fb2ae1bca21bd8c67bf4f666e250f3378)
+  各窗口可分别隐藏或恢复机器，筛选覆盖项目、会话、草稿、Bot 和搜索。筛选结果为空时可一键恢复全部环境。隐藏时保留已选项目和自定义组，默认显示新连接的机器。 [#25069](https://github.com/pingdotgg/t3code/pull/25069) [16397d2f](https://github.com/pingdotgg/t3code/commit/16397d2fb2ae1bca21bd8c67bf4f666e250f3378) · [#60424](https://github.com/pingdotgg/t3code/pull/60424) [31a06fa5](https://github.com/pingdotgg/t3code/commit/31a06fa58730c3118dce8918eb720402936cc8ef)
 
 - **跨服务器编辑工作流定义**（跨设备）
 

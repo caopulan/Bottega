@@ -5,7 +5,7 @@
     "tag": "v0.1.18-nightly.20261219.6478",
     "commit": "62ee54c88f60fab81ebc4f607a10c0b00d0b5f70"
   },
-  "coverage": "从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275 和 #60334 两项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。",
+  "coverage": "从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275、#60334、#60424 和 #60436 四项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。",
   "items": [
     {
       "id": "git-autostash",
@@ -2292,9 +2292,13 @@
         {
           "pr": 25069,
           "commit": "16397d2fb2ae1bca21bd8c67bf4f666e250f3378"
+        },
+        {
+          "pr": 60424,
+          "commit": "31a06fa58730c3118dce8918eb720402936cc8ef"
         }
       ],
-      "current": "各窗口可分别隐藏或恢复机器，筛选覆盖项目、会话、草稿、Bot 和搜索。隐藏时保留已选项目和自定义组，默认显示新连接的机器。",
+      "current": "各窗口可分别隐藏或恢复机器，筛选覆盖项目、会话、草稿、Bot 和搜索。筛选结果为空时可一键恢复全部环境。隐藏时保留已选项目和自定义组，默认显示新连接的机器。",
       "paths": [
         "apps/web/src/components/Sidebar.tsx",
         "apps/web/src/components/sidebar/SidebarEnvironmentFilter.tsx",
@@ -2423,6 +2427,36 @@
         "apps/server/src/binCli.ts",
         "apps/server/src/cli/doctor.ts",
         "apps/server/src/cli/usage.ts"
+      ]
+    },
+    {
+      "id": "cache-savings-coverage",
+      "area": "用量",
+      "title": "缓存节省金额的完整性",
+      "status": "partial",
+      "sources": [
+        {
+          "pr": 60436,
+          "commit": "b6c202376d420122aedb12173e8271f2a200479f"
+        },
+        {
+          "pr": 49160,
+          "commit": "fcad47a7ae50570d9a52c92745091c3930c196c6"
+        },
+        {
+          "pr": 59702,
+          "commit": "a3f1d1a1d83d4abb5c93fe5680b40b5a36698b08"
+        }
+      ],
+      "current": "命令行、网页、桌面和手机区分完整、部分和缺失的缓存计价。保留服务商上报的零费用，负值回退到可用费率。采用 #49160 中的单次费率查找，兼容旧服统计。",
+      "revisitWhen": "单独评估 #49160 其余预聚合、窗口缓存和历史读取改动，先核对本分支的 Token Flow、计价覆盖和重复会话去重。",
+      "paths": [
+        "apps/mobile/src/features/usage/UsageRouteScreen.tsx",
+        "apps/server/src/cli/usage.ts",
+        "apps/server/src/usage/usageAggregation.ts",
+        "apps/server/src/usage/usagePricing.ts",
+        "apps/web/src/components/usage/UsagePage.tsx",
+        "packages/shared/src/usageMerge.ts"
       ]
     },
     {
