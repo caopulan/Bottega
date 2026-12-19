@@ -769,6 +769,39 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   );
 
   it.effect.skipIf(windowsHost)(
+    "a disabled instance does not pair the remembered PATH version with the managed runtime's update (#59214)",
+    () =>
+      Effect.gen(function* () {
+        const managedBehind: ProviderInstallState = {
+          ...outdatedManagedRuntime,
+          installedVersion: "1.5.26",
+          version: "1.6.0",
+        };
+        const h = yield* makeHarness({ installState: managedBehind });
+        h.controls.selected = {
+          ...(yield* h.makeExecutable("path-agy", { agentVersion: "1.6.0" })),
+          source: "path",
+          version: "1.6.0",
+          managedVersionDirectory: null,
+        };
+        yield* h.instance.snapshot.refresh;
+        const enabled = yield* h.instance.snapshot.getSnapshot;
+        expect(enabled.version).toBe("1.6.0");
+        expect(enabled.versionAdvisory?.status).not.toBe("behind_latest");
+        const disabled = yield* makeHarness({
+          enabled: false,
+          installState: managedBehind,
+          statusCache: (instanceId) => ({ ...enabled, instanceId }),
+        });
+        const snapshot = yield* disabled.instance.snapshot.getSnapshot;
+        expect(snapshot.version).toBe("1.6.0");
+        expect(snapshot.versionAdvisory?.status).not.toBe("behind_latest");
+        yield* disabled.assertClosed;
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
     "expands ~ in the user's skills.json only for a checked agy that does so",
     () =>
       Effect.gen(function* () {

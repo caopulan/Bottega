@@ -136,13 +136,22 @@ function antigravityMaintenanceCapabilities(
   };
 }
 
-// The install state names the active runtime; the snapshot's version waits for the next probe.
 function withVersionAdvisory(
   snapshot: ServerProvider,
+  source: AntigravityInstallation.AntigravityExecutable["source"] | undefined,
   state: ProviderInstallState | undefined,
   run: ProviderMaintenanceManagedAction["run"],
 ): ServerProvider {
   if (state?.installedVersion == null || state.version === null) return snapshot;
+  // A disabled instance can remember a PATH version. After a managed update the live probe
+  // can lag behind the installer, so only compare the versions when the source is unknown.
+  if (
+    source === undefined
+      ? snapshot.version !== null && snapshot.version !== state.installedVersion
+      : source !== "managed"
+  ) {
+    return snapshot;
+  }
   return {
     ...snapshot,
     versionAdvisory: createProviderVersionAdvisory({
@@ -328,14 +337,21 @@ export const AntigravityDriver: ProviderDriver<
         });
       }
     });
+    let activeExecutable: AntigravityInstallation.AntigravityExecutable | undefined;
     const resolveMaintenance = managedRuntimeState.pipe(
-      Effect.map((state) => antigravityMaintenanceCapabilities(state, updateManagedRuntime)),
+      Effect.map((state) =>
+        antigravityMaintenanceCapabilities(
+          activeExecutable?.source === "path" ? undefined : state,
+          updateManagedRuntime,
+        ),
+      ),
     );
     const classifyModels = (draft: ServerProviderDraft) =>
       Effect.all([currentCatalog, managedRuntimeState, updateChecksEnabled]).pipe(
         Effect.map(([catalog, state, checksEnabled]) =>
           withVersionAdvisory(
             stampIdentity(ModelCatalog.applyModelCatalog(draft, catalog)),
+            activeExecutable?.source,
             checksEnabled ? state : undefined,
             updateManagedRuntime,
           ),
@@ -687,11 +703,10 @@ export const AntigravityDriver: ProviderDriver<
     // The probe must not spawn. The agent is a PyInstaller one-file bundle
     // that unpacks about 1 GB per launch, and the health check runs every
     // minute.
-    let activeExecutableVersion: string | undefined;
     const probe = Effect.gen(function* () {
       yield* modelCatalog.refreshInBackground;
       if (authConfigIssue !== null) {
-        activeExecutableVersion = undefined;
+        activeExecutable = undefined;
         return yield* new ProviderSetupError({
           instanceId,
           operation: "configure",
@@ -706,7 +721,7 @@ export const AntigravityDriver: ProviderDriver<
       const executable = yield* installation.resolve(settings.binaryPath, processEnvironment).pipe(
         Effect.tapError(() =>
           Effect.sync(() => {
-            activeExecutableVersion = undefined;
+            activeExecutable = undefined;
           }),
         ),
         Effect.mapError(
@@ -719,7 +734,7 @@ export const AntigravityDriver: ProviderDriver<
             }),
         ),
       );
-      activeExecutableVersion = executable.version ?? undefined;
+      activeExecutable = executable;
       return {
         protocolVersion: 1,
         agentCapabilities: {
@@ -921,7 +936,9 @@ export const AntigravityDriver: ProviderDriver<
               profileDirectory,
               // Only the version the last health check read from this executable counts: the
               // cached status may describe a binary that has since been replaced.
-              expandsHome: antigravityExpandsSkillsConfigHome(activeExecutableVersion),
+              expandsHome: antigravityExpandsSkillsConfigHome(
+                activeExecutable?.version ?? undefined,
+              ),
             }).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
               Effect.provideService(Path.Path, path),
