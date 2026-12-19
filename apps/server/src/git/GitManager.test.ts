@@ -3239,7 +3239,14 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       // What a new worktree thread gets: its start point as upstream, nothing published.
       yield* runGit(repoDir, ["branch", "--track", "bottega/new-thread", "origin/main"]);
       yield* runGit(repoDir, ["branch", "--track", "feature/published", "origin/main"]);
-      yield* runGit(repoDir, ["branch", "--track", "bottega/pr-300/main", "origin/main"]);
+      const pullRequestBranches = [
+        "bottega/pr-300/main",
+        "bottega-pr-300-main",
+        "t3code/pr-300/main",
+      ];
+      for (const branch of pullRequestBranches) {
+        yield* runGit(repoDir, ["branch", "--track", branch, "origin/main"]);
+      }
       yield* runGit(repoDir, ["branch", "--track", "feature/fork-merged", "origin/main"]);
       yield* runGit(repoDir, ["branch", "--track", "feature/fork-open", "origin/main"]);
       yield* runGit(repoDir, [
@@ -3333,11 +3340,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       });
       expect(published?.number).toBe(224);
 
-      const pullRequestWorktree = yield* manager.branchPullRequest({
-        cwd: repoDir,
-        branch: "bottega/pr-300/main",
-      });
-      expect(pullRequestWorktree?.number).toBe(300);
+      for (const branch of pullRequestBranches) {
+        const pullRequestWorktree = yield* manager.branchPullRequest({ cwd: repoDir, branch });
+        expect(pullRequestWorktree?.number).toBe(300);
+      }
 
       // Status keeps searching upstream only, so Create PR there stays available.
       expect(
