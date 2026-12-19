@@ -96,6 +96,11 @@ Open **Settings → Source control & issues**, expand **Bitbucket**, and enter o
   reach every repository you can. Give it read/write access to repositories and pull requests, plus
   user read access (`read:user:bitbucket`) and workspace read access (`read:workspace:bitbucket`).
 
+To read failed Bitbucket Pipelines steps, grant Pipelines read access
+(`read:pipeline:bitbucket` for API tokens). To rerun a pipeline, also grant write access
+(`write:pipeline:bitbucket`). A rerun starts the whole pipeline on the original commit.
+You can keep using pull requests without either permission.
+
 A field saves when you leave it, and applies right away. The access token wins when both are saved.
 Credentials are saved on the environment's server, so select a remote environment to configure
 it. Saved tokens can't be viewed again; enter a new one to replace it, or choose **Remove** to clear

@@ -69,7 +69,7 @@ for (const operation of [
   "listComments",
   "listCommits",
 ] as const) {
-  it.effect.each(["response", "body read"])(
+  it.effect.each(["response", "anonymous", "body read"])(
     `preserves rate limits from ${operation} on %s errors while recovering other optional-read failures`,
     (variant) =>
       Effect.gen(function* () {
@@ -83,7 +83,7 @@ for (const operation of [
             "links": { "html": { "href": "https://bitbucket.org/acme/web/pull-requests/1" } }
           }`),
         );
-        for (const status of [429, 403]) {
+        for (const status of variant === "response" ? ([429, 403] as const) : ([429] as const)) {
           const provider = yield* make.pipe(
             Effect.provide(
               Layer.mock(BitbucketPullRequestApi.BitbucketPullRequestApi)({
@@ -96,19 +96,25 @@ for (const operation of [
                 listCommits: () => Effect.succeed([]),
                 [operation]: () =>
                   Effect.fail(
-                    variant === "response"
-                      ? new BitbucketApi.BitbucketResponseError({
+                    status === 403 || variant === "anonymous"
+                      ? new BitbucketApi.BitbucketAuthenticationError({
                           operation: "request",
                           status,
-                          responseBodyLength: 0,
-                          retryAt: 120_000,
+                          credentialed: status === 403,
                         })
-                      : new BitbucketApi.BitbucketResponseBodyReadError({
-                          operation: "request",
-                          status,
-                          cause: new Error("response stream failed"),
-                          retryAt: 120_000,
-                        }),
+                      : variant === "body read"
+                        ? new BitbucketApi.BitbucketResponseBodyReadError({
+                            operation: "request",
+                            status,
+                            cause: new Error("response stream failed"),
+                            retryAt: 120_000,
+                          })
+                        : new BitbucketApi.BitbucketResponseError({
+                            operation: "request",
+                            status,
+                            responseBodyLength: 0,
+                            retryAt: 120_000,
+                          }),
                   ),
               }),
             ),
@@ -125,7 +131,14 @@ for (const operation of [
           if (status === 429) {
             expect(result).toMatchObject({
               _tag: "Failure",
-              failure: { reason: "rate-limited", retryAt: 120_000 },
+              failure:
+                variant === "anonymous"
+                  ? {
+                      reason: "unauthenticated",
+                      detail:
+                        "Bitbucket isn't connected. Add your Bitbucket token in Settings → Source control & issues.",
+                    }
+                  : { reason: "rate-limited", retryAt: 120_000 },
             });
           } else {
             expect(result._tag).toBe("Success");
@@ -204,16 +217,19 @@ it.effect("serves only Bitbucket Cloud hosts unless an API base url is configure
 );
 
 describe("bitbucketProviderFailure", () => {
-  it("treats only an HTTP 401 as unusable credentials", () => {
-    const responseError = (status: number) =>
-      new BitbucketApi.BitbucketResponseError({
-        operation: "request",
-        status,
-        responseBodyLength: 0,
-      });
+  it("distinguishes failed sign-in from a signed-in account without access", () => {
+    const failure = (status: 401 | 403, credentialed: boolean) =>
+      bitbucketProviderFailure(
+        new BitbucketApi.BitbucketAuthenticationError({
+          operation: "request",
+          status,
+          credentialed,
+        }),
+      ).reason;
 
-    expect(bitbucketProviderFailure(responseError(401)).reason).toBe("unauthenticated");
-    expect(bitbucketProviderFailure(responseError(403)).reason).toBe("failed");
+    expect(failure(401, true)).toBe("unauthenticated");
+    expect(failure(403, false)).toBe("unauthenticated");
+    expect(failure(403, true)).toBe("forbidden");
   });
 
   it("reports a request held back by the host-wide pause as rate limited until it ends", () => {
