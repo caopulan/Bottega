@@ -6,6 +6,20 @@ desktop when the terminal is not focused. Press it again to close Usage. Customi
 
 On mobile, choose **Usage** in the workspace navigation.
 
+## Read usage from the CLI
+
+Run these commands on the machine hosting your Bottega server. Each prints one JSON object for the running local environment. Use `--base-dir /path/to/bottega-home` or `BOTTEGA_HOME` to select another local server.
+
+```sh
+bottega usage limits
+bottega usage tokens
+bottega usage cost --since 2026-09-01 --until 2026-09-26
+```
+
+`limits` reads cached quotas, counts duplicate accounts once, and reports remaining percentages, reset times, and when each account was checked. HTTP quotas appear under `quotaSources`. Check `notices` for failed readings. The command never refreshes providers or spends reset credits.
+
+`tokens` and `cost` report daily totals by model. Each date defaults to today in UTC. Both dates are inclusive. Token totals count reasoning tokens once. Costs estimate what the same usage would cost at API rates. Check `unpricedRecords` for records with no known price.
+
 ## Understand your usage
 
 **Usage** combines Codex, Claude Code, Grok Build, OpenCode, Antigravity, Pi, Muse Code, and Cursor history
