@@ -271,6 +271,7 @@ interface CreateManagerOptions {
   >[0]["resolveProviderInstanceEnvironment"];
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
+  browserCommand?: string;
 }
 
 interface ManagerFixture {
@@ -331,6 +332,7 @@ const createManager = (
               managedBinaryCacheDir: options.managedBinaryCacheDir,
               managedBinaryToolsDir: options.managedBinaryToolsDir,
             }),
+        ...(options.browserCommand === undefined ? {} : { browserCommand: options.browserCommand }),
       }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
       const eventsRef = yield* Ref.make<ReadonlyArray<TerminalEvent>>([]);
       const unsubscribe = yield* manager.subscribe((event) =>
@@ -3144,6 +3146,44 @@ it.layer(
         }
         expect(env).toEqual(originalEnv);
       }),
+  );
+
+  it.effect("opens pages in Bottega's browser unless BROWSER is already set", () =>
+    Effect.gen(function* () {
+      const browserCommand = "/home/me/.bottega/userdata/bin/bottega-browser";
+      const parentEnv = { BROWSER: "firefox" };
+      for (const [env, terminalEnv, providerBrowser, expected] of [
+        [{}, undefined, undefined, browserCommand],
+        [parentEnv, undefined, undefined, "firefox"],
+        [{}, { BROWSER: "" }, undefined, ""],
+        [parentEnv, undefined, "chromium", "chromium"],
+      ] as const) {
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env,
+          browserCommand,
+          ...(providerBrowser === undefined
+            ? {}
+            : {
+                resolveProviderInstanceEnvironment: (_, env) =>
+                  Effect.succeed({ ...env, BROWSER: providerBrowser }),
+              }),
+        }).pipe(Effect.provide(layerWithHostPlatform("linux")));
+        yield* manager.open(
+          openInput({
+            ...(terminalEnv === undefined ? {} : { env: terminalEnv }),
+            ...(providerBrowser === undefined
+              ? {}
+              : { providerInstanceId: ProviderInstanceId.make("codex_work") }),
+          }),
+        );
+        expect
+          .soft(
+            ptyAdapter.spawnInputs[0]!.env.BROWSER,
+            JSON.stringify({ env, terminalEnv, providerBrowser }),
+          )
+          .toBe(expected);
+      }
+    }),
   );
 
   it.effect("filters app runtime env variables from terminal sessions", () =>

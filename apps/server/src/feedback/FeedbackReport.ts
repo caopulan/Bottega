@@ -150,6 +150,7 @@ export const BOTTEGA_CLI_COMMANDS: ReadonlyArray<string> = [
   "bottega environment list",
   "bottega environment unlink",
   "bottega browser",
+  "bottega browser open",
   "bottega browser setup",
   "bottega project",
   "bottega project add",

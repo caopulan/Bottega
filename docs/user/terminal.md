@@ -27,6 +27,26 @@ This setting belongs to the machine hosting the server, including when you
 connect from another device. It does not change provider-run commands or the
 shell used by automatic project setup and settle scripts.
 
+## Links that open a browser
+
+On Linux, a command such as `gh auth login --web` or a dev server with
+`--open` can open a web page directly in the current thread. This works
+with commands that honor the `BROWSER` environment variable.
+
+- On a standalone server, the page opens in a new tab in the thread's
+  built-in browser, even when you connect from another device.
+- On a desktop app's server, **Settings → Browser → Open links in** chooses
+  between the system browser (the default) and the thread's browser.
+
+You can also run `bottega browser open <url>`. Outside a thread, for non-web
+links, or if the server is unavailable, the command tries the host's default
+browser. If neither browser can launch, the terminal shows the URL.
+
+Bottega keeps any `BROWSER` value you set, including an empty value. You can
+override it in your shell profile or in the provider instance's environment.
+Commands keep their usual behavior on macOS and Windows, and when the Linux
+data directory path contains spaces or shell metacharacters.
+
 ## Terminal history
 
 Each terminal keeps up to 5,000 lines and 8 MiB of scrollback on its environment
