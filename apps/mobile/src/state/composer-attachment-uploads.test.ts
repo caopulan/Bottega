@@ -1,6 +1,16 @@
-import { CommandId, EnvironmentId, MessageId, ThreadId } from "@renaissancemind/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type AuthSessionState,
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+} from "@renaissancemind/contracts";
+import { openClawAttachmentDraft } from "@renaissancemind/client-runtime/openClawChat";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 type UploadOptions = {
@@ -18,11 +28,28 @@ const native = vi.hoisted(() => ({
   nextId: 0,
   nextUuid: 0,
   remove: Symbol("remove"),
+  checkHttpOrigin: Symbol("check-http-origin"),
   transfer:
     vi.fn<(uri: string, url: string, options: UploadOptions) => Promise<{ status: number }>>(),
 }));
 
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useRef: <A>(current: A) => ({ current }),
+}));
+vi.mock("../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../lib/rootNavigation", () => ({ rootNavigationRef: { dispatch: vi.fn() } }));
+vi.mock("@react-navigation/native", () => ({ StackActions: {} }));
+vi.mock("../features/sharing/share-suggestions", () => ({
+  donateCollaborationRoomShareSuggestion: async () => {},
+}));
+vi.mock("expo-document-picker", () => ({
+  getDocumentAsync: async () => ({
+    canceled: false,
+    assets: [{ name: file.name, mimeType: file.mimeType, size: file.sizeBytes, uri: file.fileUri }],
+  }),
+}));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: Parameters<typeof appAtomRegistry.get>[0]) => appAtomRegistry.get(atom),
 }));
@@ -52,6 +79,12 @@ vi.mock("expo-file-system", () => {
     }
     get exists() {
       return native.files.has(this.uri);
+    }
+    get size() {
+      return native.files.get(this.uri)?.length ?? null;
+    }
+    async copy(destination: File) {
+      native.files.set(destination.uri, native.files.get(this.uri)!);
     }
     create() {
       native.files.set(this.uri, new Uint8Array());
@@ -110,27 +143,48 @@ vi.mock("./projects", () => ({ environmentProjects: {} }));
 vi.mock("./workspace", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
-    workspaceConnections: { environmentsAtom: Atom.make([{ environmentId: "environment-1" }]) },
+    workspaceConnections: {
+      isReadyAtom: Atom.make(true),
+      environmentsAtom: Atom.make((get) => [
+        { environmentId, connectionState: get(connected) ? "connected" : "connecting" },
+        { environmentId: "other", connectionState: "connected" },
+      ]),
+    },
   };
 });
 vi.mock("./server", async () => {
   const { Atom } = await import("effect/reactivity");
-  return { serverEnvironment: { configValueAtom: Atom.family(() => Atom.make(null)) } };
+  return {
+    serverEnvironment: { configValueAtom: Atom.family(() => Atom.make(null)) },
+    environmentServerConfigsAtom: Atom.make((get) =>
+      get(connected) ? new Map([[environmentId, config]]) : new Map(),
+    ),
+  };
 });
 vi.mock("./git", () => ({ gitEnvironment: {} }));
 vi.mock("./threads", () => ({ threadEnvironment: {} }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: () => async () => undefined }));
-vi.mock("./session", async () => {
-  const { Atom } = await import("effect/reactivity");
-  const Option = await import("effect/Option");
+vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+vi.mock("./session", async (importOriginal) => {
+  const session = await importOriginal<typeof import("./session")>();
   return {
-    readEnvironmentScope: () => native.canOperate,
-    useEnvironmentsWithScope: () => new Set(["environment-1"]),
+    ...session,
+    readEnvironmentScope: (id: EnvironmentId) =>
+      native.canOperate &&
+      session.sessionHasScope(appAtomRegistry.get(grant(id)), AuthOrchestrationOperateScope),
+    readEnvironmentScopeDenied: (id: EnvironmentId) => {
+      const auth = appAtomRegistry.get(grant(id));
+      return (
+        !native.canOperate ||
+        (AsyncResult.isSuccess(auth) &&
+          !session.sessionHasScope(auth, AuthOrchestrationOperateScope))
+      );
+    },
     environmentSession: {
-      preparedConnectionValueAtom: Atom.family(() =>
-        Atom.make(Option.some({ httpBaseUrl: "https://environment.example/" })),
-      ),
+      preparedConnectionValueAtom: (id: EnvironmentId) => prepared(id),
+      sessionStateAtom: (id: EnvironmentId) => grant(id),
+      transportSessionAtom: (id: EnvironmentId) => transport(id),
     },
   };
 });
@@ -147,6 +201,7 @@ vi.mock("./attachments", async () => {
           }),
       },
       remove: native.remove,
+      checkHttpOrigin: native.checkHttpOrigin,
     },
   };
 });
@@ -170,6 +225,7 @@ vi.mock("@renaissancemind/client-runtime/state/runtime", async (importOriginal) 
       command: unknown,
       target: { input: { attachmentId?: string } },
     ) => {
+      if (command === native.checkHttpOrigin) return { _tag: "Success", value: undefined };
       if (command === native.remove && target.input.attachmentId) {
         native.deleted.push(target.input.attachmentId);
         native.server.delete(target.input.attachmentId);
@@ -197,7 +253,8 @@ import {
   composerAttachmentUploadKey,
 } from "../lib/composerAttachmentUploadQueue";
 import type { DraftComposerAttachment } from "../lib/composerImages";
-import { Atom } from "effect/reactivity";
+import { enqueueOpenClawAttachmentUpload } from "../features/bots/openclaw/openClawAttachmentUpload";
+import { deliverIncomingShareToChoice } from "../features/sharing/deliverIncomingShare";
 import { appAtomRegistry } from "./atom-registry";
 import {
   composerAttachmentUploadRequests,
@@ -212,12 +269,36 @@ import {
 } from "./thread-outbox";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 import * as drafts from "./use-composer-drafts";
+import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import { prepareQueuedMessageAttachments } from "./threadOutboxDelivery";
 
 const environmentId = EnvironmentId.make("environment-1");
+const connected = Atom.make(true).pipe(Atom.keepAlive);
+const origin = { httpBaseUrl: "https://environment.example/" };
+const prepared = Atom.family((_id: EnvironmentId) =>
+  Atom.make(Option.some(origin)).pipe(Atom.keepAlive),
+);
+const transport = Atom.family((_id: EnvironmentId) =>
+  Atom.make(AsyncResult.success(Option.some({}))).pipe(Atom.keepAlive),
+);
+const allowed: AuthSessionState = {
+  authenticated: true,
+  scopes: [AuthOrchestrationOperateScope],
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "session",
+  },
+};
+const grant = Atom.family((_id: EnvironmentId) =>
+  Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.success(allowed)).pipe(
+    Atom.keepAlive,
+  ),
+);
 const draftKey = "environment-1:thread-1";
 const draftsUri = "file:///documents/composer-drafts/drafts.json";
-const config = { environment: { capabilities: {} } };
+const config = { environment: { capabilities: { fileAttachments: { maxUploadBytes: 1024 } } } };
 const image: DraftComposerAttachment = {
   id: "image-1",
   type: "image",
@@ -227,22 +308,28 @@ const image: DraftComposerAttachment = {
   dataUrl: "data:image/png;base64,YWJj",
   previewUri: "data:image/png;base64,YWJj",
 };
+const file = {
+  id: "share-1-file-0",
+  type: "file",
+  name: "spec.pdf",
+  mimeType: "application/pdf",
+  sizeBytes: 3,
+  fileUri: "file:///documents/t3-composer-attachments/spec.pdf",
+} as const;
+const botDraft = openClawAttachmentDraft(JSON.stringify([environmentId, "chat"]));
+function enqueueBotAttachment(draft: DraftComposerAttachment) {
+  return enqueueOpenClawAttachmentUpload({
+    env: environmentId,
+    draftKey: "chat",
+    draft,
+    sizeError: "Too large",
+    uploadError: "Upload failed",
+  });
+}
 let disposeWorker: (() => void) | undefined;
 
-const requestsAtom = Atom.make((get) =>
-  composerAttachmentUploadRequests({
-    drafts: get(drafts.composerDraftUploadSourcesAtom),
-    queuedMessagesByThreadKey: get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
-    editingQueuedMessageIds: {},
-    knownEnvironmentIds: [environmentId],
-    connectedEnvironmentIds: new Set([environmentId]),
-    operableEnvironmentIds: new Set([environmentId]),
-    serverConfigs: new Map([[environmentId, config]]),
-  }),
-);
-
 function worker() {
-  const { queue, dispose } = createComposerAttachmentUploadWorker(requestsAtom);
+  const { queue, dispose } = createComposerAttachmentUploadWorker();
   disposeWorker = dispose;
   return queue;
 }
@@ -278,7 +365,13 @@ beforeEach(async () => {
   native.canOperate = true;
   native.nextId = 0;
   native.nextUuid = 0;
+  appAtomRegistry.set(connected, true);
+  appAtomRegistry.set(prepared(environmentId), Option.some(origin));
+  appAtomRegistry.set(transport(environmentId), AsyncResult.success(Option.some({})));
+  appAtomRegistry.set(grant(environmentId), AsyncResult.success(allowed));
   native.files.set(draftsUri, Buffer.from('{"schemaVersion":1,"drafts":{}}'));
+  native.files.set(file.fileUri, Buffer.from("pdf"));
+  appAtomRegistry.set(botDraft, { kind: "clear" });
   drafts.resetComposerDraftsLoadState();
   appAtomRegistry.set(drafts.composerDraftsAtom, {
     [draftKey]: { text: "Look at this", attachments: [image] },
@@ -311,6 +404,154 @@ function uploadState() {
     composerAttachmentUploadKey(environmentId, image.id)
   ];
 }
+
+it("keeps files picked offline and uploads them with the draft photo when the origin arrives", async () => {
+  appAtomRegistry.set(connected, false);
+  appAtomRegistry.set(prepared(environmentId), Option.none());
+  const queue = worker();
+  await useComposerAttachmentActions({ draftKey, serverConfig: null }).onPickDraftFiles();
+  expect(drafts.getComposerDraftSnapshot(draftKey).attachments).toHaveLength(2);
+  appAtomRegistry.set(connected, true);
+  await queue.settled();
+  expect(uploadState()).toBeUndefined();
+  expect(native.nextId).toBe(0);
+  appAtomRegistry.set(grant(environmentId), AsyncResult.waiting(AsyncResult.success(allowed)));
+  appAtomRegistry.set(prepared(environmentId), Option.some(origin));
+  await queue.settled();
+  expect(native.nextId).toBe(0);
+  appAtomRegistry.set(grant(environmentId), AsyncResult.success(allowed));
+  await queue.settled();
+  expect(uploadState()).toEqual({ status: "ready" });
+  expect(native.transfer).toHaveBeenCalledTimes(2);
+  expect([...native.server.values()]).toContainEqual(Buffer.from("pdf"));
+});
+
+it("retries a disconnected thread upload when a new socket replaces the old one in place", async () => {
+  const failed = Promise.withResolvers<void>();
+  native.transfer.mockImplementationOnce(async () => {
+    failed.resolve();
+    throw new Error("Network unavailable");
+  });
+  const queue = worker();
+  await failed.promise;
+  appAtomRegistry.set(
+    transport(environmentId),
+    AsyncResult.success(Option.some({ id: "replacement" })),
+  );
+  await queue.settled();
+  expect(uploadState()).toEqual({ status: "ready" });
+  appAtomRegistry.set(transport(environmentId), AsyncResult.success(Option.some({ id: "next" })));
+  await queue.settled();
+  expect(native.transfer).toHaveBeenCalledTimes(2);
+});
+
+it("accepts a share into a room offline and uploads its file and photo once authorized", async () => {
+  appAtomRegistry.set(connected, false);
+  appAtomRegistry.set(grant(environmentId), AsyncResult.initial());
+  appAtomRegistry.set(prepared(environmentId), Option.none());
+  await deliverIncomingShareToChoice(
+    {
+      id: "share-1",
+      createdAt: "2026-10-17T00:00:00.000Z",
+      schemaVersion: 1,
+      text: "",
+      attachments: [file, image],
+      warnings: [],
+    },
+    { kind: "room", environmentId, roomId: "chat", title: "Room" },
+    { consumeShare: async () => {} },
+  );
+  expect(appAtomRegistry.get(botDraft).map((row) => row.state)).toEqual(["uploading", "uploading"]);
+  appAtomRegistry.set(connected, true);
+  appAtomRegistry.set(prepared(environmentId), Option.some(origin));
+  expect(native.nextId).toBe(0);
+  expect(native.files.has(file.fileUri)).toBe(true);
+  const settled = Promise.withResolvers<void>();
+  const stop = appAtomRegistry.subscribe(botDraft, (rows) => {
+    if (rows.every((row) => row.state !== "uploading")) settled.resolve();
+  });
+  appAtomRegistry.set(grant(environmentId), AsyncResult.success(allowed));
+  await settled.promise.finally(stop);
+  expect(appAtomRegistry.get(botDraft)).toMatchObject([
+    { state: "ready", attachment: { type: "file", name: file.name } },
+    { state: "ready", attachment: { type: "image", name: image.name } },
+  ]);
+  expect(native.transfer).toHaveBeenCalledTimes(2);
+  expect([...native.server.values()]).toContainEqual(Buffer.from("pdf"));
+});
+
+it("drops a bot file removed while offline without uploading it on reconnect", async () => {
+  appAtomRegistry.set(connected, false);
+  const upload = enqueueBotAttachment(file);
+  appAtomRegistry.set(botDraft, { kind: "remove", id: file.id });
+  appAtomRegistry.set(connected, true);
+  await upload;
+  expect(native.transfer).not.toHaveBeenCalled();
+  expect(appAtomRegistry.get(botDraft)).toEqual([]);
+  expect(native.files.has(file.fileUri)).toBe(false);
+});
+
+it("cancels a stalled bot upload and uses the replacement session's origin", async () => {
+  const started = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  native.transfer.mockImplementationOnce((_uri, _url, { signal }) => {
+    started.resolve();
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => {
+        aborted.resolve();
+        reject(new Error("cancelled"));
+      });
+    });
+  });
+  const upload = enqueueBotAttachment(file);
+  await started.promise;
+  appAtomRegistry.set(transport(environmentId), AsyncResult.success(Option.none()));
+  await aborted.promise;
+  expect(appAtomRegistry.get(botDraft)[0]?.state).toBe("uploading");
+  expect(native.files.has(file.fileUri)).toBe(true);
+  appAtomRegistry.set(
+    prepared(environmentId),
+    Option.some({ httpBaseUrl: "https://new.example/" }),
+  );
+  appAtomRegistry.set(transport(environmentId), AsyncResult.success(Option.some({})));
+  await upload;
+  expect(native.transfer).toHaveBeenCalledTimes(2);
+  expect(native.transfer.mock.calls[1]?.[1]).toBe("https://new.example/upload/pending-2");
+  expect(native.deleted).toEqual(["pending-1"]);
+  expect(native.files.has(file.fileUri)).toBe(false);
+  expect(appAtomRegistry.get(botDraft)[0]).toMatchObject({
+    state: "ready",
+    attachment: { id: "pending-2" },
+  });
+});
+
+it("retries a bot file when its native upload detects a disconnect before the socket does", async () => {
+  const failed = Promise.withResolvers<void>();
+  native.transfer.mockImplementationOnce(async () => {
+    failed.resolve();
+    throw new Error("Network unavailable");
+  });
+  const upload = enqueueBotAttachment(file);
+  await failed.promise;
+  appAtomRegistry.set(connected, false);
+  appAtomRegistry.set(connected, true);
+  await upload;
+  expect(appAtomRegistry.get(botDraft)[0]).toMatchObject({ state: "ready" });
+  expect(native.transfer).toHaveBeenCalledTimes(2);
+});
+
+it.each(["permission", "http"] as const)(
+  "reports a confirmed bot %s rejection instead of waiting for a reconnect",
+  async (failure) => {
+    if (failure === "permission")
+      appAtomRegistry.set(grant(environmentId), AsyncResult.success({ ...allowed, scopes: [] }));
+    else native.transfer.mockResolvedValueOnce({ status: 413 });
+    await enqueueBotAttachment(file);
+    expect(appAtomRegistry.get(botDraft)[0]).toMatchObject({ state: "failed" });
+    expect(native.nextId).toBe(failure === "permission" ? 0 : 1);
+    expect(native.server.size).toBe(0);
+  },
+);
 
 it.effect.each(["decode", "write"] as const)(
   "keeps an accepted upload ready when the draft %s fails",

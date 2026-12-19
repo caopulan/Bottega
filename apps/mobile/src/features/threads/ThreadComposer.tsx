@@ -52,6 +52,7 @@ import {
 } from "react";
 import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
+import { composerFilePickerLimit } from "../../lib/composerAttachmentUploadQueue";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import {
@@ -1046,7 +1047,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               <ComposerAttachmentButton
                 size={usesLargeControls ? "large" : "regular"}
                 disabled={isSubmissionLocked}
-                supportsFiles={props.serverConfig !== null}
+                supportsFiles={composerFilePickerLimit(props.serverConfig) !== undefined}
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
                 onPickFolder={props.onPickDraftFolder}

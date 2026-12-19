@@ -7,6 +7,7 @@ import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type ServerConfig } from "@renaissa
 import { clampFileAttachmentUploadBytes } from "@renaissancemind/client-runtime/state/attachments";
 import { nextPastedTextFileName } from "@renaissancemind/client-runtime/text-paste";
 import type { ComposerTextPaste } from "../components/ComposerEditor";
+import { composerFilePickerLimit } from "../lib/composerAttachmentUploadQueue";
 import {
   convertPastedImagesToAttachments,
   createPastedTextComposerAttachment,
@@ -31,7 +32,7 @@ export function useComposerAttachmentActions(props: {
   readonly locked?: boolean;
 }) {
   const reservedNames = useRef(new Map<string, Set<string>>());
-  const capabilities = props.serverConfig?.environment.capabilities;
+  const pickerLimit = composerFilePickerLimit(props.serverConfig);
   const append = async (
     key: string,
     signal: AbortSignal,
@@ -79,7 +80,7 @@ export function useComposerAttachmentActions(props: {
     await withDraftOperation(key, async (signal) => {
       const result = await pickComposerMedia({
         existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
-        maxVideoBytes: capabilities?.fileAttachments?.maxUploadBytes,
+        maxVideoBytes: pickerLimit,
       });
       report(
         m(msg("Could not attach photo or video")),
@@ -91,8 +92,7 @@ export function useComposerAttachmentActions(props: {
   const onPickDraftFiles = async () => {
     const key = props.draftKey;
     if (!key || props.locked) return;
-    const maxBytes = capabilities?.fileAttachments?.maxUploadBytes;
-    if (maxBytes === undefined) {
+    if (pickerLimit === undefined) {
       Dialog.alert(
         m(msg("Could not attach file")),
         m(msg("This server does not support file attachments.")),
@@ -103,7 +103,7 @@ export function useComposerAttachmentActions(props: {
     await withDraftOperation(key, async (signal) => {
       const result = await pickComposerFiles({
         existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
-        maxBytes,
+        maxBytes: pickerLimit,
       });
       report(
         m(msg("Could not attach file")),
@@ -115,8 +115,7 @@ export function useComposerAttachmentActions(props: {
   const onPickDraftFolder = async () => {
     const key = props.draftKey;
     if (!key || props.locked) return;
-    const maxBytes = capabilities?.fileAttachments?.maxUploadBytes;
-    if (maxBytes === undefined) {
+    if (pickerLimit === undefined) {
       Dialog.alert(
         m(msg("Could not attach folder")),
         m(msg("This server does not support file attachments.")),
@@ -127,7 +126,7 @@ export function useComposerAttachmentActions(props: {
     await withDraftOperation(key, async (signal) => {
       const result = await pickComposerFolder({
         existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
-        maxBytes,
+        maxBytes: pickerLimit,
         acceptSelection: () => !signal.aborted,
       });
       report(
@@ -162,7 +161,7 @@ export function useComposerAttachmentActions(props: {
   const onNativePasteText = async (paste: ComposerTextPaste) => {
     const key = props.draftKey;
     if (!key || props.locked) return;
-    const maxBytes = capabilities?.fileAttachments?.maxUploadBytes;
+    const maxBytes = props.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes;
     if (maxBytes === undefined) return;
     const names = reservedNames.current.get(key) ?? new Set<string>();
     reservedNames.current.set(key, names);

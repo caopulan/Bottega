@@ -5,6 +5,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
+import { Atom } from "effect/reactivity";
 
 import {
   prepareTurnAttachments,
@@ -17,23 +18,22 @@ import {
   type DraftComposerAttachment,
 } from "../../../lib/composerImages";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { uploadOnCurrentSession } from "../../../state/attachment-upload-session";
 
-export async function uploadOpenClawDraftFile(
+async function uploadOpenClawDraftFile(
   env: EnvironmentId,
   draft: DraftComposerAttachment,
-  maxBytes: number,
-  sizeError: string,
+  stillAttached: Atom.Atom<boolean>,
   uploadError: string,
 ) {
-  if (draft.sizeBytes > maxBytes) throw new Error(sizeError);
-  const result = await Effect.runPromise(
-    prepareTurnAttachments({
-      environmentId: env,
-      attachments: [draft],
-      supportsImageUploads: true,
-      uploadAttachment: (file) => uploadComposerAttachment(env, file),
-    }),
-  );
+  const upload = prepareTurnAttachments({
+    environmentId: env,
+    attachments: [draft],
+    supportsImageUploads: true,
+    uploadAttachment: (file) => uploadComposerAttachment(env, file),
+  });
+  const result = await Effect.runPromise(uploadOnCurrentSession(env, upload, stillAttached));
+  if (result === null) return null;
   const attachment = result.status === "ready" ? result.attachments[0] : undefined;
   if (!attachment || "dataUrl" in attachment || !attachment.id) throw new Error(uploadError);
   return attachment;
@@ -67,25 +67,32 @@ export async function enqueueOpenClawAttachmentUpload(input: {
     name: input.draft.name,
     ...(uri && isComposerImageAttachment(input.draft) ? { preview: uri } : {}),
   };
-  appAtomRegistry.set(atom, { kind: "add", row: { ...row, state: "uploading" } });
+  const pending = { ...row, state: "uploading" as const };
+  appAtomRegistry.set(atom, { kind: "add", row: pending });
+  const stillAttached = Atom.map(atom, (rows) => rows.includes(pending));
   const maxBytes = isComposerImageAttachment(input.draft)
     ? (input.limits?.maxImageBytes ?? maximum)
     : maximum;
-  await uploadOpenClawDraftFile(
-    input.env,
-    input.draft,
-    maxBytes,
-    input.sizeError,
-    input.uploadError,
-  )
-    .then((attachment) => {
-      if (appAtomRegistry.get(atom).some((item) => item.id === row.id)) {
-        appAtomRegistry.set(atom, { kind: "replace", row: { ...row, state: "ready", attachment } });
-        return;
+  try {
+    if (input.draft.sizeBytes > maxBytes) throw new Error(input.sizeError);
+    const attachment = await uploadOpenClawDraftFile(
+      input.env,
+      input.draft,
+      stillAttached,
+      input.uploadError,
+    );
+    if (attachment === null) {
+      if (appAtomRegistry.get(stillAttached)) {
+        appAtomRegistry.set(atom, { kind: "remove", id: row.id });
+        if (row.preview) await removePersistedComposerAttachmentFile(row.preview);
       }
-      return releasePendingAttachmentUploads(input.env, [attachment.id]);
-    })
-    .catch((cause: unknown) => {
+    } else if (appAtomRegistry.get(stillAttached)) {
+      appAtomRegistry.set(atom, { kind: "replace", row: { ...row, state: "ready", attachment } });
+    } else {
+      await releasePendingAttachmentUploads(input.env, [attachment.id]);
+    }
+  } catch (cause) {
+    if (appAtomRegistry.get(stillAttached)) {
       appAtomRegistry.set(atom, {
         kind: "replace",
         row: {
@@ -94,11 +101,11 @@ export async function enqueueOpenClawAttachmentUpload(input: {
           error: cause instanceof Error ? cause.message : input.uploadError,
         },
       });
-    })
-    .finally(() => {
-      if (input.removeNonImageFileAfterUpload !== false && uri && !row.preview) {
-        void removePersistedComposerAttachmentFile(uri).catch(() => undefined);
-      }
-    });
+    }
+  } finally {
+    if (input.removeNonImageFileAfterUpload !== false && uri && !row.preview) {
+      await removePersistedComposerAttachmentFile(uri);
+    }
+  }
   return { status: "queued" };
 }

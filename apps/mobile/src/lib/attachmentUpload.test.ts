@@ -1,4 +1,5 @@
 import { EnvironmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@renaissancemind/contracts";
+import * as messages from "../i18n/messages";
 import { shouldRetryThreadOutboxDelivery } from "../state/thread-outbox-model";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "@effect/vitest";
@@ -6,6 +7,7 @@ import { beforeEach, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
   canOperate: true,
+  accessPending: false,
   fileExists: true,
   fileReadable: true,
   checkHttpOrigin: Symbol("check-http-origin"),
@@ -78,6 +80,7 @@ vi.mock("../state/attachments", async () => {
 
 vi.mock("../state/session", () => ({
   readEnvironmentScope: () => mocks.canOperate,
+  readEnvironmentScopeDenied: () => !mocks.canOperate && !mocks.accessPending,
   environmentSession: {
     preparedConnectionValueAtom: () => mocks.preparedConnection,
   },
@@ -211,6 +214,7 @@ function removeCallsFor(attachmentId: string): number {
 describe("prepareTurnAttachments", () => {
   beforeEach(() => {
     mocks.canOperate = true;
+    mocks.accessPending = false;
     mocks.fileExists = true;
     mocks.fileReadable = true;
     mocks.documentUri = "file:///documents";
@@ -240,6 +244,22 @@ describe("prepareTurnAttachments", () => {
     );
     mocks.upload.mockResolvedValue({ status: 204, body: "", headers: {} });
   });
+
+  it.effect.each(["origin", "permission"] as const)(
+    "keeps a queued send retryable while the %s is unavailable, regardless of language",
+    (pending) =>
+      Effect.gen(function* () {
+        using _locale = vi.spyOn(messages, "m").mockReturnValue("环境未连接。");
+        if (pending === "origin") mocks.readAtom.mockReturnValue(Option.none());
+        else {
+          mocks.canOperate = false;
+          mocks.accessPending = true;
+        }
+        const error = yield* Effect.flip(prepare({ environmentId, attachments: [file] }));
+        expect(shouldRetryThreadOutboxDelivery(error)).toBe(true);
+        expect(mocks.runAtomCommand).not.toHaveBeenCalled();
+      }),
+  );
 
   it.effect("does not mint or transfer attachments without task operation access", () =>
     Effect.gen(function* () {

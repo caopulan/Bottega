@@ -27,7 +27,11 @@ import * as Option from "effect/Option";
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
-import { environmentSession, readEnvironmentScope } from "../state/session";
+import {
+  environmentSession,
+  readEnvironmentScope,
+  readEnvironmentScopeDenied,
+} from "../state/session";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "./composerAttachmentPreviewRetention";
 import {
@@ -223,9 +227,7 @@ async function uploadFileBytes(
 ): Promise<void> {
   const { File, FileMode, Paths, UploadType } = await import("expo-file-system");
   if (signal.aborted) throw new Error("Upload cancelled.");
-  if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-    throw new Error(m(msg("This connection cannot upload attachments.")));
-  }
+  requireUploadAccess(environmentId);
   const fileUri = attachment.fileUri;
   const inlineDataUrl = attachment.type === "image" ? attachment.dataUrl : undefined;
   if (fileUri === undefined && inlineDataUrl === undefined) {
@@ -304,9 +306,18 @@ async function uploadFileBytes(
   }
 }
 
+function uploadUnavailable(environmentId: EnvironmentId) {
+  return readEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope)
+    ? new Error(m(msg("This connection cannot upload attachments.")))
+    : new ConnectionTransientError({
+        reason: "transport",
+        detail: m(msg("The environment is not connected.")),
+      });
+}
+
 function requireUploadAccess(environmentId: EnvironmentId): void {
   if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-    throw new Error(m(msg("This connection cannot upload attachments.")));
+    throw uploadUnavailable(environmentId);
   }
 }
 
@@ -348,7 +359,7 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
       appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
     )
   ) {
-    return yield* attachmentUploadError(new Error(m(msg("The environment is not connected."))));
+    return yield* attachmentUploadError(uploadUnavailable(environmentId));
   }
   const checkHttpOrigin = () => {
     void runAtomCommand(appAtomRegistry, attachmentEnvironment.checkHttpOrigin, environmentId, {
@@ -386,9 +397,8 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
     );
   }
   return yield* attachmentUploadError(
-    result.step === "resolve-url" &&
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-      ? new Error(m(msg("This connection cannot upload attachments.")))
+    result.step === "resolve-url"
+      ? uploadUnavailable(environmentId)
       : result.error instanceof Error
         ? result.error
         : new Error(m(msg("Upload failed for ''{name}''.", { name: attachment.name }))),

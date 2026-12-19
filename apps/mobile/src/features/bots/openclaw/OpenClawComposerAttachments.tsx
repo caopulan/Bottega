@@ -185,7 +185,7 @@ export function useOpenClawAttachments(
                   </View>
                 ) : null}
                 <Pressable
-                  disabled={!enabled}
+                  disabled={!enabled && row.state === "ready"}
                   accessibilityLabel={gt("Remove {name}", { name: row.name })}
                   accessibilityRole="button"
                   hitSlop={6}
@@ -234,7 +234,7 @@ export function useOpenClawAttachments(
                   <AppActivityIndicator size="small" colorClassName="accent-foreground-muted" />
                 ) : null}
                 <Pressable
-                  disabled={!enabled}
+                  disabled={!enabled && row.state === "ready"}
                   accessibilityLabel={gt("Remove {name}", { name: row.name })}
                   accessibilityRole="button"
                   className="size-8 items-center justify-center"

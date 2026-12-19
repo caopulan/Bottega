@@ -1,4 +1,8 @@
-import { EnvironmentId, type ServerConfig } from "@renaissancemind/contracts";
+import {
+  EnvironmentId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  type ServerConfig,
+} from "@renaissancemind/contracts";
 import { clampFileAttachmentUploadBytes } from "@renaissancemind/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@renaissancemind/client-runtime/state/attachment-uploads";
 import { msg } from "gt-react-native";
@@ -61,6 +65,13 @@ type UploadServerConfig = {
     readonly capabilities: Pick<ServerConfig["environment"]["capabilities"], "fileAttachments">;
   };
 };
+
+/** Picking only needs the local limit until the host advertises its own. */
+export function composerFilePickerLimit(config: UploadServerConfig | null | undefined) {
+  if (!config) return PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+  const files = config.environment.capabilities.fileAttachments;
+  return files && clampFileAttachmentUploadBytes(files.maxUploadBytes);
+}
 
 export function canUploadComposerAttachment(
   attachment: DraftComposerAttachment,

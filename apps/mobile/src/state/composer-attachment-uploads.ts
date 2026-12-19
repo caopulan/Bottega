@@ -23,6 +23,7 @@ import {
 } from "../lib/composerAttachmentUploadQueue";
 import { appAtomRegistry } from "./atom-registry";
 import { assetEnvironment } from "./assets";
+import { attachmentUploadSessionAtom, uploadOnCurrentSession } from "./attachment-upload-session";
 import { environmentServerConfigsAtom } from "./server";
 import {
   flattenQueuedThreadMessages,
@@ -40,7 +41,7 @@ import {
   flushComposerDrafts,
   setComposerDraftAttachmentUpload,
 } from "./use-composer-drafts";
-import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
+import { readEnvironmentScope } from "./session";
 import { workspaceConnections } from "./workspace";
 
 const isComposerDraftPersistenceError = Schema.is(ComposerDraftPersistenceError);
@@ -181,12 +182,8 @@ const composerAttachmentUploadRequestsAtom = Atom.make((get) => {
   );
   const operableEnvironmentIds = new Set<EnvironmentId>();
   for (const { environmentId } of connected) {
-    if (
-      sessionHasScope(
-        get(environmentSession.sessionStateAtom(environmentId)),
-        AuthOrchestrationOperateScope,
-      )
-    ) {
+    const session = get(attachmentUploadSessionAtom(environmentId));
+    if (session !== null && session !== "denied") {
       operableEnvironmentIds.add(environmentId);
     }
   }
@@ -256,7 +253,16 @@ const createComposerUploadRegistry = () =>
             ? retainComposerAttachmentFileForPreview(attachment)
             : undefined,
         ),
-        () => uploadComposerAttachment(environmentId, attachment, reportProgress),
+        () =>
+          uploadOnCurrentSession(
+            environmentId,
+            uploadComposerAttachment(environmentId, attachment, reportProgress),
+          ).pipe(
+            Effect.filterOrElse(
+              (id) => id !== null,
+              () => Effect.interrupt,
+            ),
+          ),
         (release) => Effect.sync(() => release?.()),
       ),
     onUploaded: recordComposerAttachmentUpload,
@@ -295,16 +301,14 @@ export const uploadComposerAttachmentShared = Effect.fn("ComposerAttachments.upl
  * Uploads draft and queued attachments to their environment as soon as it is connected and
  * operable. The queue follows the requests atom for its whole lifetime.
  */
-export function createComposerAttachmentUploadWorker(
-  requestsAtom: Atom.Atom<
-    ReadonlyArray<ComposerAttachmentUploadRequest>
-  > = composerAttachmentUploadRequestsAtom,
-) {
+export function createComposerAttachmentUploadWorker() {
   ensureComposerDraftsLoaded();
   const queue = composerAttachmentUploads();
-  const unsubscribe = appAtomRegistry.subscribe(requestsAtom, (requests) => queue.sync(requests), {
-    immediate: true,
-  });
+  const unsubscribe = appAtomRegistry.subscribe(
+    composerAttachmentUploadRequestsAtom,
+    (requests) => queue.sync(requests),
+    { immediate: true },
+  );
   return {
     queue,
     dispose: () => {
