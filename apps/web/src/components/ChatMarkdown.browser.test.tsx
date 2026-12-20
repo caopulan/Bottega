@@ -2,7 +2,7 @@ import { MISSING_FILE_ACCESS_MESSAGE } from "@renaissancemind/client-runtime/sta
 import { EnvironmentId, ThreadId } from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
