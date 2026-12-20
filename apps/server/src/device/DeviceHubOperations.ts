@@ -32,6 +32,8 @@ const ANDROID_EXIT_CONFIRM_RESERVE_MS =
 // expo-device-hub 0.26.1 serve-emu middleware.js returns 503 with this message during its 5 s SPAWN_RETRY_COOLDOWN_MS.
 const SERVE_EMU_COOLING_DOWN = /cooling down after a failure/i;
 const EMULATOR_SERIAL = /^emulator-\d+$/;
+// expo-device-hub 0.26.1 starts its boot error with this when the emulator process already ended.
+const HUB_EMULATOR_PROCESS_ENDED = "The emulator process for ";
 const SCREENSHOT_TIMEOUT = Duration.seconds(20);
 // The hub's Android shutdown waits up to 30 s for the emulator to leave adb after the kill.
 const ANDROID_SHUTDOWN_TIMEOUT = Duration.seconds(45);
@@ -488,6 +490,33 @@ export const makeDeviceHubOperations = (options: {
       ]
         .filter((text) => text?.trim())
         .join("\n\n");
+      // The hub reports the serial but leaves the emulator running when its wait for adb fails.
+      if (
+        device.platform === "android" &&
+        !device.physical &&
+        result.serial &&
+        EMULATOR_SERIAL.test(result.serial) &&
+        !result.error?.startsWith(HUB_EMULATOR_PROCESS_ENDED)
+      ) {
+        const serial = result.serial;
+        yield* emulatorExited(serial).pipe(
+          Effect.flatMap((exited) =>
+            exited
+              ? Effect.logWarning("The emulator a failed boot spawned never reached adb", {
+                  hostId,
+                  serial,
+                })
+              : shutdown({ ...device, id: serial }),
+          ),
+          Effect.catch((cause) =>
+            Effect.logWarning("Failed to stop the emulator a failed boot left running", {
+              hostId,
+              serial,
+              cause,
+            }),
+          ),
+        );
+      }
       return yield* new DeviceBootError({
         hostId,
         deviceId: device.id,
