@@ -699,7 +699,7 @@ it("hides the Turn submenu in the diff scope menu until a turn completes", async
     .toBeVisible();
   await expect
     .element(page.getByRole("menuitemradio", { name: "Latest turn", exact: true }))
-    .toBeVisible();
+    .not.toBeInTheDocument();
   await expect
     .element(page.getByRole("menuitem", { name: "Turn", exact: true }))
     .not.toBeInTheDocument();

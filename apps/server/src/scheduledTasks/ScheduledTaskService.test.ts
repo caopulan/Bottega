@@ -1672,14 +1672,24 @@ it.effect("a server stop before a one-time run is dispatched still sends it afte
     yield* Effect.scoped(
       Effect.gen(function* () {
         yield* Layer.build(
-          makeScheduledTaskServiceLayer({
-            sql,
-            decorateLaunch: (real) => ({
-              ...real,
-              launch: () =>
-                Deferred.succeed(dispatching, undefined).pipe(Effect.andThen(Effect.never)),
-            }),
-          }),
+          Layer.provideMerge(
+            ScheduledTaskService.layer,
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+                launch: () =>
+                  Deferred.succeed(dispatching, undefined).pipe(Effect.andThen(Effect.never)),
+              }),
+              Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+                namedProjectsRoot: "/projects",
+                isScratchProject: () => Effect.succeed(false),
+              }),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              NodeCrypto.layer,
+              Scheduler.layer,
+            ),
+          ),
         );
         yield* TestClock.adjust("6 seconds");
         yield* Deferred.await(dispatching);
@@ -1690,16 +1700,29 @@ it.effect("a server stop before a one-time run is dispatched still sends it afte
     yield* Effect.scoped(
       Effect.gen(function* () {
         yield* Layer.build(
-          makeScheduledTaskServiceLayer({
-            sql,
-            decorateLaunch: (real) => ({
-              ...real,
-              launch: (input) =>
-                Ref.update(launches, (all) => [...all, input.initialMessage?.text ?? ""]).pipe(
-                  Effect.as(makeStubLaunchResult(ThreadId.make("thread:once-stopped"), input)),
-                ),
-            }),
-          }),
+          Layer.provideMerge(
+            ScheduledTaskService.layer,
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+                launch: (input) =>
+                  Ref.update(launches, (all) => [...all, input.initialMessage?.text ?? ""]).pipe(
+                    Effect.as({
+                      threadId: ThreadId.make("thread:once-stopped"),
+                      resumed: false,
+                    } as never),
+                  ),
+              }),
+              Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+                namedProjectsRoot: "/projects",
+                isScratchProject: () => Effect.succeed(false),
+              }),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              NodeCrypto.layer,
+              Scheduler.layer,
+            ),
+          ),
         );
         yield* TestClock.adjust("6 seconds");
       }),
