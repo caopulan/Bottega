@@ -6221,7 +6221,6 @@ describe("OrchestratorMcpService thread list", () => {
               taskId: "task:long-command",
               kind: "command" as const,
               description: `printf '${"x".repeat(40_000)}'`,
-              awaited: false as const,
             },
           ],
         },
