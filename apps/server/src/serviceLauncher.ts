@@ -1298,8 +1298,9 @@ export class Launcher {
     child: ManagedChild,
     message: Extract<ServiceLauncherChildMessage, { readonly type: "request-update" }>,
   ): Promise<void> {
-    const reject = (reason: string) =>
-      sendMessage(child.process, { type: "update-rejected", reason });
+    const reject = async (reason: string) => {
+      await sendMessage(child.process, { type: "update-rejected", reason }).catch(() => undefined);
+    };
     if (child.role !== "active") {
       await reject("Only the active server can request an update.");
       return;
@@ -1357,7 +1358,9 @@ export class Launcher {
       await reject(error instanceof Error ? error.message : String(error));
       return;
     }
-    await sendMessage(child.process, { type: "update-accepted", updateId: pending.id });
+    await sendMessage(child.process, { type: "update-accepted", updateId: pending.id }).catch(
+      () => undefined,
+    );
     this.#timer = setTimeout(() => this.#enqueue(() => this.#beginTrial(child)), HANDOFF_DELAY_MS);
   }
 
@@ -1404,7 +1407,9 @@ export class Launcher {
     child.role = "active";
     await discardDatabaseBackup(this.#baseDir, committed.id).catch(() => undefined);
     try {
-      await sendMessage(child.process, { type: "committed", updateId: committed.id });
+      await sendMessage(child.process, { type: "committed", updateId: committed.id }).catch(
+        () => undefined,
+      );
     } finally {
       await this.#repointServiceUnit(committed.targetVersion);
     }

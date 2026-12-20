@@ -556,6 +556,7 @@ export const make = Effect.gen(function* () {
       terminalId,
       onStartupPrompt: observed?.flushPartialLine ?? Effect.void,
     });
+    let shellPid: number | null = null;
     const { completionShell, commandLine } = yield* Effect.gen(function* () {
       const shell = yield* terminalManager
         .open(
@@ -570,6 +571,11 @@ export const make = Effect.gen(function* () {
           { closeOnInterrupt: true },
         )
         .pipe(
+          Effect.tap((opened) =>
+            Effect.sync(() => {
+              shellPid = opened.pid;
+            }),
+          ),
           Effect.andThen(() =>
             terminalManager
               .getShell({ threadId: input.threadId, terminalId })
@@ -648,13 +654,25 @@ export const make = Effect.gen(function* () {
       Effect.onInterrupt(() =>
         Fiber.interrupt(commandWriter).pipe(
           Effect.andThen(Effect.sync(() => readiness.unsubscribe())),
-          Effect.andThen(terminalManager.close({ threadId: input.threadId, terminalId })),
+          Effect.andThen(
+            shellPid === null
+              ? Effect.void
+              : terminalManager.close({
+                  threadId: input.threadId,
+                  terminalId,
+                  expectedPid: shellPid,
+                }),
+          ),
           Effect.ignore,
         ),
       ),
       Effect.tap(({ exitCode }) =>
-        exitCode === 0
-          ? terminalManager.closeIdle({ threadId: input.threadId, terminalId })
+        exitCode === 0 && shellPid !== null
+          ? terminalManager.closeIdle({
+              threadId: input.threadId,
+              terminalId,
+              expectedPid: shellPid,
+            })
           : Effect.void,
       ),
     );

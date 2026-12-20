@@ -386,10 +386,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         if (trigger.kind !== "schedule") continue;
         const id = `${definition.name}/${trigger.id}`;
         const due = yield* store.triggerNext(id);
+        let intervalDueAt: DateTime.DateTime | undefined;
         if (due !== undefined) {
           const dueAt = DateTime.makeUnsafe(due);
           if (DateTime.isLessThan(now, dueAt)) continue;
-          if (!isMissedFixedTimeRun(trigger.schedule, dueAt, now)) {
+          const missed = isMissedFixedTimeRun(trigger.schedule, dueAt, now);
+          if (!missed) {
             // The key is the time it was due, so a crash before the next line starts no second run.
             const started = yield* start(
               definition.name,
@@ -409,9 +411,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
             );
             // Not moved past a time it has not started: the next sweep tries that one again.
             if (!started) continue;
+            intervalDueAt = dueAt;
           }
         }
-        const next = nextScheduledRunAt(trigger.schedule, now);
+        const next = nextScheduledRunAt(trigger.schedule, now, intervalDueAt);
         if (next !== null) {
           yield* store.triggerSet(id, DateTime.formatIso(DateTime.toUtc(next)));
         }

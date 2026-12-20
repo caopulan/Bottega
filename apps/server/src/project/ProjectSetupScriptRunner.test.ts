@@ -52,6 +52,7 @@ const makeHarness = Effect.fn(function* (options: {
   const listeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
   const opens: TerminalOpenInput[] = [];
   const openedSessions: TerminalSessionSnapshot[] = [];
+  const idleCloses: Array<{ readonly expectedPid?: number }> = [];
   let session = options.previousSession;
   const writes = yield* Queue.unbounded<string>();
   const outputLines = yield* Queue.unbounded<string>();
@@ -64,7 +65,10 @@ const makeHarness = Effect.fn(function* (options: {
             : Effect.void,
         ),
         Effect.map(() => {
-          session ??= openSnapshot(options.history ?? "");
+          session ??= {
+            ...openSnapshot(options.history ?? ""),
+            pid: 123 + openedSessions.length,
+          };
           openedSessions.push(session);
           return session;
         }),
@@ -89,7 +93,10 @@ const makeHarness = Effect.fn(function* (options: {
           }),
         ),
       ),
-    closeIdle: () => Effect.void,
+    closeIdle: (input) =>
+      Effect.sync(() => {
+        idleCloses.push(input);
+      }),
     closeOnSettle: () => Effect.void,
   });
   const runner = yield* ProjectSetupScriptRunner.make.pipe(
@@ -125,7 +132,17 @@ const makeHarness = Effect.fn(function* (options: {
   });
   const emit = (terminalEvent: TerminalEvent) =>
     Effect.forEach([...listeners], (listener) => listener(terminalEvent), { discard: true });
-  return { start, listeners, writes, outputLines, emit, openedSessions, opens };
+  return {
+    start,
+    listeners,
+    writes,
+    outputLines,
+    emit,
+    openedSessions,
+    opens,
+    idleCloses,
+    currentSession: () => session,
+  };
 });
 
 const setup = Effect.fn(function* (
@@ -310,6 +327,24 @@ describe("ProjectSetupScriptRunner", () => {
         expect(yield* Queue.size(writes)).toBe(0);
         expect(listeners.size).toBe(0);
       }),
+  );
+
+  it.effect("does not close a replacement setup terminal when an earlier run completes", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({});
+      const run1 = yield* harness.start;
+      if (run1.status !== "started" || !run1.completion) return yield* Effect.die("no run1");
+      yield* harness.emit({ ...event, type: "output", data: "% \x1b[?2004h" });
+      const sentinel = (yield* Queue.take(harness.writes)).match(
+        /__T3_SETUP_DONE___[a-f0-9]+:/,
+      )?.[0];
+      yield* harness.emit({ ...event, type: "output", data: `${sentinel}0\r\n% ` });
+      yield* harness.start;
+      expect(harness.openedSessions).toHaveLength(2);
+      expect(yield* run1.completion).toMatchObject({ exitCode: 0 });
+      expect(harness.idleCloses.at(-1)?.expectedPid).toBe(123);
+      expect(harness.currentSession()?.pid).toBe(124);
+    }),
   );
 });
 
