@@ -349,16 +349,9 @@ export function derivePendingBackgroundWork(input: {
         existing.kind === "subagent" &&
         item.type === "subagent" &&
         existing.childThreadId === undefined &&
-        !remoteChildKeyByTaskId.has(taskId)
+        item.childThreadId != null
       ) {
-        if (item.childThreadId != null) {
-          byTaskId.set(taskId, { ...existing, childThreadId: item.childThreadId });
-        } else {
-          const childKey = subagentChildKey(item);
-          if (childKey !== null) {
-            remoteChildKeyByTaskId.set(taskId, childKey);
-          }
-        }
+        byTaskId.set(taskId, { ...existing, childThreadId: item.childThreadId });
       }
       continue;
     }
