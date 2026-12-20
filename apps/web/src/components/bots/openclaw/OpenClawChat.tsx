@@ -1,4 +1,7 @@
-import { openClawQuestionKey } from "@renaissancemind/client-runtime/openClawAttention";
+import {
+  openClawAttentionItems,
+  type OpenClawAttentionSelection,
+} from "@renaissancemind/client-runtime/openClawAttention";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   createOpenClawOptimisticSend,
@@ -120,50 +123,55 @@ export function ClawAttention({ target, chat }: { target: Target; chat: Live }) 
     sessionKey: target.sessionKey,
     ...(chat.sessionId ? { sessionId: chat.sessionId } : {}),
   };
+  const [selection, setSelection] = useState<OpenClawAttentionSelection>();
+  const items = openClawAttentionItems(
+    chat,
+    [target.env, target.agent.bindingId, target.agent.agentId, target.sessionKey],
+    selection,
+    setSelection,
+  );
+  if (!items.length) return null;
+  const disabled = action.busy || !action.allowed || !action.online;
   return (
     <>
-      {chat.approvals.map((approval) => (
-        <OpenClawApprovalCard
-          key={approval.kind + approval.id}
-          approval={approval}
-          disabled={
-            action.busy ||
-            !action.allowed ||
-            !action.online ||
-            !openClawAllows(target.scopes, "approval")
-          }
-          onDecide={(decision) =>
-            void action.submit({
-              ...session,
-              kind: "approval",
-              approvalKind: approval.kind,
-              id: approval.id,
-              decision,
-              ...(approval.runId && { runId: approval.runId }),
-            })
-          }
-        />
-      ))}
-      {chat.questions.map((question) => (
-        <OpenClawQuestionCard
-          key={openClawQuestionKey(
-            question,
-            chat.sessionId,
-            target.env,
-            target.agent.bindingId,
-            target.sessionKey,
-          )}
-          env={target.env}
-          question={question}
-          disabled={
-            action.busy ||
-            !action.allowed ||
-            !action.online ||
-            !openClawAllows(target.scopes, "question")
-          }
-          respond={(reply) => void action.submit({ ...session, ...reply })}
-        />
-      ))}
+      <ComposerBanner.Root detached className="w-full px-1 py-0 text-sm">
+        <ComposerBanner.Scroll className="max-h-[min(28rem,45dvh)] rounded-2xl">
+          {items.map((item) => {
+            const { key, disclosure } = item;
+            if (item.kind === "approval") {
+              const { approval } = item;
+              return (
+                <OpenClawApprovalCard
+                  key={key}
+                  disclosure={disclosure}
+                  approval={approval}
+                  disabled={disabled || !openClawAllows(target.scopes, "approval")}
+                  onDecide={(decision) =>
+                    void action.submit({
+                      ...session,
+                      kind: "approval",
+                      approvalKind: approval.kind,
+                      id: approval.id,
+                      decision,
+                      ...(approval.runId && { runId: approval.runId }),
+                    })
+                  }
+                />
+              );
+            }
+            return (
+              <OpenClawQuestionCard
+                key={key}
+                disclosure={disclosure}
+                env={target.env}
+                question={item.question}
+                disabled={disabled || !openClawAllows(target.scopes, "question")}
+                respond={(reply) => void action.submit({ ...session, ...reply })}
+              />
+            );
+          })}
+        </ComposerBanner.Scroll>
+      </ComposerBanner.Root>
       <ClawNotice message={action.error} />
     </>
   );
@@ -1136,7 +1144,7 @@ export function OpenClawChatView(
           />
         ) : null}
         {live.data && (live.data.questions.length > 0 || live.data.approvals.length > 0) && (
-          <div className="grid max-h-[min(28rem,45dvh)] min-w-0 gap-2 overflow-y-auto overscroll-contain p-1 -m-1">
+          <div className="grid min-w-0 gap-2">
             <ClawAttention target={target} chat={live.data} />
           </div>
         )}

@@ -134,10 +134,16 @@ it("uses the member session for an answer and only enables approvals in scope", 
     ],
   };
   screen.render(data, ["operator.questions"]);
-  expect(screen.container.textContent).toContain("Australia");
+  expect(screen.container.textContent).not.toContain("Australia");
   expect(screen.button("Deny")?.disabled).toBe(true);
   expect(screen.button("Always allow")).toBeUndefined();
+  act(() => screen.button("Field")!.click());
+  expect(screen.container.textContent).toContain("Australia");
+  expect(screen.button("Deny")).toBeUndefined();
   act(() => screen.button("London")!.click());
+  act(() => screen.button("Weather")!.click());
+  expect(screen.button("London")).toBeUndefined();
+  act(() => screen.button("Field")!.click());
   act(() => screen.button("Send answers")!.click());
   expect(screen.submit).toHaveBeenCalledExactlyOnceWith({
     ...target,
@@ -148,6 +154,7 @@ it("uses the member session for an answer and only enables approvals in scope", 
     answers: { field: ["London"] },
   });
   screen.render(data);
+  act(() => screen.button("Weather")!.click());
   act(() => screen.button("Deny")!.click());
   expect(screen.submit).toHaveBeenLastCalledWith({
     ...target,
@@ -175,6 +182,8 @@ it("masks stored credentials and exposes a console handoff for upload-only promp
     },
   };
   screen.render({ ...chat, questions: [{ ...identity, prompts: [secret] }] });
+  expect(screen.container.querySelector('input[type="text"]')).toBeNull();
+  act(() => screen.button("weather.example.org")!.click());
   expect(screen.container.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe(
     "weather.example.org",
   );
@@ -198,4 +207,21 @@ it("masks stored credentials and exposes a console handoff for upload-only promp
   expect(screen.button("Send answers")).toBeUndefined();
   screen.render({ ...chat, questions: [{ id: "upload", expiresAtMs: 1, prompts: [file] }] });
   expect(screen.button("Cancel")?.disabled).toBe(true);
+});
+
+it("leaves a selected answer open when an approval arrives in the same chat", () => {
+  using screen = setup();
+  const current = { ...chat, questions: [{ ...identity, prompts: [prompt] }] };
+  screen.render(current);
+  act(() => screen.button("London")!.click());
+  screen.render({
+    ...current,
+    approvals: [{ id: "new", kind: "plugin", title: "Confirm plugin", detail: "Enable weather" }],
+  });
+  expect(screen.button("Confirm plugin")).toBeDefined();
+  expect(screen.button("Deny")).toBeUndefined();
+  act(() => screen.button("Send answers")!.click());
+  expect(screen.submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ kind: "question", answers: { field: ["London"] } }),
+  );
 });

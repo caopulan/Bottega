@@ -56,7 +56,9 @@ function makeItem(consentStatus: ConsentRequestItem["consentStatus"]): ConsentRe
 
 describe("ConsentRequestCard", () => {
   it("renders pending consent card and dispatches approve, approve_thread, and decline", async () => {
-    onTestFinished(() => answerSpy.mockReset());
+    onTestFinished(() => {
+      answerSpy.mockReset();
+    });
     answerSpy.mockResolvedValue({ _tag: "Success", value: undefined });
     await using screen = await render(
       <ConsentRequestCard environmentId={envId} item={makeItem("pending")} visibility="local" />,

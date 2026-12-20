@@ -1,6 +1,11 @@
+import {
+  openClawCountdown,
+  type OpenClawDisclosure,
+} from "@renaissancemind/client-runtime/openClawAttention";
 import { useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
+
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
@@ -11,19 +16,20 @@ function RequestCountdown({ deadline }: { deadline: number }) {
   const now = useVisibleSecondClock(true);
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
   return (
-    <View
-      className={cn(
-        "shrink rounded-full px-2 py-0.5",
-        seconds <= 15 ? "bg-warning/20" : "bg-subtle-strong",
-      )}
-    >
+    <View className="flex-row items-center gap-1">
+      <SymbolView
+        name="clock"
+        size={13}
+        tintColorClassName={seconds <= 15 ? "accent-warning-foreground" : "accent-icon-muted"}
+      />
       <AppText
+        accessibilityLabel={seconds ? gt("Expires in {seconds}s", { seconds }) : gt("Expired")}
         className={cn(
-          "font-t3-medium text-2xs tabular-nums",
+          "text-xs tabular-nums",
           seconds <= 15 ? "text-warning-foreground" : "text-foreground-muted",
         )}
       >
-        {seconds ? gt("Expires in {seconds}s", { seconds }) : gt("Expired")}
+        {openClawCountdown(seconds)}
       </AppText>
     </View>
   );
@@ -35,6 +41,7 @@ export function OpenClawAttentionCard({
   variant = "default",
   expiresAtMs,
   expired,
+  disclosure: { expanded, divided, setExpanded },
   children,
 }: {
   title: string;
@@ -42,27 +49,17 @@ export function OpenClawAttentionCard({
   variant?: "default" | "warning" | "error";
   expiresAtMs?: number | undefined;
   expired: boolean;
+  disclosure: OpenClawDisclosure;
   children: ReactNode;
 }) {
   const gt = useGT();
-  const [expanded, setExpanded] = useState(true);
   return (
-    <View
-      className={cn(
-        "min-w-0 gap-2.5 rounded-[20px] border bg-card-alt p-4",
-        variant === "error"
-          ? "border-destructive/40"
-          : variant === "warning"
-            ? "border-warning/30"
-            : "border-border",
-      )}
-    >
+    <View className={cn("min-w-0", divided && "border-t border-border-subtle")}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(!expanded)}
-        className="min-h-9 flex-row items-center gap-2"
-        hitSlop={4}
+        className="min-h-12 flex-row items-center gap-2.5 py-2.5 active:opacity-70"
       >
         <SymbolView
           name={icon}
@@ -72,28 +69,33 @@ export function OpenClawAttentionCard({
               ? "accent-destructive"
               : variant === "warning"
                 ? "accent-warning-foreground"
-                : "accent-icon-muted"
+                : expanded
+                  ? "accent-primary"
+                  : "accent-icon-muted"
           }
           type="monochrome"
         />
         <AppText
           numberOfLines={expanded ? undefined : 1}
-          className="min-w-0 flex-1 font-t3-semibold text-sm text-foreground"
+          className={cn(
+            "min-w-0 flex-1 text-sm",
+            expanded ? "font-t3-semibold" : "font-t3-medium text-foreground-secondary",
+          )}
         >
           {title}
         </AppText>
         {expired ? (
-          <AppText className="text-2xs text-foreground-muted">{gt("Expired")}</AppText>
+          <AppText className="text-xs text-foreground-muted">{gt("Expired")}</AppText>
         ) : expiresAtMs !== undefined ? (
           <RequestCountdown deadline={expiresAtMs} />
         ) : null}
         <SymbolView
           name={expanded ? "chevron.up" : "chevron.down"}
-          size={12}
+          size={13}
           tintColorClassName="accent-icon-muted"
         />
       </Pressable>
-      {expanded && children}
+      {expanded && <View className="min-w-0 gap-2.5 pb-3.5">{children}</View>}
     </View>
   );
 }

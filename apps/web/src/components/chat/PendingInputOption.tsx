@@ -9,6 +9,7 @@ export function PendingInputOption({
   align = "text-start",
   shortcut,
   multiple,
+  compact = false,
   isSelected,
   disabled,
   onSelect,
@@ -18,6 +19,7 @@ export function PendingInputOption({
   align?: string;
   shortcut?: number | undefined;
   multiple?: boolean | undefined;
+  compact?: boolean;
   isSelected: boolean;
   disabled: boolean;
   onSelect: () => void;
@@ -26,6 +28,10 @@ export function PendingInputOption({
     align,
     "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
     isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+    compact && [
+      "items-center rounded-lg px-2.5 py-2 sm:ps-2.5",
+      isSelected ? "bg-primary/7" : "text-foreground hover:bg-muted/60",
+    ],
     disabled && "opacity-50 cursor-not-allowed",
     !disabled && "cursor-pointer",
   );
@@ -39,13 +45,18 @@ export function PendingInputOption({
           <OptionRadio checked={isSelected} />
         )}
       </span>
-      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+      <div
+        className={cn(
+          "min-w-0 flex-1 flex gap-0.5",
+          compact ? "flex-wrap items-baseline gap-x-2" : "flex-col",
+        )}
+      >
         <span className="text-sm font-medium wrap-anywhere" dir={textDirection(label)}>
           {label}
         </span>
         {description && description !== label ? (
           <span
-            className="text-secondary-label text-2xs wrap-anywhere"
+            className={cn("text-secondary-label wrap-anywhere", compact ? "text-xs" : "text-2xs")}
             dir={textDirection(description)}
           >
             {description}

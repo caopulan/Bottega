@@ -1,4 +1,4 @@
-import type { OpenClawApproval, OpenClawQuestion } from "@renaissancemind/contracts";
+import type { OpenClawApproval, OpenClawChat, OpenClawQuestion } from "@renaissancemind/contracts";
 
 type Question = typeof OpenClawQuestion.Type;
 type Prompt = Question["prompts"][number];
@@ -23,6 +23,64 @@ export function openClawQuestionKey(
   ...scope: string[]
 ) {
   return JSON.stringify([...scope, sessionId, question.id, question.runId, question.expiresAtMs]);
+}
+
+export type OpenClawAttentionSelection = { key: string; expanded: boolean };
+export type OpenClawDisclosure = {
+  readonly expanded: boolean;
+  readonly divided: boolean;
+  readonly setExpanded: (expanded: boolean) => void;
+};
+
+export function openClawAttentionItems(
+  chat: Pick<typeof OpenClawChat.Type, "approvals" | "questions" | "sessionId">,
+  scope: readonly string[],
+  selection: OpenClawAttentionSelection | undefined,
+  select: (next: OpenClawAttentionSelection) => void,
+) {
+  const items = [
+    ...chat.approvals.map((approval) => ({
+      kind: "approval" as const,
+      key: JSON.stringify([
+        ...scope,
+        chat.sessionId,
+        approval.kind,
+        approval.id,
+        approval.runId,
+        approval.expiresAtMs,
+      ]),
+      approval,
+    })),
+    ...chat.questions.map((question) => ({
+      kind: "question" as const,
+      key: openClawQuestionKey(question, chat.sessionId, ...scope),
+      question,
+    })),
+  ];
+  const expandedKey =
+    selection && items.some(({ key }) => key === selection.key)
+      ? selection.expanded
+        ? selection.key
+        : null
+      : items[0]?.key;
+  return items.map((item, index) => {
+    const { key } = item;
+    const disclosure: OpenClawDisclosure = {
+      expanded: key === expandedKey,
+      divided: index > 0,
+      setExpanded(expanded) {
+        if (key !== selection?.key || expanded !== selection.expanded) select({ key, expanded });
+      },
+    };
+    return { ...item, disclosure };
+  });
+}
+
+export function openClawCountdown(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const clock = minutes >= 60 ? `${Math.floor(minutes / 60)}:${pad(minutes % 60)}` : minutes;
+  return `${clock}:${pad(seconds % 60)}`;
 }
 
 export function openClawPromptLink(value: string | undefined) {
@@ -76,6 +134,13 @@ export function editOpenClawAnswer(
       ? [...selected, option]
       : [option];
   return { ...fields, [prompt.id]: { choices, text: prompt.multiple ? current.text : "" } };
+}
+
+export function openClawPromptInput(prompt: Prompt) {
+  if (prompt.resource?.upload || (prompt.options.length && !prompt.allowText)) return null;
+  if (prompt.secret) return "secret";
+  if (prompt.answerFormat === "lines") return "lines";
+  return prompt.options.length ? "other" : "text";
 }
 
 export function requiresOpenClawPicker(prompt: Prompt) {
@@ -134,7 +199,13 @@ export function openClawApprovalDetails(approval: typeof OpenClawApproval.Type) 
   const decisions = (["deny", "allow-always", "allow-once"] as const).filter((decision) =>
     allowed.some((value) => value === decision),
   );
-  return { command, description, context, decisions };
+  const variant =
+    approval.severity === "critical"
+      ? "error"
+      : approval.severity === "warning" || approval.warning
+        ? "warning"
+        : "default";
+  return { command, description, context, decisions, variant } as const;
 }
 
 export type OpenClawQuestionResponse = ReturnType<typeof openClawQuestionIdentity> &

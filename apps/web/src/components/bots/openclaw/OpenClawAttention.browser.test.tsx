@@ -1,3 +1,4 @@
+import "~/index.css";
 import {
   EnvironmentId,
   type OpenClawChat,
@@ -211,9 +212,17 @@ it("sends only the edited hosts with the exact secret", async () => {
   await using screen = await render(
     <ClawAttention target={target} chat={{ ...chat, questions: [secret] }} />,
   );
+  const scope = screen.getByRole("button", { name: /Allowed hosts.*weather.example.org/ });
+  await expect.element(scope).toBeVisible();
+  await userEvent.click(scope);
   const hosts = screen.getByLabelText("Allowed hosts");
   await expect.element(hosts).toHaveValue("weather.example.org");
   await userEvent.fill(hosts, "forecast.example.org，api.example.org forecast.example.org");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(screen.getByRole("button", { name: /Allowed hosts.*forecast.example.org/ }))
+    .toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
   await userEvent.fill(screen.getByLabelText("Enter a key"), "  keep spaces  ");
   await userEvent.click(screen.getByRole("button", { name: "Replace secret" }));
   expect(submit).toHaveBeenCalledExactlyOnceWith({
@@ -224,4 +233,113 @@ it("sends only the edited hosts with the exact secret", async () => {
     secretStoreAllowedHosts: ["forecast.example.org", "api.example.org"],
     answers: { key: ["  keep spaces  "] },
   });
+});
+
+it("keeps one request open, retains drafts across switches and remasks a reopened key", async () => {
+  const submit = mockAction();
+  const current = { ...chat, questions: [question, { ...secret, id: "secret" }] };
+  await using screen = await render(<ClawAttention target={target} chat={current} />);
+  const city = screen.getByRole("button", { name: /^City/ });
+  const key = screen.getByRole("button", { name: /^API key/ });
+  const entry = screen.getByLabelText("Enter a key");
+  await expect.element(city).toHaveAttribute("aria-expanded", "true");
+  await expect.element(key).toHaveAttribute("aria-expanded", "false");
+  await expect.element(entry).not.toBeInTheDocument();
+  await userEvent.fill(screen.getByLabelText("Other cities"), "Beijing");
+  await userEvent.click(key);
+  await expect.element(city).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("Send answers")).not.toBeInTheDocument();
+  await userEvent.fill(entry, "local draft");
+  await userEvent.click(screen.getByRole("button", { name: "Show API key" }));
+  await expect.element(entry).toHaveAttribute("type", "text");
+  await userEvent.click(city);
+  await expect.element(entry).not.toBeInTheDocument();
+  await expect.element(screen.getByLabelText("Other cities")).toHaveValue("Beijing");
+  await userEvent.click(key);
+  await expect.element(entry).toHaveValue("local draft");
+  await expect.element(entry).toHaveAttribute("type", "password");
+  await screen.rerender(
+    <ClawAttention target={target} chat={{ ...chat, questions: [question] }} />,
+  );
+  await expect.element(city).toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByLabelText("Other cities")).toHaveValue("Beijing");
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("keeps a custom answer distinct from the preset choices", async () => {
+  const submit = mockAction();
+  const prompt = { ...question.prompts[0]!, multiple: false, allowText: true };
+  const current = { ...chat, questions: [{ ...question, prompts: [prompt] }] };
+  await using screen = await render(<ClawAttention target={target} chat={current} />);
+  await userEvent.fill(screen.getByPlaceholder("Other"), "Hangzhou");
+  await expect
+    .element(screen.getByRole("button", { name: /Shanghai/ }))
+    .toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(screen.getByRole("button", { name: "Send answers" }));
+  expect(submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ answers: { city: ["Hangzhou"] } }),
+  );
+});
+
+it("remasks a secret and clears the input while offline without losing the draft", async () => {
+  mockAction();
+  const current = { ...chat, questions: [secret] };
+  await using screen = await render(<ClawAttention target={target} chat={current} />);
+  const entry = screen.getByLabelText("Enter a key");
+  await userEvent.fill(entry, "not transmitted");
+  await userEvent.click(screen.getByRole("button", { name: "Show API key" }));
+  const offline = mockAction(false);
+  await screen.rerender(<ClawAttention target={target} chat={current} />);
+  await expect.element(entry).toHaveValue("");
+  await expect.element(entry).toBeDisabled();
+  await expect.element(entry).toHaveAttribute("type", "password");
+  mockAction();
+  await screen.rerender(<ClawAttention target={target} chat={current} />);
+  await expect.element(entry).toHaveValue("not transmitted");
+  await expect.element(entry).toHaveAttribute("type", "password");
+  expect(offline).not.toHaveBeenCalled();
+});
+
+it("reveals the answer controls when expanding a request at the bottom of a long list", async () => {
+  mockAction();
+  const questions = Array.from({ length: 15 }, (_, i) => ({
+    id: String(i),
+    prompts: [{ ...question.prompts[0]!, header: `Location ${i + 1}` }],
+  }));
+  await using screen = await render(
+    <ClawAttention target={target} chat={{ ...chat, questions }} />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Location 15", exact: true }));
+  const send = screen.getByRole("button", { name: "Send answers" }).element();
+  const viewport = send.closest('[data-slot="scroll-area-viewport"]')!;
+  const bounds = viewport.getBoundingClientRect();
+  expect(viewport.scrollTop).toBeGreaterThan(0);
+  expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(bounds.bottom);
+  await userEvent.click(screen.getByRole("button", { name: "Location 1", exact: true }));
+  expect(
+    screen.getByRole("button", { name: "Send answers" }).element().getBoundingClientRect().bottom,
+  ).toBeLessThanOrEqual(bounds.bottom);
+});
+
+it("keeps the current answer open when a new approval arrives while typing", async () => {
+  const submit = mockAction();
+  const current = { ...chat, questions: [question] };
+  await using screen = await render(<ClawAttention target={target} chat={current} />);
+  const entry = screen.getByLabelText("Other cities");
+  await userEvent.fill(entry, "Kyoto");
+  const approval = {
+    id: "a",
+    kind: "plugin" as const,
+    title: "Confirm plugin",
+    detail: "Enable weather",
+  };
+  await screen.rerender(
+    <ClawAttention target={target} chat={{ ...current, approvals: [approval] }} />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Confirm plugin" }).element().getAttribute("aria-expanded"),
+  ).toBe("false");
+  await expect.element(entry).toHaveValue("Kyoto");
+  await expect.element(entry).toHaveFocus();
+  expect(submit).not.toHaveBeenCalled();
 });

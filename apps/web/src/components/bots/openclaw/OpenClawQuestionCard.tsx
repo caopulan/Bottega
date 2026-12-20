@@ -1,23 +1,34 @@
 import {
   editOpenClawAnswer,
   initialOpenClawAnswers,
+  openClawPromptInput,
   openClawPromptLink,
   openClawQuestionAnswers,
   openClawQuestionIdentity,
   requiresOpenClawPicker,
   type OpenClawAnswerChange,
+  type OpenClawDisclosure,
   type OpenClawQuestionResponse,
 } from "@renaissancemind/client-runtime/openClawAttention";
 import type { EnvironmentId, OpenClawQuestion } from "@renaissancemind/contracts";
 import { useGT } from "gt-react";
-import { ExternalLinkIcon, KeyRoundIcon, MessageCircleQuestionIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  KeyRoundIcon,
+  MessageCircleQuestionIcon,
+  PencilIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useDeadlinePassed } from "~/hooks/useDeadline";
-import { randomUUID } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 import { PendingInputOption } from "../../chat/PendingInputOption";
+import { SecretRequestField } from "../../chat/SecretRequestField";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../../ui/input-group";
 import { Textarea } from "../../ui/textarea";
 import { OpenClawAttentionCard } from "./OpenClawAttentionCard";
 import { OpenClawConsole } from "./OpenClawConnection";
@@ -37,41 +48,72 @@ function ResourceHelp({ env }: { env: EnvironmentId }) {
   );
 }
 
-function SecretDestination({
-  store,
+function AllowedHosts({
   hosts,
   onChange,
   disabled,
 }: {
-  store: NonNullable<Prompt["secretStore"]>;
-  hosts: string | undefined;
+  hosts: string;
   onChange: (hosts: string) => void;
   disabled: boolean;
 }) {
   const gt = useGT();
-  return (
-    <div className="grid gap-1 rounded-lg border border-border/70 bg-background/60 px-2.5 py-2 text-xs wrap-anywhere">
-      <div className="flex flex-wrap items-baseline gap-x-1.5 font-medium">
-        <span>{store.existing ? gt("Replace secret") : gt("Save secret")}</span>
-        <code>{store.name}</code>
-      </div>
-      {store.reason && <p className="text-muted-foreground">{store.reason}</p>}
-      {store.kind === "secret" && (
-        <label className="mt-1 grid gap-1 text-muted-foreground">
-          {gt("Allowed hosts")}
-          <Input
-            size="sm"
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <div className="grid min-w-0 grow basis-full gap-2">
+        <span className="text-xs text-muted-foreground">{gt("Allowed hosts")}</span>
+        <InputGroup>
+          <InputGroupInput
+            aria-label={gt("Allowed hosts")}
             disabled={disabled}
             autoCapitalize="none"
             autoComplete="off"
             spellCheck={false}
+            autoFocus
             placeholder={gt("None listed")}
-            value={hosts ?? store.allowedHosts?.join(", ") ?? ""}
+            value={hosts}
             onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              setEditing(false);
+            }}
           />
-        </label>
-      )}
-    </div>
+          <InputGroupAddon align="inline-end">
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt("Done")}
+              onClick={() => setEditing(false)}
+            >
+              <CheckIcon aria-hidden />
+            </Button>
+          </InputGroupAddon>
+        </InputGroup>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => setEditing(true)}
+      className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 text-start text-xs text-muted-foreground focus-visible:outline-ring disabled:cursor-default"
+    >
+      <GlobeIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-1 wrap-anywhere">
+        <span>{gt("Allowed hosts")}</span>
+        <span className="text-foreground group-hover:underline">
+          {hosts.trim() || gt("None listed")}
+        </span>
+      </span>
+      <PencilIcon
+        aria-label={gt("Edit")}
+        className="size-3 shrink-0 text-icon-muted group-hover:text-foreground"
+      />
+    </button>
   );
 }
 
@@ -80,7 +122,9 @@ export function OpenClawQuestionCard({
   question,
   disabled,
   respond,
+  disclosure,
 }: {
+  disclosure: OpenClawDisclosure;
   env: EnvironmentId;
   question: Question;
   disabled: boolean;
@@ -96,20 +140,40 @@ export function OpenClawQuestionCard({
   const store = first?.secretStore;
   const identity = openClawQuestionIdentity(question);
   const edit = (prompt: Prompt, change: OpenClawAnswerChange) => {
+    disclosure.setExpanded(true);
     setFields(editOpenClawAnswer(fields, prompt, change));
     setRequestId(randomUUID());
   };
   const blocked = disabled || expired;
+  const resources = question.prompts.some((p) => p.resource?.preview || p.resource?.upload);
+  const actions = (
+    <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+      <Button
+        type="button"
+        size="sm-pill"
+        variant="ghost-muted"
+        disabled={blocked}
+        onClick={() => respond({ ...identity, kind: "cancelQuestion" })}
+      >
+        {gt("Cancel")}
+      </Button>
+      {!question.prompts.some(requiresOpenClawPicker) && (
+        <Button type="submit" size="sm-pill" disabled={blocked || !valid}>
+          {store ? (store.existing ? gt("Replace secret") : gt("Save secret")) : gt("Send answers")}
+        </Button>
+      )}
+    </div>
+  );
   return (
     <OpenClawAttentionCard
+      disclosure={disclosure}
       title={first?.header || first?.text || gt("Send answers")}
       icon={secret ? <KeyRoundIcon /> : <MessageCircleQuestionIcon />}
-      variant={secret ? "warning" : "default"}
       expiresAtMs={question.expiresAtMs}
       expired={expired}
     >
       <form
-        className="grid min-w-0 gap-3"
+        className="grid min-w-0 gap-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (!blocked && valid) respond({ ...identity, kind: "question", requestId, ...response });
@@ -117,24 +181,30 @@ export function OpenClawQuestionCard({
       >
         {question.prompts.map((p, index) => {
           const field = fields[p.id]!;
+          const last = index === question.prompts.length - 1;
+          const input = openClawPromptInput(p);
           const label = p.header || p.text;
           const link = openClawPromptLink(p.url);
           const textInput = {
             "aria-label": p.text,
-            size: "sm" as const,
             autoComplete: "off",
             maxLength: 8192,
-            value: expired && p.secret ? "" : field.text,
+            value: blocked && p.secret ? "" : field.text,
             onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
               edit(p, { text: e.target.value }),
           };
           return (
-            <fieldset key={p.id} className="grid min-w-0 gap-1.5" disabled={blocked}>
+            <fieldset key={p.id} className="grid min-w-0 gap-2" disabled={blocked}>
               <legend className={index === 0 ? "sr-only" : "mb-1 font-medium wrap-anywhere"}>
                 {label}
               </legend>
               {p.header && p.header !== p.text && (
-                <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground leading-relaxed">
+                <p
+                  className={cn(
+                    "whitespace-pre-wrap wrap-anywhere text-secondary-label leading-relaxed",
+                    index === 0 && "ps-6.5 -mt-1",
+                  )}
+                >
                   {p.text}
                 </p>
               )}
@@ -150,18 +220,19 @@ export function OpenClawQuestionCard({
                 </a>
               )}
               {p.secretStore && (
-                <SecretDestination
-                  store={p.secretStore}
-                  disabled={blocked}
-                  hosts={field.hosts}
-                  onChange={(hosts) => edit(p, { hosts })}
-                />
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-xs wrap-anywhere">
+                  <code className="font-medium">{p.secretStore.name}</code>
+                  {p.secretStore.reason && p.secretStore.reason !== p.text && (
+                    <span className="text-muted-foreground">{p.secretStore.reason}</span>
+                  )}
+                </div>
               )}
               {p.options.length > 0 && (
-                <div className="-ms-2 sm:-ms-1.5">
+                <div className="grid min-w-0 gap-0.5">
                   {p.options.map((option, i) => (
                     <PendingInputOption
                       key={option}
+                      compact
                       label={option}
                       description={p.optionDescriptions?.[i]}
                       multiple={p.multiple}
@@ -172,51 +243,48 @@ export function OpenClawQuestionCard({
                   ))}
                 </div>
               )}
-              {(p.allowText || !p.options.length) &&
-                !p.resource?.upload &&
-                (p.answerFormat === "lines" && !p.secret ? (
-                  <Textarea {...textInput} rows={3} placeholder={gt("One answer per line")} />
-                ) : (
-                  <Input
-                    {...textInput}
-                    type={p.secret ? "password" : "text"}
-                    spellCheck={!p.secret}
-                    autoCapitalize={p.secret ? "none" : undefined}
-                    placeholder={
-                      p.secretStore
-                        ? p.header || p.text
-                        : p.options.length
-                          ? gt("Other")
-                          : undefined
-                    }
-                  />
-                ))}
+              {input === "lines" && (
+                <Textarea {...textInput} rows={3} placeholder={gt("One answer per line")} />
+              )}
+              {input === "secret" && (
+                <SecretRequestField
+                  key={blocked ? "disabled" : "editable"}
+                  ariaLabel={p.text}
+                  input={{ label, placeholder: "", secret: true }}
+                  maxLength={textInput.maxLength}
+                  value={textInput.value}
+                  disabled={blocked}
+                  onChange={(text) => edit(p, { text })}
+                />
+              )}
+              {input === "text" && <Input {...textInput} />}
+              {last && resources && <ResourceHelp env={env} />}
+              {(last || input === "other" || p.secretStore?.kind === "secret") && (
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
+                  {input === "other" && (
+                    <div className="min-w-0 grow basis-24">
+                      <InputGroup variant="ghost">
+                        <InputGroupAddon>
+                          <PencilIcon aria-hidden className="size-4 text-icon-muted" />
+                        </InputGroupAddon>
+                        <InputGroupInput {...textInput} placeholder={gt("Other")} />
+                      </InputGroup>
+                    </div>
+                  )}
+                  {p.secretStore?.kind === "secret" && (
+                    <AllowedHosts
+                      disabled={blocked}
+                      hosts={field.hosts ?? p.secretStore.allowedHosts?.join(", ") ?? ""}
+                      onChange={(hosts) => edit(p, { hosts })}
+                    />
+                  )}
+                  {last && actions}
+                </div>
+              )}
             </fieldset>
           );
         })}
-        {question.prompts.some((p) => p.resource?.preview || p.resource?.upload) && (
-          <ResourceHelp env={env} />
-        )}
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={blocked}
-            onClick={() => respond({ ...identity, kind: "cancelQuestion" })}
-          >
-            {gt("Cancel")}
-          </Button>
-          {!question.prompts.some(requiresOpenClawPicker) && (
-            <Button type="submit" size="xs" disabled={blocked || !valid}>
-              {store
-                ? store.existing
-                  ? gt("Replace secret")
-                  : gt("Save secret")
-                : gt("Send answers")}
-            </Button>
-          )}
-        </div>
+        {!first && actions}
       </form>
     </OpenClawAttentionCard>
   );

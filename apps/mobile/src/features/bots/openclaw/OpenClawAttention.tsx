@@ -1,4 +1,7 @@
-import { openClawQuestionKey } from "@renaissancemind/client-runtime/openClawAttention";
+import {
+  openClawAttentionItems,
+  type OpenClawAttentionSelection,
+} from "@renaissancemind/client-runtime/openClawAttention";
 import {
   openClawAllows,
   type EnvironmentId,
@@ -6,6 +9,8 @@ import {
   type OpenClawChat,
   type OpenClawOperate,
 } from "@renaissancemind/contracts";
+import { useState } from "react";
+import { View } from "react-native";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { OpenClawQuestionCard } from "./OpenClawQuestionCard";
 
@@ -25,40 +30,50 @@ export function OpenClawAttention({
   submit: (action: typeof OpenClawOperate.Type) => void;
 }) {
   const session = { ...target, ...(chat.sessionId && { sessionId: chat.sessionId }) };
+  const [selection, setSelection] = useState<OpenClawAttentionSelection>();
+  const items = openClawAttentionItems(
+    chat,
+    [env, target.bindingId, target.agentId, target.sessionKey],
+    selection,
+    setSelection,
+  );
+  if (!items.length) return null;
   return (
-    <>
-      {chat.approvals.map((approval) => (
-        <OpenClawApprovalCard
-          key={approval.kind + approval.id}
-          approval={approval}
-          disabled={disabled || !openClawAllows(scopes, "approval")}
-          onDecide={(decision) =>
-            submit({
-              ...session,
-              kind: "approval",
-              approvalKind: approval.kind,
-              id: approval.id,
-              decision,
-              ...(approval.runId && { runId: approval.runId }),
-            })
-          }
-        />
-      ))}
-      {chat.questions.map((question) => (
-        <OpenClawQuestionCard
-          key={openClawQuestionKey(
-            question,
-            chat.sessionId,
-            env,
-            target.bindingId,
-            target.sessionKey,
-          )}
-          env={env}
-          question={question}
-          disabled={disabled || !openClawAllows(scopes, "question")}
-          respond={(reply) => submit({ ...session, ...reply })}
-        />
-      ))}
-    </>
+    <View className="min-w-0 rounded-2xl border border-border-subtle bg-grouped-card px-4">
+      {items.map((item) => {
+        const { key, disclosure } = item;
+        if (item.kind === "approval") {
+          const { approval } = item;
+          return (
+            <OpenClawApprovalCard
+              key={key}
+              disclosure={disclosure}
+              approval={approval}
+              disabled={disabled || !openClawAllows(scopes, "approval")}
+              onDecide={(decision) =>
+                submit({
+                  ...session,
+                  kind: "approval",
+                  approvalKind: approval.kind,
+                  id: approval.id,
+                  decision,
+                  ...(approval.runId && { runId: approval.runId }),
+                })
+              }
+            />
+          );
+        }
+        return (
+          <OpenClawQuestionCard
+            key={key}
+            disclosure={disclosure}
+            env={env}
+            question={item.question}
+            disabled={disabled || !openClawAllows(scopes, "question")}
+            respond={(reply) => submit({ ...session, ...reply })}
+          />
+        );
+      })}
+    </View>
   );
 }

@@ -1,6 +1,9 @@
 import { expect, it } from "vite-plus/test";
 import {
   editOpenClawAnswer,
+  openClawAttentionItems,
+  type OpenClawAttentionSelection,
+  openClawCountdown,
   initialOpenClawAnswers,
   openClawQuestionAnswers,
   openClawQuestionKey,
@@ -122,4 +125,40 @@ it("preserves an unedited host scope and differentiates explicitly clearing it",
     valid: true,
     secretStoreAllowedHosts: [],
   });
+});
+
+it("keeps a collapse local to the active request and advances when the request leaves", () => {
+  const approval = {
+    id: question.id,
+    kind: "exec" as const,
+    title: "Review",
+    detail: "Check status",
+  };
+  const current = { approvals: [approval], questions: [question], sessionId: "session" };
+  const scope = ["env", "binding", "room"];
+  let selection: OpenClawAttentionSelection | undefined;
+  const select = (next: OpenClawAttentionSelection) => {
+    selection = next;
+  };
+  const items = openClawAttentionItems(current, scope, selection, select);
+  expect(items[0]!.key).not.toBe(items[1]!.key);
+  expect(items.map(({ disclosure }) => disclosure.expanded)).toEqual([true, false]);
+  items[0]!.disclosure.setExpanded(false);
+  const collapsed = openClawAttentionItems(current, scope, selection, select);
+  expect(collapsed.some(({ disclosure }) => disclosure.expanded)).toBe(false);
+  const remaining = openClawAttentionItems({ ...current, approvals: [] }, scope, selection, select);
+  expect(remaining[0]!.disclosure.expanded).toBe(true);
+  const elsewhere = openClawAttentionItems(current, ["other"], selection, select);
+  expect(elsewhere[0]!.disclosure.expanded).toBe(true);
+});
+
+it("formats short and hour-long deadlines without displaying raw seconds", () => {
+  expect([0, 9, 60, 265, 3600, 3661].map(openClawCountdown)).toEqual([
+    "0:00",
+    "0:09",
+    "1:00",
+    "4:25",
+    "1:00:00",
+    "1:01:01",
+  ]);
 });
