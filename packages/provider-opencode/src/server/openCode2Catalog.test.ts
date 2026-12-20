@@ -81,6 +81,25 @@ describe("loadOpenCode2Catalog", () => {
     }),
   );
 
+  it.effect("marks the model OpenCode itself defaults to", () =>
+    Effect.gen(function* () {
+      const defaultModel = JSON.parse(MODELS_BODY).data[1];
+      const models = yield* readCatalog({
+        "/api/model": MODELS_BODY,
+        "/api/model/default": JSON.stringify({
+          location: { directory: "/project" },
+          data: defaultModel,
+        }),
+        "/api/provider": PROVIDERS_BODY,
+      });
+
+      assert.deepStrictEqual(
+        models.map((model) => model.isDefault),
+        [undefined, true],
+      );
+    }),
+  );
+
   it.effect("leaves a model unnamed when the provider list fails", () =>
     Effect.gen(function* () {
       const models = yield* readCatalog({ "/api/model": MODELS_BODY });
