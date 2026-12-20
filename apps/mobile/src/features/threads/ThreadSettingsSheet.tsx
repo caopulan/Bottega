@@ -3,6 +3,8 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@renaissancemind/client-runtime/model-traits";
+import { resolveThreadAutoApproveConsent } from "@renaissancemind/client-runtime/consent-request";
+import { resolveProjectSettings } from "@renaissancemind/shared/projectSettings";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
@@ -311,6 +313,8 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
   readonly silent?: boolean;
   readonly onUpdateSilent?: (silent: boolean) => void;
+  readonly autoApproveConsent?: boolean | null;
+  readonly onUpdateAutoApproveConsent?: (value: boolean | null) => void;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -338,6 +342,8 @@ type ThreadSettingsSessionValue = {
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
   readonly silent: boolean | undefined;
   readonly onUpdateSilent: ((silent: boolean) => void) | undefined;
+  readonly autoApproveConsent: boolean | undefined;
+  readonly onUpdateAutoApproveConsent: ((value: boolean) => void) | undefined;
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
   readonly displayedModelSelection: ModelSelection | null;
@@ -676,6 +682,17 @@ function ThreadSettingsSessionProvider(
     silent:
       config?.environment.capabilities.threadSilent === true ? (props.silent ?? false) : undefined,
     onUpdateSilent: props.onUpdateSilent,
+    autoApproveConsent:
+      config?.environment.capabilities.consentRequests === true
+        ? resolveThreadAutoApproveConsent({
+            threadOverride: props.autoApproveConsent,
+            inheritedDefault: resolveProjectSettings(config.settings, props.projectId ?? null)
+              .settings.autoApproveConsent,
+          }).effective
+        : undefined,
+    onUpdateAutoApproveConsent: props.onUpdateAutoApproveConsent
+      ? (enabled: boolean) => props.onUpdateAutoApproveConsent?.(enabled)
+      : undefined,
     displayedDescriptors,
     promptTraits,
     displayedModelSelection,
@@ -1070,7 +1087,11 @@ function ThreadSettingsOptionsItem(props: {
         })}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <DisclosureRow
-            isLast={session.silent === undefined || session.onUpdateSilent === undefined}
+            isLast={
+              (session.silent === undefined || session.onUpdateSilent === undefined) &&
+              (session.autoApproveConsent === undefined ||
+                session.onUpdateAutoApproveConsent === undefined)
+            }
             label={gt("Runtime", { $context: "agent permission mode setting" })}
             value={(() => {
               const label = session.runtimeModeChoices.find(
@@ -1081,6 +1102,17 @@ function ThreadSettingsOptionsItem(props: {
             onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
           />
         </Animated.View>
+        {session.autoApproveConsent !== undefined &&
+        session.onUpdateAutoApproveConsent !== undefined ? (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <SwitchRow
+              isLast={session.silent === undefined || session.onUpdateSilent === undefined}
+              label={gt("Auto-approve consent")}
+              value={session.autoApproveConsent}
+              onValueChange={session.onUpdateAutoApproveConsent}
+            />
+          </Animated.View>
+        ) : null}
         {session.silent !== undefined && session.onUpdateSilent !== undefined ? (
           <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
             <SwitchRow
@@ -1616,12 +1648,19 @@ export function ExistingThreadSettingsRouteScreen({
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
       silent={selectedThread.silent}
+      autoApproveConsent={selectedThread.autoApproveConsent ?? null}
       {...(readEnvironmentScope(selectedThread.environmentId, AuthOrchestrationOperateScope)
         ? {
             onUpdateSilent: (silent: boolean) => {
               void updateMetadata({
                 environmentId: selectedThread.environmentId,
                 input: { threadId: selectedThread.id, silent },
+              });
+            },
+            onUpdateAutoApproveConsent: (autoApproveConsent: boolean | null) => {
+              void updateMetadata({
+                environmentId: selectedThread.environmentId,
+                input: { threadId: selectedThread.id, autoApproveConsent },
               });
             },
           }
@@ -1666,6 +1705,10 @@ export function NewTaskThreadSettingsRouteScreen() {
       silent={draftSettings.silent === true}
       onUpdateSilent={(silent) => {
         if (flow.draftKey) updateComposerDraftSettings(flow.draftKey, { silent });
+      }}
+      autoApproveConsent={draftSettings.autoApproveConsent ?? null}
+      onUpdateAutoApproveConsent={(autoApproveConsent) => {
+        if (flow.draftKey) updateComposerDraftSettings(flow.draftKey, { autoApproveConsent });
       }}
       onClose={() => navigation.goBack()}
     />

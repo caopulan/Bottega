@@ -433,6 +433,7 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import { pastedSecretReferenceFiles } from "@renaissancemind/client-runtime/secret-request";
+import { resolveThreadAutoApproveConsent } from "@renaissancemind/client-runtime/consent-request";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
@@ -979,6 +980,25 @@ export default function ChatView(props: ChatViewProps) {
     setDraftThreadContext(composerDraftTarget, { silent });
   };
   const handleSilentChangeStable = useStableCallback(handleSilentChange);
+  const handleAutoApproveConsentUpdate = (nextValue: boolean | null) => {
+    if (isServerThread && serverThread !== null) {
+      void updateThreadMetadata({
+        environmentId: serverThread.environmentId,
+        input: {
+          threadId: serverThread.id,
+          autoApproveConsent: nextValue,
+        },
+      });
+      return;
+    }
+    setDraftThreadContext(composerDraftTarget, { autoApproveConsent: nextValue });
+  };
+  const handleAutoApproveConsentChangeStable = useStableCallback((enabled: boolean) => {
+    handleAutoApproveConsentUpdate(enabled);
+  });
+  const handleAutoApproveConsentResetStable = useStableCallback(() => {
+    handleAutoApproveConsentUpdate(null);
+  });
   const serverLatestRun =
     serverProjection === null ? null : deriveLatestThreadRun(serverProjection);
   const serverActivityRun =
@@ -1165,8 +1185,15 @@ export default function ChatView(props: ChatViewProps) {
   const [, setThreadErrorBannerDismissTick] = useState(0);
   const threadErrorIsServerRuntimeError =
     localServerError === null && visibleThreadError === serverRuntime?.lastError;
-  const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
-    .settings.defaultRuntimeMode;
+  const resolvedProjectDefaults = resolveProjectSettings(
+    settings,
+    activeThread?.projectId ?? null,
+  ).settings;
+  const defaultRuntimeMode = resolvedProjectDefaults.defaultRuntimeMode;
+  const autoApproveConsentState = resolveThreadAutoApproveConsent({
+    threadOverride: activeThread?.autoApproveConsent,
+    inheritedDefault: resolvedProjectDefaults.autoApproveConsent,
+  });
   const runtimeMode =
     composerRuntimeMode ??
     (isServerThread ? activeThread?.runtimeMode : undefined) ??
@@ -1487,6 +1514,7 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
+  const supportsConsentRequests = serverConfig?.environment.capabilities.consentRequests === true;
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -4225,6 +4253,17 @@ export default function ChatView(props: ChatViewProps) {
                                 respondingRequestIds={respondingRequestIds}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
+                                {...(supportsConsentRequests
+                                  ? {
+                                      autoApproveConsent: autoApproveConsentState.effective,
+                                      autoApproveConsentInherited:
+                                        autoApproveConsentState.source === "inherited",
+                                      onAutoApproveConsentChange:
+                                        handleAutoApproveConsentChangeStable,
+                                      onAutoApproveConsentReset:
+                                        handleAutoApproveConsentResetStable,
+                                    }
+                                  : {})}
                                 lockedProvider={modelPickerLockedProvider}
                                 providerStatuses={providerStatuses as ServerProvider[]}
                                 providerCatalogKnown={serverConfig !== null}
@@ -4374,6 +4413,18 @@ export default function ChatView(props: ChatViewProps) {
                                               ? {
                                                   silent: activeThread?.silent ?? false,
                                                   onSilentChange: handleSilentChangeStable,
+                                                }
+                                              : {})}
+                                            {...(supportsConsentRequests
+                                              ? {
+                                                  autoApproveConsent:
+                                                    autoApproveConsentState.effective,
+                                                  autoApproveConsentInherited:
+                                                    autoApproveConsentState.source === "inherited",
+                                                  onAutoApproveConsentChange:
+                                                    handleAutoApproveConsentChangeStable,
+                                                  onAutoApproveConsentReset:
+                                                    handleAutoApproveConsentResetStable,
                                                 }
                                               : {})}
                                           />

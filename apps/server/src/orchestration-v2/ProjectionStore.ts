@@ -951,7 +951,7 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     runId: RunId,
     nodeId: NodeId,
-    cardType: "secret_request" | "link_request",
+    cardType: "secret_request" | "consent_request" | "link_request",
   ) => Effect.Effect<
     ProjectionRecords<
       "runs" | "nodes" | "providerThreads" | "providerTurns" | "attempts" | "turnItems"
@@ -2027,11 +2027,16 @@ function pendingRuntimeRequestSummary(
 function secretRequestAsPendingInput(
   item: OrchestrationV2TurnItem | null,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
-  if ((item?.type !== "secret_request" && item?.type !== "link_request") || item.nodeId === null)
+  if (
+    (item?.type !== "secret_request" &&
+      item?.type !== "consent_request" &&
+      item?.type !== "link_request") ||
+    item.nodeId === null
+  )
     return null;
   return {
     id: RuntimeRequestId.make(item.id),
-    kind: "user_input",
+    kind: item.type === "consent_request" ? "permission" : "user_input",
     createdAt: item.startedAt ?? item.updatedAt,
     blocking: true,
     userOnly: true,
@@ -2049,7 +2054,9 @@ const waitsOnUser = (
   latestUserAuthoredMessageAt: DateTime.Utc | null,
 ) =>
   (item.type === "link_request" && linkCardStillAsks(item, latestUserAuthoredMessageAt)) ||
-  (item.type === "secret_request" && item.runId !== null && liveRunIds.has(item.runId));
+  ((item.type === "secret_request" || item.type === "consent_request") &&
+    item.runId !== null &&
+    liveRunIds.has(item.runId));
 
 const linkCardStillAsks = (
   item: OrchestrationV2TurnItem,
@@ -2144,6 +2151,9 @@ export function threadShellFromProjection(
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,
     ...(projection.thread.silent === undefined ? {} : { silent: projection.thread.silent }),
+    ...(projection.thread.autoApproveConsent === undefined
+      ? {}
+      : { autoApproveConsent: projection.thread.autoApproveConsent }),
     branch: projection.thread.branch,
     worktreePath: projection.thread.worktreePath,
     pullRequests: threadPullRequestsOf(projection.thread),
@@ -2470,6 +2480,9 @@ function shellFromState(input: {
     runtimeMode: input.state.thread.runtimeMode,
     interactionMode: input.state.thread.interactionMode,
     ...(input.state.thread.silent === undefined ? {} : { silent: input.state.thread.silent }),
+    ...(input.state.thread.autoApproveConsent === undefined
+      ? {}
+      : { autoApproveConsent: input.state.thread.autoApproveConsent }),
     branch: input.state.thread.branch,
     worktreePath: input.state.thread.worktreePath,
     pullRequests: threadPullRequestsOf(input.state.thread),
@@ -9858,7 +9871,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   AND r.status IN ('preparing', 'starting', 'running', 'waiting')
                   AND secret.thread_id = t.thread_id AND secret.run_id = r.run_id
                   AND secret.status IN ('pending', 'running', 'waiting')
-                  AND secret.type = 'secret_request' AND secret.status = 'waiting'
+                  AND secret.type IN ('secret_request', 'consent_request') AND secret.status = 'waiting'
                 ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
                 LIMIT 1
               ) AS pending_secret_request_payload_json,

@@ -75,6 +75,9 @@ function threadDetailToShell(
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     silent: thread.silent ?? false,
+    ...(thread.autoApproveConsent === undefined
+      ? {}
+      : { autoApproveConsent: thread.autoApproveConsent }),
     branch: thread.branch,
     worktreePath: thread.worktreePath,
     linkedPullRequest: thread.linkedPullRequest ?? null,

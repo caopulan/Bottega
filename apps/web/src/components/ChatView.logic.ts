@@ -511,6 +511,9 @@ export function buildLocalDraftThread(
     runtimeMode: draftThread.runtimeMode,
     interactionMode: draftThread.interactionMode,
     silent: draftThread.silent ?? false,
+    ...(draftThread.autoApproveConsent === undefined
+      ? {}
+      : { autoApproveConsent: draftThread.autoApproveConsent }),
     branch: draftThread.branch,
     worktreePath: draftThread.worktreePath,
     activeProviderThreadId: null,

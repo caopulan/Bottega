@@ -103,6 +103,7 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly silent?: boolean;
+  readonly autoApproveConsent?: boolean | null;
   readonly branch: string | null;
   readonly worktreePath: string | null;
 }
@@ -164,6 +165,7 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly worktreePath?: string | null;
   readonly regenerateTitle?: boolean;
   readonly silent?: boolean;
+  readonly autoApproveConsent?: boolean | null;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly expectedEmpty?: boolean;
 }
@@ -188,6 +190,7 @@ interface StartThreadBootstrap {
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
     readonly silent?: boolean;
+    readonly autoApproveConsent?: boolean | null;
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
@@ -508,6 +511,9 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
     ...(input.silent === undefined ? {} : { silent: input.silent }),
+    ...(input.autoApproveConsent === undefined
+      ? {}
+      : { autoApproveConsent: input.autoApproveConsent }),
     branch: input.branch,
     worktreePath: input.worktreePath,
   });
@@ -727,6 +733,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.silent !== undefined ||
+      input.autoApproveConsent !== undefined ||
       input.linkedPullRequest !== undefined ||
       input.limitRecovery !== undefined
     ) {
@@ -741,6 +748,9 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         ...(input.expectedEmpty === true ? { expectedEmpty: true } : {}),
         ...(input.regenerateTitle === undefined ? {} : { regenerateTitle: input.regenerateTitle }),
         ...(input.silent === undefined ? {} : { silent: input.silent }),
+        ...(input.autoApproveConsent === undefined
+          ? {}
+          : { autoApproveConsent: input.autoApproveConsent }),
         ...(input.linkedPullRequest === undefined
           ? {}
           : { linkedPullRequest: input.linkedPullRequest }),
@@ -853,6 +863,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
       ...(bootstrap?.silent === undefined ? {} : { silent: bootstrap.silent }),
+      ...(bootstrap?.autoApproveConsent === undefined
+        ? {}
+        : { autoApproveConsent: bootstrap.autoApproveConsent }),
       workspaceStrategy,
       initialMessage: {
         messageId: input.message.messageId,

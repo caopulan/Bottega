@@ -1058,6 +1058,42 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
 
+export const OrchestratorMcpRequestConsentInput = Schema.Struct({
+  label: TrimmedNonEmptyString.annotate({
+    description: "Short card title for the action, e.g. 'Force-push to main' or 'Send email'.",
+  }),
+  reason: TrimmedNonEmptyString.annotate({
+    description: "Why user authorization is needed and what the action will do.",
+  }),
+  details: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Optional concrete details such as target, command, recipient, or amount.",
+  }),
+  /** Default 10 minutes. */
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60 * 60 * 1_000 })),
+  ),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
+    description: "Retry key.",
+  }),
+});
+export type OrchestratorMcpRequestConsentInput = typeof OrchestratorMcpRequestConsentInput.Type;
+
+export const OrchestratorMcpRequestConsentResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("approved").annotate({
+      description: "The user approved this request. Proceed with the action.",
+    }),
+  }),
+  Schema.Struct({
+    status: Schema.Literals(["declined", "cancelled", "timed_out"]).annotate({
+      description:
+        "declined: user declined; do not proceed or ask again. cancelled: closed with the run. timed_out: no answer in time. After cancelled or timed_out, ask again with a new `clientRequestId` only if still needed.",
+    }),
+    note: Schema.optional(Schema.String).annotate({ description: "User note or next step." }),
+  }),
+]);
+export type OrchestratorMcpRequestConsentResult = typeof OrchestratorMcpRequestConsentResult.Type;
+
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({
     description:

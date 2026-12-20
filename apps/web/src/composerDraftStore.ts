@@ -467,6 +467,7 @@ const PersistedDraftThreadState = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   silent: Schema.optionalKey(Schema.Boolean),
+  autoApproveConsent: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
@@ -577,6 +578,7 @@ export interface DraftSessionState {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   silent?: boolean;
+  autoApproveConsent?: boolean | null;
   branch: string | null;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
@@ -678,6 +680,7 @@ interface ComposerDraftStoreState {
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
       silent?: boolean;
+      autoApproveConsent?: boolean | null;
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
@@ -695,6 +698,7 @@ interface ComposerDraftStoreState {
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
       silent?: boolean;
+      autoApproveConsent?: boolean | null;
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
@@ -1827,6 +1831,7 @@ function createDraftThreadState(
     runtimeMode?: RuntimeMode;
     interactionMode?: ProviderInteractionMode;
     silent?: boolean;
+    autoApproveConsent?: boolean | null;
     environmentSelection?: "auto" | "manual";
     loadBalancedEnvironmentId?: EnvironmentId | null;
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
@@ -1879,6 +1884,11 @@ function createDraftThreadState(
     interactionMode:
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
     silent: options?.silent ?? existingThread?.silent ?? false,
+    ...(options?.autoApproveConsent !== undefined
+      ? { autoApproveConsent: options.autoApproveConsent }
+      : existingThread?.autoApproveConsent !== undefined
+        ? { autoApproveConsent: existingThread.autoApproveConsent }
+        : {}),
     branch: nextBranch,
     worktreePath: nextWorktreePath,
     envMode:
@@ -2109,6 +2119,10 @@ function normalizePersistedDraftThreads(
             ? candidateDraftThread.interactionMode
             : DEFAULT_INTERACTION_MODE,
         silent: candidateDraftThread.silent === true,
+        ...(typeof candidateDraftThread.autoApproveConsent === "boolean" ||
+        candidateDraftThread.autoApproveConsent === null
+          ? { autoApproveConsent: candidateDraftThread.autoApproveConsent }
+          : {}),
         branch: typeof branch === "string" ? branch : null,
         worktreePath: normalizedWorktreePath,
         envMode: normalizeDraftThreadEnvMode(candidateDraftThread.envMode, normalizedWorktreePath),
@@ -2969,6 +2983,9 @@ function toHydratedDraftThreadState(
     runtimeMode: persistedDraftThread.runtimeMode,
     interactionMode: persistedDraftThread.interactionMode,
     silent: persistedDraftThread.silent ?? false,
+    ...(persistedDraftThread.autoApproveConsent === undefined
+      ? {}
+      : { autoApproveConsent: persistedDraftThread.autoApproveConsent }),
     branch: persistedDraftThread.branch,
     worktreePath: persistedDraftThread.worktreePath,
     envMode: persistedDraftThread.envMode,
@@ -3279,6 +3296,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               runtimeMode: options.runtimeMode ?? existing.runtimeMode,
               interactionMode: options.interactionMode ?? existing.interactionMode,
               silent: options.silent ?? existing.silent ?? false,
+              ...(options.autoApproveConsent !== undefined
+                ? { autoApproveConsent: options.autoApproveConsent }
+                : existing.autoApproveConsent !== undefined
+                  ? { autoApproveConsent: existing.autoApproveConsent }
+                  : {}),
               branch: nextBranch,
               worktreePath: nextWorktreePath,
               envMode:
@@ -3298,6 +3320,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.runtimeMode === existing.runtimeMode &&
               nextDraftThread.interactionMode === existing.interactionMode &&
               nextDraftThread.silent === existing.silent &&
+              nextDraftThread.autoApproveConsent === existing.autoApproveConsent &&
               nextDraftThread.branch === existing.branch &&
               nextDraftThread.worktreePath === existing.worktreePath &&
               nextDraftThread.envMode === existing.envMode &&

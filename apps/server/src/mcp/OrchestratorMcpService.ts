@@ -28,6 +28,8 @@ import {
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
+  type OrchestratorMcpRequestConsentInput,
+  type OrchestratorMcpRequestConsentResult,
   type OrchestratorMcpDeleteScheduledTaskResult,
   type OrchestratorMcpListScheduledTasksResult,
   type OrchestratorMcpScheduledTask,
@@ -70,6 +72,7 @@ import {
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
+  CONSENT_REQUEST_UNAPPROVED_NOTE,
 } from "@renaissancemind/contracts";
 import {
   getProviderOptionCurrentValue,
@@ -156,6 +159,7 @@ import {
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import { resolveEffectiveAutoApproveConsent } from "../consent/ConsentRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
@@ -234,6 +238,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
+  readonly requestConsent: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpRequestConsentInput,
+  ) => Effect.Effect<OrchestratorMcpRequestConsentResult, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -1283,6 +1291,10 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
     case "secret_request":
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
+    case "consent_request":
+      return `Asked the user to authorize ${item.label}: ${
+        item.consentStatus === "auto_approved" ? "approved" : item.consentStatus
+      }.`;
     case "feedback_request":
       return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject} for the Bottega team: ${item.feedbackStatus}.`;
     case "handoff_request":
@@ -2931,6 +2943,161 @@ const make = Effect.gen(function* () {
         );
       }
       return { status, secretRef: secretRef.value };
+    }),
+    requestConsent: Effect.fn("OrchestratorMcpService.requestConsent")(function* (scope, input) {
+      const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_consent");
+      const threadId = threadScope.thread.threadId;
+      const run = ThreadManagementService.latestActiveRun(parent);
+      if (
+        run === undefined ||
+        run.rootNodeId === null ||
+        run.providerInstanceId !== threadScope.thread.providerInstanceId
+      ) {
+        return yield* failure(
+          "parent_not_active",
+          "Asking for authorization requires an active run owned by this MCP provider session.",
+        );
+      }
+      const runId = run.id;
+      const nodeId = run.rootNodeId;
+      const key = `${runId}:${yield* requestKey(input.clientRequestId)}`;
+      const turnItemId = TurnItemId.make(
+        `turn-item:consent-request:${stablePart(threadId)}:${stablePart(key)}`,
+      );
+      const record = (consentStatus: "pending" | "auto_approved" | "cancelled") =>
+        threadManagement
+          .dispatch({
+            type: "consent_request.record",
+            commandId: stableCommandId({
+              scope,
+              requestKey: key,
+              operation: `consent-${consentStatus}`,
+            }),
+            threadId,
+            runId,
+            nodeId,
+            turnItemId,
+            label: input.label,
+            reason: input.reason,
+            ...(input.details === undefined ? {} : { details: input.details }),
+            consentStatus,
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              failure(
+                "orchestration_error",
+                `Could not record the authorization request: ${errorMessage(error)}`,
+              ),
+            ),
+          );
+
+      const isAutoApproveEnabled = (threadAutoApproveConsent: boolean | null | undefined) =>
+        serverSettings.getSettings.pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.map((settings) =>
+            resolveEffectiveAutoApproveConsent({
+              settings,
+              projectId: parent.thread.projectId,
+              threadAutoApproveConsent,
+            }),
+          ),
+        );
+
+      // Auto-approved calls record a collapsed timeline entry for user visibility, while
+      // returning the exact same `{ status: "approved" }` shape as a manual approval.
+      if (yield* isAutoApproveEnabled(parent.thread.autoApproveConsent)) {
+        yield* record("auto_approved");
+        yield* Effect.annotateCurrentSpan({ "consent_request.status": "auto_approved" });
+        return { status: "approved" as const };
+      }
+
+      const closeCard = record("cancelled").pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not close a consent request card", { error: error.message }),
+        ),
+      );
+
+      const answered = yield* Effect.acquireUseRelease(
+        record("pending"),
+        () =>
+          Effect.gen(function* () {
+            while (true) {
+              const projection = yield* threadManagement
+                .getThreadRecords(threadId, ["runs", "turnItems"], {
+                  turnItemTypes: ["consent_request"],
+                  messageRoles: [],
+                })
+                .pipe(
+                  Effect.mapError((error) =>
+                    failure(
+                      "orchestration_error",
+                      `Unable to read the authorization request: ${errorMessage(error)}`,
+                    ),
+                  ),
+                );
+              const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
+              if (item?.type === "consent_request" && item.consentStatus !== "pending") {
+                return { status: item.consentStatus, note: item.note };
+              }
+              if (yield* isAutoApproveEnabled(projection.thread.autoApproveConsent)) {
+                yield* record("auto_approved");
+                return { status: "auto_approved" as const, note: undefined };
+              }
+              const current = projection.runs.find((candidate) => candidate.id === runId);
+              if (
+                current === undefined ||
+                ThreadManagementService.isTerminalRunStatus(current.status)
+              ) {
+                yield* record("cancelled");
+                return { status: "cancelled" as const, note: undefined };
+              }
+              if (current.rootNodeId !== nodeId) {
+                yield* record("cancelled");
+                return { status: "cancelled" as const, note: undefined };
+              }
+              yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+            }
+          }).pipe(
+            Effect.timeoutOption(
+              Duration.millis(
+                Math.min(
+                  input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
+                  MAX_SECRET_REQUEST_TIMEOUT_MS,
+                ),
+              ),
+            ),
+          ),
+        (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
+      );
+
+      const resolved = Option.isSome(answered)
+        ? answered.value
+        : yield* threadManagement
+            .getThreadRecords(threadId, ["turnItems"], {
+              turnItemTypes: ["consent_request"],
+              messageRoles: [],
+            })
+            .pipe(
+              Effect.map((records) => {
+                const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
+                return item?.type === "consent_request" &&
+                  (item.consentStatus === "approved" ||
+                    item.consentStatus === "auto_approved" ||
+                    item.consentStatus === "declined")
+                  ? { status: item.consentStatus, note: item.note }
+                  : { status: "timed_out" as const, note: undefined };
+              }),
+              Effect.orElseSucceed(() => ({ status: "timed_out" as const, note: undefined })),
+            );
+
+      yield* Effect.annotateCurrentSpan({ "consent_request.status": resolved.status });
+      if (resolved.status === "approved" || resolved.status === "auto_approved") {
+        return { status: "approved" as const };
+      }
+      return {
+        status: resolved.status,
+        note: resolved.note ?? CONSENT_REQUEST_UNAPPROVED_NOTE[resolved.status],
+      };
     }),
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {

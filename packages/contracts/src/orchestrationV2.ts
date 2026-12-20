@@ -13,6 +13,7 @@ import {
   AgentFeedbackRequestStatus,
   AgentFeedbackTrace,
 } from "./agentFeedback.ts";
+import { ConsentRequestStatus } from "./consentRequest.ts";
 import {
   GitRefName,
   CheckpointId,
@@ -579,6 +580,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   silent: Schema.optional(Schema.Boolean),
+  autoApproveConsent: Schema.optional(Schema.NullOr(Schema.Boolean)),
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -2046,6 +2048,15 @@ const OrchestrationV2FeedbackRequestFields = {
   feedbackStatus: AgentFeedbackRequestStatus,
 } as const;
 
+const OrchestrationV2ConsentRequestFields = {
+  type: Schema.Literal("consent_request"),
+  label: TrimmedNonEmptyString,
+  reason: Schema.String,
+  details: Schema.optional(Schema.String),
+  consentStatus: ConsentRequestStatus,
+  note: Schema.optional(Schema.String),
+} as const;
+
 export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2251,6 +2262,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2SecretRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2ConsentRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2568,6 +2583,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   silent: Schema.optional(Schema.Boolean),
+  autoApproveConsent: Schema.optional(Schema.NullOr(Schema.Boolean)),
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -2661,6 +2677,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   runtimeMode: Schema.optionalKey(OrchestrationV2ThreadShell.fields.runtimeMode),
   interactionMode: Schema.optionalKey(OrchestrationV2ThreadShell.fields.interactionMode),
   silent: OrchestrationV2ThreadShell.fields.silent,
+  autoApproveConsent: OrchestrationV2ThreadShell.fields.autoApproveConsent,
   branch: Schema.optionalKey(OrchestrationV2ThreadShell.fields.branch),
   worktreePath: Schema.optionalKey(OrchestrationV2ThreadShell.fields.worktreePath),
   linkedPullRequest: OrchestrationV2ThreadShell.fields.linkedPullRequest,
@@ -3309,6 +3326,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
+    ...OrchestrationV2ConsentRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2LinkRequestFields,
   }),
   Schema.Struct({
@@ -3644,6 +3665,7 @@ export const OrchestrationV2Command = Schema.Union([
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
     silent: Schema.optional(Schema.Boolean),
+    autoApproveConsent: Schema.optional(Schema.NullOr(Schema.Boolean)),
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     toolOverrides: Schema.optional(ThreadToolOverrides),
@@ -3810,6 +3832,7 @@ export const OrchestrationV2Command = Schema.Union([
     title: Schema.optional(TrimmedNonEmptyString),
     regenerateTitle: Schema.optional(Schema.Boolean),
     silent: Schema.optional(Schema.Boolean),
+    autoApproveConsent: Schema.optional(Schema.NullOr(Schema.Boolean)),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     expectedWorktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -4420,6 +4443,20 @@ const OrchestrationV2InternalCommand = Schema.Union([
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),
+  /** Internal so no client can mark a consent request approved outside ConsentRequests. */
+  Schema.Struct({
+    type: Schema.Literal("consent_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    label: TrimmedNonEmptyString,
+    reason: Schema.String,
+    details: Schema.optional(Schema.String),
+    consentStatus: ConsentRequestStatus,
+    note: Schema.optional(Schema.String),
+  }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
     type: Schema.Literal("feedback_request.record"),
@@ -4590,6 +4627,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   silent: Schema.optional(Schema.Boolean),
+  autoApproveConsent: Schema.optional(Schema.NullOr(Schema.Boolean)),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   initialMessage: Schema.optional(
     Schema.Struct({

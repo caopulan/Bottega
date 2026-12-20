@@ -35,6 +35,7 @@ export interface ProjectThreadStartTurnSpec {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly silent?: boolean;
+  readonly autoApproveConsent?: boolean | null;
   readonly workspaceMode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
@@ -73,6 +74,9 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
         runtimeMode: spec.runtimeMode,
         interactionMode: spec.interactionMode,
         silent: spec.silent === true,
+        ...(spec.autoApproveConsent === undefined
+          ? {}
+          : { autoApproveConsent: spec.autoApproveConsent }),
         branch: spec.branch,
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,

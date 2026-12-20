@@ -127,6 +127,10 @@
       "types": "./src/secretRequest.ts",
       "default": "./src/secretRequest.ts"
     },
+    "./consent-request": {
+      "types": "./src/consentRequest.ts",
+      "default": "./src/consentRequest.ts"
+    },
     "./feedback-request": {
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"

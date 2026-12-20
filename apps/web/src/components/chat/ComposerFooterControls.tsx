@@ -10,7 +10,7 @@ import { type ComponentProps, memo, useId, useRef, useState } from "react";
 import { useComposerDraftStore } from "../../composerDraftStore";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
@@ -34,6 +34,10 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   /** Draw the icon in the label color, not muted (the mode differs from the user's default). */
   emphasized?: boolean;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -96,6 +100,16 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
           runtimeMode={props.runtimeMode}
           runtimeModeOptions={props.runtimeModeOptions}
           onRuntimeModeChange={props.onRuntimeModeChange}
+          {...(props.onAutoApproveConsentChange === undefined
+            ? {}
+            : {
+                autoApproveConsent: props.autoApproveConsent ?? false,
+                autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+                onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+                ...(props.onAutoApproveConsentReset === undefined
+                  ? {}
+                  : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+              })}
         />
       </MenuPopup>
     </Menu>
@@ -114,6 +128,10 @@ export function ComposerPermissionsSection(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -193,6 +211,32 @@ export function ComposerPermissionsSection(props: {
           {shown.disabledReason ?? shown.description}
         </span>
       </div>
+      {props.onAutoApproveConsentChange === undefined ? null : (
+        <div className="-mx-2 mt-1 border-t border-border/70 px-1 pt-1">
+          <MenuCheckboxItem
+            checked={props.autoApproveConsent ?? false}
+            onCheckedChange={props.onAutoApproveConsentChange}
+            variant="switch"
+          >
+            <div className="grid gap-0.5">
+              <span>{gt("Auto-approve consent")}</span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {props.autoApproveConsentInherited === false
+                  ? gt("Thread override · independent of permissions")
+                  : gt("Independent of permissions")}
+              </span>
+            </div>
+          </MenuCheckboxItem>
+          {props.autoApproveConsentInherited === false &&
+          props.onAutoApproveConsentReset !== undefined ? (
+            <MenuItem onClick={props.onAutoApproveConsentReset}>
+              <span className="text-xs text-muted-foreground">
+                <T>Reset to project/global default</T>
+              </span>
+            </MenuItem>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

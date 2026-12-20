@@ -16,6 +16,10 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   /** Close the portaled popup when its trigger hides. */
   hidden?: boolean;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
 }) {
   const gt = useGT();
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -48,6 +52,16 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             runtimeMode={props.runtimeMode}
             runtimeModeOptions={props.runtimeModeOptions}
             onRuntimeModeChange={props.onRuntimeModeChange}
+            {...(props.onAutoApproveConsentChange === undefined
+              ? {}
+              : {
+                  autoApproveConsent: props.autoApproveConsent ?? false,
+                  autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+                  onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+                  ...(props.onAutoApproveConsentReset === undefined
+                    ? {}
+                    : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+                })}
           />
         ) : null}
       </MenuPopup>

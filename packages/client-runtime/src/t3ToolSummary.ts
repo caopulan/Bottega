@@ -477,6 +477,23 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "consent-request": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Asked for {count} authorization} other {Asked for {count} authorizations}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to ask for {count} authorization} other {Tried to ask for {count} authorizations}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "worktree-handoff": {
       const count = countEntities(entityIds("worktreePath"));
       label = done

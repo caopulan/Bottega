@@ -506,6 +506,10 @@ export interface ChatComposerProps {
 
   runtimeMode: RuntimeMode;
   defaultRuntimeMode?: RuntimeMode;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
 
   lockedProvider: ProviderDriverKind | null;
   providerStatuses: ServerProvider[];
@@ -3217,6 +3221,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       defaultRuntimeMode={props.defaultRuntimeMode}
       compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
       handleRuntimeModeChange={handleRuntimeModeChange}
+      {...(props.onAutoApproveConsentChange === undefined
+        ? {}
+        : {
+            autoApproveConsent: props.autoApproveConsent ?? false,
+            autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+            onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+            ...(props.onAutoApproveConsentReset === undefined
+              ? {}
+              : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+          })}
       composerControlsCollapsed={composerControlsCollapsed}
       effortDisplay={settings.effortDisplay}
       permissionsShownInStrip={props.permissionsShownInStrip}

@@ -59,6 +59,7 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
   threads: [
     "defaultThreadEnvMode",
     "defaultRuntimeMode",
+    "autoApproveConsent",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
@@ -372,6 +373,21 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onPress={() => write({ defaultRuntimeMode: choice.mode })}
                     />
                   ))}
+                </SettingsSection>
+                <SettingsSection title={gt("Authorization")}>
+                  <SettingsSwitchRow
+                    icon="checkmark.circle"
+                    label={gt("Auto-approve consent")}
+                    subtitle={managedSubtitle(
+                      "autoApproveConsent",
+                      gt(
+                        "Automatically approve agent authorization cards. Independent of runtime permissions.",
+                      ),
+                    )}
+                    value={uniform("autoApproveConsent")}
+                    disabled={disabledFor("autoApproveConsent")}
+                    onValueChange={(value) => write({ autoApproveConsent: value })}
+                  />
                 </SettingsSection>
                 <SettingsSection
                   title={gt("Response streaming")}

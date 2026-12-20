@@ -18,6 +18,8 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpRequestSecretInput,
   OrchestratorMcpRequestSecretResult,
+  OrchestratorMcpRequestConsentInput,
+  OrchestratorMcpRequestConsentResult,
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
   OrchestratorMcpListScheduledTasksResult,
@@ -225,6 +227,21 @@ const RequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const RequestConsentTool = Tool.make("request_consent", {
+  description:
+    "Ask the user for explicit authorization in a confirmation card before a sensitive, destructive, or irreversible action. Open it directly instead of asking in chat. Returns `{ status: 'approved' }` or `{ status: 'declined' | 'cancelled' | 'timed_out', note }`.",
+  parameters: OrchestratorMcpRequestConsentInput,
+  success: OrchestratorMcpRequestConsentResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Request user authorization")
+  .annotate(Tool.Destructive, false)
+  // Always load like request_secret so agents use the card instead of pausing in chat.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
     "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `bottega_thread_launch`. Project, branch, and worktree inherit.",
@@ -391,6 +408,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
+  RequestConsentTool,
   CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,

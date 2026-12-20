@@ -159,6 +159,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.consentAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.privatePushSaveConfig]: AuthSettingsWriteScope,
   [WS_METHODS.privatePushRemoveDevice]: AuthSettingsWriteScope,
   [WS_METHODS.privatePushSendTest]: AuthSettingsWriteScope,

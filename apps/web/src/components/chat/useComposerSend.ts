@@ -1593,6 +1593,9 @@ export function useComposerSend(input: ComposerSendInput) {
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
                       silent: activeThread.silent,
+                      ...(activeThread.autoApproveConsent === undefined
+                        ? {}
+                        : { autoApproveConsent: activeThread.autoApproveConsent }),
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,

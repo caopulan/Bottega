@@ -349,6 +349,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "auto-approve-consent",
+    title: msg("Auto-approve consent"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    searchTerms: [msg("always authorize auto approve consent confirmation card")],
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",

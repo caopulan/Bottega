@@ -2716,6 +2716,15 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
     }),
+    answerConsentRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:consent:answer-request",
+      tag: WS_METHODS.consentAnswerRequest,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.threadId, input.turnItemId]),
+      },
+    }),
     tokenFlowStatus,
     tokenFlowReport: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:token-flow:report",

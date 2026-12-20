@@ -694,6 +694,10 @@ function PermissionsMenu(props: {
   runtimeMode: RuntimeMode;
   options: ReadonlyArray<RuntimeModeOption>;
   onChange: (mode: RuntimeMode) => void;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
 }) {
   const gt = useGT();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -756,6 +760,16 @@ function PermissionsMenu(props: {
           runtimeMode={props.runtimeMode}
           runtimeModeOptions={props.options}
           onRuntimeModeChange={props.onChange}
+          {...(props.onAutoApproveConsentChange === undefined
+            ? {}
+            : {
+                autoApproveConsent: props.autoApproveConsent ?? false,
+                autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+                onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+                ...(props.onAutoApproveConsentReset === undefined
+                  ? {}
+                  : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+              })}
         />
       </MenuPopup>
     </Menu>
@@ -768,6 +782,10 @@ export function ComposerPickerFooter(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
@@ -777,6 +795,16 @@ export function ComposerPickerFooter(props: {
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}
         onChange={props.onRuntimeModeChange}
+        {...(props.onAutoApproveConsentChange === undefined
+          ? {}
+          : {
+              autoApproveConsent: props.autoApproveConsent ?? false,
+              autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+              onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+              ...(props.onAutoApproveConsentReset === undefined
+                ? {}
+                : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+            })}
       />
     </div>
   );

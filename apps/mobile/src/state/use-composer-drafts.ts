@@ -449,6 +449,7 @@ export interface ComposerDraft {
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   readonly silent?: boolean;
+  readonly autoApproveConsent?: boolean | null;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
@@ -493,6 +494,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   | "runtimeMode"
   | "interactionMode"
   | "silent"
+  | "autoApproveConsent"
   | "freshContext"
   | "workspaceSelection"
   | "project"
@@ -529,6 +531,7 @@ const ComposerDraftSchema = Schema.Struct({
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   silent: Schema.optional(Schema.Boolean),
+  autoApproveConsent: Schema.optional(Schema.NullOr(Schema.Boolean)),
   freshContext: Schema.optional(Schema.Boolean),
   workspaceSelection: Schema.optional(ComposerDraftWorkspaceSelectionSchema),
   project: Schema.optional(ComposerDraftProjectSchema),
@@ -2227,7 +2230,12 @@ export const composerDraftUploadSourcesAtom = Atom.make((get): ComposerDraftUplo
 
 type ComposerDraftSettings = Pick<
   ComposerDraft,
-  "modelSelection" | "runtimeMode" | "interactionMode" | "silent" | "freshContext"
+  | "modelSelection"
+  | "runtimeMode"
+  | "interactionMode"
+  | "silent"
+  | "autoApproveConsent"
+  | "freshContext"
 >;
 const EMPTY_DRAFT_SETTINGS: ComposerDraftSettings = {};
 const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
@@ -2238,6 +2246,7 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
       runtimeMode: draft.runtimeMode,
       interactionMode: draft.interactionMode,
       silent: draft.silent,
+      autoApproveConsent: draft.autoApproveConsent,
       freshContext: draft.freshContext,
     };
   }).pipe(
@@ -2247,6 +2256,7 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
         a.runtimeMode === b.runtimeMode &&
         a.interactionMode === b.interactionMode &&
         a.silent === b.silent &&
+        a.autoApproveConsent === b.autoApproveConsent &&
         a.freshContext === b.freshContext,
     ),
   ),

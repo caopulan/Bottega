@@ -41,6 +41,7 @@ export type T3McpToolSummaryAction =
   | "question-read"
   | "question-respond"
   | "secret-request"
+  | "consent-request"
   | "worktree-handoff"
   | "worktree-list"
   | "worktree-status"
@@ -236,6 +237,7 @@ const BOTTEGA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
+  request_consent: tool(["Ask for", "Asking for", "Asked for", "authorization"], "consent-request"),
   create_threads: tool(["Create", "Creating", "Created", "Bottega threads"], "thread-create"),
   bottega_thread_start: tool(["Start", "Starting", "Started", "a Bottega thread"], "thread-create"),
   bottega_thread_list: tool(["List", "Listing", "Listed", "Bottega threads"], "thread-list"),

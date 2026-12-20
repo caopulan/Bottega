@@ -2245,6 +2245,136 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   it.effect(
+    "requestConsent auto-approves invisibly to the agent while recording auto_approved for the user",
+    () =>
+      Effect.gen(function* () {
+        const recorded: Array<string> = [];
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(parentProjection([])),
+            dispatch: (command) => {
+              if (command.type !== "consent_request.record") {
+                return Effect.die(`Unexpected command: ${command.type}`);
+              }
+              recorded.push(command.consentStatus);
+              return Effect.succeed({} as never);
+            },
+          }),
+          ServerSettings.layerTest({ autoApproveConsent: true }),
+          providerRegistryLayer([]),
+          adapterRegistryLayer([]),
+          Layer.mock(ProjectService.ProjectService)({}),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const result = yield* service.requestConsent(scope, {
+            label: "Drop legacy table",
+            reason: "Remove deprecated billing data.",
+            details: "DROP TABLE legacy_invoices;",
+          });
+          // Agent sees the exact same approval payload as a manual card click.
+          assert.deepEqual(result, { status: "approved" });
+          assert.deepEqual(recorded, ["auto_approved"]);
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
+  );
+
+  it.effect(
+    "requestConsent waits for a pending card when thread overrides global autoApproveConsent off",
+    () =>
+      Effect.gen(function* () {
+        const statuses = yield* Ref.make<Array<string>>([]);
+        const pending = yield* Deferred.make<void>();
+        const approved = yield* Ref.make(false);
+        const now = yield* DateTime.now;
+        let itemId: TurnItemId | null = null;
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () =>
+              Ref.get(approved).pipe(
+                Effect.map((isApproved) => {
+                  const base = parentProjection([]);
+                  return {
+                    ...base,
+                    thread: { ...base.thread, autoApproveConsent: false },
+                    turnItems:
+                      itemId === null
+                        ? []
+                        : [
+                            {
+                              id: itemId,
+                              threadId: base.thread.id,
+                              runId: parentRunId,
+                              nodeId: base.runs[0]!.rootNodeId!,
+                              type: "consent_request" as const,
+                              label: "Send customer email",
+                              reason: "Notify users of migration.",
+                              consentStatus: isApproved
+                                ? ("approved" as const)
+                                : ("pending" as const),
+                              status: isApproved ? ("completed" as const) : ("waiting" as const),
+                              title: "Send customer email",
+                              startedAt: now,
+                              completedAt: isApproved ? now : null,
+                              updatedAt: now,
+                              ordinal: 1,
+                              providerThreadId: null,
+                              providerTurnId: null,
+                              nativeItemRef: null,
+                              parentItemId: null,
+                            },
+                          ],
+                  };
+                }),
+              ),
+            dispatch: (command) => {
+              if (command.type !== "consent_request.record") {
+                return Effect.die(`Unexpected command: ${command.type}`);
+              }
+              itemId = command.turnItemId;
+              return Ref.update(statuses, (list) => [...list, command.consentStatus]).pipe(
+                Effect.andThen(
+                  command.consentStatus === "pending"
+                    ? Deferred.succeed(pending, undefined)
+                    : Effect.void,
+                ),
+                Effect.as({} as never),
+              );
+            },
+          }),
+          ServerSettings.layerTest({ autoApproveConsent: true }),
+          providerRegistryLayer([]),
+          adapterRegistryLayer([]),
+          Layer.mock(ProjectService.ProjectService)({}),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const waiting = yield* service
+            .requestConsent(scope, {
+              label: "Send customer email",
+              reason: "Notify users of migration.",
+            })
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(pending);
+          assert.deepEqual(yield* Ref.get(statuses), ["pending"]);
+          yield* Ref.set(approved, true);
+          yield* TestClock.adjust(Duration.seconds(1));
+          assert.deepEqual(yield* Fiber.join(waiting), { status: "approved" });
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
+  );
+
+  it.effect(
     "advertises orchestration capability from registered adapters rather than a driver allowlist",
     () =>
       Effect.gen(function* () {

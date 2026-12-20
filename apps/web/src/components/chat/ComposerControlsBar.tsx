@@ -61,6 +61,10 @@ export function ComposerControlsBar(props: {
   defaultRuntimeMode: RuntimeMode | undefined;
   compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
   composerControlsCollapsed: boolean;
   composerControlsHidden: boolean;
   restingHiddenBlockCount: number;
@@ -178,6 +182,16 @@ export function ComposerControlsBar(props: {
               accessDisplay={accessDisplay}
               emphasized={!accessMatchesDefault}
               onRuntimeModeChange={handleRuntimeModeChange}
+              {...(props.onAutoApproveConsentChange === undefined
+                ? {}
+                : {
+                    autoApproveConsent: props.autoApproveConsent ?? false,
+                    autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+                    onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+                    ...(props.onAutoApproveConsentReset === undefined
+                      ? {}
+                      : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+                  })}
             />
           ),
         },
@@ -231,6 +245,16 @@ export function ComposerControlsBar(props: {
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
+          {...(props.onAutoApproveConsentChange === undefined
+            ? {}
+            : {
+                autoApproveConsent: props.autoApproveConsent ?? false,
+                autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+                onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+                ...(props.onAutoApproveConsentReset === undefined
+                  ? {}
+                  : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+              })}
         />
       }
       terminalOpen={terminalOpen}
@@ -307,6 +331,16 @@ export function ComposerControlsBar(props: {
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
             onRuntimeModeChange={handleRuntimeModeChange}
+            {...(props.onAutoApproveConsentChange === undefined
+              ? {}
+              : {
+                  autoApproveConsent: props.autoApproveConsent ?? false,
+                  autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+                  onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+                  ...(props.onAutoApproveConsentReset === undefined
+                    ? {}
+                    : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+                })}
           />
         </div>
       </>

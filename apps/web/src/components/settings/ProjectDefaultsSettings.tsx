@@ -106,6 +106,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     fallbackSelection?.model,
   );
   const mixedPermissions = useScopedSettingsMixed(["defaultRuntimeMode"]);
+  const mixedAutoApproveConsent = useScopedSettingsMixed(["autoApproveConsent"]);
   const PermissionIcon = runtimeModeConfig[settings.defaultRuntimeMode].icon;
   const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
   const mixedAutoPull = useScopedSettingsMixed(["defaultAutoPull"]);
@@ -362,6 +363,41 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     />
   ) : null;
 
+  const autoApproveConsentRow = (
+    <SettingsRow
+      serverScoped
+      settingKeys={["autoApproveConsent"]}
+      mixed={mixedAutoApproveConsent}
+      {...searchableSetting("auto-approve-consent")}
+      description={
+        isProjectScope
+          ? gt(
+              "Automatically approve agent authorization cards in this project. Independent of runtime permissions.",
+            )
+          : gt(
+              "Automatically approve agent authorization cards across threads. Projects and threads can override it. Independent of runtime permissions.",
+            )
+      }
+      resetAction={
+        settings.autoApproveConsent ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset auto-approve consent to default")}
+            tooltip={gt("Turn off auto-approve consent")}
+            onClick={() => updateSettings({ autoApproveConsent: false })}
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          aria-label={gt("Auto-approve consent")}
+          mixed={mixedAutoApproveConsent}
+          checked={mixedAutoApproveConsent ? false : settings.autoApproveConsent}
+          onCheckedChange={(enabled) => updateSettings({ autoApproveConsent: enabled })}
+        />
+      }
+    />
+  );
+
   return (
     <SettingsSection
       id={category === "source-control" ? "source-control-defaults" : "project-defaults"}
@@ -371,6 +407,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
+          {autoApproveConsentRow}
           {workspaceRow}
         </>
       ) : category === "general" ? (
@@ -449,6 +486,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               </Select>
             }
           />
+          {autoApproveConsentRow}
           {workspaceRow}
         </>
       ) : (

@@ -852,6 +852,9 @@ export function NewTaskFlowProvider(
         projectCwd: selectedProject.workspaceRoot,
         workspaceMode: mode,
         silent: draft.silent === true,
+        ...(draft.autoApproveConsent === undefined
+          ? {}
+          : { autoApproveConsent: draft.autoApproveConsent }),
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
           : {}),

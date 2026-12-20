@@ -190,6 +190,7 @@ export interface EnvironmentThreadShell {
   readonly runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly interactionMode: OrchestrationV2ThreadShell["interactionMode"];
   readonly silent: boolean;
+  readonly autoApproveConsent?: boolean | null;
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly lineage: OrchestrationV2ThreadShell["lineage"];
@@ -366,6 +367,9 @@ export function presentThreadShell(
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     silent: thread.silent ?? false,
+    ...(thread.autoApproveConsent === undefined
+      ? {}
+      : { autoApproveConsent: thread.autoApproveConsent }),
     branch: thread.branch,
     worktreePath: thread.worktreePath,
     pullRequests: threadPullRequestsOf(thread),

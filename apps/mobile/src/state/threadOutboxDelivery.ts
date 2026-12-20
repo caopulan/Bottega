@@ -1233,6 +1233,9 @@ export function createThreadOutboxDelivery(): {
         runtimeMode: sendSettings.runtimeMode,
         interactionMode: sendSettings.interactionMode,
         silent: creation.silent === true,
+        ...(creation.autoApproveConsent === undefined
+          ? {}
+          : { autoApproveConsent: creation.autoApproveConsent }),
         workspaceMode: workspace.workspaceMode,
         branch: workspace.branch,
         worktreePath: workspace.worktreePath,

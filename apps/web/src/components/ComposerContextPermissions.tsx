@@ -27,6 +27,10 @@ export function ComposerContextPermissions(props: {
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   silent?: boolean;
   onSilentChange?: (silent: boolean) => void;
+  autoApproveConsent?: boolean;
+  autoApproveConsentInherited?: boolean;
+  onAutoApproveConsentChange?: (enabled: boolean) => void;
+  onAutoApproveConsentReset?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -73,6 +77,16 @@ export function ComposerContextPermissions(props: {
           runtimeMode={mode}
           runtimeModeOptions={options}
           onRuntimeModeChange={props.onRuntimeModeChange}
+          {...(props.onAutoApproveConsentChange === undefined
+            ? {}
+            : {
+                autoApproveConsent: props.autoApproveConsent ?? false,
+                autoApproveConsentInherited: props.autoApproveConsentInherited ?? true,
+                onAutoApproveConsentChange: props.onAutoApproveConsentChange,
+                ...(props.onAutoApproveConsentReset === undefined
+                  ? {}
+                  : { onAutoApproveConsentReset: props.onAutoApproveConsentReset }),
+              })}
         />
         {props.onSilentChange === undefined ? null : (
           <div className="border-t border-border/70 p-1">

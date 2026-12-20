@@ -62,6 +62,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   runtimeMode: { default: "full-access" },
   interactionMode: { default: "default" },
   silent: "keep",
+  autoApproveConsent: "keep",
   branch: "null",
   worktreePath: "null",
   linkedPullRequest: "keep",

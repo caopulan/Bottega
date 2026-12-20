@@ -114,6 +114,7 @@ export interface ThreadLaunchInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly silent?: boolean;
+  readonly autoApproveConsent?: boolean | null;
   readonly toolOverrides?: ThreadToolOverrides;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly initialMessage?: ThreadLaunchInitialMessage;
@@ -1568,6 +1569,9 @@ const make = Effect.gen(function* () {
                 runtimeMode: input.runtimeMode,
                 interactionMode: input.interactionMode,
                 ...(input.silent === true ? { silent: true } : {}),
+                ...(input.autoApproveConsent === undefined
+                  ? {}
+                  : { autoApproveConsent: input.autoApproveConsent }),
                 branch: initialBranch,
                 worktreePath: initialWorktreePath,
                 ...(input.toolOverrides === undefined
