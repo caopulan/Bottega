@@ -26,6 +26,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { useIssueFilterCandidates } from "~/state/issues";
+import { textDirection } from "~/textDirection";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 

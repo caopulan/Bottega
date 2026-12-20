@@ -521,7 +521,10 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         title: thread.title,
         description,
         timestamp: formatRelativeTimeLabel(
-          resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+          resolveThreadActivityTimestamp({
+            ...thread,
+            latestUserMessageAt: thread.latestUserMessageAt ?? null,
+          }) ?? thread.createdAt,
           undefined,
           resolve,
         ),

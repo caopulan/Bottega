@@ -25,6 +25,7 @@ import {
   ProviderTurnId,
   RunId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
@@ -6013,7 +6014,7 @@ describe("OrchestratorMcpService thread list", () => {
     },
   ];
   const shellRequests: Array<ReadonlyArray<ThreadId>> = [];
-  const serviceFor = (threads: typeof shells) =>
+  const serviceFor = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
     layerOrchestratorService.pipe(
       Layer.provide(
         Layer.mergeAll(

@@ -21,6 +21,7 @@ import {
   executeAtomQuery,
   squashAtomCommandFailure,
 } from "@renaissancemind/client-runtime/state/runtime";
+import { textDirection } from "~/textDirection";
 import type {
   EnvironmentId,
   IssueAssigneeCandidate,
