@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
+import {
+  openClawEnvironmentLabel,
+  preferredOpenClawEnvironmentId,
+} from "@renaissancemind/client-runtime/openClawChat";
 import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
@@ -15,6 +18,7 @@ import { useServerConfigs } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { OpenClawBotMenu } from "./OpenClawBotMenu";
+import { useConfiguredOpenClawHosts } from "./BotSidebar";
 import { CollaborationDirectoryRows } from "./collaboration/CollaborationDirectoryRows";
 import { OpenClawDirectoryRows } from "./openclaw/OpenClawDirectoryRows";
 import { Notice } from "./openclaw/controls";
@@ -37,9 +41,15 @@ export function BotsScreen({
   const configs = useServerConfigs();
   const { environments } = useEnvironments();
   const options = environments.filter((e) => offersOpenClawBots(configs.get(e.environmentId)));
-  const [selected, setSelected] = useState<string | undefined>(preferredEnvironment);
-  const env =
-    options.find((e) => e.environmentId === selected)?.environmentId ?? options[0]?.environmentId;
+  const optionIds = options.map((e) => e.environmentId);
+  const configured = useConfiguredOpenClawHosts(optionIds);
+  const [selected, setSelected] = useState<string | undefined>(undefined);
+  const env = preferredOpenClawEnvironmentId({
+    ids: optionIds,
+    explicit: selected,
+    candidates: [preferredEnvironment],
+    isConfigured: (id) => configured.includes(id),
+  });
 
   const content = (
     <ScreenScrollView

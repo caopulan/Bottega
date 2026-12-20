@@ -1544,3 +1544,37 @@ it("keeps needs-you visible while running and reveals waiting independent chats 
   expect(page.threads).toMatchObject([{ key: child, needsInput: true, active: true }]);
   expect(page.settled).toHaveLength(0);
 });
+
+it("prefers a configured OpenClaw Gateway host across connected environments while honoring explicit selection", async () => {
+  const { isOpenClawGatewayConfigured, preferredOpenClawEnvironmentId } =
+    await import("./openClawChat.ts");
+  const win = "env-windows" as import("@renaissancemind/contracts").EnvironmentId;
+  const mac = "env-mac" as import("@renaissancemind/contracts").EnvironmentId;
+  expect(isOpenClawGatewayConfigured({ state: "unconfigured", bindingId: null })).toBe(false);
+  expect(isOpenClawGatewayConfigured({ state: "ready", bindingId: "gw-1" })).toBe(true);
+  expect(isOpenClawGatewayConfigured({ state: "offline", bindingId: "gw-1" })).toBe(true);
+  expect(isOpenClawGatewayConfigured({ state: "pairing", bindingId: null })).toBe(true);
+
+  expect(
+    preferredOpenClawEnvironmentId({
+      ids: [win, mac],
+      candidates: [win],
+      isConfigured: (id) => id === mac,
+    }),
+  ).toBe(mac);
+  expect(
+    preferredOpenClawEnvironmentId({
+      ids: [win, mac],
+      explicit: win,
+      candidates: [mac],
+      isConfigured: (id) => id === mac,
+    }),
+  ).toBe(win);
+  expect(
+    preferredOpenClawEnvironmentId({
+      ids: [win, mac],
+      candidates: [win],
+      isConfigured: () => false,
+    }),
+  ).toBe(win);
+});

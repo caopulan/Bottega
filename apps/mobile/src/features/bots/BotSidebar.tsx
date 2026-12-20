@@ -1,7 +1,13 @@
-import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
+import {
+  isOpenClawGatewayConfigured,
+  openClawEnvironmentLabel,
+  preferredOpenClawEnvironmentId,
+} from "@renaissancemind/client-runtime/openClawChat";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
 import type { EnvironmentId } from "@renaissancemind/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -55,6 +61,23 @@ function GatewayStatus({
   );
 }
 
+const configuredOpenClawHostsAtom = Atom.family((key: string) => {
+  const ids: EnvironmentId[] = JSON.parse(key);
+  return Atom.make((get) =>
+    ids.filter((environmentId) =>
+      isOpenClawGatewayConfigured(
+        Option.getOrUndefined(
+          AsyncResult.value(get(serverEnvironment.openClawDirectory({ environmentId, input: {} }))),
+        ),
+      ),
+    ),
+  );
+});
+
+export function useConfiguredOpenClawHosts(ids: readonly EnvironmentId[]) {
+  return useAtomValue(configuredOpenClawHostsAtom(JSON.stringify(ids)));
+}
+
 export function BotSidebar({
   sidebar = false,
   search = "",
@@ -68,10 +91,14 @@ export function BotSidebar({
   const { environments } = useEnvironments();
   const routeEnvironment = useNavigationState((state) => {
     const params = state.routes[state.index]?.params;
-    return params && "environmentId" in params ? params.environmentId : null;
+    return params && "environmentId" in params ? String(params.environmentId) : null;
   });
-  const env =
-    ids.find((id) => id === routeEnvironment) ?? ids.find((id) => connected.includes(id)) ?? ids[0];
+  const configured = useConfiguredOpenClawHosts(ids);
+  const env = preferredOpenClawEnvironmentId({
+    ids,
+    candidates: [routeEnvironment, ...connected],
+    isConfigured: (id) => configured.includes(id),
+  });
   const [open, setOpen] = useState(true);
   const selectTab = useSelectWorkspaceTab();
   if (!env) return null;

@@ -133,6 +133,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { fencingLinkOrigin } from "./linkOrigin.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -4139,8 +4140,21 @@ const make = Effect.gen(function* () {
                   ),
           ),
         );
-      if (input.botOrigin !== undefined && scope.client?.linked !== true && openClaw !== null) {
-        yield* openClaw.recordThreadOrigin(input.threadId, input.botOrigin).pipe(Effect.ignore);
+      if (
+        input.botOrigin !== undefined &&
+        openClaw !== null &&
+        fencingLinkOrigin({ scope, caller: undefined }) === undefined
+      ) {
+        if (scope.client?.linked !== true) {
+          yield* openClaw.recordThreadOrigin(input.threadId, input.botOrigin).pipe(Effect.ignore);
+        } else if (scope.client.environmentId !== undefined) {
+          yield* openClaw
+            .recordThreadOrigin(input.threadId, {
+              ...input.botOrigin,
+              environmentId: scope.client.environmentId,
+            })
+            .pipe(Effect.ignore);
+        }
       }
       return {
         threadId: input.threadId,

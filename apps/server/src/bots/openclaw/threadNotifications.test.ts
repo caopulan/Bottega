@@ -299,3 +299,109 @@ it.effect(
       expect(isOpenClawError(missingChatErr) ? missingChatErr.reason : null).toBe("missing");
     }).pipe(Effect.provide(testLayer)),
 );
+
+it.effect(
+  "defaults to the primary OpenClaw bot when no origin is recorded and preserves cross-device thread attribution",
+  () =>
+    Effect.gen(function* () {
+      yield* seedThread;
+      const notifications = yield* makeThreadNotifications;
+      const { active, sent } = makeFakeGateway();
+      const remoteEnvId = EnvironmentId.make("env-windows");
+      const remoteThreadId = ThreadId.make("thread-windows-1");
+
+      // Local thread with no recorded origin falls back to the default bot's main session.
+      const defaultReceipt = yield* notifications.notify(active, {
+        sourceThreadId: threadId,
+        message: "定时巡检已完成。",
+        status: "completed",
+        requestId: "req-default-main",
+      });
+      expect(defaultReceipt).toEqual({
+        bindingId: "gw-1",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        runId: "run-1",
+        status: "completed",
+      });
+      expect(sent[0]?.sessionKey).toBe("agent:main:main");
+
+      // Cross-device origin persists the remote Gateway environmentId.
+      expect(
+        yield* notifications.recordOrigin(threadId, {
+          environmentId: remoteEnvId,
+          agentId: "main",
+          sessionKey: chatKey,
+        }),
+      ).toBe(true);
+      expect(yield* notifications.getOrigin(threadId)).toEqual({
+        environmentId: remoteEnvId,
+        agentId: "main",
+        sessionKey: chatKey,
+      });
+
+      // Remote thread notification delivers without a local thread row and formats a cross-device link.
+      const remoteReceipt = yield* notifications.notify(active, {
+        sourceThreadId: remoteThreadId,
+        sourceEnvironmentId: remoteEnvId,
+        sourceThreadTitle: "Windows GPU 训练巡检",
+        message: "Windows 端实验跑批已完成。",
+        status: "completed",
+        requestId: "req-win-1",
+      });
+      expect(remoteReceipt).toEqual({
+        bindingId: "gw-1",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        runId: "run-2",
+        status: "completed",
+      });
+      expect(sent[1]?.text).toContain(`bottega-thread://v2/${remoteEnvId}/${remoteThreadId}`);
+      expect(sent[1]?.text).toContain("Windows GPU 训练巡检");
+
+      // Idempotent retry from the same remote environment + thread + requestId reuses the receipt.
+      const remoteRetry = yield* notifications.notify(active, {
+        sourceThreadId: remoteThreadId,
+        sourceEnvironmentId: remoteEnvId,
+        sourceThreadTitle: "Windows GPU 训练巡检",
+        message: "Windows 端实验跑批已完成。",
+        status: "completed",
+        requestId: "req-win-1",
+      });
+      expect(remoteRetry).toEqual(remoteReceipt);
+      expect(sent).toHaveLength(2);
+
+      const rawChat: typeof OpenClawChat.Type = {
+        sessionKey: "agent:main:main",
+        sessionId: "sid-main",
+        active: false,
+        activeRunIds: [],
+        liveReplies: [],
+        pendingInputs: [],
+        earlier: null,
+        questions: [],
+        approvals: [],
+        messages: [{ id: "m-win", role: "user", text: sent[1]!.text, at: 3000, runId: "run-2" }],
+      };
+      const presented = yield* notifications.presentChat(
+        { bindingId: "gw-1", agentId: "main", sessionKey: "agent:main:main" },
+        rawChat,
+      );
+      expect(presented.messages[0]).toMatchObject({
+        id: "m-win",
+        role: "system",
+        text: "Windows 端实验跑批已完成。",
+        senderLabel: "Windows GPU 训练巡检",
+        origin: {
+          kind: "t3-notification",
+          status: "completed",
+          sender: "Windows GPU 训练巡检",
+          thread: {
+            environmentId: remoteEnvId,
+            threadId: remoteThreadId,
+            title: "Windows GPU 训练巡检",
+          },
+        },
+      });
+    }).pipe(Effect.provide(testLayer)),
+);

@@ -256,6 +256,11 @@ export const OpenClawBotOrigin = Schema.Struct({
   sessionKey: Key,
 });
 export type OpenClawBotOrigin = typeof OpenClawBotOrigin.Type;
+export const OpenClawStoredThreadOrigin = Schema.Struct({
+  environmentId: Optional(EnvironmentId),
+  ...OpenClawBotOrigin.fields,
+});
+export type OpenClawStoredThreadOrigin = typeof OpenClawStoredThreadOrigin.Type;
 export const OpenClawVisibleSession = Schema.Struct({
   agentId: Id,
   sessionKey: Key,
@@ -407,6 +412,40 @@ export const OpenClawNotificationStatus = Schema.Literals([
   "test",
 ]);
 export type OpenClawNotificationStatus = typeof OpenClawNotificationStatus.Type;
+export const OpenClawPeerAssistants = Schema.Struct({
+  ready: Schema.Boolean,
+  bindingId: NullableString,
+  agents: Schema.Array(OpenClawAgent),
+});
+export type OpenClawPeerAssistants = typeof OpenClawPeerAssistants.Type;
+export const OpenClawPeerSessionsInput = Schema.Struct({
+  agentId: Optional(Id),
+  limit: Optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+  origin: Optional(Schema.NullOr(OpenClawBotOrigin)),
+});
+export type OpenClawPeerSessionsInput = typeof OpenClawPeerSessionsInput.Type;
+export const OpenClawPeerSessionsResult = Schema.Struct({
+  bindingId: Id,
+  origin: Schema.NullOr(OpenClawBotOrigin),
+  sessions: Schema.Array(OpenClawVisibleSession),
+});
+export type OpenClawPeerSessionsResult = typeof OpenClawPeerSessionsResult.Type;
+export const OpenClawPeerNotifyInput = Schema.Struct({
+  message: OpenClawInstruction,
+  status: OpenClawNotificationStatus,
+  agentId: Optional(Id),
+  sessionKey: Optional(Key),
+  requestId: Optional(Id),
+});
+export type OpenClawPeerNotifyInput = typeof OpenClawPeerNotifyInput.Type;
+export const OpenClawNotifyReceipt = Schema.Struct({
+  bindingId: Id,
+  agentId: Id,
+  sessionKey: Key,
+  runId: NullableString,
+  status: OpenClawNotificationStatus,
+});
+export type OpenClawNotifyReceipt = typeof OpenClawNotifyReceipt.Type;
 export const OpenClawMessageOrigin = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("gateway"),

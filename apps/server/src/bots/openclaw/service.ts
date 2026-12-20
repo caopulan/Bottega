@@ -4,6 +4,7 @@ import {
   type CollaborationWorkStep,
   type OpenClawBotOrigin,
   type OpenClawChat,
+  type OpenClawStoredThreadOrigin,
   type PrivateBotPushAvatar,
   type ProjectId,
   type ThreadId,
@@ -1878,7 +1879,7 @@ const make = Effect.gen(function* () {
   );
   const recordThreadOrigin = Effect.fn("OpenClawBots.recordThreadOrigin")(function* (
     threadId: ThreadId,
-    origin: OpenClawBotOrigin,
+    origin: OpenClawStoredThreadOrigin,
   ) {
     return yield* threadNotifications.recordOrigin(threadId, origin).pipe(Effect.mapError(toError));
   });
@@ -1903,7 +1904,8 @@ const make = Effect.gen(function* () {
     return receipt;
   });
   const visibleSessions = Effect.fn("OpenClawBots.visibleSessions")(function* (input: {
-    readonly sourceThreadId: ThreadId;
+    readonly sourceThreadId?: ThreadId | undefined;
+    readonly originOverride?: OpenClawBotOrigin | null | undefined;
     readonly agentId?: string | undefined;
     readonly limit?: number | undefined;
   }) {
@@ -1915,7 +1917,18 @@ const make = Effect.gen(function* () {
     if (!openClawAllows(a.gateway.scopes, "read"))
       return yield* new OpenClawError({ reason: "forbidden" });
     const bindingId = a.gateway.binding.id;
-    const origin = yield* threadNotifications.getOrigin(input.sourceThreadId);
+    let origin: OpenClawBotOrigin | null = null;
+    if (input.originOverride !== undefined) {
+      origin = input.originOverride
+        ? { agentId: input.originOverride.agentId, sessionKey: input.originOverride.sessionKey }
+        : null;
+    } else if (input.sourceThreadId !== undefined) {
+      const stored = yield* threadNotifications.getOrigin(input.sourceThreadId);
+      origin =
+        stored && !stored.environmentId
+          ? { agentId: stored.agentId, sessionKey: stored.sessionKey }
+          : null;
+    }
     const roster = yield* remote(() => a.operations.agents());
     const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
     const trimmedAgentId = input.agentId?.trim();
