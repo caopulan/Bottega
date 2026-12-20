@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@renaissancemind/client-runtime/errors";
+import { resolveThreadActivityTimestamp } from "@renaissancemind/client-runtime/state/thread-sort";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,
@@ -432,6 +433,7 @@ export type BuildThreadActionItemsThread = Pick<
   | "environmentId"
   | "id"
   | "lineage"
+  | "latestRun"
   | "modelSelection"
   | "projectId"
   | "runtime"
@@ -519,7 +521,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         title: thread.title,
         description,
         timestamp: formatRelativeTimeLabel(
-          thread.latestUserMessageAt ?? thread.updatedAt ?? thread.createdAt,
+          resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
           undefined,
           resolve,
         ),
