@@ -221,22 +221,24 @@ describe("Cursor skills", () => {
   it("stops a scan of a huge file tree instead of statting every file", async () => {
     const root = "/workspace/.cursor/skills";
     let stats = 0;
+    const inspect = (path: string) => {
+      stats += 1;
+      if (path === root) return Effect.succeed({ type: "Directory" } as FileSystem.File.Info);
+      if (path.startsWith(`${root}/file-`)) {
+        return Effect.succeed({ type: "File" } as FileSystem.File.Info);
+      }
+      return Effect.fail(
+        PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "stat" }),
+      );
+    };
     const fileSystem = FileSystem.layerNoop({
       realPath: (path) => Effect.succeed(path),
       readDirectory: (path) =>
         path === root
           ? Effect.succeed(Array.from({ length: 200_000 }, (_, index) => `file-${index}`))
           : Effect.succeed([]),
-      stat: (path) => {
-        stats += 1;
-        if (path === root) return Effect.succeed({ type: "Directory" } as FileSystem.File.Info);
-        if (path.startsWith(`${root}/file-`)) {
-          return Effect.succeed({ type: "File" } as FileSystem.File.Info);
-        }
-        return Effect.fail(
-          PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "stat" }),
-        );
-      },
+      stat: inspect,
+      lstat: inspect,
     });
 
     const result = await probeCursorSkills("/workspace", { HOME: "/home" }).pipe(

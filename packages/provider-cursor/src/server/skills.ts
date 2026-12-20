@@ -211,10 +211,14 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
       }
       input.budget.remainingStats -= 1;
       const child = path.join(directory, entry);
-      const info = yield* orUndefined(fileSystem.stat(child), input.budget);
+      const info = yield* orUndefined(fileSystem.lstat(child), input.budget);
+      const childType =
+        info?.type === "SymbolicLink"
+          ? (yield* orUndefined(fileSystem.stat(child), input.budget))?.type
+          : info?.type;
       // Only directories can hold skills, so only they spend the budget: a skill
       // shipping many ordinary files must not hide its siblings.
-      if (info?.type !== "Directory") continue;
+      if (childType !== "Directory") continue;
       if (depth >= MAX_SKILL_DEPTH) continue;
       if (input.budget.remainingEntries === 0) {
         input.budget.exhausted = true;
@@ -222,7 +226,8 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
       }
       input.budget.remainingEntries -= 1;
       // Keep the alias for skill paths, but track ordinary children by their resolved parent.
-      const knownChildPath = type === "Directory" ? path.join(resolvedDirectory, entry) : undefined;
+      const knownChildPath =
+        info?.type === "Directory" ? path.join(resolvedDirectory, entry) : undefined;
       yield* visit(child, depth + 1, knownChildPath);
     }
   });
