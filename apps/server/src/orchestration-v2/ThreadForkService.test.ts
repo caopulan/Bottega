@@ -3,7 +3,6 @@ import {
   CommandId,
   ContextTransferId,
   EnvironmentId,
-  GitRefName,
   MessageId,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -308,7 +307,6 @@ it.effect("does not carry the source's rollback, limit recovery, move or title j
         resetAt: "2026-07-25T09:00:00.000Z",
         autoResume: true,
       },
-      movedSubagentBranches: [GitRefName.make("subagent/source-branch")],
       unsettledAt: sourceCreatedAt,
       lastTitleRegeneration: {
         requestId: CommandId.make("command:source-title"),
@@ -326,7 +324,6 @@ it.effect("does not carry the source's rollback, limit recovery, move or title j
       "rollbackFailure",
       "rollbackUnrestored",
       "limitRecovery",
-      "movedSubagentBranches",
       "unsettledAt",
       "lastTitleRegeneration",
     ] as const;

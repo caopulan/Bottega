@@ -147,7 +147,6 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         snoozedAt: null,
         lastSnoozeWakeAt: null,
         limitRecovery: null,
-        movedSubagentBranches: null,
         rollbackFailure: null,
         rollbackUnrestored: null,
         pinnedAt: null,
