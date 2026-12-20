@@ -90,7 +90,13 @@ function ConversationRow({
   const m = useMessages();
   const { width } = useWindowDimensions();
   const { rowAppearance } = useThreadListV2RowAppearance(drawer, selected);
-  const status = row.active ? gt("Running") : row.unread ? gt("New message") : null;
+  const status = row.needsInput
+    ? gt("Needs you")
+    : row.active
+      ? gt("Running")
+      : row.unread
+        ? gt("New message")
+        : null;
   const pin = row.pinned
     ? gt("Unpin", { $context: "verb, thread action" })
     : gt("Pin", { $context: "verb, thread action" });
@@ -148,9 +154,11 @@ function ConversationRow({
         <AppText
           className={cn(
             "text-xs",
-            selected
-              ? selectedThreadRowColors.mutedForegroundClassName
-              : rowAppearance.mutedForegroundClassName,
+            row.needsInput
+              ? "text-warning-foreground"
+              : selected
+                ? selectedThreadRowColors.mutedForegroundClassName
+                : rowAppearance.mutedForegroundClassName,
           )}
         >
           {status ?? relativeTime(new Date(row.updatedAt).toJSON(), undefined, m)}
@@ -224,6 +232,7 @@ export function OpenClawSessionList({
   botAvatar,
   mainKey,
   mainStatus,
+  pendingSessionKeys,
   includeMain = true,
   selected,
   drawer = false,
@@ -235,6 +244,7 @@ export function OpenClawSessionList({
   botAvatar: OpenClawAgentAvatar | undefined;
   mainKey: string;
   mainStatus?: OpenClawDirectoryAgent["mainStatus"];
+  pendingSessionKeys?: OpenClawDirectoryAgent["pendingSessionKeys"];
   includeMain?: boolean;
   selected?: string | undefined;
   drawer?: boolean;
@@ -256,6 +266,7 @@ export function OpenClawSessionList({
   if (!q.data) return <Loading error={q.error} retry={q.refresh} />;
   const rows = openClawSessionRows(mainKey, q.data.sessions, mainStatus, q.data.sidebar, {
     includeMain,
+    pendingSessionKeys,
   });
   const page = selectOpenClawSessionPage({ rows, selected, historyLimit, nowMs });
   const { settled } = page;

@@ -91,13 +91,17 @@ export function useClawMutation<I, A, E>(
   return { allowed, online, connection, statusLabel, busy, error, submit };
 }
 
-export function ClawActivity({ status }: { status: "running" | "unread" }) {
+export function ClawActivity({ status }: { status: "running" | "unread" | "needs_you" }) {
   const gt = useGT();
   return (
     <span
-      className={`ml-auto shrink-0 text-xs font-medium ${status === "running" ? "text-info-foreground" : "text-success-foreground"}`}
+      className={`ml-auto shrink-0 text-xs font-medium ${status === "needs_you" ? "text-warning-foreground" : status === "running" ? "text-info-foreground" : "text-success-foreground"}`}
     >
-      {status === "running" ? gt("Running") : gt("New message")}
+      {status === "needs_you"
+        ? gt("Needs you")
+        : status === "running"
+          ? gt("Running")
+          : gt("New message")}
     </span>
   );
 }

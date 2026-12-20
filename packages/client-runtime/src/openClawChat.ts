@@ -84,17 +84,21 @@ export function openClawDirectoryRows(agents: readonly OpenClawDirectoryAgent[],
     .map((agent) => {
       const name = openClawProjectName(agent);
       const sessionKey = openClawMainSessionKey(agent);
+      const mainStatus =
+        agent.mainStatus ??
+        (agent.activity?.sessionKey === sessionKey ? agent.activity.kind : undefined);
+      const waiting = mainStatus === "needs_you" || Boolean(agent.pendingSessionKeys?.length);
       return {
         agentId: agent.id,
         name,
         label: duplicates.has(name) ? `${name} (${agent.id})` : name,
         ...(agent.avatar ? { avatar: agent.avatar } : {}),
-        status:
-          agent.running === true
-            ? "running"
-            : agent.activity?.sessionKey === sessionKey
-              ? agent.activity.kind
-              : undefined,
+        ...(agent.pendingSessionKeys && { pendingSessionKeys: agent.pendingSessionKeys }),
+        status: waiting
+          ? ("needs_you" as const)
+          : agent.running
+            ? ("running" as const)
+            : mainStatus,
         sessionKey,
       };
     });
@@ -105,11 +109,15 @@ export function openClawSessionRows(
   sessions: typeof OpenClawSessions.Type.sessions,
   mainStatus?: OpenClawDirectoryAgent["mainStatus"],
   sidebar: typeof OpenClawSessions.Type.sidebar = [],
-  options?: { readonly includeMain?: boolean | undefined },
+  options?: {
+    readonly includeMain?: boolean | undefined;
+    readonly pendingSessionKeys?: OpenClawDirectoryAgent["pendingSessionKeys"];
+  },
 ) {
   const includeMain = options?.includeMain ?? true;
   const main = sessions.find((session) => session.key === mainKey);
   const preferences = new Map(sidebar.map((item) => [item.key, item]));
+  const waiting = new Set(options?.pendingSessionKeys);
   return [
     ...(includeMain
       ? [
@@ -132,6 +140,7 @@ export function openClawSessionRows(
       const preference = preferences.get(session.key);
       return {
         ...session,
+        needsInput: session.key === mainKey ? mainStatus === "needs_you" : waiting.has(session.key),
         title: session.key === mainKey ? session.title : preference?.title || session.title,
         pinned: preference?.pinned ?? session.key === mainKey,
         settled: preference?.settled ?? false,
@@ -172,9 +181,10 @@ export function selectOpenClawSessionPage(input: {
   const { rows, selected, nowMs, historyLimit } = input;
   const isOpen = (row: (typeof rows)[number]) => row.key === selected;
   const page = selectSidebarProjectThreadPage({
-    threads: rows.filter((row) => !row.settled),
+    threads: rows.filter((row) => !row.settled || row.needsInput),
     isDefaultVisible: (row) =>
       row.pinned ||
+      row.needsInput ||
       isOpen(row) ||
       row.active ||
       row.unread === true ||
@@ -182,7 +192,7 @@ export function selectOpenClawSessionPage(input: {
     isOpenThread: isOpen,
     historyLimit,
   });
-  return { ...page, settled: rows.filter((row) => row.settled) };
+  return { ...page, settled: rows.filter((row) => row.settled && !row.needsInput) };
 }
 
 export interface OpenClawMessageDraft {

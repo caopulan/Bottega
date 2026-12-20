@@ -1,12 +1,11 @@
 import type { OpenClawDirectoryAgent } from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { HookSession } from "./hookReports.ts";
 import { flag, integer, read, text, type GatewayRequest } from "./wire.ts";
 
 const Session = Schema.Struct({
-  key: Schema.String,
-  agentId: text,
-  archived: flag,
+  ...HookSession.fields,
   unread: flag,
   hasActiveRun: flag,
   activeRunIds: Schema.optional(Schema.Array(Schema.String)),
@@ -71,7 +70,7 @@ export function makeOpenClawActivity() {
     if (!entries) sessions.set(agent, byKey);
   }
   return {
-    async load(request: GatewayRequest) {
+    async load(request: GatewayRequest, observe?: (session: typeof HookSession.Type) => void) {
       sessions.clear();
       projectTimes.clear();
       let offset = 0;
@@ -87,16 +86,20 @@ export function makeOpenClawActivity() {
             offset,
           }),
         );
-        for (const row of page.sessions) update(row);
+        for (const row of page.sessions) {
+          update(row);
+          observe?.(row);
+        }
         const next = page.nextOffset ?? offset + page.sessions.length;
         if (!page.hasMore || next <= offset) return;
         offset = next;
       }
     },
-    apply(payload: unknown) {
+    apply(payload: unknown, observe?: (session: typeof HookSession.Type) => void) {
       const event = readEvent(payload);
       if (Option.isNone(event)) return false;
       update(event.value.session);
+      observe?.(event.value.session);
       return true;
     },
     sessionStatus(agentId: string, sessionKey: string) {

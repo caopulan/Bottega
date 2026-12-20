@@ -103,7 +103,9 @@ function OpenClawProjectRow({
         <ClawAvatar avatar={agent.avatar} name={agent.name} identity={agent.agentId} />
         <span className="min-w-0 truncate font-medium">{agent.label}</span>
         {hostLabel && <BotHostIcon env={env} label={hostLabel} />}
-        {agent.status === "running" && <ClawActivity status="running" />}
+        {(agent.status === "running" || agent.status === "needs_you") && (
+          <ClawActivity status={agent.status} />
+        )}
       </Link>
     );
   }
@@ -121,7 +123,7 @@ function OpenClawProjectRow({
         ? {
             label: gt("Input", { $context: "thread status: needs user input" }),
             Icon: MessageCircleQuestionIcon,
-            color: "text-indigo-600 dark:text-indigo-300",
+            color: "text-warning-foreground",
           }
         : agent.status === "failed"
           ? {
@@ -219,6 +221,7 @@ function OpenClawProjectRow({
           botName={agent.name}
           botAvatar={agent.avatar}
           mainKey={agent.sessionKey}
+          pendingSessionKeys={agent.pendingSessionKeys}
           selected={activeConversation}
           onOpen={openSession}
         />

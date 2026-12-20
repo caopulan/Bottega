@@ -287,6 +287,56 @@ function mirroredAutomationInput(
   };
 }
 
+export function hookAnnouncementDigest(text: string) {
+  return NodeCrypto.createHash("sha256").update(text).digest("hex");
+}
+
+export function readHookReport(page: typeof GatewayTranscript.Type, final?: unknown) {
+  if (page.messages.length !== 2) return null;
+  const first = Option.getOrUndefined(decodeMessage(page.messages[0]));
+  if (first?.role !== "user" || first.display === false || first.__openclaw?.truncated) return null;
+  const hook = mirroredAutomationInput(
+    publicText(first.content) || first.text || "",
+    page.sessionInfo,
+    first.__openclaw?.seq,
+  );
+  if (hook?.origin.event !== "webhook" || !hook.sender) return null;
+  const report = readT3SessionNotification(hook.body);
+  if (!report || (!report.origin.thread && !report.origin.unscopedThreadId)) return null;
+  if (
+    !["T3", "Bottega"].some(
+      (name) => (name + " / " + report.origin.sender).slice(0, 120) === hook.sender,
+    )
+  )
+    return null;
+  if (final !== undefined) {
+    const initial = Option.getOrUndefined(decodeMessage(page.messages[1]));
+    const last = Option.getOrUndefined(decodeMessage(final));
+    const run = initial?.__openclaw?.runId ?? initial?.runId;
+    if (
+      !run ||
+      initial?.role !== "assistant" ||
+      !last ||
+      (last.__openclaw?.runId ?? last.runId) !== run
+    )
+      return null;
+  }
+  const reply = projectOpenClawTranscript({ messages: [final ?? page.messages[1]] }).at(-1);
+  if (reply?.role !== "assistant" || !reply.text || reply.truncated || reply.stopped || !reply.at)
+    return null;
+  const prefix = "Hook " + hook.sender + ": ";
+  // The isolated runner's pickSummaryFromOutput clips at 2,000 UTF-16 units before appending an ellipsis.
+  const output = reply.text.trim();
+  const summary =
+    output.length > 2000 ? output.slice(0, 2000).replace(/[\uD800-\uDBFF]$/u, "") + "…" : output;
+  return {
+    origin: report.origin,
+    at: reply.at,
+    prefixLength: prefix.length,
+    digest: hookAnnouncementDigest(prefix + summary),
+  };
+}
+
 const Block = Schema.Struct({
   ...ToolFields,
   type: Schema.String,

@@ -56,6 +56,7 @@ import { ConversationAppBar } from "../../threads/ConversationAppBar";
 import { HeaderStatusSubtitle } from "../../connection/ConnectionStatusBadge";
 import { loopbackUrlForDevice } from "../../browser/browserTabs";
 import { OpenClawAddAgent } from "./OpenClawAddAgent";
+import { OpenClawConsole } from "./OpenClawConsole";
 import { OpenClawChatView } from "./OpenClawChat";
 import {
   CollaborationCreateView,
@@ -76,39 +77,6 @@ import {
 } from "./controls";
 
 type Directory = typeof OpenClawDirectory.Type;
-
-function OpenConsole({
-  env,
-  directory,
-  leave,
-}: {
-  env: EnvironmentId;
-  directory: Directory;
-  leave?: () => void;
-}) {
-  const gt = useGT();
-  const nav = useNavigation();
-  const [error, setError] = useState("");
-  const value = directory.publicConsoleUrl ?? directory.consoleUrl;
-  if (!value) return null;
-  const local = loopbackUrlForDevice(value);
-  return (
-    <View className="gap-1">
-      <Button
-        icon="safari"
-        label={gt("Open OpenClaw console")}
-        onPress={async () => {
-          if (local) {
-            leave?.();
-            nav.navigate("ThreadLocalPreview", { environmentId: env, url: local });
-          } else if (!value.startsWith("https://") || !(await tryOpenExternalUrl(value)))
-            setError(gt("Could not open the Gateway console."));
-        }}
-      />
-      <Notice text={error} />
-    </View>
-  );
-}
 
 function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory }) {
   const gt = useGT(),
@@ -270,7 +238,7 @@ function Gateway({ env, directory }: { env: EnvironmentId; directory: Directory 
         </>
       ) : (
         <>
-          <OpenConsole env={env} directory={directory} />
+          <OpenClawConsole env={env} directory={directory} />
           {can && (
             <View className="flex-row flex-wrap gap-2">
               <Button label={gt("Edit connection")} onPress={() => setEditing(true)} />
@@ -413,6 +381,7 @@ function OpenClawToolsPane({
                 botAvatar={agent?.avatar}
                 mainKey={mainKey}
                 mainStatus={agent?.mainStatus}
+                pendingSessionKeys={agent?.pendingSessionKeys}
                 selected={sessionKey}
                 onOpen={onOpenSession}
               />

@@ -37,7 +37,7 @@ const directory: typeof OpenClawDirectory.Type = {
   publicConsoleUrl: null,
   detail: null,
   scopes: ["chat"],
-  agents: [{ id: "research", name: "Research" }],
+  agents: [{ id: "research", name: "Research", running: true, pendingSessionKeys: [childKey] }],
 };
 
 const sessions: typeof OpenClawSessions.Type = {
@@ -110,7 +110,7 @@ it("opens Main from the bot header without expanding and lists only child chats 
   await using screen = await render(<RouterProvider router={router} />, { router: false });
 
   const toggle = screen.getByRole("button", { name: "Bot chats · Research" });
-  const headerLink = screen.getByRole("link", { name: "Research" });
+  const headerLink = screen.getByRole("link", { name: "Research, Needs you" });
   await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
   await expect.element(screen.getByText("Audit sidebar hierarchy")).not.toBeInTheDocument();
 
@@ -131,6 +131,7 @@ it("opens Main from the bot header without expanding and lists only child chats 
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
   const childLink = screen.getByRole("link", { name: /Audit sidebar hierarchy/ });
   await expect.element(childLink).toBeVisible();
+  await expect.element(childLink.getByText("Input")).toBeVisible();
   await expect.element(screen.getByRole("link", { name: "Main" })).not.toBeInTheDocument();
 
   await userEvent.click(childLink);

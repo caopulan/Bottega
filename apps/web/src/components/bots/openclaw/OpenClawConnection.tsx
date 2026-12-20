@@ -186,6 +186,7 @@ export function OpenClawConsole({
       }
     >
       <Button
+        type="button"
         size={compact ? "compact" : "sm"}
         variant={compact ? "ghost-muted" : "outline"}
         disabled={!target}

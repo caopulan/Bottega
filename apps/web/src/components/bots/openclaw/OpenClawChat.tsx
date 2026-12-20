@@ -1,3 +1,4 @@
+import { openClawQuestionKey } from "@renaissancemind/client-runtime/openClawAttention";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   createOpenClawOptimisticSend,
@@ -32,7 +33,6 @@ import type {
   OpenClawAgentAvatar,
   OpenClawChat,
   OpenClawProgressCard,
-  OpenClawQuestion,
 } from "@renaissancemind/contracts";
 import { openClawAllows } from "@renaissancemind/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -45,7 +45,6 @@ import {
   CircleDotIcon,
   CircleIcon,
   ListChecksIcon,
-  MessageCircleQuestionIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -102,6 +101,7 @@ import { Spinner } from "../../ui/spinner";
 import { Textarea } from "../../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { BotComposerReplyBanner } from "./BotComposerReplyBanner";
+import { OpenClawQuestionCard } from "./OpenClawQuestionCard";
 import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
 import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
 import { OpenClawQueue } from "./OpenClawQueue";
@@ -112,161 +112,8 @@ import { useBotTranscriptScroll } from "./useBotTranscriptScroll";
 
 type Target = AgentTarget & { sessionKey: string; scopes: readonly string[] };
 type Live = typeof OpenClawChat.Type;
-type Question = typeof OpenClawQuestion.Type;
 
-function ClawQuestionForm({
-  target,
-  question,
-  sessionId,
-}: {
-  target: Target;
-  question: Question;
-  sessionId: string | null;
-}) {
-  const gt = useGT();
-  const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
-  const [expanded, setExpanded] = useState(true);
-  const [choices, setChoices] = useState<Record<string, string[]>>({});
-  const [texts, setTexts] = useState<Record<string, string>>({});
-  const [requestId, setRequestId] = useState(randomUUID);
-  const answers = Object.fromEntries(
-    question.prompts.map((p) => [
-      p.id,
-      [...(choices[p.id] ?? []), ...(texts[p.id]?.trim() ? [texts[p.id]!.trim()] : [])],
-    ]),
-  );
-  const firstPrompt = question.prompts[0];
-  const headerTitle = firstPrompt?.header || firstPrompt?.text || gt("Send answers");
-
-  const body = (
-    <form
-      className="grid gap-3 pt-2 pb-1 text-sm"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void action.submit({
-          kind: "question",
-          ...target.agent,
-          sessionKey: target.sessionKey,
-          ...(sessionId ? { sessionId } : {}),
-          id: question.id,
-          answers,
-          requestId,
-        });
-      }}
-    >
-      {question.prompts.map((p, index) => (
-        <fieldset key={p.id} className="grid gap-2" disabled={action.busy}>
-          <legend
-            className={index === 0 ? "sr-only" : "mb-0.5 font-medium text-foreground text-xs"}
-          >
-            {p.header || p.text}
-          </legend>
-          {p.header && <p className="text-muted-foreground text-xs">{p.text}</p>}
-          {p.options.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {p.options.map((option, optionIndex) => {
-                const selected = choices[p.id] ?? [];
-                const checked = selected.includes(option);
-                return (
-                  <Button
-                    key={option}
-                    size="xs"
-                    type="button"
-                    aria-pressed={checked}
-                    variant={checked ? "secondary" : "outline"}
-                    onClick={() => {
-                      setChoices({
-                        ...choices,
-                        [p.id]: checked
-                          ? selected.filter((v) => v !== option)
-                          : p.multiple
-                            ? [...selected, option]
-                            : [option],
-                      });
-                      if (!p.multiple) setTexts({ ...texts, [p.id]: "" });
-                      setRequestId(randomUUID());
-                    }}
-                  >
-                    {optionIndex < 9 ? (
-                      <span className="font-mono text-2xs text-muted-foreground">
-                        {optionIndex + 1}
-                      </span>
-                    ) : null}
-                    {option}
-                  </Button>
-                );
-              })}
-            </div>
-          )}
-          {(p.allowText || p.options.length === 0) && (
-            <Input
-              type={p.secret ? "password" : "text"}
-              autoComplete="off"
-              aria-label={p.text}
-              size="sm"
-              maxLength={8192}
-              value={texts[p.id] ?? ""}
-              onChange={(e) => {
-                setTexts({ ...texts, [p.id]: e.target.value });
-                if (!p.multiple) setChoices({ ...choices, [p.id]: [] });
-                setRequestId(randomUUID());
-              }}
-            />
-          )}
-        </fieldset>
-      ))}
-      <ClawNotice message={action.error} />
-      <div className="flex justify-end">
-        <Button
-          type="submit"
-          size="xs"
-          disabled={
-            !action.allowed ||
-            !openClawAllows(target.scopes, "question") ||
-            action.busy ||
-            question.prompts.some((p) => !p.allowEmpty && !answers[p.id]?.length)
-          }
-        >
-          {gt("Send answers")}
-        </Button>
-      </div>
-    </form>
-  );
-
-  return (
-    <ComposerBanner.Root detached density="comfortable" className="w-full">
-      <ComposerBanner.Row
-        render={<button type="button" aria-expanded={expanded} />}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <ComposerBanner.Icon>
-          <MessageCircleQuestionIcon />
-        </ComposerBanner.Icon>
-        <ComposerBanner.Content>
-          <span className="truncate font-medium text-foreground">{headerTitle}</span>
-        </ComposerBanner.Content>
-        <ComposerBanner.Actions>
-          <ComposerBanner.ToggleIcon expanded={expanded} />
-        </ComposerBanner.Actions>
-      </ComposerBanner.Row>
-      {expanded ? (
-        <ComposerBanner.Scroll>
-          <ComposerBanner.Body className="pe-3 pb-1">{body}</ComposerBanner.Body>
-        </ComposerBanner.Scroll>
-      ) : null}
-    </ComposerBanner.Root>
-  );
-}
-
-export function ClawAttention({
-  target,
-  chat,
-  includeQuestions = true,
-}: {
-  target: Target;
-  chat: Live;
-  includeQuestions?: boolean;
-}) {
+export function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
   const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
   const session = {
     ...target.agent,
@@ -297,10 +144,27 @@ export function ClawAttention({
           }
         />
       ))}
-      {includeQuestions &&
-        chat.questions.map((q) => (
-          <ClawQuestionForm key={q.id} target={target} question={q} sessionId={chat.sessionId} />
-        ))}
+      {chat.questions.map((question) => (
+        <OpenClawQuestionCard
+          key={openClawQuestionKey(
+            question,
+            chat.sessionId,
+            target.env,
+            target.agent.bindingId,
+            target.sessionKey,
+          )}
+          env={target.env}
+          question={question}
+          disabled={
+            action.busy ||
+            !action.allowed ||
+            !action.online ||
+            !openClawAllows(target.scopes, "question")
+          }
+          respond={(reply) => void action.submit({ ...session, ...reply })}
+        />
+      ))}
+      <ClawNotice message={action.error} />
     </>
   );
 }
@@ -1140,9 +1004,6 @@ export function OpenClawChatView(
                 }}
               />
             )}
-            {live.data && (
-              <ClawAttention target={target} chat={live.data} includeQuestions={false} />
-            )}
             {chat && !chat.messages.length && !streaming?.length && !chat.active && (
               <ClawNotice message={gt("No messages yet.")} />
             )}
@@ -1274,16 +1135,11 @@ export function OpenClawChatView(
             disabled={!writable}
           />
         ) : null}
-        {sessionId
-          ? live.data?.questions.map((question) => (
-              <ClawQuestionForm
-                key={question.id}
-                target={target}
-                question={question}
-                sessionId={sessionId}
-              />
-            ))
-          : null}
+        {live.data && (live.data.questions.length > 0 || live.data.approvals.length > 0) && (
+          <div className="grid max-h-[min(28rem,45dvh)] min-w-0 gap-2 overflow-y-auto overscroll-contain p-1 -m-1">
+            <ClawAttention target={target} chat={live.data} />
+          </div>
+        )}
         {chat && sessionId && (
           <OpenClawQueue
             chat={chat}

@@ -1081,6 +1081,117 @@ describe.skipIf(!binary)("OpenClaw operator on a disposable Gateway", () => {
       question: { status: "answered", answers: { answers: { choice: ["chosen"] } } },
     });
   });
+  it("denies a native command request and clears its independent chat's attention", async () => {
+    const chat = await operations.operate({
+      ...target,
+      kind: "create",
+      requestId: "exec-decision",
+    });
+    const source = {
+      ...target,
+      sessionKey: chat.sessionKey,
+      ...(chat.sessionId && { sessionId: chat.sessionId }),
+    };
+    const command = "echo disposable-check";
+    const ticket = decodeTicket(
+      await requester.request("exec.approval.request", {
+        agentId: target.agentId,
+        sessionKey: source.sessionKey,
+        sessionId: chat.sessionId,
+        command,
+        host: "gateway",
+        cwd: root,
+        warningText: "Confirm the command.",
+        unavailableDecisions: ["allow-always"],
+        timeoutMs: 60_000,
+        twoPhase: true,
+      }),
+    );
+    const opened = await operations.chat(source);
+    expect(opened.approvals.find((a) => a.id === ticket.id)).toMatchObject({
+      kind: "exec",
+      host: "gateway",
+      cwd: root,
+      command,
+      warning: "Confirm the command.",
+      allowedDecisions: ["allow-once", "deny"],
+    });
+    expect((await operations.pendingSessions()).get(source.agentId)?.has(source.sessionKey)).toBe(
+      true,
+    );
+    await operations.operate({
+      ...source,
+      kind: "approval",
+      id: ticket.id,
+      approvalKind: "exec",
+      decision: "deny",
+    });
+    expect((await operations.chat(source)).approvals).toHaveLength(0);
+    expect(
+      (await operations.pendingSessions()).get(source.agentId)?.has(source.sessionKey),
+    ).not.toBe(true);
+  });
+  it("round trips forms and cancels a pending question without submitting partial answers", async () => {
+    const chat = await operations.operate({ ...target, kind: "create", requestId: "form-check" });
+    const source = {
+      ...target,
+      sessionKey: chat.sessionKey,
+      ...(chat.sessionId && { sessionId: chat.sessionId }),
+    };
+    const ask = () =>
+      requester
+        .request("question.request", {
+          id: NodeCrypto.randomUUID(),
+          agentId: source.agentId,
+          sessionKey: source.sessionKey,
+          questions: [
+            {
+              questionId: "list",
+              header: "Cities",
+              question: "Enter cities",
+              options: [{ label: "Shanghai", value: "sh", description: "China" }],
+              defaultAnswers: ["sh"],
+              presentation: "form",
+              isOther: true,
+              multiSelect: true,
+              answerFormat: "lines",
+            },
+          ],
+        })
+        .then(decodeTicket);
+    const first = await ask();
+    const question = (await operations.chat(source)).questions.find((q) => q.id === first.id);
+    expect(question).toMatchObject({
+      expiresAtMs: expect.any(Number),
+      prompts: [
+        {
+          presentation: "form",
+          answerFormat: "lines",
+          optionDescriptions: ["China"],
+          defaultAnswers: ["Shanghai"],
+        },
+      ],
+    });
+    expect((await operations.pendingSessions()).get(source.agentId)?.has(source.sessionKey)).toBe(
+      true,
+    );
+    await operations.operate({
+      ...source,
+      id: first.id,
+      kind: "question",
+      requestId: NodeCrypto.randomUUID(),
+      answers: { list: ["Shanghai", "Hangzhou"] },
+    });
+    await expect(gateway.request("question.get", { id: first.id })).resolves.toMatchObject({
+      question: { status: "answered", answers: { answers: { list: ["sh", "Hangzhou"] } } },
+    });
+    const second = await ask();
+    await operations.operate({ ...source, id: second.id, kind: "cancelQuestion" });
+    await expect(gateway.request("question.get", { id: second.id })).resolves.toMatchObject({
+      question: { status: "cancelled" },
+    });
+    await expect(operations.needsInput(source)).resolves.toBe(false);
+  });
   it("keeps revisions for memory and workspace skill edits and limits a skill toggle to one agent", async () => {
     const memory = { ...target, file: { kind: "memory" } } as const;
     const oldMemory = await operations.file(memory);

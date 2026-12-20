@@ -8,10 +8,12 @@ import {
   type OpenClawChatInput,
   type OpenClawOperate,
   type OpenClawProgressCard,
+  type OpenClawQuestion,
   type OpenClawReceipt,
   type OpenClawSessions,
   type OpenClawSessionsInput,
 } from "@renaissancemind/contracts";
+import * as Clock from "effect/Clock";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { flag, integer, invalid, read, scopedKey, text, type GatewayRequest } from "./wire.ts";
@@ -22,10 +24,12 @@ import {
   projectOpenClawTranscript,
   queuedOpenClawUserMessage,
 } from "./transcript.ts";
+import { makeHookReports } from "./hookReports.ts";
 import { hasOpenClawFailureNotice } from "./activity.ts";
 import { resolveOpenClawAttachments } from "./attachmentInputs.ts";
 
 export interface ChatInputHost {
+  readonly clock?: Clock.Clock;
   readonly attachmentsDir: string;
   readonly supports: (method: string) => boolean;
   readonly attachmentLimits?: () =>
@@ -189,20 +193,51 @@ const Describe = Schema.Struct({ session: Schema.NullOr(Session) });
 const PendingQuestion = Schema.Struct({
   id: Schema.String,
   sessionKey: text,
+  sessionId: text,
   agentId: text,
   runId: text,
+  expiresAtMs: integer,
   status: Schema.String,
   questions: Schema.Array(
     Schema.Struct({
       questionId: Schema.String,
       header: Schema.String,
       question: Schema.String,
-      options: Schema.Array(Schema.Struct({ label: Schema.String, value: text })),
+      options: Schema.Array(
+        Schema.Struct({
+          label: Schema.String,
+          value: text,
+          description: text,
+          preview: Schema.optional(Schema.Unknown),
+          thumbnail: text,
+          resourceUri: text,
+        }),
+      ),
+      url: text,
+      defaultAnswers: Schema.optional(strings),
+      presentation: text,
+      answerFormat: text,
+      resource: Schema.optional(
+        Schema.Struct({
+          selection: Schema.Literals(["explicit", "implicit"]),
+          userOptions: Schema.optional(
+            Schema.Struct({ kind: Schema.Literals(["file", "directory"]) }),
+          ),
+        }),
+      ),
       multiSelect: flag,
       isOther: flag,
       isSecret: flag,
       allowEmpty: flag,
-      secretStore: Schema.optional(Schema.Unknown),
+      secretStore: Schema.optional(
+        Schema.Struct({
+          name: Schema.String,
+          kind: Schema.Literals(["secret", "env"]),
+          allowedHosts: Schema.optional(strings),
+          reason: text,
+        }),
+      ),
+      secretStoreExisting: Schema.optional(Schema.Unknown),
     }),
   ),
 });
@@ -223,6 +258,11 @@ const Approval = Schema.Struct({
     cwd: text,
     warningText: text,
     pluginId: text,
+    toolName: text,
+    severity: text,
+    nodeId: text,
+    host: text,
+    unavailableDecisions: Schema.optional(Schema.NullOr(strings)),
     proposalHash: text,
     allowedDecisions: Schema.optional(Schema.NullOr(strings)),
   }),
@@ -235,7 +275,9 @@ function offeredDecisions(
   const choices = entry.request.allowedDecisions ?? ["allow-once", "deny"];
   return approvalDecisions.filter(
     (option) =>
-      choices.includes(option) && (option !== "allow-always" || entry.kind !== "system-agent"),
+      choices.includes(option) &&
+      !entry.request.unavailableDecisions?.includes(option) &&
+      (option !== "allow-always" || entry.kind !== "system-agent"),
   );
 }
 const Event = Schema.Struct({
@@ -300,19 +342,103 @@ function targets(
   );
 }
 
-function pendingIn(target: Target, record: Parameters<typeof targets>[1]) {
-  return (
-    targets(target, record) &&
-    (record.agentId === target.agentId ||
-      record.sessionKey?.startsWith(`agent:${target.agentId}:`) === true)
-  );
+function pendingAgent(record: Parameters<typeof targets>[1]) {
+  if (!record.sessionKey) return null;
+  const keyAgent = /^agent:([^:]+):/.exec(record.sessionKey)?.[1];
+  if (keyAgent && record.agentId && keyAgent !== record.agentId) return null;
+  return record.agentId || keyAgent || null;
 }
+
+function pendingIn(target: Target, record: Parameters<typeof targets>[1]) {
+  return pendingAgent(record) === target.agentId && targets(target, record);
+}
+
+function approvalRequest(
+  kind: "exec" | "plugin" | "system-agent",
+  request: typeof Approval.Type.request,
+) {
+  const { agentId, sessionKey, sessionId } = request;
+  if (kind !== "system-agent" || !agentId || !sessionKey || !sessionId?.startsWith("delegate-"))
+    return request;
+  // OpenClaw's stableDelegationSessionId identifies the system agent's workspace, not the caller's chat.
+  const digest = NodeCrypto.createHash("sha256")
+    .update(agentId + "\0" + sessionKey.trim())
+    .digest("hex");
+  return sessionId === "delegate-" + digest.slice(0, 32)
+    ? { ...request, sessionId: null, delegated: true }
+    : request;
+}
+
+function matchesDelegatedRun(
+  request: { runId?: string | null | undefined },
+  session: Pick<typeof Session.Type, "activeRunIds" | "hasActiveRun"> | null | undefined,
+  inFlight?: string | null,
+) {
+  if (!("delegated" in request) || !request.runId) return true;
+  if (inFlight === request.runId) return true;
+  if (session?.activeRunIds) return session.activeRunIds.includes(request.runId);
+  return !inFlight && session?.hasActiveRun !== false;
+}
+
 type QuestionField = (typeof PendingQuestion.Type.questions)[number];
-function optionLabel(field: QuestionField, option: QuestionField["options"][number]) {
-  return option.value &&
-    field.options.some((other) => other !== option && other.label === option.label)
-    ? option.label + " (" + option.value + ")"
-    : option.label;
+function optionLabels(field: QuestionField) {
+  const labels = field.options.map((option) => option.label);
+  // Distinguish repeated labels without exposing Gateway resource handles.
+  return new Set(labels).size === labels.length
+    ? labels
+    : labels.map((label, index) => index + 1 + ". " + label);
+}
+function presentPrompt(field: QuestionField): (typeof OpenClawQuestion.Type.prompts)[number] {
+  const store = field.secretStore;
+  const secret = field.isSecret === true || store != null;
+  const options = optionLabels(field);
+  const allowText =
+    !field.resource?.userOptions && (field.options.length === 0 || field.isOther === true);
+  const defaults = secret
+    ? []
+    : field.defaultAnswers?.flatMap((value) => {
+        const selected = field.options.findIndex((o) => (o.value ?? o.label) === value);
+        if (selected >= 0) return [options[selected]!];
+        return allowText || options.includes(value) ? [value] : [];
+      });
+  const url = field.url && URL.parse(field.url);
+  const preview = field.options.some((o) => o.preview || o.thumbnail || o.resourceUri);
+  return {
+    id: field.questionId,
+    header: field.header,
+    text: field.question,
+    options,
+    ...(field.options.some((o) => o.description) && {
+      optionDescriptions: field.options.map((o) => o.description ?? null),
+    }),
+    ...(defaults?.length && { defaultAnswers: defaults }),
+    ...(field.presentation === "form" && { presentation: field.presentation }),
+    ...(field.answerFormat === "lines" && { answerFormat: field.answerFormat }),
+    ...(url &&
+      ["https:", "http:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password && { url: url.href }),
+    ...((field.resource || preview) && {
+      resource: {
+        selection: field.resource?.selection ?? "explicit",
+        ...(field.resource?.userOptions && { upload: field.resource.userOptions.kind }),
+        preview,
+      },
+    }),
+    ...(store && {
+      secretStore: {
+        name: store.name,
+        kind: store.kind,
+        existing: field.secretStoreExisting != null,
+        ...(store.allowedHosts && { allowedHosts: store.allowedHosts }),
+        ...(store.reason && { reason: store.reason }),
+      },
+    }),
+    multiple: field.multiSelect === true,
+    allowEmpty: !store && field.allowEmpty === true,
+    allowText,
+    secret,
+  };
 }
 const RecordedHistory = Schema.Struct({ ...GatewayTranscript.fields, nextCursor: text });
 export function readRecordedHistory(value: unknown) {
@@ -361,6 +487,10 @@ export function makeConversations(
   scopes: () => readonly string[],
   inputHost?: ChatInputHost,
 ) {
+  const reports = makeHookReports(request);
+  const clock = inputHost?.clock ?? Clock.Clock.defaultValue();
+  const unexpired = (entry: { expiresAtMs?: number | null | undefined }) =>
+    entry.expiresAtMs == null || entry.expiresAtMs > clock.currentTimeMillisUnsafe();
   async function sessions(
     input: typeof OpenClawSessionsInput.Type,
   ): Promise<typeof OpenClawSessions.Type> {
@@ -472,14 +602,14 @@ export function makeConversations(
       throw invalid("conflict");
     return history;
   }
-  async function questions(target: Target) {
+  async function questions(target?: Target) {
     return ifGranted(scopes(), "operator.questions", async () =>
       read(Questions, await request("question.list", {})).questions.filter(
-        (q) => q.status === "pending" && pendingIn(target, q),
+        (q) => q.status === "pending" && unexpired(q) && (!target || pendingIn(target, q)),
       ),
     );
   }
-  async function approvals(target: Target, kind: "exec" | "plugin" | "system-agent") {
+  async function approvals(target: Target | undefined, kind: "exec" | "plugin" | "system-agent") {
     return ifGranted(scopes(), "operator.approvals", async () =>
       read(
         Approvals,
@@ -488,8 +618,8 @@ export function makeConversations(
           {},
         ),
       )
-        .filter((a) => pendingIn(target, a.request))
-        .map((a) => ({ ...a, kind })),
+        .map((a) => ({ ...a, kind, request: approvalRequest(kind, a.request) }))
+        .filter((a) => unexpired(a) && (!target || pendingIn(target, a.request))),
     );
   }
   async function progressCard(target: Target): Promise<OpenClawProgressCard | null> {
@@ -547,7 +677,7 @@ export function makeConversations(
       .slice(0, 262_144);
     return { ok: true as const, text: fullText };
   }
-  async function pending(target: Target) {
+  async function pending(target?: Target) {
     const [prompts, exec, plugin, system] = await Promise.all([
       questions(target),
       approvals(target, "exec"),
@@ -601,7 +731,9 @@ export function makeConversations(
     return {
       sessionKey: h.sessionKey,
       sessionId: h.sessionId ?? null,
-      messages: windowReset ? [] : projectOpenClawTranscript(h),
+      messages: windowReset
+        ? []
+        : await reports.present(input.agentId, projectOpenClawTranscript(h)),
       activeRunIds: activeRunIds.length === 1 ? activeRunIds : [],
       active: activeRunIds.length > 0 || h.sessionInfo?.hasActiveRun === true,
       ...(card !== undefined && { progressCard: card }),
@@ -641,25 +773,26 @@ export function makeConversations(
           ]
         : [],
       earlier,
-      questions: p.prompts.map((q) => ({
-        id: q.id,
-        prompts: q.questions.map((f) => ({
-          id: f.questionId,
-          header: f.header,
-          text: f.question,
-          options: f.options.map((o) => optionLabel(f, o)),
-          multiple: f.multiSelect === true,
-          allowEmpty: f.allowEmpty === true,
-          allowText: f.options.length === 0 || f.isOther === true,
-          secret: f.isSecret === true || f.secretStore != null,
+      questions: p.prompts
+        .filter((q) => targets({ ...input, sessionId: h.sessionId }, q))
+        .map((q) => ({
+          id: q.id,
+          ...(q.expiresAtMs != null && { expiresAtMs: q.expiresAtMs }),
+          ...(q.runId && { runId: q.runId }),
+          prompts: q.questions.map(presentPrompt),
         })),
-      })),
       approvals: p.approvals
-        .filter((a) => targets({ ...input, sessionId: h.sessionId }, a.request))
+        .filter(
+          (a) =>
+            targets({ ...input, sessionId: h.sessionId }, a.request) &&
+            matchesDelegatedRun(a.request, h.sessionInfo, h.inFlightRun?.runId),
+        )
         .map((entry) => {
           const a = entry.request;
           const command =
-            a.command || (a.commandArgv?.length ? JSON.stringify(a.commandArgv) : undefined);
+            entry.kind === "system-agent" && a.command === a.description
+              ? undefined
+              : a.command || (a.commandArgv?.length ? JSON.stringify(a.commandArgv) : undefined);
           return {
             id: entry.id,
             kind: entry.kind,
@@ -671,6 +804,13 @@ export function makeConversations(
             ...(command && { command }),
             ...(a.cwd && { cwd: a.cwd }),
             ...(a.warningText && { warning: a.warningText }),
+            ...(a.host && { host: a.host }),
+            ...(a.nodeId && { nodeId: a.nodeId }),
+            ...(a.pluginId && { pluginId: a.pluginId }),
+            ...(a.toolName && { toolName: a.toolName }),
+            ...((a.severity === "critical" ||
+              a.severity === "warning" ||
+              a.severity === "info") && { severity: a.severity }),
             ...(a.runId && { runId: a.runId }),
             ...(entry.expiresAtMs != null && { expiresAtMs: entry.expiresAtMs }),
             allowedDecisions: offeredDecisions(entry),
@@ -678,9 +818,51 @@ export function makeConversations(
         }),
     };
   }
+  async function currentSession(target: Target) {
+    try {
+      const { session } = read(
+        Describe,
+        await request("sessions.describe", { agentId: target.agentId, key: target.sessionKey }),
+      );
+      return session?.key === target.sessionKey &&
+        (!session.agentId || session.agentId === target.agentId)
+        ? session
+        : null;
+    } catch (error) {
+      if (isOpenClawError(error) && ["forbidden", "missing", "unsupported"].includes(error.reason))
+        return null;
+      throw error;
+    }
+  }
+  async function pendingSessions(target?: Target) {
+    const { prompts, approvals } = await pending(target);
+    const result = new Map<string, Set<string>>();
+    const checked = new Map<string, typeof Session.Type | null>();
+    for (const record of [...prompts, ...approvals.map((entry) => entry.request)]) {
+      const agentId = pendingAgent(record);
+      const key = record.sessionKey;
+      if (!agentId || !key) continue;
+      const waiting = result.get(agentId) ?? new Set<string>();
+      if (waiting.has(key)) continue;
+      if (record.sessionId || "delegated" in record) {
+        const id = JSON.stringify([agentId, key]);
+        if (!checked.has(id)) checked.set(id, await currentSession({ agentId, sessionKey: key }));
+        const session = checked.get(id);
+        if (
+          !session ||
+          (record.sessionId && session.sessionId !== record.sessionId) ||
+          (target?.sessionId && session.sessionId !== target.sessionId) ||
+          !matchesDelegatedRun(record, session)
+        )
+          continue;
+      }
+      waiting.add(key);
+      result.set(agentId, waiting);
+    }
+    return result;
+  }
   async function needsInput(target: Target) {
-    const result = await pending(target);
-    return result.prompts.length > 0 || result.approvals.length > 0;
+    return (await pendingSessions(target)).get(target.agentId)?.has(target.sessionKey) ?? false;
   }
   async function ensureSession(input: {
     agentId: string;
@@ -908,16 +1090,45 @@ export function makeConversations(
         );
         return receipt;
       }
+      case "cancelQuestion":
       case "question": {
         const prompt = (await questions(target)).find((q) => q.id === input.id);
         if (!prompt) throw invalid("missing");
+        if (
+          (input.runId && input.runId !== prompt.runId) ||
+          (input.expiresAtMs !== undefined && input.expiresAtMs !== prompt.expiresAtMs) ||
+          (input.sessionId && (await currentSession(target))?.sessionId !== input.sessionId)
+        )
+          throw invalid("conflict");
+        if (input.kind === "cancelQuestion") {
+          await request("question.resolve", { id: prompt.id, cancel: true });
+          return receipt;
+        }
+        if (
+          input.secretStoreAllowedHosts !== undefined &&
+          (prompt.questions.length !== 1 || prompt.questions[0]?.secretStore?.kind !== "secret")
+        )
+          throw invalid("invalid");
         const answers: Record<string, string[]> = Object.create(null);
         for (const field of prompt.questions) {
-          const selected = input.answers[field.questionId] ?? [];
-          if (!selected.length && !field.allowEmpty) throw invalid("invalid");
+          const selected = Object.hasOwn(input.answers, field.questionId)
+            ? input.answers[field.questionId]!
+            : [];
+          if (!selected.length && (!field.allowEmpty || field.secretStore))
+            throw invalid("invalid");
+          const labels = optionLabels(field);
           if (!field.multiSelect && selected.length > 1) throw invalid("invalid");
           answers[field.questionId] = selected.map((label) => {
-            const opt = field.options.find((o) => optionLabel(field, o) === label);
+            if (
+              !label.length ||
+              (!field.isSecret &&
+                !field.secretStore &&
+                field.presentation !== "form" &&
+                !label.trim())
+            )
+              throw invalid("invalid");
+            const opt = field.options[labels.indexOf(label)];
+            if (!opt && field.resource?.userOptions) throw invalid("unsupported");
             if (!opt && field.options.length && !field.isOther) throw invalid("invalid");
             return opt?.value ?? label;
           });
@@ -925,6 +1136,9 @@ export function makeConversations(
         await request("question.resolve", {
           id: prompt.id,
           answers: { answers },
+          ...(input.secretStoreAllowedHosts !== undefined && {
+            secretStoreAllowedHosts: input.secretStoreAllowedHosts,
+          }),
           resolutionId: input.requestId,
         });
         return receipt;
@@ -934,15 +1148,15 @@ export function makeConversations(
         if (!entry) throw invalid("missing");
         if (input.runId && input.runId !== entry.request.runId) throw invalid("conflict");
         if (!offeredDecisions(entry).includes(input.decision)) throw invalid("forbidden");
-        if (input.sessionId && !entry.request.sessionId) {
-          const { session } = read(
-            Describe,
-            await request("sessions.describe", {
-              agentId: input.agentId,
-              key: input.sessionKey,
-            }),
-          );
-          if (session?.sessionId !== input.sessionId) throw invalid("conflict");
+        if (input.sessionId || entry.request.sessionId || "delegated" in entry.request) {
+          const session = await currentSession(target);
+          if (
+            !session ||
+            (input.sessionId && session.sessionId !== input.sessionId) ||
+            (entry.request.sessionId && session.sessionId !== entry.request.sessionId) ||
+            !matchesDelegatedRun(entry.request, session)
+          )
+            throw invalid("conflict");
         }
         await request("approval.resolve", {
           id: entry.id,
@@ -960,7 +1174,11 @@ export function makeConversations(
       h.sessionInfo?.activeRunIds?.includes(target.runId) === true;
     if (
       p.prompts.some((q) => q.runId === target.runId || (!q.runId && active)) ||
-      p.approvals.some((a) => a.request.runId === target.runId || (!a.request.runId && active))
+      p.approvals.some(
+        (a) =>
+          matchesDelegatedRun(a.request, h.sessionInfo, h.inFlightRun?.runId) &&
+          (a.request.runId === target.runId || (!a.request.runId && active)),
+      )
     )
       return { status: "needs_you", preview: "" };
     if (active)
@@ -1061,9 +1279,11 @@ export function makeConversations(
   }
   return {
     sessions,
+    observeHookSession: reports.observeSession,
     chat,
     chatMessage,
     needsInput,
+    pendingSessions,
     ensureSession,
     operate,
     runResult,

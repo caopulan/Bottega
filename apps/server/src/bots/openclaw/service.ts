@@ -164,6 +164,8 @@ const matchesSession = (e: GatewayEvent, agentId: string, key: string) => {
   return session === key && (!("agentId" in p) || !p.agentId || p.agentId === agentId);
 };
 const inputUpdate = (e: GatewayEvent) =>
+  e.event === "session.approval" ||
+  e.event === "session.question" ||
   e.event.startsWith("question.") ||
   e.event.startsWith("approval.") ||
   e.event.startsWith("exec.approval.") ||
@@ -217,6 +219,7 @@ function extractRoomRunActivity(chat: typeof OpenClawChat.Type, runId: string) {
 }
 
 const make = Effect.gen(function* () {
+  const clock = yield* Clock.Clock;
   const secrets = yield* Secrets.ServerSecretStore;
   const runSecret = Effect.runPromiseWith(yield* Effect.context<never>());
   const settings = yield* Settings.ServerSettingsService;
@@ -284,6 +287,7 @@ const make = Effect.gen(function* () {
       gateway,
       operations: makeOpenClawOperations(gateway.request, () => gateway.scopes, {
         attachmentsDir,
+        clock,
         supports: gateway.supports,
         attachmentLimits: () => gateway.attachmentLimits,
       }),
@@ -597,7 +601,7 @@ const make = Effect.gen(function* () {
 
   const directory = yield* Stream.suspend(() => {
     const activity = makeOpenClawActivity();
-    const pendingInput = new Set<string>();
+    let pendingInput = new Map<string, Set<string>>();
     let roster: Awaited<ReturnType<ActiveGateway["operations"]["agents"]>> | undefined;
     let needsSnapshot = true;
     let owner: ActiveGateway | null = null;
@@ -630,7 +634,7 @@ const make = Effect.gen(function* () {
               .linkedSessions(
                 onlineBindingId,
                 (agentId, sessionKey) =>
-                  pendingInput.has(sessionKey)
+                  pendingInput.get(agentId)?.has(sessionKey)
                     ? "needs_you"
                     : activity.sessionStatus(agentId, sessionKey),
                 activity.sessionTimes,
@@ -650,35 +654,32 @@ const make = Effect.gen(function* () {
             if (
               reload ||
               needsSnapshot ||
-              (event.event !== "t3.projectSession.changed" && !activity.apply(event.payload))
+              (!inputUpdate(event) &&
+                event.event !== "t3.projectSession.changed" &&
+                !activity.apply(event.payload, a.operations.observeHookSession))
             ) {
               needsSnapshot = true;
-              await activity.load(a.gateway.request);
+              await activity.load(a.gateway.request, a.operations.observeHookSession);
               needsSnapshot = false;
             }
             if (reload || inputUpdate(event) || event.event === "t3.session.changed") {
-              const checks = await Promise.all(
-                (roster ?? []).map(async (agent) => {
-                  const sessionKey = agent.mainSessionKey ?? `agent:${agent.id}:main`;
-                  return [
-                    sessionKey,
-                    await a.operations.needsInput({ agentId: agent.id, sessionKey }),
-                  ] as const;
-                }),
-              );
-              pendingInput.clear();
-              for (const [sessionKey, needed] of checks) if (needed) pendingInput.add(sessionKey);
+              pendingInput = await a.operations.pendingSessions();
             }
             return {
               ...status,
               agents: (roster ?? []).map((agent) => {
                 const sessionKey = agent.mainSessionKey ?? `agent:${agent.id}:main`;
-                const status = pendingInput.has(sessionKey)
+                const pending = pendingInput.get(agent.id);
+                const pendingSessionKeys = [...(pending ?? [])].filter(
+                  (key) => key !== sessionKey && isOpenClawIndependentChatKey(key),
+                );
+                const status = pending?.has(sessionKey)
                   ? "needs_you"
                   : activity.sessionStatus(agent.id, sessionKey);
                 return {
                   ...agent,
                   ...(activity.agentRunning(agent.id) ? { running: true } : {}),
+                  ...(pendingSessionKeys.length ? { pendingSessionKeys } : {}),
                   ...(status ? { activity: { kind: status, sessionKey }, mainStatus: status } : {}),
                 };
               }),

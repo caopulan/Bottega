@@ -484,6 +484,7 @@ export function OpenClawWorkspace(
                         botAvatar={currentAgent.avatar}
                         mainKey={mainKey}
                         mainStatus={currentAgent?.mainStatus}
+                        pendingSessionKeys={currentAgent?.pendingSessionKeys}
                         selected={conversation}
                         panel={sheet ? "chats" : section}
                         onOpen={pickSession}

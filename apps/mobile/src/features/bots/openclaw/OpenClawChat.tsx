@@ -33,7 +33,6 @@ import {
   type EnvironmentId,
   type OpenClawAgentAvatar,
   type OpenClawProgressCard,
-  type OpenClawQuestion,
   type OpenClawSessionRef,
 } from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -90,7 +89,7 @@ import {
 import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
 import { BotComposerReplyBar } from "./BotComposerReplyBar";
-import { OpenClawApprovalCard } from "./OpenClawApprovalCard";
+import { OpenClawAttention } from "./OpenClawAttention";
 import { useOpenClawAttachments } from "./OpenClawComposerAttachments";
 import { donateOpenClawBotShareSuggestion } from "../../sharing/share-suggestions";
 import { OpenClawQueue } from "./OpenClawQueue";
@@ -98,94 +97,11 @@ import { OpenClawSessionControls } from "./OpenClawSessionControls";
 import { OpenClawTranscript } from "./OpenClawTranscript";
 import { ConnectionStatusBanner } from "../../connection/ConnectionStatusBadge";
 import { useRetryEnvironment } from "../../connection/useRetryEnvironment";
-import { Field, Loading, Notice, useOpenClawCommand, useOpenClawNavigation } from "./controls";
+import { Loading, Notice, useOpenClawCommand, useOpenClawNavigation } from "./controls";
 import { useBotTranscriptScroll } from "./useBotTranscriptScroll";
 import { useBotTranscriptViewport } from "./useBotTranscriptViewport";
 
 type Session = typeof OpenClawSessionRef.Type;
-type Question = typeof OpenClawQuestion.Type;
-
-export function QuestionForm({
-  question,
-  disabled,
-  submit,
-}: {
-  question: Question;
-  disabled: boolean;
-  submit: (answers: Record<string, string[]>, requestId: string) => void;
-}) {
-  const gt = useGT();
-  const [choices, setChoices] = useState<Record<string, string[]>>({});
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [requestId, setRequestId] = useState(uuidv4);
-  const answers = Object.fromEntries(
-    question.prompts.map((p) => {
-      const text = fields[p.id]?.trim();
-      return [p.id, [...(choices[p.id] ?? []), ...(text ? [text] : [])]];
-    }),
-  );
-  return (
-    <View className="gap-3 rounded-2xl border border-border-subtle bg-grouped-card p-3.5">
-      {question.prompts.map((p) => (
-        <View key={p.id} className="gap-2">
-          {p.header ? (
-            <AppText className="font-t3-semibold text-sm text-foreground">{p.header}</AppText>
-          ) : null}
-          <AppText className="text-sm text-foreground">{p.text}</AppText>
-          {p.options.length > 0 && (
-            <View className="flex-row flex-wrap gap-1.5">
-              {p.options.map((option) => {
-                const selected = choices[p.id] ?? [];
-                return (
-                  <Button
-                    key={option}
-                    size="compact"
-                    label={option}
-                    disabled={disabled}
-                    tone={selected.includes(option) ? "primary" : "secondary"}
-                    onPress={() => {
-                      setChoices({
-                        ...choices,
-                        [p.id]: selected.includes(option)
-                          ? selected.filter((v) => v !== option)
-                          : p.multiple
-                            ? [...selected, option]
-                            : [option],
-                      });
-                      if (!p.multiple) setFields({ ...fields, [p.id]: "" });
-                      setRequestId(uuidv4());
-                    }}
-                  />
-                );
-              })}
-            </View>
-          )}
-          {(p.allowText || !p.options.length) && (
-            <Field
-              label={gt("Your answer")}
-              value={fields[p.id] ?? ""}
-              editable={!disabled}
-              secureTextEntry={p.secret}
-              multiline={!p.secret}
-              autoComplete="off"
-              onChangeText={(text) => {
-                setFields({ ...fields, [p.id]: text });
-                if (!p.multiple) setChoices({ ...choices, [p.id]: [] });
-                setRequestId(uuidv4());
-              }}
-            />
-          )}
-        </View>
-      ))}
-      <Button
-        label={gt("Submit answer")}
-        tone="primary"
-        disabled={disabled || question.prompts.some((p) => !p.allowEmpty && !answers[p.id]?.length)}
-        onPress={() => submit(answers, requestId)}
-      />
-    </View>
-  );
-}
 
 function MobileProgressCardBanner({
   env,
@@ -586,8 +502,6 @@ export function OpenClawChatView({
         },
       });
   }, [env, bindingId, agentId, sessionKey, sessionId, markedUnreadAt, activityAt, markRead]);
-  const canAnswer = allowed && openClawAllows(scopes, "question");
-  const canApprove = allowed && openClawAllows(scopes, "approval");
   const media = useOpenClawAttachments(
     env,
     scopeKey,
@@ -1027,39 +941,14 @@ export function OpenClawChatView({
                 }}
                 liveReplies={c.liveReplies}
               />
-              {c.questions.map((question) => (
-                <QuestionForm
-                  key={question.id}
-                  question={question}
-                  disabled={!canAnswer || cmd.busy}
-                  submit={(answers, id) =>
-                    void cmd.run({
-                      ...destination,
-                      kind: "question",
-                      id: question.id,
-                      requestId: id,
-                      answers,
-                    })
-                  }
-                />
-              ))}
-              {c.approvals.map((approval) => (
-                <OpenClawApprovalCard
-                  key={approval.kind + approval.id}
-                  approval={approval}
-                  disabled={!canApprove || cmd.busy || !cmd.online}
-                  onDecide={(decision) =>
-                    void cmd.run({
-                      ...destination,
-                      kind: "approval",
-                      approvalKind: approval.kind,
-                      id: approval.id,
-                      decision,
-                      ...(approval.runId && { runId: approval.runId }),
-                    })
-                  }
-                />
-              ))}
+              <OpenClawAttention
+                env={env}
+                target={target}
+                chat={c}
+                scopes={scopes}
+                disabled={!allowed || cmd.busy}
+                submit={(reply) => void cmd.run(reply)}
+              />
             </>
           )}
         </ScreenScrollView>

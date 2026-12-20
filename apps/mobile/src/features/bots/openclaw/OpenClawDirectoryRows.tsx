@@ -158,8 +158,13 @@ function CompactAgentRow({
             {agent.label}
           </AppText>
           {environmentLabel && <BotHostIcon env={env} label={environmentLabel} drawer={drawer} />}
-          {agent.status === "running" && status && (
-            <AppText className="ml-auto text-xs font-t3-medium text-info-foreground">
+          {(agent.status === "running" || agent.status === "needs_you") && status && (
+            <AppText
+              className={cn(
+                "ml-auto text-xs font-t3-medium",
+                agent.status === "needs_you" ? "text-warning-foreground" : "text-info-foreground",
+              )}
+            >
               {status}
             </AppText>
           )}
@@ -185,6 +190,7 @@ function CompactAgentRow({
             botName={agent.name}
             botAvatar={agent.avatar}
             mainKey={agent.sessionKey}
+            pendingSessionKeys={agent.pendingSessionKeys}
             includeMain={false}
             selected={selected ? (selectedSession ?? agent.sessionKey) : undefined}
             drawer={drawer}

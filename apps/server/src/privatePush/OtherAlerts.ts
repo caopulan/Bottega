@@ -37,26 +37,28 @@ export function makeOpenClawAlerts(environmentId: EnvironmentId) {
     }
     if (directory.bindingId) {
       for (const agent of directory.agents) {
-        if (agent.mainStatus !== "needs_you") continue;
-        const sessionKey = agent.mainSessionKey ?? `agent:${agent.id}:main`;
-        const id = JSON.stringify([directory.bindingId, agent.id, sessionKey]);
-        if (waiting.has(id)) continue;
-        waiting.add(id);
-        if (previous !== null && !previous.has(id)) {
-          alerts.push({
-            category: "threadAttention",
-            key: id + ":" + now,
-            title: "OpenClaw needs your input",
-            body: agent.name ?? agent.id,
-            data: {
-              kind: "openclaw.attention",
-              environmentId,
-              bindingId: directory.bindingId,
-              agentId: agent.id,
-              sessionKey,
-              mainConversation: true,
-            },
-          });
+        const main = agent.mainSessionKey ?? `agent:${agent.id}:main`;
+        const keys = agent.pendingSessionKeys ?? [];
+        for (const sessionKey of agent.mainStatus === "needs_you" ? [main, ...keys] : keys) {
+          const id = JSON.stringify([directory.bindingId, agent.id, sessionKey]);
+          if (waiting.has(id)) continue;
+          waiting.add(id);
+          if (previous !== null && !previous.has(id)) {
+            alerts.push({
+              category: "threadAttention",
+              key: id + ":" + now,
+              title: "OpenClaw needs your input",
+              body: agent.name ?? agent.id,
+              data: {
+                kind: "openclaw.attention",
+                environmentId,
+                bindingId: directory.bindingId,
+                agentId: agent.id,
+                sessionKey,
+                ...(sessionKey === main && { mainConversation: true }),
+              },
+            });
+          }
         }
       }
     }

@@ -23,6 +23,7 @@ import {
   ChevronDownIcon,
   CircleCheckIcon,
   CircleDashedIcon,
+  MessageCircleQuestionIcon,
   PinIcon,
   PlusIcon,
   Undo2Icon,
@@ -103,6 +104,7 @@ export function OpenClawSessionList({
   botAvatar,
   mainKey,
   mainStatus,
+  pendingSessionKeys,
   selected,
   panel,
   onOpen,
@@ -113,6 +115,7 @@ export function OpenClawSessionList({
   botAvatar: OpenClawAgentAvatar | undefined;
   mainKey: string;
   mainStatus?: OpenClawDirectoryAgent["mainStatus"];
+  pendingSessionKeys?: OpenClawDirectoryAgent["pendingSessionKeys"];
   selected?: string | undefined;
   panel?: AgentView | undefined;
   onOpen: (session: string) => void;
@@ -148,7 +151,7 @@ export function OpenClawSessionList({
     sessions.data.sessions,
     mainStatus,
     sessions.data.sidebar,
-    { includeMain: !sidebar },
+    { includeMain: !sidebar, pendingSessionKeys },
   );
   const canOrganize = organize.allowed && sessions.data.sidebar !== undefined;
   const page = selectOpenClawSessionPage({
@@ -174,13 +177,14 @@ export function OpenClawSessionList({
       ? gt("Main", { $context: "main OpenClaw conversation" })
       : row.title || gt("Untitled thread");
     const active = selected === row.key;
-    const frame = row.settled
-      ? undefined
-      : resolveSidebarSessionFrame({
-          status: row.active ? "working" : "ready",
-          unread: Boolean(row.unread),
-          woke: false,
-        });
+    const frame =
+      row.settled && !row.needsInput
+        ? undefined
+        : resolveSidebarSessionFrame({
+            status: row.needsInput ? "input" : row.active ? "working" : "ready",
+            unread: Boolean(row.unread),
+            woke: false,
+          });
     const flow = sidebarStatusHasFlow(frame);
     const canTriage = canOrganize && (!row.pinned || row.settled);
     const actionLabel = row.settled ? gt("Un-settle thread") : gt("Settle thread");
@@ -297,7 +301,12 @@ export function OpenClawSessionList({
                 "pointer-fine:group-any-hover/sidebar-row:opacity-0 group-has-[[data-session-triage]:focus-visible]/sidebar-row:opacity-0",
             )}
           >
-            {!row.settled && row.active ? (
+            {row.needsInput ? (
+              <span className="inline-flex items-center gap-1 font-medium text-warning-foreground">
+                <MessageCircleQuestionIcon aria-hidden className="size-3 shrink-0" />
+                {gt("Input", { $context: "thread status: needs user input" })}
+              </span>
+            ) : !row.settled && row.active ? (
               <span className="inline-flex items-center gap-1 font-medium text-info-foreground">
                 <CircleDashedIcon aria-hidden className="size-3 shrink-0" />
                 {gt("Working", { $context: "thread status" })}

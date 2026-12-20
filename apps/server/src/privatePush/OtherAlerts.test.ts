@@ -205,3 +205,31 @@ it("ignores percentage changes and deduplicates exhaustion across concurrent run
     1,
   );
 });
+
+it("routes independent OpenClaw attention to the exact chat once, without duplicating main or project alerts", () => {
+  const observe = makeOpenClawAlerts(environmentId);
+  const agent = { id: "bot", name: "Bot", running: true };
+  const base: typeof OpenClawDirectory.Type = {
+    state: "ready",
+    bindingId: "gateway",
+    auth: null,
+    url: null,
+    consoleUrl: null,
+    publicConsoleUrl: null,
+    detail: null,
+    scopes: [],
+    agents: [agent],
+  };
+  const sessionKey = "agent:bot:t3-chat-" + "a".repeat(64);
+  const open = { ...base, agents: [{ ...agent, pendingSessionKeys: [sessionKey, sessionKey] }] };
+  expect(observe(base, 0)).toEqual([]);
+  expect(observe(open, 1)).toMatchObject([
+    { body: "Bot", data: { kind: "openclaw.attention", agentId: "bot", sessionKey } },
+  ]);
+  expect(observe(open, 2)).toEqual([]);
+  expect(
+    observe({ ...open, agents: [{ ...open.agents[0]!, mainStatus: "needs_you" }] }, 3),
+  ).toMatchObject([{ data: { sessionKey: "agent:bot:main", mainConversation: true } }]);
+  expect(observe(base, 4)).toEqual([]);
+  expect(observe(open, 5)).toHaveLength(1);
+});

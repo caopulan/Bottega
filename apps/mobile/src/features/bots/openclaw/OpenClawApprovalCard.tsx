@@ -1,3 +1,6 @@
+import { openClawApprovalDetails } from "@renaissancemind/client-runtime/openClawAttention";
+import { useDeadlinePassed } from "../../../lib/clock";
+import { OpenClawAttentionCard } from "./OpenClawAttentionCard";
 import type { OpenClawApproval } from "@renaissancemind/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
@@ -5,8 +8,6 @@ import { View } from "react-native";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import { cn } from "../../../lib/cn";
-import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 
 type Approval = typeof OpenClawApproval.Type;
 type Decision = NonNullable<Approval["allowedDecisions"]>[number];
@@ -21,58 +22,42 @@ export function OpenClawApprovalCard({
   readonly onDecide: (decision: Decision) => void;
 }) {
   const gt = useGT();
-  const now = useVisibleSecondClock(approval.expiresAtMs !== undefined);
-  const remaining =
-    approval.expiresAtMs === undefined
-      ? null
-      : Math.max(0, Math.ceil((approval.expiresAtMs - now) / 1000));
-  const description = approval.description ?? approval.detail;
+  const expired = useDeadlinePassed(approval.expiresAtMs ?? null);
+  const { command, description, context, decisions } = openClawApprovalDetails(approval);
   const title =
     approval.title && approval.title !== approval.command
       ? approval.title
       : gt("Approval required");
 
   return (
-    <View className="min-w-0 gap-2.5 rounded-2xl border border-warning/30 bg-grouped-card p-3.5">
-      <View className="flex-row items-center gap-2.5">
-        <View className="size-7 shrink-0 items-center justify-center rounded-lg bg-warning/15">
-          <SymbolView
-            name={approval.command ? "terminal" : "exclamationmark.shield"}
-            size={15}
-            tintColorClassName="accent-warning-foreground"
-            type="monochrome"
-          />
-        </View>
-        <AppText className="min-w-0 flex-1 font-t3-semibold text-sm text-foreground">
-          {title}
+    <OpenClawAttentionCard
+      title={title}
+      icon={command ? "terminal" : "exclamationmark.shield"}
+      variant={approval.severity === "critical" ? "error" : "warning"}
+      expired={expired}
+      expiresAtMs={approval.expiresAtMs}
+    >
+      {approval.severity === "critical" ? (
+        <AppText className="font-t3-semibold text-xs text-destructive">{gt("Critical")}</AppText>
+      ) : approval.severity === "warning" ? (
+        <AppText className="font-t3-semibold text-xs text-warning-foreground">
+          {gt("Warning")}
         </AppText>
-        {remaining !== null && (
-          <View
-            className={cn(
-              "rounded-full px-2 py-0.5",
-              remaining <= 15 ? "bg-warning/20" : "bg-subtle-strong",
-            )}
-          >
-            <AppText
-              className={cn(
-                "font-t3-medium text-2xs tabular-nums",
-                remaining <= 15 ? "text-warning-foreground" : "text-foreground-muted",
-              )}
-            >
-              {remaining ? gt("Expires in {seconds}s", { seconds: remaining }) : gt("Expired")}
-            </AppText>
-          </View>
-        )}
-      </View>
+      ) : null}
+      {context ? (
+        <AppText selectable className="font-mono text-xs text-foreground-muted">
+          {context}
+        </AppText>
+      ) : null}
       {description ? (
         <AppText selectable className="text-xs leading-relaxed text-foreground-muted">
           {description}
         </AppText>
       ) : null}
-      {approval.command ? (
+      {command ? (
         <View className="rounded-xl border border-border-subtle bg-subtle px-3 py-2.5">
           <AppText selectable className="font-mono text-xs text-foreground">
-            {approval.command}
+            {command}
           </AppText>
         </View>
       ) : null}
@@ -84,11 +69,7 @@ export function OpenClawApprovalCard({
             tintColorClassName="accent-icon-muted"
             type="monochrome"
           />
-          <AppText
-            selectable
-            numberOfLines={1}
-            className="min-w-0 flex-1 font-mono text-xs text-foreground-muted"
-          >
+          <AppText selectable className="min-w-0 flex-1 font-mono text-xs text-foreground-muted">
             {approval.cwd}
           </AppText>
         </View>
@@ -101,7 +82,7 @@ export function OpenClawApprovalCard({
         </View>
       ) : null}
       <View className="flex-row flex-wrap justify-end gap-2 pt-0.5">
-        {(approval.allowedDecisions ?? (["allow-once", "deny"] as const)).map((decision) => (
+        {decisions.map((decision) => (
           <Button
             key={decision}
             size="compact"
@@ -113,11 +94,11 @@ export function OpenClawApprovalCard({
                   : gt("Deny")
             }
             tone={decision === "allow-once" ? "primary" : "secondary"}
-            disabled={disabled || remaining === 0}
+            disabled={disabled || expired}
             onPress={() => onDecide(decision)}
           />
         ))}
       </View>
-    </View>
+    </OpenClawAttentionCard>
   );
 }

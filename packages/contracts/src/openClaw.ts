@@ -108,6 +108,7 @@ export const OpenClawDirectory = Schema.Struct({
       mainSessionKey: Optional(Key),
       activity: Optional(OpenClawActivity),
       mainStatus: Optional(OpenClawActivity.fields.kind),
+      pendingSessionKeys: Optional(Schema.Array(Key)),
       running: Optional(Schema.Boolean),
     }),
   ),
@@ -309,14 +310,40 @@ export const OpenClawChatInput = Schema.Struct({
   before: Optional(Key),
   limit: Optional(Length),
 });
-export const OpenClawQuestion = Schema.Struct({
+const QuestionIdentity = {
   id: Id,
+  expiresAtMs: Optional(Schema.Number),
+  runId: Optional(Id),
+};
+export const OpenClawQuestion = Schema.Struct({
+  ...QuestionIdentity,
   prompts: Schema.Array(
     Schema.Struct({
       id: Id,
       header: Schema.String,
       text: Schema.String,
       options: Schema.Array(Schema.String),
+      optionDescriptions: Optional(Schema.Array(NullableString)),
+      defaultAnswers: Optional(Schema.Array(Schema.String)),
+      presentation: Optional(Schema.Literal("form")),
+      answerFormat: Optional(Schema.Literal("lines")),
+      url: Optional(Schema.String),
+      resource: Optional(
+        Schema.Struct({
+          selection: Schema.Literals(["explicit", "implicit"]),
+          upload: Optional(Schema.Literals(["file", "directory"])),
+          preview: Schema.Boolean,
+        }),
+      ),
+      secretStore: Optional(
+        Schema.Struct({
+          name: Schema.String,
+          kind: Schema.Literals(["secret", "env"]),
+          allowedHosts: Optional(Schema.Array(Schema.String)),
+          reason: Optional(Schema.String),
+          existing: Schema.Boolean,
+        }),
+      ),
       multiple: Schema.Boolean,
       allowText: Schema.Boolean,
       secret: Schema.Boolean,
@@ -333,6 +360,11 @@ export const OpenClawApproval = Schema.Struct({
   command: Optional(Schema.String),
   cwd: Optional(Schema.String),
   warning: Optional(Schema.String),
+  host: Optional(Schema.String),
+  nodeId: Optional(Schema.String),
+  pluginId: Optional(Schema.String),
+  toolName: Optional(Schema.String),
+  severity: Optional(Schema.Literals(["info", "warning", "critical"])),
   runId: Optional(Id),
   expiresAtMs: Optional(Schema.Number),
   allowedDecisions: Optional(Schema.Array(Schema.Literals(["allow-once", "allow-always", "deny"]))),
@@ -634,10 +666,19 @@ export const OpenClawOperate = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("stop"), ...activeTarget, runId: Id }),
   Schema.Struct({ kind: Schema.Literal("stopAll"), ...OpenClawSessionRef.fields, sessionId: Id }),
   Schema.Struct({
+    kind: Schema.Literal("cancelQuestion"),
+    ...activeTarget,
+    ...QuestionIdentity,
+  }),
+  Schema.Struct({
     kind: Schema.Literal("question"),
     ...activeTarget,
-    id: Id,
-    answers: Schema.Record(Id, Schema.Array(bounded(8192))),
+    ...QuestionIdentity,
+    secretStoreAllowedHosts: Optional(Schema.Array(bounded(253)).check(Schema.isMaxLength(128))),
+    answers: Schema.Record(
+      Id,
+      Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8192))),
+    ),
     requestId: Id,
   }),
   Schema.Struct({

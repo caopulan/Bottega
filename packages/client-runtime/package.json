@@ -424,6 +424,7 @@
       "default": "./src/openClawRoleTemplates.ts"
     },
     "./openClawTranscript": "./src/openClawTranscript.ts",
+    "./openClawAttention": "./src/openClawAttention.ts",
     "./openClawSource": "./src/openClawSource.ts",
     "./openClawPanel": "./src/openclaw-panel/bridge.ts",
     "./openClawPanel/files.html": "./src/openclaw-panel/vendor/files.html",

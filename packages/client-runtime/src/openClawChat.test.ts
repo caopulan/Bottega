@@ -1518,3 +1518,29 @@ it("deduplicates cross-page tool merges, ignores window-reset pages, and prevent
   expect(beforePrepend[0]?.kind === "bot-turn" && beforePrepend[0].turn.id).toBe("legacy-2");
   expect(afterPrepend[0]?.kind === "bot-turn" && afterPrepend[0].turn.id).toBe("legacy-2");
 });
+
+it("keeps needs-you visible while running and reveals waiting independent chats without changing the main destination", () => {
+  const main = "agent:research:main";
+  const child = "agent:research:t3-chat-" + "a".repeat(64);
+  const agent = { id: "research", name: "Research", running: true, mainSessionKey: main };
+  const pendingSessionKeys = [child];
+  expect(openClawDirectoryRows([{ ...agent, mainStatus: "needs_you" }])[0]).toMatchObject({
+    status: "needs_you",
+    sessionKey: main,
+  });
+  expect(openClawDirectoryRows([{ ...agent, pendingSessionKeys }])[0]).toMatchObject({
+    status: "needs_you",
+    sessionKey: main,
+    pendingSessionKeys,
+  });
+  const rows = openClawSessionRows(
+    main,
+    [{ key: child, title: "Research", sessionId: "child", updatedAt: 1, active: true }],
+    "running",
+    [{ key: child, pinned: false, settled: true }],
+    { includeMain: false, pendingSessionKeys },
+  );
+  const page = selectOpenClawSessionPage({ rows, nowMs: 24 * 3600_000, historyLimit: 0 });
+  expect(page.threads).toMatchObject([{ key: child, needsInput: true, active: true }]);
+  expect(page.settled).toHaveLength(0);
+});
