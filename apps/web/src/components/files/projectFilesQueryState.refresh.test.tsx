@@ -1,4 +1,4 @@
-import type { OptimisticProjectFile } from "@t3tools/client-runtime/state/projects";
+import type { OptimisticProjectFile } from "@renaissancemind/client-runtime/state/projects";
 import {
   AuthFilesystemReadScope,
   EnvironmentId,
