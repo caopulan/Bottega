@@ -848,6 +848,10 @@ describe("ChatMarkdown headings", () => {
 
   it("never gives two headings the same id, even when a suffix matches another heading", async () => {
     setup();
+    // These URLs don't serve audio; a load error would swap each player for its failed chip.
+    const stopLoadError = (event: Event) => event.stopPropagation();
+    document.addEventListener("error", stopLoadError, true);
+    onTestFinished(() => document.removeEventListener("error", stopLoadError, true));
     await using screen = await renderText(
       '## Setup\n\n## Setup\n\n## Setup-1\n\n<h2 id="install-1">Pinned</h2>\n\n## Install\n\n## Install',
       { parseRawHtml: true },
