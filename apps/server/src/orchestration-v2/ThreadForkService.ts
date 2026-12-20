@@ -106,11 +106,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
         handoff: _handoff,
-        movedSubagentBranches: _movedSubagentBranches,
         // The source's rewind is not the fork's to wait on.
         rollbackRequestId: _rollbackRequestId,
-        // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
-        group: _group,
         ...inherited
       } = input.sourceProjection.thread;
       const contextThreadId = input.sideChat ? null : sideChatContextThreadId(sourceLineage);
@@ -150,6 +147,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         snoozedAt: null,
         lastSnoozeWakeAt: null,
         limitRecovery: null,
+        movedSubagentBranches: null,
         rollbackFailure: null,
         rollbackUnrestored: null,
         pinnedAt: null,
