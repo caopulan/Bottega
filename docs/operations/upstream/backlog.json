@@ -2,10 +2,10 @@
   "version": 1,
   "upstream": "pingdotgg/t3code",
   "reviewedThrough": {
-    "tag": "v0.1.18-nightly.20261219.6478",
-    "commit": "62ee54c88f60fab81ebc4f607a10c0b00d0b5f70"
+    "tag": "v0.1.18-nightly.20261220.6533",
+    "commit": "5ee2fad260e5ab976675584034300936e236bd93"
   },
-  "coverage": "从 Nightly 5786 至 6478 逐笔预检了 4,553 笔提交，其中 6288 至 6478 新增 1,478 笔，覆盖稳定版 v0.1.17。另选入 #60275、#60334、#60424、#60436、#60500 和 #60513 六项后续修复。台账记录选入评估的变化，按 Bottega 的实际行为标注合入范围。",
+  "coverage": "从 Nightly 5786 至 6533 逐笔预检了 5,065 笔提交，其中 6478 至 6533 新增 512 笔，累计覆盖稳定版 v0.1.17（6478 至 6533 区间无新稳定版发布）。本批新合入 76 笔并另选入区间前前置修复 #57025，另有 6 笔此前已提前选入；27 笔 mobile-nitro、6 笔官方自动更新、8 笔官方云服务/Gateway、1 笔朗读流及 2 笔内部维护变更按不适用或维护项归类，其余冲突或缺失前置架构的改动按功能记录暂缓。台账按 Bottega 的实际行为标注合入范围。",
   "items": [
     {
       "id": "git-autostash",
@@ -3176,6 +3176,3047 @@
       "paths": [
         "apps/mobile/src/features/layout/workspace/ListSearchToolbar.android.tsx",
         "apps/mobile/src/features/layout/workspace/WorkspaceToolbar.tsx"
+      ]
+    },
+    {
+      "id": "recovery-cadence-and-ownership",
+      "area": "恢复",
+      "title": "定时节奏与工作区清理所有权",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "46092346273ad0db89a1737e2f2123a0c35eb69d",
+          "nightly": 6478,
+          "pr": 57025
+        },
+        {
+          "commit": "a83ce09905236cb048c776a4b45ce95d94d6ecb1",
+          "nightly": 6533,
+          "pr": 59561
+        },
+        {
+          "commit": "6de5311f421e6a1610a6d181fac6b6db1e58faf1",
+          "nightly": 6533,
+          "pr": 59582
+        },
+        {
+          "commit": "6b2b6fcdb5dcf18919de50979d9553c4c155e5c9",
+          "nightly": 6533,
+          "pr": 59600
+        },
+        {
+          "commit": "6f0b47e2193b3bc0851427540d1f03b3c3aab9ae",
+          "nightly": 6533,
+          "pr": 59541
+        },
+        {
+          "commit": "e1effd7ceacba9a5f8212f20ec1c6800bc27d135",
+          "nightly": 6533,
+          "pr": 59556
+        },
+        {
+          "commit": "68fa6fba6f5288c952740a68811824b86e6aea0c",
+          "nightly": 6533,
+          "pr": 59586
+        },
+        {
+          "commit": "349a289d781293af2d25d6afe3a8a53e07abf6f0",
+          "nightly": 6533,
+          "pr": 59580
+        },
+        {
+          "commit": "d17952a5c260a96d1b5ff4d70b94244b5f828542",
+          "nightly": 6533,
+          "pr": 59602
+        },
+        {
+          "commit": "1bcb4bbbdb638b653947b82781ff9dc88dd6fbc5",
+          "nightly": 6533,
+          "pr": 59540
+        }
+      ],
+      "current": "定时任务按原定槽位保持节奏；会话启动后的校验保护已提交附件，工作区和终端清理核对当前所有权，并保留本分支的启动与设置流程。",
+      "paths": [
+        "apps/server/src/scheduledTasks/Schedule.ts",
+        "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+        "apps/server/src/workspace/TaskFolders.ts",
+        "apps/server/src/project/ProjectSetupScriptRunner.ts"
+      ]
+    },
+    {
+      "id": "acp-full-model-catalog",
+      "area": "模型服务",
+      "title": "保留 ACP 公布的完整模型目录",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "617ba54eb421d12aa2bbf84fbe398371c4844a43",
+          "nightly": 6533,
+          "pr": 60243
+        }
+      ],
+      "current": "ACP Registry 不再截断大模型目录，同时保留当前模型和命令去重行为。",
+      "paths": ["packages/provider-acp-registry/src/server/probe.ts"]
+    },
+    {
+      "id": "command-palette-latest-activity",
+      "area": "工作台",
+      "title": "命令面板显示最近活动时间",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "5ee2fad260e5ab976675584034300936e236bd93",
+          "nightly": 6533,
+          "pr": 61177
+        }
+      ],
+      "current": "命令面板按最近运行活动显示时间，并保留本分支可选消息时间与搜索行为。",
+      "paths": ["apps/web/src/components/CommandPalette.logic.ts"]
+    },
+    {
+      "id": "ime-escape-composer",
+      "area": "输入",
+      "title": "输入法组字时 Escape 不误停回合",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "2cd53f0012619e6e7ea797042b958344396ce15d",
+          "nightly": 6533,
+          "pr": 61046
+        }
+      ],
+      "current": "输入法仍拥有 Escape 时由编辑器消费，未组字时保留现有命令和停止行为。",
+      "paths": ["apps/web/src/components/ComposerPromptEditorTiptap.tsx"]
+    },
+    {
+      "id": "mcp-background-output-budget",
+      "area": "Agent 工具",
+      "title": "长后台命令不撑破会话列表预算",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "fc9cb6b8e26c6b63b0ba4e32e5a6f9e23f777c0b",
+          "nightly": 6533,
+          "pr": 61063
+        }
+      ],
+      "current": "后台任务描述按字素截断，单个长命令不会把 MCP 会话列表推出返回预算。",
+      "paths": ["apps/server/src/mcp/OrchestratorMcpService.ts"]
+    },
+    {
+      "id": "history-page-index",
+      "area": "性能",
+      "title": "旧历史页只索引涉及行",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "3fe3797b2d06758c965f3397a0d74647a6c60b6f",
+          "nightly": 6533,
+          "pr": 60953
+        }
+      ],
+      "current": "历史页合并只索引本页涉及的可见行，保留回滚与延迟工作行为。",
+      "paths": ["packages/client-runtime/src/state/threadHistoryMerge.ts"]
+    },
+    {
+      "id": "fork-recovery-reset",
+      "area": "会话",
+      "title": "分叉不继承来源恢复状态",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "6bdb7f014ad99045c795ad04a407ac1945f5c4c0",
+          "nightly": 6533,
+          "pr": 61085
+        }
+      ],
+      "current": "分叉和侧聊不继承来源会话的回滚、限额恢复与标题重生成任务状态（本分支线程契约不含 movedSubagentBranches 等上游字段）。",
+      "paths": ["apps/server/src/orchestration-v2/ThreadForkService.ts"]
+    },
+    {
+      "id": "markdown-directives-single-pass",
+      "area": "性能",
+      "title": "Codex 指令单次扫描替换",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "aeba19a14712e6e50980daf64eedfb271dca2edd",
+          "nightly": 6533,
+          "pr": 60235
+        }
+      ],
+      "current": "Markdown 指令按正向分块一次替换，避免每条指令反复拼接整条消息。",
+      "paths": [
+        "apps/web/src/markdown/markdownText.ts",
+        "packages/shared/src/codexMarkdownDirectives.ts"
+      ]
+    },
+    {
+      "id": "opencode-default-model",
+      "area": "模型服务",
+      "title": "OpenCode 2 新会话使用官方默认模型",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "b5b9a38d6a9fbbc04cdb7313ba2cee4e079ac2d5",
+          "nightly": 6533,
+          "pr": 60284
+        }
+      ],
+      "current": "读取 OpenCode 自己的默认模型，缺失或超时则沿用目录顺序，不再误用名称排序结果。",
+      "paths": [
+        "packages/provider-opencode/src/server/openCode2Catalog.ts",
+        "packages/provider-opencode/src/server/status.ts"
+      ]
+    },
+    {
+      "id": "nightly-6533-server",
+      "area": "稳定性",
+      "title": "Nightly 6533 服务端可靠性修复",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "777a0bd410fb8fbdf36f46dfb2f06c5701dae100",
+          "nightly": 6533,
+          "pr": 60177
+        },
+        {
+          "commit": "26ffeb08388ce200ff5f968814675e5d3fdb25f0",
+          "nightly": 6533,
+          "pr": 60248
+        },
+        {
+          "commit": "1731a16976d197efae5369afb5281fc69b5d06e4",
+          "nightly": 6533,
+          "pr": 60261
+        },
+        {
+          "commit": "c4b146bbc986fa5dadc7dd04b53a0e585375fa89",
+          "nightly": 6533,
+          "pr": 59553
+        },
+        {
+          "commit": "0ad938c20c91aa3b42135426d55ee52f2634be3e",
+          "nightly": 6533,
+          "pr": 59581
+        },
+        {
+          "commit": "e8727667a6f9a3d35d4b00eecf2ee73201a0d5d2",
+          "nightly": 6533,
+          "pr": 59566
+        },
+        {
+          "commit": "19291d045762698d2b1350bd78ac702c35d6c8be",
+          "nightly": 6533,
+          "pr": 60716
+        },
+        {
+          "commit": "89600d01d2862be2e3c038c994f593fb992eaf1e",
+          "nightly": 6533,
+          "pr": 59132
+        },
+        {
+          "commit": "c722aceb8f5ef33ed625728fd2812563b3786bff",
+          "nightly": 6533,
+          "pr": 59555
+        },
+        {
+          "commit": "289a4471b9adc55fdc885f0c81d8733240dc94d3",
+          "nightly": 6533,
+          "pr": 60814
+        },
+        {
+          "commit": "7232da450a2f9f6ef4b57b73739d44f7d8946052",
+          "nightly": 6533,
+          "pr": 60875
+        }
+      ],
+      "current": "合入调度停止保活、Android 启动失败释放模拟器、Webhook 列表跳过大体积载荷、运行收尾原子检查与项目刷新跨帧去重等修复，保留本分支事件与远程模型。",
+      "paths": [
+        "apps/server/src/assets/WorkspacePreviewRevisions.ts",
+        "apps/server/src/auth/ServerSecretStore.ts",
+        "apps/server/src/device/DeviceHubOperations.ts",
+        "apps/server/src/device/DeviceService.test.ts",
+        "apps/server/src/device/DeviceService.ts",
+        "apps/server/src/orchestration-v2/Orchestrator.ts",
+        "apps/server/src/orchestration-v2/ShellStream.test.ts",
+        "apps/server/src/orchestration-v2/ShellStream.ts"
+      ]
+    },
+    {
+      "id": "nightly-6533-providers",
+      "area": "模型服务",
+      "title": "Nightly 6533 Provider 生命周期修复",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "962484cdcc60dcbb2a5f8b3ef0fa5f1e0cea914a",
+          "nightly": 6533,
+          "pr": 60703
+        },
+        {
+          "commit": "08ae096249511b83d85913e27fd2b7e1b456d223",
+          "nightly": 6533,
+          "pr": 60647
+        },
+        {
+          "commit": "d8969ece1f6a429e68618e37a7d2e90d8352c848",
+          "nightly": 6533,
+          "pr": 60657
+        },
+        {
+          "commit": "cf5b30db1d2b1659988d2399aaac7a11186264e9",
+          "nightly": 6533,
+          "pr": 59576
+        },
+        {
+          "commit": "aa0541eeecb0f47c9f42fb8277f5ace7028d931c",
+          "nightly": 6533,
+          "pr": 59604
+        },
+        {
+          "commit": "3169fb78fd22bcd770626f415776a73c39572088",
+          "nightly": 6533,
+          "pr": 59596
+        },
+        {
+          "commit": "79285c79742362281f51099bacc8a7cc30a794da",
+          "nightly": 6533,
+          "pr": 59550
+        },
+        {
+          "commit": "78289b253a1248d57201ef14d4927acb95bb7f76",
+          "nightly": 6533,
+          "pr": 59537
+        },
+        {
+          "commit": "cefa122571d7978b505be96ba5f254362544e071",
+          "nightly": 6533,
+          "pr": 59619
+        },
+        {
+          "commit": "9db8fed6d84c54eacafdf2dbdc0cb646640bb53a",
+          "nightly": 6533,
+          "pr": 60772
+        }
+      ],
+      "current": "合入 ACP、OpenCode、Cursor 与密钥提供器的并发、取消序列化、凭据锁和技能别名边界扫描修复。",
+      "paths": [
+        "packages/provider-acp-registry/src/server/AcpRegistryRuntimeCoordinator.ts",
+        "packages/provider-acp-registry/src/server/driver.ts",
+        "packages/provider-acp/src/server/AcpSessionRuntime.ts",
+        "packages/provider-core/src/server/notification.test.ts",
+        "packages/provider-core/src/server/notification.ts",
+        "packages/provider-core/src/server/providerAuthFlow.ts",
+        "packages/provider-cursor/src/server/CursorAgentSdkProcessRunner.ts",
+        "packages/provider-cursor/src/server/skills.test.ts"
+      ]
+    },
+    {
+      "id": "nightly-6533-source-control",
+      "area": "代码托管",
+      "title": "Nightly 6533 代码托管与 Git 修复",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "00061a430194bee3d68cc59b97bcb0a841d49a0b",
+          "nightly": 6533,
+          "pr": 60238
+        },
+        {
+          "commit": "64c6c74aff9cad3365cea02b45b24491b6d20e48",
+          "nightly": 6533,
+          "pr": 60343
+        },
+        {
+          "commit": "79657499b514549f86f9a576333e9d78446a5277",
+          "nightly": 6533,
+          "pr": 60567
+        },
+        {
+          "commit": "684d00bd904b4405839e53a84a6638f1856d1b44",
+          "nightly": 6533,
+          "pr": 60790
+        },
+        {
+          "commit": "42c8ba140fd0c3a1db183add00528d02ec9d8205",
+          "nightly": 6533,
+          "pr": 60877
+        },
+        {
+          "commit": "82f3d8f9c2124bd9d2f5ce4a2720b67562fa610b",
+          "nightly": 6533,
+          "pr": 61126
+        }
+      ],
+      "current": "合入检查时间戳单次解析去重、GitHub 304 复用已解码缓存与变更提交链接识别、GitLab 议题最新评论逆序翻页、零秒限流忽略、Azure DevOps 并发读取和单独暂存忽略文件提交等修复。",
+      "paths": [
+        "packages/source-control-azure-devops/src/server/AzureDevOpsPullRequestProvider.test.ts",
+        "packages/source-control-azure-devops/src/server/AzureDevOpsPullRequestProvider.ts",
+        "packages/source-control-core/src/server/SourceControlRateLimit.test.ts",
+        "packages/source-control-core/src/server/SourceControlRateLimit.ts",
+        "packages/source-control-core/src/server/pullRequestChecks.ts",
+        "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
+        "packages/source-control-github/src/server/GitHubPullRequestApi.ts",
+        "packages/source-control-github/src/shared/definition.test.ts"
+      ]
+    },
+    {
+      "id": "nightly-6533-clients",
+      "area": "跨端",
+      "title": "Nightly 6533 跨端交互与性能修复",
+      "status": "integrated",
+      "sources": [
+        {
+          "commit": "69db1177cba5496542f9964780818d6613188729",
+          "nightly": 6533,
+          "pr": 60280
+        },
+        {
+          "commit": "439021009bd859f05de1a29f3da3dacb4532437a",
+          "nightly": 6533,
+          "pr": 60328
+        },
+        {
+          "commit": "b5466a74df5377f0c42d9403bb3fc3a2f1dd511a",
+          "nightly": 6533,
+          "pr": 60351
+        },
+        {
+          "commit": "4c252e47c32828925b7d5dc4c01af983c4a60075",
+          "nightly": 6533,
+          "pr": 60335
+        },
+        {
+          "commit": "a6f162d4e06f93e5133e1096899b25c9cec54d0a",
+          "nightly": 6533,
+          "pr": 60381
+        },
+        {
+          "commit": "b44af11185e4d69668ff719baf9e266ea9f34ea0",
+          "nightly": 6533,
+          "pr": 60361
+        },
+        {
+          "commit": "020571825ed029740803f25a7fd296ec370d7f9e",
+          "nightly": 6533,
+          "pr": 60363
+        },
+        {
+          "commit": "d675db089ee5eb96436b83deef0fdf7fbb7a71ab",
+          "nightly": 6533,
+          "pr": 60417
+        },
+        {
+          "commit": "b2c9f735f1040ea5a9459f26672e6e6a8ed97836",
+          "nightly": 6533,
+          "pr": 60457
+        },
+        {
+          "commit": "42fa6600f36cf686a9dd1d8dcf81530c53dd29d6",
+          "nightly": 6533,
+          "pr": 60448
+        },
+        {
+          "commit": "d4ff9eb714e09533e4a3eafddf52cc1c46a960c3",
+          "nightly": 6533,
+          "pr": 60519
+        },
+        {
+          "commit": "d03a4b22e914141628a71635735a992b6a6e4a56",
+          "nightly": 6533,
+          "pr": 60524
+        },
+        {
+          "commit": "6764796ffcc321400ace04d75259d22f985c154d",
+          "nightly": 6533,
+          "pr": 60580
+        },
+        {
+          "commit": "48928c2662880d8d53d9bf1fd08ca952e9370446",
+          "nightly": 6533,
+          "pr": 60592
+        },
+        {
+          "commit": "0cf908f121bd865aae01996c8a6cf0f72d85fe6a",
+          "nightly": 6533,
+          "pr": 60631
+        },
+        {
+          "commit": "d223dd6d9215407a359b26aa3a1eb3d73291e7a3",
+          "nightly": 6533,
+          "pr": 60642
+        },
+        {
+          "commit": "26ce94518018a9fa2d6193d7c02f8aea5f011963",
+          "nightly": 6533,
+          "pr": 59536
+        },
+        {
+          "commit": "f8cf181794ff6bdea2e7e01a3b22133140c17027",
+          "nightly": 6533,
+          "pr": 60752
+        },
+        {
+          "commit": "b4ee75e7fbb11dc182f262c425caa5f552af4e18",
+          "nightly": 6533,
+          "pr": 60754
+        },
+        {
+          "commit": "2fc1cf069f2307b0178a990bcb469f79511efd2d",
+          "nightly": 6533,
+          "pr": 60793
+        },
+        {
+          "commit": "0c1f6cd8dd43a52042283837df8789e118aee412",
+          "nightly": 6533,
+          "pr": 60843
+        },
+        {
+          "commit": "beb79fddbf660b9a95e96f645552661b6df9dc35",
+          "nightly": 6533,
+          "pr": 60884
+        },
+        {
+          "commit": "687a77aa940a2a4b57ead29c99f5f02a9797eaa0",
+          "nightly": 6533,
+          "pr": 60907
+        },
+        {
+          "commit": "62d7b8c39020817d799717e97405558d2877cdb6",
+          "nightly": 6533,
+          "pr": 60919
+        },
+        {
+          "commit": "99bb134b09891adae2c181095ed97dcbfe5a75b9",
+          "nightly": 6533,
+          "pr": 60914
+        },
+        {
+          "commit": "522942fe731521ae917472ab64e3ab35f2921634",
+          "nightly": 6533,
+          "pr": 60950
+        },
+        {
+          "commit": "7ec969f9b09bcd65708fd6eb8f7adf11fd13ca13",
+          "nightly": 6533,
+          "pr": 61082
+        },
+        {
+          "commit": "81255fdd1c8066d43fa5bbcae2f2c2d6c77ad82f",
+          "nightly": 6533,
+          "pr": 61015
+        },
+        {
+          "commit": "eb54453b89f3068230f8195d07a68334fdbbe8a6",
+          "nightly": 6533,
+          "pr": 61030
+        },
+        {
+          "commit": "fc867678f59404e676c6554d0e84d9d26c51d884",
+          "nightly": 6533,
+          "pr": 61115
+        },
+        {
+          "commit": "0df46fead3c762a2f724cbc6c01dbca4775bf78a",
+          "nightly": 6533,
+          "pr": 61128
+        },
+        {
+          "commit": "c92561e7c7f30fdc4865baa47ad89d9d1a29fdd6",
+          "nightly": 6533,
+          "pr": 61160
+        }
+      ],
+      "current": "合入 Web、桌面、移动 React Native 与共享状态中的 RTL 标题/标签可读性、iPad 新会话跨标签保状态、项目消失草稿确认、diff 折叠缓存、预览与配置重渲染跳过、子任务完成标记和列表围栏解析优化；未引入 mobile-nitro。",
+      "paths": [
+        "apps/desktop/src/snapShot/captureConfigKdl.ts",
+        "apps/mobile/src/features/pull-requests/pullRequestFileFilters.test.ts",
+        "apps/mobile/src/features/pull-requests/pullRequestFileFilters.ts",
+        "apps/mobile/src/features/threads/NewTaskDraftScreen.tsx",
+        "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
+        "apps/mobile/src/features/threads/new-task-flow-provider.tsx",
+        "apps/mobile/src/features/threads/new-task-flow-state.test.ts",
+        "apps/mobile/src/features/threads/new-task-flow-state.ts"
+      ]
+    },
+    {
+      "id": "query-resume-probe",
+      "area": "性能",
+      "title": "恢复探测确认连接后不重取查询",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "3385430eb317496a7e78fa2d9b12764952ab58bf",
+          "nightly": 6533,
+          "pr": 59475
+        }
+      ],
+      "current": "本分支 SupervisorConnectionState 尚未引入 confirmedResumes 恢复计数信号，已撤回该重取跳过改动并保持现有连接与查询同步行为。",
+      "revisitWhen": "接入上游 #59475 的 confirmedResumes 连接恢复状态后再移植并验证线程列表同步不会引起无关重取。",
+      "paths": ["packages/client-runtime/src/state/runtime.ts"]
+    },
+    {
+      "id": "nightly-6533-mobile-nitro",
+      "area": "移动端",
+      "title": "Nightly 6533 mobile-nitro 后续变化",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "cae06bef562d36b8beef71385136879f49cf4d71",
+          "nightly": 6533,
+          "pr": 59823
+        },
+        {
+          "commit": "9d568113c109bf05172cfbd4ef0416fa49c68021",
+          "nightly": 6533,
+          "pr": 60253
+        },
+        {
+          "commit": "b1105c8d8acbfe58ff36e5d84d8890e86c126c28",
+          "nightly": 6533,
+          "pr": 60297
+        },
+        {
+          "commit": "40ec026ec0f1dbd9dc4a70839aada9dfff5bc10a",
+          "nightly": 6533,
+          "pr": 60308
+        },
+        {
+          "commit": "d206732e819c0c8ada990dd07bf3530fef9e3621",
+          "nightly": 6533,
+          "pr": 60313
+        },
+        {
+          "commit": "108dedb4647f799153be3f24018633f7fcec9658",
+          "nightly": 6533,
+          "pr": 60315
+        },
+        {
+          "commit": "6f4685989f012415bda1519721a7fe0f9c45d2b9",
+          "nightly": 6533,
+          "pr": 60362
+        },
+        {
+          "commit": "05e5d92a35af5706f803bfef70f401ced15514cd",
+          "nightly": 6533,
+          "pr": 60414
+        },
+        {
+          "commit": "81a34f243c930cd64a0141740bba907bbd6d778e",
+          "nightly": 6533,
+          "pr": 60510
+        },
+        {
+          "commit": "fd2ebf60deb3bfe51aacf24d525931193ab2dfc2",
+          "nightly": 6533,
+          "pr": 59533
+        },
+        {
+          "commit": "f49e1f1163c98529e20f02666bcd0a402993484a",
+          "nightly": 6533,
+          "pr": 59610
+        },
+        {
+          "commit": "f4d3199cbb8b3c2a3ff62f01212a60abdcb4b07e",
+          "nightly": 6533,
+          "pr": 59614
+        },
+        {
+          "commit": "b9620112dab3379cd356f0744c090234c103cff8",
+          "nightly": 6533,
+          "pr": 60801
+        },
+        {
+          "commit": "1daac153afbee664e9131f55508be7d3a810f199",
+          "nightly": 6533,
+          "pr": 60662
+        },
+        {
+          "commit": "498b675a54490b0e019922da96269ff3aed9ee4d",
+          "nightly": 6533,
+          "pr": 59609
+        },
+        {
+          "commit": "856c2f596fdbe1a1aed8cc04c7d6abd2156fb0c7",
+          "nightly": 6533,
+          "pr": 60854
+        },
+        {
+          "commit": "50c3986cb87b2ac5a3d2efe600e72665d23b8fe4",
+          "nightly": 6533,
+          "pr": 60855
+        },
+        {
+          "commit": "316a43891711a2234a976f093976cb944b63183f",
+          "nightly": 6533,
+          "pr": 60909
+        },
+        {
+          "commit": "3f4e5a218213c8885d9fe10f2c4478829385e5fc",
+          "nightly": 6533,
+          "pr": 60917
+        },
+        {
+          "commit": "5d4d62926763836ba725d6b361e769917d894ae1",
+          "nightly": 6533,
+          "pr": 60863
+        },
+        {
+          "commit": "7170b6bf348c8614b662c6e2769c715bdb8cfb36",
+          "nightly": 6533,
+          "pr": 60918
+        },
+        {
+          "commit": "e5c68b8611a4b8e62c44b1bc770798fdc0092e77",
+          "nightly": 6533,
+          "pr": 59272
+        },
+        {
+          "commit": "9bc9fab6da92ada9e67b2cf5cfabd0105a80581a",
+          "nightly": 6533,
+          "pr": 60840
+        },
+        {
+          "commit": "b700c494c8ea89b6e5f143d89d319f56224cb579",
+          "nightly": 6533,
+          "pr": 60263
+        },
+        {
+          "commit": "ba3d6d7a48ceaf86e18ff9b6118eee17d73573de",
+          "nightly": 6533,
+          "pr": 60262
+        },
+        {
+          "commit": "c0c3ee252ecc95ecb8bfc0902dada8fa4b04008f",
+          "nightly": 6533,
+          "pr": 61097
+        },
+        {
+          "commit": "e82a87759146717368c255dccf843a1fc21cfad4",
+          "nightly": 6533,
+          "pr": 61113
+        }
+      ],
+      "current": "这些提交只涉及上游实验客户端或其原生模块，本分支继续使用 apps/mobile 的 React Native 实现。",
+      "revisitWhen": "采用 mobile-nitro 或把其中共享逻辑拆成独立模块时，再逐项复核。",
+      "paths": [
+        "apps/mobile-nitro/Modules/T3Markdown/android/src/main/java/com/margelo/nitro/app/t3markdown/HybridT3MarkdownView.kt",
+        "apps/mobile-nitro/Modules/T3Markdown/android/src/main/java/com/margelo/nitro/app/t3markdown/MarkdownBlocks.kt",
+        "apps/mobile-nitro/Modules/T3Markdown/ios/HybridT3MarkdownView.swift",
+        "apps/mobile-nitro/Modules/T3Markdown/native/T3NitroMarkdownView.mm",
+        "apps/mobile-nitro/Modules/T3Markdown/native/include/T3NitroMarkdownView.h",
+        "apps/mobile-nitro/Modules/T3Markdown/src/T3MarkdownView.nitro.ts",
+        "apps/mobile-nitro/Modules/T3UIKit/android/src/main/java/com/margelo/nitro/app/t3uikit/HybridT3UIKit.kt",
+        "apps/mobile-nitro/Modules/T3UIKit/android/src/main/java/com/margelo/nitro/app/t3uikit/ToolbarSplitSearch.kt"
+      ]
+    },
+    {
+      "id": "nightly-6533-official-services",
+      "area": "架构与云服务",
+      "title": "Nightly 6533 官方更新、Connect 与托管 Gateway",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "ab0396c65e37b460f5abe6fde94157cf8386e85e",
+          "nightly": 6533,
+          "pr": 60023
+        },
+        {
+          "commit": "40868f4cfcc2eaf4a4be2fa829220d73f75312c5",
+          "nightly": 6533,
+          "pr": 60582
+        },
+        {
+          "commit": "5fbbe32474adcbaa13ee0f051a8e316137e79d0d",
+          "nightly": 6533,
+          "pr": 59528
+        },
+        {
+          "commit": "9147bed41a1fb69e0e174fd8f6d018237a2560fc",
+          "nightly": 6533,
+          "pr": 60656
+        },
+        {
+          "commit": "6cf9136310e0c4b26ca503e0d8480fa61729f432",
+          "nightly": 6533,
+          "pr": 59608
+        },
+        {
+          "commit": "b9b53f22398735680f8ff4bfe08d436e2d35b028",
+          "nightly": 6533,
+          "pr": 59612
+        },
+        {
+          "commit": "8eedb4a3f65bf7b35400fb9a0d5f508b32fb247c",
+          "nightly": 6533,
+          "pr": 60653
+        },
+        {
+          "commit": "1932d15cd54ba6b3f7d48366b35054f3550d3cf7",
+          "nightly": 6533,
+          "pr": 59605
+        },
+        {
+          "commit": "56a56d7a274f504fb3e8cc6b6be1b2ee2d8b5bc8",
+          "nightly": 6533,
+          "pr": 59592
+        },
+        {
+          "commit": "33f31efe2a5200105e818cea0085c4f1bd485c07",
+          "nightly": 6533,
+          "pr": 59594
+        },
+        {
+          "commit": "690522a72fcca863312dc7391f656dc9278ba99e",
+          "nightly": 6533,
+          "pr": 59972
+        },
+        {
+          "commit": "7a8c9769b6a87673479416f132cff03956553441",
+          "nightly": 6533,
+          "pr": 60862
+        },
+        {
+          "commit": "18769836d073c73e4e86fdfcd6738089884d7710",
+          "nightly": 6533,
+          "pr": 60861
+        },
+        {
+          "commit": "95bcb9d9fc54c709e3fef1ae576e914f42a758cf",
+          "nightly": 6533,
+          "pr": 59598
+        }
+      ],
+      "current": "本分支继续禁用官方自动更新、T3 Connect 和托管 MCP Gateway，未随本批恢复相关入口。",
+      "revisitWhen": "启用自建更新分发或相应云服务时，再核对迁移、授权和远程恢复语义。",
+      "paths": [
+        "apps/desktop/src/app/DesktopApp.test.ts",
+        "apps/desktop/src/app/DesktopApp.ts",
+        "apps/desktop/src/app/DesktopLifecycle.test.ts",
+        "apps/desktop/src/app/DesktopLifecycle.ts",
+        "apps/desktop/src/electron/ElectronUpdater.ts",
+        "apps/desktop/src/ipc/methods/wsl.test.ts",
+        "apps/desktop/src/updates/DesktopRemoteUpdates.ts",
+        "apps/desktop/src/updates/DesktopUpdates.ts"
+      ]
+    },
+    {
+      "id": "large-upload-disk-race",
+      "area": "附件",
+      "title": "大附件磁盘预留竞态",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "2ef7599587e4b7f55196f037f4440a34ea8f489a",
+          "nightly": 6533,
+          "pr": 59588
+        }
+      ],
+      "current": "本分支仍保持普通文件 50 MiB 上限，没有上游大附件磁盘预留流程，因此未引入该竞态修复。",
+      "revisitWhen": "放开大附件上限并接入上传预留后，再验证采样期间完成上传的容量计算。",
+      "paths": [
+        "apps/server/src/assets/AttachmentUpload.test.ts",
+        "apps/server/src/assets/AttachmentUpload.ts"
+      ]
+    },
+    {
+      "id": "speech-synthesis-streams",
+      "area": "语音",
+      "title": "朗读流在计时前失败的收尾",
+      "status": "inapplicable",
+      "sources": [
+        {
+          "commit": "b39d3e1545a7049c826ddc7f9319fe6e881aa06b",
+          "nightly": 6533,
+          "pr": 59585
+        }
+      ],
+      "current": "本分支没有上游 synthesisStreams 朗读实现，现有听写流程不使用该路径。",
+      "revisitWhen": "接入同一朗读流实现后，再移植流错误时的开始失败与资源清理。",
+      "paths": [
+        "apps/server/src/speech/synthesisStreams.test.ts",
+        "apps/server/src/speech/synthesisStreams.ts"
+      ]
+    },
+    {
+      "id": "recovery-concurrency-followups",
+      "area": "恢复",
+      "title": "后续恢复与并发防护",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "11febb5d62ed4247f3c4824ffccd18159723078e",
+          "nightly": 6533,
+          "pr": 59591
+        },
+        {
+          "commit": "f76d90bba9658fcf210c5345c4e460c383a7b344",
+          "nightly": 6533,
+          "pr": 59595
+        },
+        {
+          "commit": "9292f41458d3a54c93bf80566c011437a55c17e1",
+          "nightly": 6533,
+          "pr": 59571
+        },
+        {
+          "commit": "cafb2a99196dbf4d8705d7e314a17459c2e69797",
+          "nightly": 6533,
+          "pr": 59587
+        },
+        {
+          "commit": "e9b1ce5928455e4195272bbae3a24e918be74053",
+          "nightly": 6533,
+          "pr": 59617
+        },
+        {
+          "commit": "178acece88a644c88fb95593cdfa171e22ab8f85",
+          "nightly": 6533,
+          "pr": 59542
+        },
+        {
+          "commit": "1705c6f033224f49207e9ffadd3c4e548f93dc40",
+          "nightly": 6533,
+          "pr": 59551
+        },
+        {
+          "commit": "54af950aa5a313173b31024f89432bdbede5892b",
+          "nightly": 6533,
+          "pr": 59554
+        },
+        {
+          "commit": "8b66aa9c294b1dddc15cc319e57fa82b99d88f32",
+          "nightly": 6533,
+          "pr": 59568
+        },
+        {
+          "commit": "9fc81c7a4bf8a185157731576eefca2b3cb07885",
+          "nightly": 6533,
+          "pr": 59564
+        },
+        {
+          "commit": "f5b0910400d3c409932ddc0283b8b6db965486de",
+          "nightly": 6533,
+          "pr": 59583
+        },
+        {
+          "commit": "afc2d1a659b1463ef296cdb78f31d4fd688508f6",
+          "nightly": 6533,
+          "pr": 59534
+        },
+        {
+          "commit": "e4e81c31c1e778d37b72deb7a2c5fa032af03d6b",
+          "nightly": 6533,
+          "pr": 59538
+        },
+        {
+          "commit": "776ba4e3bfb3c513574f0fdd65f0f12e1f3f7c55",
+          "nightly": 6533,
+          "pr": 59593
+        },
+        {
+          "commit": "8d3fecec43af458c29390a5cc8181eba31e8e2a4",
+          "nightly": 6533,
+          "pr": 59601
+        },
+        {
+          "commit": "82ce7cbb3ef1c1f67ce308b3e2c2ab9d13b0916b",
+          "nightly": 6533,
+          "pr": 59603
+        },
+        {
+          "commit": "4d8b4dbf1a5ab2fba24fd79be46264109f06281b",
+          "nightly": 6533,
+          "pr": 59589
+        },
+        {
+          "commit": "7bc4535534f5bdd55677d359e3b8815a201abc34",
+          "nightly": 6533,
+          "pr": 59597
+        },
+        {
+          "commit": "65285474f4f1f4c3ada6dd1e03937c39b569a95a",
+          "nightly": 6533,
+          "pr": 59529
+        },
+        {
+          "commit": "dbc079265dcf14b1ab7525e294fa9c0d98ea9224",
+          "nightly": 6533,
+          "pr": 59532
+        },
+        {
+          "commit": "b8fdd10445b7ffb7e9e78d2f0f4e8bb03aac4961",
+          "nightly": 6533,
+          "pr": 59575
+        },
+        {
+          "commit": "3548ddedead6e2294839a55f736b28027690e421",
+          "nightly": 6533,
+          "pr": 59548
+        },
+        {
+          "commit": "ac7c80d68b54bbda5cf714b3990d7415406ef72b",
+          "nightly": 6533,
+          "pr": 59530
+        },
+        {
+          "commit": "e91123a268ebaffcfa38f1650b470c2051b7fc78",
+          "nightly": 6533,
+          "pr": 59577
+        },
+        {
+          "commit": "b082c8812cef14501182607056746d6f1db54f48",
+          "nightly": 6533,
+          "pr": 59547
+        },
+        {
+          "commit": "88dd2b89203e0cc91ec96675ecb1425a0ab43590",
+          "nightly": 6533,
+          "pr": 59535
+        },
+        {
+          "commit": "a5799bfd89b7623a090049da0446da7d1e3a4959",
+          "nightly": 6533,
+          "pr": 59552
+        },
+        {
+          "commit": "5f874712337bb3b31feaef28a859ec3a2be1fd6e",
+          "nightly": 6533,
+          "pr": 59560
+        }
+      ],
+      "current": "这些改动与当前 fork 的启动、导入或生命周期实现存在较大分叉，本批未强行合入。",
+      "revisitWhen": "对应模块完成锁和生命周期前置适配后，按官方测试逐项复核。",
+      "paths": [
+        "apps/server/src/auth/EnvironmentAuth.ts",
+        "apps/server/src/auth/SessionStore.ts",
+        "apps/server/src/auth/http.ts",
+        "apps/server/src/git/GitWorkflowService.ts",
+        "apps/server/src/issue/IssueTrackerConnections.test.ts",
+        "apps/server/src/issue/IssueTrackerConnections.ts",
+        "apps/server/src/mcp/McpClientOAuth.ts",
+        "apps/server/src/mcp/McpSessionRegistry.ts"
+      ]
+    },
+    {
+      "id": "server-workflow-followups",
+      "area": "服务端",
+      "title": "服务端与工作流后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "556b4c948c962f913a3eb327064da83d7adbdb7e",
+          "nightly": 6533,
+          "pr": 60246
+        },
+        {
+          "commit": "e75ea8d5977d36608689e3473413ca29b0b8d5ee",
+          "nightly": 6533,
+          "pr": 60245
+        },
+        {
+          "commit": "78631f26018c835d619d8c9f8a88bf97a318a2f4",
+          "nightly": 6533,
+          "pr": 60283
+        },
+        {
+          "commit": "a088d5ee00750f2b0c62ba576c0a1916880c4353",
+          "nightly": 6533,
+          "pr": 60309
+        },
+        {
+          "commit": "1b7ab4987537af62f431df44e71e596ac00a5fa9",
+          "nightly": 6533,
+          "pr": 60333
+        },
+        {
+          "commit": "3c1a93716ab8468c83d91b92da563b7639b63855",
+          "nightly": 6533,
+          "pr": 60353
+        },
+        {
+          "commit": "0f4062fb6346ba4f8ef19b60c4c5292b0e8ffb1f",
+          "nightly": 6533,
+          "pr": 60358
+        },
+        {
+          "commit": "290357719a7cc4c71c41de7bd84706f89471e794",
+          "nightly": 6533,
+          "pr": 60370
+        },
+        {
+          "commit": "ecaa63e98880c962b0fdcc29430ab27ead61020b",
+          "nightly": 6533,
+          "pr": 60420
+        },
+        {
+          "commit": "081eb585ee4aaa3973601a46c000cba3e646dcc6",
+          "nightly": 6533,
+          "pr": 60399
+        },
+        {
+          "commit": "49742bc81dbb0f45f14c69ce6b77a4d9642a1cc0",
+          "nightly": 6533,
+          "pr": 60406
+        },
+        {
+          "commit": "c82855a933a17680e2ca1113e8a83710cc0048fc",
+          "nightly": 6533,
+          "pr": 60411
+        },
+        {
+          "commit": "8badc6cb79676fd962c90df102ad60a6e661b5de",
+          "nightly": 6533,
+          "pr": 60437
+        },
+        {
+          "commit": "35157334e32f9468bcd821d7af77b04241b1ade7",
+          "nightly": 6533,
+          "pr": 60441
+        },
+        {
+          "commit": "d23b9535d7fce5adac89423ffd486a61d4d88e87",
+          "nightly": 6533,
+          "pr": 60477
+        },
+        {
+          "commit": "16af1964cb5b8a128f711b76fd3fb3a0134aea61",
+          "nightly": 6533,
+          "pr": 60484
+        },
+        {
+          "commit": "7d35cfe7f0507a3b318b07810a629d38b114e968",
+          "nightly": 6533,
+          "pr": 60464
+        },
+        {
+          "commit": "486df189f2224db8b7a13cce1ffd1dca761dadaa",
+          "nightly": 6533,
+          "pr": 60473
+        },
+        {
+          "commit": "114abb2ee1c7746f5911abc1e85c94b1805596b9",
+          "nightly": 6533,
+          "pr": 60501
+        },
+        {
+          "commit": "e1fb84274ca983cd3eeefce822d928f12085af5a",
+          "nightly": 6533,
+          "pr": 60504
+        },
+        {
+          "commit": "7a51f7c57b60faa42e3d7279a031b4af55e13a1f",
+          "nightly": 6533,
+          "pr": 60518
+        },
+        {
+          "commit": "e1c2f004c1ebdea982849ba2eb068dd4809da942",
+          "nightly": 6533,
+          "pr": 60547
+        },
+        {
+          "commit": "2c30c4c06f401d5c986089e53dae54c886941d19",
+          "nightly": 6533,
+          "pr": 60541
+        },
+        {
+          "commit": "abedb259b67960b7d64666882e94a2b5fb943548",
+          "nightly": 6533,
+          "pr": 60539
+        },
+        {
+          "commit": "5d3c9a939fc61c9cc3838993d485a3d0c2e57c10",
+          "nightly": 6533,
+          "pr": 60544
+        },
+        {
+          "commit": "13c2b389dcffc688f619ae0e04f8c842a88d6007",
+          "nightly": 6533,
+          "pr": 60551
+        },
+        {
+          "commit": "a5d48a49de755386f349e3a38ddc7562002e39ab",
+          "nightly": 6533,
+          "pr": 60591
+        },
+        {
+          "commit": "1cd1f756a5fbbcc10377ca8b35287d91f7ee6f56",
+          "nightly": 6533,
+          "pr": 60578
+        },
+        {
+          "commit": "4413b5b754d5a1776fbbed46351e2ed6fa12c58e",
+          "nightly": 6533,
+          "pr": 60605
+        },
+        {
+          "commit": "166f7d6fc92b12c30502971183ac23b53506f3ea",
+          "nightly": 6533,
+          "pr": 60626
+        },
+        {
+          "commit": "4ef6a3c2e5c44f13ff97ca23853bdf7706bd5787",
+          "nightly": 6533,
+          "pr": 60633
+        },
+        {
+          "commit": "b0907995a1e88c2414f4a64873c22ea002df5fa1",
+          "nightly": 6533,
+          "pr": 60655
+        },
+        {
+          "commit": "21a0147ce4aa41282465e72eeb19ddc3812d3237",
+          "nightly": 6533,
+          "pr": 60423
+        },
+        {
+          "commit": "3108bc7bf1923ab63bc2c9d6552c1ec4848b0f60",
+          "nightly": 6533,
+          "pr": 60658
+        },
+        {
+          "commit": "dea1b23f125bc1a7b7a433403cceb4bec405e26f",
+          "nightly": 6533,
+          "pr": 60663
+        },
+        {
+          "commit": "7416abd87b26004c224a4a93363816b5f027a1e8",
+          "nightly": 6533,
+          "pr": 60667
+        },
+        {
+          "commit": "e3e811cf64b51d77c797c50d218edf304701050e",
+          "nightly": 6533,
+          "pr": 60733
+        },
+        {
+          "commit": "ae3a66a81c69bb67031c7039efcce5179cff0270",
+          "nightly": 6533,
+          "pr": 60735
+        },
+        {
+          "commit": "781a72173fea3890d4eaf94dcb68af9c9f2d2969",
+          "nightly": 6533,
+          "pr": 60746
+        },
+        {
+          "commit": "ecd58acbcb43be592ddce39a7d950e2f87ea0a17",
+          "nightly": 6533,
+          "pr": 60560
+        },
+        {
+          "commit": "3261011ea23db19a4548e333ab61f8b9a99840b8",
+          "nightly": 6533,
+          "pr": 60773
+        },
+        {
+          "commit": "f522f5220984aeaeb61b14017c3840049b114b94",
+          "nightly": 6533,
+          "pr": 60816
+        },
+        {
+          "commit": "fec207e353493343e8004d00516532f64b9057c0",
+          "nightly": 6533,
+          "pr": 60830
+        },
+        {
+          "commit": "5a4a5920ecc44f8e53bfc4f12e5c523640181b6e",
+          "nightly": 6533,
+          "pr": 60673
+        },
+        {
+          "commit": "6f05e8a8f37a13175aeabda32cc1516d47271b87",
+          "nightly": 6533,
+          "pr": 60850
+        },
+        {
+          "commit": "a8beef1771cd023ca513df6d3a1c052642eb2540",
+          "nightly": 6533,
+          "pr": 60859
+        },
+        {
+          "commit": "862b763cf5dfc0f45d2a280a4a8c22b04275d658",
+          "nightly": 6533,
+          "pr": 60857
+        },
+        {
+          "commit": "5d75f23fdadf148963c5c9e48c498de97f774859",
+          "nightly": 6533,
+          "pr": 60860
+        },
+        {
+          "commit": "7e7d9b63b86f3fef7e1d85ada0a63bf8efa9ca64",
+          "nightly": 6533,
+          "pr": 60869
+        },
+        {
+          "commit": "2c8322303d73c2a5e80c66bbd1b3153b11af3e24",
+          "nightly": 6533,
+          "pr": 60870
+        },
+        {
+          "commit": "121f8b82a4ddc8ef02f6dd3b1efa5fee64bff892",
+          "nightly": 6533,
+          "pr": 60876
+        },
+        {
+          "commit": "08808dccee64e964dd2d79f74082cf899e0910a8",
+          "nightly": 6533,
+          "pr": 60931
+        },
+        {
+          "commit": "256c036d34ac59c07f0d8e03d8cfad844aa20448",
+          "nightly": 6533,
+          "pr": 61045
+        },
+        {
+          "commit": "022896978f3b762f738e15e2af63a8f9fec40604",
+          "nightly": 6533,
+          "pr": 61038
+        },
+        {
+          "commit": "a5ee470f16bb4c81e31b4f3a6048bb0262f6fd28",
+          "nightly": 6533,
+          "pr": 61086
+        },
+        {
+          "commit": "2fb672853739ed3be32b84328687fd0ea0e1a444",
+          "nightly": 6533,
+          "pr": 61149
+        },
+        {
+          "commit": "fa5043560b5a495202d6eaf12278a1be327801ec",
+          "nightly": 6533,
+          "pr": 61138
+        },
+        {
+          "commit": "b34c65b32d919b1119af02325655d14618cc3aba",
+          "nightly": 6533,
+          "pr": 61133
+        }
+      ],
+      "current": "其余服务端修复涉及尚未接入的流程或本分支不同实现，已记录来源但本批暂缓。",
+      "revisitWhen": "确认本地对应服务和旧客户端语义后，再拆分移植并验证失败恢复。",
+      "paths": [
+        "apps/server/src/attachmentPaths.ts",
+        "apps/server/src/binCli.ts",
+        "apps/server/src/checkpointing/CheckpointDiffQuery.test.ts",
+        "apps/server/src/checkpointing/CheckpointDiffQuery.ts",
+        "apps/server/src/cli/serverCommand.ts",
+        "apps/server/src/cli/serverStop.ts",
+        "apps/server/src/cli/servicePreflight.ts",
+        "apps/server/src/cloud/bootService.test.ts"
+      ]
+    },
+    {
+      "id": "server-query-history-performance",
+      "area": "性能",
+      "title": "长历史与查询读取优化",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "5ee117a72b93307b39cd3bc5c941f85c2cc243ff",
+          "nightly": 6533,
+          "pr": 60247
+        },
+        {
+          "commit": "b213ec524afa394a5c95325ecd3e3eb07e6e53f4",
+          "nightly": 6533,
+          "pr": 60257
+        },
+        {
+          "commit": "a549e55a286c563c10a1d6da940b3a87ba74b07b",
+          "nightly": 6533,
+          "pr": 53260
+        },
+        {
+          "commit": "ea1bb8ceff70f627693d7bcf61d85173bd644b6c",
+          "nightly": 6533,
+          "pr": 60338
+        },
+        {
+          "commit": "1c232be7743ef3e3789c83c5d0823666beeb73e3",
+          "nightly": 6533,
+          "pr": 60345
+        },
+        {
+          "commit": "6a04bbf19832833d75fb6b8862cbedece3776c68",
+          "nightly": 6533,
+          "pr": 53261
+        },
+        {
+          "commit": "c37fae3ba4167027af0ff80f94ac5f08b67c4a88",
+          "nightly": 6533,
+          "pr": 60515
+        },
+        {
+          "commit": "b0a0e21cef58c8eefa66061c5cf3c7220bbd7193",
+          "nightly": 6533,
+          "pr": 60619
+        },
+        {
+          "commit": "b7f15cc54440cc5314ce184dc3586d6ae0ea9942",
+          "nightly": 6533,
+          "pr": 59936
+        },
+        {
+          "commit": "36d0da166bde1b43e7055ebbb4c3c7ae01f17cf0",
+          "nightly": 6533,
+          "pr": 60677
+        },
+        {
+          "commit": "424942268d65bffa440fd97b150f8d66e33c2056",
+          "nightly": 6533,
+          "pr": 60791
+        },
+        {
+          "commit": "6061e69512c9ca1fe98eca09ced21b88ad9f56c0",
+          "nightly": 6533,
+          "pr": 60881
+        },
+        {
+          "commit": "1207078db5b0db2e668cd6fab8cb73ff8f9a63d5",
+          "nightly": 6533,
+          "pr": 60916
+        },
+        {
+          "commit": "447ef92d59af5e5e6160deb9386219c9642d3236",
+          "nightly": 6533,
+          "pr": 60945
+        },
+        {
+          "commit": "4606446aae2e5bbc9d5f3010af1823ec02ff8a79",
+          "nightly": 6533,
+          "pr": 60952
+        },
+        {
+          "commit": "c8d5e8f2c08944c258ca4daebb93b69948a64a60",
+          "nightly": 6533,
+          "pr": 60954
+        },
+        {
+          "commit": "a7871cf317afe34d755790c2b7eb557ab4b0d7f3",
+          "nightly": 6533,
+          "pr": 60372
+        },
+        {
+          "commit": "0908160a3e9044d882dd8e4b25f9d176bac0d13a",
+          "nightly": 6533,
+          "pr": 61081
+        },
+        {
+          "commit": "dad9b96c3ba31c8b68c15209ffb95d831dc0c1e3",
+          "nightly": 6533,
+          "pr": 61078
+        },
+        {
+          "commit": "49fd64eaeb7ee190e13a38116c38810f5a2a3b7d",
+          "nightly": 6533,
+          "pr": 61087
+        },
+        {
+          "commit": "9cd641c336cf8eafb8767b6e3ce2559ed2231470",
+          "nightly": 6533,
+          "pr": 61168
+        },
+        {
+          "commit": "b61591cda425a885d403279425d66daaad05a34a",
+          "nightly": 6533,
+          "pr": 61170
+        }
+      ],
+      "current": "这些优化依赖上游行索引、延迟窗口或新增迁移，本分支尚未完成对应前置适配。",
+      "revisitWhen": "先核对迁移编号、快照协议和查询计划，再用真实数据库副本及 A/B 性能测试验收。",
+      "paths": [
+        "apps/server/src/background/KeepAwake.test.ts",
+        "apps/server/src/background/KeepAwake.ts",
+        "apps/server/src/git/GitManager.ts",
+        "apps/server/src/mcp/OrchestratorMcpService.ts",
+        "apps/server/src/orchestration-v2/CheckpointRestoreSafety.ts",
+        "apps/server/src/orchestration-v2/Orchestrator.ts",
+        "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+        "apps/server/src/orchestration-v2/ProjectionStore.ts"
+      ]
+    },
+    {
+      "id": "provider-protocol-followups",
+      "area": "模型服务",
+      "title": "Provider 协议与会话恢复后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "c0caa190c38e7a996a220e9f9425fbc7c54bb191",
+          "nightly": 6533,
+          "pr": 60319
+        },
+        {
+          "commit": "9d15ee47caf2cd73995deab2d12e5695c03500f5",
+          "nightly": 6533,
+          "pr": 60397
+        },
+        {
+          "commit": "79183fcf4cc445112f16eb3214fd6cd8017ee6d8",
+          "nightly": 6533,
+          "pr": 60463
+        },
+        {
+          "commit": "feeecd8178e13d2928f536e18c969f9f20a891d8",
+          "nightly": 6533,
+          "pr": 60475
+        },
+        {
+          "commit": "d0b5a7aaf8356c7b12f9baf461ea44c3687ad2d2",
+          "nightly": 6533,
+          "pr": 60470
+        },
+        {
+          "commit": "1633d1ae1f6b0448faabad2d061d9807c6bfe822",
+          "nightly": 6533,
+          "pr": 60502
+        },
+        {
+          "commit": "8813212ec7f4b6d0f303d5d530a02811dc0f59ad",
+          "nightly": 6533,
+          "pr": 59539
+        },
+        {
+          "commit": "2c3ffc10da112e9113c7214a4248b58d966f922f",
+          "nightly": 6533,
+          "pr": 60759
+        },
+        {
+          "commit": "9ec833e70728332300ecf4d649361d807905bb33",
+          "nightly": 6533,
+          "pr": 60822
+        },
+        {
+          "commit": "5bea5a61bfd850778ef02fe766719c9784f4a1e1",
+          "nightly": 6533,
+          "pr": 60887
+        },
+        {
+          "commit": "e9706b797d4caab831578eff73275992389bdf60",
+          "nightly": 6533,
+          "pr": 60980
+        }
+      ],
+      "current": "其余 Provider 改动依赖本分支尚未接入的运行时或适配器流程，本批未强行合入。",
+      "revisitWhen": "逐 Provider 核对能力、恢复和取消语义，并用 replay 与真实协议测试复核。",
+      "paths": [
+        "apps/server/src/orchestration-v2/Adapters/AcpAdapter.test.ts",
+        "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapter.test.ts",
+        "apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.test.ts",
+        "apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.ts",
+        "apps/server/src/orchestration-v2/Adapters/FxAdapter.test.ts",
+        "apps/server/src/provider/Drivers/AntigravityDriver.ts",
+        "apps/server/testkit/fixtures/fx_early_stop/fx_transcript.ndjson",
+        "apps/server/testkit/fixtures/fx_early_stop/input.ts"
+      ]
+    },
+    {
+      "id": "web-interaction-followups",
+      "area": "工作台",
+      "title": "Web 输入、预览与交互后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "857a032eaab25b5839635bdf90454c36af1e5a98",
+          "nightly": 6533,
+          "pr": 60230
+        },
+        {
+          "commit": "813b11803774c499cdb1ee903e77b675a1c3ad14",
+          "nightly": 6533,
+          "pr": 60203
+        },
+        {
+          "commit": "5a4cf36bcee82cd2ba0bd268e6159348f9807a6e",
+          "nightly": 6533,
+          "pr": 60256
+        },
+        {
+          "commit": "e16894503f884f5daaedad801339bc9298482470",
+          "nightly": 6533,
+          "pr": 60277
+        },
+        {
+          "commit": "5ce2886be3e0823ad3976d717b4eabaec449c122",
+          "nightly": 6533,
+          "pr": 59867
+        },
+        {
+          "commit": "81321029dee6ca88cede42eeae7a7423b21fa210",
+          "nightly": 6533,
+          "pr": 60310
+        },
+        {
+          "commit": "36ec01973377d0082dd66722f0af590b1906ef4d",
+          "nightly": 6533,
+          "pr": 60290
+        },
+        {
+          "commit": "34ae391cbeb1e979fc34ef40d3a533ec4656f6d8",
+          "nightly": 6533,
+          "pr": 60314
+        },
+        {
+          "commit": "269087b401b258c496145f7aa35d416ff27b1f2c",
+          "nightly": 6533,
+          "pr": 60340
+        },
+        {
+          "commit": "4b928a03ff9e57c11fb50d968c2249f777c02a99",
+          "nightly": 6533,
+          "pr": 60404
+        },
+        {
+          "commit": "ba153b80c2f1b8fd115213938cbf3ae8a1937b99",
+          "nightly": 6533,
+          "pr": 60396
+        },
+        {
+          "commit": "ceb89b5917286c8f194c264111683aa6aac7936c",
+          "nightly": 6533,
+          "pr": 60405
+        },
+        {
+          "commit": "1899c60764531a48bd2f9472098c227a6d693404",
+          "nightly": 6533,
+          "pr": 60415
+        },
+        {
+          "commit": "bada96fa9103496ae1db770e3b0d05885788b807",
+          "nightly": 6533,
+          "pr": 60422
+        },
+        {
+          "commit": "df9014cb945fab42411c69319b68ee65d4cf186d",
+          "nightly": 6533,
+          "pr": 60418
+        },
+        {
+          "commit": "21eb38eeff131e2da61f00c134328aa7b8b9d789",
+          "nightly": 6533,
+          "pr": 60416
+        },
+        {
+          "commit": "a6efebdd9ee561ffeb23349dc29aec8cfa6dcc08",
+          "nightly": 6533,
+          "pr": 60427
+        },
+        {
+          "commit": "4c52e47727aa90c197888268455ad43f59b7bb52",
+          "nightly": 6533,
+          "pr": 60425
+        },
+        {
+          "commit": "6d92c08c99c5386573a22567c0917f4b4fb4069f",
+          "nightly": 6533,
+          "pr": 60439
+        },
+        {
+          "commit": "a2c860ee22ff1a1122a9d64844508b31920e56e1",
+          "nightly": 6533,
+          "pr": 60445
+        },
+        {
+          "commit": "6ef30971e649adf3d017f8cb0e90973dc0daedd0",
+          "nightly": 6533,
+          "pr": 60459
+        },
+        {
+          "commit": "41a9c44ef17e5eb248aeea3fa153b696ca6e8862",
+          "nightly": 6533,
+          "pr": 60451
+        },
+        {
+          "commit": "8522b572219ac394d27d5d39c55c23f06b6bd59c",
+          "nightly": 6533,
+          "pr": 60498
+        },
+        {
+          "commit": "cfe4cff2ff9e63cfc46c0d24b534185684a53b7c",
+          "nightly": 6533,
+          "pr": 60534
+        },
+        {
+          "commit": "3cdce8764b2b604871f7623a2274471bc8b7d402",
+          "nightly": 6533,
+          "pr": 60569
+        },
+        {
+          "commit": "e04dc40ae1476d1043405066c362848c4d1cc681",
+          "nightly": 6533,
+          "pr": 60586
+        },
+        {
+          "commit": "fc3b3966faba38a5edb0fab64480c4a50ff26408",
+          "nightly": 6533,
+          "pr": 60589
+        },
+        {
+          "commit": "e96db6f7a4b9453f989f9ac5d2e26ffddcac3274",
+          "nightly": 6533,
+          "pr": 60628
+        },
+        {
+          "commit": "34ab662ce5b146d6fec01651eaf438e37f423f21",
+          "nightly": 6533,
+          "pr": 60625
+        },
+        {
+          "commit": "89adcd645528f1876537b540053c5036138161ef",
+          "nightly": 6533,
+          "pr": 60644
+        },
+        {
+          "commit": "abc2af8766cdd62cde8f0fd5b44a4dc7df78d00a",
+          "nightly": 6533,
+          "pr": 60648
+        },
+        {
+          "commit": "9f2b50647c776c5db5b7b9fd012dbe33c1810ec2",
+          "nightly": 6533,
+          "pr": 60690
+        },
+        {
+          "commit": "f59e3bffc079fb5a9c5c4a2063014972ae8e13c5",
+          "nightly": 6533,
+          "pr": 59607
+        },
+        {
+          "commit": "110b80c2a437e1b43f021a9ec4265bd380702ff1",
+          "nightly": 6533,
+          "pr": 60708
+        },
+        {
+          "commit": "67ee179b5bcfe8d8110bb62283f41c4f1304204d",
+          "nightly": 6533,
+          "pr": 60709
+        },
+        {
+          "commit": "b1cdc6e21cecb7bc9080f1082ad80d8501457e67",
+          "nightly": 6533,
+          "pr": 60723
+        },
+        {
+          "commit": "59497185d6dade8d06587f4c4b2aa00f2b4a0171",
+          "nightly": 6533,
+          "pr": 60732
+        },
+        {
+          "commit": "42e27909ff75ee77bb1d2b137444ab5ea12c2304",
+          "nightly": 6533,
+          "pr": 60737
+        },
+        {
+          "commit": "314d5904ff80254e389985e58cd091693ae35603",
+          "nightly": 6533,
+          "pr": 60697
+        },
+        {
+          "commit": "0e5987384ca1ffb89bd93973cbe0af110aeaeff8",
+          "nightly": 6533,
+          "pr": 60749
+        },
+        {
+          "commit": "89404fd409d4ff15064cbf45d09b70d59d08ffdf",
+          "nightly": 6533,
+          "pr": 60767
+        },
+        {
+          "commit": "d71edb43df028d1688bf488e0ef51c7bc66e2de4",
+          "nightly": 6533,
+          "pr": 60770
+        },
+        {
+          "commit": "60ced788c2ea5910774448ed399efbeaa3215f57",
+          "nightly": 6533,
+          "pr": 60787
+        },
+        {
+          "commit": "5c693fa38dd0a0ec83ede60e676580411709544d",
+          "nightly": 6533,
+          "pr": 59559
+        },
+        {
+          "commit": "a84a7d40cec6e3ad1ccacf7cd84230553b7ad03e",
+          "nightly": 6533,
+          "pr": 60777
+        },
+        {
+          "commit": "dea9d7332e31eb8996fe2bf983244337ca66732a",
+          "nightly": 6533,
+          "pr": 59543
+        },
+        {
+          "commit": "b03898f0f26ae077053de972d91485bd0618727e",
+          "nightly": 6533,
+          "pr": 60771
+        },
+        {
+          "commit": "d7449c9349c5f1bd2e0e26bb81910fb48d4259ee",
+          "nightly": 6533,
+          "pr": 60799
+        },
+        {
+          "commit": "91e863f9e9346812ba0ed6a06b92c1d88fe89752",
+          "nightly": 6533,
+          "pr": 59606
+        },
+        {
+          "commit": "47fce0cef9ad06011da79580c7964d75debe3336",
+          "nightly": 6533,
+          "pr": 60768
+        },
+        {
+          "commit": "ba034085e379ca43db8cda1a0ef32ba34c29536e",
+          "nightly": 6533,
+          "pr": 60804
+        },
+        {
+          "commit": "b06635c667c83e4ba51c75790cd158f83fc9d6e9",
+          "nightly": 6533,
+          "pr": 60807
+        },
+        {
+          "commit": "2be0b173cede71341e3d5161ac7c1b4b4c1f9ad9",
+          "nightly": 6533,
+          "pr": 60815
+        },
+        {
+          "commit": "4cd2f0fcee2dadb5b09a1aa4388a9525e2f01494",
+          "nightly": 6533,
+          "pr": 59558
+        },
+        {
+          "commit": "e947c6720c4231d77c3e58edf3cd69a68c9b6cc1",
+          "nightly": 6533,
+          "pr": 60780
+        },
+        {
+          "commit": "c2e5693d712a4a085fe81fac4bd50123a5802ef0",
+          "nightly": 6533,
+          "pr": 60848
+        },
+        {
+          "commit": "127c664e50d12d4a596c301164a8c47c3efcd3c1",
+          "nightly": 6533,
+          "pr": 60897
+        },
+        {
+          "commit": "c5be61f0bb646c8b5e09b1d6364e0dfe3e9488b0",
+          "nightly": 6533,
+          "pr": 60890
+        },
+        {
+          "commit": "f10e4bcd05aeb894cec4a507b8572def14c80780",
+          "nightly": 6533,
+          "pr": 60924
+        },
+        {
+          "commit": "c809266607ec2b4e97fb27c126060cd41835b03e",
+          "nightly": 6533,
+          "pr": 60922
+        },
+        {
+          "commit": "d1a872624f2d895bb69741f8c280851b70137f35",
+          "nightly": 6533,
+          "pr": 60925
+        },
+        {
+          "commit": "ffaf109b56d555efa20b0982ac824e84daa5fded",
+          "nightly": 6533,
+          "pr": 61028
+        },
+        {
+          "commit": "6dd6a1fe3f9ae0fe8f301b2c42f85fe57bdeb79f",
+          "nightly": 6533,
+          "pr": 61034
+        },
+        {
+          "commit": "9cd4c722827715d406b78decf0ba548b253d161e",
+          "nightly": 6533,
+          "pr": 61036
+        },
+        {
+          "commit": "fd36a439f0bcec308d5ffbead600d62ccc0c5744",
+          "nightly": 6533,
+          "pr": 61043
+        },
+        {
+          "commit": "35614a3276991f8af35525423076a8a4dfedea95",
+          "nightly": 6533,
+          "pr": 61041
+        },
+        {
+          "commit": "d29d98dc1653eadfaf736eb77c9de3e6cfae1b1e",
+          "nightly": 6533,
+          "pr": 61032
+        },
+        {
+          "commit": "77d01777e4c692e9c143c9733d31c7cf3298dfdb",
+          "nightly": 6533,
+          "pr": 61064
+        },
+        {
+          "commit": "f2e435ab44b54e78f8796b6740883542fa70ff18",
+          "nightly": 6533,
+          "pr": 61060
+        },
+        {
+          "commit": "ecac20cf024ca2c62ae34b96d635eafaa14e8f9b",
+          "nightly": 6533,
+          "pr": 61065
+        },
+        {
+          "commit": "28d84c0cac2acdfef929f27398fd60ceb69c90a4",
+          "nightly": 6533,
+          "pr": 61099
+        },
+        {
+          "commit": "3d39b55f54b794da45be3967198852b3b6c8c39d",
+          "nightly": 6533,
+          "pr": 61107
+        },
+        {
+          "commit": "7bd151fc2e950f20f4cb33e8303a4bc9842d6599",
+          "nightly": 6533,
+          "pr": 61111
+        },
+        {
+          "commit": "556edda61de1518d0eddf2de4813680ebaa5e983",
+          "nightly": 6533,
+          "pr": 61134
+        },
+        {
+          "commit": "ed50ba785b1ef582b70e7bfc65901594a18a8bc4",
+          "nightly": 6533,
+          "pr": 61162
+        },
+        {
+          "commit": "8677ecac3cdd2ebf618cbda7cb4d8668c7f79212",
+          "nightly": 6533,
+          "pr": 61167
+        }
+      ],
+      "current": "其余 Web 改动与本地 Composer、预览或导航实现有冲突，本批未混入未验证的替代实现。",
+      "revisitWhen": "对应组件完成行为对照后，再按真实浏览器场景移植。",
+      "paths": [
+        "apps/mobile-nitro/src/features/forge/ReactionPills.tsx",
+        "apps/mobile-nitro/src/features/thread/Composer.tsx",
+        "apps/mobile-nitro/src/features/thread/QueueSheet.tsx",
+        "apps/mobile-nitro/src/features/thread/composerLocalCommands.ts",
+        "apps/mobile-nitro/src/state/threadRun.ts",
+        "apps/mobile/src/components/ComposerEditor.tsx",
+        "apps/mobile/src/features/pull-requests/PullRequestReactions.tsx",
+        "apps/mobile/src/features/settings/SettingsVoiceModelsRouteScreen.tsx"
+      ]
+    },
+    {
+      "id": "web-render-performance-followups",
+      "area": "性能",
+      "title": "Web 渲染与启动性能后续优化",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "3334902019239a5b98e87d7b7879de8e6ea2d690",
+          "nightly": 6533,
+          "pr": 59860
+        },
+        {
+          "commit": "f9f0c5de4bf3e220af509cb16908041255e6008b",
+          "nightly": 6533,
+          "pr": 60357
+        },
+        {
+          "commit": "27fdecb6e5d02f6cd241486a3d5fedd52f61310a",
+          "nightly": 6533,
+          "pr": 60408
+        },
+        {
+          "commit": "34308412ca6089befab5df0c63467bb9ceb070f6",
+          "nightly": 6533,
+          "pr": 60392
+        },
+        {
+          "commit": "f15c6d2654f8bcc8def977ddcbdc0d434e7245b9",
+          "nightly": 6533,
+          "pr": 60527
+        },
+        {
+          "commit": "ac0acadd7fb539a3e0694537a44a65e55204b693",
+          "nightly": 6533,
+          "pr": 60529
+        },
+        {
+          "commit": "4eeb30f1d8d8127aad63fa383cdcbac98f41f9e0",
+          "nightly": 6533,
+          "pr": 60532
+        },
+        {
+          "commit": "09ca3770e925145d80782d96a160364803612756",
+          "nightly": 6533,
+          "pr": 60530
+        },
+        {
+          "commit": "7bcd000a6a4bd800fcb977e3e44fbab763f8398c",
+          "nightly": 6533,
+          "pr": 60543
+        },
+        {
+          "commit": "81e4f6c5390558bd7310a434f0555956219a07c3",
+          "nightly": 6533,
+          "pr": 60682
+        },
+        {
+          "commit": "5e4f37aa0629a5b19efabb660e3b964c463462b7",
+          "nightly": 6533,
+          "pr": 60789
+        },
+        {
+          "commit": "ea800f67a2a740f8646e60f46b7be5dcd9f79b8c",
+          "nightly": 6533,
+          "pr": 60847
+        },
+        {
+          "commit": "797aa748ff19ddf62926eef3ea3d9a3f0fd36530",
+          "nightly": 6533,
+          "pr": 60836
+        },
+        {
+          "commit": "76da02b1f4776a9b173f2895608677d10c0c9c88",
+          "nightly": 6533,
+          "pr": 60858
+        },
+        {
+          "commit": "bfd9dba0081183d2e789fc9b95b4d06fb6bd7fbe",
+          "nightly": 6533,
+          "pr": 60866
+        },
+        {
+          "commit": "1200615a00a10c42454fe8d96543e5a5e1b65893",
+          "nightly": 6533,
+          "pr": 60961
+        }
+      ],
+      "current": "其余优化依赖本分支不同的组件状态或延迟加载路径，需单独测量后适配。",
+      "revisitWhen": "先建立本分支渲染基线，再按 CPU 和首屏数据选择改动。",
+      "paths": [
+        "apps/web/deps/pierre-words-0.2.2-t3.8-5c62bf54.tgz",
+        "apps/web/deps/pierre-words-0.2.2-t3.9-95a24f16.tgz",
+        "apps/web/package.json",
+        "apps/web/src/components/ChatView.tsx",
+        "apps/web/src/components/CommandPalette.composition.browser.test.tsx",
+        "apps/web/src/components/CommandPaletteLookups.ts",
+        "apps/web/src/components/CommandPaletteThreadItems.tsx",
+        "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx"
+      ]
+    },
+    {
+      "id": "client-state-sync-followups",
+      "area": "跨设备",
+      "title": "客户端状态与同步后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "c6260c3c4d0df04322d28124272d97047c8884c2",
+          "nightly": 6533,
+          "pr": 60318
+        },
+        {
+          "commit": "2c95d1ee6ee5dfa3486a7c8afa4cb8e2e1dbcd9e",
+          "nightly": 6533,
+          "pr": 60375
+        },
+        {
+          "commit": "8dfab6d9646301e0016ba21a14ba134f32eac316",
+          "nightly": 6533,
+          "pr": 60444
+        },
+        {
+          "commit": "b3a81d10a88ca2894e76c78f1a0484f0db48389b",
+          "nightly": 6533,
+          "pr": 60485
+        },
+        {
+          "commit": "7ada8de34e8e978edda278f60ea671947d77120e",
+          "nightly": 6533,
+          "pr": 60665
+        },
+        {
+          "commit": "11318cd53d6ea31aa4532e4c239ffab92c0a7313",
+          "nightly": 6533,
+          "pr": 60704
+        },
+        {
+          "commit": "4799360dd0fbb041714823fd293b96e628ee49c4",
+          "nightly": 6533,
+          "pr": 60745
+        },
+        {
+          "commit": "0c5091d8b9a09e4fe6212b8cc3a4d4523aa64631",
+          "nightly": 6533,
+          "pr": 60781
+        },
+        {
+          "commit": "67d7c7b2db51d221a1cc0605f42fed9d425e893f",
+          "nightly": 6533,
+          "pr": 60782
+        },
+        {
+          "commit": "d08e190761b7fa209ee2542705762ac19b796467",
+          "nightly": 6533,
+          "pr": 60853
+        },
+        {
+          "commit": "2a616555eeba48d16bb82ec7c9cabb499faef803",
+          "nightly": 6533,
+          "pr": 60944
+        },
+        {
+          "commit": "65e82ed870b06060949b57d55ff93d2dcd1873ff",
+          "nightly": 6533,
+          "pr": 61056
+        },
+        {
+          "commit": "0345c2a4cbc5917d95c3c663f3b69b2b16d6576c",
+          "nightly": 6533,
+          "pr": 61069
+        },
+        {
+          "commit": "ac8be544cf4e4ba9d7d2e631332ba702e943c778",
+          "nightly": 6533,
+          "pr": 60959
+        },
+        {
+          "commit": "0640d70d477389e5dff7b8ce496620637e683ace",
+          "nightly": 6533,
+          "pr": 61140
+        }
+      ],
+      "current": "其余同步改动涉及本地连接、草稿或历史状态差异，本批未改变现有连接所有权。",
+      "revisitWhen": "核对共享状态、旧缓存和断线恢复后，再补跨端测试。",
+      "paths": [
+        "apps/mobile-nitro/src/features/review/ThreadReviewScreen.tsx",
+        "apps/mobile/src/features/review/useReviewSections.ts",
+        "apps/mobile/src/state/use-composer-drafts.test.ts",
+        "apps/mobile/src/state/use-composer-drafts.ts",
+        "apps/web/src/components/composerAttachmentInsertion.test.ts",
+        "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts",
+        "packages/client-runtime/src/composerEditor/attachmentInsertion.ts",
+        "packages/client-runtime/src/composerEditor/inlineContextReferences.ts"
+      ]
+    },
+    {
+      "id": "react-native-mobile-followups",
+      "area": "移动端",
+      "title": "React Native 移动端后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "f8e4b44288fd77c1bdff7643125b8d4060f1cc9a",
+          "nightly": 6533,
+          "pr": 60337
+        },
+        {
+          "commit": "039fc2cd3a33308ae9b4aef161d0ee85bf8c0e49",
+          "nightly": 6533,
+          "pr": 60359
+        },
+        {
+          "commit": "f04f0d90b11fbadde02d17f4b05aad5523e039fe",
+          "nightly": 6533,
+          "pr": 60493
+        },
+        {
+          "commit": "16580d27599c8151208f1112fb34b8a27fd3c8e2",
+          "nightly": 6533,
+          "pr": 60694
+        },
+        {
+          "commit": "5b8ded7516c393102610a5093375bc1ed682f280",
+          "nightly": 6533,
+          "pr": 60761
+        },
+        {
+          "commit": "040767c37048d9a0db24081acf9081381f2fcbad",
+          "nightly": 6533,
+          "pr": 60880
+        },
+        {
+          "commit": "391dbd0ed5a71f6500b789226dd8e8ae6952f3f6",
+          "nightly": 6533,
+          "pr": 58684
+        },
+        {
+          "commit": "bb4e926baeec643cd90bbe7b3d3f382385f77127",
+          "nightly": 6533,
+          "pr": 61031
+        }
+      ],
+      "current": "其余移动改动与本地线程列表、导航或原生宿主实现有差异，本批未直接套用。",
+      "revisitWhen": "在 iOS 和 Android 对照现有交互后，再移植并用真实客户端验收。",
+      "paths": [
+        "apps/mobile-nitro/src/features/home/ThreadListRow.tsx",
+        "apps/mobile-nitro/src/features/pull-requests/pullRequestDiffComments.ts",
+        "apps/mobile-nitro/src/features/thread/AssistantCitationSheet.tsx",
+        "apps/mobile-nitro/src/features/thread/ThreadWorkspaceSheet.tsx",
+        "apps/mobile/app.config.ts",
+        "apps/mobile/src/components/ui/KeyboardPaddedBody.android.tsx",
+        "apps/mobile/src/components/ui/KeyboardPaddedBody.tsx",
+        "apps/mobile/src/components/ui/ScreenContent.tsx"
+      ]
+    },
+    {
+      "id": "source-control-followups",
+      "area": "代码托管",
+      "title": "代码托管与 Git 后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "fc44869b985b70593f00de3bbb22e3e5fd36ba24",
+          "nightly": 6533,
+          "pr": 60152
+        },
+        {
+          "commit": "7dae4db44ce7386939df26b0ef0bedc35d70ddea",
+          "nightly": 6533,
+          "pr": 60574
+        },
+        {
+          "commit": "d39a0b1a31050cbc08935004da2de953be954276",
+          "nightly": 6533,
+          "pr": 59611
+        },
+        {
+          "commit": "5a7fa2fb0bced33260981008f58d6882847f3cd4",
+          "nightly": 6533,
+          "pr": 59557
+        },
+        {
+          "commit": "0f556663a15665da06477ff78bd06bfd62b5717b",
+          "nightly": 6533,
+          "pr": 60827
+        },
+        {
+          "commit": "66899b97209f59ce8dcc8032c52e09e0eb2e6d10",
+          "nightly": 6533,
+          "pr": 60831
+        },
+        {
+          "commit": "2f81838734273fd9ffa52e9b9a506646eb9124f2",
+          "nightly": 6533,
+          "pr": 60841
+        },
+        {
+          "commit": "a6b4d7aff30731a096dfa83118d0f753b6d50ca0",
+          "nightly": 6533,
+          "pr": 60913
+        },
+        {
+          "commit": "e64c218e0e70a03a1de7cfbcdfedf33e12aef237",
+          "nightly": 6533,
+          "pr": 61092
+        },
+        {
+          "commit": "93dac0ddd4d4b926af8c9892b9e5a1ad9ce2690d",
+          "nightly": 6533,
+          "pr": 61091
+        },
+        {
+          "commit": "0196069fd3b81c6d4ce005182a2314c04aa2d21d",
+          "nightly": 6533,
+          "pr": 61108
+        },
+        {
+          "commit": "7fdaf2604f370abfa4579bec9c29e7c4ccd0056e",
+          "nightly": 6533,
+          "pr": 60872
+        }
+      ],
+      "current": "其余 Git 和托管改动依赖本地不同的驱动、权限或工作区流程，本批暂缓。",
+      "revisitWhen": "先适配本地驱动和权限边界，再用真实仓库验证。",
+      "paths": [
+        "apps/server/src/serverSettings.ts",
+        "packages/client-runtime/src/operations/projects.test.ts",
+        "packages/client-runtime/src/promptLinks.test.ts",
+        "packages/client-runtime/src/sourceControlClients.test.ts",
+        "packages/issue-tracker-jira/src/server/adf.test.ts",
+        "packages/issue-tracker-jira/src/server/adf.ts",
+        "packages/issue-tracker-linear/src/server/LinearIssueTracker.test.ts",
+        "packages/issue-tracker-linear/src/server/LinearIssueTracker.ts"
+      ]
+    },
+    {
+      "id": "document-preview-followups",
+      "area": "附件",
+      "title": "文档与附件预览后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "e2a8ea5c9ef3a38259e503886bee2289e74c1769",
+          "nightly": 6533,
+          "pr": 60251
+        },
+        {
+          "commit": "e8d8f508ce34f8b211de0f15cfb231af979cf52b",
+          "nightly": 6533,
+          "pr": 60254
+        },
+        {
+          "commit": "b44c50fc9cfd8bbb869916dc5bf7ff7c06136413",
+          "nightly": 6533,
+          "pr": 60305
+        },
+        {
+          "commit": "e3338b088a0f4953751cdbfa77ea4531707b2d3c",
+          "nightly": 6533,
+          "pr": 60299
+        },
+        {
+          "commit": "02c89a39293877a3ad53e60986e787a298c25bac",
+          "nightly": 6533,
+          "pr": 60383
+        },
+        {
+          "commit": "f012147ac78ae8a73cae538c1a22b421eae3a77b",
+          "nightly": 6533,
+          "pr": 60472
+        },
+        {
+          "commit": "ad43993941b756b009d0ae0975da976290b654a2",
+          "nightly": 6533,
+          "pr": 60499
+        },
+        {
+          "commit": "9396380ce45bd5482bbedaf52ea519eac10720e3",
+          "nightly": 6533,
+          "pr": 60496
+        },
+        {
+          "commit": "8dc07983fe4b4e84f3b43f1045fb710eba824a24",
+          "nightly": 6533,
+          "pr": 60523
+        },
+        {
+          "commit": "bef3f4794bd694168b1744c87c28b6a72aa90c71",
+          "nightly": 6533,
+          "pr": 60542
+        },
+        {
+          "commit": "7b6c35c0d9c330e6104d677998cb0fd2a5bf4a73",
+          "nightly": 6533,
+          "pr": 60559
+        },
+        {
+          "commit": "0d2622efb04d8b2d99113557932d4c02452ca098",
+          "nightly": 6533,
+          "pr": 60296
+        },
+        {
+          "commit": "fed61597b164def839a88012b5199d126a4268f9",
+          "nightly": 6533,
+          "pr": 60635
+        },
+        {
+          "commit": "d3ee236d01a6def89f0a16ae9bf64528411c7298",
+          "nightly": 6533,
+          "pr": 60654
+        },
+        {
+          "commit": "2f7d9d9218e31ebe4ac23efcb3640da48c4cd27c",
+          "nightly": 6533,
+          "pr": 60669
+        },
+        {
+          "commit": "69409ef27a396b7b4689fc006bbb8fd6ae60f8fb",
+          "nightly": 6533,
+          "pr": 60705
+        },
+        {
+          "commit": "fea0b309ad0d092a1c6c55e1b00f79038ca6e09b",
+          "nightly": 6533,
+          "pr": 60707
+        },
+        {
+          "commit": "ec7ac5d746a52081ece91974da35b248bd69761b",
+          "nightly": 6533,
+          "pr": 60563
+        },
+        {
+          "commit": "cb038ea3f04b40bea81c542aa54e48f93b4f42c5",
+          "nightly": 6533,
+          "pr": 60736
+        },
+        {
+          "commit": "5db2c42f9e8e37db985af9576a39ae464f3fb4bb",
+          "nightly": 6533,
+          "pr": 60272
+        },
+        {
+          "commit": "c7768586d3e057696ac0b835490da049659a93eb",
+          "nightly": 6533,
+          "pr": 60738
+        },
+        {
+          "commit": "ba550fd80563bbd8b5829f2a0c3a5b472edd4f51",
+          "nightly": 6533,
+          "pr": 60753
+        },
+        {
+          "commit": "63a6c7fc352b08e6bafb7efdefa8ed4f8efa6af8",
+          "nightly": 6533,
+          "pr": 60788
+        },
+        {
+          "commit": "29d5adbaa5c5653a8d4c97bcee03359409278743",
+          "nightly": 6533,
+          "pr": 60805
+        },
+        {
+          "commit": "0db66bc2b51ab74a9eeebb7e6c71f6e7d45df2a2",
+          "nightly": 6533,
+          "pr": 60802
+        },
+        {
+          "commit": "0f28c2ff06c5e686713075a8306fbac5fee37ed5",
+          "nightly": 6533,
+          "pr": 60784
+        },
+        {
+          "commit": "8d394896d67038cb351c7d2c8fe380e185eeaa53",
+          "nightly": 6533,
+          "pr": 60829
+        },
+        {
+          "commit": "98bac8e1ae8124d4e9782b52cc8ab3377db9a0d5",
+          "nightly": 6533,
+          "pr": 60828
+        },
+        {
+          "commit": "9ed7a4347044892cc55af02cb9ab860277527d30",
+          "nightly": 6533,
+          "pr": 60825
+        },
+        {
+          "commit": "e798ca5683326a33d157f61ca0258c5dff952f3b",
+          "nightly": 6533,
+          "pr": 60833
+        },
+        {
+          "commit": "c4cf149bd5948c01c6e13faa1e94b3f6bc22406c",
+          "nightly": 6533,
+          "pr": 60844
+        },
+        {
+          "commit": "5adda9b2beaf4dc76810fdaa9c411623cbaad9e7",
+          "nightly": 6533,
+          "pr": 60873
+        },
+        {
+          "commit": "37491ea6dda1c68c246130ebba44a8e9d6c2e455",
+          "nightly": 6533,
+          "pr": 60896
+        },
+        {
+          "commit": "72a576c31d08e88e25ae875f61a673b861c7c480",
+          "nightly": 6533,
+          "pr": 60928
+        },
+        {
+          "commit": "c415c73379fa3491ac6e6ed3da09d0c0b0e2a81b",
+          "nightly": 6533,
+          "pr": 60930
+        },
+        {
+          "commit": "d2dc1b2b28b02845952ad0fcb63c2cc71f293082",
+          "nightly": 6533,
+          "pr": 60921
+        },
+        {
+          "commit": "6894b2eea8538ba58ce6d4dad9b328cd9faac673",
+          "nightly": 6533,
+          "pr": 60938
+        },
+        {
+          "commit": "332bff2502191809079fcd7365ff4534a9c85654",
+          "nightly": 6533,
+          "pr": 60940
+        },
+        {
+          "commit": "615eca3d97ea1799babc93152f17595f0c94fff9",
+          "nightly": 6533,
+          "pr": 61035
+        },
+        {
+          "commit": "7817305181cf1921943fda5954d0ee8e6c4e7152",
+          "nightly": 6533,
+          "pr": 61044
+        },
+        {
+          "commit": "463f127759aec684bc185e5480848c11668ed57c",
+          "nightly": 6533,
+          "pr": 60973
+        },
+        {
+          "commit": "f5bb42ca5acce1cb6e0f480541f3fc82352f0dcc",
+          "nightly": 6533,
+          "pr": 60967
+        },
+        {
+          "commit": "d3c5949d9441395be666902ac27d976d837f533f",
+          "nightly": 6533,
+          "pr": 60966
+        },
+        {
+          "commit": "9a18eb312c47f64de9e1936358d2186d445deeb4",
+          "nightly": 6533,
+          "pr": 61054
+        },
+        {
+          "commit": "d5dbb11a20a663ea2e1abf09b7ffd4aa84d54b2a",
+          "nightly": 6533,
+          "pr": 61114
+        },
+        {
+          "commit": "0720113cd72e808c5348ced1b1434993274cc2c8",
+          "nightly": 6533,
+          "pr": 61102
+        },
+        {
+          "commit": "8ed3065892cca6b4d2cad42655436e8bd1ecd235",
+          "nightly": 6533,
+          "pr": 61118
+        },
+        {
+          "commit": "63a124aa14112c04f387ad269c59701fe2ed45d1",
+          "nightly": 6533,
+          "pr": 61131
+        },
+        {
+          "commit": "d48c7e919b46d07a0bb6bd90400470988b1fdd34",
+          "nightly": 6533,
+          "pr": 61169
+        }
+      ],
+      "current": "其余 Office、EPUB、RTF 和 Notebook 修复涉及本分支不同的预览解析器，已保留来源供逐项适配。",
+      "revisitWhen": "对应解析器支持相同结构后，再加入原始样例并验证 Web 与附件文本。",
+      "paths": [
+        "apps/server/src/attachmentPaths.ts",
+        "apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts",
+        "apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts",
+        "apps/server/src/provider/CodexAudio.ts",
+        "apps/server/src/provider/DocumentText.test.ts",
+        "apps/server/src/provider/documentTextWorker.ts",
+        "apps/server/src/speech/SpeechAligner.test.ts",
+        "apps/server/src/speech/SpeechAligner.ts"
+      ]
+    },
+    {
+      "id": "terminal-parser-followups",
+      "area": "终端",
+      "title": "终端输入与错误链接解析后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "7f1fc05dc29574b5744a43c1b31a6b5293599c36",
+          "nightly": 6533,
+          "pr": 60287
+        },
+        {
+          "commit": "d799b287e90b0d63fbfea1a7be2d1b96754d9774",
+          "nightly": 6533,
+          "pr": 60301
+        },
+        {
+          "commit": "f56a3d3664ed20c5dc547ef86a650c136bdb678f",
+          "nightly": 6533,
+          "pr": 60312
+        },
+        {
+          "commit": "8ea167cb4ca8f004efb076b92bc17ca20c342c75",
+          "nightly": 6533,
+          "pr": 60329
+        },
+        {
+          "commit": "0927a71ba1825c0c3b51af2aeef30bc3de5c6217",
+          "nightly": 6533,
+          "pr": 60330
+        },
+        {
+          "commit": "0ae1bb96262cb66682ff904e5af470aa7e62eb42",
+          "nightly": 6533,
+          "pr": 60352
+        },
+        {
+          "commit": "f3ea8dfc145133bd32e988c01f7900970e4f092f",
+          "nightly": 6533,
+          "pr": 60364
+        },
+        {
+          "commit": "e033d6dc89ba7cff4b1628640286291bde26b7fd",
+          "nightly": 6533,
+          "pr": 60394
+        },
+        {
+          "commit": "d973e8f3127b0acd19c3148c8fea2a3fb0c5f9be",
+          "nightly": 6533,
+          "pr": 60419
+        },
+        {
+          "commit": "fdc6585d23b11174295f38f83637e41e90df916d",
+          "nightly": 6533,
+          "pr": 60469
+        },
+        {
+          "commit": "baa9817ce4cc4988f38577fb5787a099ac63107d",
+          "nightly": 6533,
+          "pr": 60495
+        },
+        {
+          "commit": "8768435c9fb53dbaf22c468fd9160a87e63f11ac",
+          "nightly": 6533,
+          "pr": 60526
+        },
+        {
+          "commit": "8d0c18126db0ed848069293246aac856cbfe1e2b",
+          "nightly": 6533,
+          "pr": 60556
+        },
+        {
+          "commit": "b1b7fdf66225805854087a0fea6c4bb663718652",
+          "nightly": 6533,
+          "pr": 60545
+        },
+        {
+          "commit": "36ef1e868ac42750c6c80a7d7f3724c3f7ad974b",
+          "nightly": 6533,
+          "pr": 60590
+        },
+        {
+          "commit": "27cb0e4e4b8074988d20da7c04f8007cd5ee1aa5",
+          "nightly": 6533,
+          "pr": 60587
+        },
+        {
+          "commit": "f7b454fc21f2baf9d993ffd4c80d41b781a99c0a",
+          "nightly": 6533,
+          "pr": 60623
+        },
+        {
+          "commit": "fa4db47cf0a6f21a69fd3d13a08a6ad7efef9d4d",
+          "nightly": 6533,
+          "pr": 60634
+        },
+        {
+          "commit": "d713ef6f1804eb46abe4249b7992449b4c3bd8a8",
+          "nightly": 6533,
+          "pr": 60686
+        },
+        {
+          "commit": "33b8f1173160e3befc73be8ce807579e22f66d18",
+          "nightly": 6533,
+          "pr": 60695
+        },
+        {
+          "commit": "540ca82c805c91912986b453a0cb30079d347f03",
+          "nightly": 6533,
+          "pr": 60721
+        },
+        {
+          "commit": "4f3eb66d4e766fdee1bb2e3be05e4d987169b734",
+          "nightly": 6533,
+          "pr": 60751
+        },
+        {
+          "commit": "d5df7f74453cedcbc95329fbfe1c1d24c5b046dc",
+          "nightly": 6533,
+          "pr": 60668
+        },
+        {
+          "commit": "d50e17d4cbc71f81dfe433b9f650132d86017686",
+          "nightly": 6533,
+          "pr": 60837
+        },
+        {
+          "commit": "dd077d8de435061f9ecee0d9c0096c16bd3f6f07",
+          "nightly": 6533,
+          "pr": 60879
+        },
+        {
+          "commit": "2719012a22071b24d7aedcf6ae4363d686f99dd8",
+          "nightly": 6533,
+          "pr": 60902
+        },
+        {
+          "commit": "1f1a402d2337cc02b5749d8183de7768228c5fc7",
+          "nightly": 6533,
+          "pr": 60903
+        },
+        {
+          "commit": "4709c22d70c9b9dd88c2ce3bd29d470701122058",
+          "nightly": 6533,
+          "pr": 60937
+        },
+        {
+          "commit": "024556d14f74a2e1ef4a54f996dc45933f6d7ea8",
+          "nightly": 6533,
+          "pr": 60957
+        },
+        {
+          "commit": "b4fc3210fb151fcf9858b197e07e07665594048d",
+          "nightly": 6533,
+          "pr": 61047
+        },
+        {
+          "commit": "4aa93ac1e700fb73d3fb98a4b8a3c236ecdc4af2",
+          "nightly": 6533,
+          "pr": 61059
+        },
+        {
+          "commit": "1a48eb7e5ae9cc6293607c1d8b1681f508ecf26f",
+          "nightly": 6533,
+          "pr": 61155
+        },
+        {
+          "commit": "ed1bbb508a6f1c56551c1074409ada650023ad2e",
+          "nightly": 6533,
+          "pr": 61179
+        }
+      ],
+      "current": "其余终端改动依赖上游 held-line 或 Ghostty 解析流程，本分支当前输入路径不同。",
+      "revisitWhen": "先对齐终端输入队列和解析器，再覆盖取消、粘贴及带空格路径。",
+      "paths": [
+        "apps/server/src/terminal/Manager.ts",
+        "apps/web/src/components/chat/composerPromptHistory.test.ts",
+        "apps/web/src/components/chat/composerPromptHistory.ts",
+        "apps/web/src/components/terminal/useThreadTerminalActions.ts",
+        "apps/web/src/terminal-links.test.ts",
+        "apps/web/src/terminal/ghostty/core.test.ts",
+        "apps/web/src/terminal/ghostty/surface.test.ts",
+        "packages/shared/src/composerContextLegacy.test.ts"
+      ]
+    },
+    {
+      "id": "shared-markdown-usage-followups",
+      "area": "共享逻辑",
+      "title": "共享 Markdown、语音与用量后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "98d14a5f7f103fe97da939709460f4e4b07e7f3b",
+          "nightly": 6533,
+          "pr": 60288
+        },
+        {
+          "commit": "1a86569a21147c38f052a710a4676b0f19f46316",
+          "nightly": 6533,
+          "pr": 60131
+        },
+        {
+          "commit": "3c79d398386dc74acce648c06eb9e3d3816c416d",
+          "nightly": 6533,
+          "pr": 60365
+        },
+        {
+          "commit": "169a96ec61a9b304aca646e05635d961b9264c87",
+          "nightly": 6533,
+          "pr": 60374
+        },
+        {
+          "commit": "7dd93b9dfc1db25877a1934db4177694272c1508",
+          "nightly": 6533,
+          "pr": 60412
+        },
+        {
+          "commit": "84d9dc781276031073b092f8847a5f44ce0c488e",
+          "nightly": 6533,
+          "pr": 60522
+        },
+        {
+          "commit": "eade063e4c3704730ad1bb5703e9b0b3fcf2690b",
+          "nightly": 6533,
+          "pr": 60535
+        },
+        {
+          "commit": "895909347f3b36de6f06902fdd4b5550a7fbd5dc",
+          "nightly": 6533,
+          "pr": 60570
+        },
+        {
+          "commit": "42ad6a3c7f8a3c633ff82880d57d2243f19649c5",
+          "nightly": 6533,
+          "pr": 60622
+        },
+        {
+          "commit": "338f08bc9efa54238c9198f1d43aeb2794aa3940",
+          "nightly": 6533,
+          "pr": 60685
+        },
+        {
+          "commit": "3ea78217d2e4b6bd70ab0b75a640d8c82360554a",
+          "nightly": 6533,
+          "pr": 60726
+        },
+        {
+          "commit": "b3b92d51aa6c328bbc50445bef9ed887b21d478a",
+          "nightly": 6533,
+          "pr": 59546
+        },
+        {
+          "commit": "1328ce0d3312e03652246d5b2dcd84d2a6494f68",
+          "nightly": 6533,
+          "pr": 60720
+        },
+        {
+          "commit": "a56ac90c0c4a201a59c0beed28d53ad3aa2326d9",
+          "nightly": 6533,
+          "pr": 60764
+        },
+        {
+          "commit": "5b105847616f90ef0e513347ef82dbc9ce5debe0",
+          "nightly": 6533,
+          "pr": 60766
+        },
+        {
+          "commit": "75a0add4f158ae3982ebf44c5ce563ff3dfbc0fe",
+          "nightly": 6533,
+          "pr": 60744
+        },
+        {
+          "commit": "a299781874114ded3b3cefa492a6f830d373bffb",
+          "nightly": 6533,
+          "pr": 60839
+        },
+        {
+          "commit": "098167be2f70906e65cd8327ddcca841767bfbe4",
+          "nightly": 6533,
+          "pr": 60871
+        },
+        {
+          "commit": "7dcb36ef2266bfc9cdbc958b6ab3e60503419ec5",
+          "nightly": 6533,
+          "pr": 60864
+        },
+        {
+          "commit": "f43b708ef2536622266aad88bd98ca9d7b064307",
+          "nightly": 6533,
+          "pr": 60889
+        },
+        {
+          "commit": "328d137693a0756baf317d3ecdb4724fab1a1f26",
+          "nightly": 6533,
+          "pr": 61048
+        },
+        {
+          "commit": "8663095077ed82aec0b4b00696493762a70c780a",
+          "nightly": 6533,
+          "pr": 61095
+        },
+        {
+          "commit": "3f0d2b71ec0826f4aa3b4858ec7753c7cc7193f5",
+          "nightly": 6533,
+          "pr": 61122
+        },
+        {
+          "commit": "b2e1e550a4b8c41c9e45b0c93f77e0d954b43cac",
+          "nightly": 6533,
+          "pr": 61109
+        },
+        {
+          "commit": "6c958e24f93861363414f8d4ed16fe2f8642a695",
+          "nightly": 6533,
+          "pr": 61145
+        },
+        {
+          "commit": "12d9101d4b35405612bd4fd82ae3993f050f7c7c",
+          "nightly": 6533,
+          "pr": 61157
+        },
+        {
+          "commit": "be5f6cb97e5e6bcc1ecd22bd13fd2ef5ee81edd6",
+          "nightly": 6533,
+          "pr": 61173
+        }
+      ],
+      "current": "其余共享逻辑改动涉及本分支不同数据结构或功能范围，本批未强行合并。",
+      "revisitWhen": "确认共享接口和各端消费者后，再拆分移植。",
+      "paths": [
+        "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
+        "apps/mobile/src/features/review/reviewCommentSelection.ts",
+        "apps/server/src/attachmentPaths.ts",
+        "apps/server/src/provider/DocumentText.test.ts",
+        "apps/web/src/components/ChatMarkdown.browser.test.tsx",
+        "apps/web/src/speech/readAloudHighlight.ts",
+        "packages/shared/src/codexFileCitations.test.ts",
+        "packages/shared/src/codexFileCitations.ts"
+      ]
+    },
+    {
+      "id": "desktop-cli-followups",
+      "area": "桌面与 CLI",
+      "title": "桌面、远程和 CLI 后续修复",
+      "status": "deferred",
+      "sources": [
+        {
+          "commit": "ebd5dd530da44c8c9b80e562763c461283dbb404",
+          "nightly": 6533,
+          "pr": 60252
+        },
+        {
+          "commit": "4b5a45b6c8f5c2da303adad5d19e315d2f19f611",
+          "nightly": 6533,
+          "pr": 60255
+        },
+        {
+          "commit": "c627b1f71efe21fdafe546e55653ed41b5424c4e",
+          "nightly": 6533,
+          "pr": 60273
+        },
+        {
+          "commit": "da9571c6cbd1a4f03ac396fd2957f612d31a9644",
+          "nightly": 6533,
+          "pr": 60304
+        },
+        {
+          "commit": "4c86d6b8d4d5e86ccfbe131675502dfa4ab8bddb",
+          "nightly": 6533,
+          "pr": 60327
+        },
+        {
+          "commit": "db9d1e7942061b3f13986d665dc18bec6eecdb73",
+          "nightly": 6533,
+          "pr": 60407
+        },
+        {
+          "commit": "1798004c44e537ea1c7474712f1f2d65176ef376",
+          "nightly": 6533,
+          "pr": 60452
+        },
+        {
+          "commit": "1ae77eddd744ffccdfd43112290e97e97bae3902",
+          "nightly": 6533,
+          "pr": 60520
+        },
+        {
+          "commit": "9726d1ee49a4bcae0a69d7aa39154fd073f7cfbb",
+          "nightly": 6533,
+          "pr": 60548
+        },
+        {
+          "commit": "dc651357c06da981fb98095c8be8be82f6f4e09b",
+          "nightly": 6533,
+          "pr": 60546
+        },
+        {
+          "commit": "48de72d4eafdd1119e81b55b75e485fc7db96d3f",
+          "nightly": 6533,
+          "pr": 60595
+        },
+        {
+          "commit": "ec7ffd5e094ab9c16bba4822349202a12505440a",
+          "nightly": 6533,
+          "pr": 60645
+        },
+        {
+          "commit": "26f4cad545a945f3e0dd619bdd2d14ebd6d6d048",
+          "nightly": 6533,
+          "pr": 60659
+        },
+        {
+          "commit": "1c38fde2005606bdef91524e785852543f50589f",
+          "nightly": 6533,
+          "pr": 60652
+        },
+        {
+          "commit": "f26700c9bff194a52974f96b6488bc8869761f60",
+          "nightly": 6533,
+          "pr": 59590
+        },
+        {
+          "commit": "f845b1141f1238cdffa5936e97dc63c4ad840c45",
+          "nightly": 6533,
+          "pr": 60741
+        },
+        {
+          "commit": "cade9f3c11c1c2d25cb05d780663db1889ba995b",
+          "nightly": 6533,
+          "pr": 60740
+        },
+        {
+          "commit": "91aefe92952c7ed9dd6ddabf8b83c7bc96f3eec9",
+          "nightly": 6533,
+          "pr": 60016
+        },
+        {
+          "commit": "736c11c92f48adfc546e9b276f5b22c7d1391382",
+          "nightly": 6533,
+          "pr": 60756
+        },
+        {
+          "commit": "04bfea2130551a1cced840a25b887c82bf884849",
+          "nightly": 6533,
+          "pr": 60835
+        },
+        {
+          "commit": "7c8e5e24b0ddff3d0edc973ce0a4da690a67d557",
+          "nightly": 6533,
+          "pr": 59584
+        },
+        {
+          "commit": "2c63f1cce189396114cf4382172509f1780c33cf",
+          "nightly": 6533,
+          "pr": 60867
+        },
+        {
+          "commit": "e06509db9b7696c052734f2e101bac90f40af4cc",
+          "nightly": 6533,
+          "pr": 60874
+        },
+        {
+          "commit": "04446219713d1e67ad959dd684c7c6be292c6e6e",
+          "nightly": 6533,
+          "pr": 60868
+        },
+        {
+          "commit": "81c33d2f19145ae29e6b27d8f10685b5977baa0e",
+          "nightly": 6533,
+          "pr": 61033
+        },
+        {
+          "commit": "3b749dc6e0bd6ced6bdcfc1cd25a8d3bb9c09d00",
+          "nightly": 6533,
+          "pr": 61039
+        },
+        {
+          "commit": "0d8263b4dc7e9c0c672879584e4ed90d1919f399",
+          "nightly": 6533,
+          "pr": 60912
+        },
+        {
+          "commit": "8aece5f21e671c5010b3dd51563769d5d855698d",
+          "nightly": 6533,
+          "pr": 61146
+        },
+        {
+          "commit": "431cfeb14f0807dc6ea6392567ad73be9719e97b",
+          "nightly": 6533,
+          "pr": 60929
+        }
+      ],
+      "current": "其余桌面、远程和安装改动涉及本分支不同的分发、连接或宿主实现，本批暂缓。",
+      "revisitWhen": "核对自建分发、远程授权和本地 CLI 后，再逐项验证。",
+      "paths": [
+        "apps/desktop/scripts/verify-preload-bundle.mjs",
+        "apps/desktop/src/app/DesktopLifecycle.ts",
+        "apps/desktop/src/backend/DesktopBackendManager.ts",
+        "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
+        "apps/desktop/src/ipc/channels.ts",
+        "apps/desktop/src/ipc/methods/window.ts",
+        "apps/desktop/src/legacyLocalStorageMerge.test.ts",
+        "apps/desktop/src/legacyLocalStorageMerge.ts"
       ]
     }
   ]
