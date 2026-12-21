@@ -6,7 +6,7 @@ import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -38,6 +38,11 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import {
+  resolveSidebarFooterOrder,
+  resolveSidebarFooterVisibility,
+  type SidebarFooterItemId,
+} from "./sidebarFooterPreferences";
 import { SidebarStatusIndicators } from "./SidebarStatusIndicators";
 import type { SidebarStatusGroupKind } from "./sidebarStatusSummary";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
@@ -241,6 +246,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const sidebarFooterItems = useClientSettings((settings) => settings.sidebarFooterItems);
+  const sidebarFooterOrder = useClientSettings((settings) => settings.sidebarFooterOrder);
+  const footerVisibility = resolveSidebarFooterVisibility({ sidebarFooterItems });
+  const orderedFooterItems = resolveSidebarFooterOrder(sidebarFooterOrder);
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -274,6 +283,41 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     void navigateToMainApp();
   };
 
+  const renderFooterItem = (itemId: SidebarFooterItemId) => {
+    if (!footerVisibility[itemId]) return null;
+    switch (itemId) {
+      case "pullRequests":
+        if (!pullRequestsSupported) return null;
+        return (
+          <SidebarUtilityItem
+            key={itemId}
+            icon={<PullRequestGlyph.pullRequest />}
+            label={gt("Pull requests")}
+            onClick={handlePullRequestsClick}
+          />
+        );
+      case "issues":
+        if (!issuesSupported) return null;
+        return (
+          <SidebarUtilityItem
+            key={itemId}
+            icon={<IssueGlyph.issue />}
+            label={gt("Issues", { $context: "sidebar link to the list of issues" })}
+            onClick={handleIssuesClick}
+          />
+        );
+      case "usage":
+        return (
+          <SidebarUtilityItem
+            key={itemId}
+            icon={<ChartNoAxesColumnIcon />}
+            label={gt("Usage")}
+            onClick={handleUsageClick}
+          />
+        );
+    }
+  };
+
   return (
     <SidebarMenu className="flex-row items-center">
       {isOnUtilityPage ? (
@@ -292,25 +336,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             label={gt("Settings")}
             onClick={handleSettingsClick}
           />
-          {pullRequestsSupported ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt("Pull requests")}
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt("Issues", { $context: "sidebar link to the list of issues" })}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
-          <SidebarUtilityItem
-            icon={<ChartNoAxesColumnIcon />}
-            label={gt("Usage")}
-            onClick={handleUsageClick}
-          />
+          {orderedFooterItems.map(renderFooterItem)}
         </>
       )}
       <SidebarStatusIndicators onLocateThread={onLocateThread} />

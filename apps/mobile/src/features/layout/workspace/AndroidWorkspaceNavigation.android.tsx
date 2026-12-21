@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { WorkspaceStatusControls, useWorkspaceStatusGroups } from "./WorkspaceStatusControls";
+import { useStatusRingPreferences } from "./status-ring-preferences";
 import { fitStatusAccessory } from "./workspace-status-placement";
 import {
   NAVIGATION_TAB_LABELS,
@@ -93,6 +94,7 @@ export function AndroidWorkspaceNavigation(props: {
 }) {
   const workspace = useWorkspaceTabs()!;
   const statusGroups = useWorkspaceStatusGroups();
+  const statusRingPrefs = useStatusRingPreferences();
   const [statusTop, setStatusTop] = useState<number | null>(null);
   const gt = useGT();
   const m = useMessages();
@@ -127,6 +129,10 @@ export function AndroidWorkspaceNavigation(props: {
   const fit = fitStatusAccessory(
     statusGroups.length,
     rail ? 30 : Math.max(30, barWidth - tabs.length * 48 - (floating ? 86 : 16)),
+    {
+      mode: rail && statusRingPrefs.mode === "expanded" ? "auto" : statusRingPrefs.mode,
+      showEmpty: statusRingPrefs.showEmpty,
+    },
   );
   const statusExtent = fit ? fit.extent + 6 : 0;
   const metrics = floatingTabsMetrics(
@@ -156,6 +162,8 @@ export function AndroidWorkspaceNavigation(props: {
             statusGroups={statusGroups}
             compact={fit.compact}
             size={fit.size}
+            flow={statusRingPrefs.flow}
+            showEmpty={statusRingPrefs.showEmpty}
             style={{ marginLeft: 6, marginRight: 0 }}
           />
         ) : null}
@@ -224,6 +232,8 @@ export function AndroidWorkspaceNavigation(props: {
             statusGroups={statusGroups}
             compact={fit.compact}
             size={fit.size}
+            flow={statusRingPrefs.flow}
+            showEmpty={statusRingPrefs.showEmpty}
             style={{
               position: "absolute",
               top: statusTop,

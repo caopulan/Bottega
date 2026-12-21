@@ -15,7 +15,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { useUiStateStore } from "../../uiStateStore";
 import { act, render } from "../../../test/render";
-import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  updateClientSettings,
+} from "../../hooks/useSettings";
 import { makeThreadFixture } from "../../test-fixtures";
 import type { ThreadRouteTarget } from "../../threadRoutes";
 import { SidebarProvider } from "../ui/sidebar";
@@ -203,5 +207,94 @@ describe("SidebarStatusIndicators", () => {
       { environmentId: remoteEnvId, threadId: ThreadId.make("thread-working-2") },
       "working",
     );
+  });
+
+  it("supports compact summary mode, category filtering, flow toggle, empty zero ring, and hiding", async () => {
+    using cleanup = new DisposableStack();
+    const settings = getClientSettings();
+    cleanup.defer(() => __setClientSettingsForTests(settings));
+    mocks.projects = [projectAlpha];
+    mocks.shownTarget = null;
+    mocks.threads = [
+      makeThreadFixture({
+        environmentId: envId,
+        id: ThreadId.make("thread-working-1"),
+        projectId: projAlphaId,
+        title: "Refactor WebSocket sync",
+        updatedAt: "2026-01-01T01:30:00.000Z",
+        runtime: {
+          status: "running",
+          providerName: "codex",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          activeRunId: RunId.make("run-1"),
+          activityStartedAt: "2026-01-01T01:25:00.000Z",
+          updatedAt: "2026-01-01T01:30:00.000Z",
+          lastError: null,
+        },
+      }),
+      makeThreadFixture({
+        environmentId: envId,
+        id: ThreadId.make("thread-approval-1"),
+        projectId: projAlphaId,
+        title: "Run database migration",
+        updatedAt: "2026-01-01T01:28:00.000Z",
+        runtime: null,
+        hasPendingApprovals: true,
+      }),
+    ];
+
+    __setClientSettingsForTests({
+      ...settings,
+      sidebarStatusRingMode: "compact",
+      sidebarStatusRingGroups: {},
+      sidebarStatusRingFlow: false,
+      sidebarStatusRingShowEmpty: false,
+    });
+
+    const onLocateThread = vi.fn();
+
+    await using _screen = await render(
+      <SidebarProvider>
+        <div className="flex h-screen items-end p-8">
+          <ul className="flex items-center gap-1">
+            <SidebarStatusIndicators onLocateThread={onLocateThread} />
+          </ul>
+        </div>
+      </SidebarProvider>,
+    );
+
+    const summaryBadge = page.getByTestId("sidebar-status-badge-summary");
+    await expect.element(summaryBadge).toBeVisible();
+    await expect.element(summaryBadge).toHaveTextContent("2");
+    await expect.element(summaryBadge).toHaveAttribute("data-status-tone", "attention");
+    expect(summaryBadge.element().hasAttribute("data-status-flow")).toBe(false);
+
+    await userEvent.hover(summaryBadge);
+    const summaryCard = page.getByTestId("sidebar-status-card-summary");
+    await expect.element(summaryCard).toBeVisible();
+    await userEvent.click(summaryCard.getByTestId("sidebar-status-session-thread-approval-1"));
+    expect(onLocateThread).toHaveBeenCalledWith(
+      { environmentId: envId, threadId: ThreadId.make("thread-approval-1") },
+      "attention",
+    );
+
+    await act(() => {
+      updateClientSettings({
+        sidebarStatusRingMode: "auto",
+        sidebarStatusRingGroups: { working: false, attention: false },
+        sidebarStatusRingShowEmpty: true,
+      });
+    });
+    const emptyBadge = page.getByTestId("sidebar-status-badge-empty");
+    await expect.element(emptyBadge).toBeVisible();
+    await expect.element(emptyBadge).toHaveTextContent("0");
+
+    await act(() => {
+      updateClientSettings({
+        sidebarStatusRingMode: "hidden",
+        sidebarStatusRingShowEmpty: true,
+      });
+    });
+    expect(document.querySelector('[data-testid="sidebar-status-indicators"]')).toBeNull();
   });
 });

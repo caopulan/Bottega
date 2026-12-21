@@ -19,6 +19,14 @@ expect(narrow.compactStatus && narrow.statusCount == 1, "Combine counters before
 expect(narrow.tabSize >= 38, "Keep five navigation buttons in the compact dock")
 let empty = T3WorkspaceStatusGeometry.dockMetrics(available: 280, tabCount: 5, statusCount: 0)
 expect(empty.statusCount == 1, "A neutral zero count remains visible")
+let emptyHidden = T3WorkspaceStatusGeometry.dockMetrics(available: 280, tabCount: 5, statusCount: 0, statusMode: "auto", showEmptyStatus: false)
+expect(emptyHidden.statusCount == 0 && emptyHidden.ringSize == 0, "Empty ring hides when disabled")
+let forcedHidden = T3WorkspaceStatusGeometry.dockMetrics(available: 280, tabCount: 5, statusCount: 3, statusMode: "hidden")
+expect(forcedHidden.statusCount == 0 && forcedHidden.ringSize == 0, "Hidden mode removes all status rings")
+let forcedCompact = T3WorkspaceStatusGeometry.dockMetrics(available: 320, tabCount: 4, statusCount: 3, statusMode: "compact")
+expect(forcedCompact.compactStatus && forcedCompact.statusCount == 1, "Compact mode combines rings even with room")
+let forcedExpanded = T3WorkspaceStatusGeometry.dockMetrics(available: 240, tabCount: 4, statusCount: 3, statusMode: "expanded")
+expect(!forcedExpanded.compactStatus && forcedExpanded.statusCount == 3, "Expanded mode keeps separate rings")
 
 expect(
   T3FileTypeInference.resolvedFilename(

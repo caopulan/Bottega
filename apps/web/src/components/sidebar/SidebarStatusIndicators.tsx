@@ -17,6 +17,7 @@ import {
 import { memo, useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useShownThreadRouteTarget } from "../../hooks/useShownThreadRouteTarget";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { cn } from "../../lib/utils";
@@ -29,8 +30,11 @@ import { SidebarProjectFavicon } from "../EnvironmentAvatar";
 import { useSnoozeWakeClock } from "../Sidebar.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuItem, useSidebar } from "../ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   buildSidebarStatusGroups,
+  filterSidebarStatusGroups,
+  SIDEBAR_STATUS_GROUP_PRIORITY,
   type SidebarStatusGroup,
   type SidebarStatusGroupKind,
   type SidebarStatusSessionItem,
@@ -219,10 +223,12 @@ function SidebarStatusSessionRow({
 function SidebarStatusBadge({
   group,
   activeThreadKey,
+  flowEnabled,
   onSelectSession,
 }: {
   group: SidebarStatusGroup;
   activeThreadKey: string | null;
+  flowEnabled: boolean;
   onSelectSession: (item: SidebarStatusSessionItem) => void;
 }) {
   const m = useMessages();
@@ -230,7 +236,7 @@ function SidebarStatusBadge({
   const meta = GROUP_META[group.kind];
   const count = group.items.length;
   const displayCount = count > 99 ? "99+" : String(count);
-  const hasFlow = sidebarStatusHasFlow(group.kind);
+  const hasFlow = flowEnabled && sidebarStatusHasFlow(group.kind);
 
   const handleSelect = (item: SidebarStatusSessionItem) => {
     setOpen(false);
@@ -314,6 +320,149 @@ function SidebarStatusBadge({
   );
 }
 
+function SidebarStatusSummaryBadge({
+  groups,
+  activeThreadKey,
+  flowEnabled,
+  onSelectSession,
+}: {
+  groups: readonly SidebarStatusGroup[];
+  activeThreadKey: string | null;
+  flowEnabled: boolean;
+  onSelectSession: (item: SidebarStatusSessionItem) => void;
+}) {
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const priorityKind =
+    SIDEBAR_STATUS_GROUP_PRIORITY.find((kind) => groups.some((group) => group.kind === kind)) ??
+    "working";
+  const meta = GROUP_META[priorityKind];
+  const totalCount = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const displayCount = totalCount > 99 ? "99+" : String(totalCount);
+  const hasFlow = flowEnabled && sidebarStatusHasFlow(priorityKind);
+  const ariaSummary = groups
+    .map((group) => m(GROUP_META[group.kind].ariaSummary, { count: group.items.length }))
+    .join(", ");
+
+  const handleSelect = (item: SidebarStatusSessionItem) => {
+    setOpen(false);
+    onSelectSession(item);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        openOnHover
+        delay={80}
+        closeDelay={180}
+        render={
+          <button
+            type="button"
+            data-testid="sidebar-status-badge-summary"
+            data-status-tone={priorityKind}
+            data-status-flow={hasFlow ? "" : undefined}
+            aria-label={ariaSummary}
+            className="sidebar-status-ring relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset active:scale-95"
+          />
+        }
+      >
+        {hasFlow && (
+          <>
+            <span
+              aria-hidden
+              ref={observeVisibleAnimation}
+              className="sidebar-status-ring-beam pointer-events-none absolute -inset-1/2"
+            />
+            <span
+              aria-hidden
+              className="sidebar-status-ring-core pointer-events-none absolute inset-[1.75px] rounded-full"
+            />
+          </>
+        )}
+        <span
+          className={cn(
+            "relative z-10 text-3xs leading-none font-semibold tracking-tight tabular-nums select-none",
+            meta.numberClassName,
+          )}
+        >
+          {displayCount}
+        </span>
+      </PopoverTrigger>
+      <PopoverPopup
+        side="top"
+        align="start"
+        sideOffset={8}
+        padding="none"
+        className="w-72 max-w-[calc(100vw-2rem)]"
+      >
+        <div
+          data-testid="sidebar-status-card-summary"
+          className="flex max-h-80 flex-col overflow-y-auto"
+        >
+          {groups.map((group, index) => {
+            const groupMeta = GROUP_META[group.kind];
+            return (
+              <div key={group.kind} className={cn(index > 0 && "border-t border-border/60")}>
+                <div className="flex items-center justify-between gap-2 border-b border-border/40 px-3 py-1.5">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      aria-hidden
+                      className={cn("size-2 shrink-0 rounded-full", groupMeta.dotClassName)}
+                    />
+                    <span
+                      className={cn("truncate text-xs font-medium", groupMeta.headerTextClassName)}
+                    >
+                      {m(groupMeta.title)}
+                    </span>
+                  </span>
+                  <span className="rounded-full bg-muted/70 px-1.5 py-0.5 text-3xs leading-none font-medium tabular-nums text-muted-foreground">
+                    {group.items.length}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-0.5 p-1">
+                  {group.items.map((item) => (
+                    <SidebarStatusSessionRow
+                      key={item.threadKey}
+                      item={item}
+                      isActive={activeThreadKey === item.threadKey}
+                      onSelect={handleSelect}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function SidebarStatusEmptyBadge() {
+  const gt = useGT();
+  const label = gt("No active sessions");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            role="status"
+            data-testid="sidebar-status-badge-empty"
+            data-status-tone="waiting"
+            aria-label={label}
+            className="sidebar-status-ring relative inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full opacity-70"
+          />
+        }
+      >
+        <span className="relative z-10 text-3xs leading-none font-semibold tracking-tight tabular-nums select-none text-muted-foreground">
+          0
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup side="top">{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 export const SidebarStatusIndicators = memo(function SidebarStatusIndicators({
   onLocateThread,
 }: {
@@ -321,6 +470,10 @@ export const SidebarStatusIndicators = memo(function SidebarStatusIndicators({
 }) {
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
+  const ringMode = useClientSettings((settings) => settings.sidebarStatusRingMode);
+  const ringGroupOverrides = useClientSettings((settings) => settings.sidebarStatusRingGroups);
+  const ringFlow = useClientSettings((settings) => settings.sidebarStatusRingFlow);
+  const ringShowEmpty = useClientSettings((settings) => settings.sidebarStatusRingShowEmpty);
   const excludedIds = useUiStateStore((state) => state.sidebarExcludedEnvironmentIds);
   const excluded = new Set(excludedIds);
   const allThreads = useQuietThreadShells();
@@ -353,7 +506,7 @@ export const SidebarStatusIndicators = memo(function SidebarStatusIndicators({
   const nowMs = Math.max(Date.parse(`${nowMinute}:00.000Z`) || 0, snoozeWakeClock);
   const nowIso = new Date(nowMs).toISOString();
 
-  const groups = buildSidebarStatusGroups({
+  const allGroups = buildSidebarStatusGroups({
     threads,
     delegatedUnderParent,
     localLastVisitedAtById,
@@ -362,7 +515,24 @@ export const SidebarStatusIndicators = memo(function SidebarStatusIndicators({
     now: nowIso,
   });
 
-  if (groups.length === 0) return null;
+  if (ringMode === "hidden") return null;
+
+  const groups = filterSidebarStatusGroups(allGroups, ringGroupOverrides);
+
+  if (groups.length === 0) {
+    if (!ringShowEmpty) return null;
+    return (
+      <SidebarMenuItem className="flex min-w-0 shrink items-center">
+        <span aria-hidden className="mr-1.5 h-4 w-px shrink-0 bg-sidebar-border/70" />
+        <div
+          data-testid="sidebar-status-indicators"
+          className="-mx-1 -my-1 flex min-w-0 items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none]"
+        >
+          <SidebarStatusEmptyBadge />
+        </div>
+      </SidebarMenuItem>
+    );
+  }
 
   const handleSelectSession = (item: SidebarStatusSessionItem) => {
     if (onLocateThread) {
@@ -385,14 +555,24 @@ export const SidebarStatusIndicators = memo(function SidebarStatusIndicators({
         data-testid="sidebar-status-indicators"
         className="-mx-1 -my-1 flex min-w-0 items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none]"
       >
-        {groups.map((group) => (
-          <SidebarStatusBadge
-            key={group.kind}
-            group={group}
+        {ringMode === "compact" ? (
+          <SidebarStatusSummaryBadge
+            groups={groups}
             activeThreadKey={activeThreadKey}
+            flowEnabled={ringFlow}
             onSelectSession={handleSelectSession}
           />
-        ))}
+        ) : (
+          groups.map((group) => (
+            <SidebarStatusBadge
+              key={group.kind}
+              group={group}
+              activeThreadKey={activeThreadKey}
+              flowEnabled={ringFlow}
+              onSelectSession={handleSelectSession}
+            />
+          ))
+        )}
       </div>
     </SidebarMenuItem>
   );

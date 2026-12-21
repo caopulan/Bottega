@@ -89,6 +89,9 @@ public final class T3NativeControlsModule: Module {
       Prop("showsCompose") { (view: T3WorkspaceDockView, value: Bool) in view.showsCompose = value }
       Prop("reservesCompose") { (view: T3WorkspaceDockView, value: Bool) in view.reservesCompose = value }
       Prop("serializedGroups") { (view: T3WorkspaceDockView, value: String) in view.serializedGroups = value }
+      Prop("statusDisplayMode") { (view: T3WorkspaceDockView, value: String) in view.statusDisplayMode = value }
+      Prop("showEmptyStatusRing") { (view: T3WorkspaceDockView, value: Bool) in view.showEmptyStatusRing = value }
+      Prop("statusRingFlow") { (view: T3WorkspaceDockView, value: Bool) in view.statusRingFlow = value }
       Prop("emptyLabel") { (view: T3WorkspaceDockView, value: String) in view.emptyLabel = value }
       Prop("composeLabel") { (view: T3WorkspaceDockView, value: String) in view.composeLabel = value }
       Prop("layoutKey") { (view: T3WorkspaceDockView, value: String) in view.layoutKey = value }

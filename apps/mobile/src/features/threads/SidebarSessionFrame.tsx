@@ -31,13 +31,15 @@ export function SidebarSessionFrame({
   kind,
   active,
   round = false,
+  flow = true,
 }: {
   readonly kind: FrameKind;
   readonly active: boolean;
   readonly round?: boolean;
+  readonly flow?: boolean;
 }) {
   const [color, highlight] = COLORS[kind];
-  if (sidebarStatusHasFlow(kind)) {
+  if (flow && sidebarStatusHasFlow(kind)) {
     return (
       <AnimatedSessionFrame color={color} highlight={highlight} active={active} round={round} />
     );

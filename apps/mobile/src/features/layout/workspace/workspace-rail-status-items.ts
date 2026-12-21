@@ -1,3 +1,4 @@
+import type { SidebarStatusRingMode } from "@renaissancemind/contracts/settings";
 import {
   SIDEBAR_STATUS_GROUP_PRIORITY,
   type SidebarStatusGroupKind,
@@ -41,7 +42,12 @@ export function buildWorkspaceRailStatusItems(input: {
   readonly dark: boolean;
   readonly emptyLabel: string;
   readonly maxSeparate: number;
+  readonly mode?: SidebarStatusRingMode;
+  readonly showEmpty?: boolean;
 }): NativeWorkspaceRailItem[] {
+  const mode = input.mode ?? "auto";
+  const showEmpty = input.showEmpty ?? true;
+  if (mode === "hidden") return [];
   const colors = input.dark ? darkColors : lightColors;
   const menuFor = (group: RailStatusGroup, id: string): StackHeaderMenuIOS => ({
     type: "menu",
@@ -75,8 +81,13 @@ export function buildWorkspaceRailStatusItems(input: {
     disabled: menu === undefined,
   });
   if (input.groups.length === 0)
-    return [button("workspace-status-empty", 0, input.emptyLabel, undefined, undefined)];
-  if (input.groups.length <= Math.max(1, input.maxSeparate))
+    return showEmpty
+      ? [button("workspace-status-empty", 0, input.emptyLabel, undefined, undefined)]
+      : [];
+  const expandSeparate =
+    mode === "expanded" ||
+    (mode === "auto" && input.groups.length <= Math.max(1, input.maxSeparate));
+  if (expandSeparate)
     return input.groups.map((group) =>
       button(
         `workspace-status-${group.kind}`,

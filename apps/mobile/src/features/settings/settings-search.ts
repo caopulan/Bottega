@@ -57,6 +57,13 @@ const SETTINGS_SEARCH_TERMS = {
     msg("tab order", { $context: "settings search keyword" }),
     msg("reorder", { $context: "settings search keyword" }),
     msg("hide tabs", { $context: "settings search keyword" }),
+    msg("bottom bar", { $context: "settings search keyword" }),
+    msg("menu bar", { $context: "settings search keyword" }),
+    msg("status rings", { $context: "settings search keyword" }),
+    msg("status indicators", { $context: "settings search keyword" }),
+    msg("compact ring", { $context: "settings search keyword" }),
+    msg("zero ring", { $context: "settings search keyword" }),
+    msg("ring animation", { $context: "settings search keyword" }),
   ],
   SettingsKeyboard: [
     msg("return key", { $context: "settings search keyword" }),

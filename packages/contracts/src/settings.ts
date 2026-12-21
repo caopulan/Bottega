@@ -98,6 +98,10 @@ export const SidebarProjectSortOrder = Schema.Literals(["updated_at", "created_a
 export type SidebarProjectSortOrder = typeof SidebarProjectSortOrder.Type;
 export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = "updated_at";
 
+export const SidebarStatusRingMode = Schema.Literals(["auto", "expanded", "compact", "hidden"]);
+export type SidebarStatusRingMode = typeof SidebarStatusRingMode.Type;
+export const DEFAULT_SIDEBAR_STATUS_RING_MODE: SidebarStatusRingMode = "auto";
+
 export const SidebarThreadSortOrder = Schema.Literals(["updated_at", "created_at"]);
 export type SidebarThreadSortOrder = typeof SidebarThreadSortOrder.Type;
 const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = "updated_at";
@@ -662,6 +666,24 @@ export const ClientSettingsSchema = Schema.Struct({
   // default, so new items appear for everyone and unknown ids survive a downgrade.
   threadDetailsItems: Schema.Record(Schema.String, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  // Sparse show/hide overrides and custom order for sidebar footer utility buttons.
+  sidebarFooterItems: Schema.Record(Schema.String, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  sidebarFooterOrder: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  sidebarStatusRingMode: SidebarStatusRingMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_STATUS_RING_MODE)),
+  ),
+  // Sparse show/hide overrides for sidebar status ring categories.
+  sidebarStatusRingGroups: Schema.Record(Schema.String, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  sidebarStatusRingFlow: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarStatusRingShowEmpty: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
@@ -2616,6 +2638,12 @@ export const ClientSettingsPatch = Schema.Struct({
   screenReaderWindowTitle: Schema.optionalKey(Schema.Boolean),
   threadDetailsUsageEnabled: Schema.optionalKey(Schema.Boolean),
   threadDetailsItems: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
+  sidebarFooterItems: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
+  sidebarFooterOrder: Schema.optionalKey(Schema.Array(Schema.String)),
+  sidebarStatusRingMode: Schema.optionalKey(SidebarStatusRingMode),
+  sidebarStatusRingGroups: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
+  sidebarStatusRingFlow: Schema.optionalKey(Schema.Boolean),
+  sidebarStatusRingShowEmpty: Schema.optionalKey(Schema.Boolean),
   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(

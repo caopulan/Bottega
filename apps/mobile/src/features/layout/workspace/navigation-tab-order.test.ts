@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   NAVIGATION_TAB_ORDER,
+  effectiveHiddenNavigationTabs,
   navigationCustomizationAvailable,
   moveNavigationTab,
   overflowNavigationTabs,
@@ -14,12 +15,39 @@ import {
 } from "./navigation-tab-order";
 
 describe("navigation tab order", () => {
-  it("enables customization only above four registered sections, excluding Settings", () => {
-    expect(navigationCustomizationAvailable()).toBe(false);
-    expect(navigationCustomizationAvailable(3)).toBe(false);
-    expect(navigationCustomizationAvailable(4)).toBe(false);
+  it("enables customization whenever at least one section is registered", () => {
+    expect(navigationCustomizationAvailable()).toBe(true);
+    expect(navigationCustomizationAvailable(0)).toBe(false);
+    expect(navigationCustomizationAvailable(1)).toBe(true);
+    expect(navigationCustomizationAvailable(4)).toBe(true);
     expect(navigationCustomizationAvailable(5)).toBe(true);
-    expect(navigationCustomizationAvailable(6)).toBe(true);
+  });
+
+  it("uses the shared slot only until the user customizes tab order or visibility", () => {
+    expect(
+      effectiveHiddenNavigationTabs({
+        savedOrder: [],
+        savedHidden: [],
+        selected: "threads",
+        sharedSlotTab: "pullRequests",
+      }),
+    ).toEqual(["issues"]);
+    expect(
+      effectiveHiddenNavigationTabs({
+        savedOrder: [],
+        savedHidden: ["pullRequests"],
+        selected: "threads",
+        sharedSlotTab: "pullRequests",
+      }),
+    ).toEqual(["pullRequests"]);
+    expect(
+      effectiveHiddenNavigationTabs({
+        savedOrder: ["threads", "issues", "pullRequests", "usage", "bots"],
+        savedHidden: [],
+        selected: "threads",
+        sharedSlotTab: "pullRequests",
+      }),
+    ).toEqual([]);
   });
 
   it("fills missing sections and drops removed placeholders, duplicates, and Settings", () => {

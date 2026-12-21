@@ -65,7 +65,7 @@ describe("workspace root navigation", () => {
     expect(workspaceUsesColumns("pullRequests")).toBe(true);
   });
 
-  it("keeps the registered defaults while customization is unavailable", () => {
+  it("preserves custom tab order and fills missing sections with defaults", () => {
     expect(resolveWorkspaceTabOrder(undefined)).toEqual([
       "threads",
       "pullRequests",
@@ -73,9 +73,13 @@ describe("workspace root navigation", () => {
       "bots",
       "usage",
     ]);
-    expect(resolveWorkspaceTabOrder(["home", "usage", "issues", "threads"])).toEqual(
-      resolveWorkspaceTabOrder(undefined),
-    );
+    expect(resolveWorkspaceTabOrder(["home", "usage", "issues", "threads"])).toEqual([
+      "usage",
+      "issues",
+      "threads",
+      "pullRequests",
+      "bots",
+    ]);
   });
 
   it("retains separate queries and positions across tabs, and cancels only the current search", () => {

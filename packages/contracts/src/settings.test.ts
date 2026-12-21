@@ -163,6 +163,38 @@ describe("ClientSettings terminal close confirmation", () => {
   });
 });
 
+describe("ClientSettings sidebar footer and status rings", () => {
+  it("defaults sidebar bar and status ring settings and preserves custom values", () => {
+    const defaults = decodeClientSettings({});
+    expect(defaults.sidebarFooterItems).toEqual({});
+    expect(defaults.sidebarFooterOrder).toEqual([]);
+    expect(defaults.sidebarStatusRingMode).toBe("auto");
+    expect(defaults.sidebarStatusRingGroups).toEqual({});
+    expect(defaults.sidebarStatusRingFlow).toBe(true);
+    expect(defaults.sidebarStatusRingShowEmpty).toBe(false);
+
+    const custom = decodeClientSettings({
+      sidebarFooterItems: { usage: false },
+      sidebarFooterOrder: ["usage", "issues", "pullRequests"],
+      sidebarStatusRingMode: "compact",
+      sidebarStatusRingGroups: { done: false, waiting: false },
+      sidebarStatusRingFlow: false,
+      sidebarStatusRingShowEmpty: true,
+    });
+    expect(decodeClientSettings(encodeClientSettings(custom))).toMatchObject({
+      sidebarFooterItems: { usage: false },
+      sidebarFooterOrder: ["usage", "issues", "pullRequests"],
+      sidebarStatusRingMode: "compact",
+      sidebarStatusRingGroups: { done: false, waiting: false },
+      sidebarStatusRingFlow: false,
+      sidebarStatusRingShowEmpty: true,
+    });
+    expect(decodeClientSettingsPatch({ sidebarStatusRingMode: "hidden" })).toEqual({
+      sidebarStatusRingMode: "hidden",
+    });
+  });
+});
+
 describe("ServerSettings usage price overrides", () => {
   const prices = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
 

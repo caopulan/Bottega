@@ -21,7 +21,7 @@ import {
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
 } from "@renaissancemind/contracts";
-import { ToolCallVisibility } from "@renaissancemind/contracts/settings";
+import { SidebarStatusRingMode, ToolCallVisibility } from "@renaissancemind/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
@@ -150,6 +150,10 @@ export interface Preferences {
   readonly hiddenNavigationTabs?: readonly string[];
   /** Whether pull requests or issues last held the tab bar slot they share. */
   readonly sharedSlotTab?: "pullRequests" | "issues";
+  readonly statusRingMode?: SidebarStatusRingMode;
+  readonly statusRingGroups?: Readonly<Record<string, boolean>>;
+  readonly statusRingFlow?: boolean;
+  readonly statusRingShowEmpty?: boolean;
   readonly pullRequestHideTestFiles?: boolean;
   /** Which hidden-by-default PR activity is shown: bot comments and resolved or dismissed ones. */
   readonly pullRequestActivityVisibility?: PullRequestActivityVisibility;
@@ -248,6 +252,7 @@ export class MobilePreferencesStore extends Context.Service<
 >()("@renaissancemind/mobile/persistence/mobile-preferences/MobilePreferencesStore") {}
 
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
+const isSidebarStatusRingMode = Schema.is(SidebarStatusRingMode);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 const isEnvironmentAvatars = Schema.is(EnvironmentAvatars);
 
@@ -259,6 +264,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     navigationTabOrder?: readonly string[];
     hiddenNavigationTabs?: readonly string[];
     sharedSlotTab?: "pullRequests" | "issues";
+    statusRingMode?: SidebarStatusRingMode;
+    statusRingGroups?: Readonly<Record<string, boolean>>;
+    statusRingFlow?: boolean;
+    statusRingShowEmpty?: boolean;
     pullRequestHideTestFiles?: boolean;
     pullRequestActivityVisibility?: PullRequestActivityVisibility;
     pullRequestMergeMethod?: PullRequestMergeMethod;
@@ -327,6 +336,29 @@ function sanitizePreferences(parsed: Preferences): Preferences {
 
   if (parsed.sharedSlotTab === "pullRequests" || parsed.sharedSlotTab === "issues") {
     preferences.sharedSlotTab = parsed.sharedSlotTab;
+  }
+
+  if (isSidebarStatusRingMode(parsed.statusRingMode)) {
+    preferences.statusRingMode = parsed.statusRingMode;
+  }
+
+  if (
+    parsed.statusRingGroups !== null &&
+    typeof parsed.statusRingGroups === "object" &&
+    !Array.isArray(parsed.statusRingGroups)
+  ) {
+    const entries = Object.entries(parsed.statusRingGroups).filter(
+      (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+    );
+    preferences.statusRingGroups = Object.fromEntries(entries);
+  }
+
+  if (typeof parsed.statusRingFlow === "boolean") {
+    preferences.statusRingFlow = parsed.statusRingFlow;
+  }
+
+  if (typeof parsed.statusRingShowEmpty === "boolean") {
+    preferences.statusRingShowEmpty = parsed.statusRingShowEmpty;
   }
 
   if (typeof parsed.pullRequestHideTestFiles === "boolean") {

@@ -196,7 +196,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsAbout: msg("About"),
   SettingsEnvironmentNew: msg("Add Environment"),
   SettingsArchive: msg("Archive", { $context: "noun, settings page of archived threads" }),
-  SettingsNavigation: msg("Navigation tabs"),
+  SettingsNavigation: msg("Navigation bar"),
   SettingsAppearance: msg("Appearance"),
   SettingsProjectGrouping: msg("General"),
   SettingsOrganization: msg("General"),

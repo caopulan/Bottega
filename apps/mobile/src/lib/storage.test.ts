@@ -134,6 +134,35 @@ describe("mobile connection storage", () => {
     });
   });
 
+  it("persists and sanitizes status ring preferences", async () => {
+    await savePreferencesPatch({
+      statusRingMode: "compact",
+      statusRingGroups: { done: false, waiting: false },
+      statusRingFlow: false,
+      statusRingShowEmpty: false,
+    });
+    await expect(loadPreferences()).resolves.toEqual({
+      statusRingMode: "compact",
+      statusRingGroups: { done: false, waiting: false },
+      statusRingFlow: false,
+      statusRingShowEmpty: false,
+    });
+
+    mocks.setPreferencesJson(
+      JSON.stringify({
+        statusRingMode: "invalid",
+        statusRingGroups: { done: false, bad: "nope" },
+        statusRingFlow: "yes",
+        statusRingShowEmpty: true,
+      }),
+      2,
+    );
+    await expect(loadPreferences()).resolves.toEqual({
+      statusRingGroups: { done: false },
+      statusRingShowEmpty: true,
+    });
+  });
+
   it("loads legacy preferences when SQLite is unavailable", async () => {
     mocks.setDatabaseFailures(true, true);
     await mocks.setItemAsync("t3code.preferences", JSON.stringify({ baseFontSize: 17 }));

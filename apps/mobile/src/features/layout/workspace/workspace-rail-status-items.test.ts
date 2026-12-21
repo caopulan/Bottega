@@ -77,4 +77,48 @@ describe("UIKit workspace rail status controls", () => {
       },
     ]);
   });
+
+  it("supports hidden, compact, expanded, and hidden-empty status ring preferences", () => {
+    const groups: RailStatusGroup[] = [
+      { kind: "working", label: "Working", items: [item("one")] },
+      { kind: "attention", label: "Needs attention", items: [item("two")] },
+      { kind: "done", label: "Done", items: [item("three")] },
+    ];
+    expect(
+      buildWorkspaceRailStatusItems({
+        groups,
+        dark: false,
+        emptyLabel: "No active sessions",
+        maxSeparate: 2,
+        mode: "hidden",
+      }),
+    ).toEqual([]);
+    expect(
+      buildWorkspaceRailStatusItems({
+        groups: [],
+        dark: false,
+        emptyLabel: "No active sessions",
+        maxSeparate: 2,
+        showEmpty: false,
+      }),
+    ).toEqual([]);
+    expect(
+      buildWorkspaceRailStatusItems({
+        groups,
+        dark: false,
+        emptyLabel: "No active sessions",
+        maxSeparate: 2,
+        mode: "expanded",
+      }),
+    ).toHaveLength(3);
+    expect(
+      buildWorkspaceRailStatusItems({
+        groups: groups.slice(0, 2),
+        dark: false,
+        emptyLabel: "No active sessions",
+        maxSeparate: 2,
+        mode: "compact",
+      }),
+    ).toMatchObject([{ id: "workspace-status-summary" }]);
+  });
 });

@@ -16,6 +16,7 @@ import { useFloatingWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useWorkspaceStatusGroups, WORKSPACE_STATUS_META } from "./WorkspaceStatusControls";
+import { useStatusRingPreferences } from "./status-ring-preferences";
 import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
 
 const NativeWorkspaceDock = requireNativeView<
@@ -28,6 +29,9 @@ const NativeWorkspaceDock = requireNativeView<
     showsCompose: boolean;
     reservesCompose: boolean;
     serializedGroups: string;
+    statusDisplayMode: string;
+    showEmptyStatusRing: boolean;
+    statusRingFlow: boolean;
     emptyLabel: string;
     composeLabel: string;
     layoutKey: string;
@@ -42,6 +46,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const statusGroups = useWorkspaceStatusGroups();
+  const statusRingPrefs = useStatusRingPreferences();
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const nativeMetrics = useNativeLayoutMetrics();
@@ -92,9 +97,12 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
       showsCompose={onCompose !== undefined}
       reservesCompose={compact}
       serializedGroups={serializedGroups}
+      statusDisplayMode={statusRingPrefs.mode}
+      showEmptyStatusRing={statusRingPrefs.showEmpty}
+      statusRingFlow={statusRingPrefs.flow}
       emptyLabel={gt("No active sessions")}
       composeLabel={gt("New task")}
-      layoutKey={`${windowWidth}:${windowHeight}:${nativeMetrics?.verticalBarEdge ?? "none"}:${workspace.state.selectedTab}:${workspace.settingsOpen}`}
+      layoutKey={`${windowWidth}:${windowHeight}:${nativeMetrics?.verticalBarEdge ?? "none"}:${workspace.state.selectedTab}:${workspace.settingsOpen}:${statusRingPrefs.mode}:${statusRingPrefs.showEmpty}:${statusRingPrefs.flow}`}
       onCompose={() => onCompose?.()}
       onSelectionChange={({ nativeEvent }) => {
         const tab = tabs.find((candidate) => candidate === nativeEvent.tab);

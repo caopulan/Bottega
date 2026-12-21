@@ -22,9 +22,23 @@ export function sharedSlotAbsentee(selected: NavigationTab, last: unknown): Shar
 }
 
 export function navigationCustomizationAvailable(
-  registeredSections: number = NAVIGATION_TAB_ORDER.length - 1,
+  registeredSections: number = NAVIGATION_TAB_ORDER.length,
 ) {
-  return registeredSections > 4;
+  return registeredSections > 0;
+}
+
+export function effectiveHiddenNavigationTabs(input: {
+  readonly savedOrder?: readonly unknown[];
+  readonly savedHidden?: readonly unknown[];
+  readonly selected: NavigationTab;
+  readonly sharedSlotTab: unknown;
+}): readonly NavigationTab[] {
+  const userHidden = navigationCustomizationAvailable()
+    ? resolveHiddenNavigationTabs(input.savedHidden)
+    : [];
+  const hasCustomTabs = (input.savedOrder?.length ?? 0) > 0 || userHidden.length > 0;
+  if (hasCustomTabs) return userHidden;
+  return [...userHidden, sharedSlotAbsentee(input.selected, input.sharedSlotTab)];
 }
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string>> = {

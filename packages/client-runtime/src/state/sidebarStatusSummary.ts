@@ -52,13 +52,47 @@ export interface SidebarStatusGroup {
   readonly items: readonly SidebarStatusSessionItem[];
 }
 
-const SIDEBAR_STATUS_GROUP_ORDER: readonly SidebarStatusGroupKind[] = [
+export const SIDEBAR_STATUS_GROUP_ORDER: readonly SidebarStatusGroupKind[] = [
   "working",
   "waiting",
   "attention",
   "failed",
   "done",
 ];
+
+export type SidebarStatusGroupVisibility = Readonly<Record<SidebarStatusGroupKind, boolean>>;
+
+export function resolveSidebarStatusGroupVisibility(
+  overrides?: Readonly<Record<string, boolean>>,
+): SidebarStatusGroupVisibility {
+  return Object.fromEntries(
+    SIDEBAR_STATUS_GROUP_ORDER.map((kind) => [kind, overrides?.[kind] ?? true]),
+  ) as SidebarStatusGroupVisibility;
+}
+
+/** Stores only categories turned off so future status categories stay visible by default. */
+export function setSidebarStatusGroupVisibility(
+  overrides: Readonly<Record<string, boolean>> | undefined,
+  kind: SidebarStatusGroupKind,
+  visible: boolean,
+): Record<string, boolean> {
+  const { [kind]: _previous, ...rest } = overrides ?? {};
+  return visible ? rest : { ...rest, [kind]: false };
+}
+
+export function isDefaultSidebarStatusGroupVisibility(
+  visibility: SidebarStatusGroupVisibility,
+): boolean {
+  return SIDEBAR_STATUS_GROUP_ORDER.every((kind) => visibility[kind]);
+}
+
+export function filterSidebarStatusGroups(
+  groups: readonly SidebarStatusGroup[],
+  overrides?: Readonly<Record<string, boolean>>,
+): readonly SidebarStatusGroup[] {
+  const visibility = resolveSidebarStatusGroupVisibility(overrides);
+  return groups.filter((group) => visibility[group.kind]);
+}
 
 function classifySidebarStatusSession(input: {
   readonly thread: EnvironmentThreadShell;

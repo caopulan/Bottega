@@ -414,6 +414,42 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "sidebar-footer-items",
+    title: msg("Sidebar buttons"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg(
+        "menu bar navigation footer bottom left customize show hide reorder pull requests issues usage",
+      ),
+    ],
+  },
+  {
+    id: "sidebar-status-ring-mode",
+    title: msg("Status rings"),
+    to: "/settings/appearance",
+    searchTerms: [msg("sidebar footer indicator badge separate compact single summary ring hide")],
+  },
+  {
+    id: "sidebar-status-ring-groups",
+    title: msg("Status ring categories"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("working waiting attention approval failed completed done filter status rings"),
+    ],
+  },
+  {
+    id: "sidebar-status-ring-flow",
+    title: msg("Status ring animation"),
+    to: "/settings/appearance",
+    searchTerms: [msg("animate glow spin beam flow status ring static")],
+  },
+  {
+    id: "sidebar-status-ring-empty",
+    title: msg("Show zero ring when idle"),
+    to: "/settings/appearance",
+    searchTerms: [msg("empty zero 0 idle no active sessions status ring")],
+  },
+  {
     id: "effort-display",
     title: msg("Effort display"),
     to: "/settings/appearance",

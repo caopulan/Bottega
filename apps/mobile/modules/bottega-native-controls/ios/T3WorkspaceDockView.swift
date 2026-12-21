@@ -94,6 +94,9 @@ final class T3WorkspaceDockView: ExpoView {
   var showsCompose = false { didSet { if showsCompose != oldValue { schedule() } } }
   var reservesCompose = false { didSet { if reservesCompose != oldValue { schedule() } } }
   var serializedGroups = "[]" { didSet { if serializedGroups != oldValue { updateGroups() } } }
+  var statusDisplayMode = "auto" { didSet { if statusDisplayMode != oldValue { invalidate() } } }
+  var showEmptyStatusRing = true { didSet { if showEmptyStatusRing != oldValue { invalidate() } } }
+  var statusRingFlow = true { didSet { if statusRingFlow != oldValue { invalidate() } } }
   var emptyLabel = "" { didSet { if emptyLabel != oldValue { invalidate() } } }
   var composeLabel = "" { didSet { composeButton.accessibilityLabel = composeLabel } }
   var layoutKey = "" { didSet { if layoutKey != oldValue { schedule() } } }
@@ -200,7 +203,13 @@ final class T3WorkspaceDockView: ExpoView {
     let composeSpace: CGFloat = reservesCompose ? 62 : 0
     let left = bounds.minX + max(6, safeAreaInsets.left)
     let right = bounds.maxX - max(6, safeAreaInsets.right) - composeSpace
-    let metrics = T3WorkspaceStatusGeometry.dockMetrics(available: max(0, right - left), tabCount: tabs.count, statusCount: groups.count)
+    let metrics = T3WorkspaceStatusGeometry.dockMetrics(
+      available: max(0, right - left),
+      tabCount: tabs.count,
+      statusCount: groups.count,
+      statusMode: statusDisplayMode,
+      showEmptyStatus: showEmptyStatusRing
+    )
     let frame = CGRect(x: left + max(0, (right - left - metrics.extent) / 2), y: y, width: metrics.extent, height: thickness)
     capsule.frame = frame
     capsule.layer.cornerRadius = thickness / 2
@@ -253,24 +262,28 @@ final class T3WorkspaceDockView: ExpoView {
     let thickness = T3WorkspaceStatusGeometry.thickness
     let ringSize = metrics.ringSize
     let rings: [WorkspaceStatusRingButton]
-    if groups.isEmpty {
+    if metrics.statusCount == 0 {
+      rings = []
+    } else if groups.isEmpty {
       rings = [WorkspaceStatusRingButton(count: 0, color: .secondaryLabel, label: emptyLabel, menu: nil, animated: false)]
     } else if metrics.compactStatus {
       let count = groups.reduce(0) { $0 + $1.items.count }
       let label = groups.map { "\($0.label), \($0.items.count)" }.joined(separator: ", ")
       let priority = ["attention", "failed", "working", "waiting", "done"].first { kind in groups.contains { $0.kind == kind } } ?? "working"
       let menu = UIMenu(children: groups.map { UIMenu(title: "\($0.label) (\($0.items.count))", children: actions(for: $0)) })
-      rings = [WorkspaceStatusRingButton(count: count, color: color(for: priority), label: label, menu: menu, animated: statusHasFlow(priority))]
+      rings = [WorkspaceStatusRingButton(count: count, color: color(for: priority), label: label, menu: menu, animated: statusRingFlow && statusHasFlow(priority))]
     } else {
-      rings = groups.map { group in WorkspaceStatusRingButton(count: group.items.count, color: color(for: group.kind), label: "\(group.label), \(group.items.count)", menu: UIMenu(title: group.label, children: actions(for: group)), animated: statusHasFlow(group.kind)) }
+      rings = groups.map { group in WorkspaceStatusRingButton(count: group.items.count, color: color(for: group.kind), label: "\(group.label), \(group.items.count)", menu: UIMenu(title: group.label, children: actions(for: group)), animated: statusRingFlow && statusHasFlow(group.kind)) }
     }
     var cursor = T3WorkspaceStatusGeometry.padding
-    for ring in rings {
-      ring.frame = CGRect(x: cursor, y: (thickness - ringSize) / 2, width: ringSize, height: ringSize)
-      capsule.contentView.addSubview(ring)
-      cursor += ringSize + T3WorkspaceStatusGeometry.ringSpacing
+    if !rings.isEmpty {
+      for ring in rings {
+        ring.frame = CGRect(x: cursor, y: (thickness - ringSize) / 2, width: ringSize, height: ringSize)
+        capsule.contentView.addSubview(ring)
+        cursor += ringSize + T3WorkspaceStatusGeometry.ringSpacing
+      }
+      cursor += T3WorkspaceStatusGeometry.sectionGap - T3WorkspaceStatusGeometry.ringSpacing
     }
-    cursor += T3WorkspaceStatusGeometry.sectionGap - T3WorkspaceStatusGeometry.ringSpacing
     for (index, tab) in tabs.enumerated() {
       let selected = tab == selectedTab
       let button = UIButton(type: .system)
