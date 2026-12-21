@@ -220,7 +220,7 @@ describe("AcpRegistryRuntimeCoordinator", () => {
       expect(
         (yield* coordinator.getUrlAuthAction(instanceId)).pipe(Option.getOrThrow),
       ).toMatchObject({ elicitationId: "login-2" });
-      expect(received.slice(0, 2)).toEqual(["login-1", "login-2"]);
+      expect(received.slice(0, 3)).toEqual([null, "login-1", "login-2"]);
       expect(
         yield* coordinator.acceptUrlAuthentication({ instanceId, elicitationId: "login-2" }),
       ).toBe(true);
@@ -238,7 +238,11 @@ describe("AcpRegistryRuntimeCoordinator", () => {
       const consumer = yield* coordinator
         .watchUrlAuthAction(instanceId, (current) =>
           current === null
-            ? Deferred.succeed(cleared, undefined).pipe(Effect.asVoid)
+            ? Deferred.isDone(actionSeen).pipe(
+                Effect.flatMap((seen) =>
+                  seen ? Deferred.succeed(cleared, undefined).pipe(Effect.asVoid) : Effect.void,
+                ),
+              )
             : Deferred.succeed(actionSeen, undefined).pipe(Effect.asVoid),
         )
         .pipe(Effect.forkChild);
