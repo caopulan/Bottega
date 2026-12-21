@@ -269,9 +269,13 @@ const make = Effect.gen(function* () {
                 .join("/"),
             };
       // The peer keeps the name this environment paired with; this one follows a rename.
+      const descriptor = yield* environment.getDescriptor;
       const labelHeader = {
         [McpInvocationContext.LINK_LABEL_HEADER]: encodeURIComponent(
-          `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${(yield* environment.getDescriptor).label}`.toWellFormed(),
+          `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${descriptor.label}`.toWellFormed(),
+        ),
+        [McpInvocationContext.LINK_ENVIRONMENT_HEADER]: encodeURIComponent(
+          descriptor.environmentId,
         ),
       };
       const sessionKey = `${input.environmentId} ${resolved.url}`;

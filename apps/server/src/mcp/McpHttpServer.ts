@@ -20,6 +20,10 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import {
   AuthSessionId,
   DeviceToolError,
+  EnvironmentId,
+  OpenClawNotifyReceipt,
+  OpenClawPeerAssistants,
+  OpenClawPeerSessionsResult,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
@@ -90,9 +94,13 @@ import {
   BotToolkit,
   CollaborationRuntime,
   CollaborationPeerRuntime,
+  OpenClawPeerGateway,
+  type OpenClawPeerGatewayService,
   OpenClawRuntime,
 } from "./toolkits/bots/tools.ts";
 import * as Collaboration from "../bots/collaboration/service.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
@@ -297,6 +305,24 @@ const withSenderThread = (
     : { ...invocation, client: { ...invocation.client, senderThread: decoded.value } };
 };
 
+const decodeLinkEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+
+const withLinkEnvironment = (
+  invocation: McpInvocationContext.McpInvocationScope,
+  request: HttpServerRequest.HttpServerRequest,
+): McpInvocationContext.McpInvocationScope => {
+  const header = request.headers[McpInvocationContext.LINK_ENVIRONMENT_HEADER];
+  if (header === undefined || invocation.client?.linked !== true) return invocation;
+  let decoded: Option.Option<EnvironmentId>;
+  try {
+    decoded = decodeLinkEnvironmentId(decodeURIComponent(header).trim());
+  } catch {
+    return invocation;
+  }
+  return Option.isNone(decoded)
+    ? invocation
+    : { ...invocation, client: { ...invocation.client, environmentId: decoded.value } };
+};
 /** Same bound as a client name at registration (`McpOAuth`). */
 const LINK_LABEL_MAX_LENGTH = 100;
 
@@ -414,7 +440,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const asked = withModeLimit(
-      withLinkLabel(withSenderThread(invocation, request), request),
+      withLinkEnvironment(withLinkLabel(withSenderThread(invocation, request), request), request),
       request,
     );
     if (asked === undefined) return invalidModeLimit;
@@ -1494,10 +1520,87 @@ export const layerOrchestratorToolkit = toolkitRegistration(
 );
 
 export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
+const layerOpenClawPeerGateway = Layer.effect(
+  OpenClawPeerGateway,
+  Effect.gen(function* () {
+    const peerLinks = yield* Effect.serviceOption(PeerLinks.PeerLinks);
+    const peerClient = yield* Effect.serviceOption(PeerMcpClient.PeerMcpClient);
+    if (Option.isNone(peerLinks) || Option.isNone(peerClient)) return null;
+    const links = peerLinks.value;
+    const client = peerClient.value;
+    const fullAccessLimits = {
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+    };
+    const readOnlyLimits = {
+      runtimeMode: "approval-required" as const,
+      interactionMode: "default" as const,
+    };
+    return {
+      listFullAccessPeers: Effect.gen(function* () {
+        const enabled = yield* links.enabled.pipe(Effect.orElseSucceed(() => false));
+        if (!enabled) return [];
+        const unexpired = yield* links.names.pipe(Effect.orElseSucceed(() => []));
+        const stored = yield* Effect.forEach(
+          unexpired,
+          (entry) => links.get(entry.environmentId).pipe(Effect.orElseSucceed(Option.none)),
+          { concurrency: "unbounded" },
+        );
+        return stored
+          .flatMap((entry) =>
+            Option.isSome(entry) && entry.value.access === "full-access" ? [entry.value] : [],
+          )
+          .sort(
+            (left, right) =>
+              DateTime.toEpochMillis(left.linkedAt) - DateTime.toEpochMillis(right.linkedAt) ||
+              left.environmentId.localeCompare(right.environmentId),
+          )
+          .map((entry) => entry.environmentId);
+      }),
+      assistants: (environmentId) =>
+        client.call({
+          environmentId,
+          tool: "bottega_openclaw_peer_assistants",
+          arguments: {},
+          limits: readOnlyLimits,
+          success: OpenClawPeerAssistants,
+        }),
+      sessions: (environmentId, input) =>
+        client.call({
+          environmentId,
+          tool: "bottega_openclaw_peer_sessions",
+          arguments: {
+            ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
+            ...(input.limit !== undefined ? { limit: input.limit } : {}),
+            ...(input.origin !== undefined ? { origin: input.origin } : {}),
+          },
+          limits: readOnlyLimits,
+          success: OpenClawPeerSessionsResult,
+        }),
+      notify: (environmentId, sender, input) =>
+        client.call({
+          environmentId,
+          tool: "bottega_openclaw_peer_notify",
+          arguments: {
+            message: input.message,
+            status: input.status,
+            ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
+            ...(input.sessionKey !== undefined ? { sessionKey: input.sessionKey } : {}),
+            ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
+          },
+          limits: fullAccessLimits,
+          sender,
+          success: OpenClawNotifyReceipt,
+        }),
+    } satisfies OpenClawPeerGatewayService;
+  }),
+);
+
 const layerBotToolkit = toolkitRegistration(BotToolkit, BotHandlers.layer).pipe(
   Layer.provide(
     Layer.mergeAll(
       layerOpenClawRuntime,
+      layerOpenClawPeerGateway,
       Layer.effect(
         CollaborationRuntime,
         Effect.serviceOption(Collaboration.CollaborationService).pipe(Effect.map(Option.getOrNull)),

@@ -45,6 +45,8 @@ export interface McpClientCaller {
    * session as `linkOrigin`, and it changes only that work (`linkOrigin.ts`).
    */
   readonly linked?: boolean | undefined;
+  /** The linked environment's own ID (`T3-Link-Environment`), read only when `linked` is true. */
+  readonly environmentId?: EnvironmentId | undefined;
   /** When a peer link's session ends unless it is used again, answered as `T3-Link-Expires-At`. */
   readonly linkExpiresAt?: DateTime.Utc | undefined;
   /**
@@ -85,6 +87,12 @@ export const SENDER_THREAD_HEADER = "t3-sender-thread";
  * Read only from a linked client.
  */
 export const LINK_LABEL_HEADER = "t3-link-label";
+
+/**
+ * `T3-Link-Environment: <URI-encoded environmentId>`: the linked environment's
+ * own ID. Read only from a linked client.
+ */
+export const LINK_ENVIRONMENT_HEADER = "t3-link-environment";
 
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;

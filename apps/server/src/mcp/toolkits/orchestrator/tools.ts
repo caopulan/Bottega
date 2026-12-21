@@ -229,7 +229,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const RequestConsentTool = Tool.make("request_consent", {
   description:
-    "Ask the user for explicit authorization in a confirmation card before a sensitive, destructive, or irreversible action. Open it directly instead of asking in chat. Returns `{ status: 'approved' }` or `{ status: 'declined' | 'cancelled' | 'timed_out', note }`.",
+    "Use only when you would otherwise stop and ask the user in chat to approve or confirm before proceeding. Never add extra confirmation prompts for work already requested or routine actions. Returns `{ status: 'approved' }` or `{ status: 'declined' | 'cancelled' | 'timed_out', note }`.",
   parameters: OrchestratorMcpRequestConsentInput,
   success: OrchestratorMcpRequestConsentResult,
   failure: OrchestratorMcpFailure,

@@ -522,6 +522,36 @@ export function openClawEnvironmentLabel(
   return duplicate ? host.label + " · " + host.environmentId.slice(0, 6) : host.label;
 }
 
+export function isOpenClawGatewayConfigured(
+  directory: { readonly state: string; readonly bindingId: string | null } | null | undefined,
+): boolean {
+  return Boolean(
+    directory &&
+    (directory.bindingId !== null || directory.state === "ready" || directory.state === "pairing"),
+  );
+}
+
+export function preferredOpenClawEnvironmentId(input: {
+  readonly ids: readonly EnvironmentId[];
+  readonly explicit?: string | null | undefined;
+  readonly candidates?: ReadonlyArray<string | null | undefined>;
+  readonly isConfigured: (environmentId: EnvironmentId) => boolean;
+}): EnvironmentId | undefined {
+  const { ids, explicit, candidates = [], isConfigured } = input;
+  if (explicit) {
+    const matched = ids.find((id) => id === explicit);
+    if (matched !== undefined) return matched;
+  }
+  const ordered = [
+    ...candidates.flatMap((candidate) => {
+      const matched = candidate ? ids.find((id) => id === candidate) : undefined;
+      return matched !== undefined ? [matched] : [];
+    }),
+    ...ids,
+  ];
+  return ordered.find(isConfigured) ?? ordered[0];
+}
+
 export interface OpenClawHistoryState {
   readonly sessionId: string | null;
   readonly retainedMessages: readonly OpenClawChatMessage[];

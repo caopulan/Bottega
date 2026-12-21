@@ -110,7 +110,13 @@ it("advertises object inputs only for collaboration messaging and exposes no pro
   for (const tool of collaborationTools) {
     expect(advertisedJsonSchema(tool)).toMatchObject({ type: "object" });
   }
-  for (const toolName of ["bottega_openclaw_sessions", "bottega_openclaw_notify"] as const) {
+  for (const toolName of [
+    "bottega_openclaw_sessions",
+    "bottega_openclaw_notify",
+    "bottega_openclaw_peer_assistants",
+    "bottega_openclaw_peer_sessions",
+    "bottega_openclaw_peer_notify",
+  ] as const) {
     expect(advertisedJsonSchema(BotToolkit.tools[toolName])).toMatchObject({ type: "object" });
   }
 });

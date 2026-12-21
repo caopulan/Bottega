@@ -1,9 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  OpenClawError,
+  OrchestratorMcpFailure,
   ThreadId,
-  type OpenClawBotOrigin,
+  type OpenClawDirectory,
+  type OpenClawPeerNotifyInput,
+  type OpenClawPeerSessionsInput,
+  type OpenClawStoredThreadOrigin,
   type OpenClawVisibleSession,
+  type OrchestrationV2LinkedSender,
 } from "@renaissancemind/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +19,13 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as BotHandlers from "./handlers.ts";
-import { BotToolkit, OpenClawRuntime, type ProjectOpenClaw } from "./tools.ts";
+import {
+  BotToolkit,
+  OpenClawPeerGateway,
+  type OpenClawPeerGatewayService,
+  OpenClawRuntime,
+  type ProjectOpenClaw,
+} from "./tools.ts";
 
 const threadId = ThreadId.make("thread:openclaw-notify");
 const chatKey = `agent:main:t3-chat-${"a".repeat(64)}`;
@@ -33,7 +45,36 @@ const scope: McpInvocationContext.McpInvocationScope = {
   issuedAt: 0,
 };
 
-function makeHarness(initialOrigin: OpenClawBotOrigin | null) {
+const readyDirectory: typeof OpenClawDirectory.Type = {
+  state: "ready",
+  auth: "token",
+  bindingId: "gw-1",
+  url: "ws://127.0.0.1:18789",
+  consoleUrl: null,
+  publicConsoleUrl: null,
+  detail: null,
+  scopes: ["operator.read", "operator.write"],
+  agents: [{ id: "main", name: "笨笨", mainSessionKey: "agent:main:main" }],
+};
+
+const unconfiguredDirectory: typeof OpenClawDirectory.Type = {
+  ...readyDirectory,
+  state: "unconfigured",
+  auth: null,
+  bindingId: null,
+  url: null,
+  scopes: [],
+  agents: [],
+};
+
+function makeHarness(
+  initialOrigin: OpenClawStoredThreadOrigin | null,
+  options?: {
+    readonly localReady?: boolean;
+    readonly peerGateway?: OpenClawPeerGatewayService | null;
+    readonly invocationScope?: McpInvocationContext.McpInvocationScope;
+  },
+) {
   const notified: Array<Parameters<ProjectOpenClaw["notifySession"]>[0]> = [];
   const sessions: OpenClawVisibleSession[] = [
     {
@@ -53,37 +94,51 @@ function makeHarness(initialOrigin: OpenClawBotOrigin | null) {
       active: false,
     },
   ];
+  const localReady = options?.localReady ?? true;
   const openClaw: ProjectOpenClaw = {
-    directory: () => Stream.empty,
+    directory: () => Stream.make(localReady ? readyDirectory : unconfiguredDirectory),
     assign: () => Effect.die("unused"),
     source: () => Stream.empty,
     recordThreadOrigin: () => Effect.succeed(true),
     getThreadOrigin: () => Effect.succeed(initialOrigin),
     visibleSessions: (input) =>
-      Effect.succeed({
-        bindingId: "gw-1",
-        origin: initialOrigin,
-        sessions: sessions.slice(0, input.limit ?? 20),
-      }),
+      localReady
+        ? Effect.succeed({
+            bindingId: "gw-1",
+            origin:
+              input.originOverride !== undefined
+                ? input.originOverride
+                : initialOrigin && !initialOrigin.environmentId
+                  ? { agentId: initialOrigin.agentId, sessionKey: initialOrigin.sessionKey }
+                  : null,
+            sessions: sessions.slice(0, input.limit ?? 20),
+          })
+        : Effect.fail(new OpenClawError({ reason: "unconfigured" })),
     notifySession: (input) =>
-      Effect.sync(() => {
-        notified.push(input);
-        return {
-          bindingId: "gw-1",
-          agentId: input.agentId ?? initialOrigin?.agentId ?? "main",
-          sessionKey: input.sessionKey ?? initialOrigin?.sessionKey ?? "agent:main:main",
-          runId: "run-notify-1",
-          status: input.status,
-        };
-      }),
+      localReady
+        ? Effect.sync(() => {
+            notified.push(input);
+            const useOrigin =
+              !input.agentId && !input.sessionKey && initialOrigin && !initialOrigin.environmentId;
+            return {
+              bindingId: "gw-1",
+              agentId: input.agentId ?? (useOrigin ? initialOrigin.agentId : "main"),
+              sessionKey:
+                input.sessionKey ?? (useOrigin ? initialOrigin.sessionKey : "agent:main:main"),
+              runId: "run-notify-1",
+              status: input.status,
+            };
+          })
+        : Effect.fail(new OpenClawError({ reason: "unconfigured" })),
   };
 
   const dependencies = Layer.mergeAll(
-    Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+    Layer.succeed(McpInvocationContext.McpInvocationContext, options?.invocationScope ?? scope),
     Layer.succeed(Threads.ThreadManagementService, {
       getThreadShell: (id: ThreadId) => Effect.succeed(id === threadId ? thread : null),
     } as unknown as Threads.ThreadManagementService["Service"]),
     Layer.succeed(OpenClawRuntime, openClaw),
+    Layer.succeed(OpenClawPeerGateway, options?.peerGateway ?? null),
   );
   const layer = McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(
     Layer.provideMerge(dependencies),
@@ -136,15 +191,15 @@ it.effect("lists visible sessions and replies to the recorded originating bot se
 );
 
 it.effect(
-  "requires an explicit target when no origin exists and forwards explicit bot/session overrides",
+  "falls back to the default bot when no origin exists and forwards explicit bot/session overrides",
   () =>
     Effect.gen(function* () {
       const { layer, notified } = makeHarness(null);
       const outcome = yield* Effect.gen(function* () {
         const toolkit = yield* BotToolkit;
-        const missing = (yield* toolkit
+        const defaultTarget = (yield* toolkit
           .handle("bottega_openclaw_notify", {
-            message: "无默认来源",
+            message: "无默认来源，发往默认主助手",
             status: "update",
           })
           .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
@@ -157,10 +212,17 @@ it.effect(
             requestId: "req-explicit",
           })
           .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
-        return { missing, explicit };
+        return { defaultTarget, explicit };
       }).pipe(Effect.provide(layer));
 
-      expect(outcome.missing?.isFailure).toBe(true);
+      expect(outcome.defaultTarget?.isFailure).toBe(false);
+      expect(outcome.defaultTarget?.result).toEqual({
+        bindingId: "gw-1",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        runId: "run-notify-1",
+        status: "update",
+      });
       expect(outcome.explicit?.isFailure).toBe(false);
       expect(outcome.explicit?.result).toEqual({
         bindingId: "gw-1",
@@ -172,6 +234,11 @@ it.effect(
       expect(notified).toEqual([
         {
           sourceThreadId: threadId,
+          message: "无默认来源，发往默认主助手",
+          status: "update",
+        },
+        {
+          sourceThreadId: threadId,
           agentId: "main",
           sessionKey: chatKey,
           message: "定向发往指定会话",
@@ -179,5 +246,213 @@ it.effect(
           requestId: "req-explicit",
         },
       ]);
+    }),
+);
+
+it.effect(
+  "routes cross-device notifications back to the remote originating OpenClaw Gateway or discovers the default linked Gateway",
+  () =>
+    Effect.gen(function* () {
+      const sleepingEnv = EnvironmentId.make("env-sleeping");
+      const gatewayEnv = EnvironmentId.make("env-gateway-mac");
+      const peerNotifications: Array<{
+        environmentId: EnvironmentId;
+        sender: OrchestrationV2LinkedSender;
+        input: OpenClawPeerNotifyInput;
+      }> = [];
+      const peerSessionReads: Array<{
+        environmentId: EnvironmentId;
+        input: OpenClawPeerSessionsInput;
+      }> = [];
+
+      const peerGateway: OpenClawPeerGatewayService = {
+        listFullAccessPeers: Effect.succeed([sleepingEnv, gatewayEnv]),
+        assistants: (environmentId) =>
+          environmentId === sleepingEnv
+            ? Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "Peer asleep.",
+                }),
+              )
+            : Effect.succeed({
+                ready: true,
+                bindingId: "gw-remote",
+                agents: [{ id: "main", name: "OpenClaw" }],
+              }),
+        sessions: (environmentId, input) =>
+          Effect.sync(() => {
+            peerSessionReads.push({ environmentId, input });
+            return {
+              bindingId: "gw-remote",
+              origin: input.origin ?? null,
+              sessions: [
+                {
+                  agentId: "main",
+                  sessionKey: chatKey,
+                  kind: "chat",
+                  title: "跨设备会话",
+                  updatedAt: 3000,
+                  active: false,
+                },
+              ],
+            };
+          }),
+        notify: (environmentId, sender, input) =>
+          Effect.sync(() => {
+            peerNotifications.push({ environmentId, sender, input });
+            return {
+              bindingId: "gw-remote",
+              agentId: input.agentId ?? "main",
+              sessionKey: input.sessionKey ?? "agent:main:main",
+              runId: "run-remote-1",
+              status: input.status,
+            };
+          }),
+      };
+
+      // 1) Remote-launched thread with cross-device origin replies straight to the originating Gateway + session.
+      const withRemoteOrigin = makeHarness(
+        { environmentId: gatewayEnv, agentId: "main", sessionKey: chatKey },
+        { localReady: false, peerGateway },
+      );
+      const remoteOriginResult = yield* Effect.gen(function* () {
+        const toolkit = yield* BotToolkit;
+        const listed = (yield* toolkit
+          .handle("bottega_openclaw_sessions", {})
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
+        const sent = (yield* toolkit
+          .handle("bottega_openclaw_notify", {
+            message: "远端任务已完成",
+            status: "completed",
+            requestId: "req-remote-origin",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
+        return { listed, sent };
+      }).pipe(Effect.provide(withRemoteOrigin.layer));
+
+      expect(remoteOriginResult.listed?.isFailure).toBe(false);
+      expect(remoteOriginResult.listed?.result).toMatchObject({
+        bindingId: "gw-remote",
+        origin: { agentId: "main", sessionKey: chatKey },
+      });
+      expect(remoteOriginResult.sent?.isFailure).toBe(false);
+      expect(remoteOriginResult.sent?.result).toEqual({
+        bindingId: "gw-remote",
+        agentId: "main",
+        sessionKey: chatKey,
+        runId: "run-remote-1",
+        status: "completed",
+      });
+      expect(peerNotifications[0]).toEqual({
+        environmentId: gatewayEnv,
+        sender: { environmentId: scope.environmentId, threadId, title: thread.title },
+        input: {
+          message: "远端任务已完成",
+          status: "completed",
+          agentId: "main",
+          sessionKey: chatKey,
+          requestId: "req-remote-origin",
+        },
+      });
+
+      // 2) Device without a local Gateway (e.g. Windows) and no origin discovers the ready linked Gateway automatically.
+      const withoutOrigin = makeHarness(null, { localReady: false, peerGateway });
+      const discoveredResult = yield* Effect.gen(function* () {
+        const toolkit = yield* BotToolkit;
+        const roster = (yield* toolkit
+          .handle("bottega_openclaw_assistants", {})
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
+        const sent = (yield* toolkit
+          .handle("bottega_openclaw_notify", {
+            message: "Windows 本地任务已完成",
+            status: "completed",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
+        return { roster, sent };
+      }).pipe(Effect.provide(withoutOrigin.layer));
+
+      expect(discoveredResult.roster?.isFailure).toBe(false);
+      expect(discoveredResult.roster?.result).toEqual({
+        bindingId: "gw-remote",
+        agents: [{ id: "main", name: "OpenClaw" }],
+      });
+      expect(discoveredResult.sent?.isFailure).toBe(false);
+      expect(discoveredResult.sent?.result).toEqual({
+        bindingId: "gw-remote",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        runId: "run-remote-1",
+        status: "completed",
+      });
+      expect(peerNotifications[1]).toEqual({
+        environmentId: gatewayEnv,
+        sender: { environmentId: scope.environmentId, threadId, title: thread.title },
+        input: {
+          message: "Windows 本地任务已完成",
+          status: "completed",
+        },
+      });
+
+      // 3) Peer receiver accepts full-access linked peers and rejects mismatched sender environments.
+      const linkedPeerScope: McpInvocationContext.McpInvocationScope = {
+        environmentId: gatewayEnv,
+        thread: undefined,
+        requestNamespace: "peer-win",
+        client: {
+          sessionId: "peer-session-win",
+          label: "Bottega · Windows",
+          access: "full-access",
+          linked: true,
+          environmentId: EnvironmentId.make("env-win"),
+          senderThread: {
+            environmentId: EnvironmentId.make("env-win"),
+            threadId: ThreadId.make("win-thread-1"),
+            title: "Windows 任务",
+          },
+        },
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+      };
+      const receiver = makeHarness(null, { localReady: true, invocationScope: linkedPeerScope });
+      const peerAccepted = (yield* Effect.gen(function* () {
+        const toolkit = yield* BotToolkit;
+        return yield* toolkit
+          .handle("bottega_openclaw_peer_notify", {
+            message: "跨设备投递",
+            status: "needs_user",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+      }).pipe(Effect.provide(receiver.layer))).at(-1);
+      expect(peerAccepted?.isFailure).toBe(false);
+      expect(receiver.notified[0]).toEqual({
+        sourceThreadId: ThreadId.make("win-thread-1"),
+        sourceEnvironmentId: EnvironmentId.make("env-win"),
+        sourceThreadTitle: "Windows 任务",
+        message: "跨设备投递",
+        status: "needs_user",
+      });
+
+      const mismatchedScope: McpInvocationContext.McpInvocationScope = {
+        ...linkedPeerScope,
+        client: {
+          ...linkedPeerScope.client!,
+          environmentId: EnvironmentId.make("env-other"),
+        },
+      };
+      const mismatchedReceiver = makeHarness(null, {
+        localReady: true,
+        invocationScope: mismatchedScope,
+      });
+      const peerRejected = (yield* Effect.gen(function* () {
+        const toolkit = yield* BotToolkit;
+        return yield* toolkit
+          .handle("bottega_openclaw_peer_notify", {
+            message: "伪造来源",
+            status: "needs_user",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+      }).pipe(Effect.provide(mismatchedReceiver.layer))).at(-1);
+      expect(peerRejected?.isFailure).toBe(true);
     }),
 );

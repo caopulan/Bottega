@@ -111,18 +111,24 @@ const refusal = new OrchestratorMcpFailure({
 const senderToolkit = Toolkit.make(
   Tool.make("sender", {
     description: "Returns the thread this request is made for.",
-    success: Schema.Struct({ senderThread: Schema.NullOr(OrchestrationV2LinkedSender) }),
+    success: Schema.Struct({
+      senderThread: Schema.NullOr(OrchestrationV2LinkedSender),
+      linkEnvironmentId: Schema.NullOr(EnvironmentId),
+    }),
     dependencies: [McpInvocationContext.McpInvocationContext],
   }),
 );
 
-it.effect("tells the peer which thread a call is made for", () =>
+it.effect("tells the peer which thread and environment a call is made for", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const handlers = McpToolAccess.toLayer(senderToolkit, {
         sender: McpToolAccess.reads(() =>
           McpInvocationContext.McpInvocationContext.pipe(
-            Effect.map((scope) => ({ senderThread: scope.client?.senderThread ?? null })),
+            Effect.map((scope) => ({
+              senderThread: scope.client?.senderThread ?? null,
+              linkEnvironmentId: scope.client?.environmentId ?? null,
+            })),
           ),
         ),
       });
@@ -147,10 +153,19 @@ it.effect("tells the peer which thread a call is made for", () =>
           arguments: {},
           limits: { runtimeMode: "full-access", interactionMode: "default" },
           ...input,
-          success: Schema.Struct({ senderThread: Schema.NullOr(OrchestrationV2LinkedSender) }),
+          success: Schema.Struct({
+            senderThread: Schema.NullOr(OrchestrationV2LinkedSender),
+            linkEnvironmentId: Schema.NullOr(EnvironmentId),
+          }),
         });
-      expect(yield* call({ sender })).toEqual({ senderThread: sender });
-      expect(yield* call({})).toEqual({ senderThread: null });
+      expect(yield* call({ sender })).toEqual({
+        senderThread: sender,
+        linkEnvironmentId: EnvironmentId.make("environment-a"),
+      });
+      expect(yield* call({})).toEqual({
+        senderThread: null,
+        linkEnvironmentId: EnvironmentId.make("environment-a"),
+      });
       // A long title is cut to whole characters rather than breaking the call.
       const long = yield* call({ sender: { ...sender, title: "🧵".repeat(5000) } });
       expect(long.senderThread?.title).toBe("🧵".repeat(200));

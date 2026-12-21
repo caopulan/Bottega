@@ -3,7 +3,11 @@ import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contrac
 import { useParams } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
+import {
+  isOpenClawGatewayConfigured,
+  openClawDirectoryRows,
+  preferredOpenClawEnvironmentId,
+} from "@renaissancemind/client-runtime/openClawChat";
 import {
   collaborationAgentAvatars,
   collaborationRoomAvatars,
@@ -19,14 +23,29 @@ export function useBotEnvironmentIds() {
   return connected.filter((id) => offersOpenClawBots(configs.get(id)));
 }
 
+const configuredBotHostsAtom = Atom.family((key: string) => {
+  const ids: EnvironmentId[] = JSON.parse(key);
+  return Atom.make((get) =>
+    ids.filter((environmentId) =>
+      isOpenClawGatewayConfigured(
+        Option.getOrUndefined(
+          AsyncResult.value(get(serverEnvironment.openClawDirectory({ environmentId, input: {} }))),
+        ),
+      ),
+    ),
+  );
+});
+
 export function usePreferredBotHost(ids: readonly EnvironmentId[], preferred?: string) {
   const params = useParams({ strict: false });
   const primary = usePrimaryEnvironmentId();
-  return (
-    [preferred, params.environmentId, primary]
-      .map((id) => ids.find((candidate) => candidate === id))
-      .find((id) => id !== undefined) ?? ids[0]
-  );
+  const configured = useAtomValue(configuredBotHostsAtom(JSON.stringify(ids)));
+  return preferredOpenClawEnvironmentId({
+    ids,
+    explicit: preferred,
+    candidates: [params.environmentId, primary],
+    isConfigured: (id) => configured.includes(id),
+  });
 }
 
 type BotSearchTarget = {

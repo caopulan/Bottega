@@ -42,6 +42,7 @@ import {
   refuseAgentModePick,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
+import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { OpenClawRuntime } from "../bots/tools.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -528,10 +529,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           }),
         );
         const thread = result.projection.thread;
-        if (input.botOrigin !== undefined && scope.client?.linked !== true) {
+        if (
+          input.botOrigin !== undefined &&
+          fencingLinkOrigin({ scope, caller: undefined }) === undefined
+        ) {
           const openClaw = yield* OpenClawRuntime;
           if (openClaw !== null) {
-            yield* openClaw.recordThreadOrigin(thread.id, input.botOrigin).pipe(Effect.ignore);
+            if (scope.client?.linked !== true) {
+              yield* openClaw.recordThreadOrigin(thread.id, input.botOrigin).pipe(Effect.ignore);
+            } else if (scope.client.environmentId !== undefined) {
+              yield* openClaw
+                .recordThreadOrigin(thread.id, {
+                  ...input.botOrigin,
+                  environmentId: scope.client.environmentId,
+                })
+                .pipe(Effect.ignore);
+            }
           }
         }
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);

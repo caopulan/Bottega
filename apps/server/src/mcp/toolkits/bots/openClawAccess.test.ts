@@ -24,20 +24,27 @@ const scope: McpInvocationScope = {
 };
 const context = { scope, caller: thread, limits: modes };
 const client = { sessionId: "remote-client", label: "Remote", access: "full-access" } as const;
-const linked = {
+const fullAccessLinked = {
   ...thread,
   linkOrigin: { sessionId: "remote", label: "Peer", access: "full-access" as const },
 };
+const fencedLinked = {
+  ...thread,
+  linkOrigin: { sessionId: "remote-fenced", label: "Peer", access: "auto" as const },
+};
 
 it.effect(
-  "binds OpenClaw project authority to the active local provider and its full-access thread",
+  "binds OpenClaw project authority to full-access threads while fencing restricted peer links",
   () =>
     Effect.gen(function* () {
       expect((yield* requireOpenClawProjectThread(context)).id).toBe(threadId);
+      expect(
+        (yield* requireOpenClawProjectThread({ ...context, caller: fullAccessLinked })).id,
+      ).toBe(threadId);
       const refused: Array<Pick<Caller, "caller" | "scope" | "limits">> = [
         { ...context, caller: undefined, scope: { ...scope, thread: undefined, client } },
         { ...context, scope: { ...scope, client } },
-        { ...context, caller: linked },
+        { ...context, caller: fencedLinked },
         { ...context, scope: { ...scope, runtimeModeCeiling: "auto" } },
         { ...context, limits: { ...modes, interactionMode: "plan" } },
         ...(["approval-required", "auto-accept-edits", "auto"] as const).map((runtimeMode) => ({

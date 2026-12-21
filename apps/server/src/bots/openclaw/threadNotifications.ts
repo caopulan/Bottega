@@ -7,16 +7,17 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
+  EnvironmentId,
   OpenClawError,
   OpenClawNotificationStatus,
   isOpenClawCollaborationGroupKey,
   isOpenClawIndependentChatKey,
   isOpenClawProjectSessionKey,
-  type EnvironmentId,
   type OpenClawBotOrigin,
   type OpenClawChat,
   type OpenClawChatInput,
   type OpenClawChatMessage,
+  type OpenClawStoredThreadOrigin,
   type ThreadId,
 } from "@renaissancemind/contracts";
 import * as KeyedLock from "@renaissancemind/shared/KeyedLock";
@@ -52,6 +53,7 @@ const statusLabels: Record<OpenClawNotificationStatus, string> = {
 
 type OriginRow = {
   thread_id: ThreadId;
+  environment_id: string | null;
   agent_id: string;
   session_key: string;
   updated_at: number;
@@ -62,7 +64,9 @@ type NotificationRow = {
   binding_id: string;
   agent_id: string;
   session_key: string;
+  source_environment_id: string | null;
   source_thread_id: ThreadId;
+  source_thread_title: string | null;
   request_id: string;
   status: OpenClawNotificationStatus;
   body: string;
@@ -74,6 +78,8 @@ type NotificationRow = {
 
 export interface ThreadNotificationInput {
   readonly sourceThreadId: ThreadId;
+  readonly sourceEnvironmentId?: EnvironmentId | undefined;
+  readonly sourceThreadTitle?: string | null | undefined;
   readonly message: string;
   readonly status: OpenClawNotificationStatus;
   readonly agentId?: string | undefined;
@@ -142,13 +148,16 @@ export const makeThreadNotifications = Effect.gen(function* () {
 
   const recordOrigin = Effect.fn("OpenClawThreadNotifications.recordOrigin")(function* (
     threadId: ThreadId,
-    origin: OpenClawBotOrigin,
+    origin: OpenClawStoredThreadOrigin,
   ) {
     if (!isRecordableBotOrigin(origin)) return false;
     const now = yield* Clock.currentTimeMillis;
-    yield* sql`INSERT INTO openclaw_thread_origins(thread_id,agent_id,session_key,updated_at)
-      VALUES(${threadId},${origin.agentId.trim()},${origin.sessionKey.trim()},${now})
+    const originEnvironmentId =
+      origin.environmentId && origin.environmentId !== environmentId ? origin.environmentId : null;
+    yield* sql`INSERT INTO openclaw_thread_origins(thread_id,environment_id,agent_id,session_key,updated_at)
+      VALUES(${threadId},${originEnvironmentId},${origin.agentId.trim()},${origin.sessionKey.trim()},${now})
       ON CONFLICT(thread_id) DO UPDATE SET
+        environment_id=excluded.environment_id,
         agent_id=excluded.agent_id,
         session_key=excluded.session_key,
         updated_at=excluded.updated_at`;
@@ -157,14 +166,17 @@ export const makeThreadNotifications = Effect.gen(function* () {
 
   const getOrigin = Effect.fn("OpenClawThreadNotifications.getOrigin")(function* (
     threadId: ThreadId,
-  ): Effect.fn.Return<OpenClawBotOrigin | null, never, never> {
+  ): Effect.fn.Return<OpenClawStoredThreadOrigin | null, never, never> {
     const [row] = yield* sql<OriginRow>`
-      SELECT thread_id,agent_id,session_key,updated_at
+      SELECT thread_id,environment_id,agent_id,session_key,updated_at
       FROM openclaw_thread_origins
       WHERE thread_id=${threadId}`.pipe(Effect.orElseSucceed(() => [] as OriginRow[]));
     if (!row) return null;
     const candidate = { agentId: row.agent_id, sessionKey: row.session_key };
-    return isRecordableBotOrigin(candidate) ? candidate : null;
+    if (!isRecordableBotOrigin(candidate)) return null;
+    return row.environment_id && row.environment_id !== environmentId
+      ? { ...candidate, environmentId: EnvironmentId.make(row.environment_id) }
+      : candidate;
   });
 
   const notify = Effect.fn("OpenClawThreadNotifications.notify")(function* (
@@ -173,10 +185,16 @@ export const makeThreadNotifications = Effect.gen(function* () {
   ) {
     const body = input.message.trim();
     if (!body) return yield* new OpenClawError({ reason: "invalid" });
-    const thread = yield* threads
-      .getThreadShell(input.sourceThreadId)
-      .pipe(Effect.mapError(() => new OpenClawError({ reason: "unavailable" })));
-    if (!thread || thread.deletedAt) return yield* new OpenClawError({ reason: "missing" });
+    const sourceEnvironmentId = input.sourceEnvironmentId ?? environmentId;
+    const isRemoteSource = sourceEnvironmentId !== environmentId;
+    let threadTitle: string | null = input.sourceThreadTitle?.trim() || null;
+    if (!isRemoteSource) {
+      const thread = yield* threads
+        .getThreadShell(input.sourceThreadId)
+        .pipe(Effect.mapError(() => new OpenClawError({ reason: "unavailable" })));
+      if (!thread || thread.deletedAt) return yield* new OpenClawError({ reason: "missing" });
+      threadTitle = thread.title;
+    }
     const explicitSessionKey = input.sessionKey?.trim() || undefined;
     if (explicitSessionKey && isOpenClawCollaborationGroupKey(explicitSessionKey))
       return yield* new OpenClawError({ reason: "invalid" });
@@ -185,13 +203,19 @@ export const makeThreadNotifications = Effect.gen(function* () {
     let targetAgentId = input.agentId?.trim() || undefined;
     let targetSessionKey = explicitSessionKey;
     if (!targetAgentId && !targetSessionKey) {
-      const origin = yield* getOrigin(input.sourceThreadId);
-      if (!origin) return yield* new OpenClawError({ reason: "missing" });
-      targetAgentId = origin.agentId;
-      targetSessionKey = origin.sessionKey;
+      const origin = isRemoteSource ? null : yield* getOrigin(input.sourceThreadId);
+      if (origin && (!origin.environmentId || origin.environmentId === environmentId)) {
+        targetAgentId = origin.agentId;
+        targetSessionKey = origin.sessionKey;
+      } else {
+        const defaultAgent = roster.find((entry) => entry.id === "main") ?? roster[0];
+        if (!defaultAgent) return yield* new OpenClawError({ reason: "missing" });
+        targetAgentId = defaultAgent.id;
+        targetSessionKey = defaultAgent.mainSessionKey;
+      }
     } else if (!targetAgentId && targetSessionKey) {
       targetAgentId = inferredAgentId(targetSessionKey);
-      if (!targetAgentId) {
+      if (!targetAgentId && !isRemoteSource) {
         const origin = yield* getOrigin(input.sourceThreadId);
         if (origin?.sessionKey === targetSessionKey) targetAgentId = origin.agentId;
       }
@@ -205,8 +229,13 @@ export const makeThreadNotifications = Effect.gen(function* () {
       return yield* new OpenClawError({ reason: "invalid" });
 
     const bindingId = active.gateway.binding.id;
-    const requestId = input.requestId?.trim() || NodeCrypto.randomUUID();
-    const material = notificationIdentity([bindingId, input.sourceThreadId, requestId]);
+    const rawRequestId = input.requestId?.trim() || NodeCrypto.randomUUID();
+    const storedRequestId = isRemoteSource
+      ? `${sourceEnvironmentId}:${rawRequestId}`
+      : rawRequestId;
+    const material = isRemoteSource
+      ? notificationIdentity([bindingId, sourceEnvironmentId, input.sourceThreadId, rawRequestId])
+      : notificationIdentity([bindingId, input.sourceThreadId, rawRequestId]);
     const id = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(material)));
 
     return yield* locks.withLock(
@@ -215,7 +244,9 @@ export const makeThreadNotifications = Effect.gen(function* () {
         const [prior] = yield* sql<NotificationRow>`
           SELECT * FROM openclaw_thread_notifications WHERE id=${id}`;
         if (prior) {
+          const priorSourceEnv = prior.source_environment_id ?? environmentId;
           if (
+            priorSourceEnv !== sourceEnvironmentId ||
             prior.agent_id !== agent.id ||
             prior.session_key !== sessionKey ||
             prior.body !== body ||
@@ -268,13 +299,14 @@ export const makeThreadNotifications = Effect.gen(function* () {
           formatThreadNotificationMessage({
             message: body,
             status: input.status,
-            threadTitle: thread.title,
+            threadTitle,
             threadId: input.sourceThreadId,
-            environmentId,
+            environmentId: sourceEnvironmentId,
           });
         const now = yield* Clock.currentTimeMillis;
-        yield* sql`INSERT INTO openclaw_thread_notifications(id,binding_id,agent_id,session_key,source_thread_id,request_id,status,body,message,session_id,run_id,created_at)
-          VALUES(${id},${bindingId},${agent.id},${sessionKey},${input.sourceThreadId},${requestId},${input.status},${body},${formattedMessage},${sessionId},NULL,${now})
+        const storedSourceEnv = isRemoteSource ? sourceEnvironmentId : null;
+        yield* sql`INSERT INTO openclaw_thread_notifications(id,binding_id,agent_id,session_key,source_environment_id,source_thread_id,source_thread_title,request_id,status,body,message,session_id,run_id,created_at)
+          VALUES(${id},${bindingId},${agent.id},${sessionKey},${storedSourceEnv},${input.sourceThreadId},${threadTitle},${storedRequestId},${input.status},${body},${formattedMessage},${sessionId},NULL,${now})
           ON CONFLICT(binding_id,source_thread_id,request_id) DO NOTHING`;
 
         const sent = yield* remote(() =>
@@ -327,10 +359,17 @@ export const makeThreadNotifications = Effect.gen(function* () {
     const rows = yield* sql<
       Pick<
         NotificationRow,
-        "source_thread_id" | "status" | "body" | "message" | "run_id" | "session_id"
+        | "source_environment_id"
+        | "source_thread_id"
+        | "source_thread_title"
+        | "status"
+        | "body"
+        | "message"
+        | "run_id"
+        | "session_id"
       >
     >`
-      SELECT source_thread_id,status,body,message,run_id,session_id
+      SELECT source_environment_id,source_thread_id,source_thread_title,status,body,message,run_id,session_id
       FROM openclaw_thread_notifications
       WHERE binding_id=${input.bindingId}
         AND agent_id=${input.agentId}
@@ -341,11 +380,15 @@ export const makeThreadNotifications = Effect.gen(function* () {
       ? rows.filter((row) => !row.session_id || row.session_id === chat.sessionId)
       : rows;
     if (!scopedRows.length) return chat;
-    const titles = new Map<ThreadId, string | null>();
+    const localTitles = new Map<ThreadId, string | null>();
     for (const row of scopedRows) {
-      if (titles.has(row.source_thread_id)) continue;
+      if (row.source_environment_id && row.source_environment_id !== environmentId) continue;
+      if (localTitles.has(row.source_thread_id)) continue;
       const thread = yield* threads.getThreadShell(row.source_thread_id);
-      titles.set(row.source_thread_id, thread && !thread.deletedAt ? thread.title : null);
+      localTitles.set(
+        row.source_thread_id,
+        thread && !thread.deletedAt ? thread.title : (row.source_thread_title ?? null),
+      );
     }
     const messages = chat.messages.map((message): OpenClawChatMessage => {
       const body = bodies.get(message.id);
@@ -360,7 +403,14 @@ export const makeThreadNotifications = Effect.gen(function* () {
       if (!row) return message;
       const status = decodeStatus(row.status);
       if (status._tag === "None") return message;
-      const title = titles.get(row.source_thread_id) ?? null;
+      const sourceEnv =
+        row.source_environment_id && row.source_environment_id !== environmentId
+          ? EnvironmentId.make(row.source_environment_id)
+          : environmentId;
+      const title =
+        sourceEnv === environmentId
+          ? (localTitles.get(row.source_thread_id) ?? row.source_thread_title ?? null)
+          : (row.source_thread_title ?? null);
       const sender = title || row.source_thread_id;
       return {
         ...message,
@@ -371,7 +421,7 @@ export const makeThreadNotifications = Effect.gen(function* () {
           status: status.value,
           sender,
           thread: {
-            environmentId,
+            environmentId: sourceEnv,
             threadId: row.source_thread_id,
             title,
           },

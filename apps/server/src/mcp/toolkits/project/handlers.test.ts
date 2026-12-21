@@ -49,12 +49,14 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { OpenClawRuntime, type ProjectOpenClaw } from "../bots/tools.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly linked?: boolean;
+  readonly linkEnvironmentId?: EnvironmentId;
   readonly defaultRuntimeMode?: RuntimeMode;
   readonly newWorktreesStartFromOrigin?: boolean;
   readonly defaultThreadEnvMode?: "local" | "worktree";
@@ -129,6 +131,9 @@ const clientLaunchHarness = (input: {
               label: "Claude Code",
               access: input.runtimeModeCeiling,
               ...(input.linked ? { linked: true } : {}),
+              ...(input.linkEnvironmentId === undefined
+                ? {}
+                : { environmentId: input.linkEnvironmentId }),
               hostedAppUrl: input.hostedAppUrl,
             }
           : undefined,
@@ -1617,5 +1622,69 @@ it.effect(
         code: "invalid_request",
         message: "iconImagePath must be an absolute path.",
       });
+    }),
+);
+
+it.effect(
+  "records cross-device OpenClaw botOrigin for full-access linked launches and ignores fenced links",
+  () =>
+    Effect.gen(function* () {
+      const recorded: Array<{ threadId: ThreadId; origin: unknown }> = [];
+      const openClaw = Layer.succeed(OpenClawRuntime, {
+        recordThreadOrigin: (threadId: ThreadId, origin: unknown) =>
+          Effect.sync(() => {
+            recorded.push({ threadId, origin });
+            return true;
+          }),
+      } as unknown as ProjectOpenClaw);
+      const botOrigin = {
+        agentId: "main",
+        sessionKey: `agent:main:t3-chat-${"a".repeat(64)}`,
+      };
+      const gatewayEnv = EnvironmentId.make("env-gateway-mac");
+
+      const runLaunch = (
+        runtimeModeCeiling: RuntimeMode,
+        linked: boolean,
+        linkEnvironmentId?: EnvironmentId,
+      ) =>
+        Effect.gen(function* () {
+          const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+          const harness = clientLaunchHarness({
+            runtimeModeCeiling,
+            linked,
+            ...(linkEnvironmentId === undefined ? {} : { linkEnvironmentId }),
+            launched,
+          });
+          const dependencies = Layer.mergeAll(harness.dependencies, openClaw);
+          const toolkit = yield* ProjectToolkit.pipe(
+            Effect.provide(
+              McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+                Layer.provide(dependencies),
+              ),
+            ),
+          );
+          const res = yield* toolkit
+            .handle("bottega_thread_launch", {
+              projectId: harness.projectId,
+              title: "Remote job",
+              message: "Run on Windows",
+              botOrigin,
+            })
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+          return { result: res.at(-1)?.result, launched };
+        });
+
+      const fullAccessPeer = yield* runLaunch("full-access", true, gatewayEnv);
+      expect(recorded).toEqual([
+        {
+          threadId: fullAccessPeer.launched[0]!.threadId,
+          origin: { ...botOrigin, environmentId: gatewayEnv },
+        },
+      ]);
+
+      // Fenced peer links (< full-access) cannot record OpenClaw origins.
+      yield* runLaunch("auto", true, gatewayEnv);
+      expect(recorded).toHaveLength(1);
     }),
 );
