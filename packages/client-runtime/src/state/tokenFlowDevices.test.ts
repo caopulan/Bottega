@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   TokenFlowCommand,
+  type TokenFlowReport,
   type TokenFlowResult,
   type TokenFlowStatus,
 } from "@renaissancemind/contracts";
@@ -10,9 +11,13 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 import {
   linkTokenFlowDevices,
+  planTokenFlowPrimaryRequests,
+  planTokenFlowSecondaryRequests,
+  resolveUnifiedTokenFlow,
   tokenFlowDeviceKey,
   tokenFlowEnrollment,
-} from "./tokenFlowDevices.ts";
+  type TokenFlowEnvironmentEntry,
+} from "./tokenFlow.ts";
 
 const id = "btg_" + "m".repeat(22);
 const manager = { id, label: "Account", expiresAt: "2100-01-01T00:00:00Z" };
@@ -117,5 +122,334 @@ describe("Token Flow device selection", () => {
         requests: Array(33).fill(request),
       }),
     ).toBe(false);
+  });
+});
+
+function makeEntry(
+  environmentId: EnvironmentId,
+  status: Partial<TokenFlowStatus> | null,
+  overrides: Partial<TokenFlowEnvironmentEntry> = {},
+): TokenFlowEnvironmentEntry {
+  return {
+    environmentId,
+    label: environmentId,
+    isConnected: true,
+    canReadDiagnostics: true,
+    canReadLocalDetails: true,
+    supported: true,
+    canManage: true,
+    error: null,
+    status: status ? { ...session, enabled: true, compatible: true, ...status } : null,
+    statusPending: false,
+    statusError: null,
+    ...overrides,
+  };
+}
+
+function makeReport(overrides: Partial<TokenFlowReport> = {}): TokenFlowReport {
+  return {
+    tokens: 1000,
+    cached: 200,
+    output: 100,
+    cost: 0.5,
+    unpriced: false,
+    rows: [
+      {
+        name: "gpt-5.4",
+        detail: "codex",
+        tokens: 1000,
+        cached: 200,
+        output: 100,
+        cost: 0.5,
+        unpriced: false,
+      },
+    ],
+    count: 1,
+    devices: [
+      {
+        name: "Mac",
+        detail: null,
+        deviceId: "dev_mac",
+        tokens: 1000,
+        cached: 200,
+        output: 100,
+        cost: 0.5,
+        unpriced: false,
+      },
+    ],
+    trend: [{ date: "2026-12-23", tokens: 1000, cost: 0.5 }],
+    dashboard: {
+      from: "2026-12-23",
+      to: "2026-12-23",
+      input: 900,
+      output: 100,
+      reasoning: 20,
+      agents: [{ name: "codex", tokens: 1000, cost: 0.5, unpriced: 0 }],
+      models: [{ name: "codex / gpt-5.4", tokens: 1000, cost: 0.5, unpriced: 0 }],
+      devices: [{ name: "Mac", tokens: 1000, cost: 0.5, unpriced: 0 }],
+      deviceCount: 1,
+      history: [],
+    },
+    timeZone: "Asia/Shanghai",
+    updatedAt: "2026-12-23T00:00:00Z",
+    stale: false,
+    skippedLogs: 0,
+    ...overrides,
+  };
+}
+
+describe("Unified Token Flow multi-device aggregation", () => {
+  it("counts a shared cloud account once across linked environments, merges unlinked local devices, and supports device filtering", () => {
+    const serverUrl = "https://tokenflow.renaissancemind.ai";
+    const entries = [
+      makeEntry(host, {
+        account: "device",
+        deviceId: "dev_mac",
+        deviceName: "Mac",
+        serverUrl,
+      }),
+      makeEntry(linux, {
+        account: "device",
+        deviceId: "dev_ubuntu",
+        deviceName: "Ubuntu",
+        serverUrl,
+      }),
+      makeEntry(win, {
+        account: "local",
+        deviceName: "Windows",
+      }),
+    ];
+    const primary = planTokenFlowPrimaryRequests(entries, 30);
+    expect(primary).toEqual([
+      { environmentId: host, input: { view: "cloud", days: 30, offset: 0 } },
+    ]);
+
+    const cloudReport = makeReport({
+      accountId: `${serverUrl}\0usr_1`,
+      accountDevices: [
+        { id: "dev_mac", name: "Mac", lastSyncAt: "2026-12-23T00:00:00Z" },
+        { id: "dev_ubuntu", name: "Ubuntu", lastSyncAt: "2026-12-23T00:00:00Z" },
+        { id: "dev_cloud_only", name: "Cloud Laptop", lastSyncAt: null },
+      ],
+      tokens: 1500,
+      cost: 0.75,
+      devices: [
+        {
+          name: "Mac",
+          detail: null,
+          deviceId: "dev_mac",
+          tokens: 1000,
+          cached: 200,
+          output: 100,
+          cost: 0.5,
+          unpriced: false,
+        },
+        {
+          name: "Ubuntu",
+          detail: null,
+          deviceId: "dev_ubuntu",
+          tokens: 500,
+          cached: 100,
+          output: 50,
+          cost: 0.25,
+          unpriced: false,
+        },
+      ],
+      dashboard: {
+        from: "2026-12-23",
+        to: "2026-12-23",
+        input: 1350,
+        output: 150,
+        reasoning: 30,
+        agents: [{ name: "codex", tokens: 1500, cost: 0.75, unpriced: 0 }],
+        models: [{ name: "codex / gpt-5.4", tokens: 1500, cost: 0.75, unpriced: 0 }],
+        devices: [
+          { name: "Mac", tokens: 1000, cost: 0.5, unpriced: 0 },
+          { name: "Ubuntu", tokens: 500, cost: 0.25, unpriced: 0 },
+        ],
+        deviceCount: 2,
+        history: [],
+      },
+    });
+    const baseReports = [
+      {
+        environmentId: host,
+        input: { view: "cloud" as const, days: 30 as const, offset: 0 },
+        data: cloudReport,
+        isPending: false,
+        error: null,
+      },
+    ];
+    // Ubuntu's deviceId is already listed in Mac's accountDevices, so no redundant cloud request is sent.
+    expect(planTokenFlowSecondaryRequests(entries, 30, baseReports)).toEqual([]);
+
+    const localWindowsReport = makeReport({
+      tokens: 400,
+      cached: 80,
+      output: 40,
+      cost: 0.2,
+      devices: [
+        {
+          name: "Computer",
+          detail: null,
+          tokens: 400,
+          cached: 80,
+          output: 40,
+          cost: 0.2,
+          unpriced: false,
+        },
+      ],
+      trend: [{ date: "2026-12-23", tokens: 400, cost: 0.2 }],
+      dashboard: {
+        from: "2026-12-23",
+        to: "2026-12-23",
+        input: 360,
+        output: 40,
+        reasoning: 10,
+        agents: [{ name: "claude", tokens: 400, cost: 0.2, unpriced: 0 }],
+        models: [{ name: "claude / opus-4.7", tokens: 400, cost: 0.2, unpriced: 0 }],
+        devices: [{ name: "Computer", tokens: 400, cost: 0.2, unpriced: 0 }],
+        deviceCount: 1,
+        history: [],
+      },
+    });
+
+    const unified = resolveUnifiedTokenFlow({
+      entries,
+      days: 30,
+      selection: { view: "overview", offset: 0 },
+      selectedDeviceKey: null,
+      baseReports,
+      viewReports: [
+        {
+          environmentId: host,
+          input: { view: "cloud", days: 30, offset: 0, limit: 25 },
+          data: cloudReport,
+          isPending: false,
+          error: null,
+        },
+        {
+          environmentId: win,
+          input: { view: "local", days: 30, offset: 0, limit: 25 },
+          data: localWindowsReport,
+          isPending: false,
+          error: null,
+        },
+      ],
+    });
+
+    expect(unified.deviceOptions.map((d) => d.label)).toEqual([
+      "Mac",
+      "Ubuntu",
+      "Cloud Laptop",
+      "Windows",
+    ]);
+    expect(unified.report?.tokens).toBe(1900);
+    expect(unified.report?.cost).toBe(0.95);
+    expect(unified.report?.dashboard?.deviceCount).toBe(3);
+    expect(unified.report?.devices.map((d) => d.name)).toEqual(["Mac", "Ubuntu", "Windows"]);
+    expect(unified.syncEnvironmentIds).toEqual([host, linux, win]);
+
+    // Filter to a cloud-only device not connected to Bottega
+    const cloudLaptopOption = unified.deviceOptions.find((d) => d.label === "Cloud Laptop")!;
+    const filteredCloud = resolveUnifiedTokenFlow({
+      entries,
+      days: 30,
+      selection: { view: "overview", offset: 0 },
+      selectedDeviceKey: cloudLaptopOption.key,
+      baseReports,
+      viewReports: [],
+    });
+    expect(filteredCloud.requests).toEqual([
+      {
+        environmentId: host,
+        input: { view: "cloud", days: 30, offset: 0, deviceId: "dev_cloud_only" },
+      },
+    ]);
+    expect(filteredCloud.hasLocalDetails).toBe(false);
+    expect(filteredCloud.syncEnvironmentIds).toEqual([]);
+
+    // Merge Codex projects across connected devices and scope project drill-down
+    const projectsUnified = resolveUnifiedTokenFlow({
+      entries: [entries[0]!, entries[1]!],
+      days: 30,
+      selection: { view: "projects", offset: 0 },
+      selectedDeviceKey: null,
+      baseReports,
+      viewReports: [
+        {
+          environmentId: host,
+          input: { view: "projects", days: 30, offset: 0, limit: 25 },
+          data: makeReport({
+            tokens: 600,
+            cost: 0.3,
+            rows: [
+              {
+                name: "Bottega",
+                detail: "/Users/me/bottega",
+                project: "id:bottega",
+                sessionCount: 2,
+                tokens: 600,
+                cached: 100,
+                output: 50,
+                cost: 0.3,
+                unpriced: false,
+              },
+            ],
+            count: 1,
+          }),
+          isPending: false,
+          error: null,
+        },
+        {
+          environmentId: linux,
+          input: { view: "projects", days: 30, offset: 0, limit: 25 },
+          data: makeReport({
+            tokens: 900,
+            cost: 0.45,
+            rows: [
+              {
+                name: "Server",
+                detail: "/srv/server",
+                project: "id:server",
+                sessionCount: 3,
+                tokens: 900,
+                cached: 200,
+                output: 80,
+                cost: 0.45,
+                unpriced: false,
+              },
+            ],
+            count: 1,
+          }),
+          isPending: false,
+          error: null,
+        },
+      ],
+    });
+    expect(projectsUnified.report?.tokens).toBe(1500);
+    expect(projectsUnified.report?.rows.map((r) => [r.name, r.detail])).toEqual([
+      ["Server", "Ubuntu · /srv/server"],
+      ["Bottega", "Mac · /Users/me/bottega"],
+    ]);
+    const drilled = resolveUnifiedTokenFlow({
+      entries: [entries[0]!, entries[1]!],
+      days: 30,
+      selection: {
+        view: "sessions",
+        offset: 0,
+        project: projectsUnified.report!.rows[0]!.project!,
+        projectName: "Server",
+      },
+      selectedDeviceKey: null,
+      baseReports,
+      viewReports: [],
+    });
+    expect(drilled.requests).toEqual([
+      {
+        environmentId: linux,
+        input: { view: "sessions", days: 30, offset: 0, project: "id:server" },
+      },
+    ]);
   });
 });

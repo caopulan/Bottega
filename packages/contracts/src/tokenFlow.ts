@@ -7,7 +7,9 @@ export const TokenFlowStatus = Schema.Struct({
   version: Schema.NullOr(Schema.String),
   compatible: Schema.Boolean,
   account: Schema.Literals(["local", "device", "api"]),
+  deviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   deviceName: Schema.NullOr(Schema.String),
+  serverUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
   paused: Schema.Boolean,
   running: Schema.Boolean,
   failed: Schema.Boolean,
@@ -67,9 +69,18 @@ export const TokenFlowReportInput = Schema.Struct({
   view: Schema.Literals(["local", "cloud", "projects", "sessions"]),
   days: Schema.Literals([1, 7, 30, 90]),
   offset: NonNegativeInt,
+  limit: Schema.optionalKey(NonNegativeInt.check(Schema.isLessThanOrEqualTo(500))),
   project: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+  deviceId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
 });
 export type TokenFlowReportInput = typeof TokenFlowReportInput.Type;
+
+export const TokenFlowAccountDevice = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  lastSyncAt: Schema.NullOr(Schema.String),
+});
+export type TokenFlowAccountDevice = typeof TokenFlowAccountDevice.Type;
 
 const figures = {
   tokens: NonNegativeInt,
@@ -82,6 +93,7 @@ const TokenFlowRow = Schema.Struct({
   ...figures,
   name: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(Schema.String),
+  deviceId: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
   sessionCount: Schema.optionalKey(NonNegativeInt),
   sessionId: Schema.optionalKey(Schema.String),
@@ -116,6 +128,8 @@ const Dashboard = Schema.Struct({
 
 export const TokenFlowReport = Schema.Struct({
   ...figures,
+  accountId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  accountDevices: Schema.optionalKey(Schema.Array(TokenFlowAccountDevice)),
   dashboard: Schema.optionalKey(Dashboard),
   rows: Schema.Array(TokenFlowRow),
   count: NonNegativeInt,

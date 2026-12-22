@@ -1,5 +1,5 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { TokenFlowPanel } from "./TokenFlowPanel";
+import { TokenFlowPanel, useUnifiedTokenFlow } from "./TokenFlowPanel";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import {
@@ -170,7 +170,9 @@ function UsageScreen(props: {
   const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(() =>
-      props.environmentId ? new Set([props.environmentId]) : null,
+      props.environmentId && initialUsageView(props.tabParam) !== "tokenFlow"
+        ? new Set([props.environmentId])
+        : null,
     );
   const [hiddenProviders, setHiddenProviders] = useState<ReadonlySet<UsageProviderKind>>(
     () => new Set(),
@@ -182,6 +184,16 @@ function UsageScreen(props: {
     tokenFlow || view === "limits" ? undefined : hiddenProviders,
   );
   const isFocused = useIsFocused();
+  const tokenFlowDays = windowDays === 1 || windowDays === 7 || windowDays === 90 ? windowDays : 30;
+  const tokenFlowState = useUnifiedTokenFlow({
+    environments,
+    days: tokenFlowDays,
+    enabled: tokenFlow && !headerOnly && isFocused,
+    initialMachine:
+      props.environmentId && initialUsageView(props.tabParam) === "tokenFlow"
+        ? props.environmentId
+        : undefined,
+  });
   const limits = useRefreshLimits(
     selectedEnvironmentIds,
     isFocused && view === "limits" && !headerOnly,
@@ -302,15 +314,45 @@ function UsageScreen(props: {
     ],
   };
 
+  const tokenFlowDeviceMenu = {
+    title: gt("Filter devices"),
+    icon:
+      tokenFlowState.selectedDevice === null
+        ? ("line.3.horizontal.decrease" as const)
+        : ("line.3.horizontal.decrease.circle.fill" as const),
+    items: [
+      {
+        id: "all-devices",
+        title: gt("All devices"),
+        selected: tokenFlowState.selectedDevice === null,
+        onPress: () => tokenFlowState.selectDevice(null),
+      },
+      ...tokenFlowState.deviceOptions.map((device) => ({
+        id: device.key,
+        title: device.label,
+        subtitle: device.statusText ?? "",
+        selected: tokenFlowState.selectedDevice?.key === device.key,
+        onPress: () =>
+          tokenFlowState.selectDevice(
+            tokenFlowState.selectedDevice?.key === device.key ? null : device.key,
+          ),
+      })),
+    ],
+  };
+
   return (
     <SettingsScreen
       title={gt("Usage", { $context: "screen title" })}
       menus={
-        showEnvironmentFilter
-          ? showingLimits || tokenFlow
-            ? [environmentMenu]
-            : [environmentMenu, providerMenu]
-          : undefined
+        tokenFlow
+          ? tokenFlowState.deviceOptions.length > 0 || tokenFlowState.selectedDevice !== null
+            ? [tokenFlowDeviceMenu]
+            : undefined
+          : showEnvironmentFilter
+            ? showingLimits
+              ? [environmentMenu]
+              : [environmentMenu, providerMenu]
+            : undefined
       }
       workspaceRoot={props.workspace}
     >
@@ -323,10 +365,26 @@ function UsageScreen(props: {
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           refreshControl={
-            showingLimits || canReadDiagnostics ? (
+            (
+              tokenFlow
+                ? tokenFlowState.activeEntries.length > 0
+                : showingLimits || canReadDiagnostics
+            ) ? (
               <RefreshControl
-                refreshing={showingLimits ? limits.refreshing : refreshingUsage}
-                onRefresh={showingLimits ? () => void limits.refresh() : refreshWindow}
+                refreshing={
+                  tokenFlow
+                    ? tokenFlowState.isRefreshing || tokenFlowState.isSyncing
+                    : showingLimits
+                      ? limits.refreshing
+                      : refreshingUsage
+                }
+                onRefresh={
+                  tokenFlow
+                    ? () => void tokenFlowState.refresh()
+                    : showingLimits
+                      ? () => void limits.refresh()
+                      : refreshWindow
+                }
               />
             ) : undefined
           }
@@ -377,23 +435,7 @@ function UsageScreen(props: {
                       size="compact"
                     />
                   )}
-                  {!selectedEnvironments.length && (
-                    <Text className="text-foreground-muted">
-                      {gt("Select an environment to see usage.")}
-                    </Text>
-                  )}
-                  {isFocused &&
-                    selectedEnvironments.map((environment) => (
-                      <TokenFlowPanel
-                        key={environment.environmentId}
-                        environment={environment}
-                        days={
-                          windowDays === 1 || windowDays === 7 || windowDays === 90
-                            ? windowDays
-                            : 30
-                        }
-                      />
-                    ))}
+                  {isFocused && <TokenFlowPanel state={tokenFlowState} />}
                 </>
               ) : showingLimits ? (
                 <UsageLimitsSection

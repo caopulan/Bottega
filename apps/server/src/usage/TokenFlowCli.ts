@@ -15,6 +15,7 @@ export const defaultServer = "https://tokenflow.renaissancemind.ai";
 const State = Schema.Struct({
   config: Schema.NullOr(
     Schema.Struct({
+      deviceId: Schema.optionalKey(Schema.String),
       deviceName: Schema.optionalKey(Schema.String),
       deviceToken: Schema.optionalKey(Schema.String),
       apiToken: Schema.optionalKey(Schema.String),

@@ -1,6 +1,7 @@
 import {
   TOKEN_FLOW_PAGE_SIZE,
   TokenFlowError,
+  type TokenFlowAccountDevice,
   type TokenFlowReport,
   type TokenFlowReportInput,
   type TokenFlowRow,
@@ -33,7 +34,27 @@ const amounts = {
 const Summary = Schema.Struct({
   totals: Schema.Struct(amounts),
   models: Schema.Array(Schema.Struct({ agent: Schema.String, model: Schema.String, ...amounts })),
-  devices: Schema.Array(Schema.Struct({ device_name: Schema.String, ...amounts })),
+  devices: Schema.Array(
+    Schema.Struct({
+      device_id: Schema.optionalKey(Schema.String),
+      device_name: Schema.String,
+      last_sync_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      ...amounts,
+    }),
+  ),
+});
+const AccountMe = Schema.Struct({
+  authenticated: Schema.Literal(true),
+  user: Schema.Struct({ id: Schema.NonEmptyString }),
+});
+const AccountDevices = Schema.Struct({
+  devices: Schema.Array(
+    Schema.Struct({
+      id: Schema.NonEmptyString,
+      name: Schema.String,
+      last_sync_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
 });
 const Trend = Schema.Struct({
   days: Schema.Array(
@@ -190,12 +211,13 @@ function page(snapshot: Snapshot, input: TokenFlowReportInput, stale: boolean): 
     : input.view === "projects"
       ? (projects ?? [])
       : report.rows;
+  const size = input.limit ?? TOKEN_FLOW_PAGE_SIZE;
   return {
     ...report,
     ...(filtered ? sum(rows) : {}),
     count: rows.length,
     stale,
-    rows: rows.slice(input.offset, input.offset + TOKEN_FLOW_PAGE_SIZE),
+    rows: rows.slice(input.offset, input.offset + size),
   };
 }
 
@@ -222,15 +244,24 @@ const make = Effect.gen(function* () {
   const cache = new Map<string, Cached>();
   const lock = yield* Semaphore.make(1);
   let account: string | undefined;
+  let accountMeta:
+    | {
+        at: number;
+        accountId: string | null;
+        accountDevices: readonly TokenFlowAccountDevice[] | null;
+      }
+    | undefined;
   let generation = 0;
   const clear = Effect.sync(() => {
     generation++;
     cache.clear();
     account = undefined;
+    accountMeta = undefined;
   });
 
   const expire = Effect.sync(() => {
     for (const cached of cache.values()) cached.at = Number.NEGATIVE_INFINITY;
+    if (accountMeta) accountMeta.at = Number.NEGATIVE_INFINITY;
   });
 
   const sessions = Effect.fn("TokenFlowReports.sessions")(function* (from: string, to: string) {
@@ -324,6 +355,7 @@ const make = Effect.gen(function* () {
     from: string,
     to: string,
     now: number,
+    deviceId: string | undefined,
   ) {
     const server = TokenFlowCli.tokenFlowServer(state);
     const bearer = state.config?.apiToken || state.config?.deviceToken;
@@ -332,32 +364,83 @@ const make = Effect.gen(function* () {
         "/api/usage/" +
         endpoint +
         "?" +
-        new URLSearchParams({ from: start, to, time_zone: timeZone }).toString();
+        new URLSearchParams({
+          from: start,
+          to,
+          time_zone: timeZone,
+          ...(deviceId ? { device_id: deviceId } : {}),
+        }).toString();
       if (!cloud) return cli.invoke("dashboard", { path: url });
       return server && bearer
         ? cli.request(server, url, { bearer })
         : Effect.fail(new TokenFlowError({ stage: "account" }));
     };
+    const readMeta = cloud && server && bearer && (!accountMeta || now - accountMeta.at >= 300_000);
     const year = DateTime.formatIsoDate(DateTime.subtract(DateTime.makeUnsafe(to), { days: 364 }));
-    const [data, trend, rhythm] = yield* Effect.all(
+    const [data, trend, rhythm, meResult, devicesResult] = yield* Effect.all(
       [
         read("summary").pipe(Effect.flatMap(Schema.decodeUnknownEffect(Summary))),
         read("heatmap", year).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Trend))),
         read("hourly").pipe(Effect.flatMap(Schema.decodeUnknownEffect(Hourly)), Effect.result),
+        readMeta
+          ? cli
+              .request(server, "/api/me", { bearer })
+              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(AccountMe)), Effect.result)
+          : Effect.succeed(undefined),
+        readMeta
+          ? cli
+              .request(server, "/api/devices", { bearer })
+              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(AccountDevices)), Effect.result)
+          : Effect.succeed(undefined),
       ],
-      { concurrency: 3 },
+      { concurrency: 5 },
     );
-    // Older Token Flow servers may lack the hourly endpoint. Never swallow an account revocation.
-    if (
-      rhythm._tag === "Failure" &&
-      TokenFlowCli.isTokenFlowError(rhythm.failure) &&
-      rhythm.failure.stage === "account"
-    ) {
-      return yield* rhythm.failure;
+    // Older Token Flow servers may lack optional endpoints. Never swallow an account revocation.
+    for (const optional of [rhythm, meResult, devicesResult]) {
+      if (
+        optional &&
+        optional._tag === "Failure" &&
+        TokenFlowCli.isTokenFlowError(optional.failure) &&
+        optional.failure.stage === "account"
+      ) {
+        return yield* optional.failure;
+      }
+    }
+    if (readMeta && server) {
+      const accountId =
+        meResult && meResult._tag === "Success" ? `${server}\0${meResult.success.user.id}` : null;
+      const accountDevices =
+        accountId !== null && devicesResult && devicesResult._tag === "Success"
+          ? devicesResult.success.devices.map((device) => ({
+              id: device.id,
+              name: device.name,
+              lastSyncAt: device.last_sync_at ?? null,
+            }))
+          : null;
+      accountMeta = { at: now, accountId, accountDevices };
+    }
+    const knownDevices = new Map<string, TokenFlowAccountDevice>();
+    if (cloud) {
+      for (const device of accountMeta?.accountDevices ?? []) {
+        knownDevices.set(device.id, device);
+      }
+      for (const row of data.devices) {
+        if (row.device_id && !knownDevices.has(row.device_id)) {
+          knownDevices.set(row.device_id, {
+            id: row.device_id,
+            name: row.device_name,
+            lastSyncAt: row.last_sync_at ?? null,
+          });
+        }
+      }
     }
     const hourly = rhythm._tag === "Success" ? rhythm.success : undefined;
     return {
       ...figures(data.totals),
+      ...(cloud && accountMeta?.accountId ? { accountId: accountMeta.accountId } : {}),
+      ...(cloud && (accountMeta?.accountDevices !== null || knownDevices.size > 0)
+        ? { accountDevices: [...knownDevices.values()] }
+        : {}),
       timeZone,
       skippedLogs: 0,
       updatedAt:
@@ -366,7 +449,13 @@ const make = Effect.gen(function* () {
         .map((row) => ({ name: row.model, detail: row.agent, ...figures(row) }))
         .sort(byUsage),
       devices: data.devices
-        .map((row) => ({ name: row.device_name, detail: null, ...figures(row) }))
+        .map((row) => ({
+          name: row.device_name,
+          detail: null,
+          ...(row.device_id ? { deviceId: row.device_id } : {}),
+          ...(row.last_sync_at ? { lastUsedAt: row.last_sync_at } : {}),
+          ...figures(row),
+        }))
         .sort(byUsage)
         .slice(0, TOKEN_FLOW_PAGE_SIZE),
       dashboard: {
@@ -416,13 +505,14 @@ const make = Effect.gen(function* () {
     );
     const detail = input.view === "projects" || input.view === "sessions";
     const cloud = input.view === "cloud";
-    const key = [detail ? "codex" : input.view, from, to].join(":");
+    const deviceFilter = detail ? undefined : input.deviceId;
+    const key = [detail ? "codex" : input.view, from, to, deviceFilter ?? ""].join(":");
     const previous = cache.get(key);
     const revision = generation;
     if (previous && now - previous.at < 60_000) return page(previous.value, input, false);
     const result = detail
       ? yield* Effect.result(sessions(from, to))
-      : yield* Effect.result(overview(state, cloud, from, to, now));
+      : yield* Effect.result(overview(state, cloud, from, to, now, deviceFilter));
     if (revision !== generation) return yield* new TokenFlowError({ stage: "report" });
     if (result._tag === "Failure") {
       if (
@@ -437,7 +527,7 @@ const make = Effect.gen(function* () {
       return yield* new TokenFlowError({ stage: cloud ? "account" : "report" });
     }
     cache.delete(key);
-    if (cache.size >= 6) cache.delete(cache.keys().next().value ?? "");
+    if (cache.size >= 16) cache.delete(cache.keys().next().value ?? "");
     cache.set(key, { at: now, value: result.success });
     return page(result.success, input, false);
   }, lock.withPermits(1));

@@ -295,7 +295,7 @@ function EnvironmentSettings({
             <Button
               size="sm"
               variant="outline"
-              render={<Link to="/usage" search={{ tab: "tokenFlow", machine: environmentId }} />}
+              render={<Link to="/usage" search={{ tab: "tokenFlow" }} />}
             >
               {gt("Open dashboard")}
             </Button>

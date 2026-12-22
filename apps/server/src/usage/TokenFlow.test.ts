@@ -231,15 +231,16 @@ describe("Token Flow reports", () => {
   );
 
   it.effect(
-    "coalesces concurrent dashboard loads and never carries stale results across accounts",
+    "coalesces concurrent dashboard loads, caches account devices, filters by deviceId, and never carries stale results across accounts",
     () => {
       let token = "first";
       let calls = 0;
       let offline = false;
       let revoked = false;
+      const seenDeviceIds: (string | null)[] = [];
       const cli = cliLayer({
         state: Effect.sync(() => ({
-          config: { deviceToken: token },
+          config: { deviceToken: token, deviceId: "dev_office", deviceName: "Office" },
           summary: null,
           background: null,
         })),
@@ -250,18 +251,44 @@ describe("Token Flow reports", () => {
             if (revoked && url.includes("/hourly"))
               return yield* new TokenFlowError({ stage: "account" });
             if (offline) return yield* new TokenFlowError({ stage: "report" });
+            if (url === "/api/me") return { authenticated: true, user: { id: "usr_1" } };
+            if (url === "/api/devices") {
+              return {
+                devices: [
+                  { id: "dev_office", name: "Office", last_sync_at: at },
+                  { id: "dev_laptop", name: "Laptop", last_sync_at: null },
+                ],
+              };
+            }
+            const parsed = new URL(url, "https://tokenflow.local");
+            if (parsed.pathname.endsWith("/summary")) {
+              seenDeviceIds.push(parsed.searchParams.get("device_id"));
+            }
             if (url.includes("/heatmap")) return { days: [] };
             if (url.includes("/hourly")) return yield* new TokenFlowError({ stage: "report" });
+            const filtered = parsed.searchParams.get("device_id") === "dev_laptop";
             return {
               totals: {
-                total_tokens: "894",
+                total_tokens: filtered ? "200" : "894",
                 cached_input_tokens: "55",
                 output_tokens: "88",
                 total_cost_usd: "0",
                 unpriced_buckets: "1",
               },
               models: [],
-              devices: [],
+              devices: filtered
+                ? [
+                    {
+                      device_id: "dev_laptop",
+                      device_name: "Laptop",
+                      total_tokens: "200",
+                      cached_input_tokens: "55",
+                      output_tokens: "88",
+                      total_cost_usd: "0",
+                      unpriced_buckets: "1",
+                    },
+                  ]
+                : [],
             };
           }),
       });
@@ -271,9 +298,25 @@ describe("Token Flow reports", () => {
         const [a, b] = yield* Effect.all([read, read], { concurrency: 2 });
         assert.deepEqual(a, b);
         assert.equal(a.tokens, 894);
+        assert.equal(a.accountId, `${TokenFlowCli.defaultServer}\0usr_1`);
+        assert.deepEqual(a.accountDevices, [
+          { id: "dev_office", name: "Office", lastSyncAt: at },
+          { id: "dev_laptop", name: "Laptop", lastSyncAt: null },
+        ]);
         assert.isNull(a.cost);
         assert.isUndefined(a.dashboard?.hourly);
-        assert.equal(calls, 3);
+        assert.equal(calls, 5);
+        const laptop = yield* reports.read({
+          view: "cloud",
+          days: 7,
+          offset: 0,
+          deviceId: "dev_laptop",
+        });
+        assert.equal(laptop.tokens, 200);
+        assert.equal(laptop.devices[0]?.deviceId, "dev_laptop");
+        assert.equal(laptop.accountDevices?.length, 2);
+        assert.equal(calls, 8);
+        assert.deepEqual(seenDeviceIds, [null, "dev_laptop"]);
         offline = true;
         yield* TestClock.adjust("61 seconds");
         assert.isTrue((yield* read).stale);

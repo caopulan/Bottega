@@ -58,12 +58,19 @@ test(
     await app.screenshot("token-flow-settings");
     await enable.tap();
     await screen.getByText("Local only", { exact: false }).waitFor();
+    await expect(screen.getByRole("button", "Scan this device", { exact: true })).toBeVisible();
     await expect(
       screen.getByRole("button", "Connect this device only", { exact: true }),
     ).toBeVisible();
     await app.screenshot("token-flow-enabled");
     await screen.getByText("Open dashboard", { exact: true }).tap();
     await screen.getByText("gpt-5.4", { exact: true }).waitFor();
+    await expect(screen.getByText("Sync now", { exact: true })).not.toBeVisible();
+    await screen.getByRole("button", "All devices", { exact: true }).tap();
+    await expect(screen.getByRole("menuitemcheckbox", "Scenario", { exact: false })).toBeVisible();
+    await screen.getByRole("menuitemcheckbox", "Scenario", { exact: false }).tap();
+    await screen.getByRole("button", "All devices", { exact: true }).tap();
+    await screen.getByRole("button", "Refresh usage", { exact: true }).tap();
     const dashboard = browser.frameLocator('iframe[title="Token Flow"]');
     await expect(dashboard.locator("#totalTokens")).toHaveAttribute("title", "3,281,130");
     await expect(dashboard.locator("#dailyTrend canvas")).toBeVisible();

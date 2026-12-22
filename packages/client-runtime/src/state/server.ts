@@ -31,6 +31,7 @@ import {
   shouldRecommendDatabaseCompaction,
   type UsageSummary,
   type UsageSummaryInput,
+  type TokenFlowReportInput,
   type WorkflowRunsSnapshot,
   WS_METHODS,
 } from "@renaissancemind/contracts";
@@ -1882,10 +1883,36 @@ export function createServerEnvironmentAtoms<R, E>(
           input.action === "approveDevices"
         ) {
           registry.refresh(tokenFlowManager({ environmentId, input: {} }));
-        } else if (input.action === "finishDevice" || input.action === "prepareDevice") {
+        } else {
           registry.refresh(tokenFlowStatus({ environmentId, input: {} }));
         }
       }),
+  });
+  const tokenFlowStatuses = Atom.family((key: string) => {
+    const ids: EnvironmentId[] = JSON.parse(key);
+    return Atom.make(
+      (get) =>
+        new Map(
+          ids.map((environmentId) => {
+            const config = get(configValueAtom(environmentId));
+            const supported = config?.environment.capabilities.tokenFlow === true;
+            const canManage = get(
+              manageTokenFlow.permissionAtom(environmentId, { action: "sync" }),
+            );
+            const result = supported ? get(tokenFlowStatus({ environmentId, input: {} })) : null;
+            return [
+              environmentId,
+              {
+                supported,
+                canManage,
+                status: result ? AsyncResult.getOrElse(result, () => null) : null,
+                isPending: result ? result.waiting : false,
+                cause: result && result._tag === "Failure" ? result.cause : null,
+              },
+            ] as const;
+          }),
+        ),
+    ).pipe(Atom.withLabel(`environment-data:token-flow:statuses:${key}`));
   });
   const tokenFlowDevices = Atom.family((key: string) => {
     const ids: EnvironmentId[] = JSON.parse(key);
@@ -1920,6 +1947,34 @@ export function createServerEnvironmentAtoms<R, E>(
         : "";
     }),
   );
+  const tokenFlowReport = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:token-flow:report",
+    tag: WS_METHODS.tokenFlowReport,
+    execute: (input) =>
+      request(WS_METHODS.tokenFlowReport, input).pipe(Effect.mapError(localizeTokenFlowError)),
+    refreshTrigger: ({ environmentId }) => tokenFlowRevision(environmentId),
+    staleTimeMs: 30_000,
+    refreshIntervalMs: 60_000,
+    idleTtlMs: 0,
+  });
+  const tokenFlowReports = Atom.family((key: string) => {
+    const requests: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly input: TokenFlowReportInput;
+    }> = JSON.parse(key);
+    return Atom.make((get) =>
+      requests.map(({ environmentId, input }) => {
+        const result = get(tokenFlowReport({ environmentId, input }));
+        return {
+          environmentId,
+          input,
+          data: AsyncResult.getOrElse(result, () => null),
+          isPending: result.waiting,
+          cause: result._tag === "Failure" ? result.cause : null,
+        };
+      }),
+    ).pipe(Atom.withLabel(`environment-data:token-flow:reports:${key}`));
+  });
   const openClawDirectory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:openClaw.directory",
     tag: WS_METHODS.openClawDirectory,
@@ -2726,16 +2781,9 @@ export function createServerEnvironmentAtoms<R, E>(
       },
     }),
     tokenFlowStatus,
-    tokenFlowReport: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:token-flow:report",
-      tag: WS_METHODS.tokenFlowReport,
-      execute: (input) =>
-        request(WS_METHODS.tokenFlowReport, input).pipe(Effect.mapError(localizeTokenFlowError)),
-      refreshTrigger: ({ environmentId }) => tokenFlowRevision(environmentId),
-      staleTimeMs: 30_000,
-      refreshIntervalMs: 60_000,
-      idleTtlMs: 0,
-    }),
+    tokenFlowStatuses,
+    tokenFlowReport,
+    tokenFlowReports,
     manageTokenFlow,
     tokenFlowDevices,
     tokenFlowManager,

@@ -1,31 +1,37 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
+  AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
   AuthOrchestrationReadScope,
-  AuthDiagnosticsReadScope,
   TOKEN_FLOW_PAGE_SIZE,
   type EnvironmentId,
   type TokenFlowReportInput,
   type TokenFlowRow,
 } from "@renaissancemind/contracts";
 import {
-  tokenFlowActivity,
+  planTokenFlowPrimaryRequests,
+  planTokenFlowSecondaryRequests,
+  planTokenFlowViewRequests,
+  resolveUnifiedTokenFlow,
   tokenFlowFigures,
   tokenFlowViews,
+  type TokenFlowEnvironmentEntry,
+  type TokenFlowReportEntry,
   type TokenFlowSelection,
 } from "@renaissancemind/client-runtime/state/token-flow";
-import { formatUsageTimestamp, formatTokens, formatUsd } from "@renaissancemind/shared/usageFormat";
+import { formatTokens, formatUsageTimestamp, formatUsd } from "@renaissancemind/shared/usageFormat";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { useEnvironmentQuery, formatEnvironmentQueryError } from "../../state/query";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentsWithScope } from "../../state/session";
 import type { EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -33,145 +39,277 @@ import { TokenFlowDashboard } from "./TokenFlowDashboard";
 
 type Days = TokenFlowReportInput["days"];
 
-export function TokenFlowPanel({
-  environment,
+export function useUnifiedTokenFlow({
+  environments,
   days,
+  enabled,
+  initialMachine,
 }: {
-  environment: EnvironmentUsageStatus;
-  days: Days;
+  readonly environments: readonly EnvironmentUsageStatus[];
+  readonly days: Days;
+  readonly enabled: boolean;
+  readonly initialMachine?: EnvironmentId | undefined;
 }) {
-  const { environmentId, label, isConnected } = environment;
-  const gt = useGT();
   const m = useMessages();
-  const navigation = useNavigation();
-  const supported = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment
-    .capabilities.tokenFlow;
-  const read = useEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
-  const query = useEnvironmentQuery(
-    supported && isConnected && read
-      ? serverEnvironment.tokenFlowStatus({ environmentId, input: {} })
-      : null,
+  const diagnosticsEnvironments = useEnvironmentsWithScope(environments, AuthDiagnosticsReadScope);
+  const filesEnvironments = useEnvironmentsWithScope(environments, AuthFilesystemReadScope);
+  const threadsEnvironments = useEnvironmentsWithScope(environments, AuthOrchestrationReadScope);
+  const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(() =>
+    initialMachine ? "__initial__" : null,
   );
-  const allowed = useAtomValue(serverEnvironment.manageTokenFlow.permissionAtom(environmentId));
-  const manage = useAtomCommand(serverEnvironment.manageTokenFlow, { reportFailure: false });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const sync = async () => {
-    setBusy(true);
-    const result = await manage({ environmentId, input: { action: "sync" } });
-    setError(result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, m) : null);
-    setBusy(false);
-    query.refresh();
-  };
-  const status = query.data;
-  const active = status?.enabled && status.compatible;
-  return (
-    <View className="gap-3">
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <Text className="shrink font-t3-semibold text-foreground">{label}</Text>
-        {supported && (
-          <Button
-            label={active ? gt("Settings") : gt("Set up Token Flow")}
-            size="compact"
-            onPress={() => navigation.navigate("SettingsTokenFlow", { environmentId })}
-          />
-        )}
-      </View>
-      {(error || query.error) && (
-        <Text className="text-danger-foreground">{error || query.error}</Text>
-      )}
-      {!isConnected || !read || !supported || !status ? (
-        <Text className="text-foreground-muted">
-          {!isConnected
-            ? gt("Offline")
-            : !read
-              ? gt("This connection does not have access to diagnostics and usage.")
-              : !supported
-                ? gt("Update this server to use Token Flow.")
-                : query.isPending
-                  ? gt("Checking CLI…")
-                  : null}
-        </Text>
-      ) : !active ? (
-        <Text className="text-foreground-muted">
-          {gt(
-            "Explore usage by model and device, then drill into local Codex projects and sessions.",
-          )}
-        </Text>
-      ) : (
-        <>
-          <View className="flex-row flex-wrap items-center justify-between gap-2">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {tokenFlowActivity(status, m)}
-            </Text>
-            {allowed && (
-              <Button
-                size="compact"
-                tone="text"
-                label={gt("Sync now")}
-                disabled={status.running}
-                loading={busy}
-                onPress={() => void sync()}
-              />
-            )}
-          </View>
-          {status.running && !status.scannedAt ? (
-            <Text className="text-foreground-muted">{gt("Loading usage…")}</Text>
-          ) : (
-            <Dashboard
-              environmentId={environmentId}
-              days={days}
-              linked={status.account !== "local"}
-            />
-          )}
-        </>
-      )}
-    </View>
-  );
-}
-
-function Dashboard({
-  environmentId,
-  days,
-  linked,
-}: {
-  environmentId: EnvironmentId;
-  days: Days;
-  linked: boolean;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const locale = useLocale();
-  const files = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
-  const threads = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
-  const options = tokenFlowViews(linked, files && threads, m);
-  const [selection, select] = useState<TokenFlowSelection>({ view: "local", offset: 0 });
-  const { view, offset, project } = selection;
+  const [selection, setSelection] = useState<TokenFlowSelection>({ view: "overview", offset: 0 });
   const [range, setRange] = useState(days);
   if (range !== days) {
     setRange(days);
-    select({ ...selection, offset: 0 });
+    setSelection({ ...selection, offset: 0 });
   }
-  if (!options.some((option) => option.value === view)) select({ view: "local", offset: 0 });
-  const query = useEnvironmentQuery(
-    serverEnvironment.tokenFlowReport({
-      environmentId,
-      input: {
-        days,
-        view,
-        offset,
-        ...(project !== undefined ? { project } : {}),
-      },
-    }),
+
+  const readableConnectedIds = useMemo(
+    () =>
+      enabled
+        ? environments
+            .filter(
+              (environment) =>
+                environment.isConnected && diagnosticsEnvironments.has(environment.environmentId),
+            )
+            .map((environment) => environment.environmentId)
+        : [],
+    [diagnosticsEnvironments, enabled, environments],
   );
-  const data = query.data;
+  const statusesMap = useAtomValue(
+    serverEnvironment.tokenFlowStatuses(JSON.stringify(readableConnectedIds)),
+  );
+
+  const entries: TokenFlowEnvironmentEntry[] = useMemo(
+    () =>
+      environments.map((environment) => {
+        const info = statusesMap.get(environment.environmentId);
+        const canReadDiagnostics = diagnosticsEnvironments.has(environment.environmentId);
+        const canReadLocalDetails =
+          filesEnvironments.has(environment.environmentId) &&
+          threadsEnvironments.has(environment.environmentId);
+        return {
+          environmentId: environment.environmentId,
+          label: environment.label,
+          isConnected: environment.isConnected,
+          canReadDiagnostics,
+          canReadLocalDetails,
+          supported: info?.supported ?? true,
+          canManage: info?.canManage ?? false,
+          error: environment.error,
+          status: info?.status ?? null,
+          statusPending: info?.isPending ?? false,
+          statusError: info?.cause ? formatEnvironmentQueryError(info.cause, m) : null,
+        };
+      }),
+    [diagnosticsEnvironments, environments, filesEnvironments, m, statusesMap, threadsEnvironments],
+  );
+
+  const primaryRequests = useMemo(
+    () => (enabled ? planTokenFlowPrimaryRequests(entries, days) : []),
+    [days, enabled, entries],
+  );
+  const rawPrimaryReports = useAtomValue(
+    serverEnvironment.tokenFlowReports(JSON.stringify(primaryRequests)),
+  );
+  const primaryReports: TokenFlowReportEntry[] = useMemo(
+    () =>
+      rawPrimaryReports.map((item) => ({
+        environmentId: item.environmentId,
+        input: item.input,
+        data: item.data,
+        isPending: item.isPending,
+        error: item.cause ? formatEnvironmentQueryError(item.cause, m) : null,
+      })),
+    [m, rawPrimaryReports],
+  );
+
+  const secondaryRequests = useMemo(
+    () => (enabled ? planTokenFlowSecondaryRequests(entries, days, primaryReports) : []),
+    [days, enabled, entries, primaryReports],
+  );
+  const rawSecondaryReports = useAtomValue(
+    serverEnvironment.tokenFlowReports(JSON.stringify(secondaryRequests)),
+  );
+  const secondaryReports: TokenFlowReportEntry[] = useMemo(
+    () =>
+      rawSecondaryReports.map((item) => ({
+        environmentId: item.environmentId,
+        input: item.input,
+        data: item.data,
+        isPending: item.isPending,
+        error: item.cause ? formatEnvironmentQueryError(item.cause, m) : null,
+      })),
+    [m, rawSecondaryReports],
+  );
+  const baseReports = useMemo(
+    () => [...primaryReports, ...secondaryReports],
+    [primaryReports, secondaryReports],
+  );
+
+  const viewPlan = useMemo(
+    () =>
+      enabled
+        ? planTokenFlowViewRequests({
+            entries,
+            days,
+            selection,
+            selectedDeviceKey,
+            initialMachine,
+            baseReports,
+            resolve: m,
+          })
+        : null,
+    [baseReports, days, enabled, entries, initialMachine, m, selectedDeviceKey, selection],
+  );
+  const rawViewReports = useAtomValue(
+    serverEnvironment.tokenFlowReports(JSON.stringify(viewPlan?.requests ?? [])),
+  );
+  const viewReports: TokenFlowReportEntry[] = useMemo(
+    () =>
+      rawViewReports.map((item) => ({
+        environmentId: item.environmentId,
+        input: item.input,
+        data: item.data,
+        isPending: item.isPending,
+        error: item.cause ? formatEnvironmentQueryError(item.cause, m) : null,
+      })),
+    [m, rawViewReports],
+  );
+
+  const unified = useMemo(
+    () =>
+      resolveUnifiedTokenFlow({
+        entries,
+        days,
+        selection,
+        selectedDeviceKey,
+        initialMachine,
+        baseReports,
+        viewReports,
+        resolve: m,
+      }),
+    [baseReports, days, entries, initialMachine, m, selectedDeviceKey, selection, viewReports],
+  );
+
+  if (!unified.hasLocalDetails && selection.view !== "overview") {
+    setSelection({ view: "overview", offset: 0 });
+  }
+
+  const manage = useAtomCommand(serverEnvironment.manageTokenFlow, { reportFailure: false });
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const selectDevice = useCallback((nextKey: string | null) => {
+    setSelectedDeviceKey(nextKey);
+    setSelection((current) => ({
+      view: current.view === "sessions" && current.project ? "projects" : current.view,
+      offset: 0,
+    }));
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setSyncError(null);
+    const results = await Promise.all(
+      unified.syncEnvironmentIds.map((environmentId) =>
+        manage({ environmentId, input: { action: "sync" } }),
+      ),
+    );
+    const failure = results.find((result) => result._tag === "Failure");
+    setSyncError(
+      failure?._tag === "Failure" ? formatEnvironmentQueryError(failure.cause, m) : null,
+    );
+    for (const environmentId of readableConnectedIds) {
+      appAtomRegistry.refresh(serverEnvironment.tokenFlowStatus({ environmentId, input: {} }));
+    }
+    for (const req of [...primaryRequests, ...secondaryRequests, ...(viewPlan?.requests ?? [])]) {
+      appAtomRegistry.refresh(serverEnvironment.tokenFlowReport(req));
+    }
+    setIsRefreshing(false);
+  }, [
+    isRefreshing,
+    m,
+    manage,
+    primaryRequests,
+    readableConnectedIds,
+    secondaryRequests,
+    unified.syncEnvironmentIds,
+    viewPlan?.requests,
+  ]);
+
+  return {
+    ...unified,
+    selection,
+    setSelection,
+    selectDevice,
+    isRefreshing,
+    syncError,
+    refresh,
+  };
+}
+
+export type UnifiedTokenFlowState = ReturnType<typeof useUnifiedTokenFlow>;
+
+export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowState }) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const navigation = useNavigation();
   const [failed, setFailed] = useState(false);
   const showFallback = useCallback(() => setFailed(true), []);
-  const showDashboard = data?.dashboard !== undefined && !failed;
+
+  const openTokenFlowSettings = () =>
+    navigation.navigate(
+      "SettingsTokenFlow",
+      state.settingsEnvironmentId ? { environmentId: state.settingsEnvironmentId } : undefined,
+    );
+
+  if (state.emptyState) {
+    if (state.emptyState.kind === "setup") {
+      return (
+        <View className="gap-3">
+          <Text className="text-foreground-muted">
+            {gt(
+              "Explore usage by model and device, then drill into local Codex projects and sessions.",
+            )}
+          </Text>
+          <View className="flex-row">
+            <Button
+              label={gt("Set up Token Flow")}
+              size="compact"
+              onPress={openTokenFlowSettings}
+            />
+          </View>
+        </View>
+      );
+    }
+    const text =
+      state.emptyState.kind === "no-environments"
+        ? gt("Connect an environment to see usage.")
+        : state.emptyState.kind === "offline"
+          ? gt("Offline")
+          : state.emptyState.kind === "unsupported"
+            ? gt("Update this server to use Token Flow.")
+            : state.emptyState.message;
+    return <Text className="text-foreground-muted">{text}</Text>;
+  }
+
+  const options = tokenFlowViews(state.hasLocalDetails, m);
+  const { selection, setSelection, report: data } = state;
+  const { view, offset, project } = selection;
+  const showDashboard = view === "overview" && data?.dashboard !== undefined && !failed;
   const peak = Math.max(1, ...(data?.trend ?? []).map((d) => d.tokens));
   const heading =
     view === "projects" ? gt("Projects") : view === "sessions" ? gt("Sessions") : gt("Models");
-  const rowContent = (row: TokenFlowRow, index: number) => {
+  const errorText = state.syncError ?? state.error;
+
+  const renderRow = (
+    row: TokenFlowRow,
+    index: number,
+    onPressRow?: (row: TokenFlowRow, name: string) => void,
+  ) => {
     const name =
       row.name || (row.sessionCount !== undefined ? gt("Unknown project") : gt("Unknown session"));
     const description = [
@@ -180,6 +318,7 @@ function Dashboard({
           count: row.sessionCount,
         }),
       row.detail,
+      row.lastUsedAt && formatUsageTimestamp(row.lastUsedAt, data?.timeZone, false, locale),
       row.sessionId,
     ]
       .filter(Boolean)
@@ -188,18 +327,15 @@ function Dashboard({
       formatTokens(row.tokens),
       row.cost === null ? "–" : formatUsd(row.cost, locale),
     ].join(" · ");
-    const key = row.sessionId ?? index;
-    if (row.sessionCount !== undefined && row.project !== undefined) {
-      const keyForProject = row.project;
+    const key = row.sessionId ?? row.deviceId ?? row.project ?? index;
+    if (onPressRow) {
       return (
         <ListRow
           key={key}
           label={name}
           description={description}
           detail={value}
-          onPress={() =>
-            select({ view: "sessions", project: keyForProject, projectName: name, offset: 0 })
-          }
+          onPress={() => onPressRow(row, name)}
         />
       );
     }
@@ -217,20 +353,45 @@ function Dashboard({
       </View>
     );
   };
+
   return (
-    <>
-      <SegmentedControl
-        role="tab"
-        options={options}
-        selected={view}
-        onSelect={(value) => select({ view: value, offset: 0 })}
-      />
+    <View className="gap-3">
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Text textRole="footnote" className="shrink text-foreground-muted">
+          {[
+            state.activityText,
+            data && formatUsageTimestamp(data.updatedAt, data.timeZone, false, locale),
+            data?.timeZone,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        <Button label={gt("Settings")} size="compact" onPress={openTokenFlowSettings} />
+      </View>
+      {options.length > 1 ? (
+        <SegmentedControl
+          role="tab"
+          options={options}
+          selected={view}
+          onSelect={(value) => setSelection({ view: value, offset: 0 })}
+        />
+      ) : null}
+      {state.selectedDevice ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button
+            size="compact"
+            label={gt("All devices")}
+            onPress={() => state.selectDevice(null)}
+          />
+          <Text className="shrink text-foreground">{state.selectedDevice.label}</Text>
+        </View>
+      ) : null}
       {project && (
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             size="compact"
             label={gt("All projects")}
-            onPress={() => select({ view: "projects", offset: 0 })}
+            onPress={() => setSelection({ view: "projects", offset: 0 })}
           />
           <Text className="shrink text-foreground">{selection.projectName}</Text>
         </View>
@@ -238,26 +399,20 @@ function Dashboard({
       {(view === "sessions" || view === "projects") && (
         <Text textRole="footnote" className="text-foreground-muted">
           {gt(
-            "Codex on this environment only. Project paths and session names stay out of cloud sync.",
+            "Local Codex history from connected devices. Project paths and session names stay out of cloud sync.",
           )}
         </Text>
       )}
-      {query.error && (
+      {errorText && (
         <>
-          <Text className="text-danger-foreground">{query.error}</Text>
-          <Button size="compact" label={gt("Retry")} onPress={query.refresh} />
+          <Text className="text-danger-foreground">{errorText}</Text>
+          <Button size="compact" label={gt("Retry")} onPress={() => void state.refresh()} />
         </>
       )}
       {!data ? (
-        query.isPending && <Text className="text-foreground-muted">{gt("Loading usage…")}</Text>
+        state.isPending && <Text className="text-foreground-muted">{gt("Loading usage…")}</Text>
       ) : (
         <>
-          <Text textRole="footnote" className="text-foreground-muted">
-            {[
-              formatUsageTimestamp(data.updatedAt, data.timeZone, false, locale),
-              data.timeZone,
-            ].join(" · ")}
-          </Text>
           {data.stale && (
             <Text className="text-foreground-muted">
               {gt("Refresh failed. Showing the last saved report.")}
@@ -315,14 +470,38 @@ function Dashboard({
               </View>
             </SettingsSection>
           )}
-          {view === "cloud" && data.devices.length > 0 && (
-            <SettingsSection title={gt("Devices")}>{data.devices.map(rowContent)}</SettingsSection>
+          {view === "overview" && !state.selectedDevice && data.devices.length > 0 && (
+            <SettingsSection title={gt("Devices")}>
+              {data.devices.map((row, index) => {
+                const match =
+                  state.deviceOptions.length > 1 ? state.matchDeviceForRow(row) : undefined;
+                return renderRow(
+                  row,
+                  index,
+                  match ? () => state.selectDevice(match.key) : undefined,
+                );
+              })}
+            </SettingsSection>
           )}
           <SettingsSection title={heading}>
             {!data.rows.length && (
               <Text className="p-4 text-foreground-muted">{gt("No usage in this period.")}</Text>
             )}
-            {data.rows.map(rowContent)}
+            {data.rows.map((row, index) =>
+              renderRow(
+                row,
+                index,
+                row.sessionCount !== undefined && row.project !== undefined
+                  ? (selectedRow, name) =>
+                      setSelection({
+                        view: "sessions",
+                        project: selectedRow.project!,
+                        projectName: name,
+                        offset: 0,
+                      })
+                  : undefined,
+              ),
+            )}
           </SettingsSection>
           {(data.count > TOKEN_FLOW_PAGE_SIZE || offset > 0) && (
             <View className="flex-row flex-wrap items-center justify-between gap-2">
@@ -331,19 +510,24 @@ function Dashboard({
                 label={gt("Previous")}
                 disabled={!offset}
                 onPress={() =>
-                  select({ ...selection, offset: Math.max(0, offset - TOKEN_FLOW_PAGE_SIZE) })
+                  setSelection({
+                    ...selection,
+                    offset: Math.max(0, offset - TOKEN_FLOW_PAGE_SIZE),
+                  })
                 }
               />
               <Button
                 size="compact"
                 label={gt("Next")}
                 disabled={offset + data.rows.length >= data.count}
-                onPress={() => select({ ...selection, offset: offset + TOKEN_FLOW_PAGE_SIZE })}
+                onPress={() =>
+                  setSelection({ ...selection, offset: offset + TOKEN_FLOW_PAGE_SIZE })
+                }
               />
             </View>
           )}
         </>
       )}
-    </>
+    </View>
   );
 }

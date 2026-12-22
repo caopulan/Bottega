@@ -105,24 +105,30 @@ Already connected devices keep syncing, even when the authorization expires. Sig
 individual device to disconnect it. Batch setup requires updated Bottega servers with administrative
 access and the hosted Token Flow service.
 
-Open **Usage → Token Flow** to see daily tokens, estimated cost, cache reads and output. The dates
-use the selected environment’s time zone. **Local** shows what the CLI collected there.
-**Account** shows the linked account across devices. These views can overlap, so keep their totals
-separate. Each uses Token Flow’s own sources and prices, which can differ from the other Usage tabs.
+Open **Usage → Token Flow** to see unified daily tokens, estimated cost, cache reads, and output
+across all your devices in one dashboard. Linked accounts automatically combine usage from every
+synced device in your Token Flow account, and any unlinked local environments connected to Bottega
+are included alongside them. Use the **All devices** filter (or select a device under **Devices**)
+to inspect a single machine, then choose **All devices** to return to the combined totals. Each report
+uses Token Flow’s own sources and prices, which can differ from the other Usage tabs.
 
-**Projects** and **Sessions** cover local Codex history. Choose a project to see just its sessions.
-Bottega matches Codex session IDs to threads first, then checks the nearest enclosing project
-folder. A child session outside a project folder can inherit its parent thread’s project. Unmatched
-folders stay separate. Project paths and session names stay out of Token Flow cloud sync.
+**Projects** and **Sessions** cover local Codex history across your connected devices (or on the
+currently filtered device). Choose a project to see just its sessions. Bottega matches Codex session
+IDs to threads first, then checks the nearest enclosing project folder. A child session outside a
+project folder can inherit its parent thread’s project. Unmatched folders stay separate. Project
+paths and session names stay out of Token Flow cloud sync.
 
 For individual sign-in, enable the CLI, choose **Connect this device only**, approve the device
 in your browser and choose **Check approval**. Device sign-in keeps the Token Flow name in sync with the Bottega environment
 name. With an API key, Token Flow identifies the device by name, so Bottega leaves that name alone
 to avoid counting history twice.
 
-While the Bottega server runs, it checks for new usage every 10 minutes and defers to an active
-Token Flow collector. **Sync now** starts a collection immediately. Reports are cached for a minute.
-If a refresh fails, a cached report shows its last update time.
+Token Flow syncs automatically in the background: while the Bottega server runs, it checks for new
+usage every 10 minutes and defers to an active Token Flow background collector. Use the **Refresh**
+button on **Usage → Token Flow** (or pull to refresh on mobile) to sync active connected devices and
+reload reports immediately, or use **Sync this device** under an environment in **Settings → Token Flow**
+to trigger a single machine. Reports are cached for a minute; if a refresh fails, a cached report shows
+its last update time.
 
 **Pause automatic sync** and **Sign out** also affect the CLI and Token Flow app on this environment.
 **Disable integration** stops only Bottega’s collection. **Remove CLI** removes only the copy Bottega

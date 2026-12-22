@@ -274,8 +274,7 @@ function EnvironmentSettings({
             detail={status.enabled && status.compatible ? gt("Open dashboard") : gt("Refresh")}
             onPress={
               status.enabled && status.compatible
-                ? () =>
-                    openSettings(navigation, "SettingsUsage", { tab: "tokenFlow", environmentId })
+                ? () => openSettings(navigation, "SettingsUsage", { tab: "tokenFlow" })
                 : query.refresh
             }
           />

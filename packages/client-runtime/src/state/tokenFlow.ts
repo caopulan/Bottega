@@ -1,15 +1,19 @@
 import {
+  TOKEN_FLOW_PAGE_SIZE,
   TokenFlowError,
+  type EnvironmentId,
+  type TokenFlowAccountDevice,
   type TokenFlowLocalCommand,
   type TokenFlowReport,
   type TokenFlowReportInput,
+  type TokenFlowRow,
   type TokenFlowStatus,
 } from "@renaissancemind/contracts";
 import { formatCount, formatUsd } from "@renaissancemind/shared/usageFormat";
 import * as Schema from "effect/Schema";
-import { withI18nMessage } from "../errors/translatable.ts";
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+import { withI18nMessage } from "../errors/translatable.ts";
 
 export {
   tokenFlowDeviceKey,
@@ -21,7 +25,50 @@ export {
 } from "./tokenFlowDevices.ts";
 
 export type TokenFlowAction = TokenFlowLocalCommand["action"];
-export type TokenFlowSelection = Omit<TokenFlowReportInput, "days"> & { projectName?: string };
+export type TokenFlowViewKind = "overview" | "projects" | "sessions";
+export type TokenFlowSelection = {
+  readonly view: TokenFlowViewKind;
+  readonly offset: number;
+  readonly project?: string;
+  readonly projectName?: string;
+};
+
+export interface TokenFlowEnvironmentEntry {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly isConnected: boolean;
+  readonly canReadDiagnostics: boolean;
+  readonly canReadLocalDetails: boolean;
+  readonly supported: boolean;
+  readonly canManage: boolean;
+  readonly error: string | null;
+  readonly status: TokenFlowStatus | null;
+  readonly statusPending: boolean;
+  readonly statusError: string | null;
+}
+
+export interface TokenFlowDeviceOption {
+  readonly key: string;
+  readonly label: string;
+  readonly cloudDeviceId?: string;
+  readonly accountKey?: string;
+  readonly hostEnvironmentId?: EnvironmentId;
+  readonly localEnvironmentId?: EnvironmentId;
+  readonly statusText: string | null;
+}
+
+export interface TokenFlowReportRequest {
+  readonly environmentId: EnvironmentId;
+  readonly input: TokenFlowReportInput;
+}
+
+export interface TokenFlowReportEntry {
+  readonly environmentId: EnvironmentId;
+  readonly input: TokenFlowReportInput;
+  readonly data: TokenFlowReport | null;
+  readonly isPending: boolean;
+  readonly error: string | null;
+}
 
 const isTokenFlowError = Schema.is(TokenFlowError);
 const errorMessages = {
@@ -56,11 +103,10 @@ export function isTokenFlowVerificationUrl(value: string) {
   }
 }
 
-export function tokenFlowViews(linked: boolean, details: boolean, resolve: MFunctionType) {
-  const options: { value: TokenFlowReportInput["view"]; label: string }[] = [
-    { value: "local", label: resolve(msg("Local")) },
+export function tokenFlowViews(details: boolean, resolve: MFunctionType = mFallback) {
+  const options: { value: TokenFlowViewKind; label: string }[] = [
+    { value: "overview", label: resolve(msg("Overview")) },
   ];
-  if (linked) options.push({ value: "cloud", label: resolve(msg("Account")) });
   if (details)
     options.push(
       { value: "projects", label: resolve(msg("Projects")) },
@@ -79,7 +125,11 @@ export function tokenFlowDashboardMessage(data: TokenFlowReport, language: strin
   };
 }
 
-export function tokenFlowFigures(data: TokenFlowReport, locale: string, resolve: MFunctionType) {
+export function tokenFlowFigures(
+  data: TokenFlowReport,
+  locale: string,
+  resolve: MFunctionType = mFallback,
+) {
   return [
     { label: resolve(msg("Tokens")), value: formatCount(data.tokens, locale) },
     {
@@ -91,7 +141,7 @@ export function tokenFlowFigures(data: TokenFlowReport, locale: string, resolve:
   ];
 }
 
-export function tokenFlowActivity(status: TokenFlowStatus, resolve: MFunctionType) {
+export function tokenFlowActivity(status: TokenFlowStatus, resolve: MFunctionType = mFallback) {
   if (status.running) return resolve(msg("Syncing…"));
   if (status.failed) return resolve(msg("Sync failed. Try again."));
   if (status.paused) return resolve(msg("Automatic sync paused"));
@@ -103,7 +153,7 @@ export function tokenFlowActivity(status: TokenFlowStatus, resolve: MFunctionTyp
 export function tokenFlowSettings(
   status: TokenFlowStatus,
   authorizing: boolean,
-  resolve: MFunctionType,
+  resolve: MFunctionType = mFallback,
   supportsDevices = false,
 ) {
   const rows: {
@@ -128,29 +178,41 @@ export function tokenFlowSettings(
     });
   } else {
     rows.push({
-      action: "sync",
-      title: resolve(msg("Device name")),
-      label: resolve(msg("Sync now")),
-      description:
-        status.account === "api"
-          ? resolve(
-              msg(
-                "API keys identify devices by name. Sign in with a device to follow name changes without duplicating usage.",
-              ),
-            )
-          : resolve(
-              msg(
-                "The device name follows this environment. Bottega checks for new usage every 10 minutes while the server runs.",
-              ),
-            ),
-    });
-    rows.push({
       title: resolve(msg("Automatic sync")),
       action: status.paused ? "resume" : "pause",
       label: status.paused
         ? resolve(msg("Resume automatic sync"))
         : resolve(msg("Pause automatic sync")),
-      description: resolve(msg("This also changes automatic sync in the Token Flow CLI and app.")),
+      description:
+        status.account === "api"
+          ? resolve(
+              msg(
+                "Syncs this device automatically in the background. API keys identify devices by name; sign in with a device to follow name changes. Changes also apply to the Token Flow CLI and app.",
+              ),
+            )
+          : status.account === "device"
+            ? resolve(
+                msg(
+                  "Syncs this device automatically in the background, and its device name follows this environment. Changes also apply to the Token Flow CLI and app.",
+                ),
+              )
+            : resolve(
+                msg(
+                  "Scans this device’s local usage automatically in the background. Changes also apply to the Token Flow CLI and app.",
+                ),
+              ),
+    });
+    rows.push({
+      action: "sync",
+      title: resolve(msg("Manual sync")),
+      label:
+        status.account === "local"
+          ? resolve(msg("Scan this device"))
+          : resolve(msg("Sync this device")),
+      description:
+        status.account === "local"
+          ? resolve(msg("Scan this device’s local agent logs immediately."))
+          : resolve(msg("Scan and upload this device’s latest usage immediately.")),
     });
     if (status.account === "local") {
       if (authorizing)
@@ -198,4 +260,895 @@ export function tokenFlowSettings(
       ),
     });
   return rows;
+}
+
+type Figures = Pick<TokenFlowRow, "tokens" | "cached" | "output" | "cost" | "unpriced">;
+type Dashboard = NonNullable<TokenFlowReport["dashboard"]>;
+type Share = Dashboard["agents"][number];
+type HourlyMetric = NonNullable<Dashboard["hourly"]>["tokens"];
+
+const byUsage = (a: Figures, b: Figures) => b.tokens - a.tokens || (b.cost ?? 0) - (a.cost ?? 0);
+
+function sumFigures(rows: readonly Figures[]): Figures {
+  let tokens = 0;
+  let cached = 0;
+  let output = 0;
+  let micro = 0;
+  let unpriced = false;
+  let priced = false;
+  for (const row of rows) {
+    tokens += row.tokens;
+    cached += row.cached;
+    output += row.output;
+    unpriced ||= row.unpriced;
+    if (row.cost !== null) {
+      priced = true;
+      micro += Math.round(row.cost * 1e6);
+    }
+  }
+  return { tokens, cached, output, cost: priced || !rows.length ? micro / 1e6 : null, unpriced };
+}
+
+function mergeShares(lists: readonly (readonly Share[])[]): Share[] {
+  const named = new Map<string, { tokens: number; micro: number; unpriced: number }>();
+  let tailTokens = 0;
+  let tailMicro = 0;
+  let tailUnpriced = 0;
+  for (const list of lists) {
+    for (const item of list) {
+      const micro = Math.round(item.cost * 1e6);
+      if (item.name === null) {
+        tailTokens += item.tokens;
+        tailMicro += micro;
+        tailUnpriced += item.unpriced;
+        continue;
+      }
+      const existing = named.get(item.name);
+      if (existing) {
+        existing.tokens += item.tokens;
+        existing.micro += micro;
+        existing.unpriced += item.unpriced;
+      } else {
+        named.set(item.name, { tokens: item.tokens, micro, unpriced: item.unpriced });
+      }
+    }
+  }
+  const ranked = Array.from(named, ([name, v]) => ({
+    name: name as string | null,
+    tokens: v.tokens,
+    micro: v.micro,
+    unpriced: v.unpriced,
+  })).sort((a, b) => b.micro - a.micro || b.tokens - a.tokens);
+  const overflow = ranked.length > 8 ? ranked.splice(7) : [];
+  for (const item of overflow) {
+    tailTokens += item.tokens;
+    tailMicro += item.micro;
+    tailUnpriced += item.unpriced;
+  }
+  if (tailTokens > 0 || tailMicro > 0 || tailUnpriced > 0) {
+    if (ranked.length === 8) {
+      const eighth = ranked.pop()!;
+      tailTokens += eighth.tokens;
+      tailMicro += eighth.micro;
+      tailUnpriced += eighth.unpriced;
+    }
+    ranked.push({
+      name: null,
+      tokens: tailTokens,
+      micro: tailMicro,
+      unpriced: tailUnpriced,
+    });
+  }
+  return ranked.map((item) => ({
+    name: item.name,
+    tokens: item.tokens,
+    cost: item.micro / 1e6,
+    unpriced: item.unpriced,
+  }));
+}
+
+function mergeHourlyMetric(
+  metrics: readonly HourlyMetric[],
+  activeTrendDays: number,
+  maxDays: number,
+): HourlyMetric {
+  const byWeekday = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
+  const daysByHour = Array<number>(24).fill(0);
+  let maxSourceActive = 0;
+  for (const metric of metrics) {
+    maxSourceActive = Math.max(maxSourceActive, metric.activeDays);
+    for (let hour = 0; hour < 24; hour++) {
+      daysByHour[hour] = (daysByHour[hour] ?? 0) + (metric.daysByHour[hour] ?? 0);
+    }
+    for (let day = 0; day < 7; day++) {
+      const targetRow = byWeekday[day]!;
+      const sourceRow = metric.byWeekday[day];
+      if (!sourceRow) continue;
+      for (let hour = 0; hour < 24; hour++) {
+        targetRow[hour] = (targetRow[hour] ?? 0) + (sourceRow[hour] ?? 0);
+      }
+    }
+  }
+  const activeDays = Math.min(maxDays, Math.max(activeTrendDays, maxSourceActive));
+  return {
+    activeDays,
+    daysByHour: daysByHour.map((count) => Math.min(activeDays, count)),
+    byWeekday,
+  };
+}
+
+function normalizeLocalOverviewReport(
+  report: TokenFlowReport,
+  deviceLabel: string,
+  localKey: string,
+): TokenFlowReport {
+  const replaceGeneric = (name: string | null) =>
+    !name || name === "Computer" ? deviceLabel : name;
+  const devices = report.devices.length
+    ? report.devices.map((row) => ({
+        ...row,
+        name: replaceGeneric(row.name),
+        deviceId: row.deviceId ?? localKey,
+      }))
+    : report.tokens > 0
+      ? [
+          {
+            name: deviceLabel,
+            detail: null,
+            deviceId: localKey,
+            tokens: report.tokens,
+            cached: report.cached,
+            output: report.output,
+            cost: report.cost,
+            unpriced: report.unpriced,
+          },
+        ]
+      : [];
+  const dashboard = report.dashboard
+    ? {
+        ...report.dashboard,
+        devices: report.dashboard.devices.length
+          ? report.dashboard.devices.map((item) => ({
+              ...item,
+              name: item.name === null ? null : replaceGeneric(item.name),
+            }))
+          : report.tokens > 0
+            ? [
+                {
+                  name: deviceLabel,
+                  tokens: report.tokens,
+                  cost: report.cost ?? 0,
+                  unpriced: report.unpriced ? 1 : 0,
+                },
+              ]
+            : [],
+        deviceCount: Math.max(report.dashboard.deviceCount, devices.length),
+      }
+    : undefined;
+  return {
+    ...report,
+    devices,
+    ...(dashboard ? { dashboard } : {}),
+  };
+}
+
+function mergeTokenFlowOverviewReports(
+  sources: readonly {
+    readonly report: TokenFlowReport;
+    readonly deviceLabel?: string;
+    readonly localKey?: string;
+    readonly isLocal?: boolean;
+  }[],
+  offset: number,
+  days: number,
+): TokenFlowReport | null {
+  if (sources.length === 0) return null;
+  const normalized = sources.map((source) =>
+    source.isLocal && source.deviceLabel && source.localKey
+      ? normalizeLocalOverviewReport(source.report, source.deviceLabel, source.localKey)
+      : source.report,
+  );
+  if (normalized.length === 1) return normalized[0]!;
+
+  const primary = normalized[0]!;
+  const totals = sumFigures(normalized);
+
+  const modelGroups = new Map<
+    string,
+    { name: string | null; detail: string | null; rows: Figures[] }
+  >();
+  for (const report of normalized) {
+    for (const row of report.rows) {
+      const key = `${row.detail ?? ""}\0${row.name ?? ""}`;
+      const existing = modelGroups.get(key);
+      if (existing) {
+        existing.rows.push(row);
+      } else {
+        modelGroups.set(key, { name: row.name, detail: row.detail, rows: [row] });
+      }
+    }
+  }
+  const mergedModels: TokenFlowRow[] = Array.from(modelGroups.values(), (group) => ({
+    name: group.name,
+    detail: group.detail,
+    ...sumFigures(group.rows),
+  })).sort(byUsage);
+
+  const mergedDevices: TokenFlowRow[] = normalized
+    .flatMap((report) => report.devices)
+    .sort(byUsage)
+    .slice(0, TOKEN_FLOW_PAGE_SIZE);
+
+  const dateMap = new Map<string, { tokens: number; micro: number }>();
+  const addDate = (date: string, tokens: number, cost: number) => {
+    const existing = dateMap.get(date);
+    const micro = Math.round(cost * 1e6);
+    if (existing) {
+      existing.tokens += tokens;
+      existing.micro += micro;
+    } else {
+      dateMap.set(date, { tokens, micro });
+    }
+  };
+  for (const report of normalized) {
+    for (const day of report.trend) addDate(day.date, day.tokens, day.cost);
+    for (const [date, tokens, cost] of report.dashboard?.history ?? []) addDate(date, tokens, cost);
+  }
+
+  const dashboards = normalized.flatMap((r) => (r.dashboard ? [r.dashboard] : []));
+  const from = primary.dashboard?.from ?? primary.trend[0]?.date ?? "";
+  const to = primary.dashboard?.to ?? primary.trend.at(-1)?.date ?? "";
+  const sortedDates = [...dateMap.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const trend = sortedDates
+    .filter(([date]) => (!from || date >= from) && (!to || date <= to))
+    .map(([date, v]) => ({ date, tokens: v.tokens, cost: v.micro / 1e6 }));
+  const activeTrendDays = trend.filter((day) => day.tokens > 0).length;
+
+  let dashboard: Dashboard | undefined;
+  if (dashboards.length > 0 && from && to) {
+    const hourlyTokens = dashboards.flatMap((d) => (d.hourly ? [d.hourly.tokens] : []));
+    const hourlyCosts = dashboards.flatMap((d) => (d.hourly ? [d.hourly.cost] : []));
+    dashboard = {
+      from,
+      to,
+      input: dashboards.reduce((sum, d) => sum + d.input, 0),
+      output: dashboards.reduce((sum, d) => sum + d.output, 0),
+      reasoning: dashboards.reduce((sum, d) => sum + d.reasoning, 0),
+      agents: mergeShares(dashboards.map((d) => d.agents)),
+      models: mergeShares(dashboards.map((d) => d.models)),
+      devices: mergeShares(dashboards.map((d) => d.devices)),
+      deviceCount: dashboards.reduce((sum, d) => sum + d.deviceCount, 0),
+      history: sortedDates
+        .filter(([date, v]) => date < from && v.tokens > 0)
+        .map(([date, v]) => [date, v.tokens, v.micro / 1e6] as [string, number, number]),
+      ...(hourlyTokens.length > 0 && hourlyCosts.length > 0
+        ? {
+            hourly: {
+              tokens: mergeHourlyMetric(hourlyTokens, activeTrendDays, days),
+              cost: mergeHourlyMetric(hourlyCosts, activeTrendDays, days),
+            },
+          }
+        : {}),
+    };
+  }
+
+  const updatedAt = normalized.reduce(
+    (latest, r) => (r.updatedAt > latest ? r.updatedAt : latest),
+    primary.updatedAt,
+  );
+  return {
+    ...totals,
+    ...(dashboard ? { dashboard } : {}),
+    rows: mergedModels.slice(offset, offset + TOKEN_FLOW_PAGE_SIZE),
+    count: Math.max(mergedModels.length, ...normalized.map((r) => r.count)),
+    devices: mergedDevices,
+    trend,
+    timeZone: primary.timeZone,
+    updatedAt,
+    stale: normalized.some((r) => r.stale),
+    skippedLogs: normalized.reduce((sum, r) => sum + r.skippedLogs, 0),
+  };
+}
+
+function qualifyTokenFlowProject(environmentId: EnvironmentId, project: string): string {
+  return `${environmentId}\0${project}`;
+}
+
+function parseTokenFlowProject(
+  qualified: string,
+): { readonly environmentId: EnvironmentId; readonly project: string } | null {
+  const split = qualified.indexOf("\0");
+  if (split <= 0) return null;
+  return {
+    environmentId: qualified.slice(0, split) as EnvironmentId,
+    project: qualified.slice(split + 1),
+  };
+}
+
+function mergeTokenFlowDetailReports(
+  sources: readonly {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly report: TokenFlowReport;
+  }[],
+  view: "projects" | "sessions",
+  offset: number,
+  showEnvironmentLabel: boolean,
+): TokenFlowReport | null {
+  if (sources.length === 0) return null;
+  const decorateRow = (
+    row: TokenFlowRow,
+    environmentId: EnvironmentId,
+    label: string,
+  ): TokenFlowRow => {
+    const detail = showEnvironmentLabel
+      ? [label, row.detail].filter(Boolean).join(" · ")
+      : row.detail;
+    return {
+      ...row,
+      detail,
+      ...(row.project !== undefined
+        ? { project: qualifyTokenFlowProject(environmentId, row.project) }
+        : {}),
+    };
+  };
+
+  if (sources.length === 1) {
+    const single = sources[0]!;
+    return {
+      ...single.report,
+      rows: single.report.rows.map((row) => decorateRow(row, single.environmentId, single.label)),
+    };
+  }
+
+  const seenSessions = new Set<string>();
+  const allRows: TokenFlowRow[] = [];
+  let totalCount = 0;
+  let duplicateCount = 0;
+  for (const source of sources) {
+    totalCount += source.report.count;
+    for (const row of source.report.rows) {
+      if (view === "sessions" && row.sessionId) {
+        if (seenSessions.has(row.sessionId)) {
+          duplicateCount++;
+          continue;
+        }
+        seenSessions.add(row.sessionId);
+      }
+      allRows.push(decorateRow(row, source.environmentId, source.label));
+    }
+  }
+  allRows.sort(byUsage);
+  const totals =
+    duplicateCount > 0 ? sumFigures(allRows) : sumFigures(sources.map((s) => s.report));
+  const primary = sources[0]!.report;
+  const updatedAt = sources.reduce(
+    (latest, s) => (s.report.updatedAt > latest ? s.report.updatedAt : latest),
+    primary.updatedAt,
+  );
+  return {
+    ...totals,
+    rows: allRows.slice(offset, offset + TOKEN_FLOW_PAGE_SIZE),
+    count: Math.max(allRows.length, totalCount - duplicateCount),
+    devices: [],
+    trend: [],
+    timeZone: primary.timeZone,
+    updatedAt,
+    stale: sources.some((s) => s.report.stale),
+    skippedLogs: sources.reduce((sum, s) => sum + s.report.skippedLogs, 0),
+  };
+}
+
+function activeTokenFlowEntries(entries: readonly TokenFlowEnvironmentEntry[]) {
+  return entries.filter(
+    (entry) =>
+      entry.isConnected &&
+      entry.canReadDiagnostics &&
+      entry.supported &&
+      entry.status?.enabled === true &&
+      entry.status.compatible === true,
+  );
+}
+
+function linkedByServer(entries: readonly TokenFlowEnvironmentEntry[]) {
+  const groups = new Map<string, TokenFlowEnvironmentEntry[]>();
+  for (const entry of activeTokenFlowEntries(entries)) {
+    if (entry.status!.account === "local") continue;
+    const key = entry.status?.serverUrl ?? "default";
+    const list = groups.get(key);
+    if (list) list.push(entry);
+    else groups.set(key, [entry]);
+  }
+  return groups;
+}
+
+export function planTokenFlowPrimaryRequests(
+  entries: readonly TokenFlowEnvironmentEntry[],
+  days: TokenFlowReportInput["days"],
+): readonly TokenFlowReportRequest[] {
+  const requests: TokenFlowReportRequest[] = [];
+  for (const group of linkedByServer(entries).values()) {
+    const primary = group[0];
+    if (primary) {
+      requests.push({
+        environmentId: primary.environmentId,
+        input: { view: "cloud", days, offset: 0 },
+      });
+    }
+  }
+  return requests;
+}
+
+export function planTokenFlowSecondaryRequests(
+  entries: readonly TokenFlowEnvironmentEntry[],
+  days: TokenFlowReportInput["days"],
+  primaryReports: readonly TokenFlowReportEntry[],
+): readonly TokenFlowReportRequest[] {
+  const requests: TokenFlowReportRequest[] = [];
+  for (const group of linkedByServer(entries).values()) {
+    const [primary, ...rest] = group;
+    if (!primary || rest.length === 0) continue;
+    const primaryReport = primaryReports.find((r) => r.environmentId === primary.environmentId);
+    if (!primaryReport || primaryReport.isPending) continue;
+    const knownDeviceIds = new Set(
+      (primaryReport.data?.accountDevices ?? []).map((device) => device.id),
+    );
+    const hasCatalog = primaryReport.data?.accountDevices !== undefined;
+    for (const candidate of rest) {
+      const deviceId = candidate.status?.deviceId;
+      if (
+        primaryReport.data === null ||
+        !hasCatalog ||
+        !deviceId ||
+        !knownDeviceIds.has(deviceId)
+      ) {
+        requests.push({
+          environmentId: candidate.environmentId,
+          input: { view: "cloud", days, offset: 0 },
+        });
+      }
+    }
+  }
+  return requests;
+}
+
+interface CloudAccountSource {
+  readonly accountKey: string;
+  readonly hostEnvironmentId: EnvironmentId;
+  readonly baseReport: TokenFlowReport;
+  readonly supportsDeviceFilter: boolean;
+  readonly devices: readonly TokenFlowAccountDevice[];
+}
+
+function environmentStatusHint(
+  entry: TokenFlowEnvironmentEntry | undefined,
+  resolve: MFunctionType,
+): string | null {
+  if (!entry) return null;
+  if (!entry.isConnected) return resolve(msg("Offline"));
+  if (!entry.canReadDiagnostics) return entry.error;
+  if (entry.status?.running) return resolve(msg("Syncing…"));
+  if (entry.status?.failed) return resolve(msg("Sync failed. Try again."));
+  if (entry.status?.paused) return resolve(msg("Automatic sync paused"));
+  return null;
+}
+
+function resolveCatalog(
+  entries: readonly TokenFlowEnvironmentEntry[],
+  baseReports: readonly TokenFlowReportEntry[],
+  resolve: MFunctionType,
+) {
+  const active = activeTokenFlowEntries(entries);
+  const byId = new Map(entries.map((entry) => [entry.environmentId, entry]));
+  const cloudMap = new Map<string, CloudAccountSource>();
+  for (const reportEntry of baseReports) {
+    if (!reportEntry.data) continue;
+    const env = byId.get(reportEntry.environmentId);
+    const accountKey =
+      reportEntry.data.accountId ?? `server:${env?.status?.serverUrl ?? reportEntry.environmentId}`;
+    if (cloudMap.has(accountKey)) continue;
+    const supportsDeviceFilter =
+      reportEntry.data.accountDevices !== undefined ||
+      reportEntry.data.devices.some((d) => d.deviceId !== undefined);
+    const devices: readonly TokenFlowAccountDevice[] =
+      reportEntry.data.accountDevices ??
+      reportEntry.data.devices.flatMap((row) =>
+        row.name
+          ? [
+              {
+                id: row.deviceId ?? row.name,
+                name: row.name,
+                lastSyncAt: row.lastUsedAt ?? null,
+              },
+            ]
+          : [],
+      );
+    cloudMap.set(accountKey, {
+      accountKey,
+      hostEnvironmentId: reportEntry.environmentId,
+      baseReport: reportEntry.data,
+      supportsDeviceFilter,
+      devices,
+    });
+  }
+
+  const cloudAccounts = [...cloudMap.values()];
+  const cloudDeviceNames = new Set<string>();
+  const deviceOptions: TokenFlowDeviceOption[] = [];
+  const claimedEnvironmentIds = new Set<EnvironmentId>();
+
+  for (const account of cloudAccounts) {
+    for (const device of account.devices) {
+      cloudDeviceNames.add(device.name);
+      const match =
+        entries.find(
+          (e) =>
+            !claimedEnvironmentIds.has(e.environmentId) &&
+            e.status?.deviceId != null &&
+            e.status.deviceId === device.id,
+        ) ??
+        entries.find(
+          (e) =>
+            !claimedEnvironmentIds.has(e.environmentId) &&
+            e.status != null &&
+            e.status.account !== "local" &&
+            (e.status.deviceName || e.label) === device.name,
+        ) ??
+        entries.find(
+          (e) =>
+            !claimedEnvironmentIds.has(e.environmentId) &&
+            (e.status?.deviceName || e.label) === device.name,
+        );
+      if (match) claimedEnvironmentIds.add(match.environmentId);
+      if (account.supportsDeviceFilter) {
+        deviceOptions.push({
+          key: `cloud:${account.accountKey}:${device.id}`,
+          label: device.name,
+          cloudDeviceId: device.id,
+          accountKey: account.accountKey,
+          hostEnvironmentId: account.hostEnvironmentId,
+          ...(match ? { localEnvironmentId: match.environmentId } : {}),
+          statusText: environmentStatusHint(match, resolve),
+        });
+      } else if (match && active.some((a) => a.environmentId === match.environmentId)) {
+        deviceOptions.push({
+          key: `local:${match.environmentId}`,
+          label: device.name,
+          localEnvironmentId: match.environmentId,
+          statusText: environmentStatusHint(match, resolve),
+        });
+      }
+    }
+  }
+
+  const unlinkedLocalEntries = active.filter((entry) => {
+    if (entry.status!.account !== "local") return false;
+    const name = entry.status?.deviceName || entry.label;
+    return !cloudDeviceNames.has(name);
+  });
+
+  for (const entry of unlinkedLocalEntries) {
+    deviceOptions.push({
+      key: `local:${entry.environmentId}`,
+      label: entry.status?.deviceName || entry.label,
+      localEnvironmentId: entry.environmentId,
+      statusText: environmentStatusHint(entry, resolve),
+    });
+  }
+
+  // Fallback for legacy servers whose cloud report returned zero device rows in this window.
+  if (deviceOptions.length === 0 && active.length > 0) {
+    for (const entry of active) {
+      deviceOptions.push({
+        key: `local:${entry.environmentId}`,
+        label: entry.status?.deviceName || entry.label,
+        localEnvironmentId: entry.environmentId,
+        statusText: environmentStatusHint(entry, resolve),
+      });
+    }
+  }
+
+  return { active, cloudAccounts, unlinkedLocalEntries, deviceOptions };
+}
+
+function resolveSelectedDevice(
+  deviceOptions: readonly TokenFlowDeviceOption[],
+  selectedDeviceKey: string | null,
+  initialMachine?: EnvironmentId,
+): TokenFlowDeviceOption | null {
+  if (selectedDeviceKey === "__initial__") {
+    if (!initialMachine) return null;
+    return deviceOptions.find((d) => d.localEnvironmentId === initialMachine) ?? null;
+  }
+  if (!selectedDeviceKey) return null;
+  return deviceOptions.find((d) => d.key === selectedDeviceKey) ?? null;
+}
+
+export function planTokenFlowViewRequests(params: {
+  readonly entries: readonly TokenFlowEnvironmentEntry[];
+  readonly days: TokenFlowReportInput["days"];
+  readonly selection: TokenFlowSelection;
+  readonly selectedDeviceKey: string | null;
+  readonly initialMachine?: EnvironmentId | undefined;
+  readonly baseReports: readonly TokenFlowReportEntry[];
+  readonly resolve?: MFunctionType;
+}) {
+  const resolve = params.resolve ?? mFallback;
+  const catalog = resolveCatalog(params.entries, params.baseReports, resolve);
+  const selectedDevice = resolveSelectedDevice(
+    catalog.deviceOptions,
+    params.selectedDeviceKey,
+    params.initialMachine,
+  );
+  const { selection, days } = params;
+  const { active, cloudAccounts, unlinkedLocalEntries } = catalog;
+  const requests: TokenFlowReportRequest[] = [];
+
+  const localDetailEntries = selectedDevice
+    ? active.filter(
+        (e) => e.environmentId === selectedDevice.localEnvironmentId && e.canReadLocalDetails,
+      )
+    : active.filter((e) => e.canReadLocalDetails);
+
+  if (selection.view === "projects" || selection.view === "sessions") {
+    if (selection.view === "sessions" && selection.project !== undefined) {
+      const parsed = parseTokenFlowProject(selection.project);
+      const target = parsed
+        ? localDetailEntries.find((e) => e.environmentId === parsed.environmentId)
+        : localDetailEntries[0];
+      if (target) {
+        requests.push({
+          environmentId: target.environmentId,
+          input: {
+            view: "sessions",
+            days,
+            offset: selection.offset,
+            project: parsed ? parsed.project : selection.project,
+          },
+        });
+      }
+    } else {
+      const multi = localDetailEntries.length > 1;
+      const limit = multi ? Math.min(500, selection.offset + TOKEN_FLOW_PAGE_SIZE) : undefined;
+      for (const entry of localDetailEntries) {
+        requests.push({
+          environmentId: entry.environmentId,
+          input: {
+            view: selection.view,
+            days,
+            offset: multi ? 0 : selection.offset,
+            ...(limit !== undefined ? { limit } : {}),
+          },
+        });
+      }
+    }
+  } else if (selectedDevice) {
+    if (selectedDevice.cloudDeviceId && selectedDevice.hostEnvironmentId) {
+      requests.push({
+        environmentId: selectedDevice.hostEnvironmentId,
+        input: {
+          view: "cloud",
+          days,
+          offset: selection.offset,
+          deviceId: selectedDevice.cloudDeviceId,
+        },
+      });
+    } else if (selectedDevice.localEnvironmentId) {
+      const target = active.find((e) => e.environmentId === selectedDevice.localEnvironmentId);
+      if (target) {
+        requests.push({
+          environmentId: target.environmentId,
+          input: { view: "local", days, offset: selection.offset },
+        });
+      }
+    }
+  } else {
+    const totalSources = cloudAccounts.length + unlinkedLocalEntries.length;
+    const multi = totalSources > 1;
+    const limit = multi ? Math.min(500, selection.offset + TOKEN_FLOW_PAGE_SIZE) : undefined;
+    for (const account of cloudAccounts) {
+      requests.push({
+        environmentId: account.hostEnvironmentId,
+        input: {
+          view: "cloud",
+          days,
+          offset: multi ? 0 : selection.offset,
+          ...(limit !== undefined ? { limit } : {}),
+        },
+      });
+    }
+    for (const entry of unlinkedLocalEntries) {
+      requests.push({
+        environmentId: entry.environmentId,
+        input: {
+          view: "local",
+          days,
+          offset: multi ? 0 : selection.offset,
+          ...(limit !== undefined ? { limit } : {}),
+        },
+      });
+    }
+  }
+
+  return {
+    ...catalog,
+    selectedDevice,
+    localDetailEntries,
+    requests,
+  };
+}
+
+function sameRequest(a: TokenFlowReportInput, b: TokenFlowReportInput) {
+  return (
+    a.view === b.view &&
+    a.days === b.days &&
+    a.offset === b.offset &&
+    a.limit === b.limit &&
+    a.project === b.project &&
+    a.deviceId === b.deviceId
+  );
+}
+
+export function resolveUnifiedTokenFlow(params: {
+  readonly entries: readonly TokenFlowEnvironmentEntry[];
+  readonly days: TokenFlowReportInput["days"];
+  readonly selection: TokenFlowSelection;
+  readonly selectedDeviceKey: string | null;
+  readonly initialMachine?: EnvironmentId | undefined;
+  readonly baseReports: readonly TokenFlowReportEntry[];
+  readonly viewReports: readonly TokenFlowReportEntry[];
+  readonly resolve?: MFunctionType;
+}) {
+  const resolve = params.resolve ?? mFallback;
+  const plan = planTokenFlowViewRequests(params);
+  const { entries, selection, days, baseReports, viewReports } = params;
+  const { active, deviceOptions, selectedDevice, localDetailEntries, requests } = plan;
+  const byId = new Map(entries.map((e) => [e.environmentId, e]));
+
+  const findReport = (req: TokenFlowReportRequest) =>
+    viewReports.find(
+      (r) => r.environmentId === req.environmentId && sameRequest(r.input, req.input),
+    ) ??
+    baseReports.find(
+      (r) => r.environmentId === req.environmentId && sameRequest(r.input, req.input),
+    );
+
+  const matched = requests.map((req) => ({ req, entry: findReport(req) }));
+  let report: TokenFlowReport | null = null;
+  if (selection.view === "projects" || selection.view === "sessions") {
+    const ready = matched.flatMap(({ req, entry }) => {
+      if (!entry?.data) return [];
+      const env = byId.get(req.environmentId);
+      return [
+        {
+          environmentId: req.environmentId,
+          label: env?.status?.deviceName || env?.label || req.environmentId,
+          report: entry.data,
+        },
+      ];
+    });
+    report = mergeTokenFlowDetailReports(
+      ready,
+      selection.view,
+      selection.offset,
+      localDetailEntries.length > 1,
+    );
+  } else {
+    const ready = matched.flatMap(({ req, entry }) => {
+      if (!entry?.data) return [];
+      const env = byId.get(req.environmentId);
+      return [
+        {
+          report: entry.data,
+          deviceLabel: env?.status?.deviceName || env?.label || req.environmentId,
+          localKey: `local:${req.environmentId}`,
+          isLocal: req.input.view === "local",
+        },
+      ];
+    });
+    report = mergeTokenFlowOverviewReports(ready, selection.offset, days);
+  }
+
+  const statusesPending =
+    active.length === 0 &&
+    entries.some((e) => e.isConnected && e.canReadDiagnostics && e.supported && e.statusPending);
+  const basePending = baseReports.some((r) => r.isPending && r.data === null);
+  const viewPending = matched.some(({ entry }) => !entry || (entry.isPending && !entry.data));
+  const initialLocalScan =
+    active.length > 0 &&
+    active.every((e) => e.status?.account === "local" && e.status.running && !e.status.scannedAt);
+  const isPending =
+    report === null &&
+    (statusesPending || basePending || (requests.length > 0 && viewPending) || initialLocalScan);
+
+  const reportError =
+    matched.find(({ entry }) => entry?.error !== null)?.entry?.error ??
+    (active.some((e) => e.status?.account !== "local")
+      ? (baseReports.find((r) => r.error !== null)?.error ?? null)
+      : null);
+  const statusError =
+    active.length === 0 ? (entries.find((e) => e.statusError !== null)?.statusError ?? null) : null;
+  const error = reportError ?? statusError;
+
+  const isSyncing = selectedDevice?.localEnvironmentId
+    ? byId.get(selectedDevice.localEnvironmentId)?.status?.running === true
+    : active.some((e) => e.status?.running === true);
+
+  const syncEnvironmentIds: EnvironmentId[] = selectedDevice
+    ? selectedDevice.localEnvironmentId &&
+      active.some((e) => e.environmentId === selectedDevice.localEnvironmentId && e.canManage)
+      ? [selectedDevice.localEnvironmentId]
+      : []
+    : active.filter((e) => e.canManage).map((e) => e.environmentId);
+
+  const settingsEnvironmentId =
+    selectedDevice?.localEnvironmentId ??
+    active[0]?.environmentId ??
+    entries.find((e) => e.supported)?.environmentId;
+
+  const activityText =
+    active.length === 0
+      ? null
+      : isSyncing
+        ? resolve(msg("Syncing…"))
+        : selectedDevice?.localEnvironmentId && byId.get(selectedDevice.localEnvironmentId)?.status
+          ? tokenFlowActivity(byId.get(selectedDevice.localEnvironmentId)!.status!, resolve)
+          : active.some((e) => e.status?.failed)
+            ? resolve(msg("Sync failed. Try again."))
+            : active.every((e) => e.status?.paused)
+              ? resolve(msg("Automatic sync paused"))
+              : active.some((e) => e.status?.account !== "local")
+                ? resolve(msg("Automatic sync on"))
+                : resolve(msg("Local only"));
+
+  const emptyState:
+    | null
+    | { readonly kind: "no-environments" }
+    | { readonly kind: "offline" }
+    | { readonly kind: "permission"; readonly message: string }
+    | { readonly kind: "unsupported" }
+    | { readonly kind: "setup"; readonly environmentId?: EnvironmentId } =
+    active.length > 0 || statusesPending
+      ? null
+      : entries.length === 0
+        ? { kind: "no-environments" }
+        : entries.every((e) => !e.isConnected)
+          ? { kind: "offline" }
+          : entries.some((e) => e.isConnected && !e.canReadDiagnostics) &&
+              !entries.some((e) => e.isConnected && e.canReadDiagnostics)
+            ? {
+                kind: "permission",
+                message:
+                  entries.find((e) => e.isConnected && e.error)?.error ??
+                  resolve(msg("This connection does not have access to diagnostics and usage.")),
+              }
+            : !entries.some((e) => e.isConnected && e.supported)
+              ? { kind: "unsupported" }
+              : {
+                  kind: "setup",
+                  ...(settingsEnvironmentId ? { environmentId: settingsEnvironmentId } : {}),
+                };
+
+  return {
+    activeEntries: active,
+    deviceOptions,
+    selectedDevice,
+    hasLocalDetails: localDetailEntries.length > 0,
+    requests,
+    report,
+    isPending,
+    isSyncing,
+    error,
+    activityText,
+    syncEnvironmentIds,
+    settingsEnvironmentId,
+    emptyState,
+    matchDeviceForRow: (row: TokenFlowRow): TokenFlowDeviceOption | undefined =>
+      deviceOptions.find(
+        (d) =>
+          (row.deviceId !== undefined &&
+            (d.cloudDeviceId === row.deviceId || d.key === row.deviceId)) ||
+          (row.name !== null && d.label === row.name),
+      ),
+  };
 }

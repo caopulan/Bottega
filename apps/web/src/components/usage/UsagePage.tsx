@@ -1,4 +1,5 @@
-import { TokenFlowPanel } from "./TokenFlowPanel";
+import { TokenFlowDeviceFilter, TokenFlowPanel, useUnifiedTokenFlow } from "./TokenFlowPanel";
+import { useNavigate } from "@tanstack/react-router";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@renaissancemind/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -228,9 +229,10 @@ export function UsagePage({
   const refreshingRef = useRef(false);
   const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
+  const navigate = useNavigate();
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(() =>
-      machine ? new Set([EnvironmentId.make(machine)]) : null,
+      machine && initialTab !== "tokenFlow" ? new Set([EnvironmentId.make(machine)]) : null,
     );
   const hiddenFilterProviders = new Set(preferences.hiddenProviders);
   const hiddenProviders = new Set(
@@ -246,6 +248,13 @@ export function UsagePage({
     isPartial,
     refresh,
   } = useUsage(window, selectedEnvironmentIds, hiddenProviders, !tokenFlow);
+  const tokenFlowState = useUnifiedTokenFlow({
+    environments,
+    days: windowDays,
+    enabled: tokenFlow,
+    initialMachine: machine && initialTab === "tokenFlow" ? EnvironmentId.make(machine) : undefined,
+  });
+  const tokenFlowBusy = tokenFlowState.isRefreshing || tokenFlowState.isSyncing;
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -333,6 +342,10 @@ export function UsagePage({
   }, []);
 
   const refreshWindow = () => {
+    if (tokenFlow) {
+      void tokenFlowState.refresh();
+      return;
+    }
     if (refreshingRef.current) return;
 
     if (showingLimits) {
@@ -415,18 +428,32 @@ export function UsagePage({
         </WorkspaceBreadcrumbItem>
         <WorkspaceBreadcrumbSeparator />
         <WorkspaceBreadcrumbItem className="min-w-10 shrink">
-          <UsageEnvironmentFilter
-            environments={environments}
-            selectedEnvironments={selectedEnvironments}
-            selectedEnvironmentIds={selectedEnvironmentIds}
-            onSelectionChange={setSelectedEnvironmentIds}
-            showUsageStatus={!showingLimits && !tokenFlow}
-            refreshing={refreshingUsage}
-            isPartial={isPartial}
-            duplicateSources={merged.duplicateSources}
-            contractMismatches={merged.contractMismatches}
-            onOpenModelPrices={() => setPriceDialog({})}
-          />
+          {tokenFlow ? (
+            <TokenFlowDeviceFilter
+              state={tokenFlowState}
+              onOpenSettings={() =>
+                void navigate({
+                  to: "/settings/token-flow",
+                  search: tokenFlowState.settingsEnvironmentId
+                    ? { machine: tokenFlowState.settingsEnvironmentId }
+                    : {},
+                })
+              }
+            />
+          ) : (
+            <UsageEnvironmentFilter
+              environments={environments}
+              selectedEnvironments={selectedEnvironments}
+              selectedEnvironmentIds={selectedEnvironmentIds}
+              onSelectionChange={setSelectedEnvironmentIds}
+              showUsageStatus={!showingLimits}
+              refreshing={refreshingUsage}
+              isPartial={isPartial}
+              duplicateSources={merged.duplicateSources}
+              contractMismatches={merged.contractMismatches}
+              onOpenModelPrices={() => setPriceDialog({})}
+            />
+          )}
         </WorkspaceBreadcrumbItem>
         {tokenFlow ? null : (
           <>
@@ -485,18 +512,20 @@ export function UsagePage({
             </Toggle>
           ))}
         </ToggleGroup>
-        {tokenFlow ? null : (
-          <Button
-            onClick={refreshWindow}
-            aria-label={showingLimits ? gt("Refresh limits") : gt("Refresh usage")}
-            aria-busy={isRefreshing}
-            disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <RefreshIcon size="sm" refreshing={isRefreshing} />
-          </Button>
-        )}
+        <Button
+          onClick={refreshWindow}
+          aria-label={showingLimits ? gt("Refresh limits") : gt("Refresh usage")}
+          aria-busy={tokenFlow ? tokenFlowBusy : isRefreshing}
+          disabled={
+            tokenFlow
+              ? tokenFlowBusy || tokenFlowState.activeEntries.length === 0
+              : isRefreshing || (!showingLimits && !canReadDiagnostics)
+          }
+          size="icon-sm"
+          variant="ghost"
+        >
+          <RefreshIcon size="sm" refreshing={tokenFlow ? tokenFlowBusy : isRefreshing} />
+        </Button>
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
@@ -548,18 +577,20 @@ export function UsagePage({
             ))}
           </SelectPopup>
         </Select>
-        {tokenFlow ? null : (
-          <Button
-            onClick={refreshWindow}
-            aria-label={showingLimits ? gt("Refresh limits") : gt("Refresh usage")}
-            aria-busy={isRefreshing}
-            disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <RefreshIcon size="sm" refreshing={isRefreshing} />
-          </Button>
-        )}
+        <Button
+          onClick={refreshWindow}
+          aria-label={showingLimits ? gt("Refresh limits") : gt("Refresh usage")}
+          aria-busy={tokenFlow ? tokenFlowBusy : isRefreshing}
+          disabled={
+            tokenFlow
+              ? tokenFlowBusy || tokenFlowState.activeEntries.length === 0
+              : isRefreshing || (!showingLimits && !canReadDiagnostics)
+          }
+          size="icon-sm"
+          variant="ghost"
+        >
+          <RefreshIcon size="sm" refreshing={tokenFlow ? tokenFlowBusy : isRefreshing} />
+        </Button>
       </div>
     </div>
   );
@@ -580,7 +611,9 @@ export function UsagePage({
             width="wide"
             className={showingLimits ? "gap-3 px-4 py-4 sm:px-4" : undefined}
           >
-            {selectedEnvironments.length === 0 ? (
+            {tokenFlow ? (
+              <TokenFlowPanel state={tokenFlowState} />
+            ) : selectedEnvironments.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {environments.length === 0
                   ? showingLimits
@@ -590,14 +623,6 @@ export function UsagePage({
                     ? gt("Select an environment to see limits.")
                     : gt("Select an environment to see usage.")}
               </p>
-            ) : tokenFlow ? (
-              selectedEnvironments.map((environment) => (
-                <TokenFlowPanel
-                  key={environment.environmentId}
-                  environment={environment}
-                  days={windowDays}
-                />
-              ))
             ) : showingLimits ? (
               <UsageLimitsSection
                 selectedEnvironmentIds={selectedEnvironmentIds}

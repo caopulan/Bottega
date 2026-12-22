@@ -9,6 +9,7 @@ import {
 import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -75,6 +76,7 @@ const make = Effect.gen(function* () {
   let enabled = yield* fs.exists(marker).pipe(Effect.orElseSucceed(() => false));
   let running = false;
   let failed = false;
+  let activeRun: Deferred.Deferred<void> | undefined;
   let pending:
     | {
         server: string;
@@ -104,7 +106,9 @@ const make = Effect.gen(function* () {
         (active && !state) ||
         Boolean(state?.background?.error && collectorActive(state, now)),
       account: config?.apiToken ? "api" : config?.deviceToken ? "device" : "local",
+      deviceId: config?.deviceId ?? null,
       deviceName: config?.deviceName ?? null,
+      serverUrl: state ? TokenFlowCli.tokenFlowServer(state) : null,
       paused: config?.autoSyncPaused ?? false,
       lastSyncAt: config?.lastSyncAt ?? null,
       scannedAt: state?.summary?.scannedAt ?? null,
@@ -140,8 +144,15 @@ const make = Effect.gen(function* () {
     if (renamed?._tag === "Failure") return yield* renamed.failure;
   });
   const run = Effect.fn("TokenFlow.run")(function* (mode: "automatic" | "manual" | "rename") {
-    if (!enabled || (running && mode !== "rename")) return;
-    if (mode !== "rename") running = true;
+    if (!enabled) return Effect.void;
+    if (running && mode !== "rename") {
+      return activeRun ? Deferred.await(activeRun) : Effect.void;
+    }
+    const done = yield* Deferred.make<void>();
+    if (mode !== "rename") {
+      running = true;
+      activeRun = done;
+    }
     const task = Effect.gen(function* () {
       if (!enabled) return;
       const result = yield* refresh(mode).pipe(Effect.result, Effect.ensuring(cli.invalidate));
@@ -149,12 +160,17 @@ const make = Effect.gen(function* () {
     }).pipe(
       lock.withPermits(1),
       Effect.ensuring(
-        Effect.sync(() => {
-          if (mode !== "rename") running = false;
+        Effect.gen(function* () {
+          if (mode !== "rename") {
+            running = false;
+            if (activeRun === done) activeRun = undefined;
+          }
+          yield* Deferred.succeed(done, undefined);
         }),
       ),
     );
     yield* Effect.forkIn(task, scope);
+    return Deferred.await(done);
   });
   const enable = Effect.gen(function* () {
     yield* fs
@@ -289,7 +305,9 @@ const make = Effect.gen(function* () {
       return yield* manageDevices(command, yield* deviceName);
     if (command.action !== "sync") return yield* changeSettings(command);
     if (!enabled) return yield* new TokenFlowError({ stage: "disabled" });
-    yield* run("manual");
+    yield* reports.expire;
+    const wait = yield* run("manual");
+    yield* Effect.timeoutOption(wait, "5 seconds");
     return {};
   });
 
