@@ -403,6 +403,13 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsScheduledTasks"),
       },
       {
+        key: "deviceManager",
+        kind: "action",
+        title: gt("Manage devices"),
+        searchTerms: ["devices", "connections", "cpu", "memory", "disk"],
+        run: () => navigation.navigate("SettingsDeviceManager"),
+      },
+      {
         key: "usage",
         kind: "action",
         title: gt("Usage", { $context: "command, opens usage settings" }),

@@ -16,7 +16,7 @@ export function WorkspaceBrandTitle(props: {
         <CompactBrandTitle
           allowFontScaling={false}
           accessibilityLabel={props.accessibilityLabel}
-          fit
+          hideStage
         />
       }
     />

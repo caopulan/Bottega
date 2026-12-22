@@ -1,5 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type ServerConfig } from "@renaissancemind/contracts";
+import { createDeviceManager } from "./deviceManager.ts";
+import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
+import {
+  EnvironmentId,
+  type ServerConfig,
+  type AuthSessionState,
+} from "@renaissancemind/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
@@ -299,4 +305,71 @@ describe("connection presentation", () => {
       h.registry.dispose();
     }
   });
+});
+
+it("only collects device readings for a live, authorized panel and waits for a new sample after a disconnect", () => {
+  const h = harness();
+  h.registry.set(h.catalog, { isReady: true, entries: new Map([[FIRST, entry(FIRST)]]) });
+  const shell = Atom.make<EnvironmentShellState>(EMPTY_SHELL_STATE);
+  const allowed: AuthSessionState = {
+    authenticated: true,
+    auth: {
+      policy: "remote-reachable",
+      bootstrapMethods: [],
+      sessionMethods: [],
+      sessionCookieName: "session",
+    },
+    scopes: ["orchestration:read"],
+  };
+  const session = Atom.make(AsyncResult.success<AuthSessionState>(allowed));
+  const first = {
+    sampledAt: 123,
+    cpuCount: 8,
+    cpuUtilization: 0.3,
+    totalMemoryBytes: 10,
+    availableMemoryBytes: 4,
+  };
+  const source = Atom.make(AsyncResult.success(first));
+  const resource = Atom.make((get) => {
+    signals.push("sample");
+    return get(source);
+  });
+  const signals: string[] = [];
+  const panel = createDeviceManager({
+    presentations: h.full.presentationsAtom,
+    shell: () => shell,
+    session: () => session,
+    prepared: () => Atom.make(Option.none()),
+    threads: Atom.make([]),
+    delegated: Atom.make(new Set<string>()),
+    resources: () => resource,
+    telemetry: () => Atom.make(AsyncResult.initial()),
+  });
+  const stop = h.registry.mount(panel.devices);
+  h.registry.set(
+    h.state,
+    AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
+  );
+  h.registry.set(shell, { ...EMPTY_SHELL_STATE, status: "live" });
+  expect(h.registry.get(panel.devices)[0]?.ready).toBe(true);
+  expect(signals).toEqual([]);
+  const close = h.registry.mount(panel.cards);
+  const card = () => h.registry.get(panel.cards)[0]!;
+  expect(card().sample).toEqual(first);
+  h.registry.set(h.state, AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "offline" }));
+  expect(card().sample).toBeNull();
+  expect(card().counts).toBeNull();
+  h.registry.set(
+    h.state,
+    AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
+  );
+  expect(card().sample).toBeNull();
+  h.registry.set(source, AsyncResult.success({ ...first, sampledAt: 456 }));
+  expect(card().sample?.sampledAt).toBe(456);
+  expect(card().history).toHaveLength(1);
+  h.registry.set(session, AsyncResult.success<AuthSessionState>({ ...allowed, permissions: [] }));
+  expect(card().sample).toBeNull();
+  close();
+  stop();
+  h.registry.dispose();
 });

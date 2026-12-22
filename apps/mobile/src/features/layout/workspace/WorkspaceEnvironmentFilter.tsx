@@ -1,152 +1,206 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
-  connectionStatusText,
-  type EnvironmentConnectionPhase,
-} from "@renaissancemind/client-runtime/connection";
-import type { EnvironmentId } from "@renaissancemind/contracts";
+  deviceStrip,
+  deviceState,
+  deviceText,
+  type Device,
+} from "@renaissancemind/client-runtime/state/device-manager";
+import { orderPinnedEnvironmentsFirst } from "@renaissancemind/client-runtime/state/presentation";
+import { type EnvironmentId } from "@renaissancemind/contracts";
+import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-
-import { EnvironmentAvatarIcon, useEnvironmentAvatar } from "../../../components/EnvironmentAvatar";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
-import { useWorkspaceEnvironments } from "../../../state/workspace";
+import { deviceManager } from "../../../state/deviceManager";
 import { ConnectionStatusDot } from "../../connection/ConnectionStatusDot";
-import {
-  environmentFilterMonogram,
-  homeListFilterEnvironments,
-} from "../../home/home-list-filter-menu";
 import { useHomeListOptions } from "../../home/home-list-options";
+import { MachineAvatar } from "../../machines/MachineAvatar";
 
 const BUTTON_SIZE = 44;
-const TITLE_SPACE = 110;
 
-export function WorkspaceEnvironmentFilter(props: {
-  readonly onOpenEnvironments: () => void;
-  readonly titleWidth?: number;
-}) {
+export function WorkspaceEnvironmentFilter(props: { readonly onOpenEnvironments: () => void }) {
   const gt = useGT();
-  const environments = homeListFilterEnvironments(useWorkspaceEnvironments());
-  const { options, setSelectedEnvironmentId } = useHomeListOptions(
-    new Set(environments.map((environment) => environment.environmentId)),
+  const m = useMessages();
+  const navigation = useNavigation();
+  const allDevices = useAtomValue(deviceManager.devices);
+  const devices = orderPinnedEnvironmentsFirst(
+    allDevices.filter((d) => d.enabled).sort((a, b) => a.label.localeCompare(b.label)),
+    (d) => d.pinned,
   );
-  const hasEnvironments = environments.length > 0;
-  const allSelected = hasEnvironments && options.selectedEnvironmentId === null;
-
+  const { options, setSelectedEnvironmentId } = useHomeListOptions(
+    new Set(devices.map((d) => d.id)),
+  );
+  const selected = options.selectedEnvironmentId;
+  const [width, setWidth] = useState(0);
+  const { all, visible, hidden } = deviceStrip(devices, selected, width, BUTTON_SIZE);
+  const labeled =
+    hidden.length === 0 && devices.length > 0 && width >= BUTTON_SIZE + devices.length * 98;
+  const manage = (focus?: EnvironmentId) =>
+    navigation.navigate("SettingsDeviceManager", focus ? { focus } : undefined);
+  const filter = (id: EnvironmentId) => setSelectedEnvironmentId(selected === id ? null : id);
+  const title = m(deviceText.manage);
+  const [picking, setPicking] = useState(false);
+  const choose = (id: EnvironmentId | null) => {
+    setPicking(false);
+    if (id) filter(id);
+    else setSelectedEnvironmentId(null);
+  };
   return (
     <View
-      className="min-w-0 shrink flex-row items-center"
-      style={{
-        width: BUTTON_SIZE * (1 + environments.length),
-        maxWidth:
-          props.titleWidth === undefined
-            ? "54%"
-            : Math.max(2 * BUTTON_SIZE, props.titleWidth - TITLE_SPACE),
-      }}
+      className="min-w-0 flex-1 flex-row items-center"
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
     >
-      <EnvironmentFilterButton
-        label={hasEnvironments ? gt("All environments") : gt("Environments")}
-        selected={allSelected}
-        onPress={hasEnvironments ? () => setSelectedEnvironmentId(null) : props.onOpenEnvironments}
-        onOpenEnvironments={hasEnvironments ? props.onOpenEnvironments : undefined}
-      >
-        <SymbolView
-          name={hasEnvironments ? "square.grid.2x2" : "gearshape"}
-          size={15}
-          tintColorClassName={allSelected ? "accent-primary" : "accent-icon-muted"}
-          type="monochrome"
-        />
-      </EnvironmentFilterButton>
-      {hasEnvironments ? (
-        <ScrollView
-          horizontal
-          className="min-w-0 flex-1"
-          contentContainerClassName="items-center"
-          contentInsetAdjustmentBehavior="never"
-          keyboardShouldPersistTaps="handled"
-          scrollsToTop={false}
-          showsHorizontalScrollIndicator={false}
+      {devices.length === 0 ? (
+        <FilterButton
+          label={title}
+          selected={false}
+          onPress={() => (allDevices.length ? manage() : props.onOpenEnvironments())}
+          manage={() => manage()}
         >
-          {environments.map(({ environmentId, label, connectionState }) => (
-            <EnvironmentFilterButton
-              key={environmentId}
-              label={label}
-              selected={options.selectedEnvironmentId === environmentId}
-              connectionState={connectionState}
-              onPress={() => setSelectedEnvironmentId(environmentId)}
+          <SymbolView name="desktopcomputer" size={17} tintColorClassName="accent-icon-muted" />
+        </FilterButton>
+      ) : null}
+      {all && devices.length > 0 ? (
+        <FilterButton
+          label={gt("All environments")}
+          selected={selected === null}
+          onPress={() => setSelectedEnvironmentId(null)}
+          manage={() => manage()}
+        >
+          <SymbolView
+            name="square.grid.2x2"
+            size={16}
+            tintColorClassName={selected === null ? "accent-primary" : "accent-icon-muted"}
+            type="monochrome"
+          />
+        </FilterButton>
+      ) : null}
+      {visible.map((d) => (
+        <FilterButton
+          key={d.id}
+          label={d.label}
+          selected={selected === d.id}
+          device={d}
+          wide={labeled}
+          onPress={() => filter(d.id)}
+          manage={() => manage(d.id)}
+        >
+          <MachineAvatar device={d} size={labeled ? 16 : 22} labeled={labeled} />
+          {labeled ? (
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.86}
+              ellipsizeMode="middle"
+              className="shrink font-t3-medium text-xs text-foreground"
             >
-              <DeviceAvatar environmentId={environmentId} label={label} />
-            </EnvironmentFilterButton>
-          ))}
-        </ScrollView>
+              {d.label}
+            </Text>
+          ) : null}
+        </FilterButton>
+      ))}
+      {hidden.length > 0 ? (
+        <FilterButton
+          onPress={() => setPicking(true)}
+          selected={hidden.some((d) => d.id === selected)}
+          label={title}
+          manage={() => manage()}
+          device={hidden.find((d) => !d.ready)}
+        >
+          <Text className="text-xs font-t3-bold text-foreground" allowFontScaling={false}>
+            +{hidden.length}
+          </Text>
+        </FilterButton>
+      ) : null}
+      {picking ? (
+        <Sheet title={gt("All environments")} onClose={() => setPicking(false)}>
+          <ScrollView
+            contentInsetAdjustmentBehavior="automatic"
+            className="flex-1 bg-sheet-solid"
+            contentContainerClassName="px-4 pb-12"
+          >
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-14 flex-row items-center gap-3"
+              onPress={() => choose(null)}
+            >
+              <SymbolView name="square.grid.2x2" size={18} tintColorClassName="accent-primary" />
+              <Text className="text-foreground">{gt("All environments")}</Text>
+            </Pressable>
+            {devices.map((d) => (
+              <Pressable
+                key={d.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selected === d.id }}
+                className="min-h-14 flex-row items-center gap-3 border-t border-border"
+                onPress={() => choose(d.id)}
+              >
+                <MachineAvatar device={d} />
+                <Text className="flex-1 text-foreground">{d.label}</Text>
+                <Text className="shrink text-xs text-foreground-muted">
+                  {deviceState(d, m).label}
+                </Text>
+                {d.id === selected ? (
+                  <SymbolView name="checkmark" size={16} tintColorClassName="accent-primary" />
+                ) : null}
+              </Pressable>
+            ))}
+          </ScrollView>
+        </Sheet>
       ) : null}
     </View>
   );
 }
 
-function DeviceAvatar(props: { readonly environmentId: EnvironmentId; readonly label: string }) {
-  const avatar = useEnvironmentAvatar(props.environmentId);
-
-  return avatar ? (
-    <EnvironmentAvatarIcon avatar={avatar} size={22} />
-  ) : (
-    <Text allowFontScaling={false} className="text-xs font-t3-bold text-foreground">
-      {environmentFilterMonogram(props.label)}
-    </Text>
-  );
-}
-
-function EnvironmentFilterButton(props: {
-  readonly label: string;
-  readonly selected: boolean;
-  readonly connectionState?: EnvironmentConnectionPhase;
-  readonly onPress: () => void;
-  readonly onOpenEnvironments?: (() => void) | undefined;
-  readonly children: ReactNode;
+function FilterButton(props: {
+  label: string;
+  selected: boolean;
+  device?: Device | undefined;
+  wide?: boolean;
+  onPress?: () => void;
+  manage: () => void;
+  children: ReactNode;
 }) {
-  const gt = useGT();
   const m = useMessages();
-  const status = props.connectionState;
-  const openEnvironments = props.onOpenEnvironments;
-
+  const status = props.device ? deviceState(props.device, m) : null;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
       accessibilityState={{ selected: props.selected }}
-      accessibilityValue={
-        status
-          ? { text: connectionStatusText({ phase: status, error: null, traceId: null }, m) }
-          : undefined
-      }
-      accessibilityActions={
-        openEnvironments ? [{ name: "open-environments", label: gt("Environments") }] : undefined
-      }
-      onAccessibilityAction={
-        openEnvironments
-          ? ({ nativeEvent }) => {
-              if (nativeEvent.actionName === "open-environments") openEnvironments();
-            }
-          : undefined
-      }
-      className="shrink-0 items-center justify-center active:opacity-70"
-      style={{ width: BUTTON_SIZE, height: BUTTON_SIZE }}
+      accessibilityValue={status ? { text: status.label } : undefined}
+      accessibilityActions={[{ name: "manage", label: m(deviceText.manage) }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === "manage") props.manage();
+      }}
       onPress={props.onPress}
-      onLongPress={openEnvironments}
+      onLongPress={props.manage}
+      delayLongPress={450}
+      className="items-center justify-center active:opacity-70"
+      style={{
+        height: BUTTON_SIZE,
+        ...(props.wide
+          ? { flexShrink: 1, minWidth: BUTTON_SIZE, paddingHorizontal: 3 }
+          : { width: BUTTON_SIZE }),
+      }}
     >
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         className={cn(
-          "relative size-7 items-center justify-center rounded-lg border",
+          "relative h-[34px] min-w-[34px] flex-row items-center justify-center gap-1.5 rounded-[10px] border",
+          props.wide && "max-w-full gap-1 px-1.5",
           props.selected ? "border-primary bg-primary/10" : "border-transparent bg-subtle",
         )}
       >
         {props.children}
         {status ? (
-          <View className="absolute -right-0.5 -top-1.5 size-3 items-center justify-center rounded-full bg-screen">
-            <ConnectionStatusDot state={status} pulse={false} size={7} />
+          <View className="absolute -right-0.5 -top-1 size-3 items-center justify-center rounded-full bg-screen">
+            <ConnectionStatusDot state={status.tone} pulse={false} size={8} />
           </View>
         ) : null}
       </View>

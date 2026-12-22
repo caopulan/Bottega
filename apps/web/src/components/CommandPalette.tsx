@@ -2246,6 +2246,16 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:devices",
+    searchTerms: ["machines", "cpu", "memory", "disk", "connections", "environments"],
+    title: gt("Manage devices"),
+    icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/devices" });
+    },
+  });
+  actionItems.push({
+    kind: "action",
     value: "action:usage",
     searchTerms: ["usage", "use", "tokens", "cost", "spend", "limits", "stats", "analytics"],
     title: gt("Open usage"),

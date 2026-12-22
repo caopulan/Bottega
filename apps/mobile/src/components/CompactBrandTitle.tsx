@@ -47,10 +47,10 @@ export function CompactBrandTitle(
       accessibilityLabel={props.accessibilityLabel ?? gt("Bottega, Threads")}
       accessible
       role="heading"
-      className="flex-row items-center gap-1.5"
+      className="flex-row items-center gap-1"
       style={[
         { marginLeft: titleOffset },
-        Platform.OS === "android" && { gap: 5.25 * scale },
+        Platform.OS === "android" && { gap: 4 * scale },
         props.fit && { flexShrink: 0 },
       ]}
     >
@@ -60,7 +60,7 @@ export function CompactBrandTitle(
         allowFontScaling={props.allowFontScaling}
         maxFontSizeMultiplier={BRAND_MAX_FONT_SCALE}
         className="font-t3-medium text-foreground-muted"
-        style={{ fontSize: 21 * scale, letterSpacing: -0.5 * scale }}
+        style={{ fontSize: 20 * scale, letterSpacing: -0.5 * scale }}
       >
         {BRAND_NAME}
       </Text>

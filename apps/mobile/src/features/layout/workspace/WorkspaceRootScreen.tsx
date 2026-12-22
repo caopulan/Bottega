@@ -62,10 +62,11 @@ function WorkspaceRootTitle(props: {
   const gt = useGT();
   const m = useMessages();
   const { state, settingsOpen } = useWorkspaceTabs()!;
-  const maxWidth = Math.max(
-    0,
-    Math.min(props.columnWidth - (use(HeaderItemsWidthContext) ?? 160), props.columnWidth - 64),
-  );
+  const metrics = useNativeLayoutMetrics();
+  const itemsWidth = use(HeaderItemsWidthContext);
+  // On a compact Duo the column already excludes the vertical rail hosting search and compose.
+  const rail = metrics?.horizontalSizeClass === "compact" && metrics.verticalBarEdge !== "none";
+  const maxWidth = Math.max(0, props.columnWidth - (rail ? 32 : Math.max(itemsWidth ?? 160, 64)));
   const enabled = useEnabledNavigationTabs();
   const tabTitle = settingsOpen
     ? gt("Settings")
@@ -81,18 +82,15 @@ function WorkspaceRootTitle(props: {
           ) : (
             <CompactBrandTitle
               accessibilityLabel={gt("{product}, {title}", { product: "Bottega", title: tabTitle })}
-              fit
-              hideStage={maxWidth < 240}
+              fit={settingsOpen || state.selectedTab !== "threads"}
+              hideStage={maxWidth < 600}
             />
           )
         }
         maxWidth={maxWidth}
         trailing={
           !settingsOpen && state.selectedTab === "threads" ? (
-            <WorkspaceEnvironmentFilter
-              onOpenEnvironments={props.onOpenEnvironments}
-              titleWidth={maxWidth}
-            />
+            <WorkspaceEnvironmentFilter onOpenEnvironments={props.onOpenEnvironments} />
           ) : undefined
         }
         onPress={props.onOpenEnvironments}

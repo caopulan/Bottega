@@ -119,6 +119,11 @@ export function SettingsEnvironmentsRouteScreen() {
       }
       actions={[
         {
+          accessibilityLabel: gt("Manage devices"),
+          icon: "desktopcomputer",
+          onPress: () => navigation.navigate("SettingsDeviceManager"),
+        },
+        {
           accessibilityLabel: gt("Add environment"),
           icon: "plus",
           tintColor: headerIconColor,

@@ -119,7 +119,7 @@ export function WorkspaceConnectionTitle(props: {
           minWidth: 0,
           maxWidth: props.maxWidth,
           width: props.trailing !== undefined ? props.maxWidth : undefined,
-          gap: 8,
+          gap: props.trailing !== undefined ? 3 : 8,
         }}
       >
         {props.brand}

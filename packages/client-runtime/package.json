@@ -466,6 +466,10 @@
       "types": "./src/state/sharedSettings.ts",
       "default": "./src/state/sharedSettings.ts"
     },
+    "./state/device-manager": {
+      "types": "./src/state/deviceManager.ts",
+      "default": "./src/state/deviceManager.ts"
+    },
     "./state/shell": {
       "types": "./src/state/shell.ts",
       "default": "./src/state/shell.ts"

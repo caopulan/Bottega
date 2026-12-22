@@ -146,6 +146,7 @@ import {
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitCards";
+import { DeviceManagerRouteScreen } from "./features/machines/DeviceManagerRouteScreen";
 import { SettingsUsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { OpenClawWorkspaceScreen } from "./features/bots/openclaw/OpenClawWorkspace";
 import { ThreadCollaborationSheet } from "./features/bots/collaboration/CollaborationRoomScreen";
@@ -216,6 +217,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsUsageAccount: msg("Account"),
   SettingsOpenSourceLicenses: msg("Open source licenses"),
   SettingsOpenSourceLicense: msg("License notice"),
+  SettingsDeviceManager: msg("Device manager"),
   SettingsUsage: msg("Usage"),
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
@@ -441,6 +443,11 @@ const SETTINGS_SCREENS = {
   SettingsOpenSourceLicense: createNativeStackScreen({
     screen: SettingsOpenSourceLicenseRouteScreen,
     linking: "settings/open-source-licenses/:entryKey",
+    options: settingsPage(),
+  }),
+  SettingsDeviceManager: createNativeStackScreen({
+    screen: DeviceManagerRouteScreen,
+    linking: "settings/device-manager",
     options: settingsPage(),
   }),
   SettingsUsage: createNativeStackScreen({

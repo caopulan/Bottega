@@ -36,13 +36,8 @@ export function getConnectionAwareBrandHeaderOptions(opts: {
     ...getCompactBrandHeaderOptions(opts.fallbackTitleStyle, opts.resolve),
     headerTitle: () => (
       <WorkspaceConnectionTitle
-        brand={<CompactBrandTitle fit hideStage={maxWidth < 240} />}
-        trailing={
-          <WorkspaceEnvironmentFilter
-            onOpenEnvironments={opts.onOpenEnvironments}
-            titleWidth={maxWidth}
-          />
-        }
+        brand={<CompactBrandTitle hideStage={maxWidth < 420} />}
+        trailing={<WorkspaceEnvironmentFilter onOpenEnvironments={opts.onOpenEnvironments} />}
         maxWidth={maxWidth}
         onPress={opts.onOpenEnvironments}
         statusOffset={brandTitleOffset()}
