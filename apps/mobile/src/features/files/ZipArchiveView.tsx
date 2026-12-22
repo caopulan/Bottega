@@ -52,6 +52,7 @@ import {
 import { appendComposerDraftAttachments } from "../../state/use-composer-drafts";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
+import { fileViewModeToggleAction } from "./fileViewMode";
 import {
   buildZipTree,
   flattenZipTree,
@@ -788,8 +789,13 @@ function ZipEntryView(props: {
   const { renderedMode, activeMode } = attachmentDocumentPresentation({
     kind,
     hasTable: table !== null,
-    hasEnvironment: props.environmentId !== null,
     rendered,
+  });
+  const toggleAction = fileViewModeToggleAction({
+    renderedMode,
+    rendered: activeMode !== "source",
+    onPress: () => setRendered((value) => !value),
+    resolve: messages,
   });
   const folders = entry.path.split("/").slice(0, -1);
   const subtitle = `${[props.archiveName, ...folders].join(" / ")} · ${formatAttachmentSize(entry.sizeBytes, messages)}`;
@@ -799,10 +805,12 @@ function ZipEntryView(props: {
         title={entry.name}
         subtitle={subtitle}
         onBack={props.onBack}
+        actions={toggleAction ? [toggleAction] : undefined}
         menus={[
           {
             title: gt("File actions"),
             icon: "ellipsis",
+            separateBackground: false,
             items: [
               ...(renderedMode
                 ? [

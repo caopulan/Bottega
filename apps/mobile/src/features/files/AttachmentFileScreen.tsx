@@ -5,7 +5,7 @@ import {
   clampFileAttachmentUploadBytes,
   formatAttachmentSize,
 } from "@renaissancemind/client-runtime/state/attachments";
-import { msg, useGT } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -21,6 +21,7 @@ import { useEnvironmentServerConfig } from "../../state/entities";
 import { useRefreshAssetUrl } from "../../state/assets";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { fileViewModeToggleAction } from "./fileViewMode";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 
@@ -40,6 +41,7 @@ type AttachmentFileScreenProps = StaticScreenProps<AttachmentFileRouteParams>;
 export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   const navigation = useNavigation();
   const gt = useGT();
+  const messages = useMessages();
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
   const params = props.route.params;
   const environmentId = params.environmentId?.trim()
@@ -182,9 +184,16 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       : null,
   ].filter((action) => action !== null);
   const selectedAction = activeMode === "source" ? "source" : "preview";
+  const toggleAction = fileViewModeToggleAction({
+    renderedMode,
+    rendered: activeMode !== "source",
+    onPress: () => setRendered(activeMode === "source"),
+    resolve: messages,
+  });
   const fileMenu: AppBarMenu = {
     title: gt("File actions"),
     icon: "ellipsis",
+    separateBackground: false,
     items: [
       ...(renderedMode
         ? [
@@ -254,7 +263,13 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
 
   return (
     <View className="flex-1 bg-sheet">
-      <AppBar title={params.name} subtitle={subtitle} onBack={handleBack} menus={[fileMenu]} />
+      <AppBar
+        title={params.name}
+        subtitle={subtitle}
+        onBack={handleBack}
+        actions={toggleAction ? [toggleAction] : undefined}
+        menus={[fileMenu]}
+      />
       <AttachmentDocumentBody
         document={document}
         name={params.name}

@@ -17,7 +17,7 @@ import { environmentSession, usePreparedConnection } from "../state/session";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
 export function useMarkdownImageSource(props: {
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
   readonly workspaceRoot: string | null;
   readonly captured?: boolean;
@@ -26,7 +26,9 @@ export function useMarkdownImageSource(props: {
   const connection = usePreparedConnection(environmentId);
   const environment = useEnvironmentPresentation(environmentId);
   const connectionPhase = environment.presentation?.connection.phase;
-  const session = useEnvironmentQuery(environmentSession.sessionStateAtom(environmentId));
+  const session = useEnvironmentQuery(
+    environmentId !== null ? environmentSession.sessionStateAtom(environmentId) : null,
+  );
   const fileAccess = resolveFilesystemReadAccess(
     {
       isCatalogReady: environment.isReady,
@@ -48,6 +50,7 @@ export function useMarkdownImageSource(props: {
       if (media?.access === "direct") return { uri: normalizeNativeMarkdownUrl(media.uri) };
       if (
         captured ||
+        environmentId === null ||
         !fileAccess.canReadFiles ||
         media === null ||
         media.access === "unavailable" ||

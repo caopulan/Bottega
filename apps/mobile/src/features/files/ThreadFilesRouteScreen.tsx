@@ -73,8 +73,14 @@ import { useFileTreeEntries } from "./useFileTreeEntries";
 import { preloadWorkspaceFileContents } from "./preload-workspace-file";
 import { SourceFileSurface } from "./SourceFileSurface";
 import { ThreadFileNavigatorPane } from "./thread-file-navigator-pane";
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar, type AppBarAction } from "../../components/ui/AppBar";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import {
+  fileViewModeToggleAction,
+  resolveWorkspaceFileViewMode,
+  type FileViewMode,
+  type FileViewModeOverride,
+} from "./fileViewMode";
 import { WorkspaceFileImagePreview } from "./WorkspaceFileImagePreview";
 import { WorkspaceFilePreviewError } from "./WorkspaceFilePreviewError";
 import { WorkspaceFileVideoPreview } from "./WorkspaceFileVideoPreview";
@@ -128,6 +134,7 @@ function FileHeader(props: {
   readonly subtitle: string;
   readonly activeMode: string;
   readonly fileInspectorSupported: boolean;
+  readonly toggleAction: AppBarAction | null;
   readonly onBack: () => void;
   readonly onReturnToThread: () => void;
   readonly actions: ReadonlyArray<{
@@ -142,6 +149,22 @@ function FileHeader(props: {
   const gt = useGT();
   const { panes } = useWorkspacePaneState();
   const modes = props.actions.filter(({ inline }) => inline);
+  const headerActions: AppBarAction[] = [
+    ...(props.toggleAction ? [props.toggleAction] : []),
+    ...(props.fileInspectorSupported
+      ? [
+          {
+            accessibilityLabel: panes.auxiliaryPaneVisible
+              ? gt("Hide file navigator")
+              : gt("Show file navigator"),
+            icon: "sidebar.right" as const,
+            selected: panes.auxiliaryPaneVisible,
+            separateBackground: false,
+            onPress: toggleAuxiliaryPane,
+          },
+        ]
+      : []),
+  ];
   return (
     <AppBar
       title={props.title}
@@ -157,20 +180,7 @@ function FileHeader(props: {
             }
           : undefined
       }
-      actions={
-        props.fileInspectorSupported
-          ? [
-              {
-                accessibilityLabel: panes.auxiliaryPaneVisible
-                  ? gt("Hide file navigator")
-                  : gt("Show file navigator"),
-                icon: "sidebar.right",
-                selected: panes.auxiliaryPaneVisible,
-                onPress: toggleAuxiliaryPane,
-              },
-            ]
-          : undefined
-      }
+      actions={headerActions.length > 0 ? headerActions : undefined}
       menus={[
         {
           title: gt("File actions"),
@@ -199,8 +209,6 @@ function FileHeader(props: {
 
 const isProjectReadFileError = Schema.is(ProjectReadFileError);
 
-type FileViewMode = "preview" | "source";
-
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
   return first === undefined || first.trim().length === 0 ? null : first;
@@ -220,19 +228,6 @@ function normalizeRouteLine(value: string | null): number | null {
   }
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
-function defaultViewMode(path: string | null): FileViewMode {
-  return path !== null &&
-    (isWorkspaceBrowserPreviewPath(path) ||
-      isWorkspaceImagePreviewPath(path) ||
-      isVideoPreviewFile(path) ||
-      isAudioPreviewFile(path) ||
-      filePreviewKind({ name: path }) === "epub" ||
-      richDocumentPreviewKind({ name: path }) !== null ||
-      filePreviewDelimiter({ name: path }) !== null)
-    ? "preview"
-    : "source";
 }
 
 // Android numbered rows are separate text views, so a long-press opens the whole file as one
@@ -723,10 +718,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     cwd: canReadFiles ? directoryPath : null,
     searchQuery,
   });
-  const [modeOverride, setModeOverride] = useState<{
-    readonly path: string;
-    readonly mode: FileViewMode;
-  } | null>(null);
+  const [modeOverride, setModeOverride] = useState<FileViewModeOverride | null>(null);
   const [textSelectionPath, setTextSelectionPath] = useState<string | null>(null);
   const [previewRevision, setPreviewRevision] = useState(0);
   const previewKey = JSON.stringify([environmentId, cwd, relativePath, previewRevision]);
@@ -740,28 +732,11 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     relativePath !== null && !isVideoFile && isWorkspaceBrowserPreviewPath(relativePath);
   const isImageFile =
     relativePath !== null && !isVideoFile && isWorkspaceImagePreviewPath(relativePath);
-  const canPreview =
-    relativePath !== null &&
-    (isMarkdownPreviewFile(relativePath) ||
-      isBrowserFile ||
-      isImageFile ||
-      isVideoFile ||
-      isAudioFile ||
-      isEpubFile ||
-      richDocumentKind !== null ||
-      filePreviewDelimiter({ name: relativePath }) !== null);
-  const activeMode =
-    relativePath !== null && modeOverride?.path === relativePath
-      ? modeOverride.mode
-      : targetLine !== null && filePreviewDelimiter({ name: relativePath ?? "" }) !== null
-        ? "source"
-        : defaultViewMode(relativePath);
-  const resolvedActiveMode =
-    isVideoFile || isAudioFile || isEpubFile || richDocumentKind !== null
-      ? "preview"
-      : canPreview
-        ? activeMode
-        : "source";
+  const { activeMode: resolvedActiveMode, renderedMode } = resolveWorkspaceFileViewMode({
+    path: relativePath,
+    targetLine,
+    override: modeOverride,
+  });
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
   const needsFileContents = needsWorkspaceFileContents({
     relativePath,
@@ -955,25 +930,36 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     </>
   );
 
+  const toggleAction =
+    relativePath === null
+      ? null
+      : fileViewModeToggleAction({
+          renderedMode,
+          rendered: resolvedActiveMode === "preview",
+          onPress: () =>
+            setModeOverride({
+              path: relativePath,
+              line: targetLine,
+              mode: resolvedActiveMode === "preview" ? "source" : "preview",
+            }),
+          resolve: messages,
+        });
+
   const fileMenuActions = (() => {
     if (relativePath === null) return [];
-    const canToggleMode =
-      canPreview &&
-      !isImageFile &&
-      !isVideoFile &&
-      !isAudioFile &&
-      !isEpubFile &&
-      richDocumentKind === null;
+    const canToggleMode = renderedMode !== null;
     return [
       canToggleMode
         ? ({
             id: "preview",
-            title: filePreviewDelimiter({ name: relativePath })
-              ? gt("Table", { $context: "file view mode" })
-              : gt("Preview", { $context: "file view mode" }),
-            icon: filePreviewDelimiter({ name: relativePath }) ? "tablecells" : "eye",
+            title:
+              renderedMode === "table"
+                ? gt("Table", { $context: "file view mode" })
+                : gt("Preview", { $context: "file view mode" }),
+            icon: renderedMode === "table" ? "tablecells" : "eye",
             inline: true,
-            onPress: () => setModeOverride({ path: relativePath, mode: "preview" }),
+            onPress: () =>
+              setModeOverride({ path: relativePath, line: targetLine, mode: "preview" }),
           } as const)
         : null,
       canToggleMode
@@ -982,7 +968,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             title: gt("Source", { $context: "file view mode, raw source text" }),
             icon: "doc.text",
             inline: true,
-            onPress: () => setModeOverride({ path: relativePath, mode: "source" }),
+            onPress: () =>
+              setModeOverride({ path: relativePath, line: targetLine, mode: "source" }),
           } as const)
         : null,
       resolvedActiveMode === "source"
@@ -1219,6 +1206,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         subtitle={headerSubtitle}
         activeMode={resolvedActiveMode}
         fileInspectorSupported={fileInspector.supported}
+        toggleAction={toggleAction}
         onBack={handleBack}
         onReturnToThread={handleReturnToThread}
         actions={fileMenuActions}

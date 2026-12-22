@@ -73,7 +73,7 @@ export function AttachmentDocumentBody(props: {
         ) : null}
         {table && document.activeMode === "table" ? (
           <DelimitedFilePreview table={table} />
-        ) : document.activeMode === "markdown" && props.environmentId ? (
+        ) : document.activeMode === "markdown" ? (
           <FileMarkdownPreview
             cwd=""
             relativePath=""

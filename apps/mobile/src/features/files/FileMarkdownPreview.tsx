@@ -94,7 +94,7 @@ export function useMarkdownPreviewStyles(): MarkdownPreviewStyles {
 export function FileMarkdownPreview(props: {
   readonly cwd: string;
   readonly captured?: boolean;
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: EnvironmentId | null;
   readonly markdown: string;
   readonly relativePath: string;
   readonly positionKey?: string;
@@ -176,7 +176,12 @@ export function FileMarkdownPreview(props: {
         />
       );
     }
-    if (props.captured || media === null || media.access === "unavailable") {
+    if (
+      props.captured ||
+      props.environmentId === null ||
+      media === null ||
+      media.access === "unavailable"
+    ) {
       return <ThreadMarkdownImageUnavailable alt={image.alt} />;
     }
     if (media.kind === "video") {
@@ -214,7 +219,7 @@ export function FileMarkdownPreview(props: {
     });
     if (!media || media.kind === "file") {
       const fileLink = resolveMarkdownLinkPresentation(href);
-      if (props.captured || fileLink.kind !== "file") return false;
+      if (props.captured || props.environmentId === null || fileLink.kind !== "file") return false;
       const params = {
         environmentId: String(props.environmentId),
         path: fileRoutePathSegments(resolveWorkspaceFilePath(markdownDirectory, fileLink.path)),

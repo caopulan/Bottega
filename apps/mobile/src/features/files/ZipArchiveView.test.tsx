@@ -87,6 +87,11 @@ vi.mock("expo-file-system", () => ({
     get size() {
       return files.get(this.uri)?.byteLength ?? null;
     }
+    readableStream() {
+      const bytes = files.get(this.uri);
+      if (!bytes) throw new Error(`Missing ZIP fixture: ${this.uri}`);
+      return new Response(Uint8Array.from(bytes)).body!;
+    }
     async arrayBuffer() {
       const bytes = files.get(this.uri);
       if (!bytes) throw new Error(`Missing ZIP fixture: ${this.uri}`);
@@ -123,8 +128,25 @@ vi.mock("../../components/ui/AppBar", () => {
     );
   return {
     AppBar: (props: {
+      readonly actions?: ReadonlyArray<{
+        readonly accessibilityLabel: string;
+        readonly disabled?: boolean;
+        readonly onPress?: () => void;
+      }>;
       readonly menus?: ReadonlyArray<{ readonly items: ReadonlyArray<Item> }>;
-    }) => <div>{props.menus?.map((menu) => renderItems(menu.items))}</div>,
+    }) => (
+      <div>
+        {props.actions?.map((action) => (
+          <button
+            key={action.accessibilityLabel}
+            aria-label={action.accessibilityLabel}
+            disabled={action.disabled}
+            onClick={action.onPress}
+          />
+        ))}
+        {props.menus?.map((menu) => renderItems(menu.items))}
+      </div>
+    ),
   };
 });
 vi.mock("../../components/ui/useBarInset", () => ({
@@ -141,7 +163,11 @@ vi.mock("./SourceFileSurface", () => ({
 }));
 vi.mock("./AudioFilePreview", () => ({ AudioFilePreview: () => null }));
 vi.mock("./EpubFilePreview", () => ({ EpubFilePreview: () => null }));
-vi.mock("./FileMarkdownPreview", () => ({ FileMarkdownPreview: () => null }));
+vi.mock("./FileMarkdownPreview", () => ({
+  FileMarkdownPreview: (props: { readonly markdown: string }) => (
+    <article>{props.markdown}</article>
+  ),
+}));
 vi.mock("./WorkspaceFileWebPreview", () => ({ WorkspaceFileWebPreview: () => null }));
 vi.mock("../threads/HtmlRenderWebView", () => ({ HtmlRenderWebView: () => null }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
@@ -319,4 +345,44 @@ it("keeps the archive and selected entry when the parent re-renders with a new r
     expect(screen.container.querySelector("pre")?.textContent).toBe("First archive contents"),
   );
   expect(navigation.remove).not.toBeNull();
+});
+
+it("toggles markdown attachments between rendered preview and plain source via the header icon button", async () => {
+  const screen = setup();
+  files.set("file:///first.zip", new TextEncoder().encode("# Notes\n\nBody text"));
+  await act(async () =>
+    screen.root.render(
+      <AttachmentFileScreen
+        route={{
+          params: {
+            environmentId: "environment-1",
+            threadId: "thread-1",
+            attachmentId: "attachment-md",
+            name: "README.md",
+            mimeType: "text/markdown",
+            sizeBytes: "19",
+          },
+        }}
+      />,
+    ),
+  );
+  await screen.settle(() =>
+    expect(screen.container.querySelector("article")?.textContent).toBe("# Notes\n\nBody text"),
+  );
+  expect(screen.container.querySelector("pre")).toBeNull();
+
+  await act(async () =>
+    screen.container
+      .querySelector<HTMLButtonElement>('[aria-label="Show markdown source"]')!
+      .click(),
+  );
+  expect(screen.container.querySelector("article")).toBeNull();
+  expect(screen.container.querySelector("pre")?.textContent).toBe("# Notes\n\nBody text");
+
+  await act(async () =>
+    screen.container
+      .querySelector<HTMLButtonElement>('[aria-label="Show rendered markdown"]')!
+      .click(),
+  );
+  expect(screen.container.querySelector("article")?.textContent).toBe("# Notes\n\nBody text");
 });

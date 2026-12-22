@@ -1,7 +1,10 @@
 import { filePreviewKind } from "@renaissancemind/shared/filePreview";
 import { expect, it } from "vite-plus/test";
 
-import { resolveAttachmentDocumentKind } from "./attachmentDocumentPresentation";
+import {
+  attachmentDocumentPresentation,
+  resolveAttachmentDocumentKind,
+} from "./attachmentDocumentPresentation";
 
 it.each([
   [
@@ -47,5 +50,18 @@ it.each([
         hasLocalAttachment,
       }),
     ).toBe(expected);
+  },
+);
+
+it.each([
+  ["markdown", false, true, { renderedMode: "markdown", activeMode: "markdown" }],
+  ["markdown", false, false, { renderedMode: "markdown", activeMode: "source" }],
+  ["text", true, true, { renderedMode: "table", activeMode: "table" }],
+  ["text", true, false, { renderedMode: "table", activeMode: "source" }],
+  ["text", false, true, { renderedMode: null, activeMode: "source" }],
+] as const)(
+  "resolves attachment presentation for %s (table=%s, rendered=%s)",
+  (kind, hasTable, rendered, expected) => {
+    expect(attachmentDocumentPresentation({ kind, hasTable, rendered })).toEqual(expected);
   },
 );

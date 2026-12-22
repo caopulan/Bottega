@@ -18,15 +18,16 @@ export function resolveAttachmentDocumentKind(input: {
   return filePreviewKind(input, { richDocuments: false });
 }
 
+export type FileRenderedMode = "markdown" | "table" | "html";
+
 export function attachmentDocumentPresentation(input: {
   kind: FilePreviewKind;
   hasTable: boolean;
-  hasEnvironment: boolean;
   rendered: boolean;
 }) {
-  const renderedMode = input.hasTable
+  const renderedMode: FileRenderedMode | null = input.hasTable
     ? "table"
-    : input.kind === "markdown" && input.hasEnvironment
+    : input.kind === "markdown"
       ? "markdown"
       : input.kind === "html"
         ? "html"

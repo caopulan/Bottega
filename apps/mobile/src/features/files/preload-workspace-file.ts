@@ -2,6 +2,7 @@ import { AuthFilesystemReadScope } from "@renaissancemind/contracts";
 import { readEnvironmentScope } from "../../state/session";
 import { executeAtomQuery } from "@renaissancemind/client-runtime/state/runtime";
 import type { EnvironmentId } from "@renaissancemind/contracts";
+import { filePreviewDelimiter } from "@renaissancemind/shared/delimitedPreview";
 import {
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,
@@ -9,7 +10,7 @@ import {
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
-import { isVideoPreviewFile } from "./filePath";
+import { isAudioPreviewFile, isMarkdownPreviewFile, isVideoPreviewFile } from "./filePath";
 import { prepareSourceFileDocument } from "./source-file-document";
 import { sourceHighlightAtom } from "./sourceHighlightingState";
 import type { HighlightScheme } from "../../lib/highlights";
@@ -35,7 +36,8 @@ export function preloadWorkspaceFileContents(input: {
     !readEnvironmentScope(input.environmentId, AuthFilesystemReadScope) ||
     isWorkspaceBrowserPreviewPath(input.relativePath) ||
     isWorkspaceImagePreviewPath(input.relativePath) ||
-    isVideoPreviewFile(input.relativePath)
+    isVideoPreviewFile(input.relativePath) ||
+    isAudioPreviewFile(input.relativePath)
   ) {
     return;
   }
@@ -59,6 +61,12 @@ export function preloadWorkspaceFileContents(input: {
   )
     .then(async (result) => {
       if (result._tag === "Success") {
+        if (
+          isMarkdownPreviewFile(input.relativePath) ||
+          filePreviewDelimiter({ name: input.relativePath }) !== null
+        ) {
+          return;
+        }
         const document = prepareSourceFileDocument(result.value.contents);
         if (document.contents.length <= MAX_HIGHLIGHT_PRELOAD_CHARACTERS) {
           await executeAtomQuery(

@@ -36,7 +36,7 @@ const DOCUMENT_MIME_TYPES: Readonly<Record<string, string>> = {
 export function resolveMarkdownMediaPreview(
   href: string,
   input: {
-    readonly environmentId: EnvironmentId;
+    readonly environmentId: EnvironmentId | null;
     readonly threadId: ThreadId | undefined;
     readonly workspaceRoot: string | null | undefined;
     readonly captured?: boolean;
@@ -102,7 +102,7 @@ export function resolveMarkdownMediaPreview(
           },
         };
       }
-      if (input.captured) return null;
+      if (input.captured || input.environmentId === null) return null;
       const resource = input.threadId
         ? { _tag: "media-file" as const, threadId: input.threadId, path }
         : input.workspaceRoot
@@ -133,11 +133,12 @@ export function resolveMarkdownMediaPreview(
   if (input.captured && media.access !== "direct") return null;
   const { kind, name, mimeType, reference, srcFragment } = media;
 
+  if (media.access !== "direct" && input.environmentId === null) return null;
   const target =
     media.access === "direct"
       ? { uri: normalizeNativeMarkdownUrl(media.uri) }
       : {
-          environmentId: input.environmentId,
+          environmentId: input.environmentId!,
           resource: media.resource,
           ...(srcFragment ? { srcFragment } : {}),
         };
@@ -146,7 +147,7 @@ export function resolveMarkdownMediaPreview(
       ? { reference, uri: media.uri, name, mimeType }
       : {
           reference,
-          environmentId: input.environmentId,
+          environmentId: input.environmentId!,
           threadId: input.threadId,
           resource: media.resource,
           name,
