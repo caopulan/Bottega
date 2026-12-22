@@ -141,8 +141,10 @@ function DeviceBoard({
     : sort === "default" && focus
       ? [...ordered].sort((a, b) => Number(b.id === focus) - Number(a.id === focus))
       : ordered;
-  const columns = shown.length <= 1 ? 1 : width >= 960 && shown.length > 4 ? 3 : 2;
-  const gap = width >= 600 ? 12 : 8;
+  const narrow = width < 600;
+  const columns = narrow || shown.length <= 1 ? 1 : width >= 960 && shown.length > 4 ? 3 : 2;
+  const gap = narrow ? 8 : 12;
+  const cardWidth = columns === 1 ? width : Math.floor((width - (columns - 1) * gap) / columns);
   const total = deviceTotals(cards);
   const { setSelectedEnvironmentId } = useHomeListOptions(
     new Set(cards.filter((d) => d.enabled).map((d) => d.id)),
@@ -196,7 +198,7 @@ function DeviceBoard({
                   card={card}
                   highlight={!current && focus === card.id}
                   metric={current ? detail?.metric : undefined}
-                  width={Math.floor((width - (columns - 1) * gap) / columns)}
+                  width={cardWidth}
                   onSelect={(metric) => setDetail({ id: card.id, metric })}
                   onThreads={() => {
                     setSelectedEnvironmentId(card.id);
@@ -271,6 +273,11 @@ function DeviceTile({
     { id: "settings", title: m(deviceText.settings), run: settings },
     { id: "toggle", title: m(card.enabled ? deviceText.disable : deviceText.enable), run: toggle },
   ];
+  const canRetry =
+    !card.enabled ||
+    status.canRetry ||
+    (card.presentation.connection.phase === "reconnecting" &&
+      !card.presentation.connection.awaitingApproval);
   const line = compact
     ? card.ready
       ? (info.route ?? info.platform)
@@ -284,15 +291,15 @@ function DeviceTile({
       )}
       style={{ width }}
     >
-      <View className="flex-row items-center ps-2 pt-1">
+      <View className="flex-row items-center ps-3 pt-1.5">
         <Pressable
-          className="min-h-[44px] flex-1 flex-row items-center gap-1.5 active:opacity-70"
+          className="min-h-[44px] flex-1 flex-row items-center gap-2 active:opacity-70"
           onPress={details}
           accessibilityRole="button"
           accessibilityLabel={card.label}
           accessibilityValue={{ text: status.label }}
         >
-          <View className="size-7 items-center justify-center rounded-lg bg-subtle">
+          <View className="size-8 items-center justify-center rounded-lg bg-subtle">
             <MachineAvatar device={card} size={20} />
             <View className="absolute -top-1 -right-1 size-3 items-center justify-center rounded-full bg-sheet-solid">
               <ConnectionStatusDot state={status.tone} pulse={false} size={7} />
@@ -300,7 +307,7 @@ function DeviceTile({
           </View>
           <View className="min-w-0 flex-1 gap-0.5">
             <Text
-              className="font-t3-semibold text-[13px] text-foreground"
+              className="font-t3-semibold text-sm text-foreground"
               numberOfLines={metric ? undefined : 2}
               ellipsizeMode="middle"
             >
@@ -313,7 +320,11 @@ function DeviceTile({
             ) : null}
           </View>
         </Pressable>
-        {!compact ? <Text className="text-xs text-foreground-muted">{status.label}</Text> : null}
+        {!compact ? (
+          <Text className="max-w-[36%] text-right text-xs text-foreground-muted">
+            {status.label}
+          </Text>
+        ) : null}
         <Menu
           accessibilityLabel={gt("Manage {device}", { device: card.label })}
           title={card.label}
@@ -332,38 +343,36 @@ function DeviceTile({
         </Menu>
       </View>
       {!card.ready ? (
-        <View className="min-h-40 flex-1 justify-center gap-3 px-3 py-4">
-          <Text
-            className="text-center text-xs text-foreground-muted"
-            numberOfLines={metric ? undefined : 4}
-          >
+        <View className="grow justify-center gap-2 px-3 pb-3 pt-1.5">
+          <Text className="text-xs text-foreground-muted" numberOfLines={metric ? undefined : 4}>
             {diagnosis?.headline ?? deviceReason(card, m)}
           </Text>
           {metric && diagnosis ? (
             <ConnectionDiagnosisDetails hostLabel={card.label} diagnosis={diagnosis} />
           ) : null}
-          {!metric && diagnosis ? (
-            <Pressable
-              accessibilityRole="button"
-              className="min-h-[44px] items-center justify-center"
-              onPress={details}
-            >
-              <Text className="text-center text-xs text-primary">{m(deviceText.network)}</Text>
-            </Pressable>
-          ) : null}
-          {!card.enabled ||
-          status.canRetry ||
-          (card.presentation.connection.phase === "reconnecting" &&
-            !card.presentation.connection.awaitingApproval) ? (
-            <Pressable
-              accessibilityRole="button"
-              className="min-h-[44px] items-center justify-center rounded-xl bg-subtle"
-              onPress={() => void retry(card.id)}
-            >
-              <Text className="font-t3-semibold text-sm text-foreground">
-                {m(card.enabled ? deviceText.retry : deviceText.enable)}
-              </Text>
-            </Pressable>
+          {(!metric && diagnosis) || canRetry ? (
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              {!metric && diagnosis ? (
+                <Pressable
+                  accessibilityRole="button"
+                  className="min-h-[44px] items-center justify-center"
+                  onPress={details}
+                >
+                  <Text className="text-center text-xs text-primary">{m(deviceText.network)}</Text>
+                </Pressable>
+              ) : null}
+              {canRetry ? (
+                <Pressable
+                  accessibilityRole="button"
+                  className="ms-auto min-h-[44px] min-w-20 items-center justify-center rounded-xl bg-subtle px-4"
+                  onPress={() => void retry(card.id)}
+                >
+                  <Text className="font-t3-semibold text-sm text-foreground">
+                    {m(card.enabled ? deviceText.retry : deviceText.enable)}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
         </View>
       ) : !card.sample ? (
@@ -395,21 +404,23 @@ function DeviceTile({
           accessibilityRole="button"
           accessibilityHint={m(deviceText.threads)}
           onPress={onThreads}
-          className="mx-2.5 min-h-[44px] flex-row flex-wrap items-center justify-between gap-x-1 border-t border-border py-1 active:opacity-70"
+          className="mx-3 min-h-[44px] flex-row flex-wrap items-center gap-x-4 border-t border-border py-1 active:opacity-70"
         >
-          <Text className="text-[11px] text-foreground-muted">
+          <Text className="text-xs text-foreground-muted">
             {m(deviceText.working)} {card.counts.working}
           </Text>
           <Text
             className={cn(
-              "text-[11px]",
+              "text-xs",
               card.counts.attention ? "text-warning-foreground" : "text-foreground-muted",
             )}
           >
             {m(deviceText.attention)} {card.counts.attention}
           </Text>
           {!compact ? (
-            <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
+            <View className="ms-auto">
+              <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
+            </View>
           ) : null}
         </Pressable>
       ) : null}
