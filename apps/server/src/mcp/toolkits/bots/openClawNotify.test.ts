@@ -21,6 +21,8 @@ import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as BotHandlers from "./handlers.ts";
 import {
   BotToolkit,
+  CollaborationPeerRuntime,
+  CollaborationRuntime,
   OpenClawPeerGateway,
   type OpenClawPeerGatewayService,
   OpenClawRuntime,
@@ -72,6 +74,8 @@ function makeHarness(
   options?: {
     readonly localReady?: boolean;
     readonly peerGateway?: OpenClawPeerGatewayService | null;
+    readonly collaboration?: (typeof CollaborationRuntime)["Service"];
+    readonly collaborationPeer?: (typeof CollaborationPeerRuntime)["Service"];
     readonly invocationScope?: McpInvocationContext.McpInvocationScope;
   },
 ) {
@@ -139,6 +143,8 @@ function makeHarness(
     } as unknown as Threads.ThreadManagementService["Service"]),
     Layer.succeed(OpenClawRuntime, openClaw),
     Layer.succeed(OpenClawPeerGateway, options?.peerGateway ?? null),
+    Layer.succeed(CollaborationRuntime, options?.collaboration ?? null),
+    Layer.succeed(CollaborationPeerRuntime, options?.collaborationPeer ?? null),
   );
   const layer = McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(
     Layer.provideMerge(dependencies),
@@ -454,5 +460,160 @@ it.effect(
           .pipe(Stream.unwrap, Stream.runCollect);
       }).pipe(Effect.provide(mismatchedReceiver.layer))).at(-1);
       expect(peerRejected?.isFailure).toBe(true);
+    }),
+);
+
+it.effect(
+  "routes room-origin notifications into CollaborationService and allows agent-tools only for full-access peer rooms",
+  () =>
+    Effect.gen(function* () {
+      const roomId = "c".repeat(64);
+      const roomSessionKey = `agent:main:t3:group:${roomId}`;
+      const roomReports: Array<unknown> = [];
+      const collaboration: NonNullable<(typeof CollaborationRuntime)["Service"]> = {
+        readForWorker: () => Effect.succeed(null),
+        postFromWorker: () => Effect.die("unused"),
+        deliverThreadReport: (input) =>
+          Effect.sync(() => {
+            roomReports.push(input);
+            return {
+              bindingId: "gw-1",
+              agentId: input.agentId,
+              sessionKey: input.sessionKey,
+              runId: "room-report-1",
+              status: input.status,
+            };
+          }),
+      };
+      const roomHarness = makeHarness(
+        { agentId: "main", sessionKey: roomSessionKey },
+        { localReady: false, collaboration },
+      );
+      const roomNotify = (yield* Effect.gen(function* () {
+        const toolkit = yield* BotToolkit;
+        return yield* toolkit
+          .handle("bottega_openclaw_notify", {
+            message: "编码任务已完成并附上回归测试结果",
+            status: "completed",
+            requestId: "req-room-1",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+      }).pipe(Effect.provide(roomHarness.layer))).at(-1);
+
+      expect(roomNotify?.isFailure).toBe(false);
+      expect(roomNotify?.result).toEqual({
+        bindingId: "gw-1",
+        agentId: "main",
+        sessionKey: roomSessionKey,
+        runId: "room-report-1",
+        status: "completed",
+      });
+      expect(roomReports).toEqual([
+        expect.objectContaining({
+          roomId,
+          agentId: "main",
+          sessionKey: roomSessionKey,
+          sourceThreadId: threadId,
+          status: "completed",
+          message: "编码任务已完成并附上回归测试结果",
+          requestId: "req-room-1",
+        }),
+      ]);
+
+      const peerRoomCalls: Array<string> = [];
+      const collaborationPeer: NonNullable<(typeof CollaborationPeerRuntime)["Service"]> = {
+        directory: () => Stream.make(readyDirectory),
+        collaborationStatus: () =>
+          Effect.succeed({
+            state: "ready",
+            detail: null,
+            uploads: true,
+            stop: true,
+            agentTools: true,
+          }),
+        discuss: (_bindingId, input) =>
+          Effect.sync(() => {
+            peerRoomCalls.push("discuss");
+            return {
+              policy: "text-only" as const,
+              agentId: input.agentId,
+              sessionKey: roomSessionKey,
+              sessionId: "peer-sess",
+              text: "text-only reply",
+              proposal: null,
+              error: null,
+            };
+          }),
+        chatInRoom: (_bindingId, input) =>
+          Effect.sync(() => {
+            peerRoomCalls.push(`chat:${input.policy ?? "text-only"}`);
+            return {
+              policy: "agent-tools" as const,
+              agentId: input.agentId,
+              sessionKey: roomSessionKey,
+              sessionId: "peer-sess",
+              text: "agent-tools reply",
+              proposal: "Run vitest",
+              error: null,
+            };
+          }),
+        discussionProgress: () => Effect.succeed(null),
+        stopDiscussion: () => Effect.succeed({ stopped: true }),
+      };
+      const fullAccessPeerScope: McpInvocationContext.McpInvocationScope = {
+        environmentId: EnvironmentId.make("env-m1"),
+        thread: undefined,
+        requestNamespace: "peer-m4",
+        client: {
+          sessionId: "peer-session-m4",
+          label: "Bottega · M4",
+          access: "full-access",
+          linked: true,
+          environmentId: EnvironmentId.make("env-m4"),
+        },
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+      };
+      const peerHarness = makeHarness(null, {
+        collaborationPeer,
+        invocationScope: fullAccessPeerScope,
+      });
+      const discussionPayload = {
+        deliveryId: "d".repeat(64),
+        roomId,
+        agentId: "main",
+        title: "Cross-device room",
+        text: "Inspect architecture",
+        workerLinked: true,
+        policy: "agent-tools" as const,
+      };
+      const peerResult = yield* Effect.gen(function* () {
+        const toolkit = yield* BotToolkit;
+        const roster = (yield* toolkit
+          .handle("bottega_collaboration_peer_roster", {})
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
+        const discuss = (yield* toolkit
+          .handle("bottega_collaboration_peer_discuss", {
+            bindingId: "gw-1",
+            discussion: discussionPayload,
+          })
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
+        return { roster, discuss };
+      }).pipe(Effect.provide(peerHarness.layer));
+
+      expect(peerResult.roster?.isFailure).toBe(false);
+      expect(peerResult.roster?.result).toMatchObject({
+        bindingId: "gw-1",
+        uploads: true,
+        stop: true,
+        agentTools: true,
+      });
+      expect(peerResult.discuss?.isFailure).toBe(false);
+      expect(peerResult.discuss?.result).toMatchObject({
+        policy: "agent-tools",
+        text: "agent-tools reply",
+        proposal: "Run vitest",
+      });
+      expect(peerRoomCalls).toEqual(["chat:agent-tools"]);
     }),
 );

@@ -1,6 +1,6 @@
 import { newCollaborationSettings } from "@renaissancemind/client-runtime/collaboration";
 import type { CollaborationSettings } from "@renaissancemind/contracts";
-import { RoomSettingsFields } from "./RoomControls";
+import { RoomReplyPicker } from "./RoomControls";
 import {
   collaborationRoomAvatars,
   collaborationRoomRunning,
@@ -37,7 +37,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../ui/dialog";
-import { Input } from "../../ui/input";
 import {
   SidebarRelativeTimeLabel,
   sidebarSessionSurfaceClassName,
@@ -69,11 +68,11 @@ export function CollaborationCreateDialog(props: {
   const projects = useProjects().filter(
     (project) => project.environmentId === env && !project.isScratch,
   );
+  const available = useAvailableCollaborationAgents(env);
   const directory = useCollaborationDirectory(env);
   const channelNotice = useChannelNotice(directory.data?.channel);
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
 
-  const [title, setTitle] = useState("");
   const [projectValue, setProjectValue] = useState<string>(projectId ?? NO_PROJECT_VALUE);
   const [selectedAgents, setSelectedAgents] = useState<CollaborationAgentRef[]>([]);
   const [selectedEntries, setSelectedEntries] = useState<AvailableCollaborationAgent[]>([]);
@@ -81,11 +80,10 @@ export function CollaborationCreateDialog(props: {
 
   const [customSettings, setCustomSettings] = useState<CollaborationSettings | null>(null);
   const settings = newCollaborationSettings(selectedAgents, customSettings);
-  const suggestedTitle = defaultCollaborationRoomTitle(
+  const effectiveTitle = defaultCollaborationRoomTitle(
     selectedEntries.map((entry) => entry.name),
     gt("Bot room"),
   );
-  const effectiveTitle = title.trim() || suggestedTitle;
 
   const projectOptions = [
     { value: NO_PROJECT_VALUE, label: gt("No project (standalone)") },
@@ -103,99 +101,118 @@ export function CollaborationCreateDialog(props: {
         <DialogHeader>
           <DialogTitle>{gt("New bot room")}</DialogTitle>
         </DialogHeader>
-        <form
-          className="grid gap-3.5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (selectedAgents.length === 0 || !effectiveTitle) return;
-            void command.submit(
-              {
-                kind: "create",
-                requestId,
-                title: effectiveTitle,
-                autoTitle: title.trim().length === 0,
-                projectId:
-                  projectId ??
-                  (projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId)),
-                agents: selectedAgents,
-                ...(directory.data?.roomControls && { settings }),
-              },
-              (receipt) => {
-                onCreated?.(receipt.roomId);
-                onClose();
-                void navigate({ to: "/bots", search: { env, room: receipt.roomId } });
-              },
-            );
-          }}
-        >
-          <DialogPanel>
-            <label className="grid gap-1.5 text-sm">
-              {gt("Room title (optional)")}
-              <Input
-                value={title}
-                maxLength={200}
-                placeholder={suggestedTitle}
-                disabled={command.busy}
-                onChange={(event) => {
-                  setTitle(event.target.value);
+        {available.length === 0 ? (
+          <>
+            <DialogPanel>
+              <CollaborationAgentPicker
+                env={env}
+                selected={selectedAgents}
+                disabled={command.busy || !command.allowed}
+                onChange={() => undefined}
+              />
+              <ClawNotice message={command.error} />
+            </DialogPanel>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={onClose}>
+                {gt("Close")}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <form
+            className="grid gap-3.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (selectedAgents.length === 0 || !effectiveTitle) return;
+              void command.submit(
+                {
+                  kind: "create",
+                  requestId,
+                  title: effectiveTitle,
+                  autoTitle: true,
+                  projectId:
+                    projectId ??
+                    (projectValue === NO_PROJECT_VALUE ? null : (projectValue as ProjectId)),
+                  agents: selectedAgents,
+                  ...(directory.data?.roomControls && { settings }),
+                },
+                (receipt) => {
+                  onCreated?.(receipt.roomId);
+                  onClose();
+                  void navigate({ to: "/bots", search: { env, room: receipt.roomId } });
+                },
+              );
+            }}
+          >
+            <DialogPanel>
+              <CollaborationAgentPicker
+                env={env}
+                selected={selectedAgents}
+                disabled={command.busy || !command.allowed}
+                onChange={(next, entries) => {
+                  setSelectedAgents(next);
+                  setSelectedEntries(entries);
                   setRequestId(randomUUID());
                 }}
               />
-            </label>
 
-            {projectId === undefined && (
-              <label className="grid gap-1.5 text-sm">
-                {gt("Project scope")}
-                <BotSelect
-                  label={gt("Project scope")}
-                  value={projectValue}
-                  options={projectOptions}
-                  onChange={(value) => {
-                    setProjectValue(value);
-                    setRequestId(randomUUID());
-                  }}
-                />
-              </label>
-            )}
+              {projectId === undefined && projects.length > 0 && (
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {gt("Project scope")}
+                  </span>
+                  <BotSelect
+                    label={gt("Project scope")}
+                    value={projectValue}
+                    options={projectOptions}
+                    onChange={(value) => {
+                      setProjectValue(value);
+                      setRequestId(randomUUID());
+                    }}
+                  />
+                </label>
+              )}
 
-            <CollaborationAgentPicker
-              env={env}
-              selected={selectedAgents}
-              disabled={command.busy || !command.allowed}
-              onChange={(next, entries) => {
-                setSelectedAgents(next);
-                setSelectedEntries(entries);
-                setRequestId(randomUUID());
-              }}
-            />
-
-            {directory.data?.roomControls && (
-              <RoomSettingsFields
-                members={selectedEntries}
-                settings={settings}
-                onChange={(value) => {
-                  setCustomSettings(value);
-                  setRequestId(randomUUID());
-                }}
+              {directory.data?.roomControls && selectedEntries.length > 1 && (
+                <div className="grid gap-1 text-sm">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {gt("Who replies")}
+                  </span>
+                  <RoomReplyPicker
+                    members={selectedEntries}
+                    value={settings.replies}
+                    onChange={(replies) => {
+                      setCustomSettings({ ...settings, replies });
+                      setRequestId(randomUUID());
+                    }}
+                  />
+                </div>
+              )}
+              <ClawNotice
+                message={
+                  command.error ||
+                  (selectedAgents.some((agent) => agent.environmentId === env)
+                    ? channelNotice
+                    : null)
+                }
               />
-            )}
-            <ClawNotice message={channelNotice || command.error} />
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" disabled={command.busy} onClick={onClose}>
-              {gt("Cancel")}
-            </Button>
-            <Button
-              type="submit"
-              disabled={
-                !command.allowed || !command.online || command.busy || selectedAgents.length === 0
-              }
-            >
-              <MessagesSquareIcon />
-              {gt("Create room")}
-            </Button>
-          </DialogFooter>
-        </form>
+            </DialogPanel>
+            <DialogFooter>
+              <Button type="button" variant="ghost" disabled={command.busy} onClick={onClose}>
+                {gt("Cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  !command.allowed || !command.online || command.busy || selectedAgents.length === 0
+                }
+              >
+                <MessagesSquareIcon />
+                {gt("Create room")}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
       </DialogPopup>
     </Dialog>
   );

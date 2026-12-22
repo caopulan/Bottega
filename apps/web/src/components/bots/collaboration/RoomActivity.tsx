@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationReadScope, type CollaborationAgentRef } from "@renaissancemind/contracts";
+import {
+  AuthOrchestrationReadScope,
+  type CollaborationAgentRef,
+  type CollaborationLiveReply,
+} from "@renaissancemind/contracts";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
@@ -9,9 +13,11 @@ import { useClawDirectory } from "../openclaw/shared";
 export function RoomTurnAttention({
   roomId,
   agent,
+  liveReply,
 }: {
   roomId: string;
   agent: CollaborationAgentRef;
+  liveReply?: CollaborationLiveReply | undefined;
 }) {
   const canRead = useEnvironmentScope(agent.environmentId, AuthOrchestrationReadScope);
   const directory = useClawDirectory(agent.environmentId, canRead);
@@ -29,18 +35,29 @@ export function RoomTurnAttention({
   const canAnswer = useAtomValue(
     serverEnvironment.openClawOperate.permissionAtom(agent.environmentId),
   );
+  const chat =
+    query.data && (query.data.approvals.length > 0 || query.data.questions.length > 0)
+      ? query.data
+      : liveReply &&
+          ((liveReply.approvals?.length ?? 0) > 0 || (liveReply.questions?.length ?? 0) > 0)
+        ? {
+            sessionId: query.data?.sessionId ?? liveReply.sessionId ?? null,
+            approvals: liveReply.approvals ?? [],
+            questions: liveReply.questions ?? [],
+          }
+        : query.data;
   if (
     !canAnswer ||
     !connected ||
-    !query.data ||
-    (query.data.approvals.length === 0 && query.data.questions.length === 0)
+    !chat ||
+    (chat.approvals.length === 0 && chat.questions.length === 0)
   ) {
     return null;
   }
   return (
     <div className="grid min-w-0 gap-2 pt-1">
       <ClawAttention
-        chat={query.data}
+        chat={chat}
         target={{ env: agent.environmentId, agent, sessionKey, scopes: directory.data!.scopes }}
       />
     </div>

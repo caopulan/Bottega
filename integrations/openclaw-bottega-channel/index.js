@@ -2,6 +2,7 @@ import {
   discussionAttachments,
   discussionPreview,
   discussionTurnError,
+  parseRoomReply,
 } from "./replyProjection.js";
 import { injectBotOrigin } from "./botOriginHook.js";
 import * as NodeCrypto from "node:crypto";
@@ -128,27 +129,6 @@ function validate(params, policy) {
     }),
     ...(policy === "agent-tools" && { policy }),
   };
-}
-
-function parseText(text, workerLinked) {
-  const value = text.trim();
-  if (!workerLinked) return { text: value.slice(0, 32_000), proposal: null };
-  try {
-    const parsed = JSON.parse(value.replace(/^```(?:json)?\s*|\s*```$/g, ""));
-    if (
-      parsed &&
-      typeof parsed.reply === "string" &&
-      (parsed.proposal === null || typeof parsed.proposal === "string")
-    ) {
-      return {
-        text: parsed.reply.slice(0, 32_000),
-        proposal: parsed.proposal?.trim().slice(0, 16_000) || null,
-      };
-    }
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-  return { text: value.slice(0, 32_000), proposal: null };
 }
 
 function ensureAvailable() {
@@ -386,7 +366,9 @@ async function runRoom(input, policy, assertCurrent, onProgress, onTool, abortSi
     agentId: input.agentId,
     sessionKey,
     sessionId: entry?.sessionId ?? null,
-    ...(completed ? parseText(parts.join("\n"), input.workerLinked) : { text: "", proposal: null }),
+    ...(completed
+      ? parseRoomReply(parts.join("\n"), input.workerLinked)
+      : { text: "", proposal: null }),
     ...(completed && attachments.size && { attachments: [...attachments.values()] }),
     error: completed ? null : discussionTurnError(entry, input.deliveryId, errors),
   };

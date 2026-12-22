@@ -115,8 +115,9 @@ import { useBotTranscriptScroll } from "./useBotTranscriptScroll";
 
 type Target = AgentTarget & { sessionKey: string; scopes: readonly string[] };
 type Live = typeof OpenClawChat.Type;
+type AttentionChat = Pick<Live, "approvals" | "questions" | "sessionId">;
 
-export function ClawAttention({ target, chat }: { target: Target; chat: Live }) {
+export function ClawAttention({ target, chat }: { target: Target; chat: AttentionChat }) {
   const action = useClawMutation(target.env, serverEnvironment.openClawOperate);
   const session = {
     ...target.agent,

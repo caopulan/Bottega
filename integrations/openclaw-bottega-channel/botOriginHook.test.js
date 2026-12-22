@@ -46,6 +46,19 @@ NodeTest.test("injects host-authoritative botOrigin for Bottega launch and send 
       },
     },
   );
+
+  NodeAssert.deepEqual(
+    injectBotOrigin(
+      { toolName: "bottega_thread_launch", params: { title: "Room task" } },
+      { agentId: "main", sessionKey: groupKey },
+    ),
+    {
+      params: {
+        title: "Room task",
+        botOrigin: { agentId: "main", sessionKey: groupKey },
+      },
+    },
+  );
 });
 
 NodeTest.test("overwrites model-supplied botOrigin with host session context", () => {
@@ -66,11 +79,15 @@ NodeTest.test("overwrites model-supplied botOrigin with host session context", (
   });
 });
 
-NodeTest.test("skips collaboration rooms, internal OpenClaw sessions, and unrelated tools", () => {
+NodeTest.test("skips malformed room keys, internal OpenClaw sessions, and unrelated tools", () => {
   for (const [toolName, ctx] of [
     ["exec", { agentId: "main", sessionKey: chatKey }],
     ["bottega_thread_read", { agentId: "main", sessionKey: chatKey }],
-    ["bottega_thread_launch", { agentId: "main", sessionKey: groupKey }],
+    ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:main:t3:group:not-hex" }],
+    [
+      "bottega_thread_launch",
+      { agentId: "main", sessionKey: `agent:main:t3:group:${"C".repeat(64)}` },
+    ],
     ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:main:cron:job-1" }],
     ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:main:subagent:sub-1" }],
     ["bottega_thread_launch", { agentId: "main", sessionKey: "agent:main:hook:abc" }],

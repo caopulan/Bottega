@@ -70,7 +70,7 @@ const withService = <A, E>(
                 },
               ],
             } as never),
-          dispatch: (command) =>
+          dispatch: (command: OrchestrationV2ServerCommand) =>
             Effect.sync(() => {
               dispatched.push(command);
               if (command.type === "consent_request.record") {

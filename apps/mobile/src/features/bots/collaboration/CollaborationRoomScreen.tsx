@@ -12,6 +12,7 @@ import {
   canStopCollaborationRoom,
   collaborationAgentKey,
   collaborationMemberLabel,
+  collaborationMemberRoleBadge,
   collaborationMentionIdsForDraft,
   collaborationRoomAvatars,
   collaborationRoomDraft,
@@ -25,6 +26,7 @@ import {
   newCollaborationSettings,
   presentCollaborationRoom,
   roomDiscussionTimeline,
+  roomMemberModeOptions,
   roomSendIdentity,
   type CollaborationHistoryState,
   type CollaborationOptimisticSend,
@@ -40,8 +42,8 @@ import {
   type CollaborationSettings,
 } from "@renaissancemind/contracts";
 import {
+  RoomRepliesPicker,
   RoomSettingsSheet,
-  RoomSettingsFields,
   RoomStopButton,
   WorkerProposal,
 } from "./RoomControls";
@@ -61,6 +63,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import type {
   CollaborationAgentRef,
   CollaborationMember,
+  CollaborationMemberMode,
   CollaborationRoom,
   EnvironmentId,
   ProjectId,
@@ -98,6 +101,7 @@ import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ControlPill } from "../../../components/ui/ControlPill";
 import { IconButton } from "../../../components/ui/IconButton";
+import { Menu } from "../../../components/ui/Menu";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
@@ -191,22 +195,22 @@ function CollaborationAgentPickerMobile(props: {
     <View className="gap-2">
       {available.length > 4 && (
         <AppTextInput
-          accessibilityLabel={gt("Search assistants")}
-          placeholder={gt("Search assistants…")}
+          accessibilityLabel={gt("Search bots")}
+          placeholder={gt("Search bots…")}
           value={query}
           editable={!props.disabled}
           onChangeText={setQuery}
           className="rounded-lg border border-border px-3 py-2.5 text-foreground"
         />
       )}
-      <View className="flex-row items-center justify-between">
-        <AppText className="text-xs text-foreground-muted">
-          {gt("Select one or more OpenClaw bots")}
-        </AppText>
-        <AppText className="text-xs text-foreground-muted">
-          {props.selected.length}/{maxSelectable}
-        </AppText>
-      </View>
+      {props.selected.length > 0 && (
+        <View className="flex-row items-center justify-end">
+          <AppText className="text-xs text-foreground-muted">
+            {gt("{count} selected", { count: props.selected.length })}
+            {maxSelectable < MAX_COLLABORATION_MEMBERS ? ` / ${maxSelectable}` : ""}
+          </AppText>
+        </View>
+      )}
       <View className="overflow-hidden rounded-xl border border-border">
         {filtered.length === 0 ? (
           <View className="p-3">
@@ -347,9 +351,23 @@ function MobileMembersSection(props: {
 
       <Notice text={command.error} />
 
-      {room.members.map((member) => (
-        <View key={member.id} className="gap-2 rounded-xl border border-border p-3">
-          <View className="flex-row items-center justify-between gap-2">
+      {room.members.map((member) => {
+        const modeOptions = roomMemberModeOptions(
+          {
+            mention: gt("Active"),
+            follow: gt("Follow"),
+            silent: gt("Mention only"),
+            paused: gt("Paused"),
+          },
+          member.mode,
+        );
+        const currentModeLabel =
+          modeOptions.find((option) => option.value === member.mode)?.label ?? member.mode;
+        return (
+          <View
+            key={member.id}
+            className="flex-row items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5"
+          >
             <OpenClawAgentAvatar
               name={member.name}
               identity={member.agent.agentId}
@@ -370,6 +388,36 @@ function MobileMembersSection(props: {
               <RoomMemberModel agent={member.agent} sessionKey={member.sessionKey} />
             </View>
             <View className="flex-row items-center gap-1.5">
+              {canCommand && !room.archived ? (
+                <Menu
+                  accessibilityLabel={gt("Bot role")}
+                  actions={modeOptions.map((option) => ({
+                    id: option.value,
+                    title: option.label,
+                    state: option.value === member.mode ? "on" : "off",
+                    attributes: { disabled: command.busy || !command.online },
+                  }))}
+                  onPressAction={({ nativeEvent }) => {
+                    const nextMode = modeOptions.find(
+                      (option) => option.value === nativeEvent.event,
+                    )?.value;
+                    if (nextMode && nextMode !== member.mode && !command.busy && command.online) {
+                      void command.run({
+                        kind: "mode",
+                        roomId: room.id,
+                        memberId: member.id,
+                        mode: nextMode as CollaborationMemberMode,
+                      });
+                    }
+                  }}
+                >
+                  <View className="min-h-9 flex-row items-center rounded-lg bg-surface px-2.5">
+                    <AppText className="font-t3-medium text-xs">{currentModeLabel} ▾</AppText>
+                  </View>
+                </Menu>
+              ) : (
+                <AppText className="text-xs text-foreground-muted">{currentModeLabel}</AppText>
+              )}
               {member.sessionKey &&
                 environments.some((item) => item.environmentId === member.agent.environmentId) && (
                   <IconButton
@@ -408,26 +456,8 @@ function MobileMembersSection(props: {
               )}
             </View>
           </View>
-
-          {canCommand && !room.archived && (
-            <View className="flex-row flex-wrap gap-1.5">
-              <Button
-                tone="secondary"
-                label={member.mode === "paused" ? gt("Resume") : gt("Pause")}
-                disabled={command.busy || !command.online}
-                onPress={() =>
-                  void command.run({
-                    kind: "mode",
-                    roomId: room.id,
-                    memberId: member.id,
-                    mode: member.mode === "paused" ? "mention" : "paused",
-                  })
-                }
-              />
-            </View>
-          )}
-        </View>
-      ))}
+        );
+      })}
       <View className="gap-2 border-t border-border pt-3">
         <View className="flex-row flex-wrap items-center justify-between gap-2">
           <View className="flex-row flex-wrap gap-2">
@@ -523,12 +553,12 @@ export function CollaborationCreateView(props: {
   const projects = useProjects().filter(
     (project) => project.environmentId === env && !project.isScratch,
   );
+  const available = useMobileAvailableCollaborationAgents(env);
   const directory = useMobileCollaborationDirectory(env);
   const channelNotice = useMobileChannelNotice(directory.data?.channel);
   const canCommand = useAtomValue(serverEnvironment.collaborationCommand.permissionAtom(env));
   const command = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
 
-  const [title, setTitle] = useState("");
   const [projectId, setProjectId] = useState<ProjectId | null>(initialProjectId ?? null);
   const [selectedAgents, setSelectedAgents] = useState<CollaborationAgentRef[]>([]);
   const [selectedEntries, setSelectedEntries] = useState<MobileAvailableCollaborationAgent[]>([]);
@@ -536,50 +566,27 @@ export function CollaborationCreateView(props: {
 
   const [customSettings, setSettings] = useState<CollaborationSettings | null>(null);
   const settings = newCollaborationSettings(selectedAgents, customSettings);
-  const suggestedTitle = defaultCollaborationRoomTitle(
+  const effectiveTitle = defaultCollaborationRoomTitle(
     selectedEntries.map((entry) => entry.name),
     gt("Bot room"),
   );
-  const effectiveTitle = title.trim() || suggestedTitle;
+
+  if (available.length === 0) {
+    return (
+      <View className="gap-3">
+        <CollaborationAgentPickerMobile
+          env={env}
+          selected={selectedAgents}
+          disabled={command.busy || !canCommand}
+          onChange={() => undefined}
+        />
+        <Notice text={command.error} />
+      </View>
+    );
+  }
 
   return (
     <View className="gap-3">
-      <Field
-        label={gt("Room title (optional)")}
-        placeholder={suggestedTitle}
-        value={title}
-        maxLength={200}
-        onChangeText={(value) => {
-          setTitle(value);
-          setRequestId(uuidv4());
-        }}
-      />
-
-      <View className="gap-1.5">
-        <AppText className="text-sm font-t3-medium">{gt("Project scope")}</AppText>
-        <View className="flex-row flex-wrap gap-2">
-          <Button
-            tone={projectId === null ? "primary" : "secondary"}
-            label={gt("No project")}
-            onPress={() => {
-              setProjectId(null);
-              setRequestId(uuidv4());
-            }}
-          />
-          {projects.map((project) => (
-            <Button
-              key={project.id}
-              tone={projectId === project.id ? "primary" : "secondary"}
-              label={project.title}
-              onPress={() => {
-                setProjectId(project.id);
-                setRequestId(uuidv4());
-              }}
-            />
-          ))}
-        </View>
-      </View>
-
       <CollaborationAgentPickerMobile
         env={env}
         selected={selectedAgents}
@@ -591,17 +598,56 @@ export function CollaborationCreateView(props: {
         }}
       />
 
-      {directory.data?.roomControls && (
-        <RoomSettingsFields
-          settings={settings}
-          members={selectedEntries}
-          onChange={(v) => {
-            setSettings(v);
-            setRequestId(uuidv4());
-          }}
-        />
+      {initialProjectId === undefined && projects.length > 0 && (
+        <View className="gap-1.5">
+          <AppText className="text-xs font-t3-medium text-foreground-muted">
+            {gt("Project scope")}
+          </AppText>
+          <View className="flex-row flex-wrap gap-2">
+            <Button
+              tone={projectId === null ? "primary" : "secondary"}
+              label={gt("No project")}
+              onPress={() => {
+                setProjectId(null);
+                setRequestId(uuidv4());
+              }}
+            />
+            {projects.map((project) => (
+              <Button
+                key={project.id}
+                tone={projectId === project.id ? "primary" : "secondary"}
+                label={project.title}
+                onPress={() => {
+                  setProjectId(project.id);
+                  setRequestId(uuidv4());
+                }}
+              />
+            ))}
+          </View>
+        </View>
       )}
-      <Notice text={channelNotice || command.error} />
+
+      {directory.data?.roomControls && selectedEntries.length > 1 && (
+        <View className="gap-1">
+          <AppText className="text-xs font-t3-medium text-foreground-muted">
+            {gt("Who replies")}
+          </AppText>
+          <RoomRepliesPicker
+            members={selectedEntries}
+            value={settings.replies}
+            change={(replies) => {
+              setSettings({ ...settings, replies });
+              setRequestId(uuidv4());
+            }}
+          />
+        </View>
+      )}
+      <Notice
+        text={
+          command.error ||
+          (selectedAgents.some((agent) => agent.environmentId === env) ? channelNotice : null)
+        }
+      />
 
       <Button
         tone="primary"
@@ -615,7 +661,7 @@ export function CollaborationCreateView(props: {
               kind: "create",
               requestId,
               title: effectiveTitle,
-              autoTitle: title.trim().length === 0,
+              autoTitle: true,
               projectId,
               agents: selectedAgents,
               ...(directory.data?.roomControls && { settings }),
@@ -1035,6 +1081,7 @@ export function CollaborationRoomChatView(props: {
         undefined,
         shown.room.members,
         presented?.optimisticMeta,
+        shown.room.id,
       )
     : undefined;
   const optimisticActiveSet = new Set(presented?.optimisticActiveMemberIds ?? []);
@@ -1355,7 +1402,16 @@ export function CollaborationRoomChatView(props: {
                       if (!turn.streamingMessage || !turn.participantId) return null;
                       const member = room?.members.find((m) => m.id === turn.participantId);
                       if (!member) return null;
-                      return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
+                      const liveReply = shown.liveReplies?.find(
+                        (item) => item.author.memberId === member.id,
+                      );
+                      return (
+                        <RoomTurnAttention
+                          roomId={roomId}
+                          agent={member.agent}
+                          liveReply={liveReply}
+                        />
+                      );
                     }}
                     onInspect={scroll.stopFollowing}
                     environmentId={env}
@@ -1365,6 +1421,7 @@ export function CollaborationRoomChatView(props: {
                       index === groups.length - 1 ? shown.liveReplies : undefined,
                       shown.room.members,
                       presented?.optimisticMeta,
+                      shown.room.id,
                     )}
                     hideSourceLinks={hideWorkerLink}
                     onMention={(id) => {
@@ -1439,6 +1496,11 @@ export function CollaborationRoomChatView(props: {
                       false) ||
                       optimisticActiveSet.has(member.id),
                   ),
+                  roleLabel: collaborationMemberRoleBadge(room, member, {
+                    lead: gt("Lead"),
+                    follow: gt("Follow"),
+                    silent: gt("Mention only"),
+                  }),
                   avatar: (
                     <OpenClawAgentAvatar
                       avatar={avatars.get(member.id)}
@@ -1576,6 +1638,7 @@ export function ThreadCollaborationSheet({
   const { environmentId: env, threadId } = route.params;
   const gt = useGT();
   const navigation = useNavigation();
+  const available = useMobileAvailableCollaborationAgents(env);
   const directory = useMobileCollaborationDirectory(env);
   const channelNotice = useMobileChannelNotice(directory.data?.channel);
   const attachedRoom = findWorkerCollaborationRoom(directory.data?.rooms ?? [], threadId);
@@ -1623,10 +1686,15 @@ export function ThreadCollaborationSheet({
             contentInsetAdjustmentBehavior="automatic"
             contentContainerClassName="gap-3 px-4 py-4"
           >
-            <AppText className="text-sm text-foreground-muted">
-              {gt("Bots only respond when mentioned.")}
-            </AppText>
-            <Notice text={channelNotice || directory.error || command.error} />
+            <Notice
+              text={
+                directory.error ||
+                command.error ||
+                (available.length > 0 && selectedAgents.some((agent) => agent.environmentId === env)
+                  ? channelNotice
+                  : null)
+              }
+            />
             <CollaborationAgentPickerMobile
               env={env}
               selected={selectedAgents}
@@ -1636,30 +1704,32 @@ export function ThreadCollaborationSheet({
                 setRequestId(uuidv4());
               }}
             />
-            <Button
-              tone="primary"
-              icon="person.2"
-              label={gt("Start bot room")}
-              loading={command.busy}
-              disabled={
-                !canCommand || !command.online || command.busy || selectedAgents.length === 0
-              }
-              onPress={() =>
-                void command.run(
-                  {
-                    kind: "attach",
-                    requestId,
-                    threadId,
-                    agents: selectedAgents,
-                  },
-                  (receipt) => {
-                    setCreatedRoomId(receipt.roomId);
-                    setSelectedAgents([]);
-                    setRequestId(uuidv4());
-                  },
-                )
-              }
-            />
+            {available.length > 0 && (
+              <Button
+                tone="primary"
+                icon="person.2"
+                label={gt("Start bot room")}
+                loading={command.busy}
+                disabled={
+                  !canCommand || !command.online || command.busy || selectedAgents.length === 0
+                }
+                onPress={() =>
+                  void command.run(
+                    {
+                      kind: "attach",
+                      requestId,
+                      threadId,
+                      agents: selectedAgents,
+                    },
+                    (receipt) => {
+                      setCreatedRoomId(receipt.roomId);
+                      setSelectedAgents([]);
+                      setRequestId(uuidv4());
+                    },
+                  )
+                }
+              />
+            )}
           </ScrollView>
         )}
       </ScreenContent>

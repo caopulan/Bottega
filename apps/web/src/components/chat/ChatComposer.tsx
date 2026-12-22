@@ -1,4 +1,5 @@
 import {
+  offersOpenClawBots,
   openClawAllows,
   type ChatAttachment as ContractChatAttachment,
 } from "@renaissancemind/contracts";
@@ -71,15 +72,16 @@ import {
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@renaissancemind/client-runtime/composer-model-mentions";
 import {
   openClawComposerRecord,
   hasOpenClawComposerReferences,
-  openClawComposerRoute,
   projectBotDispatchBlock,
   projectBotDraftSignature,
-  openClawDirectoryComposerRecords,
+  resolveOpenClawComposerSources,
+  type OpenClawComposerDirectorySource,
 } from "@renaissancemind/shared/openClawComposer";
 import {
   openClawComposerRequests,
@@ -158,7 +160,6 @@ import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { serverEnvironment } from "~/state/server";
-import { useEnvironmentQuery } from "~/state/query";
 import { OpenClawProjectBotStatus } from "../bots/openclaw/OpenClawProjectBotStatus";
 import { prepareTurnAttachments } from "./chatViewSend";
 import { useComposerMenuItems } from "./useComposerMenuItems";
@@ -297,6 +298,44 @@ import { importComposerThreadAttachment } from "./composerThreadImport";
 import { observeResize } from "~/lib/observeResize";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
+
+const openClawComposerSourcesByHosts = Atom.family((serializedIds: string) => {
+  const ids = JSON.parse(serializedIds) as EnvironmentId[];
+  return Atom.make((get): ReadonlyArray<OpenClawComposerDirectorySource> =>
+    ids.map((hostEnvId) => {
+      const config = get(serverEnvironment.configValueAtom(hostEnvId));
+      if (!offersOpenClawBots(config)) {
+        return {
+          environmentId: hostEnvId,
+          directory: null,
+          resolving: false,
+          canSend: false,
+          roomState: "offline",
+          roomUploads: false,
+        };
+      }
+      const clawResult = get(
+        serverEnvironment.openClawDirectory({ environmentId: hostEnvId, input: {} }),
+      );
+      const directory = AsyncResult.getOrElse(clawResult, () => null);
+      const collabResult =
+        config?.openClawCollaboration === true
+          ? get(serverEnvironment.collaborationDirectory({ environmentId: hostEnvId, input: {} }))
+          : null;
+      const collab = collabResult ? AsyncResult.getOrElse(collabResult, () => null) : null;
+      return {
+        environmentId: hostEnvId,
+        directory,
+        resolving:
+          (!directory && clawResult.waiting) ||
+          (collabResult !== null && !collab && collabResult.waiting),
+        canSend: openClawAllows(directory?.scopes ?? [], "chat"),
+        roomState: collab?.channel.state,
+        roomUploads: collab?.roomControls === true && collab.channel.uploads === true,
+      };
+    }),
+  );
+});
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
 import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
@@ -823,26 +862,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const questionPreparations = useQuestionAttachmentPreparation((state) => state.counts);
   const prompt = composerDraft.prompt;
   const [sendingBotKey, setSendingBotKey] = useState<string | null>(null);
+  const linkedEnvironments = useLinkedEnvironments(environmentId);
   const botRoutingDraft = hasOpenClawComposerReferences(prompt);
   const persistedBotThread =
     routeKind !== "draft" && activeThread !== null && Boolean(activeThreadId);
   const botConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const directoryQuery = useEnvironmentQuery(
-    persistedBotThread && botRoutingDraft && botConfig?.openClawBots
-      ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
-      : null,
+  const clawSources = useAtomValue(
+    openClawComposerSourcesByHosts(
+      persistedBotThread && botRoutingDraft && offersOpenClawBots(botConfig)
+        ? JSON.stringify([environmentId, ...linkedEnvironments.keys()])
+        : "[]",
+    ),
   );
-  const openClawDirectory = directoryQuery.data;
-  const openClawRecipients = openClawDirectoryComposerRecords(
-    prompt,
-    environmentId,
-    openClawDirectory,
-  );
-  const roomTargets = useEnvironmentQuery(
-    botRoutingDraft && botConfig?.openClawCollaboration && openClawRecipients.length > 0
-      ? serverEnvironment.collaborationDirectory({ environmentId, input: {} })
-      : null,
-  );
+  const resolvedClawRoute = resolveOpenClawComposerSources(prompt, environmentId, clawSources);
+  const openClawRecipients = resolvedClawRoute.records;
   const startCollaboration = useAtomCommand(serverEnvironment.collaborationCommand, {
     reportFailure: false,
   });
@@ -853,19 +886,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     persistedThread: persistedBotThread,
     writable: canOperateThread && botWritable,
     online: environmentUnavailable === null,
-    resolving:
-      (!openClawDirectory && directoryQuery.isPending) ||
-      (openClawRecipients.length > 0 && !roomTargets.data && roomTargets.isPending),
+    resolving: resolvedClawRoute.resolving,
     editing: !!questionAttachmentTarget || isEditingQueuedMessage,
     attachmentCount: attachmentDraft.images.length + attachmentDraft.files.length,
-    canSend: openClawAllows(openClawDirectory?.scopes ?? [], "chat"),
+    canSend: resolvedClawRoute.canSend,
     canCreateRoom: botConfig?.openClawCollaboration === true,
-    roomState: roomTargets.data?.channel.state,
-    directUploads: openClawDirectory?.chatAttachments === true,
-    roomUploads:
-      roomTargets.data?.roomControls === true && roomTargets.data.channel.uploads === true,
+    roomState: resolvedClawRoute.roomState,
+    directUploads: false,
+    roomUploads: resolvedClawRoute.roomUploads,
   };
-  const projectBotRoute = openClawComposerRoute(prompt, environmentId, openClawDirectory);
+  const projectBotRoute = resolvedClawRoute.route;
   const botBlock = projectBotDispatchBlock(projectBotRoute, botDispatchContext);
   const botBlockText = botBlock ? m(projectBotDispatchMessages[botBlock]) : null;
   const routeHint =
@@ -875,13 +905,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         })
       : null;
   const sendOpenClawRecipients = (original: string) => {
-    const route = openClawComposerRoute(original, environmentId, openClawDirectory);
+    const resolved = resolveOpenClawComposerSources(original, environmentId, clawSources);
+    const { route } = resolved;
     const sendingDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const images = sendingDraft?.images ?? [];
     const files = sendingDraft?.files ?? [];
     const picked = [...images, ...files];
     const denied = projectBotDispatchBlock(route, {
       ...botDispatchContext,
+      resolving: resolved.resolving,
+      canSend: resolved.canSend,
+      roomState: resolved.roomState,
+      roomUploads: resolved.roomUploads,
       attachmentCount: picked.length,
       writable:
         botDispatchContext.writable &&
@@ -928,7 +963,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               kind: "attach",
               threadId: activeThread.id,
               agents: targets.map((t) => ({
-                environmentId,
+                environmentId: t.environmentId ?? environmentId,
                 bindingId: t.bindingId,
                 agentId: t.agentId,
               })),
@@ -1528,7 +1563,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTerminalContexts.length === 0 &&
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
-  const linkedEnvironments = useLinkedEnvironments(environmentId);
   const {
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
@@ -2473,7 +2507,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const record = openClawComposerRecord({
         bindingId: item.bindingId,
         agentId: item.agentId,
-        environmentId,
+        environmentId: item.environmentId ?? environmentId,
         label: item.label,
       });
       applyPromptReplacement(

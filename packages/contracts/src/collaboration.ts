@@ -1,9 +1,11 @@
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
+  OpenClawApproval,
   OpenClawInputAttachments,
   OpenClawAgentRef,
   OpenClawMediaPart,
+  OpenClawQuestion,
   ProjectBotSessionSidebar,
 } from "./openClaw.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -78,18 +80,30 @@ export function collaborationRecipients(
 ) {
   const targets = new Set(mentions);
   const replies = room.settings?.replies;
-  return room.members
-    .filter((member) => {
-      if (member.mode === "paused" || member.id === authorId) return false;
-      if (targets.size || !useRoomDefault) return targets.has(member.id);
-      if (replies?.kind !== "lead") return replies?.kind === "all";
+  const active = room.members.filter(
+    (member) => member.mode !== "paused" && member.id !== authorId,
+  );
+  if (!useRoomDefault) {
+    return active.filter((member) => targets.has(member.id)).map((member) => member.id);
+  }
+  const primary = active.filter((member) => {
+    if (targets.size > 0) return targets.has(member.id);
+    if (member.mode === "silent") return false;
+    if (replies?.kind === "all") return true;
+    if (replies?.kind === "lead") {
       return (
         member.agent.environmentId === replies.agent.environmentId &&
         member.agent.bindingId === replies.agent.bindingId &&
         member.agent.agentId === replies.agent.agentId
       );
-    })
-    .map((member) => member.id);
+    }
+    return false;
+  });
+  const primarySet = new Set(primary.map((member) => member.id));
+  const followers = active.filter(
+    (member) => member.mode === "follow" && !primarySet.has(member.id),
+  );
+  return [...primary, ...followers].map((member) => member.id);
 }
 
 const CollaborationBotAuthor = Schema.Struct({
@@ -160,6 +174,7 @@ export const CollaborationDirectory = Schema.Struct({
   linkedEnvironmentIds: Optional(Schema.Array(EnvironmentId)),
   channel: Schema.Struct({
     state: Schema.Literals(["ready", "missing", "offline", "unsupported"]),
+    agentTools: Optional(Schema.Boolean),
     uploads: Optional(Schema.Boolean),
     stop: Optional(Schema.Boolean),
     detail: NullableString,
@@ -177,12 +192,15 @@ export const CollaborationLiveReply = Schema.Struct({
   id: Id,
   author: CollaborationBotAuthor,
   text: Schema.String,
+  sessionId: Optional(NullableString),
   startedAt: Optional(Schema.Number),
   activityAt: Optional(Schema.Number),
   tool: Optional(Schema.String),
   thinking: Optional(Schema.String.check(Schema.isMaxLength(4096))),
   thinkingEndedAt: Optional(Schema.Number),
   activity: Optional(Schema.Array(CollaborationWorkStep).check(Schema.isMaxLength(128))),
+  questions: Optional(Schema.Array(OpenClawQuestion)),
+  approvals: Optional(Schema.Array(OpenClawApproval)),
   canStop: Optional(Schema.Boolean),
 });
 export type CollaborationLiveReply = typeof CollaborationLiveReply.Type;

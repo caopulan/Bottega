@@ -88,7 +88,11 @@ import {
   readMessageEvent,
   trackMainMessageRuns,
 } from "./mainMessages.ts";
-import { makeThreadNotifications, type ThreadNotificationInput } from "./threadNotifications.ts";
+import {
+  makeThreadNotifications,
+  type CollaborationRoomNotificationBridge,
+  type ThreadNotificationInput,
+} from "./threadNotifications.ts";
 import { openClawDownload } from "./fileDownload.ts";
 import { scopedKey } from "./wire.ts";
 import { formatBotTitleContext, makeBotTitleGenerator } from "../botTitleGeneration.ts";
@@ -219,7 +223,25 @@ function extractRoomRunActivity(chat: typeof OpenClawChat.Type, runId: string) {
   };
 }
 
+export interface CollaborationRoomBridge extends CollaborationRoomNotificationBridge {
+  readonly listRooms: (input: {
+    readonly bindingId: string;
+    readonly agentIds: ReadonlySet<string>;
+  }) => Effect.Effect<ReadonlyArray<OpenClawVisibleSession>>;
+}
+
 const make = Effect.gen(function* () {
+  let collaborationBridge: CollaborationRoomBridge | null = null;
+  const registerCollaborationBridge = (bridge: CollaborationRoomBridge) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        collaborationBridge = bridge;
+      }),
+      () =>
+        Effect.sync(() => {
+          if (collaborationBridge === bridge) collaborationBridge = null;
+        }),
+    );
   const clock = yield* Clock.Clock;
   const secrets = yield* Secrets.ServerSecretStore;
   const runSecret = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -1216,6 +1238,7 @@ const make = Effect.gen(function* () {
               detail: null,
               uploads: value.uploads === true,
               stop: value.stop === true,
+              agentTools: value.agentTools === true,
             }
           : {
               state: "unsupported" as const,
@@ -1264,14 +1287,9 @@ const make = Effect.gen(function* () {
     const [raw, nativeChat] = yield* Effect.all(
       [
         remote(() => a.gateway.request("bottega.collaboration.progress", target)),
-        owner === undefined
-          ? remote(() =>
-              a.operations.chat(
-                { bindingId, agentId: target.agentId, sessionKey, limit: 40 },
-                false,
-              ),
-            ).pipe(Effect.orElseSucceed(() => null))
-          : Effect.succeed(null),
+        remote(() =>
+          a.operations.chat({ bindingId, agentId: target.agentId, sessionKey, limit: 40 }, true),
+        ).pipe(Effect.orElseSucceed(() => null)),
       ],
       { concurrency: 2 },
     );
@@ -1290,10 +1308,13 @@ const make = Effect.gen(function* () {
     const activeTool = value.tool ?? liveRun.liveTool;
     return {
       ...value,
+      ...(nativeChat.sessionId !== undefined && { sessionId: nativeChat.sessionId }),
       ...(activeTool && { tool: activeTool }),
       ...(liveRun.thinking && { thinking: liveRun.thinking }),
       ...(liveRun.thinkingEndedAt !== undefined && { thinkingEndedAt: liveRun.thinkingEndedAt }),
       ...(liveRun.activity.length > 0 && { activity: liveRun.activity }),
+      ...(nativeChat.questions.length > 0 && { questions: nativeChat.questions }),
+      ...(nativeChat.approvals.length > 0 && { approvals: nativeChat.approvals }),
     };
   });
   const stopDiscussion = Effect.fn("OpenClawBots.stopDiscussion")(function* (
@@ -1323,8 +1344,6 @@ const make = Effect.gen(function* () {
     policy: RoomDeliveryResult["policy"],
     owner?: string,
   ) {
-    if (policy === "agent-tools" && owner !== undefined)
-      return yield* new OpenClawError({ reason: "forbidden" });
     const a = yield* selected(bindingId);
     const proof = yield* remote(() => a.gateway.request("bottega.collaboration.status", {}));
     if (
@@ -1357,10 +1376,10 @@ const make = Effect.gen(function* () {
         });
     }
     // The native write is still admitted once and returns its terminal receipt.
-    const watchRelease =
-      owner === undefined
-        ? a.gateway.watchSession(input.agentId, `agent:${input.agentId}:t3:group:${input.roomId}`)
-        : undefined;
+    const watchRelease = a.gateway.watchSession(
+      input.agentId,
+      `agent:${input.agentId}:t3:group:${input.roomId}`,
+    );
     const result = yield* remote(() =>
       a.gateway.request(
         policy === "agent-tools" ? "bottega.collaboration.chat" : "bottega.collaboration.discuss",
@@ -1450,7 +1469,7 @@ const make = Effect.gen(function* () {
             : [],
         );
         const activity =
-          scoped && policy === "agent-tools" && owner === undefined
+          scoped && policy === "agent-tools"
             ? extractRoomRunActivity(scoped, input.deliveryId).activity
             : [];
         return { parts, activity };
@@ -1490,8 +1509,8 @@ const make = Effect.gen(function* () {
     if (reply.policy !== "text-only") return yield* new OpenClawError({ reason: "conflict" });
     return reply;
   });
-  const chatInRoom = (bindingId: string, input: AgentRoomInput) =>
-    deliverRoom(bindingId, input, "agent-tools");
+  const chatInRoom = (bindingId: string, input: AgentRoomInput, owner?: string) =>
+    deliverRoom(bindingId, input, "agent-tools", owner);
   const createJob = Effect.fn("OpenClawBots.createJob")(function* (
     a: ActiveGateway,
     input: Extract<typeof OpenClawManage.Type, { kind: "createJob" }>,
@@ -1886,6 +1905,11 @@ const make = Effect.gen(function* () {
   const getThreadOrigin = Effect.fn("OpenClawBots.getThreadOrigin")(function* (threadId: ThreadId) {
     return yield* threadNotifications.getOrigin(threadId);
   });
+  const hasThreadNotificationSince = Effect.fn("OpenClawBots.hasThreadNotificationSince")(
+    function* (threadId: ThreadId, sinceMs: number) {
+      return yield* threadNotifications.hasNotificationSince(threadId, sinceMs);
+    },
+  );
   const notifySession = Effect.fn("OpenClawBots.notifySession")(function* (
     input: ThreadNotificationInput,
   ) {
@@ -1896,7 +1920,9 @@ const make = Effect.gen(function* () {
       return yield* new OpenClawError({ reason: "disconnected" });
     if (!openClawAllows(a.gateway.scopes, "chat"))
       return yield* new OpenClawError({ reason: "forbidden" });
-    const receipt = yield* threadNotifications.notify(a, input).pipe(Effect.mapError(toError));
+    const receipt = yield* threadNotifications
+      .notify(a, input, collaborationBridge)
+      .pipe(Effect.mapError(toError));
     publish({
       event: "t3.session.changed",
       payload: { agentId: receipt.agentId, sessionKey: receipt.sessionKey },
@@ -2001,6 +2027,17 @@ const make = Effect.gen(function* () {
         });
       }
     }
+    if (collaborationBridge) {
+      const roomSessions = yield* collaborationBridge.listRooms({
+        bindingId,
+        agentIds: new Set(targetAgents.map((entry) => entry.id)),
+      });
+      for (const roomSession of roomSessions) {
+        if (!results.some((entry) => entry.sessionKey === roomSession.sessionKey)) {
+          results.push(roomSession);
+        }
+      }
+    }
     results.sort((left, right) => right.updatedAt - left.updatedAt);
     return {
       bindingId,
@@ -2042,6 +2079,8 @@ const make = Effect.gen(function* () {
     assign,
     recordThreadOrigin,
     getThreadOrigin,
+    hasThreadNotificationSince,
+    registerCollaborationBridge,
     notifySession,
     visibleSessions,
   };

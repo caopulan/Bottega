@@ -142,7 +142,10 @@ it.effect(
       const { active, sent } = makeFakeGateway();
 
       expect(
-        yield* notifications.recordOrigin(threadId, { agentId: "main", sessionKey: groupKey }),
+        yield* notifications.recordOrigin(threadId, {
+          agentId: "main",
+          sessionKey: "agent:main:t3:group:not-hex",
+        }),
       ).toBe(false);
       expect(
         yield* notifications.recordOrigin(threadId, {
@@ -151,6 +154,14 @@ it.effect(
         }),
       ).toBe(false);
       expect(yield* notifications.getOrigin(threadId)).toBeNull();
+
+      expect(
+        yield* notifications.recordOrigin(threadId, { agentId: "main", sessionKey: groupKey }),
+      ).toBe(true);
+      expect(yield* notifications.getOrigin(threadId)).toEqual({
+        agentId: "main",
+        sessionKey: groupKey,
+      });
 
       expect(
         yield* notifications.recordOrigin(threadId, { agentId: "main", sessionKey: chatKey }),
@@ -275,17 +286,69 @@ it.effect(
       expect(projectTarget.sessionKey).toBe(projectKey);
       expect(sent).toHaveLength(3);
 
-      // Rejects collaboration group room, internal cron session, and non-existent chat session.
-      const groupErr = yield* notifications
-        .notify(active, {
+      // Routes valid collaboration room targets through the room bridge with idempotency, while rejecting malformed room keys.
+      const roomDeliveries: Array<unknown> = [];
+      const roomBridge = {
+        notifyRoom: (input: {
+          agentId: string;
+          sessionKey: string;
+          status: "update" | "completed" | "blocked" | "failed" | "needs_user" | "test";
+        }) =>
+          Effect.sync(() => {
+            roomDeliveries.push(input);
+            return {
+              bindingId: "gw-1",
+              agentId: input.agentId,
+              sessionKey: input.sessionKey,
+              runId: "room-run-1",
+              status: input.status,
+            };
+          }),
+      };
+      const roomReceipt = yield* notifications.notify(
+        active,
+        {
           sourceThreadId: threadId,
           agentId: "main",
           sessionKey: groupKey,
-          message: "不要发到群聊",
+          message: "编码线程向协作群聊汇报进展。",
+          status: "update",
+          requestId: "req-group-1",
+        },
+        roomBridge,
+      );
+      expect(roomReceipt).toEqual({
+        bindingId: "gw-1",
+        agentId: "main",
+        sessionKey: groupKey,
+        runId: "room-run-1",
+        status: "update",
+      });
+      const roomReplay = yield* notifications.notify(
+        active,
+        {
+          sourceThreadId: threadId,
+          agentId: "main",
+          sessionKey: groupKey,
+          message: "编码线程向协作群聊汇报进展。",
+          status: "update",
+          requestId: "req-group-1",
+        },
+        roomBridge,
+      );
+      expect(roomReplay).toEqual(roomReceipt);
+      expect(roomDeliveries).toHaveLength(1);
+
+      const badGroupErr = yield* notifications
+        .notify(active, {
+          sourceThreadId: threadId,
+          agentId: "main",
+          sessionKey: "agent:main:t3:group:not-hex",
+          message: "非法群聊 key",
           status: "update",
         })
         .pipe(Effect.flip);
-      expect(isOpenClawError(groupErr) ? groupErr.reason : null).toBe("invalid");
+      expect(isOpenClawError(badGroupErr) ? badGroupErr.reason : null).toBe("invalid");
 
       const missingChatErr = yield* notifications
         .notify(active, {

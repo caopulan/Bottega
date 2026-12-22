@@ -17,6 +17,7 @@ import { BotComposerReplyBanner } from "../openclaw/BotComposerReplyBanner";
 import { useOpenClawAttachments } from "../openclaw/OpenClawComposerAttachments";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
+  collaborationMemberRoleBadge,
   collaborationMentionIdsForDraft,
   collaborationMemberLabel,
   collaborationRoomDraft,
@@ -281,12 +282,17 @@ export function CollaborationMentionComposer({
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) gap-2 px-3 pb-3 sm:px-4">
       {room.members.length || canStop ? (
-        <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2 px-0.5">
           <BotStatusStrip
             bots={room.members.map((member) => ({
               id: member.id,
               name: collaborationMemberLabel(member, room.members),
               status: roomBotPresence(member, activeMembers.includes(member.id)),
+              roleLabel: collaborationMemberRoleBadge(room, member, {
+                lead: gt("Lead"),
+                follow: gt("Follow"),
+                silent: gt("Mention only"),
+              }),
               avatar: (
                 <ClawAvatar
                   small

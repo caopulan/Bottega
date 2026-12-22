@@ -4,6 +4,7 @@ import {
   discussionAttachments,
   discussionPreview,
   discussionTurnError,
+  parseRoomReply,
 } from "./replyProjection.js";
 
 NodeTest.test(
@@ -22,6 +23,31 @@ NodeTest.test(
     );
     NodeAssert.equal(discussionPreview('{"reply":"hello \\u4f', true), "hello ");
     NodeAssert.equal(discussionPreview("normal reply", false), "normal reply");
+
+    const tagged = `${reply}\n\n<worker_proposal>\nRun vitest on auth.test.ts\n</worker_proposal>`;
+    for (let index = 0; index <= tagged.length; index++) {
+      const preview = discussionPreview(tagged.slice(0, index), true);
+      NodeAssert.equal(reply.startsWith(preview), true);
+    }
+    NodeAssert.deepEqual(parseRoomReply(tagged, true), {
+      text: reply,
+      proposal: "Run vitest on auth.test.ts",
+    });
+    NodeAssert.deepEqual(parseRoomReply(raw, true), {
+      text: reply,
+      proposal: "private instruction",
+    });
+    NodeAssert.equal(parseRoomReply(tagged, false).proposal, null);
+
+    for (let index = 0; index <= "NO_REPLY".length; index++) {
+      NodeAssert.equal(discussionPreview("NO_REPLY".slice(0, index), false), "");
+    }
+    NodeAssert.equal(discussionPreview("NO_REPLY needed", false), "NO_REPLY needed");
+    NodeAssert.deepEqual(parseRoomReply("  NO_REPLY  ", false), {
+      text: "",
+      proposal: null,
+      silent: true,
+    });
   },
 );
 

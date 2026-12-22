@@ -6,7 +6,6 @@ import { prepareTurnAttachments as prepareBotAttachments } from "../../lib/attac
 import { uploadComposerAttachmentShared } from "../../state/composer-attachment-uploads";
 import { removeComposerDraftAttachment } from "../../state/use-composer-drafts";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentQuery } from "../../state/query";
 import { offersOpenClawBots, openClawAllows } from "@renaissancemind/contracts";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -17,7 +16,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@renaissancemind/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@renaissancemind/client-runtime/state/attachments";
 import {
@@ -138,9 +137,10 @@ import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import {
   hasOpenClawComposerReferences,
-  openClawComposerRoute,
   projectBotDispatchBlock,
   projectBotDraftSignature,
+  resolveOpenClawComposerSources,
+  type OpenClawComposerDirectorySource,
 } from "@renaissancemind/shared/openClawComposer";
 import {
   openClawComposerRequests,
@@ -175,6 +175,44 @@ export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
+
+const openClawComposerSourcesByHosts = Atom.family((serializedIds: string) => {
+  const ids = JSON.parse(serializedIds) as EnvironmentId[];
+  return Atom.make((get): ReadonlyArray<OpenClawComposerDirectorySource> =>
+    ids.map((hostEnvId) => {
+      const config = get(serverEnvironment.configValueAtom(hostEnvId));
+      if (!offersOpenClawBots(config)) {
+        return {
+          environmentId: hostEnvId,
+          directory: null,
+          resolving: false,
+          canSend: false,
+          roomState: "offline",
+          roomUploads: false,
+        };
+      }
+      const clawResult = get(
+        serverEnvironment.openClawDirectory({ environmentId: hostEnvId, input: {} }),
+      );
+      const directory = AsyncResult.getOrElse(clawResult, () => null);
+      const collabResult =
+        config?.openClawCollaboration === true
+          ? get(serverEnvironment.collaborationDirectory({ environmentId: hostEnvId, input: {} }))
+          : null;
+      const collab = collabResult ? AsyncResult.getOrElse(collabResult, () => null) : null;
+      return {
+        environmentId: hostEnvId,
+        directory,
+        resolving:
+          (!directory && clawResult.waiting) ||
+          (collabResult !== null && !collab && collabResult.waiting),
+        canSend: openClawAllows(directory?.scopes ?? [], "chat"),
+        roomState: collab?.channel.state,
+        roomUploads: collab?.roomControls === true && collab.channel.uploads === true,
+      };
+    }),
+  );
+});
 
 export interface ThreadComposerProps {
   readonly isDraft?: boolean;
@@ -439,43 +477,33 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       shownOwner.current = null;
     };
   }, [composerDraftKey]);
+  const linkedEnvironments = useLinkedEnvironments(props.environmentId);
   const clawAvailable = offersOpenClawBots(props.serverConfig) && !props.isDraft;
-  const directoryQuery = useEnvironmentQuery(
-    clawAvailable && botDraft
-      ? serverEnvironment.openClawDirectory({ environmentId: props.environmentId, input: {} })
-      : null,
+  const clawSources = useAtomValue(
+    openClawComposerSourcesByHosts(
+      clawAvailable && botDraft
+        ? JSON.stringify([props.environmentId, ...linkedEnvironments.keys()])
+        : "[]",
+    ),
   );
-  const openClawDirectory = directoryQuery.data;
-  const chatRecipients = openClawComposerRoute(
+  const resolvedClawRoute = resolveOpenClawComposerSources(
     draftMessage,
     props.environmentId,
-    openClawDirectory,
+    clawSources,
   );
-  const roomTargets = useEnvironmentQuery(
-    chatRecipients.kind === "bots" &&
-      chatRecipients.targets.length > 0 &&
-      props.serverConfig?.openClawCollaboration
-      ? serverEnvironment.collaborationDirectory({ environmentId: props.environmentId, input: {} })
-      : null,
-  );
+  const chatRecipients = resolvedClawRoute.route;
   const projectBotContext = {
     persistedThread: !props.isDraft,
     writable: canMessageClaw && props.canOperateThread,
     online: props.connectionState === "connected",
-    resolving:
-      (!openClawDirectory && directoryQuery.isPending) ||
-      (chatRecipients.kind === "bots" &&
-        chatRecipients.targets.length > 0 &&
-        !roomTargets.data &&
-        roomTargets.isPending),
+    resolving: resolvedClawRoute.resolving,
     editing: queuedEdit !== null,
     attachmentCount: draftAttachments.length,
-    canSend: openClawAllows(openClawDirectory?.scopes ?? [], "chat"),
+    canSend: resolvedClawRoute.canSend,
     canCreateRoom: props.serverConfig?.openClawCollaboration === true,
-    roomState: roomTargets.data?.channel.state,
-    directUploads: openClawDirectory?.chatAttachments === true,
-    roomUploads:
-      roomTargets.data?.roomControls === true && roomTargets.data.channel.uploads === true,
+    roomState: resolvedClawRoute.roomState,
+    directUploads: false,
+    roomUploads: resolvedClawRoute.roomUploads,
   };
   const botBlock = projectBotDispatchBlock(chatRecipients, projectBotContext);
   const botBlockText = botBlock ? messages(projectBotDispatchMessages[botBlock]) : null;
@@ -495,7 +523,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     environments: offersLinkedEnvironments(props.serverConfig)
       ? mentionableEnvironments
       : NO_MACHINES,
-    linkedEnvironments: useLinkedEnvironments(props.environmentId),
+    linkedEnvironments,
     currentThreadId: props.selectedThread.id,
     projectCwd: props.projectCwd,
     pullRequestProjectId: props.serverConfig ? (project?.id ?? null) : null,
@@ -684,12 +712,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       });
       return;
     }
-    const route = openClawComposerRoute(draftAtSend.text, props.environmentId, openClawDirectory);
+    const resolved = resolveOpenClawComposerSources(
+      draftAtSend.text,
+      props.environmentId,
+      clawSources,
+    );
+    const { route } = resolved;
     if (route.kind !== "coding") {
       setBotNotice(null);
       const picked = draftAtSend.attachments;
       const denied = projectBotDispatchBlock(route, {
         ...projectBotContext,
+        resolving: resolved.resolving,
+        canSend: resolved.canSend,
+        roomState: resolved.roomState,
+        roomUploads: resolved.roomUploads,
         attachmentCount: picked.length,
       });
       if (denied || route.kind !== "bots") {
@@ -740,7 +777,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 kind: "attach",
                 threadId: props.selectedThread.id,
                 agents: targets.map((t) => ({
-                  environmentId: props.environmentId,
+                  environmentId: t.environmentId ?? props.environmentId,
                   bindingId: t.bindingId,
                   agentId: t.agentId,
                 })),

@@ -35,7 +35,7 @@ import {
   DiscussionPeerProgressResult,
   DiscussionStopReceipt,
   DiscussionPeerRoster,
-  DiscussionResult,
+  RoomDeliveryResult,
 } from "../../../bots/collaboration/gatewayProtocol.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -74,11 +74,16 @@ export class OpenClawPeerGateway extends Context.Reference<OpenClawPeerGatewaySe
 ) {}
 export class CollaborationRuntime extends Context.Reference<Pick<
   CollaborationService["Service"],
-  "readForWorker" | "postFromWorker"
+  "readForWorker" | "postFromWorker" | "deliverThreadReport"
 > | null>("bottega/mcp/CollaborationRuntime", { defaultValue: () => null }) {}
 export class CollaborationPeerRuntime extends Context.Reference<Pick<
   OpenClawBots["Service"],
-  "directory" | "discuss" | "discussionProgress" | "stopDiscussion" | "collaborationStatus"
+  | "directory"
+  | "discuss"
+  | "chatInRoom"
+  | "discussionProgress"
+  | "stopDiscussion"
+  | "collaborationStatus"
 > | null>("bottega/mcp/CollaborationPeerRuntime", { defaultValue: () => null }) {}
 const peerCollaborationDependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -100,7 +105,7 @@ const CollaborationPeerDiscussTool = Tool.make("bottega_collaboration_peer_discu
   description:
     "Deliver a tool-disabled discussion message from an authenticated linked Bottega environment. Returns native discussion text and an optional unapproved suggestion; cannot execute Worker instructions.",
   parameters: DiscussionPeerInput,
-  success: DiscussionResult,
+  success: RoomDeliveryResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: peerCollaborationDependencies,
@@ -160,6 +165,7 @@ const openClawDependencies = [
   Threads.ThreadManagementService,
   OpenClawRuntime,
   OpenClawPeerGateway,
+  CollaborationRuntime,
 ];
 
 const peerOpenClawDependencies = [

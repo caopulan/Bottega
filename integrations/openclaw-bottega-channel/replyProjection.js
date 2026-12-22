@@ -30,15 +30,36 @@ function readString(source, start) {
   return { text: text.replace(/[\uD800-\uDBFF]$/u, ""), next: index, complete: false };
 }
 
+const SILENCE_TOKEN = "NO_REPLY";
+const WORKER_PROPOSAL_BLOCK = /<worker_proposal\b[^>]*>([\s\S]*?)<\/worker_proposal>/giu;
+const UNCLOSED_WORKER_PROPOSAL = /<worker_proposal\b[\s\S]*$/iu;
+
+function stripTrailingProposalTagPrefix(value) {
+  const lastBracket = value.lastIndexOf("<");
+  if (lastBracket === -1) return value;
+  const tail = value.slice(lastBracket).toLowerCase();
+  if ("<worker_proposal>".startsWith(tail) || "</worker_proposal>".startsWith(tail)) {
+    return value.slice(0, lastBracket);
+  }
+  return value;
+}
+
+function stripStreamingWorkerProposals(value) {
+  return stripTrailingProposalTagPrefix(
+    value.replace(WORKER_PROPOSAL_BLOCK, "").replace(UNCLOSED_WORKER_PROPOSAL, ""),
+  ).trimEnd();
+}
+
 export function discussionPreview(raw, workerLinked) {
   const value = raw.trimStart();
-  if (!workerLinked) return value.slice(0, 32_000);
   if (!value) return "";
+  if (SILENCE_TOKEN.startsWith(value.trimEnd())) return "";
+  if (!workerLinked) return value.slice(0, 32_000);
   const prefix = value.replace(/^```(?:json)?\s*/iu, "");
   if (!prefix.startsWith("{")) {
-    // Do not briefly expose a split Markdown fence or an unfinished JSON envelope.
-    if (value.startsWith("`")) return "";
-    return value.slice(0, 32_000);
+    // Do not briefly expose a split Markdown JSON fence before the envelope opens.
+    if (/^`{1,3}(?:j(?:s(?:o(?:n)?)?)?)?\s*$/iu.test(value)) return "";
+    return stripStreamingWorkerProposals(value).slice(0, 32_000);
   }
   let index = 1;
   const skipWhitespace = () => {
@@ -53,7 +74,11 @@ export function discussionPreview(raw, workerLinked) {
     if (prefix[index++] !== ":") return "";
     skipWhitespace();
     const part = readString(prefix, index);
-    if (key.text === "reply") return part?.text.slice(0, 32_000) ?? "";
+    if (key.text === "reply") {
+      const replyText = part?.text ?? "";
+      if (SILENCE_TOKEN.startsWith(replyText.trim()) && replyText.trim().length > 0) return "";
+      return replyText.slice(0, 32_000);
+    }
     if (part?.complete) index = part.next;
     else if (prefix.slice(index, index + 4) === "null") index += 4;
     else return "";
@@ -61,6 +86,52 @@ export function discussionPreview(raw, workerLinked) {
     if (prefix[index++] !== ",") return "";
   }
   return "";
+}
+
+export function parseRoomReply(raw, workerLinked) {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value || value === SILENCE_TOKEN) {
+    return { text: "", proposal: null, silent: true };
+  }
+  if (!workerLinked) {
+    return { text: value.slice(0, 32_000), proposal: null };
+  }
+  try {
+    const parsed = JSON.parse(value.replace(/^```(?:json)?\s*|\s*```$/gu, ""));
+    if (
+      parsed &&
+      typeof parsed.reply === "string" &&
+      (parsed.proposal === null || typeof parsed.proposal === "string")
+    ) {
+      const proposal = parsed.proposal?.trim().slice(0, 16_000) || null;
+      if (parsed.reply.trim() === SILENCE_TOKEN && proposal === null) {
+        return { text: "", proposal: null, silent: true };
+      }
+      return {
+        text: parsed.reply.slice(0, 32_000),
+        proposal,
+      };
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  const proposals = [];
+  for (const match of value.matchAll(WORKER_PROPOSAL_BLOCK)) {
+    const extracted = match[1]?.trim();
+    if (extracted) proposals.push(extracted);
+  }
+  const proposal = proposals.join("\n\n").trim().slice(0, 16_000) || null;
+  const cleaned = value
+    .replace(WORKER_PROPOSAL_BLOCK, "")
+    .replace(UNCLOSED_WORKER_PROPOSAL, "")
+    .trim();
+  if ((!cleaned || cleaned === SILENCE_TOKEN) && proposal === null) {
+    return { text: "", proposal: null, silent: true };
+  }
+  return {
+    text: cleaned.slice(0, 32_000),
+    proposal,
+  };
 }
 
 export function discussionAttachments(payload) {

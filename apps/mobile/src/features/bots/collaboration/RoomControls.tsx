@@ -23,7 +23,8 @@ import { serverEnvironment } from "../../../state/server";
 import { Field, Notice, useOpenClawCommand } from "../openclaw/controls";
 
 type Members = readonly { agent: CollaborationAgentRef; name: string }[];
-function Replies({
+
+export function RoomRepliesPicker({
   members,
   value,
   change,
@@ -56,50 +57,14 @@ function Replies({
         if (match && !disabled) change(match.replies);
       }}
     >
-      <View className="min-h-11 flex-row items-center rounded-lg bg-surface px-3">
-        <AppText className="text-sm font-t3-medium">{label} ▾</AppText>
+      <View className="min-h-11 flex-row items-center justify-between rounded-lg bg-surface px-3">
+        <AppText className="text-sm font-t3-medium">{label}</AppText>
+        <AppText className="text-xs text-foreground-muted">▾</AppText>
       </View>
     </Menu>
   );
 }
-export function RoomSettingsFields({
-  members,
-  settings,
-  onChange,
-  disabled = false,
-}: {
-  members: Members;
-  settings: CollaborationSettings;
-  onChange: (settings: CollaborationSettings) => void;
-  disabled?: boolean;
-}) {
-  const gt = useGT();
-  return (
-    <View className="gap-2">
-      <Field
-        label={gt("Room goal")}
-        value={settings.purpose}
-        maxLength={500}
-        editable={!disabled}
-        onChangeText={(purpose) => onChange({ ...settings, purpose })}
-      />
-      <Field
-        label={gt("Shared background")}
-        multiline
-        value={settings.context}
-        maxLength={2400}
-        editable={!disabled}
-        onChangeText={(context) => onChange({ ...settings, context })}
-      />
-      <Replies
-        members={members}
-        value={settings.replies}
-        disabled={disabled}
-        change={(replies) => onChange({ ...settings, replies })}
-      />
-    </View>
-  );
-}
+
 export function RoomSettingsSheet({
   env,
   room,
@@ -117,19 +82,61 @@ export function RoomSettingsSheet({
 }) {
   const gt = useGT();
   const cmd = useOpenClawCommand(env, serverEnvironment.collaborationCommand);
-  const [draft, setDraft] = useState<{ value: CollaborationSettings; version: number } | null>(
-    null,
-  );
-  const edit = draft?.value ?? room.settings;
-  const version = draft?.version ?? room.settingsVersion;
-  const [closing, setClosing] = useState(false);
-  const disabled = !cmd.online || cmd.busy;
+  const [draft, setDraft] = useState<{
+    version: number;
+    purpose: string;
+    context: string;
+  } | null>(null);
+  const canEdit = canCommand && !room.archived;
+  const currentDraft =
+    draft && room.settingsVersion !== undefined && draft.version === room.settingsVersion
+      ? draft
+      : null;
+  const purpose = currentDraft?.purpose ?? room.settings?.purpose ?? "";
+  const context = currentDraft?.context ?? room.settings?.context ?? "";
+  const disabled = !canEdit || !cmd.online || cmd.busy;
+
+  const commitSettings = (overrides?: Partial<CollaborationSettings>) => {
+    if (
+      !canEdit ||
+      !cmd.online ||
+      cmd.busy ||
+      !room.settings ||
+      room.settingsVersion === undefined
+    ) {
+      return;
+    }
+    const nextSettings: CollaborationSettings = {
+      ...room.settings,
+      purpose,
+      context,
+      ...overrides,
+    };
+    if (
+      nextSettings.purpose === room.settings.purpose &&
+      nextSettings.context === room.settings.context &&
+      nextSettings.autoDispatch === room.settings.autoDispatch &&
+      roomReplyValue(nextSettings.replies) === roomReplyValue(room.settings.replies)
+    ) {
+      return;
+    }
+    void cmd.run({
+      kind: "configure",
+      roomId: room.id,
+      settings: nextSettings,
+      expectedVersion: room.settingsVersion,
+      requestId: uuidv4(),
+    });
+  };
+
   return (
     <Sheet
       title={gt("Room settings")}
-      open={open && !closing}
-      dismissDisabled={cmd.busy}
-      onClose={onClose}
+      open={open}
+      onClose={() => {
+        commitSettings();
+        onClose();
+      }}
     >
       <ScreenScrollView
         className="flex-1"
@@ -139,51 +146,65 @@ export function RoomSettingsSheet({
         automaticallyAdjustKeyboardInsets
         contentContainerClassName="gap-4 px-4 py-4 pb-8"
       >
-        {canCommand && !room.archived && edit && version !== undefined ? (
-          <View className="gap-3 border-b border-border pb-4">
-            <RoomSettingsFields
-              members={room.members}
-              settings={edit}
-              disabled={disabled}
-              onChange={(value) => setDraft({ value, version })}
-            />
+        {children}
+        {canEdit && room.settings && room.settingsVersion !== undefined ? (
+          <View className="gap-3 border-t border-border pt-4">
+            <View className="gap-1">
+              <AppText className="text-xs font-t3-medium text-foreground-muted">
+                {gt("Who replies")}
+              </AppText>
+              <RoomRepliesPicker
+                members={room.members}
+                value={room.settings.replies}
+                disabled={disabled}
+                change={(replies) => commitSettings({ replies })}
+              />
+            </View>
             {room.workerThreadId ? (
-              <View className="flex-row items-center justify-between gap-2">
+              <View className="min-h-11 flex-row items-center justify-between gap-2 rounded-lg bg-surface px-3">
                 <AppText className="text-sm font-t3-medium">{gt("Auto-send to worker")}</AppText>
                 <ThemedSwitch
                   accessibilityLabel={gt("Auto-send to worker")}
-                  value={edit.autoDispatch}
+                  value={room.settings.autoDispatch}
                   disabled={disabled}
-                  onValueChange={(autoDispatch) =>
-                    setDraft({ value: { ...edit, autoDispatch }, version })
-                  }
+                  onValueChange={(autoDispatch) => commitSettings({ autoDispatch })}
                 />
               </View>
             ) : null}
-            <View className="flex-row justify-end">
-              <Button
-                label={gt("Save")}
-                tone="primary"
-                loading={cmd.busy}
-                disabled={disabled}
-                onPress={() =>
-                  void cmd.run(
-                    {
-                      kind: "configure",
-                      roomId: room.id,
-                      settings: edit,
-                      expectedVersion: version,
-                      requestId: uuidv4(),
-                    },
-                    () => setClosing(true),
-                  )
-                }
-              />
-            </View>
+            <Field
+              label={gt("Room goal")}
+              placeholder={gt("Optional objective for bots in this room")}
+              value={purpose}
+              maxLength={500}
+              editable={!disabled}
+              onChangeText={(nextPurpose) =>
+                setDraft({
+                  version: room.settingsVersion!,
+                  purpose: nextPurpose,
+                  context,
+                })
+              }
+              onBlur={() => commitSettings()}
+            />
+            <Field
+              label={gt("Shared background")}
+              placeholder={gt("Optional constraints, links, or notes")}
+              multiline
+              value={context}
+              maxLength={2400}
+              editable={!disabled}
+              onChangeText={(nextContext) =>
+                setDraft({
+                  version: room.settingsVersion!,
+                  purpose,
+                  context: nextContext,
+                })
+              }
+              onBlur={() => commitSettings()}
+            />
             <Notice text={cmd.error} />
           </View>
         ) : null}
-        {children}
       </ScreenScrollView>
     </Sheet>
   );
@@ -237,10 +258,13 @@ export function WorkerProposal({
       ...(decision === "approve" && edit !== null && { editedInstruction: edit.trim() }),
     });
   return (
-    <View className="gap-2 rounded-lg border border-border p-3">
-      <AppText className="text-xs font-t3-medium text-foreground-muted">
-        {gt("Worker instruction")} · {proposal.memberName} · {labels[proposal.state]}
-      </AppText>
+    <View className="gap-2 rounded-xl border border-border bg-grouped-card px-3.5 py-2.5">
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <AppText className="text-xs font-t3-medium text-foreground">
+          {gt("Worker instruction")} · {proposal.memberName}
+        </AppText>
+        <AppText className="text-xs text-foreground-muted">{labels[proposal.state]}</AppText>
+      </View>
       {edit !== null && proposal.state === "pending" ? (
         <Field
           multiline

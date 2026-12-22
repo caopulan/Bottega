@@ -102,35 +102,68 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
   const directory = useClawDirectory(env);
   const rooms = useCollaborationDirectory(env);
   const close = () => void navigate({ to: "/bots", search: { env }, replace: true });
-  const visibleRooms = filterCollaborationRooms(rooms.data?.rooms ?? [], { query, archived });
+  const allRooms = rooms.data?.rooms ?? [];
+  const standaloneRooms = allRooms.filter(
+    (room) => room.projectId === null && room.workerThreadId === null,
+  );
+  const visibleRooms = filterCollaborationRooms(standaloneRooms, { query, archived });
   const canConfigure = useAtomValue(serverEnvironment.openClawConfigure.permissionAtom(env));
   const data = directory.data;
+  const unconfigured = data?.state === "unconfigured";
+  const hasDirectoryItems =
+    Boolean(query || archived) || (data?.agents.length ?? 0) > 0 || standaloneRooms.length > 0;
   const empty =
-    data && (archived || !openClawDirectoryRows(data.agents, query).length) && !visibleRooms.length;
+    data &&
+    !unconfigured &&
+    (archived || !openClawDirectoryRows(data.agents, query).length) &&
+    !visibleRooms.length;
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          className="min-w-36 flex-1"
-          aria-label={gt("Search bots")}
-          placeholder={gt("Search bots")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {rooms.supported && (
-          <Button variant="outline" aria-pressed={archived} onClick={() => setArchived(!archived)}>
-            {gt("Archived rooms")}
-          </Button>
-        )}
-        {data && <ClawState env={env} directory={data} />}
-      </div>
+      {hasDirectoryItems && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-36 flex-1">
+            <Input
+              aria-label={gt("Search bots")}
+              placeholder={gt("Search bots")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          {rooms.supported && standaloneRooms.some((room) => room.archived) && (
+            <Button
+              variant="outline"
+              aria-pressed={archived}
+              onClick={() => setArchived(!archived)}
+            >
+              {gt("Archived rooms")}
+            </Button>
+          )}
+          {data && <ClawState env={env} directory={data} />}
+        </div>
+      )}
       <ClawNotice
         message={
           directory.error || rooms.error || (!data && directory.isPending ? gt("Loading…") : null)
         }
       />
-      {data && !archived && (
-        <div className="divide-y divide-border">
+      {unconfigured && !archived && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border bg-card/40 px-4 py-3 text-sm">
+          <span className="text-muted-foreground">
+            {gt("Connect an OpenClaw Gateway to chat with bots and create rooms.")}
+          </span>
+          {canConfigure && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void navigate({ to: "/bots", search: { env, view: "gateway" } })}
+            >
+              {gt("Connect OpenClaw")}
+            </Button>
+          )}
+        </div>
+      )}
+      {data && !archived && data.agents.length > 0 && (
+        <div className="divide-y divide-border rounded-xl border border-border bg-card px-1.5 py-1">
           <OpenClawDirectoryRows env={env} directory={data} query={query} />
         </div>
       )}
@@ -138,15 +171,6 @@ function BotDirectory({ env }: { env: EnvironmentId }) {
         <CollaborationDirectorySection env={env} query={query} archived={archived} />
       )}
       {empty && !directory.error && !rooms.error && <ClawNotice message={gt("No bots found.")} />}
-      {canConfigure && data?.state === "unconfigured" && !archived && (
-        <Button
-          className="self-start"
-          variant="outline"
-          onClick={() => void navigate({ to: "/bots", search: { env, view: "gateway" } })}
-        >
-          {gt("Connect OpenClaw")}
-        </Button>
-      )}
       {(search.view === "gateway" || search.view === "settings") && data && (
         <OpenClawConnection env={env} directory={data} close={close} />
       )}

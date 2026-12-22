@@ -1,4 +1,5 @@
 import {
+  openClawAllows,
   type ComposerContextRecord,
   type EnvironmentId,
   type OpenClawContextRecord,
@@ -14,6 +15,15 @@ import {
 export type OpenClawComposerRecord = OpenClawContextRecord;
 
 export type OpenClawComposerTarget = OpenClawContextRecord;
+
+export interface OpenClawComposerDirectorySource {
+  readonly environmentId: EnvironmentId;
+  readonly directory: typeof OpenClawDirectory.Type | null | undefined;
+  readonly resolving?: boolean | undefined;
+  readonly canSend?: boolean | undefined;
+  readonly roomState?: "ready" | "missing" | "offline" | "unsupported" | undefined;
+  readonly roomUploads?: boolean | undefined;
+}
 
 export function openClawComposerRecord(input: {
   readonly label: string;
@@ -68,34 +78,69 @@ export function hasOpenClawComposerReferences(text: string): boolean {
   return collectComposerContextReferences(text).some((reference) => reference.kind === "openclaw");
 }
 
+function normalizeDirectorySources(
+  environmentId: EnvironmentId,
+  directoryOrSources:
+    | typeof OpenClawDirectory.Type
+    | ReadonlyArray<OpenClawComposerDirectorySource>
+    | null
+    | undefined,
+): ReadonlyArray<OpenClawComposerDirectorySource> {
+  if (Array.isArray(directoryOrSources)) {
+    return directoryOrSources;
+  }
+  return [
+    {
+      environmentId,
+      directory: directoryOrSources as typeof OpenClawDirectory.Type | null | undefined,
+    },
+  ];
+}
+
 export function openClawDirectoryComposerRecords(
   text: string,
   environmentId: EnvironmentId,
-  directory: typeof OpenClawDirectory.Type | null | undefined,
+  directoryOrSources:
+    | typeof OpenClawDirectory.Type
+    | ReadonlyArray<OpenClawComposerDirectorySource>
+    | null
+    | undefined,
 ): OpenClawComposerRecord[] {
-  if (!directory || directory.state !== "ready" || !directory.bindingId) return [];
-  const bindingId = directory.bindingId;
   const references = new Map(
     collectComposerContextReferences(text)
       .filter((reference) => reference.kind === "openclaw")
       .map((reference) => [reference.contextId, reference.label]),
   );
-  return directory.agents.flatMap((agent) => {
-    const record = openClawComposerRecord({
-      label: agent.name,
-      environmentId,
-      bindingId,
-      agentId: agent.id,
-    });
-    const label = references.get(record.contextId);
-    return label === undefined ? [] : [{ ...record, label }];
-  });
+  if (references.size === 0) return [];
+  const records: OpenClawComposerRecord[] = [];
+  for (const source of normalizeDirectorySources(environmentId, directoryOrSources)) {
+    const directory = source.directory;
+    if (!directory || directory.state !== "ready" || !directory.bindingId) continue;
+    const bindingId = directory.bindingId;
+    for (const agent of directory.agents) {
+      const record = openClawComposerRecord({
+        label: agent.name,
+        environmentId: source.environmentId,
+        bindingId,
+        agentId: agent.id,
+      });
+      const label = references.get(record.contextId);
+      if (label !== undefined) {
+        records.push({ ...record, label });
+      }
+    }
+  }
+  return records;
 }
 
 export function openClawComposerRoute(
   text: string,
   environmentId: EnvironmentId,
-  directory: typeof OpenClawDirectory.Type | null | undefined,
+  directoryOrSources:
+    | typeof OpenClawDirectory.Type
+    | ReadonlyArray<OpenClawComposerDirectorySource>
+    | null
+    | undefined,
 ) {
   const referenced = new Set(
     collectComposerContextReferences(text)
@@ -105,10 +150,71 @@ export function openClawComposerRoute(
   if (referenced.size === 0) return { kind: "coding" as const };
   const targets = openClawComposerTargets(
     text,
-    openClawDirectoryComposerRecords(text, environmentId, directory),
+    openClawDirectoryComposerRecords(text, environmentId, directoryOrSources),
   );
   if (targets.length !== referenced.size) return { kind: "unavailable" as const };
   return { kind: "bots" as const, targets, text: openClawComposerText(text).trim() };
+}
+
+export function resolveOpenClawComposerSources(
+  text: string,
+  environmentId: EnvironmentId,
+  sources: ReadonlyArray<OpenClawComposerDirectorySource>,
+) {
+  const records = openClawDirectoryComposerRecords(text, environmentId, sources);
+  const route = openClawComposerRoute(text, environmentId, sources);
+  if (route.kind === "coding") {
+    return {
+      records,
+      route,
+      resolving: false,
+      canSend: false,
+      roomState: undefined,
+      roomUploads: false,
+    };
+  }
+  if (route.kind === "unavailable") {
+    return {
+      records,
+      route,
+      resolving: sources.some((source) => source.resolving === true),
+      canSend: false,
+      roomState: undefined,
+      roomUploads: false,
+    };
+  }
+  const byEnvironment = new Map(sources.map((source) => [source.environmentId, source]));
+  const targetEnvIds = [
+    ...new Set(route.targets.map((target) => target.environmentId ?? environmentId)),
+  ];
+  const targetSources = targetEnvIds.flatMap((id) => {
+    const found = byEnvironment.get(id);
+    return found ? [found] : [];
+  });
+  const resolving = targetSources.some((source) => source.resolving === true);
+  const canSend =
+    targetSources.length === targetEnvIds.length &&
+    targetSources.every(
+      (source) => source.canSend ?? openClawAllows(source.directory?.scopes ?? [], "chat"),
+    );
+  const nonReadyState = targetSources
+    .map((source) => source.roomState)
+    .find((state) => state !== "ready");
+  const roomState =
+    targetSources.length === targetEnvIds.length && nonReadyState === undefined
+      ? ("ready" as const)
+      : nonReadyState;
+  const roomUploads =
+    targetSources.length === targetEnvIds.length &&
+    targetSources.every((source) => source.roomUploads === true);
+  return {
+    records,
+    route,
+    resolving,
+    canSend,
+    roomState,
+    roomUploads,
+  };
 }
 
 export interface ProjectBotDispatchContext {

@@ -43,6 +43,7 @@ export type ComposerCommandItem =
   | {
       id: string;
       type: "openclaw";
+      environmentId?: EnvironmentId | undefined;
       bindingId: string;
       agentId: string;
       memberId?: string | undefined;

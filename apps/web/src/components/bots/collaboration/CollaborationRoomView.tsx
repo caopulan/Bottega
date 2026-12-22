@@ -11,7 +11,6 @@ import {
   collaborationAgentKey,
   collaborationRoomAvatars,
   createCollaborationOptimisticSend,
-  defaultCollaborationRoomTitle,
   findWorkerCollaborationRoom,
   collaborationMemberLabel,
   loadCollaborationEarlierHistory,
@@ -19,12 +18,14 @@ import {
   MAX_COLLABORATION_MEMBERS,
   presentCollaborationRoom,
   roomDiscussionTimeline,
+  roomMemberModeOptions,
   canStopCollaborationRoom,
   type CollaborationHistoryState,
   type CollaborationOptimisticSend,
 } from "@renaissancemind/client-runtime/collaboration";
 import type {
   CollaborationAgentRef,
+  CollaborationMemberMode,
   CollaborationRoom,
   EnvironmentId,
   ScopedThreadRef,
@@ -38,9 +39,7 @@ import {
   FolderIcon,
   FolderTreeIcon,
   MessagesSquareIcon,
-  PauseIcon,
   PencilIcon,
-  PlayIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   TerminalIcon,
@@ -77,6 +76,7 @@ import {
 import { ClawAvatar } from "../openclaw/OpenClawDirectory";
 import { BotSessionAvatars } from "../BotSessionAvatars";
 import { BotHostIcon } from "../BotHostIcon";
+import { BotSelect } from "../BotSelect";
 import { OpenClawTranscript } from "../openclaw/OpenClawTranscript";
 import { useBotTranscriptScroll } from "../openclaw/useBotTranscriptScroll";
 import { collaborationTranscriptMessages } from "@renaissancemind/client-runtime/openClawTranscript";
@@ -95,7 +95,6 @@ import {
   useChannelNotice,
   useAvailableCollaborationAgents,
   useCollaborationDirectory,
-  type AvailableCollaborationAgent,
 } from "./shared";
 
 function CollaborationMembersManager(props: {
@@ -112,6 +111,12 @@ function CollaborationMembersManager(props: {
 
   const existingKeys = new Set(room.members.map((member) => collaborationAgentKey(member.agent)));
   const remainingSlots = Math.max(0, MAX_COLLABORATION_MEMBERS - room.members.length);
+  const modeLabels = {
+    mention: gt("Active"),
+    follow: gt("Follow"),
+    silent: gt("Mention only"),
+    paused: gt("Paused"),
+  };
 
   return (
     <div className="grid gap-3.5">
@@ -186,91 +191,76 @@ function CollaborationMembersManager(props: {
 
       <div className="grid gap-2">
         {room.members.map((member) => {
-          const isPaused = member.mode === "paused";
+          const modeOptions = roomMemberModeOptions(modeLabels, member.mode);
+          const modeLabel =
+            modeOptions.find((option) => option.value === member.mode)?.label ?? member.mode;
           return (
             <div
               key={member.id}
-              className="grid gap-2 rounded-lg border border-border bg-background p-2.5 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background p-2.5 text-xs"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <ClawAvatar
-                    small
-                    avatar={
-                      available.find((a) => a.key === collaborationAgentKey(member.agent))?.avatar
-                    }
-                    name={member.name}
-                    identity={member.agent.agentId}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate font-medium text-foreground">
-                        {collaborationMemberLabel(member, room.members, null)}
-                      </span>
-                      {member.agent.environmentId !== env && (
-                        <BotHostIcon env={member.agent.environmentId} />
-                      )}
-                    </div>
-                    <RoomMemberModel agent={member.agent} sessionKey={member.sessionKey} />
-                    <div className="truncate text-2xs text-muted-foreground">
-                      {member.sessionKey ? (
-                        <Link
-                          to="/bots"
-                          search={agentSearch(
-                            {
-                              env: member.agent.environmentId,
-                              agent: {
-                                bindingId: member.agent.bindingId,
-                                agentId: member.agent.agentId,
-                              },
-                            },
-                            member.sessionKey,
-                          )}
-                          className="underline-offset-2 hover:text-foreground hover:underline"
-                        >
-                          {gt("Open independent session")}
-                        </Link>
-                      ) : null}
-                    </div>
+              <div className="flex min-w-0 items-center gap-2">
+                <ClawAvatar
+                  small
+                  avatar={
+                    available.find((a) => a.key === collaborationAgentKey(member.agent))?.avatar
+                  }
+                  name={member.name}
+                  identity={member.agent.agentId}
+                />
+                <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate font-medium text-foreground">
+                      {collaborationMemberLabel(member, room.members, null)}
+                    </span>
+                    {member.agent.environmentId !== env && (
+                      <BotHostIcon env={member.agent.environmentId} />
+                    )}
                   </div>
+                  <RoomMemberModel agent={member.agent} sessionKey={member.sessionKey} />
+                  {member.sessionKey ? (
+                    <div className="truncate text-2xs text-muted-foreground">
+                      <Link
+                        to="/bots"
+                        search={agentSearch(
+                          {
+                            env: member.agent.environmentId,
+                            agent: {
+                              bindingId: member.agent.bindingId,
+                              agentId: member.agent.agentId,
+                            },
+                          },
+                          member.sessionKey,
+                        )}
+                        className="underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        {gt("Open independent session")}
+                      </Link>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
-              <div className="flex justify-end gap-1.5">
-                {command.allowed && !room.archived && (
-                  <div className="flex items-center gap-1">
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            size="icon-xs"
-                            variant="ghost"
-                            aria-label={
-                              isPaused
-                                ? gt("Resume {bot}", { bot: member.name })
-                                : gt("Pause {bot}", { bot: member.name })
-                            }
-                            disabled={command.busy || !command.online}
-                            onClick={() =>
-                              void command.submit({
-                                kind: "mode",
-                                roomId: room.id,
-                                memberId: member.id,
-                                mode: isPaused ? "mention" : "paused",
-                              })
-                            }
-                          />
+              <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                {command.allowed && !room.archived ? (
+                  <>
+                    <div className="w-36">
+                      <BotSelect
+                        label={gt("Bot role")}
+                        size="compact"
+                        value={member.mode}
+                        options={modeOptions}
+                        disabled={command.busy || !command.online}
+                        onChange={(mode) =>
+                          void command.submit({
+                            kind: "mode",
+                            roomId: room.id,
+                            memberId: member.id,
+                            mode: mode as CollaborationMemberMode,
+                          })
                         }
-                      >
-                        {isPaused ? <PlayIcon /> : <PauseIcon />}
-                      </TooltipTrigger>
-                      <TooltipPopup>
-                        {isPaused
-                          ? gt("Resume {bot}", { bot: member.name })
-                          : gt("Pause {bot}", { bot: member.name })}
-                      </TooltipPopup>
-                    </Tooltip>
+                      />
+                    </div>
                     <Tooltip>
                       <TooltipTrigger
                         render={
@@ -294,7 +284,9 @@ function CollaborationMembersManager(props: {
                       </TooltipTrigger>
                       <TooltipPopup>{gt("Remove {bot}", { bot: member.name })}</TooltipPopup>
                     </Tooltip>
-                  </div>
+                  </>
+                ) : (
+                  <Badge variant="secondary">{modeLabel}</Badge>
                 )}
               </div>
             </div>
@@ -620,6 +612,7 @@ function CollaborationRoomConversation(props: {
         undefined,
         shown.room.members,
         presented?.optimisticMeta,
+        shown.room.id,
       )
     : undefined;
   const roomWorking = Boolean(
@@ -634,61 +627,71 @@ function CollaborationRoomConversation(props: {
     ]),
   ];
 
+  const agentAvatars = new Map(available.map((a) => [a.key, a]));
+  const embeddedRoomActions =
+    embedded && room && command.allowed ? (
+      <div className="flex flex-wrap items-center gap-2">
+        {room.workerThreadId && !room.archived && (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={command.busy || !command.online}
+            onClick={() =>
+              void command.submit({ kind: "promote", roomId: room.id }, () => {
+                if (threadRef)
+                  useRightPanelStore.getState().closeSurface(threadRef, "collaboration");
+                void navigate({ to: "/bots", search: { env, room: room.id } });
+              })
+            }
+          >
+            <FolderTreeIcon />
+            {gt("Move to top level")}
+          </Button>
+        )}
+        {!room.archived && (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={command.busy || !command.online}
+            onClick={() => void command.submit({ kind: "regenerateTitle", roomId: room.id })}
+          >
+            <RefreshCwIcon />
+            {gt("Regenerate title")}
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          disabled={command.busy || !command.online}
+          onClick={() =>
+            void command.submit({
+              kind: "archive",
+              roomId: room.id,
+              archived: !room.archived,
+            })
+          }
+        >
+          {room.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+          {room.archived ? gt("Restore room") : gt("Archive room")}
+        </Button>
+      </div>
+    ) : null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {embedded && room && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-          <span className="text-xs font-medium">{gt("Discussion")}</span>
-          <div className="flex items-center gap-1">
-            <RoomSettingsButton env={env} room={room}>
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <BotSessionAvatars avatars={collaborationRoomAvatars(room, agentAvatars)} />
+            <span className="truncate text-xs font-medium text-foreground">{room.title}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <RoomSettingsButton env={env} room={room} footer={embeddedRoomActions}>
               <CollaborationMembersManager env={env} room={room} />
             </RoomSettingsButton>
-            {room.workerThreadId && command.allowed && !room.archived && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={gt("Move to top level")}
-                      disabled={command.busy || !command.online}
-                      onClick={() =>
-                        void command.submit({ kind: "promote", roomId: room.id }, () => {
-                          if (threadRef)
-                            useRightPanelStore.getState().closeSurface(threadRef, "collaboration");
-                          void navigate({ to: "/bots", search: { env, room: room.id } });
-                        })
-                      }
-                    />
-                  }
-                >
-                  <FolderTreeIcon />
-                </TooltipTrigger>
-                <TooltipPopup>{gt("Move to top level")}</TooltipPopup>
-              </Tooltip>
-            )}
-            {command.allowed && !room.archived && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={gt("Regenerate title")}
-                      disabled={command.busy || !command.online}
-                      onClick={() =>
-                        void command.submit({ kind: "regenerateTitle", roomId: room.id })
-                      }
-                    />
-                  }
-                >
-                  <RefreshCwIcon />
-                </TooltipTrigger>
-                <TooltipPopup>{gt("Regenerate title")}</TooltipPopup>
-              </Tooltip>
-            )}
             <Link
               to="/bots"
               search={{ env, room: room.id }}
@@ -697,66 +700,43 @@ function CollaborationRoomConversation(props: {
               {gt("Full room")}
               <ArrowUpRightIcon className="size-3" />
             </Link>
-            {command.allowed && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={room.archived ? gt("Restore room") : gt("Archive room")}
-                      disabled={command.busy || !command.online}
-                      onClick={() =>
-                        void command.submit({
-                          kind: "archive",
-                          roomId: room.id,
-                          archived: !room.archived,
-                        })
-                      }
-                    />
-                  }
-                >
-                  {room.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-                </TooltipTrigger>
-                <TooltipPopup>
-                  {room.archived ? gt("Restore room") : gt("Archive room")}
-                </TooltipPopup>
-              </Tooltip>
-            )}
           </div>
         </div>
       )}
 
       {room?.archived && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs">
-          <span className="text-muted-foreground">
-            {gt("This room is archived. Restore it to message bots or change members.")}
-          </span>
-          {command.allowed && (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={command.busy || !command.online}
-              onClick={() =>
-                void command.submit({
-                  kind: "archive",
-                  roomId: room.id,
-                  archived: false,
-                })
-              }
-            >
-              <ArchiveRestoreIcon />
-              {gt("Restore")}
-            </Button>
-          )}
+        <div className="border-b border-border bg-muted/40">
+          <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs sm:px-4">
+            <span className="text-muted-foreground">
+              {gt("This room is archived. Restore it to message bots or change members.")}
+            </span>
+            {command.allowed && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={command.busy || !command.online}
+                onClick={() =>
+                  void command.submit({
+                    kind: "archive",
+                    roomId: room.id,
+                    archived: false,
+                  })
+                }
+              >
+                <ArchiveRestoreIcon />
+                {gt("Restore")}
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
       {channelNotice && (
-        <div className="border-b border-border bg-muted/30 px-3 py-1.5">
-          <ClawNotice message={channelNotice} />
+        <div className="border-b border-border bg-muted/30">
+          <div className="mx-auto w-full max-w-(--chat-content-max-width) px-3 py-1.5 sm:px-4">
+            <ClawNotice message={channelNotice} />
+          </div>
         </div>
       )}
 
@@ -799,6 +779,21 @@ function CollaborationRoomConversation(props: {
             <ClawNotice
               message={live.error || (!shown && live.isPending ? gt("Loading…") : null)}
             />
+            {shown &&
+              shown.messages.length === 0 &&
+              shown.proposals.length === 0 &&
+              !roomWorking &&
+              !live.error && (
+                <ClawNotice
+                  message={
+                    room?.workerThreadId
+                      ? gt(
+                          "No messages yet. Worker results and proposed instructions will appear here.",
+                        )
+                      : gt("No messages yet. Mention a bot or send a message to begin.")
+                  }
+                />
+              )}
 
             {groups.map((part, index) => {
               if (part.kind === "proposal") {
@@ -859,7 +854,16 @@ function CollaborationRoomConversation(props: {
                     if (!turn.streamingMessage || !turn.participantId) return null;
                     const member = room?.members.find((m) => m.id === turn.participantId);
                     if (!member) return null;
-                    return <RoomTurnAttention roomId={roomId} agent={member.agent} />;
+                    const liveReply = shown?.liveReplies?.find(
+                      (item) => item.author.memberId === member.id,
+                    );
+                    return (
+                      <RoomTurnAttention
+                        roomId={roomId}
+                        agent={member.agent}
+                        liveReply={liveReply}
+                      />
+                    );
                   }}
                   onInspect={scroll.stopFollowing}
                   messages={collaborationTranscriptMessages(
@@ -868,6 +872,7 @@ function CollaborationRoomConversation(props: {
                     index === groups.length - 1 ? shown?.liveReplies : undefined,
                     shown?.room.members ?? [],
                     presented?.optimisticMeta,
+                    shown?.room.id ?? roomId,
                   )}
                   hideSourceLinks={hideWorkerLink}
                   onMention={(id) => {
@@ -1268,12 +1273,12 @@ export function CollaborationRoomWorkspace(props: {
 export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThreadRef }) {
   const { environmentId: env, threadId } = props.threadRef;
   const gt = useGT();
+  const available = useAvailableCollaborationAgents(env);
   const directory = useCollaborationDirectory(env);
   const channelNotice = useChannelNotice(directory.data?.channel);
   const attachedRoom = findWorkerCollaborationRoom(directory.data?.rooms ?? [], threadId);
   const [createdRoomId, setCreatedRoomId] = useState<string | null>(null);
   const [selectedAgents, setSelectedAgents] = useState<CollaborationAgentRef[]>([]);
-  const [selectedEntries, setSelectedEntries] = useState<AvailableCollaborationAgent[]>([]);
   const [requestId, setRequestId] = useState(randomUUID);
   const command = useClawMutation(env, serverEnvironment.collaborationCommand);
 
@@ -1319,7 +1324,7 @@ export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThre
       className="flex h-full min-h-0 flex-col overflow-y-auto p-4 scrollbar-gutter-both"
     >
       <form
-        className="mx-auto grid w-full max-w-md gap-3.5"
+        className="mx-auto grid w-full max-w-md gap-3"
         onSubmit={(event) => {
           event.preventDefault();
           if (selectedAgents.length === 0) return;
@@ -1333,52 +1338,47 @@ export function CollaborationThreadPanel(props: { readonly threadRef: ScopedThre
             (receipt) => {
               setCreatedRoomId(receipt.roomId);
               setSelectedAgents([]);
-              setSelectedEntries([]);
               setRequestId(randomUUID());
             },
           );
         }}
       >
-        <div className="grid gap-1">
-          <h2 className="text-sm font-semibold text-foreground">{gt("Create bot room")}</h2>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {gt("Bots only respond when mentioned.")}
-          </p>
-        </div>
+        <h2 className="text-sm font-semibold text-foreground">{gt("Start bot room")}</h2>
 
-        <ClawNotice message={channelNotice || directory.error || command.error} />
+        <ClawNotice
+          message={
+            directory.error ||
+            command.error ||
+            (available.length > 0 && selectedAgents.some((agent) => agent.environmentId === env)
+              ? channelNotice
+              : null)
+          }
+        />
 
         <CollaborationAgentPicker
           env={env}
           selected={selectedAgents}
           disabled={command.busy || !command.allowed}
-          onChange={(next, entries) => {
+          onChange={(next) => {
             setSelectedAgents(next);
-            setSelectedEntries(entries);
             setRequestId(randomUUID());
           }}
         />
 
-        {selectedEntries.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {gt("Room preview: {title}", {
-              title: defaultCollaborationRoomTitle(selectedEntries.map((item) => item.name)),
-            })}
-          </p>
+        {available.length > 0 && (
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={
+                !command.allowed || !command.online || command.busy || selectedAgents.length === 0
+              }
+            >
+              <UsersIcon />
+              {gt("Start bot room")}
+            </Button>
+          </div>
         )}
-
-        <div className="flex justify-end">
-          <Button
-            type="submit"
-            size="sm"
-            disabled={
-              !command.allowed || !command.online || command.busy || selectedAgents.length === 0
-            }
-          >
-            <UsersIcon />
-            {gt("Start bot room")}
-          </Button>
-        </div>
       </form>
     </section>
   );

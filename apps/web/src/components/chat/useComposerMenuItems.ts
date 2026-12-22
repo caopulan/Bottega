@@ -14,6 +14,7 @@ import {
   matchComposerThreadItems,
 } from "@renaissancemind/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import type {
   EnvironmentId,
@@ -68,6 +69,21 @@ const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
+
+const openClawMenuDirectoriesByHosts = Atom.family((serializedIds: string) => {
+  const ids = JSON.parse(serializedIds) as EnvironmentId[];
+  return Atom.make((get) =>
+    ids.flatMap((hostEnvId) => {
+      const config = get(serverEnvironment.configValueAtom(hostEnvId));
+      if (!offersOpenClawBots(config)) return [];
+      const directory = AsyncResult.getOrElse(
+        get(serverEnvironment.openClawDirectory({ environmentId: hostEnvId, input: {} })),
+        () => null,
+      );
+      return directory ? [{ environmentId: hostEnvId, directory }] : [];
+    }),
+  );
+});
 
 /** Builds the @, /, $ and # suggestion lists, running the searches each trigger needs. */
 export function useComposerMenuItems({
@@ -137,13 +153,15 @@ export function useComposerMenuItems({
   const botConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const botsEnabled = offersOpenClawBots(botConfig);
   const canMessageClaw = useAtomValue(
-    serverEnvironment.openClawAssign.permissionAtom(environmentId, {}),
+    serverEnvironment.collaborationCommand.permissionAtom(environmentId, {}),
   );
-  const claw = useEnvironmentQuery(
-    isPathTrigger && botsEnabled && canMessageClaw && questionAttachmentTarget === null
-      ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
-      : null,
-  ).data;
+  const clawDirectories = useAtomValue(
+    openClawMenuDirectoriesByHosts(
+      isPathTrigger && botsEnabled && canMessageClaw && questionAttachmentTarget === null
+        ? JSON.stringify([environmentId, ...linkedEnvironments.keys()])
+        : "[]",
+    ),
+  );
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
@@ -231,25 +249,42 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
+      const normalizedBotQuery = pathTriggerQuery.toLowerCase().trim();
+      const openClawItems = clawDirectories
+        .flatMap(({ environmentId: hostEnvId, directory }) => {
+          if (
+            directory.state !== "ready" ||
+            !directory.bindingId ||
+            !openClawAllows(directory.scopes, "chat")
+          ) {
+            return [];
+          }
+          const bindingId = directory.bindingId;
+          const hostLabel =
+            hostEnvId !== environmentId ? linkedEnvironments.get(hostEnvId) : undefined;
+          const description = hostLabel
+            ? gt("Mention OpenClaw bot on {host}", { host: hostLabel })
+            : gt("Mention OpenClaw bot");
+          return directory.agents
+            .filter((a) =>
+              `OpenClaw ${hostLabel ?? ""} ${a.name} ${a.id}`
+                .toLowerCase()
+                .includes(normalizedBotQuery),
+            )
+            .map((a) => ({
+              id: `openclaw:${hostEnvId}:${bindingId}:${a.id}`,
+              type: "openclaw" as const,
+              environmentId: hostEnvId,
+              bindingId,
+              agentId: a.id,
+              mainSessionKey: a.mainSessionKey,
+              label: openClawAgentDisplayName(a),
+              description,
+            }));
+        })
+        .slice(0, 12);
       return [
-        ...(claw?.state === "ready" && claw.bindingId && openClawAllows(claw.scopes, "chat")
-          ? claw.agents
-              .filter((a) =>
-                ("OpenClaw " + a.name + " " + a.id)
-                  .toLowerCase()
-                  .includes(pathTriggerQuery.toLowerCase().trim()),
-              )
-              .slice(0, 8)
-              .map((a) => ({
-                id: "openclaw:" + claw.bindingId + ":" + a.id,
-                type: "openclaw" as const,
-                bindingId: claw.bindingId!,
-                agentId: a.id,
-                mainSessionKey: a.mainSessionKey,
-                label: openClawAgentDisplayName(a),
-                description: gt("Mention OpenClaw bot"),
-              }))
-          : []),
+        ...openClawItems,
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

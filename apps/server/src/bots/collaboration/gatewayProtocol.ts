@@ -1,6 +1,8 @@
 import {
   CollaborationWorkStep,
+  OpenClawApproval,
   OpenClawMediaPart,
+  OpenClawQuestion,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "@renaissancemind/contracts";
 import * as Schema from "effect/Schema";
@@ -35,7 +37,6 @@ export const DiscussionInput = Schema.Struct({
 export type DiscussionInput = typeof DiscussionInput.Type;
 export const AgentRoomInput = Schema.Struct({
   ...DiscussionInput.fields,
-  workerLinked: Schema.Literal(false),
   policy: Schema.Literal("agent-tools"),
 });
 export type AgentRoomInput = typeof AgentRoomInput.Type;
@@ -50,6 +51,7 @@ export const RoomDeliveryInput = Schema.Union([
 export type RoomDeliveryInput = typeof RoomDeliveryInput.Type;
 export const DiscussionResult = Schema.Struct({
   stopped: Schema.optionalKey(Schema.Boolean),
+  silent: Schema.optionalKey(Schema.Boolean),
   policy: Schema.Literal("text-only"),
   agentId: Schema.String,
   sessionKey: Schema.String,
@@ -65,7 +67,6 @@ export const RoomDeliveryResult = Schema.Union([
   Schema.Struct({
     ...DiscussionResult.fields,
     policy: Schema.Literal("agent-tools"),
-    proposal: Schema.Null,
     activity: Schema.optionalKey(
       Schema.Array(CollaborationWorkStep).check(Schema.isMaxLength(128)),
     ),
@@ -73,6 +74,7 @@ export const RoomDeliveryResult = Schema.Union([
 ]);
 export type RoomDeliveryResult = typeof RoomDeliveryResult.Type;
 export const DiscussionPeerRoster = Schema.Struct({
+  agentTools: Schema.optionalKey(Schema.Boolean),
   uploads: Schema.optionalKey(Schema.Boolean),
   stop: Schema.optionalKey(Schema.Boolean),
   bindingId: Schema.String,
@@ -80,7 +82,7 @@ export const DiscussionPeerRoster = Schema.Struct({
 });
 export const DiscussionPeerInput = Schema.Struct({
   bindingId: Schema.String,
-  discussion: DiscussionInput,
+  discussion: RoomDeliveryInput,
 });
 
 export const DiscussionProgressTarget = Schema.Struct({
@@ -93,6 +95,7 @@ export const DiscussionProgress = Schema.NullOr(
   Schema.Struct({
     ...DiscussionProgressTarget.fields,
     text: Schema.String.check(Schema.isMaxLength(32_000)),
+    sessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     startedAt: Schema.optionalKey(Schema.Number),
     activityAt: Schema.optionalKey(Schema.Number),
     tool: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
@@ -101,6 +104,8 @@ export const DiscussionProgress = Schema.NullOr(
     activity: Schema.optionalKey(
       Schema.Array(CollaborationWorkStep).check(Schema.isMaxLength(128)),
     ),
+    questions: Schema.optionalKey(Schema.Array(OpenClawQuestion)),
+    approvals: Schema.optionalKey(Schema.Array(OpenClawApproval)),
     canStop: Schema.optionalKey(Schema.Boolean),
   }),
 );

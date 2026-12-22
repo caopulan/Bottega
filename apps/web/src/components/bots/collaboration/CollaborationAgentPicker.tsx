@@ -71,19 +71,21 @@ export function CollaborationAgentPicker(props: {
     <div className="grid gap-2">
       {available.length > 4 && (
         <Input
-          aria-label={gt("Search assistants")}
-          placeholder={gt("Search assistants…")}
+          aria-label={gt("Search bots")}
+          placeholder={gt("Search bots…")}
           value={query}
           disabled={props.disabled}
           onChange={(event) => setQuery(event.target.value)}
         />
       )}
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>{gt("Select one or more OpenClaw bots")}</span>
-        <span>
-          {props.selected.length}/{maxSelectable}
-        </span>
-      </div>
+      {props.selected.length > 0 && (
+        <div className="flex items-center justify-end text-xs text-muted-foreground tabular-nums">
+          <span>
+            {gt("{count} selected", { count: props.selected.length })}
+            {maxSelectable < MAX_COLLABORATION_MEMBERS ? ` / ${maxSelectable}` : ""}
+          </span>
+        </div>
+      )}
       <div
         role="group"
         aria-label={gt("Available OpenClaw bots")}

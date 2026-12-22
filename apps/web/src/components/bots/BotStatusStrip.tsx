@@ -13,6 +13,7 @@ export function BotStatusStrip({
     id: string;
     name: string;
     status: BotPresence;
+    roleLabel?: string | undefined;
     avatar?: ReactNode;
     selected?: boolean;
     mention?: () => void;
@@ -25,35 +26,41 @@ export function BotStatusStrip({
     <div
       role="group"
       aria-label={gt("Bot status")}
-      className="flex min-w-0 items-center gap-1 overflow-x-auto"
+      className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
-      {bots.map((bot) => (
-        <Button
-          key={bot.id}
-          type="button"
-          size="xs"
-          variant={bot.selected ? "secondary" : "ghost"}
-          disabled={!bot.mention}
-          aria-pressed={bot.selected}
-          aria-label={gt("Mention {bot}: {status}", {
-            bot: bot.name,
-            status: messages(botPresenceText[bot.status]),
-          })}
-          onClick={bot.mention}
-        >
-          {bot.avatar ?? <BotIcon />}
-          <span className="max-w-28 truncate">{bot.name}</span>
-          <span
-            className={cn(
-              "text-muted-foreground",
-              bot.status === "running" && "text-primary",
-              bot.status === "needs_you" && "text-warning-foreground",
-            )}
+      {bots.map((bot) => {
+        const statusText = messages(botPresenceText[bot.status]);
+        const badge = bot.status === "idle" ? bot.roleLabel : statusText;
+        return (
+          <Button
+            key={bot.id}
+            type="button"
+            size="xs"
+            variant={bot.selected ? "secondary" : "ghost"}
+            disabled={!bot.mention}
+            aria-pressed={bot.selected}
+            aria-label={gt("Mention {bot}: {status}", {
+              bot: bot.name,
+              status: badge ?? statusText,
+            })}
+            onClick={bot.mention}
           >
-            {messages(botPresenceText[bot.status])}
-          </span>
-        </Button>
-      ))}
+            {bot.avatar ?? <BotIcon />}
+            <span className="max-w-28 truncate">{bot.name}</span>
+            {badge ? (
+              <span
+                className={cn(
+                  "text-muted-foreground",
+                  bot.status === "running" && "text-primary",
+                  bot.status === "needs_you" && "text-warning-foreground",
+                )}
+              >
+                {badge}
+              </span>
+            ) : null}
+          </Button>
+        );
+      })}
     </div>
   );
 }

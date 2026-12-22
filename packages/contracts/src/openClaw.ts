@@ -264,11 +264,12 @@ export type OpenClawStoredThreadOrigin = typeof OpenClawStoredThreadOrigin.Type;
 export const OpenClawVisibleSession = Schema.Struct({
   agentId: Id,
   sessionKey: Key,
-  kind: Schema.Literals(["main", "chat", "project"]),
+  kind: Schema.Literals(["main", "chat", "project", "room"]),
   title: Schema.String,
   updatedAt: Schema.Number,
   active: Schema.Boolean,
   projectId: Optional(ProjectId),
+  roomId: Optional(Id),
 });
 export type OpenClawVisibleSession = typeof OpenClawVisibleSession.Type;
 const ConversationPreference = Schema.Struct({

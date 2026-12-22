@@ -11,6 +11,7 @@ import {
   openClawComposerRoute,
   openClawDirectoryComposerRecords,
   openClawComposerText,
+  resolveOpenClawComposerSources,
 } from "./openClawComposer.ts";
 
 describe("OpenClaw composer targets", () => {
@@ -189,5 +190,72 @@ describe("sending from a project composer", () => {
     expect(sent).not.toBe(projectBotDraftSignature("Review again", [{ id: "one" }]));
     expect(sent).not.toBe(projectBotDraftSignature("Review", [{ id: "one" }, { id: "two" }]));
     expect(sent).not.toBe(projectBotDraftSignature("Review", [{ id: "two" }]));
+  });
+
+  it("resolves linked-environment Bot mentions from a Coding Session without a local Gateway", () => {
+    const m4 = EnvironmentId.make("env-m4-workstation");
+    const m1 = EnvironmentId.make("env-m1-gateway");
+    const remoteArchitect = openClawComposerRecord({
+      environmentId: m1,
+      bindingId: "gw-m1",
+      agentId: "architect",
+      label: "Architect",
+    });
+    const draft = `${formatComposerContextReference(remoteArchitect)} check this workstation branch`;
+    const m4Source = {
+      environmentId: m4,
+      directory: {
+        state: "unconfigured" as const,
+        auth: null,
+        bindingId: null,
+        url: null,
+        consoleUrl: null,
+        publicConsoleUrl: null,
+        detail: null,
+        scopes: [],
+        agents: [],
+      },
+      resolving: false,
+      canSend: false,
+      roomState: "offline" as const,
+      roomUploads: false,
+    };
+    const m1Source = {
+      environmentId: m1,
+      directory: {
+        state: "ready" as const,
+        auth: "token" as const,
+        bindingId: "gw-m1",
+        url: "ws://100.64.0.1:18789",
+        consoleUrl: null,
+        publicConsoleUrl: null,
+        detail: null,
+        scopes: ["operator.write"],
+        agents: [{ id: "architect", name: "Architect" }],
+      },
+      resolving: false,
+      canSend: true,
+      roomState: "ready" as const,
+      roomUploads: true,
+    };
+    const resolved = resolveOpenClawComposerSources(draft, m4, [m4Source, m1Source]);
+    expect(resolved.route).toEqual({
+      kind: "bots",
+      targets: [remoteArchitect],
+      text: "@Architect check this workstation branch",
+    });
+    expect(resolved.canSend).toBe(true);
+    expect(resolved.roomState).toBe("ready");
+    expect(resolved.roomUploads).toBe(true);
+    expect(
+      projectBotDispatchBlock(resolved.route, {
+        ...good,
+        resolving: resolved.resolving,
+        canSend: resolved.canSend,
+        roomState: resolved.roomState,
+        roomUploads: resolved.roomUploads,
+        attachmentCount: 1,
+      }),
+    ).toBeNull();
   });
 });

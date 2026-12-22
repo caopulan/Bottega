@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationReadScope, type CollaborationAgentRef } from "@renaissancemind/contracts";
+import {
+  AuthOrchestrationReadScope,
+  type CollaborationAgentRef,
+  type CollaborationLiveReply,
+} from "@renaissancemind/contracts";
 import { View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -11,9 +15,11 @@ import { Notice, useOpenClawCommand } from "../openclaw/controls";
 export function RoomTurnAttention({
   roomId,
   agent,
+  liveReply,
 }: {
   roomId: string;
   agent: CollaborationAgentRef;
+  liveReply?: CollaborationLiveReply | undefined;
 }) {
   const canRead = useEnvironmentScope(agent.environmentId, AuthOrchestrationReadScope);
   const dir = useEnvironmentQuery(
@@ -37,10 +43,21 @@ export function RoomTurnAttention({
     serverEnvironment.openClawOperate.permissionAtom(agent.environmentId),
   );
   const canAct = allowed && connected && operate.online && !operate.busy;
+  const chat =
+    read.data && (read.data.approvals.length > 0 || read.data.questions.length > 0)
+      ? read.data
+      : liveReply &&
+          ((liveReply.approvals?.length ?? 0) > 0 || (liveReply.questions?.length ?? 0) > 0)
+        ? {
+            sessionId: read.data?.sessionId ?? liveReply.sessionId ?? null,
+            approvals: liveReply.approvals ?? [],
+            questions: liveReply.questions ?? [],
+          }
+        : read.data;
   if (
     !connected ||
-    !read.data ||
-    (read.data.questions.length === 0 && read.data.approvals.length === 0 && !operate.error)
+    !chat ||
+    (chat.questions.length === 0 && chat.approvals.length === 0 && !operate.error)
   ) {
     return null;
   }
@@ -49,7 +66,7 @@ export function RoomTurnAttention({
       <OpenClawAttention
         env={agent.environmentId}
         target={session}
-        chat={read.data}
+        chat={chat}
         scopes={dir.data.scopes}
         disabled={!canAct}
         submit={(reply) => void operate.run(reply)}

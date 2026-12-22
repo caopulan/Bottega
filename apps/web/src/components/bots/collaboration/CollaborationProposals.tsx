@@ -40,18 +40,19 @@ export function WorkerProposal({
       ...(decision === "approve" && edit !== null && { editedInstruction: edit.trim() }),
     });
   return (
-    <section className="grid min-w-0 gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+    <section className="grid min-w-0 gap-2 rounded-xl border border-border bg-card/60 px-3.5 py-2.5 text-sm">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>
-          {gt("Worker instruction")} · {proposal.memberName}
-        </span>
+        <span className="font-medium text-foreground">{gt("Worker instruction")}</span>
+        <span>· {proposal.memberName}</span>
         <Badge
           size="sm"
           variant={pending ? "warning" : proposal.state === "failed" ? "error" : "secondary"}
         >
           {labels[proposal.state]}
         </Badge>
-        <ClawTime at={proposal.createdAt} />
+        <span className="ml-auto">
+          <ClawTime at={proposal.createdAt} />
+        </span>
       </div>
       {edit !== null && pending ? (
         <Textarea

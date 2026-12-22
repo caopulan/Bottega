@@ -24,7 +24,7 @@ export function OpenClawAttention({
 }: {
   env: EnvironmentId;
   target: typeof OpenClawSessionRef.Type;
-  chat: typeof OpenClawChat.Type;
+  chat: Pick<typeof OpenClawChat.Type, "approvals" | "questions" | "sessionId">;
   scopes: readonly string[];
   disabled: boolean;
   submit: (action: typeof OpenClawOperate.Type) => void;

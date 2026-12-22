@@ -14,7 +14,6 @@ import { serverEnvironment } from "~/state/server";
 import { Button } from "../../ui/button";
 import {
   Dialog,
-  DialogFooter,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -29,13 +28,16 @@ import { BotSelect } from "../BotSelect";
 import { ClawNotice, useClawMutation } from "../openclaw/shared";
 
 type Members = readonly { agent: CollaborationAgentRef; name: string }[];
-function ReplyPicker({
+
+export function RoomReplyPicker({
   members,
   value,
+  disabled,
   onChange,
 }: {
   members: Members;
   value: CollaborationReplies;
+  disabled?: boolean | undefined;
   onChange: (value: CollaborationReplies) => void;
 }) {
   const gt = useGT();
@@ -49,6 +51,7 @@ function ReplyPicker({
       label={gt("Who replies")}
       options={options}
       value={roomReplyValue(value)}
+      disabled={disabled}
       onChange={(key) => {
         const option = options.find((item) => item.value === key);
         if (option) onChange(option.replies);
@@ -56,75 +59,78 @@ function ReplyPicker({
     />
   );
 }
-export function RoomSettingsFields({
-  members,
-  settings,
-  onChange,
-}: {
-  members: Members;
-  settings: CollaborationSettings;
-  onChange: (value: CollaborationSettings) => void;
-}) {
-  const gt = useGT();
-  return (
-    <div className="grid gap-3">
-      <label className="grid gap-1 text-sm">
-        {gt("Room goal")}
-        <Input
-          maxLength={500}
-          value={settings.purpose}
-          onChange={(e) => onChange({ ...settings, purpose: e.target.value })}
-        />
-      </label>
-      <label className="grid gap-1 text-sm">
-        {gt("Shared background")}
-        <Textarea
-          rows={2}
-          maxLength={2400}
-          value={settings.context}
-          onChange={(e) => onChange({ ...settings, context: e.target.value })}
-        />
-      </label>
-      <div className="grid gap-1 text-sm">
-        {gt("Who replies")}
-        <ReplyPicker
-          members={members}
-          value={settings.replies}
-          onChange={(replies) => onChange({ ...settings, replies })}
-        />
-      </div>
-    </div>
-  );
-}
+
 export function RoomSettingsButton({
   env,
   room,
+  footer,
   children,
 }: {
   env: EnvironmentId;
   room: CollaborationRoom;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const gt = useGT();
   const action = useClawMutation(env, serverEnvironment.collaborationCommand);
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<{ value: CollaborationSettings; version: number } | null>(
-    null,
-  );
+  const [draft, setDraft] = useState<{
+    version: number;
+    purpose: string;
+    context: string;
+  } | null>(null);
   const canEdit = action.allowed && !room.archived;
-  const edit =
-    canEdit && room.settings && room.settingsVersion !== undefined
-      ? (draft ?? { value: room.settings, version: room.settingsVersion })
+  const currentDraft =
+    draft && room.settingsVersion !== undefined && draft.version === room.settingsVersion
+      ? draft
       : null;
+  const purpose = currentDraft?.purpose ?? room.settings?.purpose ?? "";
+  const context = currentDraft?.context ?? room.settings?.context ?? "";
   const disabled = !canEdit || !action.online || action.busy;
+
+  const commitSettings = (overrides?: Partial<CollaborationSettings>) => {
+    if (
+      !canEdit ||
+      !action.online ||
+      action.busy ||
+      !room.settings ||
+      room.settingsVersion === undefined
+    ) {
+      return;
+    }
+    const nextSettings: CollaborationSettings = {
+      ...room.settings,
+      purpose,
+      context,
+      ...overrides,
+    };
+    if (
+      nextSettings.purpose === room.settings.purpose &&
+      nextSettings.context === room.settings.context &&
+      nextSettings.autoDispatch === room.settings.autoDispatch &&
+      roomReplyValue(nextSettings.replies) === roomReplyValue(room.settings.replies)
+    ) {
+      return;
+    }
+    void action.submit({
+      kind: "configure",
+      roomId: room.id,
+      requestId: randomUUID(),
+      settings: nextSettings,
+      expectedVersion: room.settingsVersion,
+    });
+  };
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && action.busy) return;
+        if (!next) {
+          commitSettings();
+        } else {
+          setDraft(null);
+        }
         setOpen(next);
-        if (next) setDraft(null);
       }}
     >
       <Tooltip>
@@ -151,55 +157,73 @@ export function RoomSettingsButton({
           <DialogTitle>{gt("Room settings")}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <div className="grid gap-5">
+          <div className="grid gap-4">
             {children}
-            {edit ? (
-              <fieldset disabled={disabled} className="grid gap-3 border-t border-border pt-4">
-                <RoomSettingsFields
-                  members={room.members}
-                  settings={edit.value}
-                  onChange={(value) => setDraft({ ...edit, value })}
-                />
+            {canEdit && room.settings && room.settingsVersion !== undefined ? (
+              <fieldset disabled={disabled} className="grid gap-3 border-t border-border pt-3.5">
+                <div className="grid gap-1 text-sm">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {gt("Who replies")}
+                  </span>
+                  <RoomReplyPicker
+                    members={room.members}
+                    value={room.settings.replies}
+                    disabled={disabled}
+                    onChange={(replies) => commitSettings({ replies })}
+                  />
+                </div>
                 {room.workerThreadId ? (
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                    <span>{gt("Auto-send to worker")}</span>
                     <Switch
-                      checked={edit.value.autoDispatch}
-                      onCheckedChange={(autoDispatch) =>
-                        setDraft({ ...edit, value: { ...edit.value, autoDispatch } })
-                      }
+                      checked={room.settings.autoDispatch}
+                      onCheckedChange={(autoDispatch) => commitSettings({ autoDispatch })}
                     />
-                    {gt("Auto-send to worker")}
                   </label>
                 ) : null}
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {gt("Room goal")}
+                  </span>
+                  <Input
+                    maxLength={500}
+                    placeholder={gt("Optional objective for bots in this room")}
+                    value={purpose}
+                    onChange={(e) =>
+                      setDraft({
+                        version: room.settingsVersion!,
+                        purpose: e.target.value,
+                        context,
+                      })
+                    }
+                    onBlur={() => commitSettings()}
+                  />
+                </label>
+                <label className="grid gap-1 text-sm">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {gt("Shared background")}
+                  </span>
+                  <Textarea
+                    rows={2}
+                    maxLength={2400}
+                    placeholder={gt("Optional constraints, links, or notes")}
+                    value={context}
+                    onChange={(e) =>
+                      setDraft({
+                        version: room.settingsVersion!,
+                        purpose,
+                        context: e.target.value,
+                      })
+                    }
+                    onBlur={() => commitSettings()}
+                  />
+                </label>
                 <ClawNotice message={action.error} />
               </fieldset>
             ) : null}
+            {footer ? <div className="border-t border-border pt-3.5">{footer}</div> : null}
           </div>
         </DialogPanel>
-        {edit ? (
-          <DialogFooter>
-            <Button variant="ghost" disabled={action.busy} onClick={() => setOpen(false)}>
-              {gt("Cancel")}
-            </Button>
-            <Button
-              disabled={disabled}
-              onClick={() =>
-                void action.submit(
-                  {
-                    kind: "configure",
-                    roomId: room.id,
-                    requestId: randomUUID(),
-                    settings: edit.value,
-                    expectedVersion: edit.version,
-                  },
-                  () => setOpen(false),
-                )
-              }
-            >
-              {gt("Save")}
-            </Button>
-          </DialogFooter>
-        ) : null}
       </DialogPopup>
     </Dialog>
   );

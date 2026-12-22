@@ -2,6 +2,8 @@ import {
   CommandId,
   collaborationRecipients,
   defaultCollaborationSettings,
+  OpenClawNotifyReceipt,
+  orchestrationV2RunWorkStartedAt,
   type CollaborationSettings,
   type ChatAttachment,
   MessageId,
@@ -18,7 +20,11 @@ import {
   type CollaborationRoom,
   type CollaborationRoomInput,
   type CollaborationWorkerPost,
+  type EnvironmentId,
   type OpenClawError,
+  type OpenClawNotificationStatus,
+  type OpenClawVisibleSession,
+  type OrchestrationV2RuntimeRequest,
   type RunId,
   type ThreadId,
 } from "@renaissancemind/contracts";
@@ -33,6 +39,7 @@ import {
 } from "../openclaw/attachmentInputs.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -58,15 +65,14 @@ import {
 } from "./store.ts";
 import {
   RoomDeliveryInput,
-  type RoomDeliveryResult,
+  RoomDeliveryResult,
   DiscussionPeerRoster,
-  DiscussionResult,
   DiscussionPeerProgressResult,
   DiscussionStopReceipt,
   ROOM_UPLOAD_CONTENT_LIMIT,
   type DiscussionProgress,
 } from "./gatewayProtocol.ts";
-import { prepareRoomDelivery } from "./roomDelivery.ts";
+import { prepareRoomDelivery, type WorkerBriefing } from "./roomDelivery.ts";
 import { formatBotTitleContext, makeBotTitleGenerator } from "../botTitleGeneration.ts";
 
 const encodeCommand = Schema.encodeSync(Schema.fromJsonString(CollaborationCommandSchema));
@@ -81,6 +87,29 @@ export function discussionRecipients(
   authorMemberId?: string,
 ) {
   return collaborationRecipients(room, mentions, authorMemberId === undefined, authorMemberId);
+}
+
+export function workerSupervisionRecipients(
+  room: CollaborationRoom,
+  mentions: readonly string[],
+  proposalMemberId?: string | null,
+) {
+  if (mentions.length > 0) {
+    return collaborationRecipients(room, mentions, true);
+  }
+  const selected = [...collaborationRecipients(room, [], true)];
+  if (
+    proposalMemberId &&
+    !selected.includes(proposalMemberId) &&
+    room.members.some((member) => member.id === proposalMemberId && member.mode !== "paused")
+  ) {
+    selected.unshift(proposalMemberId);
+  }
+  if (selected.length > 0) return selected;
+  const active = room.members.filter(
+    (member) => member.mode !== "paused" && member.mode !== "silent",
+  );
+  return active.length === 1 ? [active[0]!.id] : [];
 }
 
 export function proposalMatches(proposal: CollaborationProposal, decision: CollaborationDecision) {
@@ -114,7 +143,9 @@ const make = Effect.gen(function* () {
   const titlingRooms = new Set<string>();
   const lock = yield* Semaphore.make(1);
   const wake = yield* Queue.dropping<void>(1);
+  const busyRooms = new Set<string>();
   const busyMembers = new Set<string>();
+  const autoOriginCounts = new Map<ThreadId, number>();
   const gate = settings.getSettings.pipe(
     Effect.mapError(() => collaborationFailure("forbidden", "Enable Bots to use collaboration.")),
     Effect.flatMap((s) =>
@@ -225,12 +256,110 @@ const make = Effect.gen(function* () {
     }
     return [...unique.values()];
   });
+  const buildWorkerBriefing = Effect.fn("Collaboration.buildWorkerBriefing")(function* (
+    threadId: ThreadId,
+  ): Effect.fn.Return<WorkerBriefing | undefined> {
+    const shell = yield* projection.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (!shell || shell.deletedAt || shell.archivedAt) return undefined;
+    const [project, records] = yield* Effect.all([
+      projects.get(shell.projectId).pipe(Effect.orElseSucceed(Option.none)),
+      projection
+        .getThreadRecords(threadId, ["runs", "messages", "turnItems", "providerTurns"])
+        .pipe(Effect.orElseSucceed(() => null)),
+    ]);
+    const latestRun = records?.runs.findLast((entry) => entry.status !== "queued");
+    const status = shell.pendingRuntimeRequest
+      ? "waiting_for_user_input"
+      : shell.activeRunId
+        ? "running"
+        : (latestRun?.status ?? "idle");
+    const initialGoal =
+      records?.messages
+        .find((entry) => entry.role === "user" && !entry.notification && entry.text.trim())
+        ?.text.trim()
+        .slice(0, 600) ?? null;
+    let latestSummary: string | null = null;
+    if (records && latestRun) {
+      const extracted = subagentResultForRun(records, latestRun).text.trim();
+      if (extracted) {
+        latestSummary = extracted.slice(0, 1200);
+      } else if (latestRun.status === "failed") {
+        const failure = records.turnItems.findLast(
+          (item) => item.runId === latestRun.id && item.type === "error",
+        );
+        if (failure && failure.type === "error") {
+          latestSummary = failure.failure.message.slice(0, 1200);
+        }
+      }
+    }
+    const workspacePath =
+      shell.worktreePath ?? (Option.isSome(project) ? project.value.workspaceRoot : null);
+    const pendingInput = shell.pendingRuntimeRequest
+      ? `${shell.pendingRuntimeRequest.kind} (${shell.pendingRuntimeRequest.id})`
+      : null;
+    return {
+      threadId,
+      title: shell.title,
+      status,
+      workspacePath,
+      branch: shell.branch,
+      initialGoal,
+      latestSummary,
+      pendingInput,
+    };
+  });
+
+  const dispatchOriginLifecycle = Effect.fn("Collaboration.dispatchOriginLifecycle")(function* (
+    threadId: ThreadId,
+    threadTitle: string,
+    status: OpenClawNotificationStatus,
+    message: string,
+    sinceMs: number,
+    requestId: string,
+  ) {
+    yield* gate;
+    const origin = yield* openClaw.getThreadOrigin(threadId);
+    if (!origin) return;
+    if (yield* openClaw.hasThreadNotificationSince(threadId, sinceMs)) return;
+    const count = autoOriginCounts.get(threadId) ?? 0;
+    if (count >= 6) return;
+    autoOriginCounts.set(threadId, count + 1);
+    if (!origin.environmentId || origin.environmentId === environmentId) {
+      yield* openClaw
+        .notifySession({
+          sourceThreadId: threadId,
+          status,
+          message,
+          agentId: origin.agentId,
+          sessionKey: origin.sessionKey,
+          requestId,
+        })
+        .pipe(Effect.ignore);
+      return;
+    }
+    yield* peer
+      .call({
+        environmentId: origin.environmentId,
+        tool: "bottega_openclaw_peer_notify",
+        arguments: {
+          message,
+          status,
+          agentId: origin.agentId,
+          sessionKey: origin.sessionKey,
+          requestId,
+        },
+        limits: { runtimeMode: "full-access", interactionMode: "default" },
+        sender: { environmentId, threadId, title: threadTitle },
+        success: OpenClawNotifyReceipt,
+      })
+      .pipe(Effect.ignore);
+  });
+
   const refreshWorker = Effect.fn("Collaboration.refreshWorker")(function* (
     threadId: ThreadId,
     runId?: RunId,
   ) {
     const linked = yield* store.linkedRooms(threadId);
-    if (linked.length === 0) return;
     const shell = yield* projection.getThreadShell(threadId);
     if (!shell || shell.deletedAt || shell.archivedAt) return;
     const { runs } = yield* projection.getThreadRecords(threadId, ["runs"]);
@@ -238,6 +367,7 @@ const make = Effect.gen(function* () {
       ? runs.find((entry) => entry.id === runId)
       : runs.findLast((entry) => entry.status !== "queued");
     if (!run || !["completed", "failed", "interrupted", "cancelled"].includes(run.status)) return;
+    const runStartedAtMs = DateTime.toEpochMillis(orchestrationV2RunWorkStartedAt(run));
     let text = `Worker turn ${run.ordinal}: ${run.status}.`;
     if (run.status === "completed") {
       const settled = yield* threads.waitForThread({
@@ -257,6 +387,36 @@ const make = Effect.gen(function* () {
         .text.trim()
         .slice(0, 24_000);
       if (result) text += `\n\n${result}`;
+    } else if (run.status === "failed") {
+      const records = yield* projection.getThreadRecords(threadId, [
+        "messages",
+        "turnItems",
+        "providerTurns",
+      ]);
+      const failureItem = records.turnItems.findLast(
+        (item) => item.runId === run.id && item.type === "error",
+      );
+      const detail =
+        failureItem && failureItem.type === "error"
+          ? failureItem.failure.message.trim()
+          : subagentResultForRun(records, run).text.trim();
+      if (detail) text += `\n\n${detail.slice(0, 12_000)}`;
+    }
+    if (linked.length === 0) {
+      if (
+        (run.status === "completed" || run.status === "failed") &&
+        !shell.latestRunStopRequested
+      ) {
+        yield* dispatchOriginLifecycle(
+          threadId,
+          shell.title,
+          run.status === "completed" ? "completed" : "failed",
+          text,
+          runStartedAtMs,
+          `auto-lifecycle:${run.id}:${run.status}`,
+        ).pipe(Effect.ignore);
+      }
+      return;
     }
     yield* lock.withPermit(
       store.sql.withTransaction(
@@ -265,7 +425,7 @@ const make = Effect.gen(function* () {
             const current = yield* store.readRoom(link.roomId);
             if (current.archived) continue;
             const id = yield* collaborationId("worker-result", current.id, run.id);
-            yield* store.addMessage({
+            const added = yield* store.addMessage({
               id,
               roomId: current.id,
               author: { kind: "worker", threadId, name: shell.title },
@@ -279,6 +439,76 @@ const make = Effect.gen(function* () {
               shell.latestRunStopRequested
             ) {
               yield* store.cancelWorkerDeliveries(current.id);
+            } else if (added && (run.status === "completed" || run.status === "failed")) {
+              const alreadyReported =
+                runStartedAtMs > 0
+                  ? yield* store.hasRecentWorkerReport(current.id, threadId, runStartedAtMs, id)
+                  : false;
+              if (!alreadyReported) {
+                const proposalAuthor = yield* store.proposalAuthorForRun(current.id, run.id);
+                const recipients = workerSupervisionRecipients(current, [], proposalAuthor);
+                if (recipients.length > 0) {
+                  const budget = yield* store.workerSupervisionBudget(current.id);
+                  if (budget.canContinue) {
+                    yield* store.enqueue(id, recipients);
+                  }
+                }
+              }
+            }
+          }
+        }),
+      ),
+    );
+    yield* changed;
+  });
+
+  const notifyWorkerBlocked = Effect.fn("Collaboration.notifyWorkerBlocked")(function* (
+    threadId: ThreadId,
+    request: OrchestrationV2RuntimeRequest,
+  ) {
+    if (request.status !== "pending") return;
+    const shell = yield* projection.getThreadShell(threadId);
+    if (!shell || shell.deletedAt || shell.archivedAt) return;
+    const linked = yield* store.linkedRooms(threadId);
+    const createdAtMs = DateTime.toEpochMillis(request.createdAt);
+    const text = `Worker is waiting for user action (${request.kind}).`;
+    if (linked.length === 0) {
+      yield* dispatchOriginLifecycle(
+        threadId,
+        shell.title,
+        "needs_user",
+        text,
+        createdAtMs,
+        `auto-request:${request.id}`,
+      ).pipe(Effect.ignore);
+      return;
+    }
+    yield* lock.withPermit(
+      store.sql.withTransaction(
+        Effect.gen(function* () {
+          for (const link of linked) {
+            const current = yield* store.readRoom(link.roomId);
+            if (current.archived) continue;
+            const id = yield* collaborationId("worker-blocked", current.id, request.id);
+            const added = yield* store.addMessage({
+              id,
+              roomId: current.id,
+              author: { kind: "worker", threadId, name: shell.title },
+              kind: "worker-result",
+              text,
+              mentions: [],
+            });
+            if (added) {
+              const proposalAuthor = shell.activeRunId
+                ? yield* store.proposalAuthorForRun(current.id, shell.activeRunId)
+                : null;
+              const recipients = workerSupervisionRecipients(current, [], proposalAuthor);
+              if (
+                recipients.length > 0 &&
+                (yield* store.workerSupervisionBudget(current.id)).canContinue
+              ) {
+                yield* store.enqueue(id, recipients);
+              }
             }
           }
         }),
@@ -818,9 +1048,10 @@ const make = Effect.gen(function* () {
           const signature = encodeWorkerPost(input);
           const previous = yield* store.ensureRequest(requestId, signature);
           if (previous) return { roomId: previous };
+          const messageId = yield* collaborationId("worker-message", link.roomId, requestId);
           if (
             yield* store.addMessage({
-              id: yield* collaborationId("worker-message", link.roomId, requestId),
+              id: messageId,
               roomId: link.roomId,
               author: { kind: "worker", threadId, name: shell.title },
               kind: "chat",
@@ -828,10 +1059,7 @@ const make = Effect.gen(function* () {
               mentions: [...new Set(input.mentions)],
             })
           ) {
-            yield* store.enqueue(
-              yield* collaborationId("worker-message", link.roomId, requestId),
-              collaborationRecipients(current, input.mentions, false),
-            );
+            yield* store.enqueue(messageId, workerSupervisionRecipients(current, input.mentions));
           }
           yield* store.recordRequest(requestId, signature, link.roomId);
           return { roomId: link.roomId };
@@ -840,6 +1068,106 @@ const make = Effect.gen(function* () {
     );
     yield* changed;
     return receipt;
+  });
+
+  const deliverThreadReport = Effect.fn("Collaboration.deliverThreadReport")(function* (input: {
+    readonly roomId: string;
+    readonly bindingId?: string | undefined;
+    readonly agentId: string;
+    readonly sessionKey: string;
+    readonly sourceThreadId: ThreadId;
+    readonly sourceEnvironmentId?: EnvironmentId | undefined;
+    readonly sourceThreadTitle?: string | null | undefined;
+    readonly status: OpenClawNotificationStatus;
+    readonly message: string;
+    readonly requestId?: string | undefined;
+  }) {
+    yield* gate;
+    const body = input.message.trim();
+    if (!body) return yield* collaborationFailure("invalid", "Report message cannot be empty.");
+    if (!(yield* store.roomExists(input.roomId))) return null;
+    const sourceEnv = input.sourceEnvironmentId ?? environmentId;
+    const rawReqId =
+      input.requestId?.trim() ||
+      `${sourceEnv}:${input.sourceThreadId}:${input.status}:${body.slice(0, 128)}`;
+    const signature = [
+      input.roomId,
+      input.agentId,
+      input.sessionKey,
+      sourceEnv,
+      input.sourceThreadId,
+      input.status,
+      body,
+    ]
+      .map((part) => `${part.length}:${part}`)
+      .join("|");
+    const delivered = yield* lock.withPermit(
+      store.sql.withTransaction(
+        Effect.gen(function* () {
+          const current = yield* store.readRoom(input.roomId);
+          if (current.archived) return null;
+          const targetMember = current.members.find(
+            (member) =>
+              member.mode !== "paused" &&
+              member.agent.agentId === input.agentId &&
+              (!input.bindingId || member.agent.bindingId === input.bindingId),
+          );
+          if (!targetMember) return null;
+          const reqId = yield* collaborationId(
+            "thread-report-req",
+            input.roomId,
+            sourceEnv,
+            input.sourceThreadId,
+            rawReqId,
+          );
+          const msgId = yield* collaborationId("thread-report-msg", input.roomId, reqId);
+          const previous = yield* store.ensureRequest(reqId, signature);
+          if (previous) {
+            return {
+              bindingId: targetMember.agent.bindingId,
+              agentId: targetMember.agent.agentId,
+              sessionKey: input.sessionKey,
+              runId: msgId,
+              status: input.status,
+            };
+          }
+          const authorName =
+            input.sourceThreadTitle?.trim() ||
+            (sourceEnv === environmentId
+              ? (yield* projection
+                  .getThreadShell(input.sourceThreadId)
+                  .pipe(Effect.orElseSucceed(() => null)))?.title
+              : null) ||
+            input.sourceThreadId;
+          const kind =
+            input.status === "completed" || input.status === "failed" ? "worker-result" : "chat";
+          const added = yield* store.addMessage({
+            id: msgId,
+            roomId: current.id,
+            author: { kind: "worker", threadId: input.sourceThreadId, name: authorName },
+            kind,
+            text: `[${input.status}] ${body}`,
+            mentions: [targetMember.id],
+          });
+          if (added) {
+            const recipients = collaborationRecipients(current, [targetMember.id], true);
+            if (recipients.length > 0 && (yield* store.botHandoffBudget(current.id)).canContinue) {
+              yield* store.enqueue(msgId, recipients);
+            }
+          }
+          yield* store.recordRequest(reqId, signature, current.id);
+          return {
+            bindingId: targetMember.agent.bindingId,
+            agentId: targetMember.agent.agentId,
+            sessionKey: input.sessionKey,
+            runId: msgId,
+            status: input.status,
+          };
+        }),
+      ),
+    );
+    if (delivered) yield* changed;
+    return delivered;
   });
 
   // Interactive and automatic decisions share exact target checks and idempotent Worker delivery.
@@ -961,6 +1289,29 @@ const make = Effect.gen(function* () {
 
   const processDelivery = Effect.fn("Collaboration.processDelivery")(function* (row: DeliveryRow) {
     yield* gate;
+    const preflight = yield* store.readRoom(row.roomId).pipe(Effect.orElseSucceed(() => null));
+    const preflightRecipient = preflight?.members.find((m) => m.id === row.memberId);
+    const peerAgentTools =
+      preflightRecipient &&
+      preflightRecipient.agent.environmentId !== environmentId &&
+      !row.inputJson
+        ? yield* peer
+            .call({
+              environmentId: preflightRecipient.agent.environmentId,
+              tool: "bottega_collaboration_peer_roster",
+              arguments: {},
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
+              success: DiscussionPeerRoster,
+            })
+            .pipe(
+              Effect.map((roster) => roster.agentTools === true),
+              Effect.orElseSucceed(() => false),
+            )
+        : false;
+    const workerBriefing =
+      preflight?.workerThreadId && !row.inputJson
+        ? yield* buildWorkerBriefing(preflight.workerThreadId)
+        : undefined;
     const prepared = yield* lock.withPermit(
       Effect.gen(function* () {
         const current = yield* store.readRoom(row.roomId);
@@ -978,6 +1329,14 @@ const make = Effect.gen(function* () {
           const project = current.projectId
             ? Option.getOrUndefined(yield* projects.get(current.projectId))
             : undefined;
+          const isLocalRecipient = recipient.agent.environmentId === environmentId;
+          const agentTools = isLocalRecipient
+            ? !("agentTools" in channel) || channel.agentTools !== false
+            : peerAgentTools;
+          const lastSeenOrdinal =
+            recipient.sessionKey !== null || recipient.sessionId !== null
+              ? yield* store.memberSeenOrdinal(current.id, recipient.id)
+              : 0;
           discussion = prepareRoomDelivery({
             deliveryId: row.id,
             room: current,
@@ -986,6 +1345,9 @@ const make = Effect.gen(function* () {
             ...(source.replyToId && { quote: yield* store.getMessage(source.replyToId) }),
             history,
             environmentId,
+            agentTools,
+            lastSeenOrdinal,
+            ...(workerBriefing && { workerBriefing }),
             ...(project && { projectTitle: project.title }),
           });
           yield* store.setDeliveryInput(row.id, discussion);
@@ -1008,37 +1370,34 @@ const make = Effect.gen(function* () {
     const invoke = (
       discussion: RoomDeliveryInput,
     ): Effect.Effect<RoomDeliveryResult, OpenClawError | CollaborationError> =>
-      discussion.policy === "agent-tools"
-        ? local
+      local
+        ? discussion.policy === "agent-tools"
           ? openClaw
               .chatInRoom(recipient.agent.bindingId, discussion)
               .pipe(Effect.mapError(OpenClaw.toError))
-          : Effect.fail(
-              collaborationFailure(
-                "forbidden",
-                "Only local Bot chats can use the Agent's configured tools.",
-              ),
-            )
-        : local
-          ? openClaw
+          : openClaw
               .discuss(recipient.agent.bindingId, discussion)
               .pipe(Effect.mapError(OpenClaw.toError))
-          : peer
-              .call({
-                environmentId: recipient.agent.environmentId,
-                tool: "bottega_collaboration_peer_discuss",
-                arguments: { bindingId: recipient.agent.bindingId, discussion },
-                limits: { runtimeMode: "approval-required", interactionMode: "default" },
-                success: DiscussionResult,
-              })
-              .pipe(
-                Effect.mapError(() =>
-                  collaborationFailure(
-                    "unavailable",
-                    "The linked Gateway or collaboration permission is unavailable.",
-                  ),
+        : peer
+            .call({
+              environmentId: recipient.agent.environmentId,
+              tool: "bottega_collaboration_peer_discuss",
+              arguments: { bindingId: recipient.agent.bindingId, discussion },
+              limits: {
+                runtimeMode:
+                  discussion.policy === "agent-tools" ? "full-access" : "approval-required",
+                interactionMode: "default",
+              },
+              success: RoomDeliveryResult,
+            })
+            .pipe(
+              Effect.mapError(() =>
+                collaborationFailure(
+                  "unavailable",
+                  "The linked Gateway or collaboration permission is unavailable.",
                 ),
-              );
+              ),
+            );
     const invocation = source.uploads?.length
       ? Effect.tryPromise({
           try: () =>
@@ -1090,6 +1449,7 @@ const make = Effect.gen(function* () {
               id: messageId,
               author,
               text: value.text,
+              ...(value.sessionId !== undefined && { sessionId: value.sessionId }),
               ...(value.startedAt !== undefined ? { startedAt: value.startedAt } : { startedAt }),
               ...(value.activityAt !== undefined && { activityAt: value.activityAt }),
               ...(value.tool && { tool: value.tool }),
@@ -1098,6 +1458,8 @@ const make = Effect.gen(function* () {
                 thinkingEndedAt: value.thinkingEndedAt,
               }),
               ...(value.activity?.length && { activity: value.activity }),
+              ...(value.questions?.length && { questions: value.questions }),
+              ...(value.approvals?.length && { approvals: value.approvals }),
               ...(value.canStop === true && { canStop: true }),
             })
           : Effect.void,
@@ -1214,8 +1576,11 @@ const make = Effect.gen(function* () {
             });
             return null;
           }
-          if (value.text.trim() || value.attachments?.length || runActivity?.length) {
-            const text = value.text.trim();
+          const trimmedText = value.text.trim();
+          const isSilent =
+            value.silent === true || (trimmedText === "NO_REPLY" && !value.attachments?.length);
+          if (!isSilent && (trimmedText || value.attachments?.length || runActivity?.length)) {
+            const text = trimmedText;
             const mentions = resolveCollaborationMentions(text, updated.members);
             const added = yield* store.addMessage({
               id: messageId,
@@ -1275,19 +1640,21 @@ const make = Effect.gen(function* () {
   const drain = Effect.gen(function* () {
     yield* gate;
     if (channel.state !== "ready") yield* updateChannel;
-    // Allow distinct Bot members (including multiple Bots in the same room) to reason concurrently while serializing each member's own native session.
+    // Serialize turns within each room so subsequent participants see earlier speakers' replies, while running distinct rooms concurrently.
     while (busyMembers.size < 6) {
       const row = yield* store.nextDelivery(
         channel.state === "ready" ? undefined : environmentId,
-        [],
+        [...busyRooms],
         [...busyMembers],
       );
       if (!row) return;
+      busyRooms.add(row.roomId);
       busyMembers.add(row.memberId);
       yield* processDelivery(row).pipe(
         Effect.ensuring(store.clearProgress(row.id).pipe(Effect.andThen(store.changed))),
         Effect.ensuring(
           Effect.sync(() => {
+            busyRooms.delete(row.roomId);
             busyMembers.delete(row.memberId);
           }),
         ),
@@ -1296,6 +1663,44 @@ const make = Effect.gen(function* () {
         Effect.forkScoped,
       );
     }
+  });
+  yield* openClaw.registerCollaborationBridge({
+    listRooms: ({ bindingId, agentIds }) =>
+      store.rooms().pipe(
+        Effect.map((rooms): ReadonlyArray<OpenClawVisibleSession> =>
+          rooms.flatMap((entry) => {
+            if (entry.archived) return [];
+            return entry.members.flatMap((member): ReadonlyArray<OpenClawVisibleSession> => {
+              if (
+                member.mode === "paused" ||
+                member.agent.environmentId !== environmentId ||
+                member.agent.bindingId !== bindingId ||
+                !agentIds.has(member.agent.agentId)
+              ) {
+                return [];
+              }
+              return [
+                {
+                  agentId: member.agent.agentId,
+                  sessionKey: `agent:${member.agent.agentId}:t3:group:${entry.id}`,
+                  kind: "room" as const,
+                  title: entry.title,
+                  updatedAt: entry.updatedAt,
+                  active: member.state === "running",
+                  ...(entry.projectId ? { projectId: entry.projectId } : {}),
+                  roomId: entry.id,
+                },
+              ];
+            });
+          }),
+        ),
+        Effect.orElseSucceed((): ReadonlyArray<OpenClawVisibleSession> => []),
+      ),
+    notifyRoom: (report) =>
+      deliverThreadReport(report).pipe(
+        Effect.map((receipt) => (receipt ? { runId: receipt.runId } : null)),
+        Effect.orElseSucceed(() => null),
+      ),
   });
   yield* Effect.forever(
     Queue.take(wake).pipe(
@@ -1321,21 +1726,37 @@ const make = Effect.gen(function* () {
       ({ event }) =>
         (event.type === "run.updated" &&
           ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status)) ||
+        (event.type === "runtime-request.updated" && event.payload.status === "pending") ||
+        (event.type === "message.updated" &&
+          event.payload.role === "user" &&
+          !event.payload.notification &&
+          event.payload.createdBy === "user") ||
         event.type === "checkpoint.captured" ||
         event.type === "subagent.updated",
     ),
-    Stream.runForEach(({ event }) =>
-      event.threadId
-        ? refreshWorker(
-            event.threadId,
-            event.type === "run.updated" ? event.payload.id : undefined,
-          ).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logDebug("Collaboration worker refresh deferred", cause),
-            ),
-          )
-        : Effect.void,
-    ),
+    Stream.runForEach(({ event }) => {
+      if (!event.threadId) return Effect.void;
+      if (event.type === "message.updated") {
+        return Effect.sync(() => {
+          autoOriginCounts.delete(event.threadId!);
+        });
+      }
+      if (event.type === "runtime-request.updated") {
+        return notifyWorkerBlocked(event.threadId, event.payload).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("Collaboration worker blocked notice deferred", cause),
+          ),
+        );
+      }
+      return refreshWorker(
+        event.threadId,
+        event.type === "run.updated" ? event.payload.id : undefined,
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logDebug("Collaboration worker refresh deferred", cause),
+        ),
+      );
+    }),
     Effect.catchCause((cause) => Effect.logDebug("Collaboration worker events unavailable", cause)),
     Effect.forkScoped,
   );
@@ -1359,6 +1780,8 @@ const make = Effect.gen(function* () {
       readForWorker(threadId, limit).pipe(Effect.mapError(toCollaborationError)),
     postFromWorker: (threadId: ThreadId, input: CollaborationWorkerPost) =>
       postFromWorker(threadId, input).pipe(Effect.mapError(toCollaborationError)),
+    deliverThreadReport: (input: Parameters<typeof deliverThreadReport>[0]) =>
+      deliverThreadReport(input).pipe(Effect.mapError(toCollaborationError)),
   };
 });
 export class CollaborationService extends Context.Service<

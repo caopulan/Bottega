@@ -87,6 +87,25 @@ export interface ThreadNotificationInput {
   readonly requestId?: string | undefined;
 }
 
+export interface CollaborationRoomNotificationBridge {
+  readonly notifyRoom: (input: {
+    readonly roomId: string;
+    readonly bindingId: string;
+    readonly agentId: string;
+    readonly sessionKey: string;
+    readonly sourceThreadId: ThreadId;
+    readonly sourceEnvironmentId: EnvironmentId;
+    readonly sourceThreadTitle: string | null;
+    readonly status: OpenClawNotificationStatus;
+    readonly message: string;
+    readonly requestId: string;
+  }) => Effect.Effect<{ readonly runId: string } | null, OpenClawError>;
+}
+
+export function openClawCollaborationRoomId(sessionKey: string): string | null {
+  return /^agent:[^:]+:t3:group:([a-f0-9]{64})$/.exec(sessionKey)?.[1] ?? null;
+}
+
 const remote = <A>(call: () => Promise<A>) =>
   Effect.tryPromise({ try: call, catch: mapGatewayError });
 
@@ -96,14 +115,22 @@ export function isVisibleOpenClawSessionKey(
 ): boolean {
   if (sessionKey === agent.mainSessionKey) return true;
   if (!sessionKey.startsWith(`agent:${agent.id}:`)) return false;
-  return isOpenClawIndependentChatKey(sessionKey) || isOpenClawProjectSessionKey(sessionKey);
+  return (
+    isOpenClawIndependentChatKey(sessionKey) ||
+    isOpenClawProjectSessionKey(sessionKey) ||
+    openClawCollaborationRoomId(sessionKey) !== null
+  );
 }
 
 function isRecordableBotOrigin(origin: OpenClawBotOrigin): boolean {
   const agentId = origin.agentId.trim();
   const sessionKey = origin.sessionKey.trim();
   if (!agentId || !sessionKey) return false;
-  if (isOpenClawCollaborationGroupKey(sessionKey)) return false;
+  if (
+    isOpenClawCollaborationGroupKey(sessionKey) &&
+    openClawCollaborationRoomId(sessionKey) === null
+  )
+    return false;
   if (sessionKey.includes(":t3-skills-") || /:(?:cron|subagent|hook):/i.test(sessionKey))
     return false;
   if (sessionKey.startsWith("agent:") && sessionKey.split(":", 3)[1] !== agentId) return false;
@@ -179,9 +206,24 @@ export const makeThreadNotifications = Effect.gen(function* () {
       : candidate;
   });
 
+  const hasNotificationSince = Effect.fn("OpenClawThreadNotifications.hasNotificationSince")(
+    function* (threadId: ThreadId, sinceMs: number) {
+      const [row] = yield* sql<{ count: number }>`
+        SELECT COUNT(*) AS count
+        FROM openclaw_thread_notifications
+        WHERE source_thread_id=${threadId}
+          AND source_environment_id IS NULL
+          AND created_at>=${sinceMs}`.pipe(
+        Effect.orElseSucceed(() => [] as Array<{ count: number }>),
+      );
+      return (row?.count ?? 0) > 0;
+    },
+  );
+
   const notify = Effect.fn("OpenClawThreadNotifications.notify")(function* (
     active: ActiveGateway,
     input: ThreadNotificationInput,
+    roomBridge?: CollaborationRoomNotificationBridge | null,
   ) {
     const body = input.message.trim();
     if (!body) return yield* new OpenClawError({ reason: "invalid" });
@@ -196,7 +238,11 @@ export const makeThreadNotifications = Effect.gen(function* () {
       threadTitle = thread.title;
     }
     const explicitSessionKey = input.sessionKey?.trim() || undefined;
-    if (explicitSessionKey && isOpenClawCollaborationGroupKey(explicitSessionKey))
+    if (
+      explicitSessionKey &&
+      isOpenClawCollaborationGroupKey(explicitSessionKey) &&
+      openClawCollaborationRoomId(explicitSessionKey) === null
+    )
       return yield* new OpenClawError({ reason: "invalid" });
 
     const roster = yield* remote(() => active.operations.agents());
@@ -261,6 +307,45 @@ export const makeThreadNotifications = Effect.gen(function* () {
               runId: prior.run_id,
               status: prior.status,
             };
+        }
+
+        const targetRoomId = openClawCollaborationRoomId(sessionKey);
+        if (targetRoomId !== null && roomBridge) {
+          const roomDelivered = yield* roomBridge.notifyRoom({
+            roomId: targetRoomId,
+            bindingId,
+            agentId: agent.id,
+            sessionKey,
+            sourceThreadId: input.sourceThreadId,
+            sourceEnvironmentId,
+            sourceThreadTitle: threadTitle,
+            status: input.status,
+            message: body,
+            requestId: rawRequestId,
+          });
+          if (roomDelivered !== null) {
+            const formattedMessage =
+              prior?.message ??
+              formatThreadNotificationMessage({
+                message: body,
+                status: input.status,
+                threadTitle,
+                threadId: input.sourceThreadId,
+                environmentId: sourceEnvironmentId,
+              });
+            const now = yield* Clock.currentTimeMillis;
+            const storedSourceEnv = isRemoteSource ? sourceEnvironmentId : null;
+            yield* sql`INSERT INTO openclaw_thread_notifications(id,binding_id,agent_id,session_key,source_environment_id,source_thread_id,source_thread_title,request_id,status,body,message,session_id,run_id,created_at)
+              VALUES(${id},${bindingId},${agent.id},${sessionKey},${storedSourceEnv},${input.sourceThreadId},${threadTitle},${storedRequestId},${input.status},${body},${formattedMessage},NULL,${roomDelivered.runId},${now})
+              ON CONFLICT(binding_id,source_thread_id,request_id) DO UPDATE SET run_id=excluded.run_id`;
+            return {
+              bindingId,
+              agentId: agent.id,
+              sessionKey,
+              runId: roomDelivered.runId,
+              status: input.status,
+            };
+          }
         }
 
         const described = yield* remote(async () =>
@@ -441,5 +526,5 @@ export const makeThreadNotifications = Effect.gen(function* () {
     return { ...chat, messages };
   });
 
-  return { recordOrigin, getOrigin, notify, presentChat };
+  return { recordOrigin, getOrigin, hasNotificationSince, notify, presentChat };
 });

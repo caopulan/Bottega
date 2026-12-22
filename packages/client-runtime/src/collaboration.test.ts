@@ -1,4 +1,10 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@renaissancemind/contracts";
+import {
+  collaborationRecipients,
+  defaultCollaborationSettings,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@renaissancemind/contracts";
 import type {
   CollaborationMember,
   CollaborationProposal,
@@ -12,6 +18,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   collaborationAgentAvatars,
   collaborationMemberLabel,
+  collaborationMemberRoleBadge,
   collaborationMentionIdsForDraft,
   collaborationRoomAvatars,
   defaultCollaborationRoomTitle,
@@ -29,9 +36,11 @@ import {
   projectBotConversationsFromDirectories,
   projectSidebarBotSessions,
   resolveCollaborationMentions,
+  roomMemberModeOptions,
   toggleCollaborationMentionIds,
   type CollaborationOptimisticSend,
 } from "./collaboration.ts";
+import { collaborationTranscriptMessages } from "./openClawTranscript.ts";
 
 const env = EnvironmentId.make("env-local");
 const projectA = ProjectId.make("project-a");
@@ -349,6 +358,73 @@ describe("collaboration client helpers", () => {
         member("m-two", "QA Lead", "two"),
       ]),
     ).toEqual(["m-two"]);
+
+    // Mentions inside fenced code, inline code, or Markdown blockquotes never wake Bots.
+    expect(
+      resolveCollaborationMentions(
+        "```ts\nconst owner = '@security';\n```\nInline `@Silent Bot` and:\n> @Security Reviewer said earlier\nReal handoff to @qa-agent.",
+        members,
+      ),
+    ).toEqual(["m-qa"]);
+  });
+
+  it("orders primary and follower recipients while honoring silent, paused, and bot-to-bot boundaries", () => {
+    const lead = member("m-lead", "Lead", "lead", "mention");
+    const peer = member("m-peer", "Peer", "peer", "mention");
+    const follower = member("m-follow", "Reviewer", "reviewer", "follow");
+    const standby = member("m-silent", "Standby", "standby", "silent");
+    const muted = member("m-paused", "Paused", "paused", "paused");
+    const members = [lead, peer, follower, standby, muted];
+
+    const mentionRoom = room({
+      id: "r-roles",
+      members,
+      settings: { ...defaultCollaborationSettings, replies: { kind: "mentions" } },
+    });
+    expect(collaborationRecipients(mentionRoom, [])).toEqual(["m-follow"]);
+    expect(collaborationRecipients(mentionRoom, ["m-peer"])).toEqual(["m-peer", "m-follow"]);
+    expect(collaborationRecipients(mentionRoom, ["m-peer"], false, "m-lead")).toEqual(["m-peer"]);
+    expect(collaborationRecipients(mentionRoom, [], false, "m-lead")).toEqual([]);
+
+    const allRoom = room({
+      id: "r-all",
+      members,
+      settings: { ...defaultCollaborationSettings, replies: { kind: "all" } },
+    });
+    expect(collaborationRecipients(allRoom, [])).toEqual(["m-lead", "m-peer", "m-follow"]);
+    expect(collaborationRecipients(allRoom, ["m-silent"])).toEqual(["m-silent", "m-follow"]);
+
+    const leadRoom = room({
+      id: "r-lead",
+      members,
+      settings: { ...defaultCollaborationSettings, replies: { kind: "lead", agent: lead.agent } },
+    });
+    expect(collaborationRecipients(leadRoom, [])).toEqual(["m-lead", "m-follow"]);
+
+    expect(
+      roomMemberModeOptions({
+        mention: "Active",
+        follow: "Follow",
+        silent: "Mention only",
+        paused: "Paused",
+      }).map((o) => o.value),
+    ).toEqual(["mention", "follow", "paused"]);
+
+    const liveRows = collaborationTranscriptMessages(
+      [],
+      env,
+      [
+        {
+          id: "live-1",
+          author: { kind: "bot", memberId: lead.id, agent: lead.agent, name: lead.name },
+          text: "Thinking...",
+        },
+      ],
+      members,
+      undefined,
+      "c".repeat(64),
+    );
+    expect(liveRows[0]?.attachmentTarget?.sessionKey).toBe(`agent:lead:t3:group:${"c".repeat(64)}`);
   });
 
   it("toggles exact recipient ids even when two Agents share a display name", () => {
@@ -540,5 +616,43 @@ describe("collaboration client helpers", () => {
     );
     expect(echoed.acknowledgedRequestIds).toEqual(["req-room-1"]);
     expect(echoed.snapshot.messages.map((m) => m.id)).toEqual(["m-1", "m-2"]);
+  });
+
+  it("keeps member role options concise and surfaces non-default role badges in status strips", () => {
+    const labels = {
+      mention: "Active",
+      follow: "Follow",
+      silent: "Mention only",
+      paused: "Paused",
+    };
+    expect(roomMemberModeOptions(labels).map((item) => item.value)).toEqual([
+      "mention",
+      "follow",
+      "paused",
+    ]);
+    expect(roomMemberModeOptions(labels, "silent").map((item) => item.value)).toEqual([
+      "mention",
+      "follow",
+      "silent",
+      "paused",
+    ]);
+
+    const architect = member("m1", "Architect", "architect", "mention");
+    const security = member("m2", "Security", "security", "follow");
+    const silent = member("m3", "Ops", "ops", "silent");
+    const paused = member("m4", "QA", "qa", "paused");
+    const badgeRoom = room({
+      id: "r-badges",
+      members: [architect, security, silent, paused],
+      settings: {
+        ...defaultCollaborationSettings,
+        replies: { kind: "lead", agent: architect.agent },
+      },
+    });
+    const roleLabels = { lead: "Lead", follow: "Follow", silent: "Mention only" };
+    expect(collaborationMemberRoleBadge(badgeRoom, architect, roleLabels)).toBe("Lead");
+    expect(collaborationMemberRoleBadge(badgeRoom, security, roleLabels)).toBe("Follow");
+    expect(collaborationMemberRoleBadge(badgeRoom, silent, roleLabels)).toBe("Mention only");
+    expect(collaborationMemberRoleBadge(badgeRoom, paused, roleLabels)).toBeUndefined();
   });
 });

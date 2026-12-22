@@ -30,6 +30,7 @@ export type ComposerCommandItem =
   | {
       readonly id: string;
       readonly type: "openclaw";
+      readonly environmentId?: EnvironmentId | undefined;
       readonly bindingId: string;
       readonly agentId: string;
       readonly memberId?: string | undefined;

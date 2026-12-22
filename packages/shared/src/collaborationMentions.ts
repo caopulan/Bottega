@@ -36,6 +36,16 @@ export function makeCollaborationMentionFormatter(members: readonly Collaboratio
     );
 }
 
+function stripMarkdownCodeAndQuotes(text: string): string {
+  return text
+    .replace(
+      /(^|\r?\n)[ \t]*(`{3,}|~{3,})[^\r\n]*[\s\S]*?(?:\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)|$)/g,
+      "$1 ",
+    )
+    .replace(/(`+)([^`\r\n]+?)\1/g, " ")
+    .replace(/^[ \t]*>.*$/gm, " ");
+}
+
 export function resolveCollaborationMentions(
   text: string,
   members: readonly CollaborationMember[],
@@ -52,8 +62,9 @@ export function resolveCollaborationMentions(
       aliases.set(key, ids);
     }
   }
+  const scannable = stripMarkdownCodeAndQuotes(text);
   const pattern = collaborationMentionPattern(["all", ...aliases.keys()]);
-  for (const match of text.matchAll(pattern)) {
+  for (const match of scannable.matchAll(pattern)) {
     const token = match[2]!.toLowerCase();
     if (token === "all") {
       for (const member of members) selected.add(member.id);

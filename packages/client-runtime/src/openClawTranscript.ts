@@ -399,7 +399,7 @@ function messageEvent(
   if (origin?.kind === "worker-result")
     return {
       event: "worker-result" as const,
-      label: resolve(msg("Worker result · Read-only")),
+      label: resolve(msg("Worker result")),
       sender: origin.thread.title || message.senderLabel || "",
       sourceThread: origin.thread,
     };
@@ -661,6 +661,7 @@ export function collaborationTranscriptMessages(
   liveReplies: readonly CollaborationLiveReply[] = [],
   members: readonly CollaborationMember[] = [],
   optimisticMeta?: ReadonlyMap<string, CollaborationOptimisticMessageMeta>,
+  explicitRoomId?: string,
 ): BotTimelineMessage[] {
   const formatMentions = makeCollaborationMentionFormatter(members);
   const seen = new Set<string>();
@@ -759,7 +760,7 @@ export function collaborationTranscriptMessages(
       },
     ];
   });
-  const roomId = messages[0]?.roomId ?? "";
+  const roomId = explicitRoomId ?? messages[0]?.roomId ?? "";
   return [
     ...recorded,
     ...liveReplies.flatMap((reply): BotTimelineMessage[] => {

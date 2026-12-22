@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { CollaborationStore, layer as storeLayer } from "./store.ts";
-import { discussionRecipients, proposalMatches } from "./service.ts";
+import { discussionRecipients, proposalMatches, workerSupervisionRecipients } from "./service.ts";
 
 const layer = storeLayer.pipe(
   Layer.provideMerge(Sqlite.layerMemory),
@@ -109,14 +109,16 @@ it.effect(
         "native-session-1",
       );
       assert.equal(room.members.find((member) => member.id === first)?.mode, "follow");
-      assert.deepEqual(discussionRecipients(room, []), []);
-      assert.deepEqual(discussionRecipients(room, [first]), [first]);
+      assert.deepEqual(discussionRecipients(room, []), [first, second]);
+      assert.deepEqual(discussionRecipients(room, [second]), [second, first]);
       assert.deepEqual(discussionRecipients(room, [first, second], first), [second]);
+      assert.deepEqual(discussionRecipients(room, [], first), []);
       yield* store.updateMemberMode("room", first, "silent");
       yield* store.updateMemberMode("room", second, "paused");
       const quiet = yield* store.readRoom("room");
       assert.deepEqual(discussionRecipients(quiet, []), []);
       assert.deepEqual(discussionRecipients(quiet, [first, second]), [first]);
+      assert.deepEqual(workerSupervisionRecipients(quiet, [], first), [first]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -332,7 +334,27 @@ it.effect(
       const live = { id: replyId, author, text: "Partial" };
       yield* store.setProgress(delivery.id, "room", live);
       assert.deepEqual(yield* Queue.take(updates), { kind: "progress", liveReplies: [live] });
-      assert.deepEqual((yield* store.snapshot({ roomId: "room", live: true })).liveReplies, [live]);
+      const liveWithApproval = {
+        ...live,
+        sessionId: "sess-live",
+        approvals: [
+          {
+            id: "appr-1",
+            kind: "exec" as const,
+            title: "Run command",
+            detail: "git status",
+            command: "git status",
+          },
+        ],
+      };
+      yield* store.setProgress(delivery.id, "room", liveWithApproval);
+      assert.deepEqual(yield* Queue.take(updates), {
+        kind: "progress",
+        liveReplies: [liveWithApproval],
+      });
+      assert.deepEqual((yield* store.snapshot({ roomId: "room", live: true })).liveReplies, [
+        liveWithApproval,
+      ]);
       assert.isUndefined((yield* store.snapshot({ roomId: "room" })).liveReplies);
       const final = {
         id: replyId,

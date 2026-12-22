@@ -179,6 +179,28 @@ const make = Effect.gen(function* () {
     }
     return true;
   };
+  const sameAttentionItems = <
+    T extends {
+      readonly id: string;
+      readonly runId?: string | undefined;
+      readonly expiresAtMs?: number | undefined;
+    },
+  >(
+    left: ReadonlyArray<T> | undefined,
+    right: ReadonlyArray<T> | undefined,
+  ): boolean => {
+    const a = left ?? [];
+    const b = right ?? [];
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i]!;
+      const y = b[i]!;
+      if (x.id !== y.id || x.runId !== y.runId || x.expiresAtMs !== y.expiresAtMs) {
+        return false;
+      }
+    }
+    return true;
+  };
   const setProgress = Effect.fn("CollaborationStore.setProgress")(function* (
     deliveryId: string,
     roomId: string,
@@ -188,12 +210,15 @@ const make = Effect.gen(function* () {
     if (
       previous &&
       previous.text === reply.text &&
+      previous.sessionId === reply.sessionId &&
       previous.startedAt === reply.startedAt &&
       previous.activityAt === reply.activityAt &&
       previous.tool === reply.tool &&
       previous.thinking === reply.thinking &&
       previous.thinkingEndedAt === reply.thinkingEndedAt &&
-      sameWorkActivity(previous.activity, reply.activity)
+      sameWorkActivity(previous.activity, reply.activity) &&
+      sameAttentionItems(previous.questions, reply.questions) &&
+      sameAttentionItems(previous.approvals, reply.approvals)
     )
       return;
     if (!(yield* deliveryIsSending(deliveryId))) return;
@@ -514,7 +539,73 @@ const make = Effect.gen(function* () {
         WHERE room_id=${roomId} AND ordinal>${ordinal} AND json_extract(author_json,'$.kind')='bot'
         LIMIT 32
       )`;
-    return { rootOrdinal: ordinal, canContinue: (count?.replies ?? 0) < 32 };
+    const handoff = { rootOrdinal: ordinal, canContinue: (count?.replies ?? 0) < 32 };
+    return handoff;
+  });
+  const memberSeenOrdinal = Effect.fn("CollaborationStore.memberSeenOrdinal")(function* (
+    roomId: string,
+    memberId: string,
+  ) {
+    const [row] = yield* sql<{ seen: number }>`
+      SELECT COALESCE(MAX(seen), 0) AS seen FROM (
+        SELECT MAX(m.ordinal) AS seen
+          FROM collaboration_deliveries d
+          JOIN collaboration_messages m ON m.id = d.message_id
+         WHERE d.member_id = ${memberId} AND m.room_id = ${roomId} AND d.state = 'done'
+        UNION ALL
+        SELECT MAX(m.ordinal) AS seen
+          FROM collaboration_messages m
+         WHERE m.room_id = ${roomId}
+           AND json_extract(m.author_json, '$.kind') = 'bot'
+           AND json_extract(m.author_json, '$.memberId') = ${memberId}
+      )`;
+    return row?.seen ?? 0;
+  });
+  const workerSupervisionBudget = Effect.fn("CollaborationStore.workerSupervisionBudget")(
+    function* (roomId: string) {
+      const [root] = yield* sql<{ ordinal: number }>`
+        SELECT ordinal FROM collaboration_messages
+        WHERE room_id=${roomId} AND json_extract(author_json,'$.kind')='user'
+        ORDER BY ordinal DESC LIMIT 1`;
+      const ordinal = root?.ordinal ?? 0;
+      const [count] = yield* sql<{ rounds: number }>`
+        SELECT COUNT(*) AS rounds FROM (
+          SELECT ordinal FROM collaboration_messages
+          WHERE room_id=${roomId} AND ordinal>${ordinal} AND kind='worker-result'
+          LIMIT 9
+        )`;
+      const handoff = yield* botHandoffBudget(roomId);
+      return {
+        rootOrdinal: ordinal,
+        canContinue: (count?.rounds ?? 0) <= 8 && handoff.canContinue,
+      };
+    },
+  );
+  const proposalAuthorForRun = Effect.fn("CollaborationStore.proposalAuthorForRun")(function* (
+    roomId: string,
+    runId: string,
+  ) {
+    const [row] = yield* sql<{ memberId: string }>`
+      SELECT member_id AS memberId FROM collaboration_proposals
+      WHERE room_id=${roomId} AND run_id=${runId}
+      ORDER BY resolved_at DESC, created_at DESC LIMIT 1`;
+    return row?.memberId ?? null;
+  });
+  const hasRecentWorkerReport = Effect.fn("CollaborationStore.hasRecentWorkerReport")(function* (
+    roomId: string,
+    threadId: ThreadId,
+    sinceMs: number,
+    excludeMessageId?: string,
+  ) {
+    const [row] = yield* sql<{ count: number }>`
+      SELECT COUNT(*) AS count FROM collaboration_messages
+      WHERE room_id=${roomId}
+        AND kind='worker-result'
+        AND json_extract(author_json,'$.kind')='worker'
+        AND json_extract(author_json,'$.threadId')=${threadId}
+        AND created_at>=${sinceMs}
+        AND ${excludeMessageId === undefined ? sql`1` : sql`id!=${excludeMessageId}`}`;
+    return (row?.count ?? 0) > 0;
   });
   const setDelivery = (id: string, state: "sending" | "done" | "failed" | "cancelled") =>
     sql`UPDATE collaboration_deliveries SET state=${state} WHERE id=${id} AND state IN ('pending','sending')`;
@@ -679,6 +770,10 @@ const make = Effect.gen(function* () {
     nextDelivery,
     getMessage,
     botHandoffBudget,
+    memberSeenOrdinal,
+    workerSupervisionBudget,
+    proposalAuthorForRun,
+    hasRecentWorkerReport,
     setDelivery,
     setDeliveryInput,
     deliveryIsSending,

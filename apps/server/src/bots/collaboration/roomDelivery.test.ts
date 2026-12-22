@@ -76,43 +76,112 @@ it("lets a project Bot act using its actual tools and the project's authoritativ
   );
 });
 
-it("omits unavailable optional sections and keeps the current instruction out of room history", () => {
+it("omits unavailable optional sections and fences incremental unread room history", () => {
   const empty = prepareRoomDelivery(base);
   expect(empty.text).not.toContain("Room goal:");
   expect(empty.text).not.toContain("Shared background:");
   expect(empty.text).not.toContain("Quoted message from");
-  expect(empty.text).not.toContain("Recent shared room messages:");
+  expect(empty.text).not.toContain("<quoted_room_history>");
 
+  const earlier: CollaborationMessage = {
+    ...source,
+    id: "earlier",
+    ordinal: 1,
+    text: "Earlier room message",
+  };
+  const current: CollaborationMessage = {
+    ...source,
+    id: "current",
+    ordinal: 2,
+  };
+  const teammateReply: CollaborationMessage = {
+    id: "round-reply",
+    roomId,
+    ordinal: 3,
+    at: 10,
+    author: {
+      kind: "bot",
+      memberId: remoteMember.id,
+      agent: remoteMember.agent,
+      name: "Reviewer",
+    },
+    kind: "chat",
+    text: "I checked the schema impact.",
+    mentions: [],
+  };
   const delivery = prepareRoomDelivery({
     ...base,
-    history: [source, { ...source, id: "earlier", text: "Earlier room message" }],
+    source: current,
+    history: [earlier, current, teammateReply],
   });
-  expect(delivery.text).toContain("Recent shared room messages:\nYou: Earlier room message");
-  expect(delivery.text.split(source.text)).toHaveLength(2);
+  expect(delivery.text).toContain("<quoted_room_history>");
+  expect(delivery.text).toContain("[Unread room messages:]\n[human] You: Earlier room message");
+  expect(delivery.text).toContain(
+    "[Teammate replies already posted in this round:]\n[bot] Reviewer (@main): I checked the schema impact.",
+  );
+  expect(delivery.text.split(current.text)).toHaveLength(2);
+
+  // Subsequent turn with lastSeenOrdinal skips already-seen messages and compacts intro.
+  const incremental = prepareRoomDelivery({
+    ...base,
+    recipient: { ...member, sessionKey: `agent:main:t3:group:${roomId}`, sessionId: "sess-1" },
+    source: current,
+    history: [earlier, current, teammateReply],
+    lastSeenOrdinal: 1,
+  });
+  expect(incremental.text).not.toContain("Earlier room message");
+  expect(incremental.text).toContain("I checked the schema impact.");
+  expect(incremental.text).toContain('Bottega collaboration turn in "Project bots"');
 });
 
-it("gives local Bots unrestricted native tools even in Worker-linked and mixed rooms, while remote peers stay text-only", () => {
+it("gives local and authorized remote Bots full native tools with proposal valve and workstation briefing", () => {
   const workerThreadId = ThreadId.make("worker");
-  const worker = prepareRoomDelivery({ ...base, room: { ...room, workerThreadId } });
-  expect(worker).toMatchObject({ workerLinked: false, policy: "agent-tools" });
+  const worker = prepareRoomDelivery({
+    ...base,
+    room: { ...room, workerThreadId },
+    workerBriefing: {
+      threadId: workerThreadId,
+      title: "Refactor collaboration loop",
+      status: "idle (latest turn: completed)",
+      workspacePath: "/repo/worktree",
+      branch: "feat/collab",
+      initialGoal: "Fix multi-bot discussion",
+      latestSummary: "Updated contracts and store.",
+      pendingInput: null,
+    },
+  });
+  expect(worker).toMatchObject({ workerLinked: true, policy: "agent-tools" });
   expect(worker.text).toContain(
     'The user mentioned you in an Agent session in the Bottega project "Example project"',
   );
   expect(worker.text).toContain("Bottega thread ID: worker");
   expect(worker.text).toContain("Related session:");
+  expect(worker.text).toContain("Git branch: feat/collab");
+  expect(worker.text).toContain("Latest turn summary: Updated contracts and store.");
+  expect(worker.text).toContain("<worker_proposal>");
   expect(worker.text).toContain("inspect the related session's status and details");
   expect(worker.text).not.toContain("without tools");
-  const mixed = { ...room, members: [member, remoteMember] };
+  const mixed = { ...room, workerThreadId, members: [member, remoteMember] };
   expect(prepareRoomDelivery({ ...base, room: mixed, recipient: remoteMember }).policy).toBe(
     "text-only",
   );
-  expect(prepareRoomDelivery({ ...base, room: mixed }).policy).toBe("agent-tools");
   expect(
-    prepareRoomDelivery({
-      ...base,
-      room: mixed,
-      source: {
+    prepareRoomDelivery({ ...base, room: mixed, recipient: remoteMember, agentTools: true }),
+  ).toMatchObject({
+    policy: "agent-tools",
+    workerLinked: true,
+  });
+  expect(prepareRoomDelivery({ ...base, room: mixed }).policy).toBe("agent-tools");
+  const handoff = prepareRoomDelivery({
+    ...base,
+    room: mixed,
+    history: [
+      source,
+      {
         ...source,
+        id: "bot-handoff",
+        ordinal: 2,
+        text: "@Main please verify",
         author: {
           kind: "bot",
           name: remoteMember.name,
@@ -120,8 +189,25 @@ it("gives local Bots unrestricted native tools even in Worker-linked and mixed r
           agent: remoteMember.agent,
         },
       },
-    }).policy,
-  ).toBe("agent-tools");
+    ],
+    source: {
+      ...source,
+      id: "bot-handoff",
+      ordinal: 2,
+      text: "@Main please verify",
+      author: {
+        kind: "bot",
+        name: remoteMember.name,
+        memberId: remoteMember.id,
+        agent: remoteMember.agent,
+      },
+    },
+  });
+  expect(handoff.policy).toBe("agent-tools");
+  expect(handoff.text).toContain("Human decision-maker's latest request:");
+  expect(handoff.text).toContain("Peer handoff from Bot Main (@main):\n@Main please verify");
+  expect(handoff.text).not.toContain("User instruction:\n@Main please verify");
+  expect(handoff.text).toContain("NO_REPLY");
 });
 
 it("keeps local Bot handoffs actionable in an ordinary local room", () => {
@@ -162,7 +248,7 @@ it("keeps both project context and the current request within the Gateway messag
   expect(delivery.text).toContain(longSource.text.slice(0, 16_000));
 });
 
-it("preserves admitted delivery policies on retry and never exposes the native mode on the peer protocol", () => {
+it("preserves admitted delivery policies on retry and supports agent-tools on the peer protocol", () => {
   const stored = Schema.fromJsonString(RoomDeliveryInput);
   const encode = Schema.encodeSync(stored);
   const decode = Schema.decodeUnknownSync(stored);
@@ -181,6 +267,12 @@ it("preserves admitted delivery policies on retry and never exposes the native m
     decodePeerInput({
       bindingId: "gateway",
       discussion: delivery,
+    }).discussion,
+  ).toMatchObject({ policy: "agent-tools" });
+  expect(
+    decodePeerInput({
+      bindingId: "gateway",
+      discussion: legacy,
     }).discussion,
   ).not.toHaveProperty("policy");
   expect(

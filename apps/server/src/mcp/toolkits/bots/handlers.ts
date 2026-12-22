@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 import * as OpenClaw from "../../../bots/openclaw/service.ts";
+import { openClawCollaborationRoomId } from "../../../bots/openclaw/threadNotifications.ts";
 import { assertFullAccess, assertLiveCaller, readCaller, type Caller } from "../../threadAccess.ts";
 import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -174,6 +175,10 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       const query = input.query?.toLowerCase();
       const features = yield* service.collaborationStatus().pipe(Effect.mapError(openClawFailure));
       return {
+        agentTools:
+          scope.client.access === "full-access" &&
+          "agentTools" in features &&
+          features.agentTools === true,
         uploads: "uploads" in features && features.uploads === true,
         stop: "stop" in features && features.stop === true,
         bindingId: directory.value.bindingId,
@@ -203,6 +208,17 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
             code: "invalid_request",
             message: "Collaboration is unavailable.",
           });
+        if (input.discussion.policy === "agent-tools") {
+          if (scope.client.access !== "full-access")
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                "Only full-access linked environments can run room deliveries with agent tools.",
+            });
+          return yield* service
+            .chatInRoom(input.bindingId, input.discussion, scope.client.sessionId)
+            .pipe(Effect.mapError(openClawFailure));
+        }
         return yield* service
           .discuss(input.bindingId, input.discussion, scope.client.sessionId)
           .pipe(Effect.mapError(openClawFailure));
@@ -504,12 +520,48 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
   bottega_openclaw_notify: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { caller, scope, service, peerGateway } = yield* openClawCaller();
+      const collaboration = yield* CollaborationRuntime;
       const origin = service ? yield* service.getThreadOrigin(caller.id) : null;
       const sender = {
         environmentId: scope.environmentId,
         threadId: caller.id,
         title: caller.title,
       };
+      const candidateSessionKey =
+        input.sessionKey?.trim() || (!input.agentId && origin ? origin.sessionKey : undefined);
+      const localRoomId = candidateSessionKey
+        ? openClawCollaborationRoomId(candidateSessionKey)
+        : null;
+      const candidateAgentId =
+        input.agentId?.trim() ||
+        (candidateSessionKey ? /^agent:([^:]+):/.exec(candidateSessionKey)?.[1] : undefined) ||
+        origin?.agentId;
+      if (collaboration && localRoomId && candidateAgentId && candidateSessionKey) {
+        const delivered = yield* collaboration
+          .deliverThreadReport({
+            roomId: localRoomId,
+            agentId: candidateAgentId,
+            sessionKey: candidateSessionKey,
+            sourceThreadId: caller.id,
+            sourceEnvironmentId: scope.environmentId,
+            sourceThreadTitle: caller.title,
+            status: input.status,
+            message: input.message,
+            ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
+          })
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: toCollaborationError(error).message,
+                }),
+            ),
+          );
+        if (delivered !== null) {
+          return delivered;
+        }
+      }
       if (origin?.environmentId && origin.environmentId !== scope.environmentId && peerGateway) {
         const useOrigin = !input.agentId && !input.sessionKey;
         const agentId = input.agentId ?? (useOrigin ? origin.agentId : undefined);

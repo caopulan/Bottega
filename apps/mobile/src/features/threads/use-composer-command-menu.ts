@@ -25,6 +25,7 @@ const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
 import {
+  offersOpenClawBots,
   openClawAgentDisplayName,
   openClawAllows,
   COMPOSER_CONTEXT_MAX_RECORDS,
@@ -74,9 +75,8 @@ import {
   rankComposerModelMentions,
 } from "@renaissancemind/client-runtime/composer-model-mentions";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomRefresh } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 
@@ -101,6 +101,21 @@ import { startComposerDraftOperation } from "../../state/composerDraftOperations
 const idleWorkspaceSnapshotRefreshAtom: Atom.Atom<unknown> = Atom.make<void>(undefined).pipe(
   Atom.withLabel("mobile:provider-workspace-snapshot-refresh:idle"),
 );
+
+const openClawMenuDirectoriesByHosts = Atom.family((serializedIds: string) => {
+  const ids = JSON.parse(serializedIds) as EnvironmentId[];
+  return Atom.make((get) =>
+    ids.flatMap((hostEnvId) => {
+      const config = get(serverEnvironment.configValueAtom(hostEnvId));
+      if (!offersOpenClawBots(config)) return [];
+      const directory = AsyncResult.getOrElse(
+        get(serverEnvironment.openClawDirectory({ environmentId: hostEnvId, input: {} })),
+        () => null,
+      );
+      return directory ? [{ environmentId: hostEnvId, directory }] : [];
+    }),
+  );
+});
 
 function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
   return { start: draftMessage.length, end: draftMessage.length };
@@ -426,10 +441,12 @@ export function useComposerCommandMenu({
     }
     return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
-  const openClawDirectory = useEnvironmentQuery(
-    openClawEnabled && environmentId && trigger?.kind === "path"
-      ? serverEnvironment.openClawDirectory({ environmentId, input: {} })
-      : null,
+  const openClawDirectories = useAtomValue(
+    openClawMenuDirectoriesByHosts(
+      openClawEnabled && environmentId && trigger?.kind === "path"
+        ? JSON.stringify([environmentId, ...linkedEnvironments.keys()])
+        : "[]",
+    ),
   );
 
   const pathSearch = useComposerPathSearch({
@@ -606,8 +623,42 @@ export function useComposerCommandMenu({
     }
 
     if (trigger.kind === "path") {
-      const gateway = openClawDirectory.data;
-      const bindingId = gateway?.bindingId;
+      const normalizedBotQuery = trigger.query.trim().toLowerCase();
+      const openClawItems = openClawDirectories
+        .flatMap(({ environmentId: hostEnvId, directory }) => {
+          const bindingId = directory.bindingId;
+          if (
+            directory.state !== "ready" ||
+            !bindingId ||
+            !openClawAllows(directory.scopes, "chat")
+          ) {
+            return [];
+          }
+          const hostLabel =
+            environmentId && hostEnvId !== environmentId
+              ? linkedEnvironments.get(hostEnvId)
+              : undefined;
+          const description = hostLabel
+            ? gt("Mention OpenClaw bot on {host}", { host: hostLabel })
+            : gt("Mention OpenClaw bot");
+          return directory.agents
+            .filter((agent) =>
+              [agent.name, agent.id, hostLabel ?? "", "OpenClaw"].some((v) =>
+                v.toLowerCase().includes(normalizedBotQuery),
+              ),
+            )
+            .map((agent) => ({
+              id: `openclaw:${hostEnvId}:${bindingId}:${agent.id}`,
+              type: "openclaw" as const,
+              environmentId: hostEnvId,
+              bindingId,
+              agentId: agent.id,
+              mainSessionKey: agent.mainSessionKey,
+              label: openClawAgentDisplayName(agent),
+              description,
+            }));
+        })
+        .slice(0, 10);
       const threadItems = environmentId
         ? matchComposerThreadItems(
             {
@@ -632,24 +683,7 @@ export function useComposerCommandMenu({
           ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
           : [];
       return [
-        ...(gateway?.state === "ready" && bindingId && openClawAllows(gateway.scopes, "chat")
-          ? gateway.agents
-              .filter((agent) =>
-                [agent.name, agent.id, "OpenClaw"].some((v) =>
-                  v.toLowerCase().includes(trigger.query.toLowerCase()),
-                ),
-              )
-              .slice(0, 6)
-              .map((agent) => ({
-                id: "openclaw:" + agent.id,
-                type: "openclaw" as const,
-                bindingId,
-                agentId: agent.id,
-                mainSessionKey: agent.mainSessionKey,
-                label: openClawAgentDisplayName(agent),
-                description: gt("Mention OpenClaw bot"),
-              }))
-          : []),
+        ...openClawItems,
         ...threadItems,
         ...environmentItems,
         ...modelItems,
@@ -716,11 +750,19 @@ export function useComposerCommandMenu({
       onChangeDraftMessage(next.text);
     },
   );
-  const insertOpenClawMention = (item: { bindingId: string; agentId: string; label: string }) => {
+  const insertOpenClawMention = (item: {
+    environmentId?: EnvironmentId | undefined;
+    bindingId: string;
+    agentId: string;
+    label: string;
+  }) => {
     if (!ownerKey) return;
+    const targetEnvId = item.environmentId ?? environmentId;
     const record = openClawComposerRecord({
-      ...item,
-      ...(environmentId ? { environmentId } : {}),
+      bindingId: item.bindingId,
+      agentId: item.agentId,
+      label: item.label,
+      ...(targetEnvId ? { environmentId: targetEnvId } : {}),
     });
     const start = trigger?.kind === "path" ? trigger.rangeStart : selection.start;
     const end = trigger?.kind === "path" ? trigger.rangeEnd : selection.end;

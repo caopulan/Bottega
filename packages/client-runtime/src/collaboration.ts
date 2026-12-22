@@ -17,6 +17,7 @@ import type {
   CollaborationMessage,
   CollaborationDirectory,
   CollaborationMember,
+  CollaborationMemberMode,
   CollaborationProposal,
   CollaborationRoom,
   CollaborationRoomSnapshot,
@@ -79,6 +80,40 @@ export function roomReplyOptions(
 
 export function roomReplyValue(replies: CollaborationReplies) {
   return replies.kind === "lead" ? collaborationAgentKey(replies.agent) : replies.kind;
+}
+
+export function roomMemberModeOptions(
+  labels: {
+    mention: string;
+    follow: string;
+    silent: string;
+    paused: string;
+  },
+  currentMode?: CollaborationMemberMode,
+): readonly { value: CollaborationMemberMode; label: string }[] {
+  return [
+    { value: "mention", label: labels.mention },
+    { value: "follow", label: labels.follow },
+    ...(currentMode === "silent" ? [{ value: "silent" as const, label: labels.silent }] : []),
+    { value: "paused", label: labels.paused },
+  ];
+}
+
+export function collaborationMemberRoleBadge(
+  room: CollaborationRoom,
+  member: CollaborationMember,
+  labels: { lead: string; follow: string; silent: string },
+): string | undefined {
+  if (member.mode === "paused") return undefined;
+  if (
+    room.settings?.replies.kind === "lead" &&
+    collaborationAgentKey(room.settings.replies.agent) === collaborationAgentKey(member.agent)
+  ) {
+    return labels.lead;
+  }
+  if (member.mode === "follow") return labels.follow;
+  if (member.mode === "silent") return labels.silent;
+  return undefined;
 }
 
 export function roomDiscussionTimeline(snapshot: CollaborationRoomSnapshot, latest: boolean) {
