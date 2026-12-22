@@ -22,12 +22,14 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  formatCreditAmount,
   paceOf,
   paceRemainingPercent,
+  parseCreditBalance,
   usesChatGptSharing,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
-import { collectLimitNotices } from "./usageLimitsCopy.ts";
+import { collectLimitNotices, formatCreditBalance } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -2195,5 +2197,49 @@ describe("ChatGPT sharing presentation", () => {
         auth: { status: "unauthenticated", subscriptionSharing: true },
       }),
     ).toBe(false);
+  });
+});
+
+describe("Codex credit balance helpers", () => {
+  it("parses available balances and ignores zero or unavailable credits", () => {
+    expect(parseCreditBalance(undefined)).toBeNull();
+    expect(parseCreditBalance({ hasCredits: false, unlimited: false, balance: "500" })).toBeNull();
+    expect(parseCreditBalance({ hasCredits: true, unlimited: false, balance: "0" })).toBeNull();
+    expect(parseCreditBalance({ hasCredits: true, unlimited: false, balance: "0.00" })).toBeNull();
+    expect(parseCreditBalance({ hasCredits: true, unlimited: false })).toBeNull();
+    expect(parseCreditBalance({ hasCredits: false, unlimited: true })).toEqual({
+      kind: "unlimited",
+    });
+    expect(
+      parseCreditBalance({ hasCredits: true, unlimited: false, balance: "29.6829375" }),
+    ).toEqual({
+      kind: "amount",
+      amount: 29.6829375,
+    });
+    expect(parseCreditBalance({ hasCredits: true, unlimited: false, balance: "1,250.5" })).toEqual({
+      kind: "amount",
+      amount: 1250.5,
+    });
+  });
+
+  it("formats credit amounts cleanly across magnitudes", () => {
+    expect(formatCreditAmount(0.004)).toBe("<0.01");
+    expect(formatCreditAmount(0.45)).toBe("0.45");
+    expect(formatCreditAmount(2.5)).toBe("2.5");
+    expect(formatCreditAmount(29.6829375)).toBe("29.7");
+    expect(formatCreditAmount(125.4)).toBe("125");
+    expect(formatCreditAmount(1250.4)).toBe("1,250");
+    expect(formatCreditAmount(12500)).toBe("12,500");
+    expect(formatCreditAmount(125000, true)).toBe("125K");
+    expect(formatCreditAmount(125000, false)).toBe("125,000");
+
+    expect(formatCreditBalance({ kind: "unlimited" }, undefined, "compact")).toBe("∞");
+    expect(formatCreditBalance({ kind: "unlimited" }, undefined, "full")).toBe("Unlimited");
+    expect(formatCreditBalance({ kind: "amount", amount: 1250 }, undefined, "compact")).toBe(
+      "1,250 cr",
+    );
+    expect(formatCreditBalance({ kind: "amount", amount: 1250 }, undefined, "full")).toBe(
+      "1,250 credits",
+    );
   });
 });

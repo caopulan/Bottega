@@ -1,5 +1,6 @@
 import type { EnvironmentId, UsageLimitsReport } from "@renaissancemind/contracts";
 import type { TimestampFormat } from "@renaissancemind/contracts/settings";
+import { formatCreditAmount, parseCreditBalance } from "@renaissancemind/shared/usageLimits";
 import { limitsNotice } from "@renaissancemind/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { GaugeIcon } from "lucide-react";
@@ -133,6 +134,7 @@ function UsageLimitsBannerBody({
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
 }) {
+  const gt = useGT();
   const messages = useMessages();
   const now = Date.parse(report.createdAt);
   return (
@@ -144,6 +146,8 @@ function UsageLimitsBannerBody({
             (account.instanceId ? { instanceId: account.instanceId } : undefined);
           const notice = limitsNotice(account.limits, messages);
           const externalUsage = account.limits.externalUsage;
+          const creditBalance =
+            account.driver === "codex" ? parseCreditBalance(account.limits.credits) : null;
           return (
             <div key={account.id} className="flex min-w-0 flex-col gap-1">
               {report.accounts.length > 1 ? (
@@ -153,7 +157,7 @@ function UsageLimitsBannerBody({
               ) : null}
               {notice ? (
                 <span className="text-xs text-muted-foreground">{notice}</span>
-              ) : (
+              ) : account.limits.windows.length > 0 ? (
                 <LimitWindows
                   compact
                   driver={account.driver}
@@ -161,7 +165,16 @@ function UsageLimitsBannerBody({
                   windows={account.limits.windows}
                   now={now}
                 />
-              )}
+              ) : null}
+              {creditBalance ? (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {creditBalance.kind === "unlimited"
+                    ? gt("Credits: Unlimited")
+                    : gt("Credits: {amount}", {
+                        amount: formatCreditAmount(creditBalance.amount),
+                      })}
+                </span>
+              ) : null}
               {externalUsage ? (
                 <Button
                   size="sm"

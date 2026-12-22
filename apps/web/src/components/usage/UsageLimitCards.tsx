@@ -2,15 +2,18 @@ import { normalizeProviderAccentColor } from "@renaissancemind/client-runtime/st
 import {
   CHATGPT_USAGE_URL,
   collectUsageLimitCards,
+  formatCreditAmount,
   type LimitPresentations,
   type UsageLimitCard,
   paceRemainingPercent,
+  parseCreditBalance,
   remainingPercent,
   type ResetCreditChoice,
 } from "@renaissancemind/shared/usageLimits";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
+  formatCreditBalance,
   formatResetsIn,
   resetCreditChoices,
   usageWindowDetails,
@@ -90,6 +93,8 @@ function UsageLimitAccountDetails({
   const gt = useGT();
   const m = useMessages();
   const remaining = remainingPercent(window);
+  const creditBalance =
+    account.driver === "codex" ? parseCreditBalance(account.limits.credits) : null;
   const timeLeft = paceRemainingPercent(window, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
@@ -148,6 +153,13 @@ function UsageLimitAccountDetails({
       ) : null}
       <div className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
         <Row label={gt("Left", { $context: "remaining usage" })}>{remaining}%</Row>
+        {creditBalance ? (
+          <Row label={gt("Credits", { $context: "remaining Codex credits balance" })}>
+            {creditBalance.kind === "unlimited"
+              ? gt("Unlimited", { $context: "unlimited Codex credit balance" })
+              : formatCreditAmount(creditBalance.amount)}
+          </Row>
+        ) : null}
         {window.resetsAt ? (
           <Row label={gt("Resets", { $context: "when the usage window resets" })}>
             {formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)}
@@ -276,12 +288,23 @@ export function UsageWindowTrigger({
   const gt = useGT();
   const m = useMessages();
   const remaining = remainingPercent(window);
+  const creditBalance =
+    card.account.driver === "codex" ? parseCreditBalance(card.account.limits.credits) : null;
+  const sidebarCredits =
+    sidebar && window.kind === "weekly" && remaining === 0 ? creditBalance : null;
+  const sidebarCreditsLabel = sidebarCredits
+    ? formatCreditBalance(sidebarCredits, m, "compact")
+    : null;
   const [barRef, paceMark] = usePaceMark(paceRemainingPercent(window, now));
   const color =
     normalizeProviderAccentColor(card.account.accentColor) ?? barColor(card.account.driver);
   const reset = formatResetsIn(window, now, m, "refill");
   const label = usageWindowDetails(card.account.driver, window, m).label;
-  const balance = gt("{remaining}% left", { remaining });
+  const balance = sidebarCredits
+    ? sidebarCredits.kind === "unlimited"
+      ? gt("Unlimited credits")
+      : gt("{credits} left", { credits: formatCreditBalance(sidebarCredits, m, "full") })
+    : gt("{remaining}% left", { remaining });
   const meter = (
     <span ref={barRef} aria-hidden className="relative block h-1 min-w-0 rounded-full">
       <span
@@ -330,10 +353,18 @@ export function UsageWindowTrigger({
             <AccountIcon card={card} small />
             <span className="truncate">{card.label}</span>
           </span>
-          <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
-            {meter}
-            <span className="text-3xs leading-3 font-medium tabular-nums text-sidebar-foreground/80">
-              {remaining}%
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span data-slot="quota-meter" className="min-w-5 flex-1">
+              {meter}
+            </span>
+            <span
+              data-slot={sidebarCreditsLabel ? "quota-credits" : "quota-percent"}
+              className={cn(
+                "whitespace-nowrap text-3xs leading-3 font-medium tabular-nums text-sidebar-foreground/80",
+                sidebarCreditsLabel ? "min-w-0 shrink truncate" : "shrink-0",
+              )}
+            >
+              {sidebarCreditsLabel ?? `${remaining}%`}
             </span>
           </span>
         </>
@@ -362,6 +393,8 @@ function UsageAccountCard({
   const { account, label, subtitle, windows } = card;
   const gt = useGT();
   const credits = account.limits.resetCredits?.availableCount ?? 0;
+  const creditBalance =
+    account.driver === "codex" ? parseCreditBalance(account.limits.credits) : null;
   return (
     <section
       aria-label={label}
@@ -405,6 +438,16 @@ function UsageAccountCard({
           />
         ))}
       </UsageAccountPopover>
+      {creditBalance ? (
+        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+          <span>{gt("Credits", { $context: "remaining Codex credits balance" })}</span>
+          <span className="font-medium text-foreground">
+            {creditBalance.kind === "unlimited"
+              ? gt("Unlimited", { $context: "unlimited Codex credit balance" })
+              : formatCreditAmount(creditBalance.amount)}
+          </span>
+        </div>
+      ) : null}
       {account.limits.zeroSpendCap ? (
         <span className="text-xs text-muted-foreground">{gt("$0 cap")}</span>
       ) : null}

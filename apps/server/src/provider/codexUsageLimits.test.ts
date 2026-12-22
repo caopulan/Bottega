@@ -164,6 +164,41 @@ describe("codexRateLimitsToLimits", () => {
       );
     },
   );
+
+  it("maps Codex credits balance and ignores model-specific credits", () => {
+    expect(
+      codexRateLimitsToLimits({
+        checkedAt,
+        snapshot: {
+          limitId: "codex",
+          secondary: { usedPercent: 100, windowDurationMins: 10080 },
+          credits: { hasCredits: true, unlimited: false, balance: " 29.6829375000 " },
+        },
+      }),
+    ).toEqual({
+      checkedAt,
+      windows: [
+        {
+          id: "secondary",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 100,
+          windowDurationMins: 10080,
+        },
+      ],
+      credits: { hasCredits: true, unlimited: false, balance: "29.6829375000" },
+    });
+
+    expect(
+      codexRateLimitsToLimits({
+        checkedAt,
+        snapshot: {
+          limitId: "spark",
+          credits: { hasCredits: true, unlimited: true, balance: null },
+        },
+      }).credits,
+    ).toBeUndefined();
+  });
 });
 
 describe("codexRateLimitsToUpdate", () => {
@@ -232,6 +267,60 @@ describe("codexRateLimitsToUpdate", () => {
         windowDurationMins: 10080,
       },
     ]);
+  });
+
+  it("publishes credit balance changes without window changes and ignores omitted credits", () => {
+    const previous = {
+      limitId: "codex",
+      secondary: { usedPercent: 100, windowDurationMins: 10080 },
+      credits: { hasCredits: true, unlimited: false, balance: "1250" },
+    };
+    expect(
+      codexRateLimitsToUpdate(
+        {
+          limitId: "codex",
+          secondary: { usedPercent: 100, windowDurationMins: 10080 },
+          credits: { hasCredits: true, unlimited: false, balance: "1250" },
+        },
+        previous,
+      ),
+    ).toBeUndefined();
+    expect(
+      codexRateLimitsToUpdate(
+        {
+          limitId: "codex",
+          secondary: { usedPercent: 100, windowDurationMins: 10080 },
+          credits: { hasCredits: true, unlimited: false, balance: "1180.25" },
+        },
+        previous,
+      ),
+    ).toEqual({
+      windows: [],
+      credits: { hasCredits: true, unlimited: false, balance: "1180.25" },
+    });
+    expect(
+      codexRateLimitsToUpdate(
+        {
+          limitId: "codex",
+          secondary: { usedPercent: 95, windowDurationMins: 10080 },
+        },
+        previous,
+      ),
+    ).toEqual({
+      windows: [
+        {
+          id: "secondary",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 95,
+          windowDurationMins: 10080,
+        },
+      ],
+    });
+    expect(codexRateLimitsToUpdate({ limitId: "codex", credits: null }, previous)).toEqual({
+      windows: [],
+      credits: null,
+    });
   });
 });
 

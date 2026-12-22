@@ -10,9 +10,12 @@ import type { MFunctionType } from "gt-i18n/types";
 
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
+  type CreditBalance,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
+  formatCreditAmount,
   type LimitPool,
   type LimitPresentations,
+  parseCreditBalance,
   providersWithLimits,
   type ResetCreditChoice,
   resetCountdown,
@@ -96,7 +99,37 @@ export function limitsNotice(
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? resolve(msg("Could not read limits."));
   }
-  return limits.windows.length === 0 ? resolve(msg("No limits reported.")) : null;
+  return limits.windows.length === 0 && parseCreditBalance(limits.credits) === null
+    ? resolve(msg("No limits reported."))
+    : null;
+}
+
+/** @public */
+export function formatCreditBalance(
+  balance: CreditBalance,
+  resolve: MFunctionType = mFallback,
+  style: "compact" | "full" = "full",
+): string {
+  if (balance.kind === "unlimited") {
+    return style === "compact"
+      ? "∞"
+      : resolve(msg("Unlimited", { $context: "unlimited Codex credit balance" }));
+  }
+  const amount = formatCreditAmount(balance.amount, style === "compact");
+  if (style === "compact") {
+    return resolve(
+      msg("{amount} cr", {
+        amount,
+        $context: "compact remaining Codex credits, e.g. 1,250 cr",
+      }),
+    );
+  }
+  return resolve(
+    msg("{amount} credits", {
+      amount,
+      $context: "remaining Codex credits balance",
+    }),
+  );
 }
 
 /** @public */

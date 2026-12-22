@@ -64,6 +64,11 @@ const CodexWindow = Schema.Struct({
   reset_at: Schema.optional(Schema.NullOr(Schema.Number)),
   limit_window_seconds: Schema.optional(Schema.Number),
 });
+const CodexCredits = Schema.Struct({
+  has_credits: Schema.optional(Schema.Boolean),
+  unlimited: Schema.optional(Schema.Boolean),
+  balance: Schema.optional(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))),
+});
 const CodexUsage = Schema.Struct({
   plan_type: Schema.optional(Schema.String),
   rate_limit: Schema.NullOr(
@@ -72,6 +77,7 @@ const CodexUsage = Schema.Struct({
       secondary_window: Schema.optional(Schema.NullOr(CodexWindow)),
     }),
   ),
+  credits: Schema.optional(Schema.NullOr(CodexCredits)),
 });
 const OPTIONAL_HUB_CALL_TIMEOUT = "2 seconds";
 // The usage endpoint can report a window without a utilization, as the CLI's own schema allows.
@@ -275,6 +281,19 @@ const CODEX_HUB: HubProvider = {
     const next = available?.[0];
     const planType =
       usage.plan_type ?? account.id_token?.plan_type ?? account.id_token?.chatgpt_plan_type;
+    const rawCredits = usage.credits;
+    const creditsSnapshot = rawCredits
+      ? {
+          hasCredits:
+            rawCredits.has_credits ??
+            (rawCredits.unlimited === true ||
+              (rawCredits.balance !== null &&
+                rawCredits.balance !== undefined &&
+                Number(rawCredits.balance) > 0)),
+          unlimited: rawCredits.unlimited ?? false,
+          balance: rawCredits.balance ?? null,
+        }
+      : null;
     return {
       ...listedIdentity(account),
       plan: codexPlanLabel(planType),
@@ -285,6 +304,7 @@ const CODEX_HUB: HubProvider = {
             planType: planType ?? null,
             primary: toWindow(usage.rate_limit?.primary_window),
             secondary: toWindow(usage.rate_limit?.secondary_window),
+            ...(creditsSnapshot ? { credits: creditsSnapshot } : {}),
           },
         }),
         ...(available

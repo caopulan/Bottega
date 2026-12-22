@@ -4,7 +4,9 @@ import { EnvironmentId } from "@renaissancemind/contracts";
 import { normalizeProviderAccentColor } from "@renaissancemind/client-runtime/state/provider-instance-display";
 import {
   collectUsageLimitCards,
+  formatCreditAmount,
   paceRemainingPercent,
+  parseCreditBalance,
   remainingPercent,
   type UsageLimitCard,
 } from "@renaissancemind/shared/usageLimits";
@@ -70,6 +72,8 @@ export function UsageLimitsSection({
             normalizeProviderAccentColor(account.accentColor) ??
             colors[usageProviderKind(account.driver) ?? "codex"];
           const credits = account.limits.resetCredits?.availableCount ?? 0;
+          const creditBalance =
+            account.driver === "codex" ? parseCreditBalance(account.limits.credits) : null;
           return (
             <View
               key={account.key}
@@ -135,6 +139,18 @@ export function UsageLimitsSection({
                   </Pressable>
                 );
               })}
+              {creditBalance ? (
+                <View className="mt-1 flex-row items-center justify-between gap-2">
+                  <Text className="text-xs text-foreground-muted">
+                    {gt("Credits", { $context: "remaining Codex credits balance" })}
+                  </Text>
+                  <Text className="text-xs font-t3-medium tabular-nums text-foreground">
+                    {creditBalance.kind === "unlimited"
+                      ? gt("Unlimited", { $context: "unlimited Codex credit balance" })
+                      : formatCreditAmount(creditBalance.amount)}
+                  </Text>
+                </View>
+              ) : null}
               {account.limits.zeroSpendCap ? (
                 <Text className="text-xs text-foreground-muted">{gt("$0 cap")}</Text>
               ) : null}
@@ -215,6 +231,8 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
     (candidate) => candidate.account.key === accountKey,
   );
   const account = card?.account;
+  const creditBalance =
+    account?.driver === "codex" ? parseCreditBalance(account.limits.credits) : null;
   const window = card?.windows.find(
     (candidate) => candidate.id === windowId && candidate.kind === windowKind,
   );
@@ -277,6 +295,13 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   <Var>{remainingPercent(window)}</Var>% left
                 </T>
               </Text>
+              {creditBalance ? (
+                <Text className="text-sm tabular-nums text-foreground-muted">
+                  {creditBalance.kind === "unlimited"
+                    ? gt("Credits: Unlimited")
+                    : gt("Credits: {amount}", { amount: formatCreditAmount(creditBalance.amount) })}
+                </Text>
+              ) : null}
               {window.resetsAt ? (
                 <Text selectable className="text-sm text-foreground-muted">
                   <T>

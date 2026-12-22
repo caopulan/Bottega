@@ -12,9 +12,11 @@ import {
   type ServerProviderUsageWindow,
 } from "@renaissancemind/contracts";
 import {
+  formatCreditAmount,
   type ResetCreditChoice,
   paceOf,
   paceRemainingPercent,
+  parseCreditBalance,
   remainingPercent,
   resetCountdown,
 } from "@renaissancemind/shared/usageLimits";
@@ -200,9 +202,11 @@ export function AccountLimits(props: {
   const providerColor = useBarColor(props.driver);
   const color = normalizeProviderAccentColor(props.accentColor) ?? providerColor;
   const m = useMessages();
+  const gt = useGT();
   if (!limits) return null;
   const notice = limitsNotice(limits, m);
   const externalUsage = limits.externalUsage;
+  const creditBalance = props.driver === "codex" ? parseCreditBalance(limits.credits) : null;
   const padding = dense ? "px-4 py-3" : "p-4";
   return (
     <View
@@ -227,13 +231,20 @@ export function AccountLimits(props: {
       </View>
       {notice ? (
         <Text className="text-sm text-foreground-muted">{notice}</Text>
-      ) : (
+      ) : limits.windows.length > 0 ? (
         <View className="gap-3">
           {limits.windows.map((window) => (
             <WindowRow key={window.id} window={window} color={color} now={now} />
           ))}
         </View>
-      )}
+      ) : null}
+      {creditBalance ? (
+        <Text className="text-xs tabular-nums text-foreground-muted">
+          {creditBalance.kind === "unlimited"
+            ? gt("Credits: Unlimited")
+            : gt("Credits: {amount}", { amount: formatCreditAmount(creditBalance.amount) })}
+        </Text>
+      ) : null}
       {externalUsage ? (
         <Pressable
           accessibilityRole="link"

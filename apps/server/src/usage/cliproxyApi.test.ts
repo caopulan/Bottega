@@ -741,6 +741,42 @@ describe("CLIProxyAPI built-in management API", () => {
     }),
   );
 
+  it.effect("reads Codex credits balance from WHAM usage", () =>
+    Effect.gen(function* () {
+      const test = fixture({
+        accounts: [accounts[0]!],
+        upstream: (request) =>
+          request.url?.endsWith("/rate-limit-reset-credits")
+            ? { status: 200, body: { credits: [] } }
+            : {
+                status: 200,
+                body: {
+                  plan_type: "plus",
+                  rate_limit: {
+                    secondary_window: {
+                      used_percent: 100,
+                      reset_at: 4070908800,
+                      limit_window_seconds: 604800,
+                    },
+                  },
+                  credits: {
+                    has_credits: true,
+                    unlimited: false,
+                    balance: 1250.5,
+                  },
+                },
+              },
+      });
+      const api = yield* test.api;
+      const [account] = yield* api.readAccounts(config);
+      expect(account?.usageLimits.credits).toEqual({
+        hasCredits: true,
+        unlimited: false,
+        balance: "1250.5",
+      });
+    }),
+  );
+
   it.effect("rejects unknown accounts without forwarding a redemption", () =>
     Effect.gen(function* () {
       const test = fixture();

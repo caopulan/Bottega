@@ -1,6 +1,7 @@
 import type {
   ProviderUsageLimitsUpdate,
   ServerProviderResetCredits,
+  ServerProviderUsageCredits,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@renaissancemind/contracts";
@@ -16,12 +17,19 @@ interface CodexRateLimitWindow {
   readonly windowDurationMins?: number | null;
 }
 
+export interface CodexCreditsSnapshot {
+  readonly hasCredits: boolean;
+  readonly unlimited: boolean;
+  readonly balance?: string | number | null;
+}
+
 export interface CodexRateLimitSnapshot {
   readonly limitId?: string | null;
   readonly planType?: string | null;
   readonly rateLimitReachedType?: string | null;
   readonly primary?: CodexRateLimitWindow | null;
   readonly secondary?: CodexRateLimitWindow | null;
+  readonly credits?: CodexCreditsSnapshot | null;
   readonly individualLimit?: {
     readonly remainingPercent: number;
     readonly resetsAt: number;
@@ -97,6 +105,41 @@ function codexRateLimitsToWindows(
   return windows;
 }
 
+function codexCreditsToContract(
+  snapshot: CodexRateLimitSnapshot,
+): ServerProviderUsageCredits | undefined {
+  if (snapshot.limitId && snapshot.limitId !== "codex") return undefined;
+  const credits = snapshot.credits;
+  if (!credits) return undefined;
+  const rawBalance = credits.balance;
+  const balance =
+    typeof rawBalance === "number"
+      ? Number.isFinite(rawBalance)
+        ? String(rawBalance)
+        : undefined
+      : typeof rawBalance === "string"
+        ? rawBalance.trim() || undefined
+        : undefined;
+  return {
+    hasCredits: credits.hasCredits,
+    unlimited: credits.unlimited,
+    ...(balance !== undefined ? { balance } : {}),
+  };
+}
+
+function codexCreditsEqual(
+  left: ServerProviderUsageCredits | undefined,
+  right: ServerProviderUsageCredits | undefined,
+): boolean {
+  if (left === right) return true;
+  if (left === undefined || right === undefined) return false;
+  return (
+    left.hasCredits === right.hasCredits &&
+    left.unlimited === right.unlimited &&
+    left.balance === right.balance
+  );
+}
+
 function codexResetCreditsToContract(
   summary: CodexResetCreditsSummary | null | undefined,
 ): ServerProviderResetCredits | undefined {
@@ -122,13 +165,16 @@ export function codexRateLimitsToLimits(input: {
   readonly resetCredits?: CodexResetCreditsSummary | null | undefined;
   readonly checkedAt: string;
 }): ServerProviderUsageLimits {
+  const activeSnapshot = input.rateLimitsByLimitId?.codex ?? input.snapshot;
   const resetCredits = codexResetCreditsToContract(input.resetCredits);
-  const windows = codexRateLimitsToWindows(input.rateLimitsByLimitId?.codex ?? input.snapshot);
+  const credits = codexCreditsToContract(activeSnapshot);
+  const windows = codexRateLimitsToWindows(activeSnapshot);
   return {
     ...makeUsageLimits({
       checkedAt: input.checkedAt,
       windows,
     }),
+    ...(credits ? { credits } : {}),
     ...(resetCredits ? { resetCredits } : {}),
   };
 }
@@ -137,6 +183,7 @@ export function codexRateLimitsToUpdate(
   snapshot: CodexRateLimitSnapshot,
   previous?: CodexRateLimitSnapshot,
 ): ProviderUsageLimitsUpdate | undefined {
+  if (snapshot.limitId && snapshot.limitId !== "codex") return undefined;
   const previousWindows = previous ? codexRateLimitsToWindows(previous) : [];
   // Token ticks repeat session-cached limits that may predate an account probe or reset.
   const windows = codexRateLimitsToWindows(snapshot).filter((window) => {
@@ -149,7 +196,15 @@ export function codexRateLimitsToUpdate(
       existing.windowDurationMins !== window.windowDurationMins
     );
   });
-  return windows.length > 0 ? { windows } : undefined;
+  const nextCredits = codexCreditsToContract(snapshot);
+  const previousCredits = previous ? codexCreditsToContract(previous) : undefined;
+  const creditsChanged =
+    snapshot.credits !== undefined && !codexCreditsEqual(previousCredits, nextCredits);
+  if (windows.length === 0 && !creditsChanged) return undefined;
+  return {
+    windows,
+    ...(creditsChanged ? { credits: nextCredits ?? null } : {}),
+  };
 }
 
 export function codexRateLimitsFailureMessage(error: CodexErrors.CodexAppServerError): string {
@@ -182,6 +237,7 @@ export function mergeCodexRateLimits(
       : {}),
     ...(update.primary !== undefined ? { primary: update.primary } : {}),
     ...(update.secondary !== undefined ? { secondary: update.secondary } : {}),
+    ...(update.credits !== undefined ? { credits: update.credits } : {}),
     ...(update.individualLimit !== undefined ? { individualLimit: update.individualLimit } : {}),
   };
 }

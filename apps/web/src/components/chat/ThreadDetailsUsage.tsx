@@ -7,13 +7,19 @@ import type {
   UsageLimitSourceSnapshots,
 } from "@renaissancemind/contracts";
 import {
+  formatCreditAmount,
   type LimitPace,
   type LimitPoolWindow,
   paceOf,
   paceRemainingPercent,
+  parseCreditBalance,
   remainingPercent,
 } from "@renaissancemind/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@renaissancemind/shared/usageLimitsCopy";
+import {
+  formatCreditBalance,
+  formatDuration,
+  limitsNotice,
+} from "@renaissancemind/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
 import type { ReactNode } from "react";
@@ -118,7 +124,36 @@ function InstanceRows({
       />
     );
   }
-  return limits.windows.map((window) => <LimitRow key={window.id} window={window} now={now} />);
+  const creditBalance = parseCreditBalance(limits.credits);
+  return (
+    <>
+      {limits.windows.map((window) => (
+        <LimitRow key={window.id} window={window} now={now} />
+      ))}
+      {creditBalance ? (
+        <UsageRow
+          label={gt("Credits", { $context: "remaining Codex credits balance" })}
+          fill={null}
+          tone={null}
+          value={
+            creditBalance.kind === "unlimited"
+              ? gt("Unlimited", { $context: "unlimited Codex credit balance" })
+              : formatCreditAmount(creditBalance.amount)
+          }
+          opensUsage
+          tooltip={
+            <span className="text-foreground">
+              {creditBalance.kind === "unlimited"
+                ? gt("Unlimited credits")
+                : gt("{credits} left", {
+                    credits: formatCreditBalance(creditBalance, m, "full"),
+                  })}
+            </span>
+          }
+        />
+      ) : null}
+    </>
+  );
 }
 
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */

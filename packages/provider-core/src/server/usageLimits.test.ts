@@ -91,8 +91,9 @@ describe("applyUsageLimitsUpdate", () => {
 
   it("preserves reset credits and a $0 cap when a streamed window update changes usage", () => {
     const resetCredits = { availableCount: 2, nextExpiresAt: "2026-10-01T00:00:00.000Z" };
+    const credits = { hasCredits: true, unlimited: false, balance: "1250" };
     const next = applyUsageLimitsUpdate({
-      previous: { ...published, resetCredits, zeroSpendCap: true },
+      previous: { ...published, credits, resetCredits, zeroSpendCap: true },
       checkedAt: "2026-09-03T12:00:05.000Z",
       update: { windows: [{ ...session, usedPercent: 55 }] },
     });
@@ -100,8 +101,44 @@ describe("applyUsageLimitsUpdate", () => {
     expect(next).toEqual({
       checkedAt: "2026-09-03T12:00:05.000Z",
       windows: [{ ...session, usedPercent: 55 }, weekly],
+      credits,
       resetCredits,
       zeroSpendCap: true,
+    });
+  });
+
+  it("applies credit-only updates, ignores no-op credit ticks, and clears null credits", () => {
+    const initial = {
+      ...published,
+      credits: { hasCredits: true, unlimited: false, balance: "1250" },
+    };
+    expect(
+      applyUsageLimitsUpdate({
+        previous: initial,
+        checkedAt: "2026-09-03T12:00:05.000Z",
+        update: { windows: [], credits: { hasCredits: true, unlimited: false, balance: "1250" } },
+      }),
+    ).toBe(initial);
+
+    const updated = applyUsageLimitsUpdate({
+      previous: initial,
+      checkedAt: "2026-09-03T12:00:10.000Z",
+      update: { windows: [], credits: { hasCredits: true, unlimited: false, balance: "1180.5" } },
+    });
+    expect(updated).toEqual({
+      ...published,
+      checkedAt: "2026-09-03T12:00:10.000Z",
+      credits: { hasCredits: true, unlimited: false, balance: "1180.5" },
+    });
+
+    const cleared = applyUsageLimitsUpdate({
+      previous: updated,
+      checkedAt: "2026-09-03T12:00:15.000Z",
+      update: { windows: [], credits: null },
+    });
+    expect(cleared).toEqual({
+      ...published,
+      checkedAt: "2026-09-03T12:00:15.000Z",
     });
   });
 });
@@ -114,12 +151,14 @@ describe("resolveUsageLimitsAfterProbe", () => {
         { ...session, usedPercent: 95 },
         { ...weekly, usedPercent: 70 },
       ],
+      credits: { hasCredits: true, unlimited: false, balance: "990" },
       resetCredits: { availableCount: 2 },
       externalUsage: { label: "Old dashboard", url: "https://example.com/old" },
     };
     const probed = {
       ...published,
       windows: [{ ...session, usedPercent: 0 }],
+      credits: { hasCredits: true, unlimited: false, balance: "1000" },
       resetCredits: { availableCount: 1 },
       externalUsage: { label: "Usage dashboard", url: "https://example.com/usage" },
     };
@@ -128,6 +167,7 @@ describe("resolveUsageLimitsAfterProbe", () => {
       ...probed,
       checkedAt: live.checkedAt,
       windows: live.windows,
+      credits: live.credits,
     });
 
     const sameTime = { ...probed, checkedAt: live.checkedAt };

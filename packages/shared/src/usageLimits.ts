@@ -13,6 +13,7 @@ import {
   isProviderAvailable,
   PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
+  type ServerProviderUsageCredits,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
   type UsageLimitSourceAccount,
@@ -900,6 +901,40 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
   return pools.sort((left, right) => WINDOW_KIND_ORDER[left.kind] - WINDOW_KIND_ORDER[right.kind]);
 }
 
+export type CreditBalance =
+  | { readonly kind: "unlimited" }
+  | { readonly kind: "amount"; readonly amount: number };
+
+export function parseCreditBalance(
+  credits: ServerProviderUsageCredits | undefined,
+): CreditBalance | null {
+  if (!credits) return null;
+  if (credits.unlimited) return { kind: "unlimited" };
+  if (!credits.hasCredits) return null;
+  const raw = credits.balance?.trim();
+  if (!raw || !/^\d+(?:,\d+)*(?:\.\d+)?$/.test(raw)) return null;
+  const amount = Number(raw.replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return { kind: "amount", amount };
+}
+
+export function formatCreditAmount(amount: number, compact = false): string {
+  if (amount > 0 && amount < 0.01) return "<0.01";
+  if (compact && amount >= 100_000) {
+    return new Intl.NumberFormat("en-US", {
+      notation: "compact",
+      maximumFractionDigits: amount >= 1_000_000 ? 2 : 1,
+    }).format(amount);
+  }
+  if (amount < 10) {
+    return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(amount);
+  }
+  if (amount < 100) {
+    return new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(amount);
+  }
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(amount));
+}
+
 function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   if (limits.unavailable?.reason === "unsupported") {
     return limits.unavailable.message ?? "This account has no subscription limits.";
@@ -907,7 +942,9 @@ function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? "Could not read limits.";
   }
-  return limits.windows.length === 0 ? "No limits reported." : null;
+  return limits.windows.length === 0 && parseCreditBalance(limits.credits) === null
+    ? "No limits reported."
+    : null;
 }
 
 export function remainingPercent(window: ServerProviderUsageWindow): number {
@@ -1206,7 +1243,7 @@ export function collectProviderUsageLimits(
   const nativeAccountKeys = new Set(
     native.flatMap(({ usage: { provider, limits } }) => {
       const key = resolveKey(nativeReport(provider));
-      return key && limits.windows.length && !limits.unavailable ? [key] : [];
+      return key && limitsNotice(limits) === null ? [key] : [];
     }),
   );
   const accounts: Array<UsageLimitsReport["accounts"][number]> = [];
