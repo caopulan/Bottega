@@ -662,4 +662,209 @@ describe("Token Flow lifecycle", () => {
         }).pipe(Effect.provide(layer));
       }),
   );
+
+  it.effect(
+    "reads OpenClaw and Hermes bot breakdowns from summary and drills into local bot sessions",
+    () => {
+      let botReads = 0;
+      const cli = cliLayer({
+        invoke: (action, params) =>
+          Effect.sync(() => {
+            if (action === "dashboard") {
+              const url = String(params?.path ?? "");
+              if (url.startsWith("/api/usage/summary?")) {
+                return {
+                  totals: {
+                    total_tokens: "4600",
+                    input_tokens: "3800",
+                    cached_input_tokens: "900",
+                    output_tokens: "800",
+                    total_cost_usd: "0.045000",
+                    unpriced_buckets: "0",
+                  },
+                  models: [
+                    {
+                      agent: "openclaw",
+                      model: "gemini-4-hydrogen",
+                      total_tokens: "3300",
+                      input_tokens: "2800",
+                      cached_input_tokens: "800",
+                      output_tokens: "500",
+                      total_cost_usd: "0.030000",
+                      unpriced_buckets: "0",
+                    },
+                    {
+                      agent: "hermes",
+                      model: "kimi-k2.6",
+                      total_tokens: "1300",
+                      input_tokens: "1000",
+                      cached_input_tokens: "100",
+                      output_tokens: "300",
+                      total_cost_usd: "0.015000",
+                      unpriced_buckets: "0",
+                    },
+                  ],
+                  bots: [
+                    {
+                      agent: "openclaw",
+                      bot: "main",
+                      bot_name: "笨笨",
+                      models: ["gemini-4-hydrogen"],
+                      total_tokens: "3300",
+                      input_tokens: "2800",
+                      cached_input_tokens: "800",
+                      output_tokens: "500",
+                      total_cost_usd: "0.030000",
+                      unpriced_buckets: "0",
+                    },
+                    {
+                      agent: "hermes",
+                      bot: "default/feishu",
+                      bot_name: "default / feishu",
+                      models: ["kimi-k2.6"],
+                      total_tokens: "1300",
+                      input_tokens: "1000",
+                      cached_input_tokens: "100",
+                      output_tokens: "300",
+                      total_cost_usd: "0.015000",
+                      unpriced_buckets: "0",
+                    },
+                  ],
+                  devices: [],
+                };
+              }
+              if (url.startsWith("/api/usage/heatmap?")) return { days: [] };
+              if (url.startsWith("/api/usage/hourly?")) return { hours: [] };
+            }
+            assert.equal(action, "bot-usage");
+            botReads++;
+            return {
+              scannedAt: at,
+              skippedLogs: 0,
+              bots: [
+                {
+                  agent: "openclaw",
+                  bot: "main",
+                  botName: "笨笨",
+                  sessionCount: 2,
+                  models: ["gemini-4-hydrogen"],
+                  lastUsedAt: at,
+                  totalTokens: 3300,
+                  cachedInputTokens: 800,
+                  outputTokens: 500,
+                  costUsd: "0.030000",
+                  unpricedTokens: 0,
+                },
+                {
+                  agent: "hermes",
+                  bot: "default/feishu",
+                  botName: "default / feishu",
+                  sessionCount: 1,
+                  models: ["kimi-k2.6"],
+                  lastUsedAt: at,
+                  totalTokens: 1300,
+                  cachedInputTokens: 100,
+                  outputTokens: 300,
+                  costUsd: "0.015000",
+                  unpricedTokens: 0,
+                },
+              ],
+              sessions: [
+                {
+                  agent: "openclaw",
+                  bot: "main",
+                  botName: "笨笨",
+                  sessionId: "oc-1",
+                  sessionKey: "agent:main:main",
+                  title: "日报汇总",
+                  models: ["gemini-4-hydrogen"],
+                  lastUsedAt: at,
+                  totalTokens: 2000,
+                  cachedInputTokens: 500,
+                  outputTokens: 300,
+                  costUsd: "0.018000",
+                  unpricedTokens: 0,
+                },
+                {
+                  agent: "openclaw",
+                  bot: "main",
+                  botName: "笨笨",
+                  sessionId: "oc-2",
+                  sessionKey: "agent:main:subagent:1",
+                  title: "归档子任务",
+                  models: ["gemini-4-hydrogen"],
+                  lastUsedAt: at,
+                  totalTokens: 1300,
+                  cachedInputTokens: 300,
+                  outputTokens: 200,
+                  costUsd: "0.012000",
+                  unpricedTokens: 0,
+                },
+                {
+                  agent: "hermes",
+                  bot: "default/feishu",
+                  botName: "default / feishu",
+                  sessionId: "hm-1",
+                  title: "飞书值班群",
+                  models: ["kimi-k2.6"],
+                  lastUsedAt: at,
+                  totalTokens: 1300,
+                  cachedInputTokens: 100,
+                  outputTokens: 300,
+                  costUsd: "0.015000",
+                  unpricedTokens: 0,
+                },
+              ],
+            };
+          }),
+      });
+      return Effect.gen(function* () {
+        const reports = yield* TokenFlowReports.TokenFlowReports;
+        const overview = yield* reports.read({ view: "local", days: 7, offset: 0 });
+        assert.deepEqual(
+          overview.bots?.map((b) => [b.bot, b.name, b.detail, b.tokens]),
+          [
+            ["openclaw:main", "笨笨", "OpenClaw · main · gemini-4-hydrogen", 3300],
+            [
+              "hermes:default/feishu",
+              "default / feishu",
+              "Hermes · default/feishu · kimi-k2.6",
+              1300,
+            ],
+          ],
+        );
+        const botsList = yield* reports.read({ view: "bots", days: 7, offset: 0 });
+        assert.deepEqual(
+          botsList.rows.map((r) => [r.bot, r.name, r.sessionCount, r.tokens]),
+          [
+            ["openclaw:main", "笨笨", 2, 3300],
+            ["hermes:default/feishu", "default / feishu", 1, 1300],
+          ],
+        );
+        const mainSessions = yield* reports.read({
+          view: "botSessions",
+          days: 7,
+          offset: 0,
+          bot: "openclaw:main",
+        });
+        assert.deepEqual(
+          mainSessions.rows.map((r) => [r.name, r.tokens]),
+          [
+            ["日报汇总", 2000],
+            ["归档子任务", 1300],
+          ],
+        );
+        assert.equal(mainSessions.tokens, 3300);
+        assert.equal(botReads, 1);
+      }).pipe(
+        Effect.provide(
+          TokenFlowReports.layer.pipe(
+            Layer.provide(cli),
+            Layer.provideMerge(Sqlite.layerMemory),
+            Layer.provide(runtime),
+          ),
+        ),
+      );
+    },
+  );
 });

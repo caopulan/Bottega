@@ -112,6 +112,10 @@ are included alongside them. Use the **All devices** filter (or select a device 
 to inspect a single machine, then choose **All devices** to return to the combined totals. Each report
 uses Token Flow’s own sources and prices, which can differ from the other Usage tabs.
 
+**Bots** breaks down OpenClaw and Hermes usage by bot (and Hermes profile/channel) across both
+cloud-synced devices and local environments. When a device with local history is connected to
+Bottega, select a bot to inspect its sessions.
+
 **Projects** and **Sessions** cover local Codex history across your connected devices (or on the
 currently filtered device). Choose a project to see just its sessions. Bottega matches Codex session
 IDs to threads first, then checks the nearest enclosing project folder. A child session outside a

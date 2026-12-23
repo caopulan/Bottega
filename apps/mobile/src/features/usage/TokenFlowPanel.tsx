@@ -192,8 +192,13 @@ export function useUnifiedTokenFlow({
     [baseReports, days, entries, initialMachine, m, selectedDeviceKey, selection, viewReports],
   );
 
-  if (!unified.hasLocalDetails && selection.view !== "overview") {
+  if (
+    !unified.hasLocalDetails &&
+    (selection.view === "projects" || selection.view === "sessions")
+  ) {
     setSelection({ view: "overview", offset: 0 });
+  } else if (!unified.hasLocalDetails && selection.view === "bots" && selection.bot !== undefined) {
+    setSelection({ view: "bots", offset: 0 });
   }
 
   const manage = useAtomCommand(serverEnvironment.manageTokenFlow, { reportFailure: false });
@@ -296,13 +301,19 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
     return <Text className="text-foreground-muted">{text}</Text>;
   }
 
-  const options = tokenFlowViews(state.hasLocalDetails, m);
+  const options = tokenFlowViews(state.hasLocalDetails, m, state.hasBots);
   const { selection, setSelection, report: data } = state;
-  const { view, offset, project } = selection;
+  const { view, offset, bot, project } = selection;
   const showDashboard = view === "overview" && data?.dashboard !== undefined && !failed;
   const peak = Math.max(1, ...(data?.trend ?? []).map((d) => d.tokens));
   const heading =
-    view === "projects" ? gt("Projects") : view === "sessions" ? gt("Sessions") : gt("Models");
+    view === "projects"
+      ? gt("Projects")
+      : view === "sessions" || (view === "bots" && bot !== undefined)
+        ? gt("Sessions")
+        : view === "bots"
+          ? gt("Bots")
+          : gt("Models");
   const errorText = state.syncError ?? state.error;
 
   const renderRow = (
@@ -311,7 +322,12 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
     onPressRow?: (row: TokenFlowRow, name: string) => void,
   ) => {
     const name =
-      row.name || (row.sessionCount !== undefined ? gt("Unknown project") : gt("Unknown session"));
+      row.name ||
+      (row.bot !== undefined && row.sessionCount !== undefined
+        ? gt("Unknown bot")
+        : row.sessionCount !== undefined
+          ? gt("Unknown project")
+          : gt("Unknown session"));
     const description = [
       row.sessionCount !== undefined &&
         gt("{count, plural, one {{count} session} other {{count} sessions}}", {
@@ -327,7 +343,7 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
       formatTokens(row.tokens),
       row.cost === null ? "–" : formatUsd(row.cost, locale),
     ].join(" · ");
-    const key = row.sessionId ?? row.deviceId ?? row.project ?? index;
+    const key = row.sessionId ?? row.deviceId ?? row.project ?? row.bot ?? index;
     if (onPressRow) {
       return (
         <ListRow
@@ -396,11 +412,28 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
           <Text className="shrink text-foreground">{selection.projectName}</Text>
         </View>
       )}
+      {bot && (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button
+            size="compact"
+            label={gt("All bots")}
+            onPress={() => setSelection({ view: "bots", offset: 0 })}
+          />
+          <Text className="shrink text-foreground">{selection.botName}</Text>
+        </View>
+      )}
       {(view === "sessions" || view === "projects") && (
         <Text textRole="footnote" className="text-foreground-muted">
           {gt(
             "Local Codex history from connected devices. Project paths and session names stay out of cloud sync.",
           )}
+        </Text>
+      )}
+      {view === "bots" && (bot !== undefined || state.hasLocalDetails) && (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {bot
+            ? gt("Local OpenClaw and Hermes session history from connected devices.")
+            : gt("Select a bot with local history to inspect its sessions.")}
         </Text>
       )}
       {errorText && (
@@ -483,6 +516,30 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
               })}
             </SettingsSection>
           )}
+          {view === "overview" && (data.bots?.length ?? 0) > 0 && (
+            <SettingsSection title={gt("Bots")}>
+              {data.bots!.map((row, index) =>
+                renderRow(
+                  row,
+                  index,
+                  row.bot !== undefined
+                    ? (selectedRow, name) => {
+                        if (state.hasLocalDetails) {
+                          setSelection({
+                            view: "bots",
+                            bot: selectedRow.bot!,
+                            botName: name,
+                            offset: 0,
+                          });
+                        } else {
+                          setSelection({ view: "bots", offset: 0 });
+                        }
+                      }
+                    : undefined,
+                ),
+              )}
+            </SettingsSection>
+          )}
           <SettingsSection title={heading}>
             {!data.rows.length && (
               <Text className="p-4 text-foreground-muted">{gt("No usage in this period.")}</Text>
@@ -499,7 +556,15 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
                         projectName: name,
                         offset: 0,
                       })
-                  : undefined,
+                  : view === "bots" && row.sessionCount !== undefined && row.bot !== undefined
+                    ? (selectedRow, name) =>
+                        setSelection({
+                          view: "bots",
+                          bot: selectedRow.bot!,
+                          botName: name,
+                          offset: 0,
+                        })
+                    : undefined,
               ),
             )}
           </SettingsSection>

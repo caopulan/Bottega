@@ -66,11 +66,12 @@ export const TokenFlowResult = Schema.Struct({
 export type TokenFlowResult = typeof TokenFlowResult.Type;
 
 export const TokenFlowReportInput = Schema.Struct({
-  view: Schema.Literals(["local", "cloud", "projects", "sessions"]),
+  view: Schema.Literals(["local", "cloud", "bots", "botSessions", "projects", "sessions"]),
   days: Schema.Literals([1, 7, 30, 90]),
   offset: NonNegativeInt,
   limit: Schema.optionalKey(NonNegativeInt.check(Schema.isLessThanOrEqualTo(500))),
   project: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+  bot: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
   deviceId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
 });
 export type TokenFlowReportInput = typeof TokenFlowReportInput.Type;
@@ -93,6 +94,8 @@ const TokenFlowRow = Schema.Struct({
   ...figures,
   name: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(Schema.String),
+  agent: Schema.optionalKey(Schema.String),
+  bot: Schema.optionalKey(Schema.String),
   deviceId: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
   sessionCount: Schema.optionalKey(NonNegativeInt),
@@ -134,6 +137,7 @@ export const TokenFlowReport = Schema.Struct({
   rows: Schema.Array(TokenFlowRow),
   count: NonNegativeInt,
   devices: Schema.Array(TokenFlowRow),
+  bots: Schema.optionalKey(Schema.Array(TokenFlowRow)),
   trend: Schema.Array(
     Schema.Struct({ date: Schema.String, tokens: NonNegativeInt, cost: Schema.Finite }),
   ),

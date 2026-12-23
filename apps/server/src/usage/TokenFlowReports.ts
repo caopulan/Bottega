@@ -34,6 +34,17 @@ const amounts = {
 const Summary = Schema.Struct({
   totals: Schema.Struct(amounts),
   models: Schema.Array(Schema.Struct({ agent: Schema.String, model: Schema.String, ...amounts })),
+  bots: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        agent: Schema.String,
+        bot: Schema.String,
+        bot_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        models: Schema.optionalKey(Schema.Array(Schema.String)),
+        ...amounts,
+      }),
+    ),
+  ),
   devices: Schema.Array(
     Schema.Struct({
       device_id: Schema.optionalKey(Schema.String),
@@ -86,6 +97,62 @@ const Sessions = Schema.Struct({
     }),
   ),
 });
+
+const BotSessions = Schema.Struct({
+  scannedAt: Schema.String,
+  skippedLogs: Schema.Number,
+  bots: Schema.Array(
+    Schema.Struct({
+      agent: Schema.Literals(["openclaw", "hermes"]),
+      bot: Schema.String,
+      botName: Schema.NullOr(Schema.String),
+      sessionCount: Schema.Number,
+      models: Schema.Array(Schema.String),
+      lastUsedAt: Schema.String,
+      totalTokens: Schema.Number,
+      cachedInputTokens: Schema.Number,
+      outputTokens: Schema.Number,
+      costUsd: Schema.NullOr(Numeric),
+      unpricedTokens: Schema.Number,
+    }),
+  ),
+  sessions: Schema.Array(
+    Schema.Struct({
+      agent: Schema.Literals(["openclaw", "hermes"]),
+      bot: Schema.String,
+      botName: Schema.NullOr(Schema.String),
+      sessionId: Schema.NullOr(Schema.String),
+      sessionKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      parentSessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      title: Schema.NullOr(Schema.String),
+      models: Schema.Array(Schema.String),
+      lastUsedAt: Schema.String,
+      totalTokens: Schema.Number,
+      cachedInputTokens: Schema.Number,
+      outputTokens: Schema.Number,
+      costUsd: Schema.NullOr(Numeric),
+      unpricedTokens: Schema.Number,
+    }),
+  ),
+});
+
+function botAgentLabel(agent: string) {
+  if (agent === "openclaw") return "OpenClaw";
+  if (agent === "hermes") return "Hermes";
+  return agent;
+}
+
+function botDetailLabel(
+  agent: string,
+  bot: string,
+  botName: string | null | undefined,
+  models: readonly string[] = [],
+) {
+  return [botAgentLabel(agent), botName && botName !== bot ? bot : null, ...models]
+    .filter(Boolean)
+    .join(" · ")
+    .slice(0, 512);
+}
 
 type Figures = Pick<TokenFlowRow, "tokens" | "cached" | "output" | "cost" | "unpriced">;
 function figures(row: (typeof Summary.Type)["totals"]): Figures {
@@ -200,21 +267,29 @@ function hourlyMetric(hours: typeof Hourly.Type.hours, metric: "total_tokens" | 
   }
   return { activeDays: active.size, daysByHour: days.map((set) => set.size), byWeekday };
 }
-type Snapshot = Omit<TokenFlowReport, "count" | "stale"> & { projects?: readonly TokenFlowRow[] };
+type Snapshot = Omit<TokenFlowReport, "count" | "stale"> & {
+  projects?: readonly TokenFlowRow[];
+  localBots?: readonly TokenFlowRow[];
+};
 type Cached = { at: number; value: Snapshot };
 
 function page(snapshot: Snapshot, input: TokenFlowReportInput, stale: boolean): TokenFlowReport {
-  const { projects, ...report } = snapshot;
-  const filtered = input.view === "sessions" && input.project !== undefined;
-  const rows = filtered
+  const { projects, localBots, ...report } = snapshot;
+  const filteredCodex = input.view === "sessions" && input.project !== undefined;
+  const filteredBot = input.view === "botSessions" && input.bot !== undefined;
+  const rows = filteredCodex
     ? report.rows.filter((row) => row.project === input.project)
-    : input.view === "projects"
-      ? (projects ?? [])
-      : report.rows;
+    : filteredBot
+      ? report.rows.filter((row) => row.bot === input.bot)
+      : input.view === "projects"
+        ? (projects ?? [])
+        : input.view === "bots"
+          ? (localBots ?? [])
+          : report.rows;
   const size = input.limit ?? TOKEN_FLOW_PAGE_SIZE;
   return {
     ...report,
-    ...(filtered ? sum(rows) : {}),
+    ...(filteredCodex || filteredBot ? sum(rows) : {}),
     count: rows.length,
     stale,
     rows: rows.slice(input.offset, input.offset + size),
@@ -349,6 +424,80 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const botSessions = Effect.fn("TokenFlowReports.botSessions")(function* (
+    from: string,
+    to: string,
+    now: number,
+  ) {
+    const raw = yield* cli
+      .invoke("bot-usage", { from, to, timeZone })
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(BotSessions)), Effect.result);
+    if (raw._tag === "Failure") {
+      return {
+        tokens: 0,
+        cached: 0,
+        output: 0,
+        cost: 0,
+        unpriced: false,
+        rows: [],
+        localBots: [],
+        trend: [],
+        devices: [],
+        timeZone,
+        updatedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+        skippedLogs: 0,
+      } satisfies Snapshot;
+    }
+    const data = raw.success;
+    const rows: TokenFlowRow[] = data.sessions
+      .map((item) => {
+        const qualifiedBot = `${item.agent}:${item.bot}`;
+        const botLabel = item.botName || item.bot;
+        return {
+          bot: qualifiedBot,
+          agent: item.agent,
+          name: item.title || item.sessionKey || item.sessionId,
+          detail: [botAgentLabel(item.agent), botLabel, ...item.models]
+            .filter(Boolean)
+            .join(" · ")
+            .slice(0, 512),
+          ...(item.sessionId ? { sessionId: item.sessionId } : {}),
+          lastUsedAt: item.lastUsedAt,
+          tokens: item.totalTokens,
+          cached: item.cachedInputTokens,
+          output: item.outputTokens,
+          cost: item.costUsd,
+          unpriced: item.unpricedTokens > 0,
+        };
+      })
+      .sort(byUsage);
+    const localBots: TokenFlowRow[] = data.bots
+      .map((item) => ({
+        bot: `${item.agent}:${item.bot}`,
+        agent: item.agent,
+        name: item.botName || item.bot,
+        detail: botDetailLabel(item.agent, item.bot, item.botName, item.models),
+        sessionCount: item.sessionCount,
+        lastUsedAt: item.lastUsedAt,
+        tokens: item.totalTokens,
+        cached: item.cachedInputTokens,
+        output: item.outputTokens,
+        cost: item.costUsd,
+        unpriced: item.unpricedTokens > 0,
+      }))
+      .sort(byUsage);
+    return {
+      ...sum(rows),
+      rows,
+      localBots,
+      trend: [],
+      devices: [],
+      timeZone,
+      updatedAt: data.scannedAt,
+      skippedLogs: data.skippedLogs,
+    } satisfies Snapshot;
+  });
+
   const overview = Effect.fn("TokenFlowReports.overview")(function* (
     state: TokenFlowCli.State,
     cloud: boolean,
@@ -458,6 +607,15 @@ const make = Effect.gen(function* () {
         }))
         .sort(byUsage)
         .slice(0, TOKEN_FLOW_PAGE_SIZE),
+      bots: (data.bots ?? [])
+        .map((row) => ({
+          bot: `${row.agent}:${row.bot}`,
+          agent: row.agent,
+          name: row.bot_name || row.bot,
+          detail: botDetailLabel(row.agent, row.bot, row.bot_name, row.models),
+          ...figures(row),
+        }))
+        .sort(byUsage),
       dashboard: {
         from,
         to,
@@ -503,16 +661,25 @@ const make = Effect.gen(function* () {
     const from = DateTime.formatIsoDate(
       DateTime.subtract(DateTime.makeUnsafe(to), { days: input.days - 1 }),
     );
-    const detail = input.view === "projects" || input.view === "sessions";
+    const codexDetail = input.view === "projects" || input.view === "sessions";
+    const botDetail = input.view === "bots" || input.view === "botSessions";
+    const detail = codexDetail || botDetail;
     const cloud = input.view === "cloud";
     const deviceFilter = detail ? undefined : input.deviceId;
-    const key = [detail ? "codex" : input.view, from, to, deviceFilter ?? ""].join(":");
+    const key = [
+      codexDetail ? "codex" : botDetail ? "bots" : input.view,
+      from,
+      to,
+      deviceFilter ?? "",
+    ].join(":");
     const previous = cache.get(key);
     const revision = generation;
     if (previous && now - previous.at < 60_000) return page(previous.value, input, false);
-    const result = detail
+    const result = codexDetail
       ? yield* Effect.result(sessions(from, to))
-      : yield* Effect.result(overview(state, cloud, from, to, now, deviceFilter));
+      : botDetail
+        ? yield* Effect.result(botSessions(from, to, now))
+        : yield* Effect.result(overview(state, cloud, from, to, now, deviceFilter));
     if (revision !== generation) return yield* new TokenFlowError({ stage: "report" });
     if (result._tag === "Failure") {
       if (

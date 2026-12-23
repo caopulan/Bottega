@@ -167,8 +167,13 @@ export function useUnifiedTokenFlow({
     resolve: m,
   });
 
-  if (!unified.hasLocalDetails && selection.view !== "overview") {
+  if (
+    !unified.hasLocalDetails &&
+    (selection.view === "projects" || selection.view === "sessions")
+  ) {
     setSelection({ view: "overview", offset: 0 });
+  } else if (!unified.hasLocalDetails && selection.view === "bots" && selection.bot !== undefined) {
+    setSelection({ view: "bots", offset: 0 });
   }
 
   const manage = useAtomCommand(serverEnvironment.manageTokenFlow, { reportFailure: false });
@@ -314,13 +319,20 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
     return <p className="text-sm text-muted-foreground">{text}</p>;
   }
 
-  const options = tokenFlowViews(state.hasLocalDetails, m);
+  const options = tokenFlowViews(state.hasLocalDetails, m, state.hasBots);
   const { selection, setSelection, report: data } = state;
-  const { view, project, offset } = selection;
-  const details = view === "projects" || view === "sessions";
+  const { view, bot, project, offset } = selection;
+  const codexDetails = view === "projects" || view === "sessions";
+  const botDetails = view === "bots" && (bot !== undefined || state.hasLocalDetails);
   const showDashboard = view === "overview" && data?.dashboard !== undefined && !failed;
   const heading =
-    view === "sessions" ? gt("Sessions") : view === "projects" ? gt("Projects") : gt("Models");
+    view === "sessions" || (view === "bots" && bot !== undefined)
+      ? gt("Sessions")
+      : view === "projects"
+        ? gt("Projects")
+        : view === "bots"
+          ? gt("Bots")
+          : gt("Models");
   const errorText = state.syncError ?? state.error;
 
   return (
@@ -377,7 +389,7 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
           </Button>
         </div>
       </div>
-      {details && (
+      {codexDetails && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {project && (
             <Button
@@ -394,6 +406,25 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
           {gt(
             "Local Codex history from connected devices. Project paths and session names stay out of cloud sync.",
           )}
+        </div>
+      )}
+      {botDetails && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {bot && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => setSelection({ view: "bots", offset: 0 })}
+            >
+              {gt("All bots")}
+            </Button>
+          )}
+          {selection.botName && (
+            <span className="font-medium text-foreground">{selection.botName}</span>
+          )}
+          {bot
+            ? gt("Local OpenClaw and Hermes session history from connected devices.")
+            : gt("Select a bot with local history to inspect its sessions.")}
         </div>
       )}
       {errorText && (
@@ -458,20 +489,53 @@ export function TokenFlowPanel({ state }: { readonly state: UnifiedTokenFlowStat
               }}
             />
           )}
+          {view === "overview" && (data.bots?.length ?? 0) > 0 && (
+            <Breakdown
+              timeZone={data.timeZone}
+              heading={gt("Bots")}
+              rows={data.bots!}
+              total={data.tokens}
+              isSelectable={(row) => row.bot !== undefined}
+              onSelect={(row) => {
+                if (!row.bot) return;
+                if (state.hasLocalDetails) {
+                  setSelection({
+                    view: "bots",
+                    bot: row.bot,
+                    botName: row.name ?? gt("Unknown bot"),
+                    offset: 0,
+                  });
+                } else {
+                  setSelection({ view: "bots", offset: 0 });
+                }
+              }}
+            />
+          )}
           <Breakdown
             timeZone={data.timeZone}
             heading={heading}
             rows={data.rows}
             total={data.tokens}
-            isSelectable={(row) => row.sessionCount !== undefined && row.project !== undefined}
+            isSelectable={(row) =>
+              row.sessionCount !== undefined &&
+              (row.project !== undefined || (view === "bots" && row.bot !== undefined))
+            }
             onSelect={(row) => {
-              if (row.project)
+              if (row.project) {
                 setSelection({
                   view: "sessions",
                   project: row.project,
                   projectName: row.name ?? gt("Unknown project"),
                   offset: 0,
                 });
+              } else if (view === "bots" && row.bot) {
+                setSelection({
+                  view: "bots",
+                  bot: row.bot,
+                  botName: row.name ?? gt("Unknown bot"),
+                  offset: 0,
+                });
+              }
             }}
           />
           {(data.count > TOKEN_FLOW_PAGE_SIZE || offset > 0) && (
@@ -601,7 +665,12 @@ function Breakdown({
           .join(" · ");
         const name =
           row.name ||
-          (row.sessionCount !== undefined ? gt("Unknown project") : gt("Unknown session"));
+          (row.bot !== undefined && row.sessionCount !== undefined
+            ? gt("Unknown bot")
+            : row.sessionCount !== undefined
+              ? gt("Unknown project")
+              : gt("Unknown session"));
+        const key = row.sessionId ?? row.deviceId ?? row.project ?? row.bot ?? index;
         const content = (
           <>
             <div className="min-w-0 text-left">
@@ -626,7 +695,6 @@ function Breakdown({
         );
         const classes =
           "grid w-full grid-cols-[minmax(0,1fr)_5rem_5rem] items-center gap-2 border-b border-border/60 py-2.5 text-right text-sm tabular-nums sm:grid-cols-[minmax(0,1fr)_6rem_6rem_6rem]";
-        const key = row.sessionId ?? row.deviceId ?? row.project ?? index;
         return (
           <Tooltip key={key}>
             <TooltipTrigger

@@ -25,10 +25,12 @@ export {
 } from "./tokenFlowDevices.ts";
 
 export type TokenFlowAction = TokenFlowLocalCommand["action"];
-export type TokenFlowViewKind = "overview" | "projects" | "sessions";
+export type TokenFlowViewKind = "overview" | "bots" | "projects" | "sessions";
 export type TokenFlowSelection = {
   readonly view: TokenFlowViewKind;
   readonly offset: number;
+  readonly bot?: string;
+  readonly botName?: string;
   readonly project?: string;
   readonly projectName?: string;
 };
@@ -103,10 +105,11 @@ export function isTokenFlowVerificationUrl(value: string) {
   }
 }
 
-export function tokenFlowViews(details: boolean, resolve: MFunctionType = mFallback) {
+export function tokenFlowViews(details: boolean, resolve: MFunctionType = mFallback, bots = false) {
   const options: { value: TokenFlowViewKind; label: string }[] = [
     { value: "overview", label: resolve(msg("Overview")) },
   ];
+  if (bots) options.push({ value: "bots", label: resolve(msg("Bots")) });
   if (details)
     options.push(
       { value: "projects", label: resolve(msg("Projects")) },
@@ -479,6 +482,45 @@ function mergeTokenFlowOverviewReports(
     .sort(byUsage)
     .slice(0, TOKEN_FLOW_PAGE_SIZE);
 
+  const botGroups = new Map<
+    string,
+    {
+      bot?: string;
+      agent?: string;
+      name: string | null;
+      detail: string | null;
+      rows: Figures[];
+    }
+  >();
+  for (const report of normalized) {
+    for (const row of report.bots ?? []) {
+      const key = row.bot ?? `${row.agent ?? ""}\0${row.name ?? ""}`;
+      const existing = botGroups.get(key);
+      if (existing) {
+        if (!existing.name && row.name) existing.name = row.name;
+        if (row.detail && (!existing.detail || row.detail.length > existing.detail.length)) {
+          existing.detail = row.detail;
+        }
+        existing.rows.push(row);
+      } else {
+        botGroups.set(key, {
+          ...(row.bot ? { bot: row.bot } : {}),
+          ...(row.agent ? { agent: row.agent } : {}),
+          name: row.name,
+          detail: row.detail,
+          rows: [row],
+        });
+      }
+    }
+  }
+  const mergedBots: TokenFlowRow[] = Array.from(botGroups.values(), (group) => ({
+    ...(group.bot ? { bot: group.bot } : {}),
+    ...(group.agent ? { agent: group.agent } : {}),
+    name: group.name,
+    detail: group.detail,
+    ...sumFigures(group.rows),
+  })).sort(byUsage);
+
   const dateMap = new Map<string, { tokens: number; micro: number }>();
   const addDate = (date: string, tokens: number, cost: number) => {
     const existing = dateMap.get(date);
@@ -542,6 +584,7 @@ function mergeTokenFlowOverviewReports(
     rows: mergedModels.slice(offset, offset + TOKEN_FLOW_PAGE_SIZE),
     count: Math.max(mergedModels.length, ...normalized.map((r) => r.count)),
     devices: mergedDevices,
+    ...(mergedBots.length > 0 ? { bots: mergedBots } : {}),
     trend,
     timeZone: primary.timeZone,
     updatedAt,
@@ -890,7 +933,82 @@ export function planTokenFlowViewRequests(params: {
       )
     : active.filter((e) => e.canReadLocalDetails);
 
-  if (selection.view === "projects" || selection.view === "sessions") {
+  const appendOverviewRequests = (offset: number) => {
+    if (selectedDevice) {
+      if (selectedDevice.cloudDeviceId && selectedDevice.hostEnvironmentId) {
+        requests.push({
+          environmentId: selectedDevice.hostEnvironmentId,
+          input: {
+            view: "cloud",
+            days,
+            offset,
+            deviceId: selectedDevice.cloudDeviceId,
+          },
+        });
+      } else if (selectedDevice.localEnvironmentId) {
+        const target = active.find((e) => e.environmentId === selectedDevice.localEnvironmentId);
+        if (target) {
+          requests.push({
+            environmentId: target.environmentId,
+            input: { view: "local", days, offset },
+          });
+        }
+      }
+      return;
+    }
+    const totalSources = cloudAccounts.length + unlinkedLocalEntries.length;
+    const multi = totalSources > 1;
+    const limit = multi ? Math.min(500, offset + TOKEN_FLOW_PAGE_SIZE) : undefined;
+    for (const account of cloudAccounts) {
+      requests.push({
+        environmentId: account.hostEnvironmentId,
+        input: {
+          view: "cloud",
+          days,
+          offset: multi ? 0 : offset,
+          ...(limit !== undefined ? { limit } : {}),
+        },
+      });
+    }
+    for (const entry of unlinkedLocalEntries) {
+      requests.push({
+        environmentId: entry.environmentId,
+        input: {
+          view: "local",
+          days,
+          offset: multi ? 0 : offset,
+          ...(limit !== undefined ? { limit } : {}),
+        },
+      });
+    }
+  };
+
+  if (selection.view === "bots") {
+    if (selection.bot !== undefined) {
+      const multi = localDetailEntries.length > 1;
+      const limit = multi ? Math.min(500, selection.offset + TOKEN_FLOW_PAGE_SIZE) : undefined;
+      for (const entry of localDetailEntries) {
+        requests.push({
+          environmentId: entry.environmentId,
+          input: {
+            view: "botSessions",
+            days,
+            offset: multi ? 0 : selection.offset,
+            bot: selection.bot,
+            ...(limit !== undefined ? { limit } : {}),
+          },
+        });
+      }
+    } else {
+      appendOverviewRequests(0);
+      for (const entry of localDetailEntries) {
+        requests.push({
+          environmentId: entry.environmentId,
+          input: { view: "bots", days, offset: 0, limit: 500 },
+        });
+      }
+    }
+  } else if (selection.view === "projects" || selection.view === "sessions") {
     if (selection.view === "sessions" && selection.project !== undefined) {
       const parsed = parseTokenFlowProject(selection.project);
       const target = parsed
@@ -922,52 +1040,8 @@ export function planTokenFlowViewRequests(params: {
         });
       }
     }
-  } else if (selectedDevice) {
-    if (selectedDevice.cloudDeviceId && selectedDevice.hostEnvironmentId) {
-      requests.push({
-        environmentId: selectedDevice.hostEnvironmentId,
-        input: {
-          view: "cloud",
-          days,
-          offset: selection.offset,
-          deviceId: selectedDevice.cloudDeviceId,
-        },
-      });
-    } else if (selectedDevice.localEnvironmentId) {
-      const target = active.find((e) => e.environmentId === selectedDevice.localEnvironmentId);
-      if (target) {
-        requests.push({
-          environmentId: target.environmentId,
-          input: { view: "local", days, offset: selection.offset },
-        });
-      }
-    }
   } else {
-    const totalSources = cloudAccounts.length + unlinkedLocalEntries.length;
-    const multi = totalSources > 1;
-    const limit = multi ? Math.min(500, selection.offset + TOKEN_FLOW_PAGE_SIZE) : undefined;
-    for (const account of cloudAccounts) {
-      requests.push({
-        environmentId: account.hostEnvironmentId,
-        input: {
-          view: "cloud",
-          days,
-          offset: multi ? 0 : selection.offset,
-          ...(limit !== undefined ? { limit } : {}),
-        },
-      });
-    }
-    for (const entry of unlinkedLocalEntries) {
-      requests.push({
-        environmentId: entry.environmentId,
-        input: {
-          view: "local",
-          days,
-          offset: multi ? 0 : selection.offset,
-          ...(limit !== undefined ? { limit } : {}),
-        },
-      });
-    }
+    appendOverviewRequests(selection.offset);
   }
 
   return {
@@ -985,8 +1059,104 @@ function sameRequest(a: TokenFlowReportInput, b: TokenFlowReportInput) {
     a.offset === b.offset &&
     a.limit === b.limit &&
     a.project === b.project &&
+    a.bot === b.bot &&
     a.deviceId === b.deviceId
   );
+}
+
+function mergeTokenFlowBotsReports(
+  overview: TokenFlowReport | null,
+  localReports: readonly TokenFlowReport[],
+  offset: number,
+): TokenFlowReport | null {
+  if (!overview && localReports.length === 0) return null;
+  const localByBot = new Map<
+    string,
+    {
+      row: TokenFlowRow;
+      rows: Figures[];
+      sessionCount: number;
+      lastUsedAt?: string;
+    }
+  >();
+  for (const report of localReports) {
+    for (const row of report.rows) {
+      const key = row.bot ?? `${row.agent ?? ""}\0${row.name ?? ""}`;
+      const existing = localByBot.get(key);
+      if (existing) {
+        existing.rows.push(row);
+        existing.sessionCount += row.sessionCount ?? 0;
+        if (row.lastUsedAt && (!existing.lastUsedAt || row.lastUsedAt > existing.lastUsedAt)) {
+          existing.lastUsedAt = row.lastUsedAt;
+        }
+      } else {
+        localByBot.set(key, {
+          row,
+          rows: [row],
+          sessionCount: row.sessionCount ?? 0,
+          ...(row.lastUsedAt ? { lastUsedAt: row.lastUsedAt } : {}),
+        });
+      }
+    }
+  }
+
+  const combined = new Map<string, TokenFlowRow>();
+  for (const row of overview?.bots ?? []) {
+    const key = row.bot ?? `${row.agent ?? ""}\0${row.name ?? ""}`;
+    const local = localByBot.get(key);
+    if (local) {
+      const localTotals = sumFigures(local.rows);
+      const fresherLocal = localTotals.tokens > row.tokens ? localTotals : row;
+      combined.set(key, {
+        ...row,
+        ...fresherLocal,
+        name: row.name || local.row.name,
+        detail:
+          local.row.detail && (!row.detail || local.row.detail.length > row.detail.length)
+            ? local.row.detail
+            : row.detail,
+        ...(local.sessionCount > 0 ? { sessionCount: local.sessionCount } : {}),
+        ...(local.lastUsedAt ? { lastUsedAt: local.lastUsedAt } : {}),
+      });
+      localByBot.delete(key);
+    } else {
+      combined.set(key, row);
+    }
+  }
+
+  for (const [key, local] of localByBot) {
+    combined.set(key, {
+      ...local.row,
+      ...sumFigures(local.rows),
+      ...(local.sessionCount > 0 ? { sessionCount: local.sessionCount } : {}),
+      ...(local.lastUsedAt ? { lastUsedAt: local.lastUsedAt } : {}),
+    });
+  }
+
+  const allBots = [...combined.values()].sort(byUsage);
+  const totals = sumFigures(allBots);
+  const fallbackTimeZone = overview?.timeZone ?? localReports[0]?.timeZone ?? "UTC";
+  const allUpdated = [
+    ...(overview ? [overview.updatedAt] : []),
+    ...localReports.map((r) => r.updatedAt),
+  ];
+  const updatedAt = allUpdated.reduce(
+    (latest, ts) => (ts > latest ? ts : latest),
+    allUpdated[0] ?? "",
+  );
+
+  return {
+    ...totals,
+    rows: allBots.slice(offset, offset + TOKEN_FLOW_PAGE_SIZE),
+    count: allBots.length,
+    devices: [],
+    bots: allBots,
+    trend: [],
+    timeZone: fallbackTimeZone,
+    updatedAt,
+    stale: Boolean(overview?.stale || localReports.some((r) => r.stale)),
+    skippedLogs: localReports.reduce((sum, r) => sum + r.skippedLogs, 0),
+  };
 }
 
 export function resolveUnifiedTokenFlow(params: {
@@ -1015,7 +1185,47 @@ export function resolveUnifiedTokenFlow(params: {
 
   const matched = requests.map((req) => ({ req, entry: findReport(req) }));
   let report: TokenFlowReport | null = null;
-  if (selection.view === "projects" || selection.view === "sessions") {
+  if (selection.view === "bots") {
+    if (selection.bot !== undefined) {
+      const ready = matched.flatMap(({ req, entry }) => {
+        if (!entry?.data) return [];
+        const env = byId.get(req.environmentId);
+        return [
+          {
+            environmentId: req.environmentId,
+            label: env?.status?.deviceName || env?.label || req.environmentId,
+            report: entry.data,
+          },
+        ];
+      });
+      report = mergeTokenFlowDetailReports(
+        ready,
+        "sessions",
+        selection.offset,
+        localDetailEntries.length > 1,
+      );
+    } else {
+      const overviewReady = matched
+        .filter(({ req }) => req.input.view === "cloud" || req.input.view === "local")
+        .flatMap(({ req, entry }) => {
+          if (!entry?.data) return [];
+          const env = byId.get(req.environmentId);
+          return [
+            {
+              report: entry.data,
+              deviceLabel: env?.status?.deviceName || env?.label || req.environmentId,
+              localKey: `local:${req.environmentId}`,
+              isLocal: req.input.view === "local",
+            },
+          ];
+        });
+      const localBotReports = matched
+        .filter(({ req }) => req.input.view === "bots")
+        .flatMap(({ entry }) => (entry?.data ? [entry.data] : []));
+      const overviewReport = mergeTokenFlowOverviewReports(overviewReady, 0, days);
+      report = mergeTokenFlowBotsReports(overviewReport, localBotReports, selection.offset);
+    }
+  } else if (selection.view === "projects" || selection.view === "sessions") {
     const ready = matched.flatMap(({ req, entry }) => {
       if (!entry?.data) return [];
       const env = byId.get(req.environmentId);
@@ -1049,20 +1259,35 @@ export function resolveUnifiedTokenFlow(params: {
     report = mergeTokenFlowOverviewReports(ready, selection.offset, days);
   }
 
+  const hasBots =
+    selection.view === "bots" ||
+    (report?.bots?.length ?? 0) > 0 ||
+    baseReports.some((r) => (r.data?.bots?.length ?? 0) > 0) ||
+    viewReports.some((r) => (r.data?.bots?.length ?? 0) > 0);
+
   const statusesPending =
     active.length === 0 &&
     entries.some((e) => e.isConnected && e.canReadDiagnostics && e.supported && e.statusPending);
   const basePending = baseReports.some((r) => r.isPending && r.data === null);
-  const viewPending = matched.some(({ entry }) => !entry || (entry.isPending && !entry.data));
+  const overviewMatched =
+    selection.view === "bots" && selection.bot === undefined
+      ? matched.filter(({ req }) => req.input.view === "cloud" || req.input.view === "local")
+      : matched;
+  const viewPending = overviewMatched.some(
+    ({ entry }) => !entry || (entry.isPending && !entry.data),
+  );
   const initialLocalScan =
     active.length > 0 &&
     active.every((e) => e.status?.account === "local" && e.status.running && !e.status.scannedAt);
   const isPending =
     report === null &&
-    (statusesPending || basePending || (requests.length > 0 && viewPending) || initialLocalScan);
+    (statusesPending ||
+      basePending ||
+      (overviewMatched.length > 0 && viewPending) ||
+      initialLocalScan);
 
   const reportError =
-    matched.find(({ entry }) => entry?.error !== null)?.entry?.error ??
+    overviewMatched.find(({ entry }) => entry?.error !== null)?.entry?.error ??
     (active.some((e) => e.status?.account !== "local")
       ? (baseReports.find((r) => r.error !== null)?.error ?? null)
       : null);
@@ -1134,6 +1359,7 @@ export function resolveUnifiedTokenFlow(params: {
     deviceOptions,
     selectedDevice,
     hasLocalDetails: localDetailEntries.length > 0,
+    hasBots,
     requests,
     report,
     isPending,
