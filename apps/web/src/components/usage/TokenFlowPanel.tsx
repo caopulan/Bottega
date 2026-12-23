@@ -9,6 +9,7 @@ import {
   type TokenFlowReportInput,
   type TokenFlowRow,
 } from "@renaissancemind/contracts";
+import { selectProjectGroupingSettings } from "@renaissancemind/client-runtime/state/project-grouping";
 import {
   planTokenFlowPrimaryRequests,
   planTokenFlowSecondaryRequests,
@@ -30,8 +31,9 @@ import {
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useProjects } from "../../state/entities";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -66,6 +68,8 @@ export function useUnifiedTokenFlow({
   readonly initialMachine?: EnvironmentId | undefined;
 }) {
   const m = useMessages();
+  const projects = useProjects();
+  const projectGrouping = useClientSettings(selectProjectGroupingSettings);
   const filesEnvironments = useEnvironmentsWithScope(environments, AuthFilesystemReadScope);
   const threadsEnvironments = useEnvironmentsWithScope(environments, AuthOrchestrationReadScope);
   const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(() =>
@@ -142,6 +146,8 @@ export function useUnifiedTokenFlow({
         selectedDeviceKey,
         initialMachine,
         baseReports,
+        projects,
+        projectGrouping,
         resolve: m,
       })
     : null;
@@ -164,6 +170,8 @@ export function useUnifiedTokenFlow({
     initialMachine,
     baseReports,
     viewReports,
+    projects,
+    projectGrouping,
     resolve: m,
   });
 

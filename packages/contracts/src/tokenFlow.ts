@@ -98,6 +98,8 @@ const TokenFlowRow = Schema.Struct({
   bot: Schema.optionalKey(Schema.String),
   deviceId: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
+  projectId: Schema.optionalKey(Schema.String),
+  repositoryKey: Schema.optionalKey(Schema.String),
   sessionCount: Schema.optionalKey(NonNegativeInt),
   sessionId: Schema.optionalKey(Schema.String),
   lastUsedAt: Schema.optionalKey(Schema.String),

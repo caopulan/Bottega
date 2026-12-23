@@ -116,11 +116,14 @@ uses Token Flow’s own sources and prices, which can differ from the other Usag
 cloud-synced devices and local environments. When a device with local history is connected to
 Bottega, select a bot to inspect its sessions.
 
-**Projects** and **Sessions** cover local Codex history across your connected devices (or on the
-currently filtered device). Choose a project to see just its sessions. Bottega matches Codex session
-IDs to threads first, then checks the nearest enclosing project folder. A child session outside a
-project folder can inherit its parent thread’s project. Unmatched folders stay separate. Project
-paths and session names stay out of Token Flow cloud sync.
+**Projects** and **Sessions** cover local coding history (including Codex, Claude Code, Antigravity,
+OpenCode, Pi, Gemini CLI, and other local agents) across your connected devices, or on the currently
+filtered device. Bottega matches session IDs to threads across all providers first, then checks the
+nearest enclosing project folder, and lets child sessions outside a project folder inherit their
+parent thread’s project. Checkouts of the same Git repository or synced folder across connected
+devices are combined into one project according to your project grouping settings; choose a project
+to inspect its sessions across those devices. Project paths and session names stay out of Token Flow
+cloud sync.
 
 For individual sign-in, enable the CLI, choose **Connect this device only**, approve the device
 in your browser and choose **Check approval**. Device sign-in keeps the Token Flow name in sync with the Bottega environment

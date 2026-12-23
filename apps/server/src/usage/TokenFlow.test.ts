@@ -16,6 +16,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as Settings from "../serverSettings.ts";
 import * as TokenFlow from "./TokenFlow.ts";
 import * as TokenFlowCli from "./TokenFlowCli.ts";
@@ -860,6 +861,132 @@ describe("Token Flow lifecycle", () => {
         Effect.provide(
           TokenFlowReports.layer.pipe(
             Layer.provide(cli),
+            Layer.provideMerge(Sqlite.layerMemory),
+            Layer.provide(runtime),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "links multi-harness sessions across non-Codex Bottega drivers and attaches canonical repository keys",
+    () => {
+      const seenParams: Record<string, unknown>[] = [];
+      const cli = cliLayer({
+        invoke: (action, params) =>
+          Effect.sync(() => {
+            assert.equal(action, "session-usage");
+            seenParams.push(params ?? {});
+            return {
+              agent: "all",
+              scannedAt: at,
+              skippedLogs: 0,
+              sessions: [
+                {
+                  ...session,
+                  agent: "claude",
+                  sessionId: "claude-native-1",
+                  projectPath: "/tmp/worktree-claude",
+                  title: "Raw Claude title",
+                  models: ["claude-sonnet-4-6"],
+                  totalTokens: 1500,
+                },
+                {
+                  ...session,
+                  agent: "antigravity",
+                  sessionId: "agy-native-1",
+                  projectPath: null,
+                  title: null,
+                  models: ["gemini-4-carbon"],
+                  totalTokens: 2500,
+                },
+                {
+                  ...session,
+                  agent: "pi",
+                  sessionId: "pi-unregistered-1",
+                  projectPath: "/work/unregistered-clone",
+                  title: "Pi standalone task",
+                  models: ["claude-sonnet-4-6"],
+                  totalTokens: 900,
+                },
+              ],
+            };
+          }),
+      });
+      const repoResolver = Layer.succeed(
+        RepositoryIdentityResolver.RepositoryIdentityResolver,
+        RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+          resolve: (cwd) =>
+            Effect.succeed(
+              cwd === "/work/repo" || cwd === "/work/unregistered-clone"
+                ? {
+                    canonicalKey: "github.com/org/shared-repo",
+                    locator: {
+                      source: "git-remote",
+                      remoteName: "origin",
+                      remoteUrl: "https://github.com/org/shared-repo.git",
+                    },
+                  }
+                : null,
+            ),
+        }),
+      );
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES ('repo','Shared Repo','/work/repo','[]',${at},${at})`;
+        yield* sql`INSERT INTO orchestration_v2_projection_threads
+        (thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+        VALUES
+          ('t-claude','repo','Claude feature thread','claude','auto','default',${at},${at},'{}'),
+          ('t-agy','repo','Antigravity refactor thread','antigravity','auto','default',${at},${at},'{}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_provider_threads
+        (provider_thread_id,thread_id,provider,driver,status,updated_at,payload_json)
+        VALUES
+          ('pt-claude','t-claude','claude','claude','idle',${at},'{"nativeThreadRef":{"nativeId":"claude-native-1"}}'),
+          ('pt-agy','t-agy','antigravity','antigravity','idle',${at},'{"nativeThreadRef":{"nativeId":"agy-native-1"}}')`;
+
+        const reports = yield* TokenFlowReports.TokenFlowReports;
+        const projects = yield* reports.read({ view: "projects", days: 30, offset: 0 });
+        assert.equal(seenParams[0]?.allAgents, true);
+        assert.deepEqual(
+          projects.rows.map((r) => [
+            r.name,
+            r.projectId,
+            r.repositoryKey,
+            r.sessionCount,
+            r.tokens,
+          ]),
+          [
+            ["Shared Repo", "repo", "github.com/org/shared-repo", 2, 4000],
+            ["unregistered-clone", undefined, "github.com/org/shared-repo", 1, 900],
+          ],
+        );
+
+        const repoSessions = yield* reports.read({
+          view: "sessions",
+          days: 30,
+          offset: 0,
+          project: "id:repo",
+        });
+        assert.deepEqual(
+          repoSessions.rows.map((r) => [r.agent, r.name, r.detail, r.tokens]),
+          [
+            [
+              "antigravity",
+              "Antigravity refactor thread",
+              "Shared Repo · Antigravity · gemini-4-carbon",
+              2500,
+            ],
+            ["claude", "Claude feature thread", "Shared Repo · Claude · claude-sonnet-4-6", 1500],
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          TokenFlowReports.layer.pipe(
+            Layer.provide(cli),
+            Layer.provide(repoResolver),
             Layer.provideMerge(Sqlite.layerMemory),
             Layer.provide(runtime),
           ),

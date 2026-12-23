@@ -1,4 +1,5 @@
 import {
+  repositoryGroupingKeyOf,
   TOKEN_FLOW_PAGE_SIZE,
   TokenFlowError,
   type TokenFlowAccountDevice,
@@ -17,6 +18,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as TokenFlowCli from "./TokenFlowCli.ts";
 
 const encodeIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -78,11 +80,12 @@ const Hourly = Schema.Struct({
   ),
 });
 const Sessions = Schema.Struct({
-  agent: Schema.Literal("codex"),
+  agent: Schema.optionalKey(Schema.String),
   scannedAt: Schema.String,
   skippedLogs: Schema.Number,
   sessions: Schema.Array(
     Schema.Struct({
+      agent: Schema.optionalKey(Schema.String),
       sessionId: Schema.NullOr(Schema.String),
       projectPath: Schema.NullOr(Schema.String),
       parentSessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -140,6 +143,36 @@ function botAgentLabel(agent: string) {
   if (agent === "openclaw") return "OpenClaw";
   if (agent === "hermes") return "Hermes";
   return agent;
+}
+
+const CODING_AGENT_LABELS: Record<string, string> = {
+  amp: "Amp",
+  antigravity: "Antigravity",
+  claude: "Claude",
+  cline: "Cline",
+  codebuff: "Codebuff",
+  codex: "Codex",
+  copilot: "Copilot",
+  cursor: "Cursor",
+  droid: "Droid",
+  dsh: "DSH",
+  fx: "fx",
+  gemini: "Gemini",
+  goose: "Goose",
+  grok: "Grok",
+  kilo: "Kilo",
+  kimi: "Kimi",
+  kiro: "Kiro",
+  muse: "Muse",
+  opencode: "OpenCode",
+  pi: "Pi",
+  qwen: "Qwen",
+  zcode: "ZCode",
+};
+
+function codingAgentLabel(agent: string | null | undefined) {
+  if (!agent) return null;
+  return CODING_AGENT_LABELS[agent] ?? agent;
 }
 
 function botDetailLabel(
@@ -309,6 +342,9 @@ const make = Effect.gen(function* () {
   const cli = yield* TokenFlowCli.TokenFlowCli;
   const sql = yield* SqlClient.SqlClient;
   const path = yield* Path.Path;
+  const repositoryIdentities = yield* Effect.serviceOption(
+    RepositoryIdentityResolver.RepositoryIdentityResolver,
+  );
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const dateFormat = new Intl.DateTimeFormat("sv-SE", {
     timeZone,
@@ -341,17 +377,22 @@ const make = Effect.gen(function* () {
 
   const sessions = Effect.fn("TokenFlowReports.sessions")(function* (from: string, to: string) {
     const data = yield* cli
-      .invoke("session-usage", { from, to, timeZone })
+      .invoke("session-usage", { from, to, timeZone, allAgents: true })
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Sessions)));
     const ids = data.sessions.flatMap((row) =>
       [row.sessionId, row.parentSessionId].filter((id) => typeof id === "string"),
     );
-    const links = yield* sql<{ native_id: string; title: string; project_id: string | null }>`
+    const links = yield* sql<{
+      native_id: string;
+      driver: string | null;
+      title: string;
+      project_id: string | null;
+    }>`
       SELECT json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS native_id,
-             MIN(t.title) AS title, MIN(t.project_id) AS project_id
+             MIN(p.driver) AS driver, MIN(t.title) AS title, MIN(t.project_id) AS project_id
       FROM orchestration_v2_projection_provider_threads AS p
       JOIN orchestration_v2_projection_threads AS t ON t.thread_id = p.thread_id
-      WHERE p.driver = 'codex' AND t.deleted_at IS NULL
+      WHERE t.deleted_at IS NULL
         AND json_extract(p.payload_json, '$.nativeThreadRef.nativeId') IN (SELECT value FROM json_each(${yield* encodeIds(ids)}))
       GROUP BY native_id HAVING COUNT(DISTINCT t.thread_id) = 1
     `.pipe(NodeSqliteClient.readOnly);
@@ -361,9 +402,19 @@ const make = Effect.gen(function* () {
     const linked = new Map(links.map((row) => [row.native_id, row]));
     const byId = new Map(projects.map((row) => [row.project_id, row]));
     const byRoot = new Map(projects.map((row) => [path.normalize(row.workspace_root), row]));
+    const showAgentLabel =
+      data.agent !== undefined && data.agent !== "codex"
+        ? true
+        : data.sessions.some((row) => row.agent !== undefined);
     const groups = new Map<
       string,
-      { name: string | null; detail: string | null; rows: TokenFlowRow[] }
+      {
+        projectId?: string;
+        workspaceDir: string | null;
+        name: string | null;
+        detail: string | null;
+        rows: TokenFlowRow[];
+      }
     >();
     const rows: TokenFlowRow[] = [];
     for (const item of data.sessions) {
@@ -385,15 +436,21 @@ const make = Effect.gen(function* () {
         if (parent?.project_id) project = byId.get(parent.project_id);
       }
       const key = project ? "id:" + project.project_id : "path:" + (cwd ?? "");
+      const workspaceDir = project ? path.normalize(project.workspace_root) : cwd;
       const group = groups.get(key) ?? {
+        ...(project ? { projectId: project.project_id } : {}),
+        workspaceDir,
         name: project?.title ?? (cwd ? path.basename(cwd) || cwd : null),
         detail: project?.workspace_root ?? cwd,
         rows: [],
       };
+      const effectiveAgent = item.agent ?? thread?.driver ?? undefined;
+      const agentTag = showAgentLabel ? codingAgentLabel(effectiveAgent) : null;
       const row: TokenFlowRow = {
+        ...(effectiveAgent ? { agent: effectiveAgent } : {}),
         project: key,
         name: thread?.title || item.title || item.sessionId,
-        detail: [group.name, ...item.models].filter(Boolean).join(" · ").slice(0, 512),
+        detail: [group.name, agentTag, ...item.models].filter(Boolean).join(" · ").slice(0, 512),
         ...(item.sessionId ? { sessionId: item.sessionId } : {}),
         lastUsedAt: item.lastUsedAt,
         tokens: item.totalTokens,
@@ -406,16 +463,42 @@ const make = Effect.gen(function* () {
       groups.set(key, group);
       rows.push(row);
     }
+    const repositoryByKey = new Map<string, string>();
+    if (Option.isSome(repositoryIdentities)) {
+      const resolver = repositoryIdentities.value;
+      const resolved = yield* Effect.forEach(
+        Array.from(groups, ([key, group]) => [key, group.workspaceDir] as const).filter(
+          (entry): entry is readonly [string, string] => entry[1] !== null,
+        ),
+        ([key, dir]) =>
+          resolver
+            .resolve(dir)
+            .pipe(
+              Effect.map(
+                (identity) => [key, identity ? repositoryGroupingKeyOf(identity) : null] as const,
+              ),
+            ),
+        { concurrency: 4 },
+      );
+      for (const [key, repoKey] of resolved) {
+        if (repoKey) repositoryByKey.set(key, repoKey);
+      }
+    }
     return {
       ...sum(rows),
       rows: rows.sort(byUsage),
-      projects: Array.from(groups, ([project, group]) => ({
-        ...sum(group.rows),
-        project,
-        name: group.name,
-        detail: group.detail,
-        sessionCount: group.rows.length,
-      })).sort(byUsage),
+      projects: Array.from(groups, ([project, group]) => {
+        const repositoryKey = repositoryByKey.get(project);
+        return {
+          ...sum(group.rows),
+          project,
+          ...(group.projectId ? { projectId: group.projectId } : {}),
+          ...(repositoryKey ? { repositoryKey } : {}),
+          name: group.name,
+          detail: group.detail,
+          sessionCount: group.rows.length,
+        };
+      }).sort(byUsage),
       trend: [],
       devices: [],
       timeZone,

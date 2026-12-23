@@ -29,6 +29,8 @@ import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { useProjects } from "../../state/entities";
+import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -51,6 +53,8 @@ export function useUnifiedTokenFlow({
   readonly initialMachine?: EnvironmentId | undefined;
 }) {
   const m = useMessages();
+  const projects = useProjects();
+  const projectGrouping = useMobileProjectGroupingSettings();
   const diagnosticsEnvironments = useEnvironmentsWithScope(environments, AuthDiagnosticsReadScope);
   const filesEnvironments = useEnvironmentsWithScope(environments, AuthFilesystemReadScope);
   const threadsEnvironments = useEnvironmentsWithScope(environments, AuthOrchestrationReadScope);
@@ -157,10 +161,23 @@ export function useUnifiedTokenFlow({
             selectedDeviceKey,
             initialMachine,
             baseReports,
+            projects,
+            projectGrouping,
             resolve: m,
           })
         : null,
-    [baseReports, days, enabled, entries, initialMachine, m, selectedDeviceKey, selection],
+    [
+      baseReports,
+      days,
+      enabled,
+      entries,
+      initialMachine,
+      m,
+      projectGrouping,
+      projects,
+      selectedDeviceKey,
+      selection,
+    ],
   );
   const rawViewReports = useAtomValue(
     serverEnvironment.tokenFlowReports(JSON.stringify(viewPlan?.requests ?? [])),
@@ -187,9 +204,22 @@ export function useUnifiedTokenFlow({
         initialMachine,
         baseReports,
         viewReports,
+        projects,
+        projectGrouping,
         resolve: m,
       }),
-    [baseReports, days, entries, initialMachine, m, selectedDeviceKey, selection, viewReports],
+    [
+      baseReports,
+      days,
+      entries,
+      initialMachine,
+      m,
+      projectGrouping,
+      projects,
+      selectedDeviceKey,
+      selection,
+      viewReports,
+    ],
   );
 
   if (

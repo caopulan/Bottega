@@ -1,4 +1,5 @@
 import {
+  repositoryGroupingKeyOf,
   TOKEN_FLOW_PAGE_SIZE,
   TokenFlowError,
   type EnvironmentId,
@@ -14,6 +15,12 @@ import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import { withI18nMessage } from "../errors/translatable.ts";
+import type { EnvironmentProject } from "./models.ts";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  type ProjectGroupingSettings,
+} from "./projectGrouping.ts";
+import { normalizeProjectPathForComparison } from "./projects.ts";
 
 export {
   tokenFlowDeviceKey,
@@ -593,18 +600,205 @@ function mergeTokenFlowOverviewReports(
   };
 }
 
-function qualifyTokenFlowProject(environmentId: EnvironmentId, project: string): string {
-  return `${environmentId}\0${project}`;
+export type TokenFlowProjectEntry = Pick<
+  EnvironmentProject,
+  | "environmentId"
+  | "id"
+  | "title"
+  | "hasCustomTitle"
+  | "workspaceRoot"
+  | "repositoryIdentity"
+  | "syncIdentity"
+  | "isScratch"
+>;
+
+const DEFAULT_TOKEN_FLOW_PROJECT_GROUPING: ProjectGroupingSettings = {
+  sidebarProjectGroupingMode: "repository",
+  sidebarProjectGroupingOverrides: {},
+  sidebarExternalSyncOverrides: {},
+};
+
+interface TokenFlowProjectTarget {
+  readonly environmentId: EnvironmentId;
+  readonly project: string;
 }
 
-function parseTokenFlowProject(
-  qualified: string,
-): { readonly environmentId: EnvironmentId; readonly project: string } | null {
-  const split = qualified.indexOf("\0");
-  if (split <= 0) return null;
+function encodeTokenFlowProjectTargets(targets: readonly TokenFlowProjectTarget[]): string {
+  return targets.map((target) => `${target.environmentId}\0${target.project}`).join("\n");
+}
+
+function parseTokenFlowProjectTargets(encoded: string): readonly TokenFlowProjectTarget[] {
+  return encoded.split("\n").flatMap((part) => {
+    const split = part.indexOf("\0");
+    if (split <= 0) return [];
+    return [
+      {
+        environmentId: part.slice(0, split) as EnvironmentId,
+        project: part.slice(split + 1),
+      },
+    ];
+  });
+}
+
+function matchEnvironmentProject(
+  projects: readonly TokenFlowProjectEntry[] | undefined,
+  environmentId: EnvironmentId,
+  row: TokenFlowRow,
+): TokenFlowProjectEntry | undefined {
+  if (!projects || projects.length === 0) return undefined;
+  const rawProjectId =
+    row.projectId ?? (row.project?.startsWith("id:") ? row.project.slice(3) : undefined);
+  if (rawProjectId) {
+    const byId = projects.find(
+      (project) => project.environmentId === environmentId && project.id === rawProjectId,
+    );
+    if (byId) return byId;
+  }
+  const candidatePath =
+    row.detail ?? (row.project?.startsWith("path:") ? row.project.slice(5) : null);
+  const normalizedPath = candidatePath ? normalizeProjectPathForComparison(candidatePath) : "";
+  if (!normalizedPath) return undefined;
+  return projects.find(
+    (project) =>
+      project.environmentId === environmentId &&
+      normalizeProjectPathForComparison(project.workspaceRoot) === normalizedPath,
+  );
+}
+
+function mergeTokenFlowProjectReports(
+  sources: readonly {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly report: TokenFlowReport;
+  }[],
+  offset: number,
+  showEnvironmentLabel: boolean,
+  projects?: readonly TokenFlowProjectEntry[],
+  projectGrouping?: ProjectGroupingSettings,
+): TokenFlowReport | null {
+  if (sources.length === 0) return null;
+  const grouping = projectGrouping ?? DEFAULT_TOKEN_FLOW_PROJECT_GROUPING;
+  const groups = new Map<
+    string,
+    {
+      name: string | null;
+      hasCustomTitle: boolean;
+      primaryDetail: string | null;
+      repositoryKey?: string;
+      labels: string[];
+      labelSet: Set<string>;
+      targets: TokenFlowProjectTarget[];
+      targetKeys: Set<string>;
+      rows: Figures[];
+      sessionCount: number;
+    }
+  >();
+
+  for (const source of sources) {
+    for (const row of source.report.rows) {
+      const isUnknown = row.project === "path:" || (!row.name && !row.detail);
+      const matchedProject = isUnknown
+        ? undefined
+        : matchEnvironmentProject(projects, source.environmentId, row);
+      const repoKey =
+        row.repositoryKey ??
+        (matchedProject?.repositoryIdentity
+          ? repositoryGroupingKeyOf(matchedProject.repositoryIdentity)
+          : undefined);
+
+      let logicalKey: string;
+      if (isUnknown) {
+        logicalKey = `\0unknown:${source.environmentId}`;
+      } else if (matchedProject) {
+        logicalKey = deriveLogicalProjectKeyFromSettings(matchedProject, grouping);
+      } else if (grouping.sidebarProjectGroupingMode !== "separate" && repoKey) {
+        logicalKey = repoKey;
+      } else {
+        logicalKey = `${source.environmentId}\0${row.project ?? row.name ?? ""}`;
+      }
+
+      const preferredTitle = matchedProject?.title ?? row.name;
+      const customTitle = matchedProject?.hasCustomTitle === true;
+      const target =
+        row.project !== undefined
+          ? { environmentId: source.environmentId, project: row.project }
+          : null;
+      const targetKey = target ? `${target.environmentId}\0${target.project}` : null;
+
+      const existing = groups.get(logicalKey);
+      if (existing) {
+        existing.rows.push(row);
+        existing.sessionCount += row.sessionCount ?? 0;
+        if (customTitle && preferredTitle && !existing.hasCustomTitle) {
+          existing.name = preferredTitle;
+          existing.hasCustomTitle = true;
+        } else if (!existing.name && preferredTitle) {
+          existing.name = preferredTitle;
+        }
+        if (!existing.primaryDetail && row.detail) existing.primaryDetail = row.detail;
+        if (!existing.repositoryKey && repoKey) existing.repositoryKey = repoKey;
+        if (!existing.labelSet.has(source.label)) {
+          existing.labelSet.add(source.label);
+          existing.labels.push(source.label);
+        }
+        if (target && targetKey && !existing.targetKeys.has(targetKey)) {
+          existing.targetKeys.add(targetKey);
+          existing.targets.push(target);
+        }
+      } else {
+        groups.set(logicalKey, {
+          name: preferredTitle,
+          hasCustomTitle: customTitle,
+          primaryDetail: row.detail,
+          ...(repoKey ? { repositoryKey: repoKey } : {}),
+          labels: [source.label],
+          labelSet: new Set([source.label]),
+          targets: target ? [target] : [],
+          targetKeys: new Set(targetKey ? [targetKey] : []),
+          rows: [row],
+          sessionCount: row.sessionCount ?? 0,
+        });
+      }
+    }
+  }
+
+  const mergedRows: TokenFlowRow[] = Array.from(groups.values(), (group) => {
+    const detail =
+      group.labels.length > 1
+        ? [group.labels.join(", "), group.repositoryKey ?? group.primaryDetail]
+            .filter(Boolean)
+            .join(" · ") || null
+        : showEnvironmentLabel
+          ? [group.labels[0], group.primaryDetail].filter(Boolean).join(" · ") || null
+          : group.primaryDetail;
+    return {
+      ...sumFigures(group.rows),
+      ...(group.targets.length > 0
+        ? { project: encodeTokenFlowProjectTargets(group.targets) }
+        : {}),
+      ...(group.repositoryKey ? { repositoryKey: group.repositoryKey } : {}),
+      name: group.name,
+      detail,
+      sessionCount: group.sessionCount,
+    };
+  }).sort(byUsage);
+
+  const totals = sumFigures(mergedRows);
+  const primary = sources[0]!.report;
+  const updatedAt = sources.reduce(
+    (latest, s) => (s.report.updatedAt > latest ? s.report.updatedAt : latest),
+    primary.updatedAt,
+  );
   return {
-    environmentId: qualified.slice(0, split) as EnvironmentId,
-    project: qualified.slice(split + 1),
+    ...totals,
+    rows: mergedRows.slice(offset, offset + TOKEN_FLOW_PAGE_SIZE),
+    count: mergedRows.length,
+    devices: [],
+    trend: [],
+    timeZone: primary.timeZone,
+    updatedAt,
+    stale: sources.some((s) => s.report.stale),
+    skippedLogs: sources.reduce((sum, s) => sum + s.report.skippedLogs, 0),
   };
 }
 
@@ -631,7 +825,7 @@ function mergeTokenFlowDetailReports(
       ...row,
       detail,
       ...(row.project !== undefined
-        ? { project: qualifyTokenFlowProject(environmentId, row.project) }
+        ? { project: encodeTokenFlowProjectTargets([{ environmentId, project: row.project }]) }
         : {}),
     };
   };
@@ -914,6 +1108,8 @@ export function planTokenFlowViewRequests(params: {
   readonly selectedDeviceKey: string | null;
   readonly initialMachine?: EnvironmentId | undefined;
   readonly baseReports: readonly TokenFlowReportEntry[];
+  readonly projects?: readonly TokenFlowProjectEntry[] | undefined;
+  readonly projectGrouping?: ProjectGroupingSettings | undefined;
   readonly resolve?: MFunctionType;
 }) {
   const resolve = params.resolve ?? mFallback;
@@ -1010,18 +1206,26 @@ export function planTokenFlowViewRequests(params: {
     }
   } else if (selection.view === "projects" || selection.view === "sessions") {
     if (selection.view === "sessions" && selection.project !== undefined) {
-      const parsed = parseTokenFlowProject(selection.project);
-      const target = parsed
-        ? localDetailEntries.find((e) => e.environmentId === parsed.environmentId)
-        : localDetailEntries[0];
-      if (target) {
+      const parsedTargets = parseTokenFlowProjectTargets(selection.project);
+      const targets =
+        parsedTargets.length > 0
+          ? parsedTargets.filter((target) =>
+              localDetailEntries.some((entry) => entry.environmentId === target.environmentId),
+            )
+          : localDetailEntries[0]
+            ? [{ environmentId: localDetailEntries[0].environmentId, project: selection.project }]
+            : [];
+      const multi = targets.length > 1;
+      const limit = multi ? Math.min(500, selection.offset + TOKEN_FLOW_PAGE_SIZE) : undefined;
+      for (const target of targets) {
         requests.push({
           environmentId: target.environmentId,
           input: {
             view: "sessions",
             days,
-            offset: selection.offset,
-            project: parsed ? parsed.project : selection.project,
+            offset: multi ? 0 : selection.offset,
+            project: target.project,
+            ...(limit !== undefined ? { limit } : {}),
           },
         });
       }
@@ -1167,6 +1371,8 @@ export function resolveUnifiedTokenFlow(params: {
   readonly initialMachine?: EnvironmentId | undefined;
   readonly baseReports: readonly TokenFlowReportEntry[];
   readonly viewReports: readonly TokenFlowReportEntry[];
+  readonly projects?: readonly TokenFlowProjectEntry[] | undefined;
+  readonly projectGrouping?: ProjectGroupingSettings | undefined;
   readonly resolve?: MFunctionType;
 }) {
   const resolve = params.resolve ?? mFallback;
@@ -1237,12 +1443,21 @@ export function resolveUnifiedTokenFlow(params: {
         },
       ];
     });
-    report = mergeTokenFlowDetailReports(
-      ready,
-      selection.view,
-      selection.offset,
-      localDetailEntries.length > 1,
-    );
+    report =
+      selection.view === "projects"
+        ? mergeTokenFlowProjectReports(
+            ready,
+            selection.offset,
+            localDetailEntries.length > 1,
+            params.projects,
+            params.projectGrouping,
+          )
+        : mergeTokenFlowDetailReports(
+            ready,
+            "sessions",
+            selection.offset,
+            localDetailEntries.length > 1,
+          );
   } else {
     const ready = matched.flatMap(({ req, entry }) => {
       if (!entry?.data) return [];
