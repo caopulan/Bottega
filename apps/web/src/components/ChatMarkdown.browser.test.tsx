@@ -239,6 +239,39 @@ it("keeps decimal markers in nested user lists while documents keep their counte
   ).toEqual(["decimal", "lower-alpha", "lower-roman"]);
 });
 
+it("opens a room from the full surface of a conversation card, including its trailing edge", async () => {
+  setup();
+  const room = "bottega://openclaw/other/room?roomId=planning";
+  const bot =
+    "bottega://openclaw/other/chat?bindingId=gw&agentId=main&sessionKey=agent%3Amain%3Amain";
+  await using screen = await render(
+    <div style={{ width: 285 }}>
+      <ChatMarkdown
+        cwd={undefined}
+        environmentId={EnvironmentId.make("local")}
+        text={`See [the discussion](${room}) for context.\n\n[Planning](${room})\n\n[Assistant](${bot})`}
+      />
+    </div>,
+  );
+  const target = screen.getByRole("button", { name: "Planning" });
+  await expect.element(target).toBeVisible();
+  const bounds = target.element().getBoundingClientRect();
+  expect(bounds.height).toBeGreaterThanOrEqual(56);
+  expect(bounds.width).toBeLessThanOrEqual(285);
+  expect(bounds.width).toBeGreaterThan(260);
+  expect(
+    screen.getByRole("button", { name: "Assistant" }).element().getBoundingClientRect().height,
+  ).toBeGreaterThanOrEqual(56);
+  expect(
+    screen.getByRole("button", { name: "the discussion" }).element().getBoundingClientRect().height,
+  ).toBeLessThan(40);
+  await target.click({ position: { x: bounds.width - 6, y: bounds.height - 6 } });
+  await vi.waitFor(() => {
+    expect(screen.router?.state.location.pathname).toBe("/bots");
+    expect(screen.router?.state.location.search).toMatchObject({ env: "other", room: "planning" });
+  });
+});
+
 it("shows unavailable audio when a workspace embed has no thread", async () => {
   setup();
   await using screen = await renderText("![recording](clip.wav)");

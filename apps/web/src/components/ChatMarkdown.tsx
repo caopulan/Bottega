@@ -1420,6 +1420,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
     if (citation) {
       return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
     }
+    const card = trailing || (after !== undefined && /^[ \t]*\r?\n/.test(text.slice(after)));
     const threadLink = href ? parseThreadLinkHref(href) : null;
     if (threadLink) {
       const written = hastPlainTextDeep(node);
@@ -1427,6 +1428,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       const label = written && parseThreadLinkHref(written) === null ? written : null;
       return environmentId ? (
         <MarkdownThreadLink
+          card={card}
           environmentId={environmentId}
           threadRef={threadRef}
           link={threadLink}
@@ -1441,6 +1443,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       const written = hastPlainTextDeep(node);
       return (
         <MarkdownBotLink
+          card={card}
           link={botLink}
           via={environmentId}
           legacy={href.includes("/bots?")}

@@ -1,8 +1,12 @@
 import { decodeComposerContextFragment } from "@renaissancemind/shared/composerContextClipboard";
+import { parseBotLinkHref } from "@renaissancemind/shared/botLinks";
+import { parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
+import { ConversationLinkCard } from "./ConversationLinkCard";
 import {
   collectComposerContextReferences,
   formatComposerContextHref,
   formatComposerContextReference,
+  parseComposerContextHref,
 } from "@renaissancemind/shared/composerContextReferences";
 import {
   markdownForNativeRendering,
@@ -22,6 +26,7 @@ import {
   type AccessibilityLabels,
   type MarkdownCodeBlock,
   type MarkdownImageBlock,
+  type MarkdownLinkBlock,
   type MarkdownLinkOccurrence,
   type MarkdownStyle,
   type SelectionCopyEvent,
@@ -33,7 +38,10 @@ import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
 import { MarkdownTableView } from "./MarkdownTableView";
 import { splitMarkdownTables } from "../lib/markdownTables";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
-import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
+import type {
+  MarkdownFileContextMenu,
+  SelectableMarkdownTextProps,
+} from "./SelectableMarkdownText.types";
 
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { Menu } from "../components/ui/Menu";
@@ -247,6 +255,35 @@ function codeBlockElement(
   return undefined;
 }
 
+function conversationLinkElement(
+  block: MarkdownLinkBlock,
+  fragment: ReturnType<typeof decodeComposerContextFragment>,
+  onPress: (href: string) => void,
+  menuFor: (href: string) => MarkdownFileContextMenu,
+  onAction: (href: string, id: string) => void,
+) {
+  const bot = parseBotLinkHref(block.url);
+  const thread = parseThreadLinkHref(block.url);
+  const context = parseComposerContextHref(block.url);
+  const record =
+    context?.kind === "thread"
+      ? fragment?.records.find((entry) => entry.contextId === context.contextId)
+      : undefined;
+  const ref = record?.kind === "thread" && "threadId" in record ? record : thread;
+  const target = bot ?? (ref && { view: "thread" as const, environmentId: ref.environmentId });
+  if (!target) return undefined;
+  return (
+    <ConversationLinkCard
+      target={target}
+      legacy={block.url.includes("/bots?")}
+      label={block.label === block.url ? "" : block.label}
+      onPress={() => onPress(block.url)}
+      menu={menuFor(block.url)}
+      onAction={(id) => onAction(block.url, id)}
+    />
+  );
+}
+
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
@@ -382,19 +419,21 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     else if (actionId === "enriched-share-link") void Share.share({ message: url });
     else onFileContextMenuAction?.(url, actionId);
   };
+  const linkMenu = (url: string) =>
+    modelContextMenu(url) ??
+    fileContextMenu?.(url) ?? {
+      title: url,
+      actions: [
+        { id: "enriched-open-link", title: gt("Open link") },
+        { id: "enriched-copy-link", title: gt("Copy link") },
+        { id: "enriched-share-link", title: gt("Share link") },
+      ],
+    };
   const linkContextMenuItems =
     Platform.OS === "ios" && (fileContextMenu || props.onLinkPress || props.onImagePress)
       ? Object.fromEntries(
           linkUrls.map((url) => {
-            const menu = modelContextMenu(url) ??
-              fileContextMenu?.(url) ?? {
-                title: url,
-                actions: [
-                  { id: "enriched-open-link", title: gt("Open link") },
-                  { id: "enriched-copy-link", title: gt("Copy link") },
-                  { id: "enriched-share-link", title: gt("Share link") },
-                ],
-              };
+            const menu = linkMenu(url);
             return [
               enrichedLinkVariantPattern(url),
               menu.actions.map((action) => ({
@@ -464,6 +503,10 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     [markdownStyle],
   );
   const renderers = {
+    link: props.onLinkPress
+      ? (block: MarkdownLinkBlock) =>
+          conversationLinkElement(block, fragment, onLinkPress, linkMenu, performMenuAction)
+      : undefined,
     image: renderImage
       ? (block: MarkdownImageBlock) => {
           const element = renderImage({

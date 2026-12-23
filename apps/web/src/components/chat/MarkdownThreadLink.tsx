@@ -4,6 +4,7 @@ import { useGT, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
 import {
   formatHostedThreadLink,
+  formatThreadLink,
   guessThreadLinkRef,
   threadLinkCandidates,
   type ThreadLink,
@@ -22,6 +23,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { UnresolvedChip } from "../contextChipParts";
 import { ThreadContextChip } from "../ThreadContextChip";
+import { ConversationCard } from "./ConversationCard";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 /** `label` is the link's written text; an autolink has none. */
@@ -31,6 +33,7 @@ export function MarkdownThreadLink(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly link: ThreadLink;
   readonly label: string | null;
+  readonly card?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -88,35 +91,44 @@ export function MarkdownThreadLink(props: {
   if (linked && linkedLabel !== undefined) {
     const knownTitle = props.label ?? written?.title ?? null;
     const title = knownTitle ?? gt("Thread on {label}", { label: linkedLabel });
+    const read = (
+      <button
+        type="button"
+        aria-label={gt("Thread, {title}", { title })}
+        {...trigger(
+          (intent) =>
+            openLinkedThreadRead({
+              panelRef,
+              target: {
+                viaEnvironmentId: props.environmentId,
+                ...writtenRef,
+                label: linkedLabel,
+                title: knownTitle,
+              },
+              intent,
+              navigate,
+            }),
+          { panel: panelRef !== null },
+        )}
+      />
+    );
+    if (props.card) {
+      return (
+        <ConversationCard
+          kind="thread"
+          title={title}
+          environmentId={writtenRef.environmentId}
+          hostLabel={linkedLabel}
+          copyMarkdown={formatThreadLink(writtenRef, title)}
+          render={read}
+        />
+      );
+    }
     return (
       <Tooltip>
         <TooltipTrigger
           render={
-            <ContextChip
-              kind="thread"
-              render={
-                <button
-                  type="button"
-                  {...trigger(
-                    (intent) =>
-                      openLinkedThreadRead({
-                        panelRef,
-                        target: {
-                          viaEnvironmentId: props.environmentId,
-                          ...writtenRef,
-                          label: linkedLabel,
-                          title: knownTitle,
-                        },
-                        intent,
-                        navigate,
-                      }),
-                    // Outside a thread there is no panel to read it in.
-                    { panel: panelRef !== null },
-                  )}
-                />
-              }
-              aria-label={gt("Thread, {title}", { title })}
-            >
+            <ContextChip kind="thread" render={read}>
               <MessagesSquareIcon />
               <ContextChipLabel>{title}</ContextChipLabel>
             </ContextChip>
@@ -136,6 +148,7 @@ export function MarkdownThreadLink(props: {
   const title = resolved?.metadata.title.trim() || props.label || gt("Thread");
   return (
     <ThreadContextChip
+      card={props.card}
       record={{ ...ref, title }}
       projectId={resolved?.metadata.projectId ?? null}
       copyMarkdown={formatHostedThreadLink(ref, title, configuredHostedAppUrl())}

@@ -13,6 +13,7 @@ import { ContextChip, ContextChipLabel } from "./ContextChip";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadChipHoverCard } from "./ThreadChipHoverCard";
 import { ThreadHoverCardPopup } from "./ThreadHoverCard";
+import { ConversationCard } from "./chat/ConversationCard";
 import { Tooltip, TooltipTrigger } from "./ui/tooltip";
 
 export function ThreadContextChip(props: {
@@ -20,6 +21,7 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
+  card?: boolean | undefined;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
@@ -37,45 +39,57 @@ export function ThreadContextChip(props: {
   const project = useProject(projectId ? scopeProjectRef(environmentId, projectId) : null);
   const title = shell?.title?.trim() || metadata?.title.trim() || props.record.title;
   const navigate = useNavigate();
+  const link = (
+    <Link
+      to="/$environmentId/$threadId"
+      params={{ environmentId, threadId }}
+      onClick={(event) => {
+        if (shell?.lineage.sideChat !== true || event.button !== 0) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        // A side chat opens as a tab beside its parent, not as its own page.
+        event.preventDefault();
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(
+            resolveThreadOpenRoute({ environmentId, threadId }, shell),
+          ),
+        });
+      }}
+      draggable={false}
+      aria-label={gt("Thread, {title}", { title })}
+    />
+  );
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <ContextChip
-            kind="thread"
-            {...(props.unreadable ? { state: "invalid" as const } : {})}
-            render={
-              <Link
-                to="/$environmentId/$threadId"
-                params={{ environmentId, threadId }}
-                onClick={(event) => {
-                  if (shell?.lineage.sideChat !== true || event.button !== 0) return;
-                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  // A side chat opens as a tab beside its parent, not as its own page.
-                  event.preventDefault();
-                  void navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(
-                      resolveThreadOpenRoute({ environmentId, threadId }, shell),
-                    ),
-                  });
-                }}
-                draggable={false}
-              />
-            }
-            aria-label={gt("Thread, {title}", { title })}
-            data-markdown-copy={props.copyMarkdown}
-            className="no-underline"
-          >
-            {project ? (
-              <ProjectFavicon project={project} className="size-[1em] self-center" />
-            ) : (
-              <MessagesSquareIcon />
-            )}
-            <ContextChipLabel>{title}</ContextChipLabel>
-          </ContextChip>
-        }
-      />
+      {props.card ? (
+        <ConversationCard
+          kind="thread"
+          title={title}
+          source={project?.title}
+          environmentId={environmentId}
+          copyMarkdown={props.copyMarkdown}
+          render={<TooltipTrigger render={link} />}
+        />
+      ) : (
+        <TooltipTrigger
+          render={
+            <ContextChip
+              kind="thread"
+              {...(props.unreadable ? { state: "invalid" as const } : {})}
+              render={link}
+              data-markdown-copy={props.copyMarkdown}
+              className="no-underline"
+            >
+              {project ? (
+                <ProjectFavicon project={project} className="size-[1em] self-center" />
+              ) : (
+                <MessagesSquareIcon />
+              )}
+              <ContextChipLabel>{title}</ContextChipLabel>
+            </ContextChip>
+          }
+        />
+      )}
       <ThreadHoverCardPopup side="top">
         <ThreadChipHoverCard
           title={title}

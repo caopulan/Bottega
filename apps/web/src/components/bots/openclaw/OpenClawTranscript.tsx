@@ -150,7 +150,7 @@ function MessageContent({
   return groupBotContentParts(parts).map((p) => {
     if (p.type === "text")
       return role === "user" ? (
-        <CollapsibleUserMessageBody key={p.key} text={p.text} />
+        <CollapsibleUserMessageBody key={p.key} text={p.text} environmentId={effectiveEnvId} />
       ) : (
         <AssistantMessageBody
           key={p.key}
@@ -952,6 +952,7 @@ function EventNotice({
 function UserMessageRow({
   view,
   message,
+  environmentId,
   attachmentTarget,
   timestampFormat,
   botLabel,
@@ -963,6 +964,7 @@ function UserMessageRow({
 }: {
   view: Extract<OpenClawMessageView, { kind: "message" }>;
   message: BotTimelineMessage;
+  environmentId: EnvironmentId | null;
   attachmentTarget?: BotAttachmentTarget | undefined;
   timestampFormat: TimestampFormat;
   botLabel?: string | undefined;
@@ -1015,6 +1017,7 @@ function UserMessageRow({
         <MessageContent
           parts={view.parts}
           role="user"
+          environmentId={environmentId}
           streaming={message.streaming ?? false}
           attachmentTarget={attachmentTarget}
         />
@@ -1649,6 +1652,7 @@ export function OpenClawTranscript({
               key={item.message.id}
               view={item.view}
               message={item.message}
+              environmentId={environmentId ?? null}
               attachmentTarget={item.message.attachmentTarget ?? attachmentTarget}
               timestampFormat={timestampFormat}
               botLabel={botLabel}

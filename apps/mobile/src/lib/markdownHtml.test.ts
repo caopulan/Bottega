@@ -340,6 +340,17 @@ describe("file embeds in native thread and file Markdown", () => {
     }
   });
 
+  it("gives conversation cards a native block without splitting inline prose, code or web links", () => {
+    const thread = "[Thread](bottega-thread://v2/env/task)";
+    const bot = "[Chat](bottega://openclaw/env/chat?bindingId=g&agentId=main&sessionKey=s)";
+    const room = "[Group](bottega://openclaw/env/room?roomId=review)";
+    expect(markdownForNativeParsing(`Done. ${bot}\n${thread}\n${room}`)).toBe(
+      `Done.\n\n${bot}\n\n${thread}\n\n${room}`,
+    );
+    const inline = `See ${bot} for details. [Docs](https://example.org)\n\n\`\`\`\n${room}\n\`\`\``;
+    expect(markdownForNativeParsing(inline)).toBe(inline);
+  });
+
   it("gives each image on its own line its own native paragraph", async () => {
     const images =
       "![before](./before.png)\n![after light](./after-light.png) \\\n![after dark][dark]";

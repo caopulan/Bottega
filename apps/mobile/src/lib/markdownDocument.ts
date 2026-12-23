@@ -10,6 +10,8 @@ import {
 } from "@renaissancemind/shared/markdownLinks";
 import { isWindowsAbsolutePath } from "@renaissancemind/shared/path";
 import { hasRightToLeftLetter, textDirection } from "@renaissancemind/shared/textDirection";
+import { parseBotLinkHref } from "@renaissancemind/shared/botLinks";
+import { hasThreadLinks, parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkKeepWindowsProsePaths);
 export type MarkdownNode = Root | RootContent;
@@ -524,19 +526,26 @@ function markdownWithWindowsPathDestinations(markdown: string): string {
   return applyMarkdownEdits(markdown, edits);
 }
 
-// Only a bare image paragraph gets a native image slot; a linked one would draw full width.
-const isImage = (node: MarkdownNode) => node.type === "image" || node.type === "imageReference";
+const isNativeBlock = (node: MarkdownNode) =>
+  node.type === "image" ||
+  node.type === "imageReference" ||
+  (node.type === "link" &&
+    (parseBotLinkHref(node.url) !== null || parseThreadLinkHref(node.url) !== null));
 const isSpace = (node: MarkdownNode) =>
   node.type === "break" || (node.type === "text" && node.value.trim() === "");
 
 /**
- * Native Markdown sizes an image as a block only when it starts its paragraph. These are the
- * images web puts on their own line: one alone on its source line, and the images that end a
- * paragraph after its text, like a screenshot after its caption. A row of those can't sit side
- * by side natively, so each gets its own paragraph.
+ * Native Markdown offers a block slot only for a paragraph containing a single image or link.
+ * Give standalone and trailing cards their own paragraphs, keeping links in prose inline.
  */
-function markdownWithImageParagraphs(markdown: string): string {
-  if (!markdown.includes("![")) return markdown;
+function markdownWithNativeBlocks(markdown: string): string {
+  if (
+    !markdown.includes("![") &&
+    !markdown.includes("/bots?") &&
+    !markdown.includes("/openclaw/") &&
+    !hasThreadLinks(markdown)
+  )
+    return markdown;
   const edits = new Map<number, MarkdownEdit>();
   const split = (start: number, gap: string) => {
     const ending = /\r\n?|\n/.exec(gap)?.[0] ?? "\n";
@@ -549,13 +558,13 @@ function markdownWithImageParagraphs(markdown: string): string {
     let trailingStart: number | undefined;
     for (let index = block.children.length - 1; index >= 0; index--) {
       const child = block.children[index]!;
-      if (isImage(child)) trailingStart = index;
+      if (isNativeBlock(child)) trailingStart = index;
       else if (!isSpace(child)) break;
     }
     block.children.forEach((child, index) => {
       const start = child.position?.start.offset;
       const end = child.position?.end.offset;
-      if (!isImage(child) || start === undefined || end === undefined) return;
+      if (!isNativeBlock(child) || start === undefined || end === undefined) return;
       const before = markdown.slice(blockStart, start);
       const after = markdown.slice(end, blockEnd);
       const ownsLine = /(?:^|\r|\n)[ \t]*$/.test(before) && /^[ \t]*\\?(?:\r\n?|\n|$)/.test(after);
@@ -578,7 +587,7 @@ function normalizedMarkdown(markdown: string): string {
 }
 
 export function markdownForNativeParsing(markdown: string): string {
-  return markdownWithImageParagraphs(normalizedMarkdown(markdown));
+  return markdownWithNativeBlocks(normalizedMarkdown(markdown));
 }
 
 export function parseMarkdownDocument(markdown: string): Root {

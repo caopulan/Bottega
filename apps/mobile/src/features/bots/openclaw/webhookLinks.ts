@@ -1,3 +1,5 @@
+import { parseBotLinkHref } from "@renaissancemind/shared/botLinks";
+import { parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
 import { parseMarkdownDocument } from "../../../lib/markdownDocument";
 
 /** A notice can end with standalone actions. Embedded links stay in the native Markdown document. */
@@ -20,7 +22,9 @@ export function webhookLinkFooter(markdown: string) {
       const start = node.position?.start.offset;
       if (start === undefined || node.position?.end.offset !== end || markdown[start] !== "[")
         break actions;
-      if (!/^(?:https?:|mailto:|tel:|(?:bottega|t3)-thread:)/iu.test(node.url)) break actions;
+      // Conversation links need the native Markdown block slot for the card.
+      if (parseBotLinkHref(node.url) || parseThreadLinkHref(node.url)) break actions;
+      if (!/^(?:https?:|mailto:|tel:)/iu.test(node.url)) break actions;
       const lineStart = markdown.lastIndexOf("\n", start - 1) + 1;
       if (markdown.slice(lineStart, start).trim()) break actions;
       links.push({ href: node.url, label: node.children[0].value, offset: start });

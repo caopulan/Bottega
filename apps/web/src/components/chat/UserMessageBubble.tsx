@@ -5,7 +5,11 @@ import {
 } from "@renaissancemind/shared/composerContextReferences";
 import { markdownLinkExclusionRanges } from "@renaissancemind/shared/markdownPipeline";
 import { SavedSecretChip } from "./SavedSecretChip";
-import type { ScopedThreadRef, ServerProviderSkill } from "@renaissancemind/contracts";
+import type {
+  EnvironmentId,
+  ScopedThreadRef,
+  ServerProviderSkill,
+} from "@renaissancemind/contracts";
 import { readShowAiPageMessage } from "@renaissancemind/shared/showAiPageLink";
 import { T } from "gt-react";
 import { useState, type ReactNode } from "react";
@@ -57,6 +61,7 @@ type UserBodyProps = {
   renderContextReference?: ((reference: ChatMarkdownContextReference) => ReactNode) | undefined;
   skills?: ReadonlyArray<ServerProviderSkill> | undefined;
   markdownCwd?: string | undefined;
+  environmentId?: EnvironmentId | undefined;
   threadRef?: ScopedThreadRef | undefined;
 };
 
@@ -156,6 +161,7 @@ export function UserMessageBody(props: UserBodyProps) {
     <ChatMarkdown
       text={text}
       cwd={props.markdownCwd}
+      environmentId={props.environmentId}
       threadRef={props.threadRef}
       {...(props.skills && { skills: props.skills })}
       className="text-message-foreground user-message-markdown"
