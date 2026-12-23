@@ -10,7 +10,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
 export const isTokenFlowError = Schema.is(TokenFlowError);
-const packageSpec = "@renaissancemind/tokenflow@0.2.101";
+const packageSpec = "@renaissancemind/tokenflow@0.2.102";
 export const defaultServer = "https://tokenflow.renaissancemind.ai";
 const State = Schema.Struct({
   config: Schema.NullOr(
