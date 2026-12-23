@@ -1,9 +1,17 @@
-import { openClawAllows, OrchestratorMcpFailure } from "@renaissancemind/contracts";
+import {
+  type EnvironmentId,
+  type OpenClawBotOrigin,
+  type OpenClawNotifyReceipt,
+  type OpenClawStoredThreadOrigin,
+  openClawAllows,
+  openClawCollaborationRoomId,
+  OrchestratorMcpFailure,
+} from "@renaissancemind/contracts";
+import { formatBotLink } from "@renaissancemind/shared/botLinks";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 import * as OpenClaw from "../../../bots/openclaw/service.ts";
-import { openClawCollaborationRoomId } from "../../../bots/openclaw/threadNotifications.ts";
 import { assertFullAccess, assertLiveCaller, readCaller, type Caller } from "../../threadAccess.ts";
 import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -51,13 +59,13 @@ const openClawCaller = Effect.fn("BotToolkit.openClawCaller")(function* () {
   return { caller, scope: context.scope, service, peerGateway };
 });
 const localOpenClawCaller = Effect.fn("BotToolkit.localOpenClawCaller")(function* () {
-  const { caller, service } = yield* openClawCaller();
+  const { caller, service, scope } = yield* openClawCaller();
   if (!service)
     return yield* new OrchestratorMcpFailure({
       code: "orchestration_error",
       message: "OpenClaw is unavailable in this environment.",
     });
-  return { caller, service };
+  return { caller, service, environmentId: scope.environmentId };
 });
 const openClawFailure = (error: unknown) => {
   const cause = OpenClaw.toError(error);
@@ -134,6 +142,57 @@ const discoverPeerGateway = Effect.fn("BotToolkit.discoverPeerGateway")(function
   }
   return Option.none();
 });
+const conversationGateway = Effect.fn("BotToolkit.conversationGateway")(function* (
+  localEnvironmentId: EnvironmentId,
+  service: ProjectOpenClaw | null,
+  peerGateway: OpenClawPeerGatewayService | null,
+  origin: OpenClawStoredThreadOrigin | null,
+) {
+  if (origin?.environmentId && origin.environmentId !== localEnvironmentId) {
+    if (!peerGateway) {
+      return yield* new OrchestratorMcpFailure({
+        code: "orchestration_error",
+        message: "The originating OpenClaw environment is unavailable.",
+      });
+    }
+    return { environmentId: origin.environmentId, peerGateway, service: null };
+  }
+  if (peerGateway && Option.isNone(yield* localReadyAssistants(service))) {
+    const peer = yield* discoverPeerGateway(peerGateway);
+    if (Option.isSome(peer)) {
+      return { environmentId: peer.value.environmentId, peerGateway, service: null };
+    }
+  }
+  if (service) return { environmentId: localEnvironmentId, service, peerGateway: null };
+  return yield* new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message: "Connect OpenClaw in Bots before using a bot session.",
+  });
+});
+
+function sessionLink(
+  environmentId: EnvironmentId,
+  bindingId: string,
+  session: OpenClawBotOrigin & { readonly title?: string; readonly roomId?: string },
+) {
+  const { agentId, sessionKey } = session;
+  const roomId = session.roomId ?? openClawCollaborationRoomId(sessionKey);
+  return roomId
+    ? formatBotLink({ view: "room", environmentId, roomId }, session.title ?? "Bot room")
+    : formatBotLink(
+        { view: "chat", environmentId, bindingId, agentId, sessionKey },
+        session.title && session.title !== sessionKey ? session.title : "OpenClaw",
+      );
+}
+
+function linkedReceipt(environmentId: EnvironmentId, receipt: OpenClawNotifyReceipt) {
+  return {
+    ...receipt,
+    environmentId,
+    link: sessionLink(environmentId, receipt.bindingId, receipt),
+  };
+}
+
 const requireFullAccessLinkedPeer = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   if (scope.client?.linked !== true || scope.client.access !== "full-access")
@@ -294,7 +353,15 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
             }),
         ),
       );
-      return { chat };
+      return {
+        chat,
+        link: chat
+          ? formatBotLink(
+              { view: "room", environmentId: context.scope.environmentId, roomId: chat.room.id },
+              chat.room.title,
+            )
+          : null,
+      };
     }),
   ),
   bottega_collaboration_post: McpToolAccess.actsAsCaller((input) =>
@@ -318,7 +385,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
           code: "invalid_request",
           message: "Collaboration is unavailable.",
         });
-      return yield* service.postFromWorker(context.caller.id, input).pipe(
+      const receipt = yield* service.postFromWorker(context.caller.id, input).pipe(
         Effect.mapError(
           (error) =>
             new OrchestratorMcpFailure({
@@ -327,6 +394,13 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
             }),
         ),
       );
+      return {
+        ...receipt,
+        link: formatBotLink(
+          { view: "room", environmentId: context.scope.environmentId, roomId: receipt.roomId },
+          "Bot room",
+        ),
+      };
     }),
   ),
   bottega_openclaw_peer_assistants: McpToolAccess.reads((input) =>
@@ -400,7 +474,7 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
   ),
   bottega_openclaw_assistants: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const { service, peerGateway } = yield* openClawCaller();
+      const { scope, service, peerGateway } = yield* openClawCaller();
       const local = yield* localReadyAssistants(service);
       const discovered = Option.isSome(local)
         ? Option.none()
@@ -422,12 +496,24 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
               agent.name.toLowerCase().includes(query) || agent.id.toLowerCase().includes(query),
           )
         : directory.agents;
-      return { bindingId: directory.bindingId, agents: agents.slice(0, 50) };
+      const environmentId = Option.isSome(discovered)
+        ? discovered.value.environmentId
+        : scope.environmentId;
+      const { bindingId } = directory;
+      return {
+        bindingId,
+        environmentId,
+        agents: agents.slice(0, 50).map(({ id, name }) => ({
+          id,
+          name,
+          link: formatBotLink({ view: "agent", environmentId, bindingId, agentId: id }, name),
+        })),
+      };
     }),
   ),
   bottega_openclaw_assign: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const { caller, service } = yield* localOpenClawCaller();
+      const { caller, service, environmentId } = yield* localOpenClawCaller();
       const directory = yield* assistants(service);
       if (
         directory.bindingId !== input.bindingId ||
@@ -449,12 +535,20 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
           "mcp",
         )
         .pipe(Effect.mapError(openClawFailure));
-      return { runId: receipt.runId };
+      return {
+        runId: receipt.runId,
+        link: sessionLink(environmentId, directory.bindingId, {
+          agentId: input.agentId,
+          sessionKey: receipt.sessionKey,
+          title:
+            directory.agents.find((agent) => agent.id === input.agentId)?.name ?? input.agentId,
+        }),
+      };
     }),
   ),
   bottega_openclaw_results: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const { service, caller } = yield* localOpenClawCaller();
+      const { service, caller, environmentId } = yield* localOpenClawCaller();
       const source = yield* Stream.runHead(service.source({ threadId: caller.id })).pipe(
         Effect.mapError(openClawFailure),
       );
@@ -463,13 +557,14 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
         items: source.value.items
           .filter((item) => !input.id || item.id === input.id)
           .slice(0, 20)
-          .map(({ id, agentId, title, status, preview, runId }) => ({
-            id,
-            agentId,
-            title,
-            status,
-            preview: preview.slice(0, input.id ? 4000 : 600),
-            runId,
+          .map((item) => ({
+            id: item.id,
+            agentId: item.agentId,
+            title: item.title,
+            status: item.status,
+            preview: item.preview.slice(0, input.id ? 4000 : 600),
+            runId: item.runId,
+            link: sessionLink(environmentId, item.bindingId, item),
           })),
       };
     }),
@@ -478,43 +573,31 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
     Effect.gen(function* () {
       const { caller, scope, service, peerGateway } = yield* openClawCaller();
       const origin = service ? yield* service.getThreadOrigin(caller.id) : null;
-      if (origin?.environmentId && origin.environmentId !== scope.environmentId && peerGateway) {
-        return yield* peerGateway.sessions(origin.environmentId, {
-          ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
-          ...(input.limit !== undefined ? { limit: input.limit } : {}),
-          origin: { agentId: origin.agentId, sessionKey: origin.sessionKey },
-        });
-      }
-      if (service && Option.isSome(yield* localReadyAssistants(service))) {
-        return yield* service
-          .visibleSessions({
-            sourceThreadId: caller.id,
-            ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
-            ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      const target = yield* conversationGateway(scope.environmentId, service, peerGateway, origin);
+      const { environmentId } = target;
+      const page = target.peerGateway
+        ? yield* target.peerGateway.sessions(environmentId, {
+            ...input,
+            origin: origin ? { agentId: origin.agentId, sessionKey: origin.sessionKey } : null,
           })
-          .pipe(Effect.mapError(openClawFailure));
-      }
-      const discovered = yield* discoverPeerGateway(peerGateway);
-      if (Option.isSome(discovered) && peerGateway) {
-        return yield* peerGateway.sessions(discovered.value.environmentId, {
-          ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
-          ...(input.limit !== undefined ? { limit: input.limit } : {}),
-          origin: origin ? { agentId: origin.agentId, sessionKey: origin.sessionKey } : null,
-        });
-      }
-      if (service) {
-        return yield* service
-          .visibleSessions({
-            sourceThreadId: caller.id,
-            ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
-            ...(input.limit !== undefined ? { limit: input.limit } : {}),
-          })
-          .pipe(Effect.mapError(openClawFailure));
-      }
-      return yield* new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message: "Connect OpenClaw in Bots before listing OpenClaw sessions.",
-      });
+        : yield* target.service
+            .visibleSessions({ ...input, sourceThreadId: caller.id })
+            .pipe(Effect.mapError(openClawFailure));
+      const sessions = page.sessions.map((session) => ({
+        ...session,
+        link: sessionLink(environmentId, page.bindingId, session),
+      }));
+      const source = page.origin;
+      const original = source && sessions.find((item) => item.sessionKey === source.sessionKey);
+      return {
+        environmentId,
+        bindingId: page.bindingId,
+        origin: source && {
+          ...source,
+          link: original?.link ?? sessionLink(environmentId, page.bindingId, source),
+        },
+        sessions,
+      };
     }),
   ),
   bottega_openclaw_notify: McpToolAccess.actsAsCaller((input) =>
@@ -559,62 +642,23 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
             ),
           );
         if (delivered !== null) {
-          return delivered;
+          return linkedReceipt(scope.environmentId, delivered);
         }
       }
-      if (origin?.environmentId && origin.environmentId !== scope.environmentId && peerGateway) {
-        const useOrigin = !input.agentId && !input.sessionKey;
-        const agentId = input.agentId ?? (useOrigin ? origin.agentId : undefined);
-        const sessionKey = input.sessionKey ?? (useOrigin ? origin.sessionKey : undefined);
-        return yield* peerGateway.notify(origin.environmentId, sender, {
-          message: input.message,
-          status: input.status,
-          ...(agentId !== undefined ? { agentId } : {}),
-          ...(sessionKey !== undefined ? { sessionKey } : {}),
-          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
-        });
-      }
-      if (service && Option.isSome(yield* localReadyAssistants(service))) {
-        return yield* service
-          .notifySession({
-            sourceThreadId: caller.id,
-            message: input.message,
-            status: input.status,
-            ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
-            ...(input.sessionKey !== undefined ? { sessionKey: input.sessionKey } : {}),
-            ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
-          })
-          .pipe(Effect.mapError(openClawFailure));
-      }
-      const discovered = yield* discoverPeerGateway(peerGateway);
-      if (Option.isSome(discovered) && peerGateway) {
+      const target = yield* conversationGateway(scope.environmentId, service, peerGateway, origin);
+      const { environmentId } = target;
+      if (target.peerGateway) {
         const useOrigin = !input.agentId && !input.sessionKey && origin !== null;
-        const agentId = input.agentId ?? (useOrigin ? origin.agentId : undefined);
-        const sessionKey = input.sessionKey ?? (useOrigin ? origin.sessionKey : undefined);
-        return yield* peerGateway.notify(discovered.value.environmentId, sender, {
-          message: input.message,
-          status: input.status,
-          ...(agentId !== undefined ? { agentId } : {}),
-          ...(sessionKey !== undefined ? { sessionKey } : {}),
-          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
+        const receipt = yield* target.peerGateway.notify(environmentId, sender, {
+          ...input,
+          ...(useOrigin ? { agentId: origin.agentId, sessionKey: origin.sessionKey } : {}),
         });
+        return linkedReceipt(environmentId, receipt);
       }
-      if (service) {
-        return yield* service
-          .notifySession({
-            sourceThreadId: caller.id,
-            message: input.message,
-            status: input.status,
-            ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
-            ...(input.sessionKey !== undefined ? { sessionKey: input.sessionKey } : {}),
-            ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
-          })
-          .pipe(Effect.mapError(openClawFailure));
-      }
-      return yield* new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message: "Connect OpenClaw in Bots before notifying OpenClaw.",
-      });
+      const receipt = yield* target.service
+        .notifySession({ ...input, sourceThreadId: caller.id })
+        .pipe(Effect.mapError(openClawFailure));
+      return linkedReceipt(environmentId, receipt);
     }),
   ),
 });

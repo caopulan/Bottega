@@ -353,6 +353,16 @@ describe("hosted thread links", () => {
   });
 
   it("reads only a bare thread path on the hosted app", () => {
+    for (const prefix of [
+      "bottega://threads/",
+      "http://127.0.0.1:3773/threads/",
+      "https://app.bottega.renaissancemind.ai/threads/",
+    ]) {
+      expect(parseThreadLinkHref(`${prefix}remote/mcp%3Athread`)).toEqual(
+        ref("remote", "mcp:thread"),
+      );
+      expect(parseThreadLinkHref(`${prefix}remote/t?prompt=go`)).toBeNull();
+    }
     expect(parseThreadLinkHref("http://localhost:3773/threads/env-1/thread-1")).toEqual(
       ref("env-1", "thread-1"),
     );

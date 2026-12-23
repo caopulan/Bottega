@@ -31,13 +31,16 @@ import type {
   ScopedThreadRef,
 } from "@renaissancemind/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { botReferenceCopyTarget } from "@renaissancemind/client-runtime/thread-reference";
+import { copyThreadReference } from "~/lib/copyThreadReference";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowUpRightIcon,
   FolderIcon,
   FolderTreeIcon,
+  LinkIcon,
   MessagesSquareIcon,
   PencilIcon,
   RefreshCwIcon,
@@ -935,6 +938,7 @@ export function CollaborationRoomWorkspace(props: {
 }) {
   const { env, roomId } = props;
   const gt = useGT();
+  const messages = useMessages();
   const directory = useCollaborationDirectory(env);
   const channelNotice = useChannelNotice(directory.data?.channel);
   const live = useEnvironmentQuery(
@@ -976,9 +980,18 @@ export function CollaborationRoomWorkspace(props: {
     if (showInspector) closePanel();
     else setInspectorRequested(true);
   };
+  const copyRoom = () =>
+    copyThreadReference(
+      botReferenceCopyTarget(
+        { view: "room", environmentId: env, roomId },
+        room?.title ?? gt("Bot room"),
+        messages,
+      ),
+    );
   const runPanelCommand = useEffectEvent((action: string | null) => {
     if (!room) return false;
-    if (action === "rightPanel.toggle") togglePanel();
+    if (action === "thread.copyReference") void copyRoom();
+    else if (action === "rightPanel.toggle") togglePanel();
     else if (action === "rightPanel.toggleMaximized" && showInspector && !sheet)
       setMaximized(!maximized);
     else if (action === "rightPanel.close" && showInspector) closePanel();
@@ -1089,6 +1102,24 @@ export function CollaborationRoomWorkspace(props: {
                     />
                   )}
                   <WorkspaceBreadcrumbText>{room?.title ?? gt("Bot room")}</WorkspaceBreadcrumbText>
+                  {room && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={gt("Copy link")}
+                            onClick={() => void copyRoom()}
+                          />
+                        }
+                      >
+                        <LinkIcon />
+                      </TooltipTrigger>
+                      <TooltipPopup>{gt("Copy link")}</TooltipPopup>
+                    </Tooltip>
+                  )}
                   {room && command.allowed && !room.archived && (
                     <>
                       <Tooltip>

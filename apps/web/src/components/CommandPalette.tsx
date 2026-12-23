@@ -36,9 +36,11 @@ import {
 import { sourceControlClients } from "@renaissancemind/client-runtime/source-control-clients";
 import { connectionStatusText } from "@renaissancemind/client-runtime/connection";
 import {
+  botReferenceCopyTarget,
   resolveThreadReferenceCopyTarget,
   threadChipCopyTarget,
 } from "@renaissancemind/client-runtime/thread-reference";
+import { parseBotLinkHref } from "@renaissancemind/shared/botLinks";
 import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
@@ -655,6 +657,19 @@ function OpenCommandPaletteDialog(props: {
   const botEnvironmentIds = useBotEnvironmentIds();
   const botsReachable = botEnvironmentIds.length > 0;
   const botPalette = useBotPaletteCatalog(botEnvironmentIds);
+  const botPath = useLocation({
+    select: (location) => (location.pathname === "/bots" ? location.searchStr : ""),
+  });
+  const bot = botPath ? parseBotLinkHref(`bottega://app/bots${botPath}`) : null;
+  const botTitle =
+    bot &&
+    botPalette.targets.find(
+      ({ env, search }) =>
+        env === bot.environmentId &&
+        (bot.view === "room"
+          ? "room" in search && search.room === bot.roomId
+          : "claw" in search && search.claw === bot.bindingId && search.agent === bot.agentId),
+    )?.label;
   const serverConfigs = useServerConfigs();
   const openClawBotEnvId =
     botPalette.hosts.find((host) => host.canRoom && host.env === activeThread?.environmentId)
@@ -666,8 +681,13 @@ function OpenCommandPaletteDialog(props: {
   const canShareActiveThreadWithGuest = useAtomValue(
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
   );
-  const activeThreadReferenceCopyTarget =
-    referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
+  const activeThreadReferenceCopyTarget = bot
+    ? botReferenceCopyTarget(
+        bot,
+        botTitle ?? (bot.view === "room" ? gt("Bot room") : bot.agentId),
+        messages,
+      )
+    : referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
       ? null
       : resolveThreadReferenceCopyTarget(
           {

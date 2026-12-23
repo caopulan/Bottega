@@ -15,10 +15,13 @@ const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
 const V1_PREFIXES = [V1_PREFIX, `${LEGACY_THREAD_LINK_PROTOCOL}://v1/`] as const;
 const V2_PREFIXES = [V2_PREFIX, `${LEGACY_THREAD_LINK_PROTOCOL}://v2/`] as const;
 const HOSTED_PREFIXES = [
-  DEFAULT_HOSTED_APP_URL,
-  "https://bottega.renaissancemind.ai",
-  "https://app.t3.codes",
-].map((origin) => `${origin}/threads/`);
+  `${DEFAULT_HOSTED_APP_URL}/threads/`,
+  "http://127.0.0.1:3773/threads/",
+  "https://app.bottega.renaissancemind.ai/threads/",
+  "https://bottega.renaissancemind.ai/threads/",
+  "https://app.t3.codes/threads/",
+  "bottega://threads/",
+];
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*";
 const HOSTED_LINK = `(?:${HOSTED_PREFIXES.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
 const THREAD_HREF = String.raw`(?:bottega|t3)-thread:\/\/v[12]\/`;
@@ -574,10 +577,11 @@ export function replaceThreadLinks(
   let lineIndex = 0;
   let rangeIndex = 0;
   for (let match = pattern.exec(source); match !== null; match = pattern.exec(source)) {
-    while (skippedRanges?.[rangeIndex] && skippedRanges[rangeIndex]!.end <= match.index) {
+    let range = skippedRanges?.[rangeIndex];
+    while (range && range.end <= match.index) {
       rangeIndex++;
+      range = skippedRanges?.[rangeIndex];
     }
-    const range = skippedRanges?.[rangeIndex];
     if (range && range.start <= match.index) {
       pattern.lastIndex = range.end;
       continue;

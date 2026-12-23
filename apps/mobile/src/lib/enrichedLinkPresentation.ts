@@ -17,6 +17,7 @@ import {
   parseComposerContextHref,
 } from "@renaissancemind/shared/composerContextReferences";
 import { hasThreadLinks, parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
+import { parseBotLinkHref } from "@renaissancemind/shared/botLinks";
 import { EXTENSIONLESS_FILE_NAMES } from "@renaissancemind/shared/markdownLinks";
 
 export function enrichedContextLinkPresentation(
@@ -41,8 +42,9 @@ export function enrichedContextLinkPresentation(
 export function enrichedThreadLinkPresentation(
   href: string,
 ): { accent?: string; icon: ContextChipIconRef } | undefined {
-  if (!parseThreadLinkHref(href)) return undefined;
-  const presentation = contextChipPresentation("thread");
+  const bot = parseBotLinkHref(href);
+  if (!bot && !parseThreadLinkHref(href)) return undefined;
+  const presentation = contextChipPresentation(bot && bot.view !== "room" ? "openclaw" : "thread");
   return {
     ...(presentation.accent ? { accent: presentation.accent } : {}),
     icon: contextChipIcon(presentation, ""),

@@ -1980,15 +1980,22 @@ export function createServerEnvironmentAtoms<R, E>(
     tag: WS_METHODS.openClawDirectory,
     idleTtlMs: 0,
   });
-  const openClawHosts = Atom.family((key: string) => {
+  const openClawBindings = Atom.family((key: string) => {
     const ids: EnvironmentId[] = JSON.parse(key);
-    return Atom.make((get) =>
-      ids.filter((environmentId) => {
+    return Atom.make((get) => {
+      const bindings = new Map<EnvironmentId, string>();
+      for (const environmentId of ids) {
         const directory = AsyncResult.value(get(openClawDirectory({ environmentId, input: {} })));
-        return Option.isSome(directory) && !!directory.value.bindingId;
-      }),
-    );
+        if (Option.isSome(directory) && directory.value.bindingId) {
+          bindings.set(environmentId, directory.value.bindingId);
+        }
+      }
+      return bindings;
+    });
   });
+  const openClawHosts = Atom.family((key: string) =>
+    Atom.make((get) => [...get(openClawBindings(key)).keys()]),
+  );
 
   return {
     configValueAtom,
@@ -2162,6 +2169,7 @@ export function createServerEnvironmentAtoms<R, E>(
       },
     }),
     openClawDirectory,
+    openClawBindings,
     openClawHosts,
     openClawPanelRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:openClaw.panelRequest",

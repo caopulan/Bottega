@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 const target = {
   ...OpenClawAgentRef.fields,
   environmentId: Schema.String,
+  viaEnvironmentId: Schema.optionalKey(Schema.String),
   panel: Schema.optionalKey(Schema.Literals(["chats", "tools", ...OPENCLAW_TOOL_SECTIONS])),
 };
 const agent = Schema.Struct({ ...target, view: Schema.Literals(["agent", "sessions"]) });
@@ -16,6 +17,7 @@ const chat = Schema.Struct({
 });
 const room = Schema.Struct({
   environmentId: Schema.String,
+  viaEnvironmentId: Schema.optionalKey(Schema.String),
   view: Schema.Literal("room"),
   roomId: Schema.String,
   title: Schema.optionalKey(Schema.String),

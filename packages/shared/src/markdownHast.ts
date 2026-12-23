@@ -4,7 +4,8 @@ import { defaultSchema, sanitize, type Schema } from "hast-util-sanitize";
 
 import { CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES } from "./codexArtifactTemplates.ts";
 import { isWindowsDrivePathHref, normalizeMarkdownLinkDestination } from "./markdownLinks.ts";
-import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
+import { parseThreadLinkHref, THREAD_LINK_PROTOCOL, threadLinkHref } from "./threadLinks.ts";
+import { parseBotLinkHref } from "./botLinks.ts";
 
 type MarkdownImageHastNode = {
   type?: string;
@@ -109,6 +110,11 @@ const IMAGE_SRC_PROTOCOLS = [...(defaultSchema.protocols?.src ?? []), "file", "t
 
 // The sanitizer compares schemes case-sensitively, so lowercase accepted editor links first.
 function normalizeLocalEditorHref(href: string): string {
+  if (/^(?:bottega|t3-thread):/i.test(href)) {
+    const thread = parseThreadLinkHref(href);
+    if (thread) return threadLinkHref(thread);
+    return parseBotLinkHref(href) ? href : "";
+  }
   try {
     const url = new URL(href);
     return isLocalEditorFileUrl(url) ? url.href : href;
@@ -165,6 +171,7 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "file",
       "t3-citation",
       "t3-context",
+      "bottega",
       THREAD_LINK_PROTOCOL,
       // Scheme only: the renderer's URL transform checks the rest of the link shape.
       ...LOCAL_FILE_LINK_SCHEMES,

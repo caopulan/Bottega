@@ -5,6 +5,7 @@ import type {
 } from "@renaissancemind/contracts";
 import { threadContextRecord } from "@renaissancemind/shared/composerContextReferences";
 import { hostedThreadLink, threadLinkHref } from "@renaissancemind/shared/threadLinks";
+import { formatBotLink, type BotLink } from "@renaissancemind/shared/botLinks";
 
 import { resolveThreadCurrentPullRequestLink } from "./threadPullRequests.ts";
 import { mFallback, msg } from "gt-i18n";
@@ -21,6 +22,21 @@ export interface ThreadReferenceCopyTarget {
   readonly clipboardTarget: string;
   readonly successTitle: string;
   readonly failureTitle: string;
+}
+
+export function botReferenceCopyTarget(
+  link: BotLink,
+  title: string,
+  resolve: MFunctionType = mFallback,
+): ThreadReferenceCopyTarget {
+  return {
+    kind: "thread",
+    value: formatBotLink(link, title),
+    description: title,
+    clipboardTarget: "thread",
+    successTitle: resolve(msg("Thread copied")),
+    failureTitle: resolve(msg("Failed to copy thread")),
+  };
 }
 
 /** A null hosted URL requests a native thread link. Other callers can supply their web origin. */

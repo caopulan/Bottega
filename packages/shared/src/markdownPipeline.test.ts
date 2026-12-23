@@ -414,6 +414,13 @@ it("preserves in-app thread links through the shared Markdown sanitizer", () => 
     .use(CHAT_MARKDOWN_REMARK_PLUGINS)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
+  const chat =
+    "bottega://openclaw/remote/chat?bindingId=b&agentId=bot&sessionKey=agent%3Abot%3Amain";
+  const chips = processor.runSync(
+    processor.parse(`[Bot](${chat}) [unsafe](bottega://pair?url=bad)`),
+  );
+  expect(JSON.stringify(chips)).toContain(chat);
+  expect(JSON.stringify(chips)).not.toContain("bottega://pair");
   const tree = processor.runSync(
     processor.parse(
       '[Open thread](bottega-thread://v1/thread)\n\n<bottega-thread://v2/environment/thread:a%3A1>\n\n<a href="javascript:alert(1)">Unsafe</a>',

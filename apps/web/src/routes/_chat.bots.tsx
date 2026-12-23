@@ -11,6 +11,7 @@ export const Route = createFileRoute("/_chat/bots")({
     raw: Record<string, unknown>,
   ): {
     env?: string;
+    via?: string;
     room?: string;
     project?: ProjectId;
     claw?: string;
@@ -32,6 +33,9 @@ export const Route = createFileRoute("/_chat/bots")({
       : {}),
     ...(raw.panel === "chats" || isOpenClawToolsPanel(raw.panel) ? { panel: raw.panel } : {}),
     ...(typeof raw.env === "string" ? { env: raw.env } : {}),
+    ...(typeof raw.via === "string" && raw.via.length <= 256 && raw.via.trim()
+      ? { via: raw.via }
+      : {}),
     ...(raw.view === "new-room" ||
     raw.view === "new-agent" ||
     raw.view === "gateway" ||

@@ -107,10 +107,20 @@ describe("Enriched link presentation", () => {
     for (const href of [
       "bottega-thread://v1/thread%3Aproject%3A1",
       "bottega-thread://v2/env/thread_1",
+      "bottega://openclaw/other/room?roomId=room-1",
     ]) {
       expect(enrichedThreadLinkPresentation(href), href).toEqual({
         accent: "#009c96",
         icon: { kind: "chip", name: "messages-square" },
+      });
+    }
+    for (const href of [
+      "bottega://openclaw/other/chat?bindingId=b&agentId=a&sessionKey=agent%3Aa%3Amain",
+      "http://127.0.0.1:3773/bots?env=local&claw=b&agent=a&conversation=agent%3Aa%3Amain",
+    ]) {
+      expect(enrichedThreadLinkPresentation(href)).toEqual({
+        accent: "#0096af",
+        icon: { kind: "chip", name: "bot" },
       });
     }
     for (const href of [

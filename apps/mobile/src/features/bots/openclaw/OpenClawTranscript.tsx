@@ -25,7 +25,6 @@ import type {
   OpenClawMessageOrigin,
 } from "@renaissancemind/contracts";
 import { formatDuration } from "@renaissancemind/shared/orchestrationTiming";
-import { parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
@@ -39,8 +38,6 @@ import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { tryOpenWebLink } from "../../../lib/openExternalUrl";
 import { hasWideMarkdownBlock } from "../../../lib/wideMarkdownBlocks";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
-import { appAtomRegistry } from "../../../state/atom-registry";
-import { resolveThreadLink } from "../../../state/entities";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -1395,12 +1392,7 @@ export function OpenClawTranscript({
   const openSource = (thread: SourceThread) =>
     openThread(scopeThreadRef(thread.environmentId, thread.threadId), thread.title);
   const openLink = (href: string) => {
-    const link = parseThreadLinkHref(href);
-    if (link) {
-      const target = resolveThreadLink((atom) => appAtomRegistry.get(atom), link, environmentId);
-      openThread(target ?? scopeThreadRef(link.environmentId ?? environmentId, link.threadId));
-      return;
-    }
+    if (openThread(href)) return;
     const relFile = attachmentTarget ? openClawRelativeFileLink(href) : null;
     if (relFile && attachmentTarget) {
       setPreviewRelativePath(relFile.name);

@@ -13,6 +13,7 @@ import * as HostProcess from "@renaissancemind/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import { afterAll, beforeEach, vi } from "vite-plus/test";
 
 const clerkStateDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-desktop-clerk-"));
@@ -69,12 +70,18 @@ const layerDesktopClerk = (
   listeners = new Map<string, (...args: unknown[]) => void>(),
   stateDir = clerkStateDir,
 ) => {
-  const environment = DesktopEnvironment.DesktopEnvironment.of({
-    stateDir,
-    isDevelopment,
-    appDataDirectory: "/tmp/app-data",
-    platform,
-  } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
+  const environment = Layer.effect(
+    DesktopEnvironment.DesktopEnvironment,
+    Effect.map(Path.Path, (path) =>
+      DesktopEnvironment.DesktopEnvironment.of({
+        path,
+        stateDir,
+        isDevelopment,
+        appDataDirectory: "/tmp/app-data",
+        platform,
+      } as DesktopEnvironment.DesktopEnvironment["Service"]),
+    ),
+  ).pipe(Layer.provide(NodePathLayer.layerPosix));
 
   const electronApp = {
     setPath: (name: string, value: string) =>
@@ -105,7 +112,7 @@ const layerDesktopClerk = (
     Layer.provide(
       Layer.mergeAll(
         NodePathLayer.layerPosix,
-        Layer.succeed(DesktopEnvironment.DesktopEnvironment, environment),
+        environment,
         Layer.succeed(ElectronApp.ElectronApp, electronApp),
         Layer.succeed(ElectronShell.ElectronShell, shell),
         fileSystemLayer,
@@ -460,6 +467,8 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
     } as unknown as ElectronApp.ElectronApp["Service"];
     const received: Array<string> = [];
     const pairLink = "bottega://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc";
+    const bot = "bottega://openclaw/remote/chat?bindingId=gw&agentId=a&sessionKey=agent%3Aa%3Amain";
+    const room = "bottega://openclaw/remote/room?roomId=design";
     yield* Effect.gen(function* () {
       const clerk = yield* DesktopClerk.DesktopClerk;
       yield* clerk.configure;
@@ -472,6 +481,9 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       assert.strictEqual(open("http://localhost:3000/"), 1);
       assert.strictEqual(open("bottega://new?prompt=hi"), 1);
       assert.strictEqual(open("bottega://threads/env-1/thread-1"), 1);
+      assert.strictEqual(open(bot), 1);
+      assert.strictEqual(open(room), 1);
+      assert.strictEqual(open("bottega://openclaw/remote/chat?agentId=a"), 0);
       assert.strictEqual(open(pairLink), 1);
       assert.strictEqual(open("bottega://pair"), 0);
       assert.strictEqual(open("mailto:hello@example.com"), 0);
@@ -482,6 +494,8 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         "http://localhost:3000/",
         "bottega://new?prompt=hi",
         "bottega://threads/env-1/thread-1",
+        bot,
+        room,
         pairLink,
       ]);
     }).pipe(

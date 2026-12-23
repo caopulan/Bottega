@@ -123,6 +123,14 @@ describe("link round trips", () => {
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("bottega://new?prompt=hi")).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("bottega-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
+    expect(
+      promptLinkAppPath(
+        "bottega://openclaw/remote/chat?bindingId=gw&agentId=a&sessionKey=agent%3Aa%3Amain",
+      ),
+    ).toBe("/bots?env=remote&claw=gw&agent=a&conversation=agent%3Aa%3Amain");
+    expect(promptLinkAppPath("bottega-dev://openclaw/remote/room?roomId=r1")).toBe(
+      "/bots?env=remote&room=r1",
+    );
     expect(promptLinkAppPath("http://localhost:3773/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );

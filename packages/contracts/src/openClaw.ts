@@ -251,6 +251,9 @@ export const isOpenClawIndependentChatKey = (key: string) =>
 export const isOpenClawProjectSessionKey = (key: string) =>
   /^agent:[^:]+:t3-project-[a-f0-9]{64}$/.test(key);
 export const isOpenClawCollaborationGroupKey = (key: string) => /^agent:[^:]+:t3:group:/.test(key);
+export function openClawCollaborationRoomId(sessionKey: string): string | null {
+  return /^agent:[^:]+:t3:group:([a-f0-9]{64})$/.exec(sessionKey)?.[1] ?? null;
+}
 export const OpenClawBotOrigin = Schema.Struct({
   agentId: Id,
   sessionKey: Key,

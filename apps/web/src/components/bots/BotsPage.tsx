@@ -1,13 +1,15 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
 import { openClawEnvironmentLabel } from "@renaissancemind/client-runtime/openClawChat";
-import { offersOpenClawBots, type EnvironmentId } from "@renaissancemind/contracts";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { offersOpenClawBots, EnvironmentId } from "@renaissancemind/contracts";
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { filterCollaborationRooms } from "@renaissancemind/client-runtime/collaboration";
 import { openClawDirectoryRows } from "@renaissancemind/client-runtime/openClawChat";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
-import { useEnvironments } from "../../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { addEnvironmentPrefillAtom, usePairLinkedEnvironment } from "../../state/linkedThreadView";
+import { useLinkedEnvironments } from "../../state/peerLinks";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
@@ -34,11 +36,31 @@ export function BotsPage() {
   const navigate = useNavigate();
   const known = environments.filter((entry) => offersOpenClawBots(entry.serverConfig));
   const preferred = usePreferredBotHost(ids);
+  const primary = usePrimaryEnvironmentId();
   const host =
     search.env === undefined
       ? (known.find((entry) => entry.environmentId === preferred) ?? known[0])
       : known.find((entry) => entry.environmentId === search.env);
   const env = host?.environmentId;
+  const via = search.via ?? primary;
+  if (
+    !env &&
+    search.env?.trim() &&
+    via &&
+    via !== search.env &&
+    (search.room || (search.claw && search.agent)) &&
+    !environments.some((entry) => entry.environmentId === search.env)
+  ) {
+    return (
+      <SidebarInset>
+        <LinkedBotConnection
+          key={search.env}
+          environmentId={EnvironmentId.make(search.env)}
+          viaEnvironmentId={EnvironmentId.make(via)}
+        />
+      </SidebarInset>
+    );
+  }
   if (env && search.room && host?.serverConfig?.openClawCollaboration) {
     return (
       <SidebarInset className="h-dvh min-h-0 overflow-hidden">
@@ -90,6 +112,57 @@ export function BotsPage() {
         </div>
       </div>
     </SidebarInset>
+  );
+}
+
+function LinkedBotConnection({
+  environmentId,
+  viaEnvironmentId,
+}: {
+  environmentId: EnvironmentId;
+  viaEnvironmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const router = useRouter();
+  const label = useLinkedEnvironments(viaEnvironmentId, environmentId).get(environmentId);
+  const pair = usePairLinkedEnvironment({ environmentId, viaEnvironmentId, label: label ?? "" });
+  const setPrefill = useAtomSet(addEnvironmentPrefillAtom);
+  const [phase, setPhase] = useState<"idle" | "connecting" | "unreachable">("idle");
+  const connect = async () => {
+    if (!label || phase === "connecting") return;
+    const href = router.state.location.href;
+    setPhase("connecting");
+    const result = await pair();
+    setPhase(result.type === "unreachable" ? "unreachable" : "idle");
+    if (result.type === "manual" && router.state.location.href === href) {
+      setPrefill({ environmentId, label: result.label, host: result.host });
+      void router.navigate({ to: "/settings/connections" });
+    }
+  };
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3">
+      {label ? (
+        <>
+          <p className="text-sm" role="status">
+            {phase === "unreachable"
+              ? gt("{label} is not reachable from this device", { label })
+              : phase === "connecting"
+                ? gt("Connecting to {label}…", { label })
+                : label}
+          </p>
+          <Button size="sm" onClick={connect} disabled={phase === "connecting"}>
+            <T>Connect to interact</T>
+          </Button>
+        </>
+      ) : (
+        <Button
+          variant="outline"
+          onClick={() => void router.navigate({ to: "/settings/connections" })}
+        >
+          {gt("Add environment")}
+        </Button>
+      )}
+    </div>
   );
 }
 

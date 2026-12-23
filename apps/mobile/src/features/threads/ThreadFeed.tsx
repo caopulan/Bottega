@@ -102,7 +102,6 @@ import { encodeComposerContextFragment } from "@renaissancemind/shared/composerC
 import {
   hasThreadLinks,
   threadLinkHref,
-  parseThreadLinkHref,
   threadLinkRefs,
 } from "@renaissancemind/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@renaissancemind/shared/promptLinks";
@@ -335,7 +334,6 @@ import {
   workspaceLinkLookupQuery,
 } from "@renaissancemind/client-runtime/workspace-basename-lookup";
 import {
-  resolveThreadLink,
   useEnvironmentPreviewTunnelOff,
   useLiveThreadLinkLabels,
   useQuietThreadShell,
@@ -370,7 +368,8 @@ import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
 import { fileChipClipboardPath, fileChipMenu, resolveFileChipTarget } from "./fileChipMenu";
 import { useFileChipShare } from "./useFileChipShare";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
-import { useOpenThreadLink } from "./useOpenThreadLink";
+import { readConversationLink, useOpenThreadLink } from "./useOpenThreadLink";
+import { botLinkHref } from "@renaissancemind/shared/botLinks";
 import {
   MarkdownImageAvailableWidthContext,
   ThreadMarkdownImage,
@@ -3308,18 +3307,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       path: fileRoutePathSegments(path),
     });
   };
-  const resolveLinkedThread = (href: string) => {
-    const link = parseThreadLinkHref(href);
-    if (!link) return null;
-    const resolved = resolveThreadLink(
-      (atom) => appAtomRegistry.get(atom),
-      link,
-      props.environmentId,
-    );
-    if (resolved !== null || link.environmentId !== null) return resolved;
-    // A v1 link names no environment, so it falls back to this message's.
-    return scopeThreadRef(props.environmentId, link.threadId);
-  };
   // Prefer the thread workspace before looking across projects or in agent directories.
   const findFileLinkTarget = async (
     linkPath: string,
@@ -3446,6 +3433,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       if (instructionsPath) openSkillInstructions(instructionsPath);
       return;
     }
+    if (openThreadLink(href)) return;
     // Safari would open the phone's own localhost, so these open on the device by default.
     const deviceUrl = deviceLoopbackUrl(href);
     if (deviceUrl) {
@@ -3453,11 +3441,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         { environmentId: String(props.environmentId), threadId: String(props.threadId) },
         deviceUrl,
       );
-      return;
-    }
-    if (parseThreadLinkHref(href)) {
-      const target = resolveLinkedThread(href);
-      if (target) openThreadLink(target);
       return;
     }
     const media = resolveMarkdownMediaPreview(href, {
@@ -3567,12 +3550,16 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           ],
         };
       }
-      const thread = resolveLinkedThread(href);
+      const thread = readConversationLink(href, props.environmentId);
       if (thread) {
         return {
           title:
-            appAtomRegistry.get(environmentThreadShells.threadShellAtom(thread))?.title ??
-            gt("Thread"),
+            "view" in thread
+              ? thread.view === "room"
+                ? gt("Bot room")
+                : gt("Chat")
+              : (appAtomRegistry.get(environmentThreadShells.threadShellAtom(thread))?.title ??
+                gt("Thread")),
           actions: [
             { id: "open-thread", title: gt("Open thread") },
             { id: "copy-thread-link", title: gt("Copy link") },
@@ -3603,12 +3590,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         }
         return;
       }
-      const thread = resolveLinkedThread(href);
+      const thread = readConversationLink(href, props.environmentId);
       if (thread) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
         else if (actionId === "copy-thread-link") {
           cancelPendingWorkRowCopy();
-          copyTextWithHaptic(threadLinkHref(thread));
+          copyTextWithHaptic("view" in thread ? botLinkHref(thread) : threadLinkHref(thread));
         }
         return;
       }

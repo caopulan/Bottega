@@ -172,14 +172,21 @@ it.effect("lists visible sessions and replies to the recorded originating bot se
     expect(result.listed?.isFailure).toBe(false);
     expect(result.listed?.result).toEqual({
       bindingId: "gw-1",
-      origin: { agentId: "main", sessionKey: chatKey },
+      environmentId: scope.environmentId,
+      origin: expect.objectContaining({ agentId: "main", sessionKey: chatKey }),
       sessions: [
-        expect.objectContaining({ sessionKey: chatKey, kind: "chat" }),
+        expect.objectContaining({
+          sessionKey: chatKey,
+          kind: "chat",
+          link: `[新开的会话](bottega://openclaw/env-local/chat?bindingId=gw-1&agentId=main&sessionKey=${encodeURIComponent(chatKey)})`,
+        }),
         expect.objectContaining({ sessionKey: "agent:main:main", kind: "main" }),
       ],
     });
     expect(result.sent?.isFailure).toBe(false);
     expect(result.sent?.result).toEqual({
+      environmentId: scope.environmentId,
+      link: expect.stringContaining(`sessionKey=${encodeURIComponent(chatKey)}`),
       bindingId: "gw-1",
       agentId: "main",
       sessionKey: chatKey,
@@ -223,6 +230,8 @@ it.effect(
 
       expect(outcome.defaultTarget?.isFailure).toBe(false);
       expect(outcome.defaultTarget?.result).toEqual({
+        environmentId: scope.environmentId,
+        link: expect.stringContaining("sessionKey=agent%3Amain%3Amain"),
         bindingId: "gw-1",
         agentId: "main",
         sessionKey: "agent:main:main",
@@ -231,6 +240,8 @@ it.effect(
       });
       expect(outcome.explicit?.isFailure).toBe(false);
       expect(outcome.explicit?.result).toEqual({
+        environmentId: scope.environmentId,
+        link: expect.stringContaining(`sessionKey=${encodeURIComponent(chatKey)}`),
         bindingId: "gw-1",
         agentId: "main",
         sessionKey: chatKey,
@@ -339,11 +350,21 @@ it.effect(
 
       expect(remoteOriginResult.listed?.isFailure).toBe(false);
       expect(remoteOriginResult.listed?.result).toMatchObject({
+        environmentId: gatewayEnv,
+        sessions: [
+          {
+            link: expect.stringContaining(
+              `bottega://openclaw/${gatewayEnv}/chat?bindingId=gw-remote`,
+            ),
+          },
+        ],
         bindingId: "gw-remote",
         origin: { agentId: "main", sessionKey: chatKey },
       });
       expect(remoteOriginResult.sent?.isFailure).toBe(false);
       expect(remoteOriginResult.sent?.result).toEqual({
+        environmentId: gatewayEnv,
+        link: expect.stringContaining(`bottega://openclaw/${gatewayEnv}/chat`),
         bindingId: "gw-remote",
         agentId: "main",
         sessionKey: chatKey,
@@ -369,22 +390,42 @@ it.effect(
         const roster = (yield* toolkit
           .handle("bottega_openclaw_assistants", {})
           .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
+        const listed = (yield* toolkit
+          .handle("bottega_openclaw_sessions", { agentId: "main" })
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
         const sent = (yield* toolkit
           .handle("bottega_openclaw_notify", {
             message: "Windows 本地任务已完成",
             status: "completed",
           })
           .pipe(Stream.unwrap, Stream.runCollect)).at(-1);
-        return { roster, sent };
+        return { roster, listed, sent };
       }).pipe(Effect.provide(withoutOrigin.layer));
 
       expect(discoveredResult.roster?.isFailure).toBe(false);
+      expect(discoveredResult.listed?.result).toMatchObject({
+        environmentId: gatewayEnv,
+        sessions: [
+          {
+            link: `[跨设备会话](bottega://openclaw/${gatewayEnv}/chat?bindingId=gw-remote&agentId=main&sessionKey=${encodeURIComponent(chatKey)})`,
+          },
+        ],
+      });
       expect(discoveredResult.roster?.result).toEqual({
+        environmentId: gatewayEnv,
         bindingId: "gw-remote",
-        agents: [{ id: "main", name: "OpenClaw" }],
+        agents: [
+          {
+            id: "main",
+            name: "OpenClaw",
+            link: `[OpenClaw](bottega://openclaw/${gatewayEnv}/agent?bindingId=gw-remote&agentId=main)`,
+          },
+        ],
       });
       expect(discoveredResult.sent?.isFailure).toBe(false);
       expect(discoveredResult.sent?.result).toEqual({
+        environmentId: gatewayEnv,
+        link: expect.stringContaining(`bottega://openclaw/${gatewayEnv}/chat`),
         bindingId: "gw-remote",
         agentId: "main",
         sessionKey: "agent:main:main",
@@ -502,6 +543,8 @@ it.effect(
 
       expect(roomNotify?.isFailure).toBe(false);
       expect(roomNotify?.result).toEqual({
+        environmentId: scope.environmentId,
+        link: expect.stringContaining(`bottega://openclaw/env-local/room?roomId=${roomId}`),
         bindingId: "gw-1",
         agentId: "main",
         sessionKey: roomSessionKey,

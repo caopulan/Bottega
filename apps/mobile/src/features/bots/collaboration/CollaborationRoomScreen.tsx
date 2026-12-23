@@ -1,4 +1,6 @@
 import { roomBotPresence } from "@renaissancemind/client-runtime/botWork";
+import { formatBotLink } from "@renaissancemind/shared/botLinks";
+import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useEffect } from "react";
 import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import {
@@ -782,6 +784,14 @@ export function CollaborationRoomAppBar({
         extraActions={
           room
             ? [
+                {
+                  accessibilityLabel: gt("Copy link"),
+                  icon: "link",
+                  onPress: () =>
+                    copyTextWithHaptic(
+                      formatBotLink({ view: "room", environmentId: env, roomId }, displayTitle),
+                    ),
+                },
                 {
                   accessibilityLabel: gt("Room settings"),
                   icon: "gearshape",

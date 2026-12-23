@@ -14,11 +14,14 @@ import {
 } from "@renaissancemind/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { botReferenceCopyTarget } from "@renaissancemind/client-runtime/thread-reference";
+import { copyThreadReference } from "~/lib/copyThreadReference";
 import {
   BellIcon,
   BellOffIcon,
   GitForkIcon,
+  LinkIcon,
   MessagesSquare,
   PencilIcon,
   RefreshCwIcon,
@@ -79,6 +82,7 @@ export function OpenClawWorkspace(
 ) {
   const { env, agent, panel } = props;
   const gt = useGT();
+  const messages = useMessages();
   const navigate = useNavigate();
   const directory = useClawDirectory(env);
   const [configure, setConfigure] = useState(false);
@@ -180,7 +184,21 @@ export function OpenClawWorkspace(
       search: agentSearch({ env, agent: { ...agent, agentId } }, key, sheet ? "chats" : panel),
     });
   };
+  const copyConversation = () =>
+    copyThreadReference(
+      botReferenceCopyTarget(
+        { view: "chat", environmentId: env, ...agent, sessionKey: conversation },
+        isMainConversation
+          ? openClawAgentDisplayName(currentAgent ?? { id: agent.agentId })
+          : conversationTitle,
+        messages,
+      ),
+    );
   const runPanelCommand = useEffectEvent((action: string | null) => {
+    if (action === "thread.copyReference") {
+      void copyConversation();
+      return true;
+    }
     if (!connected || !currentAgent || directory.error) return false;
     if (action === "rightPanel.toggle") togglePanel();
     else if (action === "rightPanel.toggleMaximized" && open && !sheet) setMaximized(!maximized);
@@ -315,6 +333,10 @@ export function OpenClawWorkspace(
                     }
                   />
                   <MenuPopup align="start">
+                    <MenuItem onClick={() => void copyConversation()}>
+                      <LinkIcon />
+                      {gt("Copy link")}
+                    </MenuItem>
                     {!isMainConversation && operateSession.allowed && (
                       <>
                         <MenuItem

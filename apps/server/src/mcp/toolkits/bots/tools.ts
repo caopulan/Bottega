@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import {
-  type EnvironmentId,
+  EnvironmentId,
   OpenClawAgent,
   OpenClawAgentRef,
   OpenClawAssign,
@@ -142,7 +142,10 @@ const CollaborationReadTool = Tool.make("bottega_collaboration_read", {
   parameters: Schema.Struct({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
   }),
-  success: Schema.Struct({ chat: Schema.NullOr(CollaborationRoomSnapshot) }),
+  success: Schema.Struct({
+    chat: Schema.NullOr(CollaborationRoomSnapshot),
+    link: Schema.NullOr(Schema.String),
+  }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: collaborationDependencies,
@@ -153,7 +156,7 @@ const CollaborationPostTool = Tool.make("bottega_collaboration_post", {
   description:
     "Post a message to this Worker's existing collaboration chat. Mention participant IDs from bottega_collaboration_read for tool-disabled discussion. This does not start or approve a Worker turn.",
   parameters: CollaborationWorkerPost,
-  success: CollaborationReceipt,
+  success: Schema.Struct({ ...CollaborationReceipt.fields, link: Schema.String }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: collaborationDependencies,
@@ -218,8 +221,9 @@ const OpenClawAssistantsTool = Tool.make("bottega_openclaw_assistants", {
     query: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   }),
   success: Schema.Struct({
+    environmentId: EnvironmentId,
     bindingId: OpenClawAgentRef.fields.bindingId,
-    agents: Schema.Array(OpenClawAgent),
+    agents: Schema.Array(Schema.Struct({ ...OpenClawAgent.fields, link: Schema.String })),
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -236,7 +240,7 @@ const OpenClawAssignTool = Tool.make("bottega_openclaw_assign", {
     instruction: OpenClawInstruction,
     requestId: OpenClawAssign.fields.requestId,
   }),
-  success: Schema.Struct({ runId: OpenClawReceipt.fields.runId }),
+  success: Schema.Struct({ runId: OpenClawReceipt.fields.runId, link: Schema.String }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: openClawDependencies,
@@ -258,6 +262,7 @@ const OpenClawResultsTool = Tool.make("bottega_openclaw_results", {
         status: openClawSourceFields.status,
         preview: openClawSourceFields.preview,
         runId: openClawSourceFields.runId,
+        link: Schema.String,
       }),
     ),
   }),
@@ -269,7 +274,7 @@ const OpenClawResultsTool = Tool.make("bottega_openclaw_results", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const OpenClawSessionsTool = Tool.make("bottega_openclaw_sessions", {
   description:
-    "List visible OpenClaw sessions (main, independent chats, and project sessions) for an assistant, plus this thread's originating OpenClaw session if any. Use before bottega_openclaw_notify when targeting a specific bot session.",
+    "List visible OpenClaw sessions (main, chats, project sessions and rooms) and this thread's origin. Use before bottega_openclaw_notify when targeting a specific session. In replies use the returned link verbatim, including for another machine.",
   parameters: Schema.Struct({
     agentId: Schema.optionalKey(OpenClawAgentRef.fields.agentId).annotate({
       description:
@@ -278,9 +283,12 @@ const OpenClawSessionsTool = Tool.make("bottega_openclaw_sessions", {
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
   }),
   success: Schema.Struct({
+    environmentId: EnvironmentId,
     bindingId: OpenClawAgentRef.fields.bindingId,
-    origin: Schema.NullOr(OpenClawBotOrigin),
-    sessions: Schema.Array(OpenClawVisibleSession),
+    origin: Schema.NullOr(Schema.Struct({ ...OpenClawBotOrigin.fields, link: Schema.String })),
+    sessions: Schema.Array(
+      Schema.Struct({ ...OpenClawVisibleSession.fields, link: Schema.String }),
+    ),
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -291,7 +299,7 @@ const OpenClawSessionsTool = Tool.make("bottega_openclaw_sessions", {
 
 const OpenClawNotifyTool = Tool.make("bottega_openclaw_notify", {
   description:
-    "Send a status or completion report from this project thread to OpenClaw. Omit agentId and sessionKey to reply to the session that started or messaged this thread (or the default bot's main session); pass agentId (and optional sessionKey from bottega_openclaw_sessions) to target another session. Reuse requestId on retry.",
+    "Send a status or completion report from this project thread to OpenClaw. Omit agentId and sessionKey to reply to the session that started or messaged this thread (or the default bot's main session); pass agentId (and optional sessionKey from bottega_openclaw_sessions) to target another session. Reuse requestId on retry. Refer to the destination by its returned link verbatim.",
   parameters: Schema.Struct({
     message: OpenClawInstruction.annotate({
       description: "Clear report of the result, blocker, or action needed.",
@@ -311,7 +319,11 @@ const OpenClawNotifyTool = Tool.make("bottega_openclaw_notify", {
       description: "Optional idempotency key to reuse when retrying.",
     }),
   }),
-  success: OpenClawNotifyReceipt,
+  success: Schema.Struct({
+    ...OpenClawNotifyReceipt.fields,
+    environmentId: EnvironmentId,
+    link: Schema.String,
+  }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: openClawDependencies,

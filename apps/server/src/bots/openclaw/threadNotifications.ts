@@ -11,6 +11,7 @@ import {
   OpenClawError,
   OpenClawNotificationStatus,
   isOpenClawCollaborationGroupKey,
+  openClawCollaborationRoomId,
   isOpenClawIndependentChatKey,
   isOpenClawProjectSessionKey,
   type OpenClawBotOrigin,
@@ -100,10 +101,6 @@ export interface CollaborationRoomNotificationBridge {
     readonly message: string;
     readonly requestId: string;
   }) => Effect.Effect<{ readonly runId: string } | null, OpenClawError>;
-}
-
-export function openClawCollaborationRoomId(sessionKey: string): string | null {
-  return /^agent:[^:]+:t3:group:([a-f0-9]{64})$/.exec(sessionKey)?.[1] ?? null;
 }
 
 const remote = <A>(call: () => Promise<A>) =>

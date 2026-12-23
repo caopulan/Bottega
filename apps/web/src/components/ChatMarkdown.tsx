@@ -97,6 +97,8 @@ import React, {
 import { parseAssistantCitationHref } from "@renaissancemind/shared/assistantCitations";
 import { parseComposerContextHref } from "@renaissancemind/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
+import { parseBotLinkHref } from "@renaissancemind/shared/botLinks";
+import { MarkdownBotLink } from "./chat/MarkdownBotLink";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import { artifactTemplateFromHastProperties } from "@renaissancemind/shared/codexArtifactTemplates";
@@ -463,7 +465,7 @@ function safeUrl(value: string): string {
 function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
-  if (parseThreadLinkHref(href)) return href;
+  if (parseThreadLinkHref(href) || parseBotLinkHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   return rewriteMarkdownFileUriHref(href) ?? safeUrl(href);
@@ -1432,6 +1434,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       ) : (
         <span>{label ?? gt("Thread")}</span>
+      );
+    }
+    const botLink = href ? parseBotLinkHref(href) : null;
+    if (botLink && href) {
+      const written = hastPlainTextDeep(node);
+      return (
+        <MarkdownBotLink
+          link={botLink}
+          via={environmentId}
+          legacy={href.includes("/bots?")}
+          label={written && written !== href ? written : null}
+        />
       );
     }
     const contextReference = href ? parseComposerContextHref(href) : null;

@@ -6,6 +6,7 @@ import {
   parseMarkdownFileLink,
 } from "@renaissancemind/shared/markdownLinks";
 import { parseThreadLinkHref } from "@renaissancemind/shared/threadLinks";
+import { parseBotLinkHref } from "@renaissancemind/shared/botLinks";
 import { videoMimeType } from "@renaissancemind/shared/video";
 
 import type { MARKDOWN_FILE_ICON_SOURCES } from "./markdownFileIcons.generated";
@@ -298,6 +299,7 @@ export function resolveMarkdownFileIcon(value: string): MarkdownFileIcon {
 
 export function resolveMarkdownLinkPresentation(href: string): MarkdownLinkPresentation {
   const normalized = normalizeMarkdownLinkDestination(href);
+  if (parseBotLinkHref(normalized)) return { kind: "link", href: normalized };
   try {
     const parsed = new URL(normalizeNativeMarkdownUrl(normalized));
     if (parsed.protocol === "http:" || parsed.protocol === "https:") {

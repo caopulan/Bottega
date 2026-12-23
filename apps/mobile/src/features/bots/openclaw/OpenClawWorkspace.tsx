@@ -24,6 +24,7 @@ import {
 } from "@react-navigation/native";
 import {
   EnvironmentId,
+  isOpenClawIndependentChatKey,
   offersOpenClawBots,
   openClawAgentDisplayName,
   openClawAllows,
@@ -43,6 +44,10 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentQuery } from "../../../state/query";
+import { useEnvironmentPresentation } from "../../../state/presentation";
+import { useLinkedEnvironments } from "../../../state/peerLinks";
+import { useConnectLinkedEnvironment } from "../../../state/linkedThread";
+import { formatBotLink } from "@renaissancemind/shared/botLinks";
 import { serverEnvironment } from "../../../state/server";
 import { useContentTopInset, useContentBottomInset } from "../../../components/ui/useBarInset";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
@@ -402,7 +407,53 @@ function OpenClawToolsPane({
   );
 }
 
+function LinkedBotConnection({ env, via }: { env: EnvironmentId; via: EnvironmentId }) {
+  const gt = useGT();
+  const nav = useNavigation();
+  const label = useLinkedEnvironments(via, [env]).get(env);
+  const { state, connect } = useConnectLinkedEnvironment({
+    environmentId: env,
+    viaEnvironmentId: via,
+    label: label ?? "",
+  });
+  const open = async () => {
+    if (!label) {
+      nav.navigate("ConnectionsNew", {});
+      return;
+    }
+    const result = await connect();
+    if (result.type === "manual" && nav.isFocused()) {
+      nav.navigate("ConnectionsNew", { linked: env });
+    }
+  };
+  return (
+    <View className="flex-1 bg-screen">
+      <AppBar title={label || gt("Bots")} />
+      <View className="flex-1 items-center justify-center gap-3 px-5">
+        {state.phase === "unreachable" && (
+          <Notice text={gt("{label} is not reachable from this device", { label: state.label })} />
+        )}
+        <Button
+          label={label ? gt("Connect to interact") : gt("Add environment")}
+          disabled={state.phase === "connecting"}
+          onPress={() => void open()}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspaceParams>) {
+  const env = EnvironmentId.make(route.params.environmentId);
+  const current = useEnvironmentPresentation(env);
+  const via = "viaEnvironmentId" in route.params ? route.params.viaEnvironmentId : undefined;
+  if (current.isReady && !current.presentation && via?.trim() && via !== env) {
+    return <LinkedBotConnection env={env} via={EnvironmentId.make(via)} />;
+  }
+  return <OpenClawWorkspace route={route} />;
+}
+
+function OpenClawWorkspace({ route }: StaticScreenProps<WorkspaceParams>) {
   const gt = useGT(),
     nav = useNavigation(),
     p = route.params;
@@ -458,10 +509,33 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
   const go = useOpenClawNavigation(env);
   const sessionKey = p.view === "chat" ? p.sessionKey : mainKey;
   const projectName = agent ? openClawAgentDisplayName(agent) : "OpenClaw";
+  const linkedChat = p.view === "chat" && !p.title && p.sessionKey !== mainKey ? p : null;
+  const titles = useEnvironmentQuery(
+    linkedChat && mainKey && !notice && isOpenClawIndependentChatKey(linkedChat.sessionKey)
+      ? serverEnvironment.openClawSessions({
+          environmentId: env,
+          input: {
+            bindingId: linkedChat.bindingId,
+            agentId: linkedChat.agentId,
+            conversationMainKey: mainKey,
+          },
+        })
+      : null,
+  );
+  const linkedTitle =
+    linkedChat &&
+    (titles.data?.sidebar?.find((entry) => entry.key === sessionKey)?.title ||
+      directory?.projectSessions?.find(
+        (entry) =>
+          entry.bindingId === linkedChat.bindingId &&
+          entry.agentId === linkedChat.agentId &&
+          entry.sessionKey === sessionKey,
+      )?.title ||
+      titles.data?.sessions.find((entry) => entry.key === sessionKey)?.title);
   const chatTitle =
     p.view !== "chat" || p.sessionKey === mainKey
       ? gt("Main", { $context: "main OpenClaw conversation" })
-      : p.title || gt("Chat");
+      : p.title || linkedTitle || gt("Chat");
   const requestedPanel = isAgentChat
     ? (p.panel ?? (p.view === "sessions" ? "sessions" : undefined))
     : undefined;
@@ -587,6 +661,27 @@ export function OpenClawWorkspaceScreen({ route }: StaticScreenProps<WorkspacePa
           }
           subtitle={projectName}
           actions={[
+            ...(isAgentChat && sessionKey
+              ? [
+                  {
+                    icon: "link" as const,
+                    accessibilityLabel: gt("Copy link"),
+                    onPress: () =>
+                      copyTextWithHaptic(
+                        formatBotLink(
+                          {
+                            view: "chat",
+                            environmentId: env,
+                            bindingId: p.bindingId,
+                            agentId: p.agentId,
+                            sessionKey,
+                          },
+                          sessionKey === mainKey ? projectName : chatTitle,
+                        ),
+                      ),
+                  },
+                ]
+              : []),
             ...(consoleUrl
               ? [
                   {

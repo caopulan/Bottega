@@ -78,6 +78,8 @@ function presentation(
     };
   const context = enrichedContextLinkCustomization(url);
   if (context) return context;
+  const thread = enrichedThreadLinkCustomization(url);
+  if (thread) return thread;
   const skill = enrichedSkillReference(url, props.skills);
   if (skill)
     return {
